@@ -5221,6 +5221,7 @@ export const NodeStyle: z.ZodObject<{
         drawOrder: z.ZodOptional<z.ZodNumber>;
         cornerRadius: z.ZodOptional<z.ZodNumber>;
         exactCornerRadius: z.ZodOptional<z.ZodBoolean>;
+        cornerFraction: z.ZodOptional<z.ZodNumber>;
         points: z.ZodOptional<z.ZodString>;
         stretchPoints: z.ZodOptional<z.ZodBoolean>;
         parts: z.ZodOptional<z.ZodString>;
@@ -7571,6 +7572,8 @@ export class UpdateManager implements Manager {
     fitAnnotations: (() => void) | null;
     forceEdgeWalk(): void;
     get frameIsStable(): boolean;
+    // @internal
+    framing: GraphFraming | undefined;
     getRenderFrameCount(): number;
     holdSelectionFollow(): void;
     init(): Promise<void>;

@@ -27,6 +27,7 @@ import {
     matchPredicate,
     planStyles,
     type Predicate,
+    resolveRule,
     resolveStyles,
     type StyleArrowShape,
     type StyleNote,
@@ -40,7 +41,7 @@ import {
 } from "@graphty/graph-io/styles";
 
 import type { Binding, BindingStop, Channel, LayerKind, LayerSpec, Path, Selector } from "../../../catalog/types";
-import { NGRAPH_SPRING_LENGTH } from "../../../constants/layoutConstants";
+import { NGRAPH_SETTLED_SPACING } from "../../../constants/layoutConstants";
 import { EDGE_CONSTANTS } from "../../../constants/meshConstants";
 import type { CodedFactParam } from "../../shared";
 import { channelDescriptor, labelFieldOf, labelPatchOf, mergeLabelStyle, toColorValue } from "../channels";
@@ -83,12 +84,18 @@ export interface FileStyleOptions {
      * file's median node size (by its larger side) is the element's default node size and node sizes, borders, edge
      * widths, label sizes and the stored positions a recommended layout keeps all keep the file's
      * proportions; `"file"` keeps the file's numbers as they are; `"spacing"` scales every length by one factor too,
-     * chosen so the spacing the writing program's own layout leaves between connected nodes (graph-io's
-     * `layoutSpacing`) is the element's force-layout spring length, so a file that stores no positions is laid out
-     * with its nodes as large beside the gaps as the program draws them. A program with no stated spacing is scaled
+     * chosen so the spacing the writing program's own layout leaves between nodes once it settles (graph-io's
+     * `layoutSpacing`) is drawn at the spacing the element's force layout settles at, so a file that stores no
+     * positions is laid out with its nodes as large beside the gaps as the program draws them. A program with no stated spacing is scaled
      * as `"median"` is.
      */
     readonly lengths?: "median" | "file" | "spacing";
+    /**
+     * How a load that replaces the graph frames it: `"element"` (the default) leaves the project setting `framing`
+     * as it is; `"file"` sets it to how the program that draws the file frames it, when graph-io states that (sigma.js
+     * fits node centers 30 px in from the canvas's shorter side), and back to the element's own framing when not.
+     */
+    readonly framing?: "element" | "file";
     /**
      * The element shape each 2D node shape of the file is drawn as; `FILE_STYLE_SHAPES` by default.
      * A shape the table leaves out is not drawn from the file, and the load notes it.
@@ -227,6 +234,12 @@ const GLYPH_WEIGHTS: ReadonlyMap<string, number> = new Map([
  * the corners stay capped at a quarter of the shorter side, where a radius the file gives is drawn as given.
  */
 const CORNER_CAP = "graphty-internal:cornerRadiusCap";
+
+/**
+ * The rule property `withCornerCap` writes the program's share of the shorter side under (graph-io's
+ * `roundedCornerFraction`), drawn on `node.cornerFraction`: Cytoscape desktop's eighth, Graphviz's third.
+ */
+const CORNER_FRACTION = "graphty-internal:cornerFraction";
 
 interface ChannelPlan {
     readonly channel: Channel;
@@ -677,6 +690,7 @@ function channelPlans(
                 ],
             ],
             [CORNER_CAP, [length("node.cornerRadius")]],
+            [CORNER_FRACTION, [id("node.cornerFraction")]],
             ["shapePoints", [points("node.shapePoints")]],
             ["shapePointsStretch", [id("node.shapeStretchPoints")]],
             ["shapeParts", [points("node.shapeParts")]],
@@ -1032,21 +1046,36 @@ function channelPlans(
 }
 
 /**
- * A node rule of the writing program's defaults with the corner radius it draws on a rounded
- * rectangle when the file gives none (graph-io's `roundedCornerRadius`, in the file's units), so a
- * 513 x 453 group keeps small corners instead of a quarter of its side. Every other rule, and a
- * file whose program has no such default, is unchanged.
+ * A node rule of the writing program's defaults with how it rounds a rounded rectangle when the
+ * file gives no radius: the share of the shorter side (graph-io's `roundedCornerFraction`) and the
+ * largest radius (`roundedCornerRadius`, in the file's units), so a 513 x 453 Graphviz cluster
+ * keeps small corners and a Cytoscape desktop group an eighth of its side. Every other rule, and a
+ * file whose program states neither, is unchanged.
  * @param rule - The rule.
  * @param tool - The program that wrote the file.
  * @returns The rule.
  */
 function withCornerCap(rule: StyleRule, tool: StyleTool | null): StyleRule {
-    const cap = tool === null ? undefined : toolDefaults(tool)?.roundedCornerRadius?.value;
-    if (rule.origin !== "tool" || rule.target !== "node" || cap === undefined || rule.set?.cornerRadius !== undefined) {
+    const defaults = tool === null ? undefined : toolDefaults(tool);
+    const cap = defaults?.roundedCornerRadius?.value;
+    const fraction = defaults?.roundedCornerFraction?.value;
+    if (
+        rule.origin !== "tool" ||
+        rule.target !== "node" ||
+        (cap === undefined && fraction === undefined) ||
+        rule.set?.cornerRadius !== undefined
+    ) {
         return rule;
     }
-    // the key is the translation's own, not a neutral property: no other reader of the rule sees it
-    return { ...rule, set: { ...rule.set, [CORNER_CAP]: cap } as StyleRule["set"] };
+    // the keys are the translation's own, not neutral properties: no other reader of the rule sees them
+    const set: Record<string, unknown> = { ...rule.set };
+    if (cap !== undefined) {
+        set[CORNER_CAP] = cap;
+    }
+    if (fraction !== undefined) {
+        set[CORNER_FRACTION] = fraction;
+    }
+    return { ...rule, set: set as StyleRule["set"] };
 }
 
 /** The element's curve through bends for each neutral one. */
@@ -1692,7 +1721,7 @@ function lengthFactors(input: TranslateInput): LengthFactors {
     let scene: number;
     const spacing = input.options.lengths === "spacing" ? programSpacing(extracted.styles.source.tool) : null;
     if (spacing !== null) {
-        scene = NGRAPH_SPRING_LENGTH / spacing;
+        scene = NGRAPH_SETTLED_SPACING / spacing;
     } else if (nodeMedian !== null) {
         scene = (nodeBase * SCENE_PER_UNIT.node) / nodeMedian;
     } else if (labelMedian !== null && sides.includes(0)) {
@@ -1717,7 +1746,7 @@ function lengthFactors(input: TranslateInput): LengthFactors {
 }
 
 /**
- * How far apart the program that wrote a file lays out two connected nodes, in the file's units.
+ * How far apart the program that wrote a file leaves the nodes of its layout once it settles, in the file's units.
  * @param tool - The program.
  * @returns The spacing, or null when the program states none.
  */
@@ -2621,25 +2650,7 @@ class KindTranslation {
      * @returns The values by element index.
      */
     #evaluate(rule: StyleRule, property: string, source: ExtractedStyles): readonly (StyleValue | null)[] {
-        const one: StyleRule = {
-            id: rule.id,
-            target: this.#kind,
-            role: rule.role,
-            origin: rule.origin,
-            where: rule.where,
-            ...(rule.set?.[property as StyleProperty] === undefined
-                ? {}
-                : { set: { [property]: rule.set[property as StyleProperty] } }),
-            ...(rule.map?.[property as StyleProperty] === undefined
-                ? {}
-                : { map: { [property]: rule.map[property as StyleProperty] } }),
-        };
-        return resolveStyles(
-            { ...source, styles: { ...source.styles, rules: [one] } },
-            this.#kind,
-            property as StyleProperty,
-            this.#input.snapshot,
-        );
+        return resolveRule(source, { ...rule, target: this.#kind }, property as StyleProperty, this.#input.snapshot);
     }
 
     /**

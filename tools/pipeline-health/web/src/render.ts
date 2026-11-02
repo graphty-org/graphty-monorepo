@@ -2,7 +2,18 @@
  * The views: the overview, the category pages, Runners, Local runs and a test's history. Each
  * function returns HTML for `main`; every API value is escaped by the text helpers.
  */
-import { budgetBar, chev, hiddenTable, jobsChart, minuteStrip, sortedBars, sparkline, treeRows } from "./charts";
+import {
+    barChart,
+    budgetBar,
+    chev,
+    hiddenTable,
+    jobsChart,
+    lineChart,
+    minuteStrip,
+    sortedBars,
+    sparkline,
+    treeRows,
+} from "./charts";
 import type {
     BarsSection,
     CategoryState,
@@ -10,6 +21,8 @@ import type {
     Cell,
     ChannelTile,
     Episode,
+    IssueRange,
+    IssuesSummary,
     JobsSection,
     Member,
     MemberRef,
@@ -75,7 +88,7 @@ import {
 export interface Here {
     page: PageId | "test";
     section?: string;
-    range: Range | SlowRange;
+    range: Range | SlowRange | IssueRange;
     q: URLSearchParams;
 }
 
@@ -90,12 +103,14 @@ export const PAGE_PATH: Record<PageId, string> = {
     releases: "/releases",
     costs: "/costs",
     "data-sources": "/data-sources",
+    issues: "/issues",
 };
 
 export const PAGE_TITLE: Record<Exclude<PageId, "overview">, string> = {
     ...CATEGORY_NAME,
     runners: "Runners",
     "local-runs": "Local runs",
+    issues: "Issues",
 };
 
 /**
@@ -199,6 +214,14 @@ export function nav(status: StatusResponse | null, fixture: boolean): string {
     };
     const sub = (links: [string, string][]): string =>
         `<ul class="sub open">${links.map(([r, n]) => `<li><a href="${href(r)}">${esc(n)}</a></li>`).join("")}</ul>`;
+    // Issues shows facts, no state: a plain item with no state bar.
+    const onIssues = cur === "issues";
+    const issuesSub = sub([
+        ["/issues/open", "Open now"],
+        ["/issues/bugs", "Bugs"],
+        ["/issues/oldest", "Oldest"],
+    ]);
+    const issuesItem = `<li><a class="ni${onIssues ? " cur" : ""}" href="${href(PAGE_PATH.issues)}"${onIssues ? ' aria-current="page"' : ""}><span class="bar"></span>Issues</a>${onIssues ? issuesSub : ""}</li>`;
     const sample = fixture ? '<p class="sample">Fixture data: the incidents of 2026-10-25, as of 23:30 UTC</p>' : "";
     return `<nav class="side" aria-label="Pages"><div class="brand">Pipeline health</div><ul>${item("overview")}${item(
         "master",
@@ -215,11 +238,14 @@ export function nav(status: StatusResponse | null, fixture: boolean): string {
             ["/flaky/hotspots", "Hotspots"],
             ["/flaky/quarantine", "Quarantine"],
         ]),
-    )}${item("releases")}${item("costs")}${item("data-sources")}</ul>${sample}</nav>`;
+    )}${item("releases")}${item("costs")}${item("data-sources")}${issuesItem}</ul>${sample}</nav>`;
 }
 
 function rangePicker(slow: boolean): string {
-    const opts: (Range | SlowRange)[] = slow ? ["7d", "28d"] : ["1h", "6h", "24h"];
+    let opts: (Range | SlowRange | IssueRange)[] = slow ? ["7d", "28d"] : ["1h", "6h", "24h"];
+    if (here.page === "issues") {
+        opts = ["28d", "all"];
+    }
     // Costs charts days while its money is always this month; a test's history only lists days.
     const label = here.page === "costs" ? "days in the charts (the money is always this month)" : "history";
     const links = opts
@@ -730,6 +756,29 @@ export const TABLES: Record<string, TableDef> = {
             ["unblock", "unblocked by"],
         ],
     },
+    open: {
+        cls: "t-issues",
+        cap: 20,
+        cols: [
+            ["type", "type"],
+            ["critical", "critical"],
+            ["high", "high"],
+            ["medium", "medium"],
+            ["low", "low"],
+            ["none", "none"],
+            ["total", "total"],
+        ],
+    },
+    oldest: {
+        cls: "t-oldest",
+        cols: [
+            ["issue", "issue"],
+            ["priority", "priority"],
+            ["title", "title"],
+            ["opened", "opened"],
+            ["status", "status"],
+        ],
+    },
 };
 
 /**
@@ -1090,13 +1139,48 @@ function sectionHead(s: Section): string {
             return h("Sources");
         case "not-set-up":
             return h("Not set up", "no writer or token yet; out of the status until it exists");
-        default:
-            return h(s.id, subText);
+        case "none":
+            return "";
+        default: {
+            const issues = issuesHead(s.id, subText);
+            return issues ? h(...issues) : h(s.id, subText);
+        }
     }
+}
+
+/**
+ * The Issues charts' bucket: a day at 28 d, a week (from Monday, UTC) over all of history.
+ * @returns The bucket's word.
+ */
+const bucketWord = (): string => (here.range === "all" ? "week" : "day");
+
+/**
+ * An Issues section's title and subtitle.
+ * @param id The section's id.
+ * @param subText The section's own sentence.
+ * @returns The title and subtitle, or undefined for a section of another page.
+ */
+function issuesHead(id: string, subText: string): [string, string] | undefined {
+    const per = `${subText}; per ${bucketWord()}`;
+    const stock = `${subText}; open at the start of each ${bucketWord()} and now`;
+    const heads: Record<string, [string, string]> = {
+        open: ["Open now, by type and priority", "a row opens GitHub's search for it"],
+        bugs: ["Open bugs by priority", stock.replace("; open", "; stacked, critical at the bottom; open")],
+        "bug-flow": ["Bugs opened vs closed", per],
+        flow: ["All issues opened vs closed", per],
+        backlog: ["Open issues by type", stock],
+        types: ["Issues opened, by type", per],
+        oldest: ["Oldest open critical and high bugs", "critical first, then the oldest first"],
+    };
+    return heads[id];
 }
 
 function sectionBody(s: Section): string {
     switch (s.kind) {
+        case "series":
+            return s.chart === "lines" || s.chart === "area"
+                ? lineChart(s, (k) => stripTags(labelText(k)))
+                : barChart(s, (k) => stripTags(labelText(k)));
         case "strip":
             return minuteStrip(s);
         case "table":
@@ -1145,6 +1229,11 @@ export function pageView(p: PageResponse): string {
     }
     const at = here.section ? p.sections.find((x) => x.id === here.section) : undefined;
     const atTitle = at ? sectionTitle(at) : "";
+    // Issues shows facts, never a state: its notes say how to read the numbers.
+    if (p.page === "issues") {
+        const notes = p.notes.map((n) => `<p class="note">${sentence(n)}</p>`).join("");
+        return header(title, crumbs, p.generated, true, true, atTitle) + notes + p.sections.map(section).join("");
+    }
     // Local runs with nothing recorded: one line says why, not a page of empty rows.
     const idle = p.page === "local-runs" && p.state === "idle" && p.members.every((m) => m.value === null);
     if (idle) {
@@ -1420,8 +1509,42 @@ export function overviewView(o: OverviewResponse): string {
         `${
             header("Pipeline health", [], o.generated) + channels + urgent(o.categories)
         }<p class="kcap" title="${esc(long)}">${LEGEND} ${trend}</p>` +
-        `<ol class="status" aria-label="Category status">${cols}</ol>` +
-        `<h2>Last 24 hours<span class="h2sub">every time an hourly or current measure went past its target: ongoing first (red, then yellow), then those not judged now, then cleared, the most recent first; the bar is the worst it reached: red past the red line, yellow past the target; 7- and 28-day measures are on their pages, not here</span></h2><div class="eps">${eps}</div>`
+        `<ol class="status" aria-label="Category status">${cols}</ol>${issuesBlock(
+            o.issues,
+        )}<h2>Last 24 hours<span class="h2sub">every time an hourly or current measure went past its target: ongoing first (red, then yellow), then those not judged now, then cleared, the most recent first; the bar is the worst it reached: red past the red line, yellow past the target; 7- and 28-day measures are on their pages, not here</span></h2><div class="eps">${eps}</div>`
+    );
+}
+
+/**
+ * "up 3 from 28 days ago", "down 3 ...", "the same as 28 days ago".
+ * @param now The count now.
+ * @param then The count 28 days ago.
+ * @returns The phrase.
+ */
+function since28d(now: number, then: number): string {
+    if (now === then) {
+        return "the same as 28 days ago";
+    }
+    return `${now > then ? "up" : "down"} ${fmtN(Math.abs(now - then))} from 28 days ago`;
+}
+
+/**
+ * The overview's Issues block: whether bugs are burning down and whether more issues open than close.
+ * @param s The summary, when the payload has one.
+ * @returns The block's HTML, or "" without a summary.
+ */
+function issuesBlock(s: IssuesSummary | undefined): string {
+    if (!s) {
+        return "";
+    }
+    const net = s.opened - s.closed;
+    const more = net > 0 ? "opened than closed" : "closed than opened";
+    const flow = net === 0 ? "as many opened as closed" : `${fmtN(Math.abs(net))} more ${more}`;
+    return (
+        `<h2>Issues<span class="h2sub">facts, not judged; details on the Issues page</span></h2>` +
+        `<p class="issl"><a href="${href(PAGE_PATH.issues)}"><b>${fmtN(s.bugs)} open bugs</b>, ${since28d(s.bugs, s.bugs28dAgo)}; ` +
+        `<b>${fmtN(s.critical)} critical</b>, ${since28d(s.critical, s.critical28dAgo)}. ` +
+        `Last 28 days: ${fmtN(s.opened)} issues opened, ${fmtN(s.closed)} closed, ${flow}.</a></p>`
     );
 }
 

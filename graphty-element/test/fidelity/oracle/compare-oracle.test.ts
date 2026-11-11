@@ -22,6 +22,7 @@ import {
 } from "./compare-oracle";
 import {
     boxOfPoints,
+    dashAsDrawn,
     outlinePaintedAsFill,
     PAINTED_OUTLINE,
     type PFill,
@@ -1547,6 +1548,33 @@ describe("an outline a program drew as a filled path", () => {
     });
 });
 
+describe("a wave round a small node", () => {
+    it("sizes the node by its body and half the wave's line, not by how far the wave swings", () => {
+        index = 0;
+        const hint: Prim["hint"] = { role: "node", id: "a", key: "a" };
+        const box = (w: number, h: number): Pt[] => [
+            [100 - w / 2, 100 - h / 2],
+            [100 + w / 2, 100 - h / 2],
+            [100 + w / 2, 100 + h / 2],
+            [100 - w / 2, 100 + h / 2],
+            [100 - w / 2, 100 - h / 2],
+        ];
+        const prims = [
+            prim({ tag: "path", corners: 4, points: box(48, 18), fill: fill("#ff0000"), hint }),
+            // as tall as twice the body, no wider than the rest of it: cx2-syn-mappings 195's wave
+            prim({
+                tag: PAINTED_OUTLINE,
+                points: box(52, 38),
+                stroke: { ...stroke("#000000", 2), dashClass: "zigzag" },
+                hint,
+            }),
+        ];
+        const node = associate(prims, 400, 300, { ...graphtyScene(), nodes: [] }).scene.nodes[0];
+        assert.closeTo(node.w, 50, 0.01);
+        assert.closeTo(node.h, 20, 0.01);
+    });
+});
+
 describe("bodies found by geometry", () => {
     it("gives a node drawn on the middle of a taller box its own shape, not the box's", () => {
         index = 0;
@@ -1730,6 +1758,55 @@ describe("what the fit, the averages and the stray match must not hide", () => {
         assert.deepEqual(r.failures["stray.extra"], ["graphty:annotation-shape#0"]);
     });
 
+    it("finds a stripe graphty draws on a node's face among the oracle's pieces of that face, and only there", () => {
+        const stripeAt = (y0: number, y1: number): ReturnType<typeof compareOracle> => {
+            const o = sceneOf("oracle", 600, 400, grid());
+            o.nodes[0].faces = [
+                { box: { x0: 80, y0: 80, x1: 120, y1: 90 }, color: "#ff0000" },
+                { box: { x0: 80, y0: 90, x1: 120, y1: 120 }, color: "#0000ff" },
+            ];
+            const g = sceneOf("graphty", 600, 400, grid());
+            g.strays = [
+                {
+                    index: 0,
+                    tag: "annotation-shape",
+                    kind: "shape",
+                    box: { x0: 80, y0, x1: 120, y1 },
+                    fill: null,
+                    stroke: null,
+                    text: null,
+                },
+            ];
+            return compareOracle("t", o, g);
+        };
+        assert.notInclude(failing(stripeAt(80, 90)), "stray.extra");
+        assert.deepEqual(stripeAt(300, 330).failures["stray.extra"], ["graphty:annotation-shape#0"]);
+    });
+
+    it("fails a piece of a node's face in another color that graphty draws nowhere (#6176)", () => {
+        // a node filled side by side in two colors: its own red, judged as its fill, and a blue stripe, which graphty
+        // draws as an annotation over the face, or not at all
+        const judge = (faces: NonNullable<PNode["faces"]>, strays: PScene["strays"] = []): string[] => {
+            const o = sceneOf("oracle", 600, 400, grid());
+            o.nodes[0].faces = faces;
+            return (
+                compareOracle("t", o, { ...sceneOf("graphty", 600, 400, grid()), strays }).failures["stray.present"] ??
+                []
+            );
+        };
+        const red = { box: { x0: 80, y0: 80, x1: 100, y1: 120 }, color: "#ff0000" };
+        const stripe = { x0: 100, y0: 80, x1: 120, y1: 120 };
+        assert.deepEqual(judge([red, { box: stripe, color: "#0000ff" }]), ["face@100,80,120,120"]);
+        const annotation = { index: 0, tag: "annotation-shape", kind: "shape" as const, box: stripe };
+        assert.deepEqual(
+            judge([red, { box: stripe, color: "#0000ff" }], [{ ...annotation, fill: null, stroke: null, text: null }]),
+            [],
+        );
+        // pieces drawn over one another are no fill in pieces: a drop shadow under the face, an overlay on it
+        const shadow = { box: { x0: 84, y0: 84, x1: 124, y1: 124 }, color: "#c8c8c8" };
+        assert.deepEqual(judge([{ box: { x0: 80, y0: 80, x1: 120, y1: 120 }, color: "#ff0000" }, shadow]), []);
+    });
+
     it("fails words graphty draws that the program draws nowhere near, a body-less node's label among them", () => {
         const o = sceneOf("oracle", 600, 400, grid());
         o.texts = [text("kept words", 300, 200)];
@@ -1846,6 +1923,20 @@ describe("what the fit, the averages and the stray match must not hide", () => {
         assert.strictEqual(
             r(dashedWith("oracle", [5, 2], 1), dashedWith("graphty", [5.5, 2.1], 1))["edge.dashPeriod"].passRate,
             1,
+        );
+        // yEd's dotted line, 0,12 under round caps at width 3: dots a width long, not nothing, so a line of those passes
+        // and graphty's denser dots still fail
+        const dots = dashAsDrawn([0, 12], 3, "round");
+        assert.deepEqual(dots, [3, 9]);
+        assert.deepEqual(dashAsDrawn([0, 12], 3, "butt"), [0, 12]);
+        assert.deepEqual(dashAsDrawn([4], 1, "square"), [5, 3]);
+        assert.strictEqual(
+            r(dashedWith("oracle", dots, 1), dashedWith("graphty", [3, 9], 1))["edge.dashPeriod"].passRate,
+            1,
+        );
+        assert.strictEqual(
+            r(dashedWith("oracle", dots, 1), dashedWith("graphty", [2.4, 1.2], 1))["edge.dashPeriod"].passRate,
+            0,
         );
         // Graphviz's normalnormal, two heads in a row, drawn as one
         assert.strictEqual(

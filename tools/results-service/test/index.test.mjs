@@ -11,6 +11,7 @@ import { describe, it } from "node:test";
 
 import { failureHashes as ledgerHashes } from "../../test-ledger.mjs";
 import { failureHashes, issueKey } from "../src/signature.js";
+import { HISTORY_INVOCATIONS } from "../src/queries.js";
 import { AUDIENCE, handle } from "../src/service.js";
 import { d1 } from "./d1-shim.mjs";
 
@@ -603,6 +604,19 @@ describe("GET /v1/plan", () => {
         assert.deepEqual(flat.fileMs, { [X]: 106 });
         assert.equal((await plan(call, { variants: BROWSER, inputs: "k1" })).body.order, undefined);
     });
+
+    it("reads per-file durations from the variant's newest invocations only", async () => {
+        const { call, env } = service();
+        const s = seed(env);
+        s.inv("oldest", { at: NOW - 30 * DAY });
+        s.file("oldest", "only-old.test.ts", 5);
+        for (let i = 0; i < HISTORY_INVOCATIONS; i++) {
+            s.inv(`n${i}`, { at: NOW - DAY + i });
+            if (i < 3) s.file(`n${i}`, X, 200);
+        }
+        const v = (await plan(call, { variants: BROWSER, inputs: "k1" })).body.variants[BROWSER];
+        assert.deepEqual(v.fileMs, { [X]: 200 });
+    });
 });
 
 describe("POST /v1/base-checks", () => {
@@ -842,6 +856,11 @@ describe("flaky tests from master's records", () => {
         await call("POST", "/v1/invocations", { token, body: { ...failing("4010.1.gpu.1"), ...gpu } });
         const gpuPass = { ...passing("4010.1.gpu.2"), ...gpu };
         assert.deepEqual((await call("POST", "/v1/invocations", { token, body: gpuPass })).body.flaky, []);
+        // nor a style fidelity slice: a sample judged differently on the same inputs is a determinism defect (#4270)
+        const fidelity = { variant: "graphty-element-fidelity|flags=off|whole" };
+        await call("POST", "/v1/invocations", { token, body: { ...failing("4010.1.fid.1"), ...fidelity } });
+        const fidelityPass = { ...passing("4010.1.fid.2"), ...fidelity };
+        assert.deepEqual((await call("POST", "/v1/invocations", { token, body: fidelityPass })).body.flaky, []);
         assert.equal(rows("SELECT * FROM quarantine").length, 0);
     });
 

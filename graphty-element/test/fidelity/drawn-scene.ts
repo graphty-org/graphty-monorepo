@@ -32,6 +32,7 @@ import type { ArrowCap, ArrowCapBatch } from "../../src/meshes/ArrowCapBatch";
 import { JOIN_FLOATS_PER_PIECE } from "../../src/meshes/edgeJoinShader";
 import type { EdgeLineBatch } from "../../src/meshes/EdgeLineBatch";
 import { readLabelTable } from "../../src/meshes/labelTable";
+import { pointLists } from "../../src/meshes/nodeDecoration";
 import type { NodeDecorationPiece } from "../../src/meshes/NodeDecorationMesh";
 import { NodeMesh } from "../../src/meshes/NodeMesh";
 import { projectedVertices } from "../../src/meshes/NodeShapeGeometry";
@@ -42,6 +43,7 @@ import { type LineOptions, measureLine } from "../../src/meshes/RichTextParser";
 import { pixelsPerUnit } from "../../src/meshes/screenSize";
 import { convexHull, isFlatShape, piecesThickness, type WaveShape } from "../../src/meshes/shapeOutlines";
 import type { Node } from "../../src/Node";
+import { FIGURE_FILLS, twiceArea } from "./oracle/primitives";
 import { spansAlongCenters } from "./pattern-spans";
 
 /**
@@ -235,6 +237,9 @@ interface NodeInternals {
     drawnStyle: NodeStyleConfig | null;
     decorationPieces: readonly NodeDecorationPiece[];
     tableTexts: readonly unknown[] | null;
+    shadow: readonly AbstractMesh[];
+    underlay: AbstractMesh | null;
+    overlay: AbstractMesh | null;
 }
 
 /** A piece a node draws over its face, on screen: a body piece with its fill. */
@@ -274,6 +279,7 @@ function readTableLabel(node: Node, p: Projector): DrawnLabel | null {
         },
         textBox: null,
         lineCount: cells.reduce((sum, c) => sum + c.lineCount, 0),
+        tall: cells.flatMap((c) => c.tall ?? c.text.split("\n").map(() => true)),
         background: null,
     };
 }
@@ -452,6 +458,17 @@ function materialColor(material: Material | null): { rgb: Color3; alpha: number;
     return null;
 }
 
+/**
+ * The color and opacity a line batch draws one slot in, for a batch that keeps them per slot.
+ * @param batch - the batch
+ * @param slot - the slot
+ * @returns its color and opacity as {@link materialColor} reads a material's, or null when the material holds them
+ */
+function slotColor(batch: EdgeLineBatch, slot: number): { rgb: Color3; alpha: number; texture: boolean } | null {
+    const rgba = batch.colorOf(slot);
+    return rgba === null ? null : { rgb: new Color3(rgba[0], rgba[1], rgba[2]), alpha: rgba[3], texture: false };
+}
+
 const runsText = (runs: readonly (readonly TextSegment[])[]): string =>
     runs.map((line) => line.map((run) => run.text).join("")).join("\n");
 
@@ -481,10 +498,17 @@ export interface DrawnLabel {
     nodeSizeRule?: { acrossPx: number; min: number; hidden: boolean };
     /** How many lines the words are drawn on. */
     lineCount: number;
+    /**
+     * For each line of `text`, whether it is drawn a line tall: a blank line holding no run takes no height (one
+     * after the last words always, one before or between them unless the label keeps blank lines). Unset, every line.
+     */
+    tall?: readonly boolean[];
     /** How the lines are aligned. */
     align: "start" | "middle" | "end";
     /** The outline stroked round the letters, its width outside them on screen, or null. */
     outline: { color: string; opacity: number; width: number } | null;
+    /** The outlines of the cells of the table the label is laid out as (`label.table`), on screen; empty for none. */
+    cells?: { x0: number; y0: number; x1: number; y1: number }[];
     /** The box drawn behind the words, or null when none shows. */
     background: {
         box: { x0: number; y0: number; x1: number; y1: number };
@@ -628,7 +652,8 @@ export function readLabel(label: RichTextLabel | null | undefined, p: Projector)
     const [leadAbove, leadBelow] = known ? leadingOf(label, opt) : [0, 0];
     const textBox = known
         ? onScreen(
-              inner.contentArea.x + (opt.marginLeft ?? 0) + pad,
+              // where the words start: a box wider than they are holds them to one side or its middle
+              label.textBounds.left * dims.width,
               inner.contentArea.y + (opt.marginTop ?? 0) + pad + leadAbove,
               inner.textSize.width,
               inner.textSize.height - leadAbove - leadBelow,
@@ -659,7 +684,9 @@ export function readLabel(label: RichTextLabel | null | undefined, p: Projector)
         opacity: textColor.alpha * planeAlpha,
         ...nodeSizeRuleOf(label),
         lineCount,
+        tall: label.textRuns.map((line) => line.length > 0),
         align,
+        cells: label.tableFrames.map((f) => onScreen(f.x, f.y, f.width, f.height)),
         outline:
             outlineCss === null || outlineCss.alpha <= 0 || !((opt.textOutlineWidth ?? 0) > 0)
                 ? null
@@ -707,7 +734,14 @@ export interface DrawnNode {
      * The ramp the texture is painted with, as the node's style asked its renderer for it (NodeMesh paints its stops
      * evenly, a linear one along `direction` degrees on the upright texture, clockwise from +x on screen), or null.
      */
-    ramp: { kind: "linear" | "radial"; colors: string[]; direction: number | null; stops?: number[] } | null;
+    ramp: {
+        kind: "linear" | "radial";
+        colors: string[];
+        direction: number | null;
+        stops?: number[];
+        /** A radial ramp's middle, in fractions of the node's box, when its style moves it. */
+        center?: [number, number];
+    } | null;
     instanceColor: boolean;
     visible: boolean;
     /**
@@ -729,10 +763,23 @@ export interface DrawnNode {
     innerBorder?: DrawnBorder | null;
     /** The outer ring (Cytoscape.js's outline) and how far its inner edge is out from the fill, or null for none. */
     outer?: { border: DrawnBorder; gapPx: number; ringsPx?: number } | null;
+    /**
+     * Where the node's face has a dent (Pajek's man, woman and cross, a star), the edges of its outline on screen, in
+     * render pixels, as the oracle's side reads a figure (`figureOf`); absent for any other shape, a solid's included.
+     */
+    figure?: [Xy, Xy][];
     /** What the node draws over its face: its pie slices, stripes and image, each piece's screen box. */
-    pieces: { kind: "shape" | "image"; box: ScreenBox }[];
+    pieces: { kind: "shape" | "image"; box: ScreenBox; fill?: string }[];
+    /** The shadow drawn beneath the node (`shadow`), out to the edge of its soft edge, its screen box; absent for none. */
+    shadow?: ScreenBox;
+    /** The filled shapes drawn beneath and over the node (`underlay`, `overlay`), each its screen box and color. */
+    halos?: { box: ScreenBox; fill: string }[];
     /** The image a node with no body draws as itself (vis-network's image nodes), its screen box; absent for none. */
     picture?: ScreenBox;
+    /** A picture graph-io drew for what a program draws piece by piece over a node: its box and its URL. */
+    svgPicture?: { box: ScreenBox; src: string };
+    /** The closed line it draws over its face that is no outline of its own (`readInnerLine`), its box; absent for none. */
+    faceLine?: ScreenBox;
     label: DrawnLabel | null;
     /**
      * The label of a node that draws it as a table (`shape.labelTable`), read off the table's cells, or null for
@@ -795,6 +842,49 @@ function readTableOutline(node: Node, p: Projector): DrawnBorder | null {
         style: "solid",
         screen: false,
         opacity: css.alpha * (drawnStyle?.border?.opacity ?? 1),
+    };
+}
+
+/**
+ * The closed line a node with no border draws over its face (`shape.lines`, a bevel's), in the border's color, and
+ * where it runs on screen. One that boxes half of the node or more is the outline a program's drawing of it shows; one
+ * that boxes less, as an outline of the node's own must not (`PART_OF_BODY`), is a mark on its face, which the oracle's
+ * reading leaves a stray.
+ * @param node - the node
+ * @param p - the projector
+ * @returns the line, its box (its points' box on screen) and whether it is the node's outline, or null when the node
+ * draws no such line
+ */
+function readInnerLine(node: Node, p: Projector): { border: DrawnBorder; box: ScreenBox; outline: boolean } | null {
+    const { drawnStyle } = node as unknown as NodeInternals;
+    const shape = drawnStyle?.shape;
+    const lists = pointLists(shape?.lines);
+    const [first, last] = [lists[0]?.[0], lists[0]?.at(-1)];
+    const closed = lists.length === 1 && first !== undefined && first.join() === last?.join();
+    const width = shape?.lineWidth ?? 0;
+    const color = drawnStyle?.border?.color;
+    if (!closed || !(width > 0) || typeof color !== "string") {
+        return null;
+    }
+    const unitPx = NodeMesh.extentPerSize(shape) * p.pxPerWorld(node.mesh.getAbsolutePosition());
+    const box = p.box(node.mesh);
+    const [w, h] = [box.x1 - box.x0, box.y1 - box.y0];
+    const xs = lists[0].map((q) => (box.x0 + box.x1) / 2 + (q[0] * w) / 2 + q[1] * unitPx);
+    // a point's y runs up, the screen's down
+    const ys = lists[0].map((q) => (box.y0 + box.y1) / 2 - (q[2] * h) / 2 - q[3] * unitPx);
+    const at = { ...box, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    const css = cssColor(color);
+    return {
+        border: {
+            color: css.hex,
+            widthPx: width * unitPx,
+            lineWidthPx: null,
+            style: "solid",
+            screen: false,
+            opacity: css.alpha * (drawnStyle?.border?.opacity ?? 1),
+        },
+        box: at,
+        outline: (at.x1 - at.x0) * (at.y1 - at.y0) >= 0.5 * w * h,
     };
 }
 
@@ -1084,6 +1174,32 @@ function frontFace(mesh: AbstractMesh): {
     return { area, points: [...points.values()], triangles, boundary };
 }
 
+/** Each node mesh's front outline where it has a dent, in its own units; null where it has none (`readFigure`). */
+const figureEdges = new WeakMap<AbstractMesh, { a: Xyz; b: Xyz }[] | null>();
+
+/**
+ * A node's figure on screen (`DrawnNode.figure`): the edges of its front face's outline, where that face fills under
+ * `FIGURE_FILLS` of its convex hull, as the oracle's side tells a figure (`figureOf`).
+ * @param mesh - the node's mesh
+ * @param p - the projector
+ * @returns the edges in render pixels, or undefined for a shape with no dent
+ */
+function readFigure(mesh: AbstractMesh, p: Projector): [Xy, Xy][] | undefined {
+    const source = sourceOf(mesh);
+    let edges = figureEdges.get(source);
+    if (edges === undefined) {
+        const { area, points, boundary } = frontFace(source);
+        // a dent as `dented` tells one, by the area the face's triangles cover (its edges come in no order)
+        const hull = convexHull(points.map((q) => [q[0], q[1]] as const));
+        edges = area > 0 && 2 * area < FIGURE_FILLS * twiceArea(hull) ? boundary : null;
+        figureEdges.set(source, edges);
+    }
+    return edges?.map((e) => {
+        const [a, b] = onScreen(mesh, [e.a, e.b], p);
+        return [a, b];
+    });
+}
+
 /**
  * How thick the band a ring's front face draws is on screen: twice its area over the length of its edges, both measured
  * on screen. A band of one width all round, the ring's own offset of the fill's outline, is exactly that width
@@ -1161,6 +1277,63 @@ function readOuterBorder(node: Node, p: Projector): { border: DrawnBorder; gapPx
 }
 
 /**
+ * The screen box of the shadow drawn beneath a node: its outermost layer, out to where its soft edge ends.
+ * @param node - the node
+ * @param p - the projector
+ * @returns the box, or null for a node that draws no shadow
+ */
+function readShadow(node: Node, p: Projector): ScreenBox | null {
+    const [outer] = (node as unknown as NodeInternals).shadow;
+    return outer === undefined ? null : meshBox(outer, p);
+}
+
+/**
+ * The filled shapes drawn beneath (`underlay`) and over (`overlay`) a node, each its screen box and color: shapes of
+ * their own round the node, as Cytoscape.js draws them.
+ * @param node - the node
+ * @param p - the projector
+ * @returns the shapes, none for a node that draws neither
+ */
+function readHalos(node: Node, p: Projector): { box: ScreenBox; fill: string }[] {
+    const { underlay, overlay } = node as unknown as NodeInternals;
+    return [underlay, overlay].flatMap((mesh) => {
+        const box = mesh === null ? null : meshBox(mesh, p);
+        const material = mesh instanceof InstancedMesh ? mesh.sourceMesh.material : null;
+        return box === null || !(material instanceof StandardMaterial)
+            ? []
+            : [{ box, fill: hex(material.emissiveColor) }];
+    });
+}
+
+/**
+ * The screen box of a flat mesh drawn beside a node, from its world bounds in the plane.
+ * @param mesh - the mesh
+ * @param p - the projector
+ * @returns the box, or null for a mesh not drawn
+ */
+function meshBox(mesh: AbstractMesh, p: Projector): ScreenBox | null {
+    if (mesh.isDisposed() || !mesh.isEnabled()) {
+        return null;
+    }
+    mesh.computeWorldMatrix(true);
+    const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+    const corners = [
+        p.point(new Vector3(min.x, min.y, min.z)),
+        p.point(new Vector3(max.x, min.y, min.z)),
+        p.point(new Vector3(min.x, max.y, min.z)),
+        p.point(new Vector3(max.x, max.y, min.z)),
+    ];
+    return {
+        x0: Math.min(...corners.map((c) => c.x)),
+        x1: Math.max(...corners.map((c) => c.x)),
+        y0: Math.min(...corners.map((c) => c.y)),
+        y1: Math.max(...corners.map((c) => c.y)),
+        near: Math.min(...corners.map((c) => c.depth)),
+        far: Math.max(...corners.map((c) => c.depth)),
+    };
+}
+
+/**
  * How far a node's border position drew its fill in from its size, in screen pixels, whether or not the border
  * itself is shown (`NodeMesh.borderFit`): nothing for a border outside the size, half the ring for one centered on
  * it, the ring for one inside it, half the ring for one inside it at opacity 0.
@@ -1193,19 +1366,36 @@ function readInset(node: Node, p: Projector): number {
  */
 function rampOf(node: Node): DrawnNode["ramp"] {
     const color = (node as unknown as NodeInternals).drawnStyle?.texture?.color as
-        { colorType?: string; colors?: unknown[]; direction?: unknown; stops?: unknown[] } | undefined;
+        | {
+              colorType?: string;
+              colors?: unknown[];
+              direction?: unknown;
+              stops?: unknown[];
+              radius?: unknown;
+              centerX?: unknown;
+              centerY?: unknown;
+          }
+        | undefined;
     if (color?.colorType !== "gradient" && color?.colorType !== "radial-gradient") {
         return null;
     }
     const colors = (color.colors ?? []).flatMap((c) => (typeof c === "string" ? [c.toLowerCase()] : []));
+    const written =
+        color.stops?.length === colors.length && color.stops.every((t) => typeof t === "number") ? color.stops : null;
+    // a radial gradient reaching `radius` halves of the node's side: its stops, in halves of the side as the oracle's
+    // picture is read
+    const radius = color.colorType === "radial-gradient" && typeof color.radius === "number" ? color.radius : 1;
+    const last = Math.max(colors.length - 1, 1);
+    const stops = radius === 1 ? written : (written ?? colors.map((_, i) => i / last)).map((t) => t * radius);
     return colors.length === 0
         ? null
         : {
               kind: color.colorType === "gradient" ? "linear" : "radial",
               colors,
               direction: color.colorType === "gradient" && typeof color.direction === "number" ? color.direction : null,
-              ...(color.stops?.length === colors.length && color.stops.every((t) => typeof t === "number")
-                  ? { stops: color.stops }
+              ...(stops === null ? {} : { stops }),
+              ...(typeof color.centerX === "number" || typeof color.centerY === "number"
+                  ? { center: [Number(color.centerX ?? 0.5), Number(color.centerY ?? 0.5)] as [number, number] }
                   : {}),
           };
 }
@@ -1245,7 +1435,8 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
     // a node with an outer border (Cytoscape.js's outline) shows that ring as its outline: the node is drawn out to
     // its inner edge, past the border and the gap, and the ring is its stroke
     const own = readBorder(node, p);
-    const border = outer?.border ?? own;
+    const inner = readInnerLine(node, p);
+    const border = outer?.border ?? own ?? (inner?.outline === true ? inner.border : null);
     const grow = outer?.gapPx ?? 0;
     // A node whose fill is transparent (Graphviz's default, unfilled shape) still draws its outline.
     const ownFace = (mesh.isVisible && source.visibility > 0) || border !== null;
@@ -1256,10 +1447,13 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
         ownFace || (node as unknown as NodeInternals).tableTexts === null
             ? []
             : pieces.filter((piece) => piece.kind === "body" && piece.fill !== undefined);
-    const shown = ownFace || tableBody.length > 0;
+    const imagePiece = pieces.find((piece) => piece.kind === "image");
+    // a node drawn as its picture alone, with no fill and no border (yEd's image and SVG nodes), is drawn all the same
+    const shown = ownFace || tableBody.length > 0 || imagePiece !== undefined;
     // a node with no body draws nothing of its own but what is over its face: drawn as its image (vis-network's
     // image nodes)
-    const picture = faces ? undefined : pieces.find((piece) => piece.kind === "image");
+    const picture = faces ? undefined : imagePiece;
+    const imageSrc = drawnStyle?.image?.src ?? "";
     // the further pieces of its body (`shape.parts`) are the node, as a program draws a glyph of several pieces
     const body = pieces.filter((piece) => piece.kind === "body").map((piece) => piece.box);
     const drawnOwn: ScreenBox = picture?.box ?? {
@@ -1287,6 +1481,8 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
     // a body drawn off its position (a glyph above its baseline, in pieces) is placed by its box, as a program's is
     const offCenter = body.length > 0 || drawnStyle?.shape?.stretchPoints === false;
     const placedBy = picture?.box ?? (offCenter ? drawnBox : null);
+    const figure = faces ? readFigure(mesh, p) : undefined;
+    const shadow = readShadow(node, p);
     return {
         x: placedBy === null ? center.x : (placedBy.x0 + placedBy.x1) / 2,
         y: placedBy === null ? center.y : (placedBy.y0 + placedBy.y1) / 2,
@@ -1316,9 +1512,22 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
         }),
         // the image of a node with no body is the node itself
         ...(picture === undefined ? {} : { picture: picture.box }),
+        ...(imagePiece !== undefined && imageSrc.includes("data-node-drawing")
+            ? { svgPicture: { box: imagePiece.box, src: imageSrc } }
+            : {}),
+        ...(figure === undefined ? {} : { figure }),
+        ...(shadow === null ? {} : { shadow }),
+        halos: readHalos(node, p),
+        ...(inner === null || inner.outline || own !== null || outer !== null ? {} : { faceLine: inner.box }),
         pieces: pieces
             .filter((piece) => piece !== picture && piece.kind !== "body")
-            .map((piece) => ({ kind: piece.kind as "shape" | "image", box: piece.box })),
+            .map((piece) => ({
+                kind: piece.kind as "shape" | "image",
+                box: piece.box,
+                ...(piece.fill === undefined
+                    ? {}
+                    : { fill: hex({ r: piece.fill.rgb[0], g: piece.fill.rgb[1], b: piece.fill.rgb[2] }) }),
+            })),
         // its only picture its glyph, where it asks for no image (an image node that drew none is still a node)
         faceless: drawnStyle?.shape?.type === "none" && (drawnStyle.image?.src ?? "") === "",
         glyph:
@@ -1547,7 +1756,8 @@ function readBand(batch: EdgeLineBatch | null, slots: readonly number[], p: Proj
     }
     const [a, b] = batch.endsOf(slots[0]);
     const mid = a.add(b).scale(0.5);
-    const m = materialColor(batch.mesh.material);
+    const own = slotColor(batch, slots[0]);
+    const m = own ?? materialColor(batch.mesh.material);
     const meta = batch.mesh.metadata as {
         lineOpacity?: number;
         joinedLine?: boolean;
@@ -1560,7 +1770,7 @@ function readBand(batch: EdgeLineBatch | null, slots: readonly number[], p: Proj
         ? null
         : {
               color: hex(m.rgb),
-              opacity: (meta?.lineOpacity ?? m.alpha) * visibility,
+              opacity: (own?.alpha ?? meta?.lineOpacity ?? m.alpha) * visibility,
               width: lineThickness(batch.mesh, mid, p),
               ...(pattern === undefined ? {} : { pattern }),
           };
@@ -1600,7 +1810,9 @@ export function readEdge(edge: Edge, p: Projector): DrawnEdge {
         const mid = world[Math.floor(world.length / 2)] ?? Vector3.Zero();
         thicknessPx = lineThickness(batch.mesh, mid, p);
         screenFloored = thicknessPx > 0 && thicknessPx <= screenFloorOf(batch.mesh);
-        const m = materialColor(batch.mesh.material);
+        // a batch keyed by shape draws each slot in its own color and opacity
+        const own = slots.length > 0 ? slotColor(batch, slots[0]) : null;
+        const m = own ?? materialColor(batch.mesh.material);
         color = m ? hex(m.rgb) : null;
         // A flat line's style opacity, not its material's alpha: a sub-pixel line is drawn one pixel
         // wide with its alpha scaled by its width, the same ink as its own width at full opacity.
@@ -1612,7 +1824,7 @@ export function readEdge(edge: Edge, p: Projector): DrawnEdge {
         // a dashed or dotted line through bends or round a loop is a joined line that draws its own pattern
         pattern = meta?.pattern?.kind ?? null;
         dashPx = joinedDashes(batch, slots, meta?.pattern, mid, p);
-        const styled = meta?.lineOpacity;
+        const styled = own?.alpha ?? meta?.lineOpacity;
         // A joined line's shader draws its own `opacity` and never reads the mesh's visibility, which
         // it sets only to be drawn in the transparent pass, so the visibility is not ink.
         const visibility = meta?.joinedLine === true ? 1 : batch.mesh.visibility;
@@ -1639,6 +1851,9 @@ export function readEdge(edge: Edge, p: Projector): DrawnEdge {
         color = cssColor(fields.color).hex;
         ({ opacity } = fields);
         dashPx = elementDashes(pm.elements, p);
+    } else if ((edge as unknown as { pulled: { run: unknown[] | null } | null }).pulled?.run === null) {
+        // a straight line pulled from the row table (`PulledLineBatch`) runs between its two node centres
+        world = [edge.srcNode.drawnPosition, edge.dstNode.drawnPosition];
     }
     // An arrow is part of the edge as drawn: its tip, not the line it caps, is where the edge ends.
     // The line stops short of a tip by the arrow's length, which on a short edge between two ports
@@ -1733,6 +1948,8 @@ export interface DrawnAnnotation {
     box: ScreenBox;
     /** An arrow's heads, each one's screen box. */
     heads?: ScreenBox[];
+    /** A piece over a node's face: its color. */
+    fill?: string;
 }
 
 /**
@@ -1801,7 +2018,14 @@ export function readDrawn(graph: Graph): DrawnGraph {
         edges.set(id, readEdge(edge, p));
     }
     // what a node draws over its face is drawn beside the node's own shape, as a file annotation is
-    const pieces = [...nodes.values()].flatMap((n) => (n.shown ? n.pieces : []));
+    // and so is the shadow it draws beneath itself, a picture of its own as a program's soft shadow is
+    const shown = [...nodes.values()].filter((n) => n.shown);
+    const pieces = [
+        ...shown.flatMap((n) => n.pieces),
+        ...shown.flatMap((n) => (n.shadow === undefined ? [] : [{ kind: "image" as const, box: n.shadow }])),
+        // and so are the shapes it draws beneath and over itself (Cytoscape.js's underlay and overlay)
+        ...shown.flatMap((n) => (n.halos ?? []).map((h) => ({ kind: "shape" as const, ...h }))),
+    ];
     return {
         nodes,
         edges,

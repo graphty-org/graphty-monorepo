@@ -13,8 +13,6 @@ const no = (notOffered: string): Home => ({ notOffered });
 
 /** A channel golden added after the unified Style panel was designed; the panel has no row for it yet. */
 const NOT_PLACED = no("added to graphty-element after the Style panel's design; no row for it yet");
-/** A node's 3D model or picture: put on nodes by dropping a file on the canvas; the panel has no row for it yet. */
-const MODEL = no("set by dropping a model or a picture on the canvas; the Style panel has no row for it yet");
 /** A label's font, weight or italic as its own channel; the panel sets them inside the label style. */
 const TEXT_FIELD = no("the panel sets it inside the label style, Label settings, Type");
 
@@ -23,13 +21,13 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.color": at("Nodes, Fill, Color"),
     "node.size": at("Nodes, Shape, Size"),
     "node.shape": at("Nodes, Shape, Shape"),
-    "node.model": MODEL,
-    "node.modelSourceUp": MODEL,
-    "node.modelTurn": MODEL,
-    "node.modelTint": MODEL,
-    "node.modelFit": MODEL,
-    "node.modelCenter": MODEL,
-    "node.texture": MODEL,
+    "node.model": at("Nodes, Shape, Model... (the node-models experiment)"),
+    "node.modelSourceUp": at("Nodes, Shape, Model settings, Up (node-models)"),
+    "node.modelTurn": at("Nodes, Shape, Model settings, Turn (node-models)"),
+    "node.modelTint": at("Nodes, Shape, Model settings, Color (node-models)"),
+    "node.modelFit": at("Nodes, Shape, Model settings, Fit (node-models)"),
+    "node.modelCenter": at("Nodes, Shape, Model settings, Center (node-models)"),
+    "node.texture": at("Nodes, Fill, Picture (node-models)"),
     "node.opacity": at("Nodes, Fill, Color opacity (its own line when it varies by a value)"),
     "node.wireframe": at("Nodes, Shape, Wireframe (on with a low-detail mesh)"),
     "node.meshDetail": no("no row of its own: Shape's Wireframe row writes it low with the wireframe"),
@@ -151,6 +149,8 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.labelShiftX": NOT_PLACED,
     "node.labelShiftY": NOT_PLACED,
     "node.labelShiftOf": NOT_PLACED,
+    "node.labelGapOf": NOT_PLACED,
+    "node.labelBox": NOT_PLACED,
     "node.borderScreenWidth": NOT_PLACED,
     "node.borderOpacity": NOT_PLACED,
     "node.borderPosition": NOT_PLACED,
@@ -162,6 +162,14 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.outerBorderStyle": NOT_PLACED,
     "node.outerBorderOffset": NOT_PLACED,
     "node.outerBorderCount": NOT_PLACED,
+    "node.raisedBorderWidth": NOT_PLACED,
+    "node.raisedBorderLightColor": NOT_PLACED,
+    "node.raisedBorderDarkColor": NOT_PLACED,
+    "node.shadowColor": NOT_PLACED,
+    "node.shadowOpacity": NOT_PLACED,
+    "node.shadowBlur": NOT_PLACED,
+    "node.shadowOffsetX": NOT_PLACED,
+    "node.shadowOffsetY": NOT_PLACED,
     "node.underlayColor": NOT_PLACED,
     "node.underlayOpacity": NOT_PLACED,
     "node.underlayPadding": NOT_PLACED,
@@ -182,6 +190,8 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.shapeTexts": NOT_PLACED,
     "node.labelTable": NOT_PLACED,
     "node.shapeLineWidth": NOT_PLACED,
+    "node.shapeLineHaloColor": NOT_PLACED,
+    "node.shapeLineHaloWidth": NOT_PLACED,
     "node.labelFit": NOT_PLACED,
     "node.labelPaddingX": NOT_PLACED,
     "node.labelPaddingY": NOT_PLACED,
@@ -194,6 +204,9 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.gradientColors": NOT_PLACED,
     "node.gradientStops": NOT_PLACED,
     "node.gradientKind": NOT_PLACED,
+    "node.gradientCenterX": NOT_PLACED,
+    "node.gradientCenterY": NOT_PLACED,
+    "node.gradientRadius": NOT_PLACED,
     "node.image": NOT_PLACED,
     "node.imageFallback": NOT_PLACED,
     "node.imageFit": NOT_PLACED,
@@ -225,6 +238,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.pieOffsetY": NOT_PLACED,
     "node.stripeColors": NOT_PLACED,
     "node.stripeSizes": NOT_PLACED,
+    "node.stripeFrame": NOT_PLACED,
     "node.stripeOpacities": NOT_PLACED,
     "node.stripeDirection": NOT_PLACED,
     "node.stripeSize": NOT_PLACED,
@@ -245,6 +259,10 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.chartBorderColor": NOT_PLACED,
     "node.chartBorderWidth": NOT_PLACED,
     "edge.minScreenWidth": NOT_PLACED,
+    "edge.fadeEnd": at("Edges, Line, Fade end (the cosmograph experiment)"),
+    "edge.fadeStart": at("Edges, Line, Fade end, Fade start (the cosmograph experiment)"),
+    "edge.fadeOpacity": at("Edges, Line, Fade end, Fade opacity (the cosmograph experiment)"),
+    "edge.blending": at("Edges, Line, Blending (the cosmograph experiment)"),
     "edge.outlineColor": NOT_PLACED,
     "edge.outlineWidth": NOT_PLACED,
     "edge.outlineOpacity": NOT_PLACED,
@@ -260,6 +278,8 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.gradientKind": NOT_PLACED,
     "edge.waveAmplitude": NOT_PLACED,
     "edge.wavePeriod": NOT_PLACED,
+    "edge.dashLength": NOT_PLACED,
+    "edge.dashGap": NOT_PLACED,
     "edge.fanSpacing": NOT_PLACED,
     "edge.fanned": NOT_PLACED,
     "edge.bendCurve": NOT_PLACED,
@@ -271,6 +291,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.targetPort": NOT_PLACED,
     "edge.arrowHeadWidth": NOT_PLACED,
     "edge.arrowHeadSide": NOT_PLACED,
+    "edge.arrowHeadOutlineWidth": NOT_PLACED,
     "edge.arrowHeadPosition": NOT_PLACED,
     "edge.arrowHeadGap": NOT_PLACED,
     "edge.arrowHeadStack": NOT_PLACED,
@@ -285,6 +306,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.arrowHeadTextOffsetY": NOT_PLACED,
     "edge.arrowTailWidth": NOT_PLACED,
     "edge.arrowTailSide": NOT_PLACED,
+    "edge.arrowTailOutlineWidth": NOT_PLACED,
     "edge.arrowTailPosition": NOT_PLACED,
     "edge.arrowTailGap": NOT_PLACED,
     "edge.arrowTailStack": NOT_PLACED,
@@ -301,6 +323,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.arrowMiddleHeadSize": NOT_PLACED,
     "edge.arrowMiddleHeadWidth": NOT_PLACED,
     "edge.arrowMiddleHeadSide": NOT_PLACED,
+    "edge.arrowMiddleHeadOutlineWidth": NOT_PLACED,
     "edge.arrowMiddleHeadPosition": NOT_PLACED,
     "edge.arrowMiddleHeadColor": NOT_PLACED,
     "edge.arrowMiddleHeadOpacity": NOT_PLACED,
@@ -309,6 +332,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.arrowMiddleTailSize": NOT_PLACED,
     "edge.arrowMiddleTailWidth": NOT_PLACED,
     "edge.arrowMiddleTailSide": NOT_PLACED,
+    "edge.arrowMiddleTailOutlineWidth": NOT_PLACED,
     "edge.arrowMiddleTailPosition": NOT_PLACED,
     "edge.arrowMiddleTailColor": NOT_PLACED,
     "edge.arrowMiddleTailOpacity": NOT_PLACED,
@@ -334,6 +358,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.labelOutlineOpacity": NOT_PLACED,
     "edge.labelBorderOpacity": NOT_PLACED,
     "edge.labelPadding": NOT_PLACED,
+    "edge.labelTable": NOT_PLACED,
     "edge.labelCornerRadius": NOT_PLACED,
     "edge.labelLineHeight": NOT_PLACED,
     "edge.labelOffsetX": NOT_PLACED,
@@ -341,6 +366,8 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.labelShiftX": NOT_PLACED,
     "edge.labelShiftY": NOT_PLACED,
     "edge.labelShiftOf": NOT_PLACED,
+    "edge.labelGapOf": NOT_PLACED,
+    "edge.labelBox": NOT_PLACED,
     "node.groupPadding": NOT_PLACED,
     "node.groupPaddingRatio": NOT_PLACED,
     "node.groupPaddingOf": NOT_PLACED,
@@ -435,6 +462,7 @@ export const LABEL_FIELD_HOMES: Readonly<Record<keyof LabelStyle, Home>> = {
     wrapEllipsis: NOT_PLACED,
     wrapAnywhere: NOT_PLACED,
     wrapSpaceCount: NOT_PLACED,
+    keepBlankLines: NOT_PLACED,
     runAlign: NOT_PLACED,
     rotation: NOT_PLACED,
     minScreenSize: NOT_PLACED,
@@ -449,6 +477,8 @@ export const LABEL_FIELD_HOMES: Readonly<Record<keyof LabelStyle, Home>> = {
     shiftX: NOT_PLACED,
     shiftY: NOT_PLACED,
     shiftOf: NOT_PLACED,
+    gapOf: NOT_PLACED,
+    box: NOT_PLACED,
     outlineOpacity: NOT_PLACED,
 };
 
@@ -456,7 +486,7 @@ export const LABEL_FIELD_HOMES: Readonly<Record<keyof LabelStyle, Home>> = {
  * Why a property the Style tab draws has no vary glyph. These are decisions, not omissions: the
  * coverage test fails when a drawn property has neither a vary glyph nor a reason here.
  */
-export const VARY_DECISIONS = {
+const VARY_DECISIONS = {
     yesOrNo:
         "A yes-or-no property (wireframe, show, curved) has no vary by: picking which elements are on is what Which elements does, so a layer for those elements sets it",
     look: "A label's look is a set of fields, each set in its settings; its size, text color and background vary through their own properties",
@@ -475,6 +505,7 @@ export const NO_VARY: Readonly<Partial<Record<Channel, string>>> = {
     "node.visible": VARY_DECISIONS.yesOrNo,
     "edge.visible": VARY_DECISIONS.yesOrNo,
     "edge.curvature": VARY_DECISIONS.yesOrNo,
+    "edge.blending": VARY_DECISIONS.yesOrNo,
     "node.labelStyle": VARY_DECISIONS.look,
     "node.tooltipStyle": VARY_DECISIONS.look,
     "edge.labelStyle": VARY_DECISIONS.look,
@@ -603,8 +634,8 @@ export const COLOR_BRANCHES: Readonly<Record<string, { readonly count: number; r
         reason: "A palette, a ramp's colors, 'Use the values as colors', 'One color per value' on a number and 'More values (or layers) than colors' are color by nature: a number ramps through Range, a shape or pattern steps through the channel's own list (graphty-element's binding choices), and every per-group, per-layer and No value field is a ValueField for every kind",
     },
     "workspace/style/PropertyRow.tsx": {
-        count: 13,
-        reason: "The color field beside the number, choice and words fields; the document's colors offered as the color picker's swatches on every color field of the row, set or not; a bound color's swatch strip, where other kinds show their source and range, and a pill without a swatch shows its source rather than the property's name; the Layer source's pill counts 'colors' where other kinds count 'values', compares colors by hex, and puts its tooltip line on the color pill only (a pill without a swatch shows its detail in place of the token); a layer's line entry carries a color only for a color, every kind its words",
+        count: 14,
+        reason: "The color field beside the number, choice and words fields, a just-added color drawn as that same field (so its picker stays open over the first pick) where other kinds wait in their ValueField; the document's colors offered as the color picker's swatches on every color field of the row, set or not; a bound color's swatch strip, where other kinds show their source and range, and a pill without a swatch shows its source rather than the property's name; the Layer source's pill counts 'colors' where other kinds count 'values', compares colors by hex, and puts its tooltip line on the color pill only (a pill without a swatch shows its detail in place of the token); a layer's line entry carries a color only for a color, every kind its words",
     },
     "workspace/style/words.ts": {
         count: 2,
@@ -613,6 +644,10 @@ export const COLOR_BRANCHES: Readonly<Record<string, { readonly count: number; r
     "workspace/style/row.ts": {
         count: 5,
         reason: "startFor reads a color beneath as its hex, and every other kind as it is; Vary by Layer starts a color on a palette with every layer its own color, a number on the app's range, a shape on the channel's own list with the distinct shapes first",
+    },
+    "workspace/style/ShaderParamRows.tsx": {
+        count: 2,
+        reason: "A Color shader parameter on a clock ramps between two colors it needs pickers for; a Number on a clock is the clock's own value and has no range to pick",
     },
     "workspace/style/StylePanel.tsx": {
         count: 1,

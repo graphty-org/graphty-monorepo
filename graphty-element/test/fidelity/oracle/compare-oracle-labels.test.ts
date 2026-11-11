@@ -7,7 +7,7 @@
  */
 import { assert, describe, it } from "vitest";
 
-import { associate, mergeTexts, outerRingOf, stackedTexts, underlaysOf } from "./associate";
+import { associate, bandsGroup, mergeTexts, outerRingOf, stackedTexts, underlaysOf } from "./associate";
 import {
     browserFace,
     browserFontClass,
@@ -265,6 +265,33 @@ describe("label checks", () => {
         assert.strictEqual(lineAlign(text("a\nwide\nb", 110, 180, { lines: [centered, wide, b] })), "middle");
     });
 
+    it("reads lines on rows of their own, set close under each other, as one column (#6176)", () => {
+        // dot-synth-nodes n_ljust: Graphviz's "left line\lright line\rcenter", no two lines overlapping across
+        const left = { x0: 7.9, y0: 402.4, x1: 33.5, y1: 411.4 };
+        const right = { x0: 86.1, y0: 411.8, x1: 116.5, y1: 420.8 };
+        const center = { x0: 50.9, y0: 421.2, x1: 73.2, y1: 430.2 };
+        const ljust = (lines: PBox[]): PText => text("left line\nright line\ncenter", 60, 416, { lines }, 110, 7.9);
+        assert.strictEqual(lineAlign(ljust([left, right, center])), "start");
+        assert.deepEqual(labelPair({ align: "end" }, { content: "a\nb\nc", lines: [left, right, center] }), {
+            "label.align": ["a"],
+        });
+        // a node's xlabel, set off under its label by most of a line, is another text, not a further line (n_xlabel)
+        const label = { x0: 161.3, y0: 411.8, x1: 197.1, y1: 420.8 };
+        const xlabel = { x0: 100.9, y0: 428.4, x1: 149.4, y1: 437.4 };
+        assert.isNull(lineAlign(text("has xlabel\noutside xlabel", 150, 424, { lines: [label, xlabel] }, 96, 7.9)));
+    });
+
+    it("takes no alignment from a table cell spanning two cells side by side", () => {
+        // dot-synth-nodes n_html3: A | B over a wide cell, whose edges fall a pixel either way of the narrow cells'
+        const a = { x0: 147.5, y0: 403.9, x1: 153.5, y1: 412.9 };
+        const b = { x0: 159.5, y0: 403.9, x1: 164.8, y1: 412.9 };
+        const wide = { x0: 146.8, y0: 419.8, x1: 164.7, y1: 428.8 };
+        assert.isNull(lineAlign(text("A\nB\nwide", 155, 416, { lines: [a, b, wide] })));
+        // two lines of one cell over a third say what they said: a line alone under them spans no cells
+        const under = { x0: 147.5, y0: 415, x1: 160, y1: 425 };
+        assert.strictEqual(lineAlign(text("A\nwide", 155, 416, { lines: [a, under] })), "start");
+    });
+
     it("fails a label at the start of its node where the program centered it, a shift the offset check passes", () => {
         // 4 px left of center: within half a font size, but no longer centered on the 40 px node
         assert.deepEqual(labelPair({ x: 96, box: { x0: 81, y0: 95, x1: 111, y1: 105 } }), { "label.anchor": ["a"] });
@@ -287,6 +314,54 @@ describe("label checks", () => {
             failures(scene("oracle", {}, { a: at(117.6) }), scene("graphty", {}, { a: at(g) }));
         assert.deepEqual(pair(117.3), {});
         assert.deepEqual(pair(114)["label.anchor"], ["a"]);
+    });
+
+    it("places a label by its font's line, not the browser's rounded reading of it, and fails one truly elsewhere", () => {
+        // yed-graphml-specimen-labels two-labels: the browser reads yEd's 10 px line 0.96 px under where it stands, past
+        // the line between inside-at-the-start and centered
+        const read = (over: Partial<PText>): PText => text("A", 100, 98, over);
+        const box = { x0: 80, y0: 80, x1: 120, y1: 120 };
+        assert.strictEqual(labelAnchor(read({}), box), "center/center");
+        assert.strictEqual(labelAnchor(read({ lineDrop: 1 }), box), "center/start");
+        const pair = (o: PText, y: number): Record<string, string[]> =>
+            failures(scene("oracle", {}, { a: o }), scene("graphty", {}, { a: text("A", 100, y) }));
+        assert.deepEqual(pair(read({ lineDrop: 1 }), 96.5)["label.anchor"], undefined);
+        assert.deepEqual(pair(read({}), 96.5)["label.anchor"], ["a"]);
+        // the defect planted: graphty's label at the node's other end
+        assert.deepEqual(pair(read({ lineDrop: 1 }), 110)["label.anchor"], ["a"]);
+    });
+
+    it("places words in another face by the end nearest the program's, and fails one where no end is in place", () => {
+        // gml-synthetic-coverage 9: yEd's left edge, in Courier New where yEd drew Dialog: narrower, so the middles part
+        const span = (x0: number, w: number, family: string): PText => text("A", x0 + w / 2, 100, { family }, w);
+        const pair = (g: PText): Record<string, string[]> =>
+            failures(scene("oracle", {}, { a: span(83, 30, "Dialog") }), scene("graphty", {}, { a: g }));
+        const courier = "Courier New, DejaVu Sans, sans-serif";
+        assert.deepEqual(pair(span(83, 27, courier))["label.anchor"], undefined);
+        // the same narrower box in the program's own class of face is out of place: its width is no other font's doing
+        assert.deepEqual(pair(span(83, 27, "DejaVu Sans, sans-serif"))["label.anchor"], ["a"]);
+        // the defect planted: another face, and neither end nor the middle where the program's are
+        assert.deepEqual(pair(span(95, 27, courier))["label.anchor"], ["a"]);
+    });
+
+    it("reads a tiny label within a pixel of its node's middle as centered, and fails one a few pixels off", () => {
+        // graphml-cla-checker-graph: draw.io draws 2 px labels 0.6 px left of their nodes' middles, graphty centers
+        // them; at a quarter of a 2 px font the side's tolerance was half a pixel, and the program's label read as
+        // "inside at the start"
+        const tiny = (x: number): PText => text("A", x, 100, {}, 9, 2);
+        const pair = (o: number): Record<string, string[]> =>
+            failures(scene("oracle", {}, { a: tiny(o) }), scene("graphty", {}, { a: tiny(100) }));
+        assert.deepEqual(pair(99.4)["label.anchor"], undefined);
+        // the defect planted: the program's label 6 px left, at the start of its 40 px node
+        assert.deepEqual(pair(94)["label.anchor"], ["a"]);
+        // graphml-stm32-func: a 4 px label hanging half out of the bottom of a 4 px node, on both sides; with the pixel
+        // on the box's edges too the program's read as after the node and graphty's as inside at its end
+        const low = (y: number): PText => text("A", 100, y, {}, 9, 4);
+        const small = (side: PScene["side"], y: number): PScene =>
+            scene(side, {
+                nodes: GRID.map(([id, x, cy]) => node(id, x, cy, { w: 4, h: 4, label: id === "a" ? low(y) : null })),
+            });
+        assert.deepEqual(failures(small("oracle", 102.8), small("graphty", 102.2))["label.anchor"], undefined);
     });
 
     it("places other words by their start, middle or end, and the same words by their middle", () => {
@@ -377,6 +452,22 @@ describe("a label's lines drawn as separate texts", () => {
         // a line under another, or a text far to its side, stays apart
         assert.strictEqual(mergeTexts([text("a", 100, 100), text("b", 100, 112)])?.content, "a\nb");
         assert.strictEqual(mergeTexts([text("a", 100, 100), text("b", 160, 100)])?.lines?.length, 2);
+    });
+
+    it("reads texts side by side on one row left to right, one a little lower, and rows top to bottom", () => {
+        // dot-specimen-edge-labels label-and-head-tail: Graphviz draws T, lbl and H on one baseline; graphty draws its
+        // edge label 2 px below its end labels
+        const at = (lbl: number): string | undefined =>
+            mergeTexts([text("T", 100, 100, {}, 6), text("H", 160, 100, {}, 6), text("lbl", 125, lbl, {}, 12)])
+                ?.content;
+        assert.strictEqual(at(100), "T\nlbl\nH");
+        assert.strictEqual(at(102), "T\nlbl\nH");
+        // a word on a row of its own is read as its own line still, and words left out or changed still differ
+        assert.strictEqual(at(112), "T\nH\nlbl");
+        assert.notStrictEqual(
+            mergeTexts([text("T", 100, 100, {}, 6), text("lbl", 125, 102, {}, 12)])?.content,
+            at(102),
+        );
     });
 });
 
@@ -496,6 +587,17 @@ describe("group checks", () => {
             "group.strokeDash": ["g1"],
         });
         assert.deepEqual(pair(group(BOX), group(BOX, { fill: fill("#eeeeee", 0.3) })), { "group.fillOpacity": ["g1"] });
+    });
+
+    it("judges a yFiles group's fill by its panel, and the band of its frame as drawn by itself", () => {
+        const framed = group(BOX, { fill: fill("#c8c8c8"), panel: fill("#ffffff") });
+        const white = group(BOX, { fill: fill("#ffffff") });
+        // the band is drawn only by the program
+        assert.deepEqual(Object.keys(pair(framed, white)), ["stray.present"]);
+        // painting the whole group in the band's color matches nothing: the panel behind the members is white
+        assert.includeMembers(Object.keys(pair(framed, group(BOX, { fill: fill("#c8c8c8") }))), ["group.fill"]);
+        // a band the color of its panel shows nothing
+        assert.deepEqual(pair(group(BOX, { fill: fill("#ffffff"), panel: fill("#ffffff") }), white), {});
     });
 
     it("fails a group outline drawn see-through where the program's is opaque", () => {
@@ -711,17 +813,79 @@ describe("what the association reads as a label's own and a node's own", () => {
         );
     });
 
+    it("reads a label the program wraps into more than four lines at other words as one, and judges its place", () => {
+        // cx2-ndex-90f78bcd 304542: Cytoscape desktop wraps a long label into six lines centered on its node, at other
+        // words than graphty's six; read as its first two lines alone, the label sat above the node
+        const lines = ["Various", "neuronal", "effects", "induced by", "elavl3, sox10,", "and mbp"];
+        const prims = drawing((id) =>
+            id === "a"
+                ? lines.map((w, i) => {
+                      const t = text(w, 100, 75 + 10 * i, {}, 6 * w.length, 8);
+                      return prim({ tag: "text", kind: "text", points: [], closed: false, box: t.box, text: t });
+                  })
+                : [],
+        );
+        const graphtyLines = ["Various", "neuronal", "effects induced", "by elavl3,", "sox10, and", "mbp"];
+        const at = (dy: number): PScene => {
+            const label = mergeTexts(graphtyLines.map((w, i) => text(w, 100, 75 + dy + 10 * i, {}, 6 * w.length, 8)));
+            return scene(
+                "graphty",
+                {},
+                {
+                    ...Object.fromEntries(GRID.map(([id, x, y]) => [id, text(id.toUpperCase(), x, y)])),
+                    a: label ?? undefined,
+                },
+            );
+        };
+        const centered = at(0);
+        const { scene: o } = associate(prims, 600, 400, centered);
+        assert.lengthOf(o.nodes.find((n) => n.id === "a")?.label?.lines ?? [], 6);
+        assert.notInclude(compareOracle("t", o, centered).failures["label.anchor"] ?? [], "a");
+        // the same label drawn wholly above its node is still out of place
+        const above = at(-60);
+        const moved = associate(prims, 600, 400, above).scene;
+        assert.include(compareOracle("t", moved, above).failures["label.anchor"] ?? [], "a");
+    });
+
     it("reads a box drawn tight behind a label's words as its background, not a stray", () => {
         const prims = drawing(() => []);
         // a yellow box behind a's words, drawn just before them
         const t = prims.findIndex((p) => p.text?.content === "A");
-        prims.splice(t, 0, prim({ tag: "rect", corners: 4, points: rect(82, 93, 118, 107), fill: fill("#ffff00") }));
+        prims.splice(
+            t,
+            0,
+            prim({
+                tag: "rect",
+                corners: 4,
+                points: rect(82, 93, 118, 107),
+                fill: fill("#ffff00"),
+                index: prims[t].index - 0.5,
+            }),
+        );
         const { scene: o } = associate(prims, 600, 400, guide);
         const a = o.nodes.find((n) => n.id === "a");
         assert.strictEqual(a?.label?.background?.fill?.color, "#ffff00");
         assert.strictEqual(a?.label?.background?.shape, "rect");
         assert.lengthOf(o.strays, 0);
         assert.deepEqual(compareOracle("t", o, guide).failures, { "label.background": ["a"] });
+    });
+
+    it("reads the band a group's label is drawn on as the label's background, and nothing else", () => {
+        const words = text("Title", 300, 70);
+        const box = { x0: 100, y0: 60, x1: 500, y1: 300 };
+        const band = (x0: number, y0: number, x1: number, y1: number, over: Partial<Prim> = {}): boolean =>
+            bandsGroup(
+                prim({ tag: "rect", corners: 4, points: rect(x0, y0, x1, y1), fill: fill("#00b050"), ...over }),
+                words,
+                box,
+            );
+        // yEd's node_width label: a strip the group's whole width, stopping short of its rounded corners
+        assert.isTrue(band(102, 60, 498, 80));
+        // the group's own body, a strip elsewhere in it, a short box and an outline with no fill are not
+        assert.isFalse(band(100, 60, 500, 300));
+        assert.isFalse(band(100, 200, 500, 220));
+        assert.isFalse(band(240, 60, 360, 80));
+        assert.isFalse(band(100, 60, 500, 80, { fill: null, stroke: stroke("#000000") }));
     });
 
     it("reads a whole circle on a node's outline as that node's self-loop where graphty draws one, run as graphty's", () => {
@@ -935,6 +1099,46 @@ describe("what the association reads as a label's own and a node's own", () => {
         assert.isNull(a?.stroke ?? null);
         // what graphty does not draw is a stray, not the node's border or fill
         assert.lengthOf(o.strays, 1);
+    });
+
+    it("leaves a ghost out of a node's body: a see-through copy drawn just before it, off its spot", () => {
+        // json-cyjs-synth-nodes n78: Cytoscape.js's `ghost`, read before as the node, its box the union of the two
+        const ghost = (): Prim => prim({ tag: "ellipse", points: circle(106, 106, 20), fill: fill("#cccccc", 0.4) });
+        const prims = drawing((id) => (id === "a" ? [ghost()] : []));
+        const { scene: o } = associate(prims, 600, 400, guide);
+        const a = o.nodes.find((n) => n.id === "a");
+        assert.deepEqual([a?.fill?.opacity, Math.round(a?.w ?? 0)], [1, 40]);
+        // a ghost graphty does not draw is a stray, so leaving it out of the body does not hide it
+        assert.lengthOf(o.strays, 1);
+    });
+
+    it("keeps a see-through shape as the node's unless it is the next shape's copy", () => {
+        index = 0;
+        const shape = (x: number, color: string, opacity: number): Prim =>
+            prim({ points: circle(x, 100, 20), fill: fill(color, opacity) });
+        // another color, or a shape between it and the opaque one: a see-through node beside another
+        assert.strictEqual(underlaysOf([shape(100, "#00ff00", 0.4), shape(106, "#cccccc", 1)]).size, 0);
+        const far = shape(100, "#cccccc", 0.4);
+        prim({ points: circle(300, 300, 5) });
+        assert.strictEqual(underlaysOf([far, shape(106, "#cccccc", 1)]).size, 0);
+        // on one spot it hides nothing and is no ghost
+        assert.strictEqual(underlaysOf([shape(100, "#cccccc", 0.4), shape(100, "#cccccc", 1)]).size, 0);
+    });
+
+    it("counts a part drawn exactly half as large in a node's box, whichever way its coordinates round", () => {
+        // Graphviz's fivepoverhang and threepoverhang: a 24 x 6 bar and a 12 x 6 bar under it, the same at any place
+        const heightOf = (widths: [number, number]): number | undefined => {
+            index = 0;
+            const hint = { role: "node" as const, key: "a", id: "a" };
+            const bar = (y: number, w: number): Prim =>
+                prim({ points: rect(100, y, 100 + w, y + 6), fill: fill("#cccccc"), hint });
+            const prims = [bar(100, widths[0]), bar(109, widths[1])];
+            return associate(prims, 600, 400, guide).scene.nodes.find((n) => n.id === "a")?.h;
+        };
+        assert.closeTo(heightOf([24, 12]) ?? 0, 15, 0.01);
+        assert.closeTo(heightOf([24, 11.999]) ?? 0, 15, 0.01);
+        // a part well under half stays out: a mark on the node is not its extent
+        assert.closeTo(heightOf([24, 6]) ?? 0, 6, 0.01);
     });
 
     it("keeps a see-through fill drawn over a smaller shape, which reaches past it unevenly, as the node's", () => {

@@ -1,5 +1,6 @@
 import {
     AbstractMesh,
+    type BaseTexture,
     Camera,
     Color3,
     Effect,
@@ -10,8 +11,10 @@ import {
     MeshBuilder,
     RawTexture,
     type Scene,
+    type ShaderMaterial,
     StandardMaterial,
     Texture,
+    Vector2,
     Vector3,
     VertexBuffer,
     VertexData,
@@ -23,7 +26,7 @@ import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { animatesEveryFrame } from "../managers/everyFrameAnimations";
 import type { ArrowCap } from "./ArrowCapBatch";
 import { parseArrowStack } from "./arrowStack";
-import { CustomLineRenderer } from "./CustomLineRenderer";
+import { CustomLineRenderer, type EdgeFade, type JoinedLineOptions } from "./CustomLineRenderer";
 import type { EdgeLineBatch } from "./EdgeLineBatch";
 import { parseBends } from "./edgeRoute";
 import { FilledArrowRenderer, HALF_BARB, HALF_OPEN_MEETS, TEE_DEPTH } from "./FilledArrowRenderer";
@@ -32,12 +35,14 @@ import { MaterialHelper } from "./MaterialHelper";
 import type { MeshCache } from "./MeshCache";
 import { PatternedLineMesh } from "./PatternedLineMesh";
 import { PatternedLineRenderer, type PatternType } from "./PatternedLineRenderer";
+import { ANIMATED_TEMPLATE, createPulledAnimatedLineMesh, followRenderSize } from "./pulledAnimatedLine";
+import { LEAN_TEMPLATE, PulledLineBatch } from "./PulledLineBatch";
 import type { WaveShape } from "./shapeOutlines";
 import { Simple2DLineRenderer } from "./Simple2DLineRenderer";
 
 /** The line types drawn as a run of pattern elements rather than as one line. */
 /** The animated edge lines of each scene, behind one before-render observer; see {@link FrameRoster}. */
-const animatedEdgeFrames = new FrameRoster();
+export const animatedEdgeFrames = new FrameRoster();
 
 const PATTERNED_TYPES: ReadonlySet<string> = new Set<PatternType>([
     "dot",
@@ -71,6 +76,7 @@ interface ArrowHeadOptions {
     opacity?: number; // Opacity 0-1 (default 1.0)
     image?: string; // The picture an "image" cap draws (a URL or a data URL)
     side?: "left" | "right"; // Draw only the cap's half on this side of its line (unset: all of it)
+    outline?: number; // An open cap's outline thickness, in the line's width units (unset: the cap's own thin frame)
 }
 
 /**
@@ -377,7 +383,7 @@ void main() {
             {
                 width: options.width / 40, // Convert back from scaled width - need /40 to match solid line thickness
                 color: options.color,
-                opacity: style.line?.opacity ?? 1,
+                opacity: this.opacityOf(style),
                 is2DMode: this.is2DMode(scene), // Pass 2D mode detection flag
                 patternCount: style.line?.patternCount, // undefined means follow the spacing rule
                 wave: this.waveOf(style),
@@ -407,7 +413,8 @@ void main() {
      * Whether a style's line is drawn as pattern elements (`PatternedLineMesh`) rather than as a
      * slot in a line batch: every patterned type, laid along whatever route the edge takes
      * (issue #3102), except a dashed or dotted curve, or one through bends or round a self-loop,
-     * which is a joined line in a batch that measures its dashes along the whole route.
+     * which is a joined line in a batch that measures its dashes along the whole route. So is a dashed or dotted line
+     * with a dash length or gap of its own (`line.dashLength`, `line.dashGap`): a pattern element's shape is fixed.
      * @param style - The resolved style.
      * @param loop - Whether the edge is a self-loop, which is never a straight line.
      * @returns True for pattern elements.
@@ -423,7 +430,40 @@ void main() {
             loop ||
             line?.bezier === true ||
             [line?.bends, line?.sourcePort, line?.targetPort].some((text) => parseBends(text) !== null);
-        return !(routed && (lineType === "dash" || lineType === "dot"));
+        const ownDashes = line?.dashLength !== undefined || line?.dashGap !== undefined;
+        return !((routed || ownDashes) && (lineType === "dash" || lineType === "dot"));
+    }
+
+    /**
+     * The fade a style asks its line to be drawn with. A line that does not blend has none.
+     * @param style - The style.
+     * @returns The fade, or undefined for none.
+     */
+    static fadeOf(style: EdgeStyleConfig | null): EdgeFade | undefined {
+        const { fade, blending } = style?.line ?? {};
+        if (fade?.end === undefined || blending === false) {
+            return undefined;
+        }
+
+        return { start: fade.start ?? 0, end: fade.end, opacity: fade.opacity ?? 0.25 };
+    }
+
+    /**
+     * The opacity a style's line is drawn at: its own, or full strength when it does not blend.
+     * @param style - The style.
+     * @returns The opacity.
+     */
+    static opacityOf(style: EdgeStyleConfig): number {
+        return this.drawsOpaque(style) ? 1 : (style.line?.opacity ?? 1);
+    }
+
+    /**
+     * Whether a style's line is drawn without alpha blending.
+     * @param style - The style.
+     * @returns True for `line.blending` false.
+     */
+    static drawsOpaque(style: EdgeStyleConfig): boolean {
+        return style.line?.blending === false;
     }
 
     /**
@@ -451,7 +491,17 @@ void main() {
      * - everything else is the straight solid 3D line
      *
      * A slot is sixteen floats; the mesh and the material are the batch's, so the colour, the
-     * width and the opacity stay folded into the key, and there is one batch per appearance.
+     * width and the opacity stay folded into the key, and there is one batch per appearance --
+     * except with `byShape`, below.
+     *
+     * ONE BATCH PER SHAPE, WHATEVER THE COLOR (`byShape`, issue #6026). A plain joined line -- not
+     * widened, not animated -- reads its color and opacity from its slot, so its batch is keyed by
+     * what its mesh is built from (the line type, width, minimum screen width, pass and dash count)
+     * and not by the look's key, and the edge writes its own color into each of its slots
+     * (`EdgeLineBatch.setColor`). Edges that differ only in color then share a batch, and a restyle
+     * between two such looks recolors the slots where they are. Only the edge's own line asks for
+     * it: a selection band, an outline or a gradient's piece keeps a batch of its own look, whose
+     * material a caller may change (the selection band's depth offset).
      * @param cache - The mesh cache, which owns the batches so that they die when it does.
      * @param options - Edge mesh options including styleId, width, and color.
      * @param style - Full edge style configuration.
@@ -460,6 +510,8 @@ void main() {
      *     static attributes (`EdgeLineBatch`), in a batch of its own. An animated line is drawn
      *     still when widened.
      * @param loop - Whether the edge is a self-loop (see {@link EdgeMesh.drawsAsPattern}).
+     * @param byShape - Share the batch with every line of the same shape, whatever its color (see
+     *     above); the caller then colors each slot it takes.
      * @returns The batch to take a slot in, or null for a patterned line.
      */
     static lineBatch(
@@ -469,11 +521,36 @@ void main() {
         scene: Scene,
         widened = false,
         loop = false,
+        byShape = false,
     ): EdgeLineBatch | null {
         const lineType = style.line?.type ?? "solid";
-        const key = `edge-style-${options.styleId}${widened ? "-w" : ""}`;
-        const staticLine = (): Mesh => this.createStaticLine(options, style, scene, cache, widened);
+        const styleKey = `edge-style-${options.styleId}${widened ? "-w" : ""}`;
+        const shared = byShape && !widened;
+        // a program's own dash length and gap (`line.dashLength`, `line.dashGap`) are the batch's pattern, so they
+        // part batches as the line type does
+        const dashes = `${String(style.line?.dashLength ?? "")}|${String(style.line?.dashGap ?? "")}`;
+        const key = shared
+            ? `edge-line|${lineType}|${String(options.width)}|${String(style.line?.minScreenWidth ?? "")}|${this.pulledPass(style)}|${String(style.line?.patternCount ?? "")}|${dashes}`
+            : styleKey;
+        // A batch shared by shape holds edges of many opacities, so its first edge's opacity is not
+        // its mesh's visibility: at 0 Babylon would draw none of them. Its translucent slots put it
+        // in the transparent pass (`EdgeLineBatch.countTranslucent`).
+        const made =
+            (create: () => Mesh): (() => Mesh) =>
+            () => {
+                const mesh = create();
+                if (shared) {
+                    mesh.visibility = 1;
+                }
+
+                return mesh;
+            };
+        const staticLine = made(() => this.createStaticLine(options, style, scene, cache, widened));
         const curve = style.line?.bezier === true;
+        // Only a widened batch knows the whole edge's length, and a band or a gradient's piece,
+        // which is not one, does not fade.
+        const fade = widened ? this.fadeOf(style) : undefined;
+        const opaque = this.drawsOpaque(style);
 
         if (this.drawsAsPattern(style, loop)) {
             return null;
@@ -489,23 +566,22 @@ void main() {
             const width = options.width / 40;
             return cache.getBatch(
                 `${key}-joined${is2D ? "-2d" : ""}`,
-                () =>
+                made(() =>
                     CustomLineRenderer.createJoinedLineMesh(
                         {
                             width,
                             color: options.color,
-                            opacity: style.line?.opacity ?? 1,
+                            opacity: this.opacityOf(style),
                             worldWidth: true,
                             widened,
                             minScreenWidth: style.line?.minScreenWidth,
-                            pattern: {
-                                kind: lineType,
-                                elementLength: lineType === "dash" ? width * 3 : width,
-                                count: style.line?.patternCount,
-                            },
+                            fade,
+                            opaque,
+                            pattern: this.joinedPattern(lineType, width, style),
                         },
                         scene,
                     ),
+                ),
                 scene,
             );
         }
@@ -518,24 +594,196 @@ void main() {
         if ((curve || lineType === "solid") && this.is2DMode(scene)) {
             return cache.getBatch(
                 `${key}-2d`,
-                () =>
+                made(() =>
                     Simple2DLineRenderer.createBatchMesh(
                         options.width / 40, // Convert back from scaled width to match 3D line thickness
                         options.color,
-                        style.line?.opacity ?? 1,
+                        this.opacityOf(style),
                         scene,
                         widened,
                         style.line?.minScreenWidth,
+                        { fade, opaque },
                     ),
+                ),
                 scene,
             );
         }
 
+        // An animated line is drawn from thin-instance matrices, with its color on its material.
         if (!curve && !widened && style.line?.animationSpeed) {
-            return cache.getBatch(key, () => this.createAnimatedLine(options, style, scene), scene);
+            return cache.getBatch(styleKey, () => this.createAnimatedLine(options, style, scene), scene);
         }
 
         return cache.getBatch(key, staticLine, scene);
+    }
+
+    /**
+     * The dashes or dots of a dashed or dotted joined line, in world units.
+     * @param kind - Dashes or dots.
+     * @param width - The line's width, in world units.
+     * @param style - The resolved style.
+     * @returns The pattern.
+     */
+    private static joinedPattern(
+        kind: "dash" | "dot",
+        width: number,
+        style: EdgeStyleConfig,
+    ): NonNullable<JoinedLineOptions["pattern"]> {
+        const { dashLength, dashGap } = style.line ?? {};
+        // A dot is drawn round, one width across; a dot length of its own (a program's dotted pattern, Graphviz
+        // "1,5" at width 1.5) keeps the program's period, its gap widened or narrowed by the difference.
+        const dotShort = kind === "dot" ? (dashLength ?? 1) - 1 : 0;
+        return {
+            kind,
+            elementLength: kind === "dash" ? width * (style.line?.dashLength ?? 3) : width,
+            count: style.line?.patternCount,
+            gap: dashGap === undefined ? undefined : width * Math.max(0, dashGap + dotShort),
+        };
+    }
+
+    /**
+     * Whether a pulled line is drawn from the curve batch: a curve (`line.bezier`), or a line its own style raises
+     * off the map or a globe (`line.route` "arc" or "great-circle"), straight or not, a straight line through bends (`line.bends`), or a self-loop.
+     * @param style - The resolved style.
+     * @param loop - Whether the edge is a self-loop, whose teardrop is a curve whatever its style.
+     * @param route - The route the edge takes, which the layout picks when its style does not (`Edge.route`).
+     * @returns True for a pulled curve.
+     */
+    static pullsCurve(style: EdgeStyleConfig, loop = false, route = style.line?.route): boolean {
+        return (
+            loop ||
+            style.line?.bezier === true ||
+            route === "arc" ||
+            route === "great-circle" ||
+            parseBends(style.line?.bends) !== null
+        );
+    }
+
+    /**
+     * The batch a plain straight line between node centres is pulled into, drawn from the row table
+     * (`PulledLineBatch`). A piece carries its color, width and opacity itself
+     * (`PulledLineBatch.setLook`), so they key no batch: one batch per minimum screen width and
+     * per pass (translucent lines draw in the transparent pass, as the plain line's do). A lone curve
+     * (`line.bezier`), or a line its style raises off the map (`line.route` "arc"), is pulled into a curve batch
+     * of its own, whose pieces are points of its path ({@link EdgeMesh.pullsCurve}).
+     * @param cache - The cache that keeps the batches.
+     * @param options - The line's look.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @param rowPositions - The row table's `rowPosition` texture, asked each frame.
+     * @param edge - How the edge is drawn.
+     * @param edge.loop - Whether the edge is a self-loop ({@link EdgeMesh.pullsCurve}).
+     * @param edge.route - The route the edge takes ({@link EdgeMesh.pullsCurve}).
+     * @param edge.lean - Whether a straight line draws the lean program (`EDGE_PULLED_LEAN`): the
+     *     graph's `antialias` is false under renderPath "batched" (cosmos-gap.md G12). A curve never does.
+     * @returns The batch.
+     */
+    static pulledBatch(
+        cache: MeshCache,
+        options: EdgeMeshOptions,
+        style: EdgeStyleConfig,
+        scene: Scene,
+        rowPositions: () => BaseTexture,
+        edge: { loop?: boolean; route?: NonNullable<EdgeStyleConfig["line"]>["route"]; lean?: boolean } = {},
+    ): PulledLineBatch {
+        const { loop = false, route = style.line?.route, lean = false } = edge;
+        // The pass is the mesh's, so every edge in one batch must want the same one: an unblended
+        // line (blending false) neither blends in place nor goes in the transparent pass.
+        const pass = this.pulledPass(style);
+        const curve = this.pullsCurve(style, loop, route);
+        if (!curve && style.line?.animationSpeed) {
+            return cache.getPulledBatch("edge-pulled|animated", () =>
+                this.createPulledAnimatedBatch(scene, rowPositions),
+            );
+        }
+
+        // a 2D line's width is in world units, so the view keys the batch and a 2D/3D switch builds another;
+        // the 2D batch draws the joined program, never the lean one
+        const flat = this.drawsFlat(scene);
+        const leanLine = lean && !curve && !flat;
+        let kind: "curve" | "lean" | true = true;
+        let suffix = "";
+        if (curve) {
+            kind = "curve";
+            suffix = "|curve";
+        } else if (leanLine) {
+            kind = "lean";
+            suffix = "|lean";
+        }
+
+        const key = `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}|${pass}${suffix}${flat ? "|2d" : ""}`;
+        return cache.getPulledBatch(key, () => {
+            const mesh = flat
+                ? this.createFlatPulledLine(options, style, scene)
+                : this.createStaticLine(options, style, scene, cache, false, kind);
+            // The rows are in graph-root's space, as a line batch's slots are.
+            mesh.parent = scene.getTransformNodeByName("graph-root");
+            return new PulledLineBatch(mesh, scene, rowPositions, curve, leanLine ? LEAN_TEMPLATE : undefined);
+        });
+    }
+
+    /**
+     * A 2D pulled batch's mesh: the 2D line's joined program (`Simple2DLineRenderer.createBatchMesh`), its width in
+     * world units, reading its pieces from the row table.
+     * @param options - The line's look.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @returns The mesh.
+     */
+    private static createFlatPulledLine(options: EdgeMeshOptions, style: EdgeStyleConfig, scene: Scene): Mesh {
+        return CustomLineRenderer.createJoinedLineMesh(
+            {
+                width: options.width / 40,
+                color: options.color,
+                opacity: this.opacityOf(style),
+                worldWidth: true,
+                minScreenWidth: style.line?.minScreenWidth,
+                opaque: this.drawsOpaque(style),
+                pulled: true,
+            },
+            scene,
+        );
+    }
+
+    /**
+     * The pass a pulled edge's batch, or a line batch shared by shape, draws in, which its mesh, not
+     * its piece or slot, decides.
+     * @param style - The resolved style.
+     * @returns The pass.
+     */
+    private static pulledPass(style: EdgeStyleConfig): "unblended" | "translucent" | "opaque" {
+        if (this.drawsOpaque(style)) {
+            return "unblended";
+        }
+
+        return this.opacityOf(style) < 1 ? "translucent" : "opaque";
+    }
+
+    /**
+     * The batch every pulled straight animated line is drawn from (`pulledAnimatedLine.ts`), and its one frame
+     * callback: it moves the one `scroll` uniform for every piece, each scrolling at its own speed, and parks it at 0
+     * while the scene does not animate, as {@link EdgeMesh.applyAnimatedTexture} parks a greased line's texture.
+     * @param scene - The scene.
+     * @param rowPositions - The row table's `rowPosition` texture, asked each frame.
+     * @returns The batch.
+     */
+    private static createPulledAnimatedBatch(scene: Scene, rowPositions: () => BaseTexture): PulledLineBatch {
+        const mesh = createPulledAnimatedLineMesh(scene);
+        mesh.parent = scene.getTransformNodeByName("graph-root");
+        const material = mesh.material as ShaderMaterial;
+        let scroll = 0;
+        const stopFrames = animatedEdgeFrames.join(scene, () => {
+            scroll = scene.animationsEnabled
+                ? scroll + EDGE_CONSTANTS.MOVING_TEXTURE_ANIMATION_SPEED * scene.getAnimationRatio()
+                : 0;
+            material.setFloat("scroll", scroll);
+        });
+        const releaseFrames = animatesEveryFrame(scene);
+        mesh.onDisposeObservable.addOnce(() => {
+            releaseFrames();
+            stopFrames();
+        });
+        return new PulledLineBatch(mesh, scene, rowPositions, false, ANIMATED_TEMPLATE);
     }
 
     /**
@@ -557,6 +805,9 @@ void main() {
      * @param _styleId - Style ID (currently unused, kept for API compatibility)
      * @param options - Arrow head options including type, width, color, size, and opacity
      * @param scene - Babylon.js scene
+     * @param reuse - A cap the edge draws now: handed back recolored when the new cap would be
+     *     drawn by its batch (a billboarded cap of the same shape and size), so a restyle that
+     *     changes only color and opacity writes the cap in place.
      * @returns The created arrow mesh, or null if type is "none" or undefined
      */
     static createArrowHead(
@@ -564,6 +815,7 @@ void main() {
         _styleId: string,
         options: ArrowHeadOptions,
         scene: Scene,
+        reuse: ArrowCap | null = null,
     ): ArrowCap | null {
         // A SIZE OF 0 IS NO CAP (#2067), the same as type "none": a zero-scale slot would still be
         // drawn, and the line runs as it would with no cap at that end.
@@ -574,7 +826,9 @@ void main() {
 
         const opacity = options.opacity ?? 1;
         const length = this.calculateArrowLength() * size;
-        const breadth = options.breadth ?? 1;
+        // a stem is as wide as its line: `outline`'s scene units over its length
+        const breadth =
+            options.type === "stem" ? Math.round((options.width / 40 / length) * 1000) / 1000 : (options.breadth ?? 1);
         const { side } = options;
         // A batch holds one geometry, so a cap drawn at another width or on one side is a batch of its own.
         const breadthKey = breadth === 1 ? "" : `|w${String(breadth)}`;
@@ -613,9 +867,11 @@ void main() {
             "tee",
             "half-open",
             "crow",
+            "open-normal",
+            "open-diamond",
+            "open-dot",
             "sphere-dot",
             ...Object.keys(FilledArrowRenderer.POLYGON_ARROWS),
-            ...Object.keys(FilledArrowRenderer.OPEN_OUTLINES),
         ];
 
         // A CAP IS A SLOT, NOT A MESH. The note that used to stand here said thin instances had
@@ -632,13 +888,13 @@ void main() {
             throw new Error(`Unsupported arrow type: ${options.type}`);
         }
 
-        // AN OPEN CAP'S FRAME IS AS THICK AS ITS LINE (#4253), as Graphviz and Cytoscape.js stroke one with the edge's
-        // own pen: the line's width in scene units (`width / 40`, see createPatternedLine) over the cap's length, which
-        // a batch's one geometry holds, so it is part of the key. The outline is widened before it is framed, so the
-        // frame stays as thick on every side.
+        // AN OPEN CAP'S OUTLINE WIDTH (#5800), when set, frames its outline as thick as that width of line, as Graphviz
+        // and Cytoscape.js stroke an open arrow with the edge's own pen: in scene units `outline / 40` (the line's, see
+        // createPatternedLine) over the cap's length, which a batch's one geometry holds, so it is part of the key.
+        // Unset, the cap keeps its own thin frame.
         const stroke =
-            arrowType in FilledArrowRenderer.OPEN_OUTLINES
-                ? Math.round((options.width / 40 / length) * 1000) / 1000
+            options.outline !== undefined && options.outline > 0 && arrowType in FilledArrowRenderer.OPEN_OUTLINES
+                ? Math.round((options.outline / 40 / length) * 1000) / 1000
                 : undefined;
         const openKey = stroke === undefined ? widthKey : `${widthKey}|s${String(stroke)}`;
         const open = (): Mesh | null =>
@@ -685,6 +941,7 @@ void main() {
                 opacity,
             },
             scene,
+            reuse,
         );
     }
 
@@ -800,6 +1057,12 @@ void main() {
                 return FilledArrowRenderer.createHalfOpen(scene);
             case "crow":
                 return FilledArrowRenderer.createCrow(scene);
+            case "open-normal":
+                return FilledArrowRenderer.createOpenNormal(scene);
+            case "open-diamond":
+                return FilledArrowRenderer.createOpenDiamond(scene);
+            case "open-dot":
+                return FilledArrowRenderer.createOpenCircle(scene);
             default:
                 if (type in FilledArrowRenderer.POLYGON_ARROWS) {
                     return FilledArrowRenderer.createPolygonArrow(type, scene);
@@ -815,6 +1078,7 @@ void main() {
 
         _cache: MeshCache,
         widened = false,
+        pulled: boolean | "curve" | "lean" = false,
     ): Mesh {
         // Use custom line renderer if flag is enabled
 
@@ -825,9 +1089,14 @@ void main() {
                 {
                     width: options.width * 20, // Scale factor to match GreasedLine sizing
                     color: options.color,
-                    opacity: style.line?.opacity,
+                    opacity: this.opacityOf(style),
                     widened,
                     minScreenWidth: style.line?.minScreenWidth,
+                    fade: widened ? this.fadeOf(style) : undefined,
+                    opaque: this.drawsOpaque(style),
+                    pulled: pulled !== false,
+                    pulledCurve: pulled === "curve",
+                    pulledLean: pulled === "lean",
                 },
                 scene,
             );
@@ -845,6 +1114,7 @@ void main() {
             },
             scene,
         );
+        this.followResolution(mesh);
 
         // Apply opacity if specified
         if (style.line?.opacity !== undefined) {
@@ -852,6 +1122,21 @@ void main() {
         }
 
         return mesh;
+    }
+
+    /**
+     * Keep a greased line's resolution at the render size. Its material reads the size once, when it is built, so
+     * a line built before a resize -- the first element on a page builds its lines at the canvas's default 300 by
+     * 150 -- kept drawing with that aspect.
+     * @param mesh - The greased line.
+     */
+    private static followResolution(mesh: GreasedLineBaseMesh): void {
+        followRenderSize(mesh, (width, height) => {
+            const material = mesh.greasedLineMaterial;
+            if (material !== undefined) {
+                material.resolution = new Vector2(width, height);
+            }
+        });
     }
 
     private static createAnimatedLine(options: EdgeMeshOptions, style: EdgeStyleConfig, scene: Scene): Mesh {
@@ -886,6 +1171,7 @@ void main() {
         );
 
         this.applyAnimatedTexture(mesh, texture, scene, style.line?.animationSpeed);
+        this.followResolution(mesh);
 
         // Apply opacity if specified
         if (style.line?.opacity !== undefined) {
@@ -1159,6 +1445,12 @@ void main() {
                     lineStop: 2 / 3,
                 };
 
+            // yEd's cross and open arrows: the line runs on to where the strokes cross, to the arms' middle (its plain
+            // arrow's stops a third back from the tip, its concave arrow's two thirds)
+            case "cross":
+            case "open-vee":
+                return { positioningMode: "tip", needsRotation: false, positionOffset: 0, lineStop: 0.5 };
+
             // A vee's line runs on under it to its notch, half the cap back from its tip: Graphviz strokes a shaft
             // from the notch to the back (arrows.c arrow_type_crow0), Cytoscape.js and vis-network draw the line on
             // under the vee
@@ -1169,6 +1461,10 @@ void main() {
                     positionOffset: 0,
                     lineStop: EdgeMesh.veeLineStop(cap),
                 };
+
+            // A slash lies across its line, which runs on under it to the end
+            case "slash":
+                return { positioningMode: "tip", needsRotation: false, positionOffset: 0, lineStop: 0 };
 
             // A half arrow's line runs on under it to where its arm meets the line, so no break shows between them
             // (Graphviz's halfopen meets its line at its back, Cytoscape's HALF_TOP near its tip): half-open's arm
@@ -1185,6 +1481,8 @@ void main() {
             case "normal":
             case "tee":
             case "inverted-vee":
+            case "kite":
+            case "deltoid":
             case "crow":
             case "open-normal":
             case "open-diamond":
@@ -1198,6 +1496,7 @@ void main() {
             case "circle-triangle":
             case "open-box":
             case "open-inverted":
+            case "stem":
             case "image":
                 return {
                     positioningMode: "tip",

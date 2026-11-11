@@ -4,17 +4,28 @@ import type { Channel } from "@graphty/graphty-element/schema";
 import { ActionIcon, Menu, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
+import { nodeModelsOn, selectionWorkspaceOn } from "../features";
 import { GLYPHS } from "../glyphs";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { DEFAULT_NAME_KEY } from "./cards";
-import { type PasteInit, PasteShaderDialog } from "./PasteShaderDialog";
+import { shownChannel } from "./offered";
 import { Field, type RowContext } from "./PropertyRow";
 import { carriedOpacity, lineIn, partlySet, startingAdds, writeIn } from "./row";
+import { type PasteInit, ShaderEditorDialog } from "./ShaderEditorDialog";
 import { type OptionTile, ShaderGallery } from "./ShaderGallery";
 import { ShaderRow } from "./ShaderRow";
 import { addShader, moveShader, shaderEntries, writeWireframe } from "./shaderSlots";
 import { focusLineNext, headerBottom } from "./useFocusLine";
-import { channelWord, failureWords, fieldName, OPACITY_OF, type SectionSpec, TWO_WORDS } from "./words";
+import {
+    channelWord,
+    failureWords,
+    fieldName,
+    OPACITY_OF,
+    PICTURE_WORD,
+    type SectionSpec,
+    settingWord,
+    TWO_WORDS,
+} from "./words";
 
 /**
  * The tab's own style options a gallery search also finds (decisions-v2, section 2.2): Outline,
@@ -37,7 +48,26 @@ const optionAdds = new Set<(side: "node" | "edge", channel: Channel) => boolean>
  */
 function isSet(ctx: RowContext, descriptor: ChannelDescriptor): boolean {
     const line = lineIn(ctx, descriptor.channel);
-    return (line !== undefined && !line.layer.locked) || partlySet(ctx, descriptor.channel) !== undefined;
+    return (
+        (line !== undefined && !line.layer.locked) ||
+        partlySet(ctx, descriptor.channel) !== undefined ||
+        modelSet(ctx, descriptor.channel)
+    );
+}
+
+/**
+ * Whether the Shape field holds a model in place of a built-in shape (node-models design 13.2),
+ * with the experiment on.
+ * @param ctx - the row.
+ * @param channel - the property.
+ * @returns true for Shape on a row whose own layer names a model.
+ */
+function modelSet(ctx: RowContext, channel: Channel): boolean {
+    if (channel !== "node.shape" || !nodeModelsOn(ctx.session)) {
+        return false;
+    }
+    const model = lineIn(ctx, "node.model");
+    return model !== undefined && !model.layer.locked;
 }
 
 /**
@@ -56,6 +86,10 @@ function optionsFor(descriptor: ChannelDescriptor): AddOption[] {
     if (descriptor.channel === "node.wireframe") {
         // An on/off option: picking it turns the wireframe on, with the low-detail mesh.
         return [{ key: "node.wireframe=true", label: channelWord(descriptor.channel) }];
+    }
+    if (descriptor.channel === "node.texture") {
+        // Only Fill with the node-models experiment on lists it, by the panel's word for it.
+        return [{ key: descriptor.channel, label: PICTURE_WORD }];
     }
     return [{ key: descriptor.channel, label: channelWord(descriptor.channel) }];
 }
@@ -89,7 +123,9 @@ function sectionNote(ctx: RowContext, spec: SectionSpec, set: readonly ChannelDe
         return blocked;
     }
     if (ctx.side === "node" && spec.id === "shape" && set.some((d) => d.channel === "node.outline")) {
-        return "Every outline is drawn at one width, set in Graph settings. For a ring this layer sizes, use Halo.";
+        return selectionWorkspaceOn(ctx.session)
+            ? "Width: Graph settings"
+            : "Every outline is drawn at one width, set in Graph settings. For a ring this layer sizes, use Halo.";
     }
     return null;
 }
@@ -98,7 +134,8 @@ function sectionNote(ctx: RowContext, spec: SectionSpec, set: readonly ChannelDe
  * One section of the Style tab (the owner's design, 2026-10-13, after Figma's sections): its title
  * and a "+" at the header's right end. A section the layer does not write is only its dimmed title
  * and "+". One it writes lists only the properties the layer sets, each with its value and a
- * minus. "+" opens a menu of the section's properties not set yet (with one left, it adds it);
+ * minus. "+" opens a menu of the section's styles not set yet (with one left, it adds it); a
+ * style's settings (Halo's size and opacity) are added from the style's own row and drawn under it;
  * picking one adds its line waiting for a value, showing what the row's elements draw now (else
  * graphty-element's starting value), says so, and puts focus in it. Nothing is written, so the
  * drawing and the key change only once the reader picks a value.
@@ -123,9 +160,13 @@ function PropertySection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Sectio
     // The properties "+" added that the row does not set yet, waiting for a value, so adding one
     // writes nothing until the reader picks one.
     const [waiting, setWaiting] = useState<readonly string[]>([]);
-    const descriptors = spec.channels.flatMap(
-        (channel) => channelsFor(ctx.side).find((d) => d.channel === channel && d.renderable) ?? [],
-    );
+    // What the element offers, and a property the row already sets even when it is not offered,
+    // so the reader can see it and take it out.
+    const descriptors = spec.channels.flatMap((channel) => {
+        const held = channelsFor(ctx.side).find((d) => d.channel === channel && d.renderable);
+        const shown = held === undefined ? undefined : shownChannel(ctx.session, ctx.side, channel, isSet(ctx, held));
+        return shown?.renderable === true ? [shown] : [];
+    });
     const set = descriptors.filter((d) => isSet(ctx, d));
     const pending = descriptors.filter((d) => !set.includes(d) && waiting.includes(d.channel));
     const note = sectionNote(ctx, spec, set);
@@ -140,10 +181,18 @@ function PropertySection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Sectio
     // value is written too: drawn in the section's order, it would jump above them under the
     // reader's eyes.
     const added = waiting.flatMap((channel) => descriptors.find((d) => d.channel === channel) ?? []);
-    const lines = [
+    const flat = [
         ...set.filter((d) => !added.includes(d)),
         ...added.filter((d) => set.includes(d) || pending.includes(d)),
     ].filter((d) => !folded.has(d.channel));
+    // A style's settings (graphty-element's `modifies`: Halo's size and opacity, Glow's strength)
+    // are added from the style's own row and drawn under it, never listed by the section's "+".
+    const isSetting = (d: ChannelDescriptor): boolean =>
+        d.modifies !== undefined && descriptors.some((style) => style.channel === d.modifies);
+    const under = (d: ChannelDescriptor): boolean => isSetting(d) && flat.some((style) => style.channel === d.modifies);
+    const lines = flat
+        .filter((d) => !under(d))
+        .flatMap((d) => [d, ...flat.filter((each) => each.modifies === d.channel && under(each))]);
     const fail = (verb: string) => (error: unknown) => {
         focusLineNext(ctx.session, null);
         startingAdds.delete(ctx.session);
@@ -201,6 +250,26 @@ function PropertySection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Sectio
             optionAdds.delete(listener);
         };
     }, []);
+    // A style's own "+": the settings it does not set yet, named under it ("Size" under Halo).
+    const settingsAdd = (style: ChannelDescriptor): React.ReactNode => {
+        const options = unset.flatMap((d) =>
+            d.modifies === style.channel ? [{ key: d.channel, label: settingWord(style.channel, d.channel) }] : [],
+        );
+        return options.length === 0 ? undefined : (
+            <AddButton
+                kind={ctx.side}
+                title={channelWord(style.channel)}
+                options={options}
+                inRow
+                onAdd={(key) => {
+                    const descriptor = unset.find((d) => d.channel === key);
+                    if (descriptor !== undefined) {
+                        add(descriptor);
+                    }
+                }}
+            />
+        );
+    };
     if (descriptors.length === 0) {
         return null;
     }
@@ -217,7 +286,7 @@ function PropertySection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Sectio
                     <AddButton
                         kind={ctx.side}
                         title={spec.title}
-                        options={unset.flatMap(optionsFor)}
+                        options={unset.filter((d) => !isSetting(d)).flatMap(optionsFor)}
                         disabledReason={notAvailable(ctx, spec) ?? undefined}
                         onAdd={(key) => {
                             const [channel, pick] = key.split("=");
@@ -237,6 +306,9 @@ function PropertySection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Sectio
                             key={d.channel}
                             ctx={ctx}
                             descriptor={d}
+                            word={under(d) && d.modifies !== undefined ? settingWord(d.modifies, d.channel) : undefined}
+                            setting={under(d)}
+                            settings={settingsAdd(d)}
                             pending={pending.includes(d)}
                             onCancel={() => {
                                 setWaiting((now) => now.filter((channel) => channel !== d.channel));
@@ -339,6 +411,14 @@ function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Section
     const fail = (verb: string) => (error: unknown) => {
         store.set({ notice: { message: failureWords(spec.title, verb, error), error: true } });
     };
+    // Show in Style on a notice asks for this side's "+": it takes focus once the section is drawn.
+    const shaderNext = useWorkspaceState((state) => state.shaderNext);
+    useEffect(() => {
+        if (shaderNext === tab) {
+            store.set({ shaderNext: null });
+            sectionBox.current?.querySelector<HTMLElement>("[data-plus]")?.focus();
+        }
+    }, [shaderNext, tab, store]);
     const pick = (id: string): Promise<void> => {
         const name = ctx.session.catalog.shaders().find((each) => each.id === id)?.plainName ?? id;
         return addShader(ctx, id).then(() => {
@@ -440,7 +520,7 @@ function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Section
                 </Popout.Panel>
             </Popout>
             {code !== null && (
-                <PasteShaderDialog
+                <ShaderEditorDialog
                     session={ctx.session}
                     tab={tab}
                     put={(scope, id, params) => addShader({ ...ctx, session: scope }, id, params)}
@@ -503,6 +583,7 @@ export interface AddOption {
  * @param props.onAdd - adds one, by its key
  * @param props.disabledReason - why it adds nothing on this graph, which disables it as a full one is
  * @param props.expanded - whether the pop-out its one item opens is open (a shader gallery)
+ * @param props.inRow - a style's own "+" on its row ("Add to node halo"), which adds its settings
  * @returns The button and its menu
  */
 export function AddButton({
@@ -512,13 +593,16 @@ export function AddButton({
     onAdd,
     disabledReason,
     expanded,
+    inRow = false,
 }: Readonly<{
-    kind: "node" | "edge";
+    kind: "node" | "edge" | "background";
     title: string;
     options: readonly AddOption[];
     onAdd: (key: string) => void;
     disabledReason?: string;
     expanded?: boolean;
+    /** A style's own "+" on its row, adding the style's settings: never its section's "+". */
+    inRow?: boolean;
 }>): React.JSX.Element {
     const name = `Add to ${kind} ${title.toLowerCase()}`;
     const full = options.length === 0 || disabledReason !== undefined;
@@ -527,13 +611,13 @@ export function AddButton({
         <ActionIcon
             variant="subtle"
             size="sm"
-            className="cm-section-add"
+            className={inRow ? "ws-row-add" : "cm-section-add"}
             aria-label={name}
             aria-disabled={full ? true : undefined}
             data-disabled={full ? true : undefined}
             aria-description={full ? reason : undefined}
             tabIndex={full ? -1 : undefined}
-            data-plus
+            data-plus={inRow ? undefined : ""}
         >
             <GLYPHS.add size={14} aria-hidden />
         </ActionIcon>

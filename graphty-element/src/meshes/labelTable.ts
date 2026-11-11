@@ -5,16 +5,16 @@
  */
 
 /** Which way something lines up across its room. */
-export type TableAlign = "left" | "right" | "center";
+type TableAlign = "left" | "right" | "center";
 
 /** Which way something lines up down its room. */
-export type TableVAlign = "top" | "bottom" | "middle";
+type TableVAlign = "top" | "bottom" | "middle";
 
 /** Which way a length lines up in a longer one: toward its start, its end, or in its middle. */
 type Way = "start" | "end" | "middle";
 
 /** One line of a cell's text: its words in label markup, and which way it lines up in the cell's text box. */
-export interface LabelTableLine {
+interface LabelTableLine {
     readonly text: string;
     readonly align?: TableAlign;
 }
@@ -30,7 +30,7 @@ export interface LabelTableImage {
 }
 
 /** One cell of a table. Lengths are in the units of the node's size. */
-export interface LabelTableCell {
+interface LabelTableCell {
     readonly lines?: readonly LabelTableLine[];
     readonly table?: LabelTable;
     readonly image?: LabelTableImage;
@@ -47,10 +47,12 @@ export interface LabelTableCell {
     readonly border?: number;
     readonly padding?: number;
     readonly rule?: boolean;
+    /** Kept its room but drawn with nothing: no fill, border, text, picture or table (Graphviz's `STYLE="invis"`). */
+    readonly hidden?: boolean;
 }
 
 /** One row of a table. */
-export interface LabelTableRow {
+interface LabelTableRow {
     readonly cells: readonly LabelTableCell[];
     readonly rule?: boolean;
 }
@@ -89,7 +91,7 @@ export interface LabelTable {
 }
 
 /** A box, from the table's top left corner, y down. */
-export interface TableBox {
+interface TableBox {
     readonly x: number;
     readonly y: number;
     readonly width: number;
@@ -485,6 +487,9 @@ function placeTable(s: Sized, box: TableBox, out: Collected, outline: boolean): 
  */
 function placeCell(table: LabelTable, p: Placed, box: TableBox, out: Collected): void {
     const { cell } = p;
+    if (cell.hidden === true) {
+        return;
+    }
     let b = box;
     if (isFixed(cell)) {
         b = {

@@ -273,6 +273,12 @@ From the root (Nx, cached): `pnpm run build`, `pnpm run test`, `pnpm run lint`; 
 - An algorithm's suggested style layers write only to the nodes and edges that carry its own result (scope them
   with a selector on the result); dimming what it did not select is the reader's choice, never in
   `suggestedStyles`. Full rules and why: graphty-element/CLAUDE.md, "Algorithm Styles".
+- There are no special layers (owner, 2026-11-05: "any layer may be deleted or modified in any way. there are NO
+  SPECIAL LAYER."). Everything, Hovered, Selected and Pinned are ordinary layers: each is
+  a style on a calculated value (hovered, selected, pinned). No layer gets its own behavior, controls, wording or protection, and
+  code never branches on a layer's name, template or kind. A node left out of every shown layer is hidden.
+  Default layers are data written once when a project is created. Issue #5905 tracks removing the existing
+  exceptions.
 - UI: use the default components and never write a bespoke control to work around one; a wrong shared component
   is fixed in the shared component (graphty/CLAUDE.md, "UI Components").
 
@@ -359,8 +365,9 @@ the 6-hour full run to nightly.graphty.app and npm `next`; only the owner's `pro
   servherd (the status broker, the review server, the watchers) still use the owner's gh login.
 - **Nothing tests master itself between full runs**: two pull requests that each pass can break the tests together;
   the 6-hour full run catches that, bisects and files it.
-- **Red master first.** While master's build is red, the only pull request to open is its fix or its revert (close
-  and reopen master-guard's revert as graphty-agent before arming it). Taking a change out of master is
+- **Red master first.** While master is red (its build or its newest full run), the only pull request to open is its
+  fix or its revert (close and reopen master-guard's revert as graphty-agent before arming it); other work still
+  commits, pushes and marks itself `ready`, and opens once master is green. Taking a change out of master is
   `git revert -m 1 <merge sha>` on a branch, then `pr-open.sh`.
 - Every pull request names its issue (`Fixes #N`, `Refs #N`, ...) or has the line `No issue`; put what a
   description must say (a breaking change's list, an API report change) in the commit message.

@@ -55,18 +55,9 @@ export const KIND_WORDS: Readonly<Record<InspectedKindId, string>> = {
     "folder-row": "Folder",
     rows: "Style layers",
     attribute: "Attribute",
-    "filter-step": "Filter step",
+    "filter-step": "Time window",
     source: "Source",
 };
-
-/**
- * The kind line of a Sources row's left-out child, which names its load rather than "Source".
- * @param load - the load's name.
- * @returns such as "Left out of people.csv and messages.csv".
- */
-export function leftOutOf(load: string): string {
-    return `Left out of ${load}`;
-}
 
 /** The kind word of a path run's row, which is a measure row by shape but not a measure to a reader. */
 export const PATH_WORD = "Path";
@@ -222,6 +213,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.labelShiftX": "Label",
     "node.labelShiftY": "Label",
     "node.labelShiftOf": "Label",
+    "node.labelGapOf": "Label",
+    "node.labelBox": "Label",
     "node.labelMinNodeScreenSize": "Label",
     "node.labelTextAlign": "Label",
     "node.labelLocation": "Label",
@@ -243,6 +236,14 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.outerBorderStyle": "Outer border style",
     "node.outerBorderOffset": "Outer border offset",
     "node.outerBorderCount": "Outer border count",
+    "node.raisedBorderWidth": "Raised border width",
+    "node.raisedBorderLightColor": "Raised border light color",
+    "node.raisedBorderDarkColor": "Raised border dark color",
+    "node.shadowColor": "Shadow color",
+    "node.shadowOpacity": "Shadow opacity",
+    "node.shadowBlur": "Shadow blur",
+    "node.shadowOffsetX": "Shadow offset X",
+    "node.shadowOffsetY": "Shadow offset Y",
     "node.underlayColor": "Underlay color",
     "node.underlayOpacity": "Underlay opacity",
     "node.underlayPadding": "Underlay padding",
@@ -287,6 +288,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.stripeOpacities": "Stripe opacities",
     "node.stripeDirection": "Stripe direction",
     "node.stripeSize": "Stripe size",
+    "node.stripeFrame": "Stripe frame",
     "node.chartKind": "Chart kind",
     "node.chartValues": "Chart values",
     "node.chartColors": "Chart colors",
@@ -312,10 +314,19 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.shapeTexts": "Shape",
     "node.labelTable": "Label",
     "node.shapeLineWidth": "Shape",
+    "node.shapeLineHaloColor": "Shape",
+    "node.shapeLineHaloWidth": "Shape",
     "node.gradientColors": "Gradient",
     "node.gradientStops": "Gradient",
     "node.gradientKind": "Gradient",
+    "node.gradientCenterX": "Gradient",
+    "node.gradientCenterY": "Gradient",
+    "node.gradientRadius": "Gradient",
     "edge.minScreenWidth": "Min screen width",
+    "edge.fadeEnd": "Fade end",
+    "edge.fadeStart": "Fade start",
+    "edge.fadeOpacity": "Fade opacity",
+    "edge.blending": "Blending",
     "edge.outlineColor": "Outline color",
     "edge.outlineWidth": "Outline width",
     "edge.outlineOpacity": "Outline opacity",
@@ -331,12 +342,15 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.gradientKind": "Gradient",
     "edge.waveAmplitude": "Wave amplitude",
     "edge.wavePeriod": "Wave period",
+    "edge.dashLength": "Dash length",
+    "edge.dashGap": "Dash gap",
     "edge.bendCurve": "Bend curve",
     "edge.arcRadius": "Arc radius",
     "edge.route": "Route",
     "edge.arcHeight": "Arc height",
     "edge.nodeGap": "Node gap",
     "edge.arrowHeadSide": "Arrow",
+    "edge.arrowHeadOutlineWidth": "Arrow",
     "edge.arrowHeadGap": "Arrow",
     "edge.arrowHeadStack": "Arrow",
     "edge.arrowHeadImage": "Arrow",
@@ -349,6 +363,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.arrowHeadTextOffsetX": "Arrow",
     "edge.arrowHeadTextOffsetY": "Arrow",
     "edge.arrowTailSide": "Arrow",
+    "edge.arrowTailOutlineWidth": "Arrow",
     "edge.arrowTailGap": "Arrow",
     "edge.arrowTailStack": "Arrow",
     "edge.arrowTailImage": "Arrow",
@@ -364,6 +379,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.arrowMiddleHeadSize": "Arrow",
     "edge.arrowMiddleHeadWidth": "Arrow",
     "edge.arrowMiddleHeadSide": "Arrow",
+    "edge.arrowMiddleHeadOutlineWidth": "Arrow",
     "edge.arrowMiddleHeadPosition": "Arrow",
     "edge.arrowMiddleHeadColor": "Arrow",
     "edge.arrowMiddleHeadOpacity": "Arrow",
@@ -372,6 +388,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.arrowMiddleTailSize": "Arrow",
     "edge.arrowMiddleTailWidth": "Arrow",
     "edge.arrowMiddleTailSide": "Arrow",
+    "edge.arrowMiddleTailOutlineWidth": "Arrow",
     "edge.arrowMiddleTailPosition": "Arrow",
     "edge.arrowMiddleTailColor": "Arrow",
     "edge.arrowMiddleTailOpacity": "Arrow",
@@ -391,6 +408,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelOutlineOpacity": "Label",
     "edge.labelBorderOpacity": "Label",
     "edge.labelPadding": "Label",
+    "edge.labelTable": "Label",
     "edge.labelCornerRadius": "Label",
     "edge.labelLineHeight": "Label",
     "edge.labelOffsetX": "Label",
@@ -398,6 +416,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelShiftX": "Label",
     "edge.labelShiftY": "Label",
     "edge.labelShiftOf": "Label",
+    "edge.labelGapOf": "Label",
+    "edge.labelBox": "Label",
     "node.groupPadding": "Group",
     "node.groupPaddingRatio": "Group",
     "node.groupPaddingOf": "Group",
@@ -447,7 +467,7 @@ export function directionWords(statistics: GraphStatistics): string {
  * @param directedness - the element's direction.
  * @returns the sentence, or null.
  */
-export function arrowheadNote(directedness: GraphStatistics["directedness"]): string | null {
+function arrowheadNote(directedness: GraphStatistics["directedness"]): string | null {
     // An arrowhead on an edge with no direction shows the file's order, not a direction.
     const follows =
         "an arrowhead shows only the file's order: it points from each edge's first-listed node to its second";
@@ -565,7 +585,7 @@ export function selectionWords(nodes: number, edges: number): string {
  * @param session - the session.
  * @returns the words.
  */
-export function selectionNameWords(session: GraphSession): string {
+function selectionNameWords(session: GraphSession): string {
     const { nodes, edges } = session.selection;
     if (nodes.length + edges.length === 1) {
         if (nodes.length === 1) {
@@ -863,7 +883,7 @@ export function xrReasonWords(reason: XrUnavailableReason, mode: XrRowMode): str
 }
 
 /**
- * The XR rows the View menu draws: one "VR / AR" row when neither mode can be entered for the
+ * The XR rows the Mode menu draws: one "VR / AR" row when neither mode can be entered for the
  * same reason, otherwise one row per mode, each with its reason or null.
  * @param xr - the element's XR facts.
  * @returns the rows, top to bottom.

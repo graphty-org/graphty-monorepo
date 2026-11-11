@@ -12,12 +12,13 @@ import {
 
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { ArrowCap, arrowCapBatch } from "./ArrowCapBatch";
+import { EDGE_TRIM_GLSL } from "./edgeTrim";
 import { MaterialHelper } from "./MaterialHelper";
 import { PerSceneMaterials } from "./PerSceneMaterials";
 
 /** Segments a whole circle is drawn with; an arc gets its share of them. */
 const ARC_SEGMENTS = 32;
-/** How thick an open cap's frame is when no line width is given: the open dot's old ring (its radius 0.5 inset 22.5%). */
+/** How thick the open box's frame is: the open dot's ring (its radius 0.5 inset 22.5%). */
 const OPEN_FRAME = 0.5 * 0.225;
 /**
  * How long along its line the half barb's stroke is, as a share of the cap: Cytoscape 3.10.5's HALF_TOP glyph is a strip
@@ -149,6 +150,9 @@ function piecesMesh(name: string, pieces: readonly (readonly (readonly [number, 
 
     return mesh;
 }
+
+/** How long a cross's stroke is along the line at any place across it, as a share of the cross: a pixel in eight. */
+const CROSS_STROKE = 0.15;
 
 /** Cytoscape's CROSS_DELTA, 3 long: a delta 2 long and 1 wide at the tip, and a bar 0.25 deep and 1.5 wide at the back. */
 const CROSS_DELTA = {
@@ -287,12 +291,48 @@ uniform vec3 cameraPosition;
 // values are instance attributes rather than uniforms.
 attribute vec3 arrowDirection; // Line direction
 attribute float arrowSize;     // World-space arrow length
-attribute vec3 arrowColor;
+// The cap's color and, in alpha, its opacity (multiplying the batch's own).
+attribute vec4 arrowColor;
 // Where a pattern segment is cut off, per instance: the last segment of a zigzag or a sinewave is
 // clipped to the room left on its line, and -1 leaves a segment (and every arrow cap) whole.
 attribute float arrowClip;
-varying vec3 vColor;
+// 1 while the visibility mask hides the cap (ArrowCapBatch.park): drawn at no size, so hiding or
+// showing it writes this one float and never its matrix. An unbound attribute reads 0, drawn.
+attribute float arrowHidden;
+varying vec4 vColor;
 varying float vClip;
+#ifdef CAP_PULLED
+// A pulled cap (PulledCapBatch): no place of its own. Its two rows, head end last (a tail is the
+// head of its edge turned round), and what it stands back by; its place is read from the row
+// table each frame, so a move uploads no cap byte.
+attribute vec2 capRows;
+// The source end's gap, the target end's gap, the cap's own gap, and how far its centre sits
+// behind its tip at scale 1.
+attribute vec4 capPlace;
+uniform highp sampler2D rowPosition;
+uniform highp sampler2D rowExtent;
+${EDGE_TRIM_GLSL}
+vec4 capTexel(highp sampler2D table, int i) {
+    return texelFetch(table, ivec2(i & 1023, i >> 10), 0);
+}
+// A row's end as Edge.trimInput gives it for a closed end: rowExtent's scale, round radius, border
+// and flags, then half extents, each at the part w of it drawn.
+EdgeTrimEnd capEnd(int row, float w, float gap, out float scale) {
+    vec4 a = capTexel(rowExtent, row * 3);
+    vec4 b = capTexel(rowExtent, row * 3 + 1);
+    EdgeTrimEnd end;
+    end.radius = mod(a.w, 2.0) >= 1.0 ? a.y * w : -1.0;
+    end.halfSize = b.xyz * w;
+    end.ellipse = 0.0;
+    end.border = a.z;
+    end.gap = gap;
+    end.measured = -1.0;
+    end.leaves = 0.0;
+    end.group = 0.0;
+    scale = a.x * w;
+    return end;
+}
+#endif
 #else
 // Individual meshes (pattern elements)
 uniform vec3 lineDirection;
@@ -316,7 +356,7 @@ void main() {
     // reads as the world origin, and since this shader builds the cap from the centre and
     // arrowSize, not from the matrix, it would draw a full-size cap there. A placed slot's
     // bottom-right is 1, so a zero there means "draw nothing": collapse the cap to a point.
-    float scale = finalWorld[3][3] == 0.0 ? 0.0 : arrowSize;
+    float scale = finalWorld[3][3] == 0.0 || arrowHidden > 0.5 ? 0.0 : arrowSize;
     vColor = arrowColor;
     vClip = arrowClip;
 #else
@@ -326,12 +366,56 @@ void main() {
 
     // Extract arrow center position from world matrix
     vec3 worldCenter = vec3(finalWorld[3][0], finalWorld[3][1], finalWorld[3][2]);
+#ifdef CAP_PULLED
+    // Edge.placeArrowHead over the include's ends: the tip stands its gap back from where the line
+    // meets the head's node, the centre its offset behind the tip, both along the trimmed line.
+    scale = 0.0;
+    if (capRows.x >= 0.0 && capRows.y >= 0.0) {
+        int fromRow = int(capRows.x + 0.5);
+        int to = int(capRows.y + 0.5);
+        vec4 a = capTexel(rowPosition, fromRow);
+        vec4 b = capTexel(rowPosition, to);
+        if (a.w * b.w != 0.0) {
+            float fromScale;
+            float toScale;
+            EdgeTrimEnd source = capEnd(fromRow, a.w, capPlace.x, fromScale);
+            EdgeTrimEnd target = capEnd(to, b.w, capPlace.y, toScale);
+            EdgeTrimmed ends = edgeTrimEnds(a.xyz, b.xyz, source, target, 0.0);
+            toScale = toScale > 0.0 ? toScale : 1.0;
+            vec3 tip = ends.dst;
+            bool placed = ends.hasSrc && ends.hasDst && ends.dst != ends.src;
+            if (placed) {
+                // A closed end lies on the line between the centres, so that line's direction is
+                // the trimmed line's, with fewer roundings.
+                lineDir = normalize(b.xyz - a.xyz);
+            } else if (any(greaterThan(abs(b.xyz - a.xyz), vec3(0.01)))) {
+                // Edge.placeArrowFromCentres: the line has no ends (the nodes overlap), so the
+                // tip stands at the target's box along the line between the centres.
+                lineDir = normalize(b.xyz - a.xyz);
+                target.radius = -1.0;
+                tip = b.xyz - lineDir * edgeTrimReach(-lineDir, target);
+                placed = true;
+            }
+            if (placed) {
+                vec3 centre = tip - lineDir * (capPlace.z + capPlace.w * toScale);
+                worldCenter = (finalWorld * vec4(centre, 1.0)).xyz;
+                scale = arrowSize * toScale;
+            }
+        }
+    }
+#endif
 
     // Build camera-facing coordinate system
     // This system is aligned with the line but rotates to face the camera
     vec3 forward = normalize(lineDir);                    // Arrow points along line
     vec3 toCamera = normalize(cameraPosition - worldCenter);
-    vec3 right = normalize(cross(forward, toCamera));     // Perpendicular to line AND camera
+    vec3 right = cross(forward, toCamera);                // Perpendicular to line AND camera
+    // Camera exactly on the line: the cross is zero and normalize() of it is NaN. Any axis across
+    // the line will do there, since the flat cap is edge-on to the camera whichever one it is.
+    if (dot(right, right) < 1e-12) {
+        right = cross(forward, abs(forward.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+    }
+    right = normalize(right);
     vec3 up = cross(right, forward);                      // Completes orthonormal basis, faces camera
 
     // Transform arrow vertex from local space to world space
@@ -351,7 +435,7 @@ precision highp float;
 
 // Uniforms
 #ifdef INSTANCES
-varying vec3 vColor;
+varying vec4 vColor;
 varying float vClip;
 #else
 uniform vec3 color;
@@ -377,7 +461,7 @@ void main() {
     }
 
 #ifdef INSTANCES
-    gl_FragColor = vec4(vColor, opacity);
+    gl_FragColor = vec4(vColor.rgb, opacity * vColor.a);
 #else
     gl_FragColor = vec4(color, opacity);
 #endif
@@ -824,6 +908,224 @@ void main() {
     }
 
     /**
+     * Create an open normal arrow mesh (hollow triangle outline)
+     *
+     * Geometry is in XZ plane pointing towards +X axis
+     * Uses normalized dimensions - actual sizing handled by shader
+     * Creates a single hollow shape with clean corners using inner/outer vertices
+     * @param scene - Babylon.js scene
+     * @returns Created open normal arrow mesh
+     */
+    static createOpenNormal(scene: Scene): Mesh {
+        const mesh = new Mesh("filled-open-normal-arrow", scene);
+
+        // Normalized dimensions
+        const length = 1;
+        const width = 0.8;
+        const insetFactor = 0.225; // How much to inset inner triangle (22.5% toward center) - matches open-diamond thickness
+
+        // Outer triangle vertices
+        const v0 = { x: 0, z: 0 }; // Tip
+        const v1 = { x: -length, z: -width / 2 }; // Bottom-left
+        const v2 = { x: -length, z: width / 2 }; // Top-right
+
+        // Calculate centroid
+        const centerX = (v0.x + v1.x + v2.x) / 3;
+        const centerZ = (v0.z + v1.z + v2.z) / 3;
+
+        // Inner triangle vertices (moved toward center by insetFactor)
+        const v3 = { x: v0.x + (centerX - v0.x) * insetFactor, z: v0.z + (centerZ - v0.z) * insetFactor };
+        const v4 = { x: v1.x + (centerX - v1.x) * insetFactor, z: v1.z + (centerZ - v1.z) * insetFactor };
+        const v5 = { x: v2.x + (centerX - v2.x) * insetFactor, z: v2.z + (centerZ - v2.z) * insetFactor };
+
+        // Build positions array (outer vertices, then inner vertices)
+        const positions = [
+            v0.x,
+            0,
+            v0.z, // 0: Tip (outer)
+            v1.x,
+            0,
+            v1.z, // 1: Bottom-left (outer)
+            v2.x,
+            0,
+            v2.z, // 2: Top-right (outer)
+            v3.x,
+            0,
+            v3.z, // 3: Tip (inner)
+            v4.x,
+            0,
+            v4.z, // 4: Bottom-left (inner)
+            v5.x,
+            0,
+            v5.z, // 5: Top-right (inner)
+        ];
+
+        // Create triangle strips connecting outer and inner vertices
+        // Each edge forms 2 triangles (a quad strip)
+        const indices = [
+            // Edge 0->1 (tip to bottom-left)
+            0, 3, 4, 0, 4, 1,
+            // Edge 1->2 (bottom-left to top-right)
+            1, 4, 5, 1, 5, 2,
+            // Edge 2->0 (top-right to tip)
+            2, 5, 3, 2, 3, 0,
+        ];
+
+        const vertexData = new VertexData();
+        vertexData.positions = positions;
+        vertexData.indices = indices;
+        vertexData.applyToMesh(mesh);
+
+        return mesh;
+    }
+
+    /**
+     * Create an open circle arrow mesh (hollow circle outline)
+     *
+     * Geometry is in XZ plane as a circle (Y=0)
+     * Uses normalized dimensions - actual sizing handled by shader
+     * Creates a hollow circle with clean edges using inner/outer vertices (same pattern as open-normal and open-diamond)
+     * @param scene - Babylon.js scene
+     * @param segments - Number of segments for circle smoothness (default: 32)
+     * @returns Created open circle arrow mesh
+     */
+    static createOpenCircle(scene: Scene, segments = 32): Mesh {
+        const mesh = new Mesh("filled-open-circle-arrow", scene);
+
+        // Normalized radius (diameter = 1.0 to match other arrows)
+        const outerRadius = 0.5;
+        const insetFactor = 0.225; // How much to inset inner circle (22.5% toward center) - matches open-diamond and open-normal thickness
+
+        // Calculate inner radius
+        const innerRadius = outerRadius * (1 - insetFactor);
+
+        const positions: number[] = [];
+        const indices: number[] = [];
+
+        // Generate outer circle vertices in XZ plane (Y=0)
+        for (let i = 0; i <= segments; i++) {
+            const angle = (i / segments) * Math.PI * 2;
+            positions.push(
+                Math.cos(angle) * outerRadius, // X → forward (along line direction)
+                0, // Y = 0 (face normal in ±Y, toward camera)
+                Math.sin(angle) * outerRadius, // Z → right (perpendicular to line)
+            );
+        }
+
+        // Generate inner circle vertices
+        for (let i = 0; i <= segments; i++) {
+            const angle = (i / segments) * Math.PI * 2;
+            positions.push(
+                Math.cos(angle) * innerRadius, // X → forward (along line direction)
+                0, // Y = 0 (face normal in ±Y, toward camera)
+                Math.sin(angle) * innerRadius, // Z → right (perpendicular to line)
+            );
+        }
+
+        // Create triangle strip connecting outer and inner circles
+        // Each segment forms 2 triangles (a quad strip)
+        for (let i = 0; i < segments; i++) {
+            const outerCurrent = i;
+            const outerNext = i + 1;
+            const innerCurrent = i + segments + 1;
+            const innerNext = i + segments + 2;
+
+            // First triangle: outer-current → inner-current → inner-next
+            // Second triangle: outer-current → inner-next → outer-next
+            indices.push(outerCurrent, innerCurrent, innerNext, outerCurrent, innerNext, outerNext);
+        }
+
+        const vertexData = new VertexData();
+        vertexData.positions = positions;
+        vertexData.indices = indices;
+        vertexData.applyToMesh(mesh);
+
+        return mesh;
+    }
+
+    /**
+     * Create an open-diamond arrow mesh (hollow diamond outline)
+     *
+     * Geometry is in XZ plane
+     * Uses normalized dimensions - actual sizing handled by shader
+     * Creates a single hollow shape with clean corners using inner/outer vertices
+     * @param scene - Babylon.js scene
+     * @returns Created open diamond arrow mesh
+     */
+    static createOpenDiamond(scene: Scene): Mesh {
+        const mesh = new Mesh("filled-open-diamond-arrow", scene);
+
+        // Normalized dimensions (same as filled diamond)
+        const length = 1;
+        const width = 0.8;
+        const insetFactor = 0.225; // How much to inset inner diamond (22.5% toward center) - 50% thicker than original 0.15
+
+        // Outer diamond vertices
+        const v0 = { x: 0, z: 0 }; // Front tip
+        const v1 = { x: -length / 2, z: width / 2 }; // Top
+        const v2 = { x: -length, z: 0 }; // Back tip
+        const v3 = { x: -length / 2, z: -width / 2 }; // Bottom
+
+        // Calculate centroid
+        const centerX = (v0.x + v1.x + v2.x + v3.x) / 4;
+        const centerZ = (v0.z + v1.z + v2.z + v3.z) / 4;
+
+        // Inner diamond vertices (moved toward center by insetFactor)
+        const v4 = { x: v0.x + (centerX - v0.x) * insetFactor, z: v0.z + (centerZ - v0.z) * insetFactor };
+        const v5 = { x: v1.x + (centerX - v1.x) * insetFactor, z: v1.z + (centerZ - v1.z) * insetFactor };
+        const v6 = { x: v2.x + (centerX - v2.x) * insetFactor, z: v2.z + (centerZ - v2.z) * insetFactor };
+        const v7 = { x: v3.x + (centerX - v3.x) * insetFactor, z: v3.z + (centerZ - v3.z) * insetFactor };
+
+        // Build positions array (outer vertices, then inner vertices)
+        const positions = [
+            v0.x,
+            0,
+            v0.z, // 0: Front tip (outer)
+            v1.x,
+            0,
+            v1.z, // 1: Top (outer)
+            v2.x,
+            0,
+            v2.z, // 2: Back tip (outer)
+            v3.x,
+            0,
+            v3.z, // 3: Bottom (outer)
+            v4.x,
+            0,
+            v4.z, // 4: Front tip (inner)
+            v5.x,
+            0,
+            v5.z, // 5: Top (inner)
+            v6.x,
+            0,
+            v6.z, // 6: Back tip (inner)
+            v7.x,
+            0,
+            v7.z, // 7: Bottom (inner)
+        ];
+
+        // Create triangle strips connecting outer and inner vertices
+        // Each edge forms 2 triangles (a quad strip)
+        const indices = [
+            // Edge 0->1 (front tip to top)
+            0, 4, 5, 0, 5, 1,
+            // Edge 1->2 (top to back tip)
+            1, 5, 6, 1, 6, 2,
+            // Edge 2->3 (back tip to bottom)
+            2, 6, 7, 2, 7, 3,
+            // Edge 3->0 (bottom to front tip)
+            3, 7, 4, 3, 4, 0,
+        ];
+
+        const vertexData = new VertexData();
+        vertexData.positions = positions;
+        vertexData.indices = indices;
+        vertexData.applyToMesh(mesh);
+
+        return mesh;
+    }
+
+    /**
      * The arrow types drawn from a list of convex pieces (`polygonArrow`), each piece in the XZ
      * plane with the tip at the origin and the arrow reaching back to x = -1:
      *
@@ -836,13 +1138,22 @@ void main() {
      * - "triangle-cross": a triangle with a thin bar across the line behind it (triangle-cross).
      * - "circle-triangle": a dot at the tip with a triangle behind it pointing at it (circle-triangle).
      * - "half-open-flipped": half-open's one arm on the line's other side (Cytoscape's HALF_BOTTOM).
+     * - "open-box": the box's outline (Cytoscape's OPEN_SQUARE, Cytoscape.js's hollow square).
      * - "cross-delta": a delta with a bar across the line a little behind it (Cytoscape's CROSS_DELTA).
      * - "open-cross-delta": the delta outlined, with the bar (Cytoscape's CROSS_OPEN_DELTA).
+     * - "open-inverted": the inverted triangle's outline, its base across the tip (Graphviz's oinv).
      * - "half-barb": half-open's arm as one thin stroke, a strip a tenth of its length thick from the tip back to
      *   its corner (Cytoscape's HALF_TOP, which Cytoscape strokes where Graphviz's halfopen is a filled wedge).
      * - "half-barb-flipped": that barb on the line's other side (Cytoscape's HALF_BOTTOM).
      * - "inverted-vee": a vee turned round, its point back on the line, its corners at the tip and its notch a quarter
      *   back from them, with no tine along the line (vis-network's crow).
+     * - "cross": two strokes crossing on the line, a box as long as it is wide (yEd's and yEd Live's cross).
+     * - "kite": widest a fifth of its length from its back, its back a point on the line (yEd Live's kite).
+     * - "deltoid": wider than it is long, its sides bowed in and its back notched (yEd Live's deltoid).
+     * - "open-vee": two half barbs meeting at the tip, nothing between them (yEd's plain, concave and convex).
+     * - "slash": one stroke an eighth of the cap thick, corner to corner of a square as long as the cap (yEd's
+     *   skewed_dash, 8 x 8).
+     * - "stem": a piece of the line, as long as the cap. EdgeMesh sets how wide from the line's width.
      */
     static readonly POLYGON_ARROWS: Readonly<Record<string, () => readonly (readonly [number, number])[][]>> = {
         "half-circle": () => [arc(0, 1, 0, Math.PI / 2, (3 * Math.PI) / 2)],
@@ -912,10 +1223,80 @@ void main() {
                 [-0.25, 0],
             ],
         ],
+        // yEd Live's cross (M 10,-5 L 0,5 M 0,-5 L 10,5), each stroke a strip CROSS_STROKE long along the line
+        cross: () => [
+            [
+                [-1, -0.5],
+                [-CROSS_STROKE, 0.5],
+                [0, 0.5],
+                [-1 + CROSS_STROKE, -0.5],
+            ],
+            [
+                [-1, 0.5],
+                [-1 + CROSS_STROKE, 0.5],
+                [0, -0.5],
+                [-CROSS_STROKE, -0.5],
+            ],
+        ],
+        // yEd Live's kite: M 0,0 L 8,-3 L 10,0 L 8,3 Z
+        kite: () => [
+            [
+                [0, 0],
+                [-0.8, -0.3],
+                [-1, 0],
+                [-0.8, 0.3],
+            ],
+        ],
+        // yEd Live's deltoid (M 5.2,-3 Q 2.86,-1.04 0,0 Q 2.86,1.04 5.2,3 Q 4.68,0 5.2,-3 Z), its curves through their
+        // middles, a half of it to each side of the line, each two triangles
+        deltoid: () =>
+            [1, -1].flatMap((side) => {
+                const [waist, corner, notch]: [number, number][] = [
+                    [-0.525, 0.244 * side],
+                    [-1, (3 / 5.2) * side],
+                    [-0.95, 0],
+                ];
+                const wound = (a: [number, number], b: [number, number], c: [number, number]): [number, number][] =>
+                    side > 0 ? [a, c, b] : [a, b, c];
+                return [wound([0, 0], waist, notch), wound(waist, corner, notch)];
+            }),
+        "open-vee": () => [
+            ...FilledArrowRenderer.POLYGON_ARROWS["half-barb"](),
+            ...FilledArrowRenderer.POLYGON_ARROWS["half-barb-flipped"](),
+        ],
+        slash: () => {
+            const half = Math.SQRT2 / 16;
+            return [
+                [
+                    [-1, -0.5 - half],
+                    [-1, -0.5 + half],
+                    [0, 0.5 + half],
+                    [0, 0.5 - half],
+                ],
+            ];
+        },
+        stem: () => [rect(-1, 0, 0.5)],
         // Cytoscape's CROSS_DELTA: a delta with a bar across the line behind it, a gap between them
         "cross-delta": () => [CROSS_DELTA.delta, CROSS_DELTA.bar],
         // CROSS_OPEN_DELTA: the same outlined, its 0.25 stroke a twelfth of its length; the bar it strokes is solid
         "open-cross-delta": () => [...frame(CROSS_DELTA.delta, 1 / 12), rect(-1, -5 / 6, 0.25)],
+        // the inverted triangle (base across the tip, point back along the line) as a frame as thick as open-box's
+        "open-inverted": () =>
+            frame(
+                [
+                    [0, -EDGE_CONSTANTS.NORMAL_ARROW_ASPECT / 2],
+                    [0, EDGE_CONSTANTS.NORMAL_ARROW_ASPECT / 2],
+                    [-1, 0],
+                ],
+                OPEN_FRAME,
+            ),
+        // the box's square (x -1..0, z -0.5..0.5) as a frame as thick as the open dot's ring
+        "open-box": () => [
+            rect(-1, 0, 0.5).map(([x, z]) => [x, z < 0 ? z : -0.5 + OPEN_FRAME] as [number, number]),
+            rect(-1, 0, 0.5).map(([x, z]) => [x, z > 0 ? z : 0.5 - OPEN_FRAME] as [number, number]),
+            rect(-1, -1 + OPEN_FRAME, 0.5 - OPEN_FRAME),
+            rect(-OPEN_FRAME, 0, 0.5 - OPEN_FRAME),
+        ],
     };
 
     /**
@@ -929,7 +1310,7 @@ void main() {
     }
 
     /**
-     * The open caps, each a shape's outline drawn as a frame inside it, in the cap's frame (tip at the origin, back
+     * The open caps' outlines, used when a cap's `outlineWidth` is set, in the cap's frame (tip at the origin, back
      * along -x) before its width (`ArrowStyle.width`) is applied:
      *
      * - "open-normal": the triangle's outline (Graphviz's onormal, Cytoscape.js's hollow triangle).
@@ -938,8 +1319,8 @@ void main() {
      * - "open-inverted": the inverted triangle's outline, its base across the tip (oinv).
      * - "open-box": the box's outline (obox, Cytoscape's OPEN_SQUARE).
      *
-     * Graphviz and Cytoscape.js stroke an open arrow with its edge's own pen, so the frame is as thick as the line
-     * (issue #4253); {@link createOpenOutline} takes that thickness.
+     * Unset, an open cap keeps its own thin frame (`createOpenNormal` and the rest); set, {@link createOpenOutline}
+     * frames the outline at that thickness, as Graphviz and Cytoscape.js stroke an open arrow with the edge's own pen.
      */
     static readonly OPEN_OUTLINES: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
         "open-normal": [
@@ -967,11 +1348,11 @@ void main() {
      * is never more than half the way to the shape's middle, so the shape always reads as open.
      * @param type - The arrow type.
      * @param scene - Babylon.js scene
-     * @param stroke - How thick the frame is, in the cap's own lengths (its line's width over the cap's length).
+     * @param stroke - How thick the frame is, in the cap's own lengths (its outline width over the cap's length).
      * @param breadth - How wide the cap is across its line, as a multiple of its own (`ArrowStyle.width`).
      * @returns The mesh, in the XZ plane like every other arrow.
      */
-    static createOpenOutline(type: string, scene: Scene, stroke = OPEN_FRAME, breadth = 1): Mesh {
+    static createOpenOutline(type: string, scene: Scene, stroke: number, breadth = 1): Mesh {
         const outline = this.OPEN_OUTLINES[type].map(([x, z]) => [x, z * breadth] as [number, number]);
         // how far the middle (the corners' mean) is from the nearest side
         const [cx, cz] = outline.reduce(
@@ -1150,25 +1531,36 @@ void main() {
     }
 
     /**
-     * Draw one billboarded 3D arrow cap as a slot in its scene's batch for that shape and
-     * opacity. The direction, size and colour are the slot's own attributes, so caps of every
-     * colour and size share one draw call.
+     * Draw one billboarded 3D arrow cap as a slot in its scene's batch for that shape. The
+     * direction, size, colour and opacity are the slot's own attributes, so caps of every look
+     * share one draw call.
      * @param shape - The arrow type, which names the batch's geometry
      * @param createShape - Builds that geometry, for a new batch
      * @param options - The cap's size (world-space length), colour and opacity
      * @param scene - Babylon.js scene
+     * @param reuse - A cap to recolor and hand back when it is in this batch at this size
      * @returns The cap; point it with {@link ArrowCap.place}
      */
-    static createArrowCap(shape: string, createShape: () => Mesh, options: FilledArrowOptions, scene: Scene): ArrowCap {
-        const opacity = options.opacity ?? 1;
-        const cap = this.capOf(
+    static createArrowCap(
+        shape: string,
+        createShape: () => Mesh,
+        options: FilledArrowOptions,
+        scene: Scene,
+        reuse: ArrowCap | null = null,
+    ): ArrowCap {
+        // The opacity is the slot's too, so caps of one shape share a batch whatever their color
+        // (issue #6026), and a cap already in it is recolored where it stands. Opaque and
+        // translucent caps keep apart, since one batch is drawn in one pass (issue #6326).
+        const pass = (options.opacity ?? 1) < 1 ? "translucent" : "opaque";
+        const batch = arrowCapBatch(
             scene,
-            `3d|${shape}|${String(opacity)}`,
-            () => this.applyInstancedShader(createShape(), opacity, scene),
-            { scale: options.size, billboard: true },
+            `3d|${shape}|${pass}`,
+            () => this.applyInstancedShader(createShape(), 1, scene),
+            true,
         );
+        const cap = reuse?.drawsIn(batch, options.size) === true ? reuse : new ArrowCap(batch, options.size);
 
-        cap.setAppearance(options.size, options.color);
+        cap.setAppearance(options.size, options.color, options.opacity ?? 1);
 
         return cap;
     }
@@ -1189,7 +1581,7 @@ void main() {
             scene,
             { vertex: "filledArrow", fragment: "filledArrow" },
             {
-                attributes: ["position", "arrowDirection", "arrowSize", "arrowColor", "arrowClip"],
+                attributes: ["position", "arrowDirection", "arrowSize", "arrowColor", "arrowClip", "arrowHidden"],
                 // `world` is the batch mesh's own transform, which Babylon's instancing include
                 // multiplies a thin instance's slot matrix by. Without it in this list the
                 // include declares the uniform and nothing ever writes it, so the whole batch
@@ -1207,6 +1599,36 @@ void main() {
         // Below 1 this is what puts the batch in the alpha-blended queue, as it did each cap.
         mesh.visibility = opacity;
 
+        return mesh;
+    }
+
+    /**
+     * Give a pulled cap batch's mesh (`PulledCapBatch`) the billboard shader with `CAP_PULLED`:
+     * each cap's place and direction come from its two rows, not from its slot.
+     * @param mesh - The batch's mesh
+     * @param opacity - The opacity every cap in the batch is drawn at
+     * @param scene - Babylon.js scene
+     * @returns The same mesh
+     */
+    static applyPulledShader(mesh: Mesh, opacity: number, scene: Scene): Mesh {
+        this.registerShaders();
+        const material = new ShaderMaterial(
+            "pulledArrowMaterial",
+            scene,
+            { vertex: "filledArrow", fragment: "filledArrow" },
+            {
+                attributes: ["position", "arrowSize", "arrowColor", "capRows", "capPlace"],
+                uniforms: ["world", "viewProjection", "cameraPosition", "opacity"],
+                samplers: ["rowPosition", "rowExtent"],
+                defines: ["#define CAP_PULLED"],
+            },
+        );
+        material.setFloat("opacity", opacity);
+        this.cameraTracked.add(material);
+        material.blockDirtyMechanism = true;
+        material.backFaceCulling = false;
+        mesh.material = material;
+        mesh.visibility = opacity;
         return mesh;
     }
 
@@ -1290,15 +1712,22 @@ void main() {
             case "half-open":
                 mesh = this.createHalfOpen(scene);
                 break;
+            case "open-normal":
+                mesh = this.createOpenNormal(scene);
+                break;
+            case "open-circle":
+            case "open-dot": // Alias for open-circle (used in 2D mode for consistency)
+                mesh = this.createOpenCircle(scene);
+                break;
+            case "open-diamond":
+                mesh = this.createOpenDiamond(scene);
+                break;
             default:
-                // a polygon arrow or an open one by its table, and any other as the normal triangle
-                if (type in this.POLYGON_ARROWS) {
-                    mesh = this.createPolygonArrow(type, scene);
-                } else if (type in this.OPEN_OUTLINES) {
-                    mesh = this.createOpenOutline(type, scene);
-                } else {
-                    mesh = this.createTriangle(false, scene);
-                }
+                // a polygon arrow by its table, and any other as the normal triangle
+                mesh =
+                    type in this.POLYGON_ARROWS
+                        ? this.createPolygonArrow(type, scene)
+                        : this.createTriangle(false, scene);
         }
 
         // Extract vertex data from the temporary mesh

@@ -146,6 +146,10 @@ const ARROWS = {
     classic: "filled-triangle",
     block: "filled-triangle",
     inv: "filled-triangle",
+    // Cytoscape desktop's short heads draw the same filled outline, shorter (graph-io's Cytoscape lexicon)
+    arrowshort: "filled-triangle",
+    deltashort1: "filled-triangle",
+    deltashort2: "filled-triangle",
     crow: "other",
     onormal: "open-triangle",
     empty: "open-triangle",
@@ -161,6 +165,8 @@ const ARROWS = {
     whitediamond: "diamond",
     opendiamond: "diamond",
     ediamond: "diamond",
+    diamondshort1: "diamond",
+    diamondshort2: "diamond",
     dot: "circle",
     odot: "circle",
     circle: "circle",
@@ -201,7 +207,8 @@ export function lineStyle(name) {
     if (k.includes("dot")) {
         return k.includes("dash") ? "other" : "dotted";
     }
-    if (k.includes("dash")) {
+    // Cytoscape desktop's MARQUEE_EQUAL is its EQUAL_DASH, animated
+    if (k.includes("dash") || k === "marqueeequal") {
         return "dashed";
     }
     return "other";
@@ -507,6 +514,22 @@ export function finishScene(scene, out) {
         `${out}: ${done.nodes.length} nodes, ${done.edges.length} edges, ${done.groups.length} groups, ${done.gaps.length} gaps`,
     );
     return done;
+}
+
+/**
+ * Whether a regenerated scene says what the committed one says, its provenance.generatedAt aside: then
+ * regenerating keeps the committed file as it is, so a run that changes nothing rewrites nothing.
+ * @param prior - the committed scene's text
+ * @param fresh - the regenerated scene's text
+ * @returns true when they differ only in provenance.generatedAt
+ */
+export function unchangedScene(prior, fresh) {
+    const strip = (text) => {
+        const s = JSON.parse(text);
+        delete s.provenance?.generatedAt;
+        return JSON.stringify(s);
+    };
+    return strip(prior) === strip(fresh);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "finish") {

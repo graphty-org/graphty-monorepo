@@ -49,6 +49,8 @@ person watching would have read it.
   reopened: the participant does not arrive to a focus ring or a hover on the control the setup
   used last, and the first Tab goes to the top of the page (Main menu), not to the control after
   the setup's last click.
+  A start whose setup failed ends its own session: `01.png` and `setup.log` stay, and nothing keeps a
+  browser.
 - `--start <folder> empty --sr` (or `setup:<file> --sr`) starts a session in screen-reader mode;
   see below.
 - The folder gets `01.png`, `02.png`, ..., `session.json`, `session.log` (the session process's
@@ -87,23 +89,23 @@ miss or failed `--expect`, and says which steps did not run: the rest was meant 
 did not come. An `--expect` between steps is a guard: `--click Layer --expect "Which nodes" --click
 "Which nodes"`.
 
-| Step                                                                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--click "<name>"`                                                                  | Clicks the control with that name: what it says, its accessible name or its label; a text box with none of those matching, by its placeholder (`--click "Find nodes, edges, values"`). Exact names before partial ones. `"<name>#2"` takes the second of that name; `"role=tab:Style"` only that role. A name several controls share is refused: the step does nothing and prints `ambiguous`, with each candidate as `"<name>#n"` and what it is. `#n` picks by position, which a person never sees, so among different kinds of control (a panel row and an open list's option) it is refused too: name the one meant by its kind, `"role=option:weight"`. |
-| `--rclick`, `--dblclick`, `--shift-click`, `--ctrl-click`, `--alt-click`, `--hover` | The same, with that button or key held. A hover prints the tooltip.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--click "<node name>"`                                                             | With no control of that name, clicks a node whose label is drawn on the canvas and is on screen, at its center, and says where. A node with no label drawn cannot be named, as for a person.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `--click-at x,y` (`--rclick-at`, `--dblclick-at`, `--hover-at`)                     | A point on the last screenshot. Prints what is there: a node (by its label), empty canvas, or the control. `--hover-at` also prints the pointer's shape there (`cursor: pointer`), which a screenshot never shows.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `--hover-icon <n>`                                                                  | Hovers the nth control that has a name but no visible text, and prints its tooltip.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--drag x1,y1 x2,y2`                                                                | Presses at the first point, moves to the second, releases (pan, or move a node).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `--wheel x,y,delta`                                                                 | Turns the wheel at a point; a negative delta zooms in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `--key <Key>`                                                                       | A key or chord: `Enter`, `Escape`, `ArrowDown`, `Control+o`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `--type "<text>"`                                                                   | Types into what has focus. With nothing that takes text focused, types nothing and fails.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `--upload <file>`                                                                   | Answers the open file chooser (or the next one to open within 3 seconds), including the app's project-file picker (Locate...).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `--reopen`                                                                          | Closes the tab and opens the app again in a new tab with the same browser storage: Recent projects and the saved files are still there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `--drop <file>`                                                                     | Drags the file in from outside the window and drops it on the middle, through the browser itself, as a person would. Prints `the page took it`, or `the drop was not delivered` when nothing there takes a dropped file (a real browser would then open the file itself in place of the app).                                                                                                                                                                                                                                                                                                                                                                |
-| `--read`                                                                            | Prints what a screen reader's browse mode reads in the open dialog, or else the region around focus (see "Screen-reader mode").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `--wait <ms>`                                                                       | Lets the app work on its own for a moment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--expect "<text>"`, `--expect-not "<text>"`                                        | Fails unless the text is (or is not) on screen within 2 seconds. Also `role=<role>`, `role=<role>:<name>`, `selected=N` and `described=<text>` (the focused control's accessible description holds the text).                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Step                                                                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--click "<name>"`                                                                  | Clicks the control with that name: what it says, its accessible name or its label; a text box with none of those matching, by its placeholder (`--click "Find nodes, edges, values"`). Exact names before partial ones, and a control before a container whose words include the name (a dialog, a heading the app focuses, a filter card: an element focusable only by a negative tabindex). `"<name>#2"` takes the second of that name; `"role=tab:Style"` only that role. A name several controls share is refused: the step does nothing and prints `ambiguous`, with each candidate as `"<name>#n"` and what it is. `#n` picks by position, which a person never sees, so among different kinds of control (a panel row and an open list's option) it is refused too: name the one meant by its kind, `"role=option:weight"`. |
+| `--rclick`, `--dblclick`, `--shift-click`, `--ctrl-click`, `--alt-click`, `--hover` | The same, with that button or key held. A hover prints the tooltip.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--click "<node name>"`                                                             | With no control of that name, clicks a node whose label is drawn on the canvas and is on screen, at its center, and says where. A node with no label drawn cannot be named, as for a person.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--click-at x,y` (`--rclick-at`, `--dblclick-at`, `--hover-at`)                     | A point on the last screenshot. Prints what is there: a node (by its label), empty canvas, or the control. `--hover-at` also prints the pointer's shape there (`cursor: pointer`), which a screenshot never shows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `--hover-icon <n>`                                                                  | Hovers the nth control that has a name but no visible text, and prints its tooltip.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--drag x1,y1 x2,y2`                                                                | Presses at the first point, moves to the second, releases (pan, or move a node).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--wheel x,y,delta`                                                                 | Turns the wheel at a point; a negative delta zooms in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--key <Key>`                                                                       | A key or chord: `Enter`, `Escape`, `ArrowDown`, `Control+o`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--type "<text>"`                                                                   | Types into what has focus. With nothing that takes text focused, types nothing and fails.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--upload <file>`                                                                   | Answers the open file chooser (or the next one to open within 3 seconds), including the app's project-file picker (Locate...).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `--reopen`                                                                          | Closes the tab and opens the app again in a new tab with the same browser storage: Recent projects and the saved files are still there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `--drop <file>`                                                                     | Drags the file in from outside the window and drops it on the middle, through the browser itself, as a person would. Prints `the page took it`, or `the drop was not delivered` when nothing there takes a dropped file (a real browser would then open the file itself in place of the app).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--read`                                                                            | Prints what a screen reader's browse mode reads in the open dialog, or else the region around focus (see "Screen-reader mode").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `--wait <ms>`                                                                       | Lets the app work on its own for a moment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--expect "<text>"`, `--expect-not "<text>"`                                        | Fails unless the text is (or is not) on screen within 2 seconds. Also `role=<role>`, `role=<role>:<name>`, `selected=N` and `described=<text>` (the focused control's accessible description holds the text).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 A file is a path, or a name from `files/`:
 
@@ -128,6 +130,10 @@ A file is a path, or a name from `files/`:
 | `lesmis-poster.graphty.json`     | A saved graphty project                                                                                                                                                                                                       |
 | `volunteers-thanks.graphty.json` | A saved graphty project                                                                                                                                                                                                       |
 | `yeast-galactose.graphml`        | A GraphML network of 331 yeast genes and 361 interactions, with three expression columns; Cytoscape's galFiltered demo (Ideker et al. 2001, CC0), direction dropped, written from graph-samples' `yeast-perturbation` dataset |
+| `pantries.csv`                   | A node spreadsheet of a food bank's sites                                                                                                                                                                                     |
+| `deliveries.csv`                 | An edge spreadsheet that goes with `pantries.csv`                                                                                                                                                                             |
+| `gauges.csv`                     | A node spreadsheet of a river's gauges                                                                                                                                                                                        |
+| `flows.csv`                      | An edge spreadsheet that goes with `gauges.csv`                                                                                                                                                                               |
 
 ## Names, dialogs and lists
 
@@ -162,7 +168,9 @@ node $T/real.mjs --step $S --click "<project name>"       # reopens the saved fi
   and nothing else happened: look at the screenshot.
 - `tooltip: "..."` after every hover, or `tooltip: null`. A tooltip still fading out from the last
   hover is not this hover's and is never printed; one dismissed and hidden by CSS (opacity 0,
-  `visibility: hidden`) or one with no text is no tooltip, so it reads `null`, never `""`.
+  `visibility: hidden`) or one with no text is no tooltip, so it reads `null`, never `""`. A hover
+  that opens a hover card or a popover and no tooltip (a column's issue mark opens its fix list)
+  prints `opened a hover card: "<its name>: <its text>"` instead of `tooltip: null`.
 - Misses: `nothing on screen is called "..."`, `only 2 controls are called ...`.
 - `could not click "...": ... Timeout 3000ms exceeded.` when a control is there but cannot take the
   click, followed by the browser's own reason, indented (`element is not enabled`, `element is not
@@ -172,7 +180,9 @@ stable`, `<div ...> intercepts pointer events` when something covers it).
   as it does on a loaded machine. The click worked: it is not a miss, and it never fails a setup.
 - `ambiguous: "Enjolras" matches 5 controls, so the step did nothing; name one: "Enjolras#1" row ..., ...` when a name
   is shared. Pick one with `#n` or `role=<role>:<name>`. A candidate in an open list or menu says
-  `in the open list`.
+  `in the open list`. When the controls are of different kinds, each is offered by kind, the form
+  the next step takes: `name one: "role=button:Samples" button "Samples", "role=link:Samples" link
+"Samples"` (with `#n` counted among one kind when two of a kind share it, `"role=row:Enjolras#2"`).
 - `ambiguous: "weight#1" picks by position among different kinds of control, ...; name it by kind:
 "role=option:weight", "role=treeitem:weight"` when `#n` would choose between controls of
   different kinds. In round 2 `weight#2` took the Data panel's row instead of the open list's
@@ -188,7 +198,10 @@ stable`, `<div ...> intercepts pointer events` when something covers it).
 - `stopped after "--click Layer": the rest of this step (--click --type) did not run` when a batch
   met a miss or a failed check before its end.
 - Every script error, `console.error` and failed request since the last step. In the real app
-  each is a defect worth a bug report. They make the command exit 1.
+  each is a defect worth a bug report. They make the command exit 1. The browser's own report of a
+  cross-origin call it refused (a remote service that answers a refused key with no CORS header: the
+  CORS line, its `net::ERR_FAILED` request and resource lines) goes to `session.log` only, since no
+  reader sees it; the reader sees the app's words for the failure.
 
 ## Screen-reader mode
 
@@ -251,7 +264,10 @@ this file's "A session", "Steps" and "Names, dialogs and lists". The task, half,
 come from the session's row in the round's `plan.md` (the folder's name is the session id; a
 re-run `r3-s05b` takes `r3-s05`'s row); `--task T17A --persona Grace` names them for a folder with
 no plan. A participant reads only its own folder: never `tasks.md` (it holds the avoided words and
-the follow-ups), `answers.md`, `roster.md` or a persona file directly.
+the follow-ups), `answers.md`, `roster.md` or a persona file directly. What lands in that folder keeps
+a setup's steps out of it (`session.json` gives their number and `setup.log` is empty unless the setup
+failed), and the start command shows a setup's file name, so a name says where a session starts and
+never what the task measures.
 
 `--start` refuses, starting nothing:
 
@@ -287,7 +303,9 @@ What the tool keeps in every session folder for the graders (the participant nev
 - For bar 2 (earlier work kept), `work-start.json` lists the open work the participant arrives to
   -- runs, style layers, notes, filter steps and sources, each by its id and name -- and `--end`
   writes `work.json`: that list, the same list at the end, and `gone`, what the start held and the
-  end does not (a renamed run, an edited note or a step turned off is not gone). Graders judge
+  end does not (a renamed run, an edited note or a step turned off is not gone). A list that could not
+  be read, or a setup's start list with nothing in it, is named in `unread`: `--end` prints a `FAIL`
+  line and exits 1, since no `gone` is not then a clean session. Graders judge
   only whether each item in `gone` was the participant's choice. The participant never sees
   either file.
   A filter step is recorded with its whole rule (`step-1 off {"kind":"range",...,"min":5,...}`),
@@ -300,6 +318,14 @@ What the tool keeps in every session folder for the graders (the participant nev
   screenshot: whether a graph was open, a hash of what its layers look like (ids and counts
   left out) and `colors`, the distinct node colors drawn, from which `score.mjs` reads the time to
   the first styled graph (every node in one new color).
+- For the data, `--end` writes `data.json`: the node, edge, visible and selected counts; each source
+  with graphty-element's counts, a recount of the nodes and edges that name it, the numbers its row
+  chips read when the Data place shows it, its join (rows matched of rows) and the roles its load
+  read each table with; each column's kind, type and roles, and the project's known fields (time,
+  weight and its meaning); each filter card with Select or Hide, on or off, its rule, the element's
+  count and the chips the card shows. Every file the app downloads also gets a line in
+  `downloads.jsonl` with the network as it was when it was written (totals, what was drawn, each
+  source's counts). `endstate.mjs` reads both (see "Measuring the scripted bars").
 
 `--end` on a participant's folder (one under `tmp/studio-sessions/`) copies the whole folder,
 screenshots, `transcript.md`, `saved/` and `downloads/` included, to the round's session folder it
@@ -331,6 +357,10 @@ A session is void, and is re-run rather than graded, if any call opened:
   read) and the data files in `tool/files/`
 - a path with `..`, or a Grep or Glob with no folder (it searches wherever the agent runs)
 
+Text a call writes is not read as opened: a Write's content, an Edit's strings, a call's description,
+and the body of a heredoc that `cat` or `tee` writes to a file (a participant appending its notes).
+A heredoc fed to anything else, such as a script, is still read.
+
 It prints one `VOID: the participant opened <what>, <path> (<tool>, <transcript>)` line per call
 and exits 1; with none, one `leak check:` line with the counts and exit 0; with no transcript
 found, a `FAIL:` line and exit 2, which is no verdict: run it again with the transcript's path.
@@ -358,18 +388,27 @@ tier's `criteria.md`:
   `tmp/design-studio/<tier>/<round>/pilot/<half>/<walk>/` of the main checkout
   (`tier3/round-2/pilot/T40B/s3-pointer/`; a round walked before 2026-10-21 keeps them in
   `<round folder>/pilot/`), with its screenshots and its
-  `session.json`. A half needs a success walk and a detours walk, and a keyboard walk when the plan
-  gives the half a keyboard-only session (a start with `--keys`). The walk's folder name says which
-  it is: one holding `keys` or `keyboard` is the keyboard walk, and counts only when its
-  `session.json` records `keyboardOnlyMode: true` (started `--keys`); one holding `detour` is the
-  detours walk; any other is the success walk. A walk counts when its commit is the frozen build or
+  `session.json`. For `round-N` the walks of its dry run's passes count too, each in the same
+  shape under `tmp/design-studio/<tier>/rN/pilot/` and `rNd1/`, `rNd2/` ... (tier 4's round 1 was
+  piloted in `r1d1` to `r1d3`). A half needs a success walk and a detours walk, and a keyboard walk
+  when the plan gives the half a keyboard-only session (a start with `--keys`). The walk's folder
+  name says which it is: one holding `keys` or `keyboard` is the keyboard walk, and counts only when
+  its `session.json` records `keyboardOnlyMode: true` (started `--keys`); one holding `success`,
+  `path` or `pointer` is the success walk; any other is a detours walk (`x2a-table`,
+  `n4-quick-actions`: a walk named for where it goes is never taken for the success walk). A walk counts when its commit is the frozen build or
   holds the same app code (no difference in `graphty`, `graphty-element`, `compact-mantine` or
   `pnpm-lock.yaml`, by `git diff`); a walk on other app code is named and does not count;
-- the bars run on that build: `<round folder>/bars/bars.json` from `bars.mjs <round folder>/bars
+- for tier 6, enough of the tier's Gemini requests left for every session of the plan at the criteria's
+  limit of 40 (`callsShort` in `tier6.mjs`): a session the cap stops is void;
+- unless the tier's `criteria.md` says "No bar here is scored by a script" (tier 6: `bars.mjs` measures
+  no screen its criteria name), the bars run on that build: `<round folder>/bars/bars.json` from `bars.mjs <round folder>/bars
 --dist <frozen build>`, with every planted case caught and no `MISS` line (a failing bar does not
   stop the gate). For tier 3 also the light run, `<round folder>/bars-light/`, each a `--tier 3`
   run that reached every screen, focus action and typing check bar 6 lists (`BAR6` in
-  `measure.mjs`) and wrote a `spoken.json` that is not empty.
+  `measure.mjs`) and wrote a `spoken.json` that is not empty. For tier 4 the same two folders, each
+  a `--tier 4` run (`bars` with `--scheme dark`, `bars-light` with `--scheme light`) that reached
+  every data screen of bar 5 at both sizes (`BAR5_TIER4` in `measure.mjs`), caught its planted
+  cases there, and wrote a `spoken.json` and a `vocabulary.json` that are not empty.
 
 It prints a `FAIL:` line per missing piece and exits 1. When all are there it writes a "Gate
 evidence" section at the end of `plan.md` listing each file, and exits 0.
@@ -402,7 +441,10 @@ machine's browser slots (`with-browser.sh`) when it starts and holds it until `-
 waits, saying so, while every slot is taken. The slots are the main checkout's
 `tmp/browser-slots/slot1` to `slot8`. Slots 1 to 4 are the same ones `tools/with-browser.sh`
 hands to the pre-push gate's browser test shards and to visual-preview captures, so a study round
-and the machine's test runs share them; slots 5 and up are the studio's alone. A command that
+and the machine's test runs share them; slots 5 and up are the studio's alone. A tier 6 session is held
+to 4, the criteria's "at most 4 participants" (`BROWSER_SLOTS` on the command sets another number),
+and its start first closes every warm browser, which it could never take, so 4 is also the count of
+study browsers alive. A command that
 draws on the GPU (`real.mjs` sets `BROWSER_GPU=1` for its sessions) may take up to 8; any other
 command, drawn in software, up to 4. `BROWSER_SLOTS` (1 to 16) sets the cap; above 16 the gate
 refuses to run (exit 2). Eight GPU sessions with a graph open used 6.8 GB of memory in all (about
@@ -486,7 +528,10 @@ route did, on whatever build `REAL_DIST` names now, and sends the route's steps 
 time, printing one line per step. A step diverges when a name it uses is missing, it printed
 anything else (a different node at a point, another tooltip, another focus line, a new script
 error), or the screen it ends on differs from the recorded one by more than a couple of controls
-(`REAL_REPLAY_TOLERANCE`, default 2 or 5% of the screen). Lines that differ from run to run on
+(`REAL_REPLAY_TOLERANCE`, default 2 or 5% of the screen). A refusal of a shared name is compared by
+what was refused and the candidates offered, never by the tool's wording of it, and a name the route
+recorded as refused that the matcher now resolves (its rival was a container) is checked by name and
+not done, as the recording did nothing (`match.mjs`). Lines that differ from run to run on
 the same screen are not compared: a slow click that landed, a drawing still moving, a notice gone
 before the screenshot. At the first divergence it stops (exit 5), prints how the step differed, and
 leaves the session open on that screen: whoever replayed it looks at the screenshot and carries on
@@ -579,6 +624,56 @@ reviewed, so a real change on a route that also flickers between runs is hidden 
 made stable. Pilots walk the detours and the keyboard walk; a route that passes is not looked at
 screen by screen.
 
+## Tier 6 sessions: the Assistant with live Gemini
+
+A session of tier 6 (a folder under `tier6/`, or `REAL_TIER=6`) runs the same production build with
+the Assistant on and a real model behind it. Nothing changes for any other tier: production's `site.json`, no
+network route, and the warm pool as before. The code is in `tier6.mjs`.
+
+- **The flag.** The session's own server answers `/site.json` with `{ "features": ["assistant"] }`,
+  so the rail shows Assistant with nothing in the page address and no site chip. The app reads that
+  file once, when it loads, and a warm browser loaded it before it had a session, so a tier 6 session
+  never takes a warm browser and never starts one: it always starts cold. Check a takeover with no
+  `REAL_TIER` set.
+- **The key.** The session process takes `GOOGLE_API_KEY` from the main checkout's root `.env`, that
+  one value only (`node:util` `parseEnv`, so no other token reaches `process.env`), and removes the
+  variable from its own environment before launching the browser. A missing key fails `--start` with
+  one line. Requests to `generativelanguage.googleapis.com`, and no other host, have their
+  `x-goog-api-key` header replaced on the way out of the browser; the answer still streams.
+- **Starting a conversation.** The participant types any placeholder of at least 11 characters into
+  the app's own setup: open a project, Assistant, AI provider..., click the API key box, type, Save.
+  The real key is never in the page.
+
+    ```bash
+    S=<session dir>; real="node design/ui/studio/tool/real.mjs"
+    REAL_TIER=6 $real --start $S empty
+    $real --step $S --click "New project" --click "Assistant" --click "AI provider..."
+    $real --step $S --click-at 815,331 --type "study-placeholder" --click "Save"
+    $real --step $S --type "Which nodes matter most?" --click "Send"
+    ```
+
+- **The model.** Whatever the app's setup shows; its default is `gemini-3.8-flash`, from the
+  element's catalog. `session.log` holds one line per call, with its count and path and no key.
+- **The cap.** 5,000 requests per tier, counted in
+  `tmp/design-studio/tier6/gemini-requests.count` under the main checkout, one byte per request, so
+  every worktree and every session shares it. CORS preflights are not counted, and neither is a refused
+  request; each of the app's own retries is. A live voice session's WebSocket is neither routed nor
+  counted, only the one token that opens it. At the cap a call is answered 429, the app shows its
+  own failure after its retries, and every later step and `--end` print a line saying the cap is
+  reached. `REAL_GEMINI_COUNT=<file>` counts in another file, for trying the refusal with no paid
+  call: fill it with 5,000 bytes.
+- **The key check.** `--end` scans every file of the session's folder, bytes included, and then of
+  the copy returned to the round. A hit prints `FAIL` with the file's name, never the key, exits 1,
+  and keeps a session's folder from being copied to the round. It sees the key as written, not an
+  encoded copy. `--end` on a finished session runs the check again.
+
+- **What the bars read.** No bar is scored by a script, so the gate asks for no `bars.mjs` run. The
+  records and tests the counted bars lean on, each with a failure of its own: bar 7's `work.json`
+  and `styles.json` from `--end`, which exits 1 with a `FAIL` line and an `unread` field when a list
+  read nothing (`workUnread`, checked in `measure.test.mjs`; a planted removal in `--prove`); the
+  state list's row 6.4, `graphty/src/workspace/assistant/__tests__/words.test.ts`, which puts each
+  result code through `words.ts`.
+
 ## Checking the tool
 
 ```bash
@@ -589,7 +684,8 @@ Runs real sessions against the build: a start, clicks by control name and by a n
 label, a click at a point, a hover tooltip (and one right after another, while the first fades
 out), a click on a disabled control that must print its reason, a planted click that lands but whose wait
 after it runs past the limit (reported landed, not missed), a hover over a planted dismissed,
-hidden tooltip (reported `null`), a client killed mid-step that must
+hidden tooltip (reported `null`), a hover over a planted mark that opens a card (reported as the
+card, not `null`), a client killed mid-step that must
 leave the session running, typing, an upload, a download, a name inside an open
 dialog and one behind it, a save, a reopened tab that reopens the save from Recent projects, a
 planted spin (a camera key held on the canvas) that must be reported, typing into an open popover
@@ -598,7 +694,7 @@ one whose step names nothing, one whose click never becomes clickable), a screen
 text, the highlighted option of the find box, a planted region that arrives filled marked
 unconfirmed, `--read` in the Export dialog, the first Tab after a setup landing on Main menu), a
 planted position pick between the open Attribute list's option "weight" and the Data panel's row
-"weight" that must be refused, an end, and the participant's side without a browser (a participant's folder inside the studio's files refused, one with no briefing refused, a briefing written outside the studio, a planted transcript that opens `tasks.md` voided by name while a clean one and another agent's are not, an end that copies the session back with `leaks.json` and keeps a note written in the round's folder before it, a round's leak check that fails naming a session with no readable log, a start refused for a session of a round whose plan holds no gate evidence, and a gate that refuses a round folder with no pilot results and no bars run, then passes and lists the evidence in the plan; then, with every slot of a planted one-slot pool full, a start bounded by `REAL_SLOT_WAIT_SECONDS` that exits 4 with nothing started, and the same start run again that starts the session once the slot frees), and the faster tool's own checks (the session draws on the GPU, not SwiftShader, and `session.json` names the renderer; a batch stops at its first miss; a walk saves its route; a replay of an unchanged route matches every check point and ends; a planted change in what a step printed stops a replay at that step with the session left open; a rewalk that sorts an unchanged route from a missing control and a changed screen, keeping the diverged folders aside; and, in a pool of its own, a start that tops up the warm pool and the next start that takes the warm browser over). It prints `ok` or `FAIL` per check and exits 1 on any failure. `node --test design/ui/studio/tool/with-browser.test.mjs` checks the gate's caps and its try mode without a browser.
+"weight" that must be refused, an end, and the participant's side without a browser (a participant's folder inside the studio's files refused, one with no briefing refused, a briefing written outside the studio, a planted transcript that opens `tasks.md` voided by name while a clean one and another agent's are not, an end that copies the session back with `leaks.json` and keeps a note written in the round's folder before it, a round's leak check that fails naming a session with no readable log, a start refused for a session of a round whose plan holds no gate evidence, and a gate that refuses a round folder with no pilot results and no bars run, then passes and lists the evidence in the plan; then, with every slot of a planted one-slot pool full, a start bounded by `REAL_SLOT_WAIT_SECONDS` that exits 4 with nothing started, and the same start run again that starts the session once the slot frees), and the faster tool's own checks (the session draws on the GPU, not SwiftShader, and `session.json` names the renderer; a batch stops at its first miss; a walk saves its route; a replay of an unchanged route matches every check point and ends; a planted change in what a step printed stops a replay at that step with the session left open; a rewalk that sorts an unchanged route from a missing control and a changed screen, keeping the diverged folders aside; and, in a pool of its own, a start that tops up the warm pool and the next start that takes the warm browser over; in that same pool, a session of another tier on production's `site.json`, with no Assistant or Gemini route, and a tier 6 session on a planted key with its count at the cap: a start with no key that fails in one line, a cold start beside a ready warm browser, the Assistant with nothing in the address and no site chip, a browser environment with no `GOOGLE_API_KEY`, a refused call the step and `--end` report, a key planted in the folder that fails `--end` by file name, one in the round's copy that fails it too, and one in a session that is never copied to the round; no check spends a call). It prints `ok` or `FAIL` per check and exits 1 on any failure. `node --test design/ui/studio/tool/with-browser.test.mjs` checks the gate's caps and its try mode without a browser.
 Its sessions are written under `design/ui/studio/tmp/prove/`, which it clears first; set
 `REAL_PROVE_DIR=<folder>` to run it beside another self-test.
 
@@ -624,6 +720,39 @@ with", adding a Color line and a Shape line), bar 9 (words at rest against the `
 control names) and `spoken.json` (what each screen says out loud: its controls' accessible names,
 what has focus, the live regions' text and the notices shown during the move), both for the
 wording check. `--only <walk>[,<walk>]` and `--size <WxH>` run part of it, for writing a walk.
+
+For tier 4, `bars.mjs <round folder>/bars --tier 4 --scheme dark --dist <frozen build>` (and
+`<round folder>/bars-light --tier 4 --scheme light`) walks bar 5's data screens of
+`../tier4/criteria.md` from the empty start page: the web address box (from the start screen and
+from Sources "+"), Sources "+", the join screen (deliveries.csv added to pantries.csv), the issue
+list, Fields "+", the Filters picker and Export on Data, at 1440 x 900 and 900 x 700, with axe on
+each; the axe, shared-name and focus checks each catch a planted failure at both sizes first. A
+serious or critical axe finding fails the run (shared names and focus are reported only), as does a
+screen not reached (a `MISS` line). It writes `vocabulary.json` and `spoken.json` for the wording
+check, as tier 3's does.
+
+```bash
+node design/ui/studio/tool/endstate.mjs <round folder | session folder> ...   # bar 4's end-state check
+node design/ui/studio/tool/endstate.mjs --self-test                            # planted mismatches caught
+node design/ui/studio/tool/steps.mjs <round folder> [--answers <answers.md>]   # bar 7, steps per core task
+node design/ui/studio/tool/steps.mjs --self-test                               # planted cases caught
+node --test design/ui/studio/tool/tier4.test.mjs                               # tier 4 gate, bar 5 list
+```
+
+`endstate.mjs` reads each session's `data.json` and exported files and writes `endstate.json`
+beside them. It reports a filter card whose chips differ from graphty-element's count; a Hide card
+on alone whose count is not what is drawn (one that hides more than it says), or, with several,
+what is drawn outside the cards' bounds (with a time window on, only the upper bound); a Select
+card on alone whose count is not what is selected (with several, outside the largest and their
+sum); a source whose counts differ from its recount or its row chips; and an exported file (CSV,
+GraphML, GEXF, JSON) whose node or edge rows match neither the whole network, what was drawn nor
+one source when it was written (`downloads.jsonl`). An image or a project file is listed, not
+counted. Exit 1 on any mismatch, on a session with no `data.json`, and on a run that read no item.
+`steps.mjs` counts each core task session's inputs in its `route.jsonl` (clicks, keys, typed text,
+files chosen or dropped, drags; hovering, reading and `--expect` are not steps) against the answer
+key's "Path steps" for its half, and fails a core task whose median is more than 3 over its path,
+that has no path count, or that has no graded session to count; a VOID session gives way to its
+re-run and a keyboard-only session is reported apart. It writes `steps.json`.
 
 ```bash
 node design/ui/studio/tool/wording.mjs <tasks.md> <out dir>/vocabulary.json   # prompt words on screen

@@ -343,7 +343,7 @@ interface OptionWords {
 const SAMPLE_SIZE: OptionWords = { label: "Sample size", empty: "Every node" };
 
 /**
- * The app's words for the key options (the ones drawn outside the Advanced fold), by
+ * The app's words for the key options (the ones not marked advanced), by
  * `<algorithm key>.<option name>` (a test holds that every key option the element ships has
  * words here).
  */
@@ -377,7 +377,6 @@ const OPTION_WORDS: Readonly<Record<string, OptionWords>> = {
     "location-map.location": { label: "Location", empty: "Automatic" },
     "location-map.latitude": { label: "Latitude", empty: "Automatic" },
     "location-map.longitude": { label: "Longitude", empty: "Automatic" },
-    "location-map.mapDimension": { label: "Map type", choices: { "2d": "2D map", "3d": "3D map" } },
     "location-map.extent": { label: "Fit", choices: { data: "Data", world: "World" } },
     "location-map.format": {
         label: "Format",
@@ -396,12 +395,9 @@ const OPTION_WORDS: Readonly<Record<string, OptionWords>> = {
         },
     },
     "location-map.nodeScale": { label: "Node size", choices: { scene: "Scales with zoom", screen: "Fixed on screen" } },
-    "location-map.projection": {
-        label: "Projection",
-        choices: { auto: "Automatic", "web-mercator": "Web Mercator", equirectangular: "Equirectangular" },
-    },
     "location-map.size": { label: "Size" },
     "location-map.mapScale": { label: "Map size" },
+    "location-map.flatNodeScale": { label: "Flat map node size" },
     "location-map.unplaced": { label: "Unplaced", choices: { tray: "Tray", leave: "Leave in place" } },
     "location-map.overlap": { label: "Same place", choices: { spread: "Spread", stack: "Stack" } },
     "closeness.k": SAMPLE_SIZE,
@@ -603,7 +599,7 @@ function hopWords(hops: number): string {
  * @param run - the path run.
  * @returns the words, or undefined.
  */
-export function pathLengthWords(run: Pick<Run, "result" | "caveats">): string | undefined {
+function pathLengthWords(run: Pick<Run, "result" | "caveats">): string | undefined {
     const { hops, cost } = run.result?.graph ?? {};
     const { weight } = run.caveats;
     if (weight?.meaning === "distance" && typeof cost === "number") {
@@ -678,13 +674,13 @@ export function topAnnouncement(session: GraphSession, run: Run, name: string): 
  * @returns the line, or null for a run whose result has no groups.
  */
 export function groupsAnnouncement(session: GraphSession, run: Run, name: string): string | null {
-    const groups = run.result?.summary().groups;
-    if (groups === undefined) {
+    const groupCount = run.result?.summary().groupCount;
+    if (groupCount === undefined) {
         return null;
     }
     const layer = session.runs.layers(run.id)?.present[0];
     const folder = layer === undefined ? undefined : findTreeRow(session.styles.tree(), layer)?.folders.at(-1);
-    const found = `${name} finished: ${count(groups.length, "group")}`;
+    const found = `${name} finished: ${count(groupCount, "group")}`;
     return folder === undefined ? found : `${found}, each a layer in the ${folder.name} folder of Style layers`;
 }
 

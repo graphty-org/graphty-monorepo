@@ -4,7 +4,15 @@
  * does in the program that made it. Only values a primary source states are here; every value names its source.
  */
 
-import type { EdgeStyleValues, GraphStyleValues, NodeStyleValues, StyleArrowShape, StyleTool } from "./types.js";
+import { YED_LABEL_PADDING } from "./canon/yed-label.js";
+import type {
+    EdgeStyleValues,
+    GraphStyleValues,
+    NodeStyleValues,
+    StyleArrowShape,
+    StyleLineStyle,
+    StyleTool,
+} from "./types.js";
 
 /**
  * One default value and where it is stated.
@@ -125,9 +133,34 @@ export interface ToolDefaults {
      * the program's own drawings of real files. Not its spring length: layouts settle at different multiples of their
      * springs. Not an edge default: it says how the program spaces a layout, so no rule carries it. Absent for a
      * program whose layout of such a file has no fixed spacing (Gephi scatters nodes over a square whatever their
-     * number).
+     * number: see `layoutScatterSide`).
      */
     readonly layoutSpacing?: ToolDefaultValue<number>;
+    /**
+     * The side, in `units`, of the square over which the program scatters the nodes of a file that stores no
+     * positions, each at a uniformly random point. The spacing that leaves depends on how many nodes there are:
+     * the median distance from a node to its nearest neighbor is about `side * sqrt(ln 2 / (pi * nodes))`. Absent
+     * for a program that lays such a file out otherwise (`layoutSpacing`).
+     */
+    readonly layoutScatterSide?: ToolDefaultValue<number>;
+    /**
+     * How the program draws each dashed or dotted line style: the length of a dash as drawn (its caps included) and
+     * the clear gap after it, in `units`, for a line of a width. Not an edge default: the pattern follows from two
+     * properties, the line style and the width, so no rule carries it. Absent for a program, or a line style, whose
+     * pattern graph-io has not measured.
+     */
+    readonly dashes?: Partial<Record<StyleLineStyle, ToolDefaultValue<(width: number) => ToolDash>>>;
+}
+
+/**
+ * One dash of a program's dashed or dotted line and the gap after it, as drawn, in its `units`.
+ * @category Styles
+ */
+export interface ToolDash {
+    /** The dash's length along its line, its caps included (a round-capped dot is as long as its line is wide). */
+    readonly dash: number;
+    /** The clear gap between it and the next dash. */
+    readonly gap: number;
 }
 
 /**
@@ -184,7 +217,6 @@ const CY_WAVE =
     "cytoscape-impl ding-presentation-impl 3.10.5 org.cytoscape.ding.impl.strokes: ZigzagStroke (amplitude 10, a turn every 10) and SineWaveStroke (amplitude 10, wavelength 20)";
 const CYJS = "cytoscape.js 3.34.3 dist/cytoscape.cjs.js line";
 const GV = "graphviz.org/docs/attrs";
-const YED_QA = "yEd Q&A, How can I change the default nodes and/or default edges";
 const YED_CORPUS = "yEd GraphML corpus, most frequent value";
 const YED_EDGE = "yFiles for Java 2.19 EdgeRealizer API docs";
 const YED_BG = "yFiles for Java 2.19 DefaultBackgroundRenderer API docs";
@@ -201,6 +233,35 @@ const OGDF_SVG =
 const NX = "networkx 6da4704cbf32 networkx/drawing/nx_pylab.py line";
 const MEASURED = "measured in the program's own SVG export (graph-io/test/fidelity/oracles/";
 const PAJEK_SVG = `${MEASURED}pajek-`;
+
+/**
+ * A dash pattern a program draws the same whatever the line's width.
+ * @param dash - the dash's length as drawn
+ * @param gap - the gap after it
+ * @param source - where it is measured
+ * @returns the entry
+ */
+const fixedDash = (dash: number, gap: number, source: string): ToolDefaultValue<(width: number) => ToolDash> =>
+    v(() => ({ dash, gap }), source);
+
+/**
+ * A dash pattern a program draws in proportion to the line's width.
+ * @param dash - the dash's length as drawn, in widths
+ * @param gap - the gap after it, in widths
+ * @param source - where it is measured
+ * @returns the entry
+ */
+const widthDash = (dash: number, gap: number, source: string): ToolDefaultValue<(width: number) => ToolDash> =>
+    v((width) => ({ dash: dash * width, gap: gap * width }), source);
+
+/**
+ * Cytoscape desktop's EQUAL_DASH and LONG_DASH strokes, butt-capped dashes in widths: `stroke-dasharray="6,6"` and
+ * `"12,6"` at width 3 (cx-, cys-, cx2- and xgmml-specimen-edges-lines).
+ */
+const CYTOSCAPE_DASHES = {
+    dashed: widthDash(2, 2, `${MEASURED}cx-specimen-edges-lines: EQUAL_DASH "6,6" at width 3), Cytoscape 3.10.5`),
+    "long-dash": widthDash(4, 2, `${MEASURED}cx-specimen-edges-lines: LONG_DASH "12,6" at width 3), Cytoscape 3.10.5`),
+};
 
 /**
  * Cytoscape desktop draws an arrow `EDGE_*_ARROW_SIZE` (6 by default, the neutral arrowSize 1) plus the line width
@@ -254,13 +315,60 @@ const CYTOSCAPE_BORDER_INSIDE = v<"inside">(
 );
 
 /**
- * draw.io draws a yEd or yFiles file's arrows `endSize` 6 plus the line width long and as wide; yEd itself could not
- * be run, so draw.io's drawing stands in.
+ * yEd's standard head is 12 long and 10 wide on a line 1 wide, and grows by an eighth of that for each further unit of
+ * line width. Its other shapes are drawn on a line 1 wide as their fractions say.
  */
-const DRAWIO_ARROWHEAD: ToolArrowhead = {
-    length: (size, width) => 6 * size + width,
-    aspect: 1,
-    source: `${MEASURED}graphml-*, draw.io 32.4.1 standing in for yEd)`,
+const YED_ARROWHEAD: ToolArrowhead = {
+    length: (size, width) => (12 * (7 + width) * size) / 8,
+    aspect: 10 / 12,
+    shapes: {
+        triangle: { length: 1, aspect: 1 },
+        "triangle-open": { length: 16 / 12, aspect: 12 / 16 },
+        diamond: { length: 14 / 12, aspect: 10 / 14 },
+        "diamond-open": { length: 14 / 12, aspect: 10 / 14 },
+        circle: { length: 8 / 12, aspect: 1 },
+        "circle-open": { length: 8 / 12, aspect: 1 },
+        square: { length: 8 / 12, aspect: 1 },
+        tee: { length: 1 / 12, aspect: 10 },
+        crow: { length: 1, aspect: 16 / 12 },
+        "other:crows_foot_many_mandatory": { length: 1, aspect: 16 / 12 },
+        "other:crows_foot_many_optional": { length: 1, aspect: 16 / 12 },
+        "other:crows_foot_one": { length: 1 / 12, aspect: 16 },
+        "other:crows_foot_one_mandatory": { length: 1 / 12, aspect: 16 },
+        "other:crows_foot_one_optional": { length: 1 / 12, aspect: 16 },
+        "other:crows_foot_optional": { length: 10 / 12, aspect: 1 },
+        "other:dash": { length: 1 / 12, aspect: 8 },
+        "other:cross": { length: 8 / 12, aspect: 1 },
+        "other:open-vee": { length: 1, aspect: 1 },
+        "other:skewed-dash": { length: 8 / 12, aspect: 1 },
+        "other:white_delta_bar": { length: 16 / 12, aspect: 12 / 16 },
+    },
+    source: `${MEASURED}yed-graphml-specimen-arrows.svg, yed-graphml-specimen-edges-lines.svg: widths 1, 2, 3, 5 and 8 draw the standard head 12, 13.5, 15, 18 and 22.5 long, 10, 11.25, 12.5, 15 and 18.75 wide)`,
+};
+
+/** yEd's label box reaches 2 px past its words on every side. */
+const YED_LABEL_BOX_PADDING = v(
+    YED_LABEL_PADDING,
+    `${MEASURED}yed-graphml-specimen-labels.svg: a 10 px label's box is 15.64 tall, its 11.64 px line and 2 on each side)`,
+);
+
+/** yEd's line is its font's ascent plus descent, with no leading. */
+const YED_LABEL_LINE_HEIGHT = v(1, `${MEASURED}yed-graphml-specimen-labels.svg: as above)`);
+
+/** yEd Live draws its default head 8 long and 6 wide whatever the line width. */
+const YED_LIVE_ARROWHEAD: ToolArrowhead = {
+    length: (size) => 8 * size,
+    aspect: 6 / 8,
+    shapes: {
+        diamond: { length: 10 / 8, aspect: 6 / 10 },
+        circle: { length: 6 / 8, aspect: 1 },
+        // an unfilled circle is as big (yed-live-graphml-specimen-edges-lines-p3.svg: a message flow's, 6 across)
+        "circle-open": { length: 6 / 8, aspect: 1 },
+        "other:cross": { length: 10 / 8, aspect: 1 },
+        "other:kite": { length: 10 / 8, aspect: 6 / 10 },
+        "other:deltoid": { length: 5.2 / 8, aspect: 6 / 5.2 },
+    },
+    source: `${MEASURED}yed-live-graphml-specimen-arrows.svg, yed-live-graphml-specimen-edges-lines.svg: widths 1 to 6 all draw 8 long, 6 wide)`,
 };
 
 /**
@@ -302,6 +410,7 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 units: "px",
                 roundedCornerFraction: CYTOSCAPE_DESKTOP_CORNERS,
                 arrowhead: CYTOSCAPE_ARROWHEAD,
+                dashes: CYTOSCAPE_DASHES,
                 layoutSpacing: v(
                     102,
                     "Cytoscape lays out a network with no view coordinates with its default layout, force-directed " +
@@ -368,6 +477,7 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 tool: "cytoscape-fallbacks",
                 version: "cytoscape-api develop (3.11)",
                 units: "px",
+                dashes: CYTOSCAPE_DASHES,
                 roundedCornerFraction: CYTOSCAPE_DESKTOP_CORNERS,
                 arrowhead: CYTOSCAPE_ARROWHEAD,
                 node: {
@@ -512,6 +622,11 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 tool: "graphviz",
                 version: "graphviz main (16.1.0)",
                 units: "px",
+                // lib/plugin/core/gvrender_core_svg.c writes these whatever the penwidth, butt-capped
+                dashes: {
+                    dashed: fixedDash(5, 2, `${MEASURED}dot-specimen-edges-lines: "5,2" at widths 1.5 and 3)`),
+                    dotted: fixedDash(1, 5, `${MEASURED}dot-specimen-edges-lines: "1,5" at width 1.5)`),
+                },
                 roundedCornerRadius: v(
                     12,
                     "Graphviz 2.43.0 dot -Tsvg of style=rounded boxes: 12 points on a 504 x 432 box, a third of the " +
@@ -593,9 +708,17 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 version: "yEd / yFiles for Java 2.19",
                 units: "px",
                 roundedCornerRadius: cornerCap("yed"),
-                arrowhead: DRAWIO_ARROWHEAD,
+                arrowhead: YED_ARROWHEAD,
+                // dashed is butt-capped `6w,2w`; dotted `0,4w` round-capped, a dot as long as the line is wide
+                dashes: {
+                    dashed: widthDash(6, 2, `${MEASURED}graphml-synthetic-edges: "42,14" at width 7, butt caps)`),
+                    dotted: widthDash(1, 3, `${MEASURED}gml-synthetic-coverage: "0,12" at width 3, round caps)`),
+                },
                 node: {
-                    fill: v("#ffcc00", `${YED_QA}; ${YED_CORPUS} of y:Fill color`),
+                    fill: v(
+                        "#ccccff",
+                        `${MEASURED}yed-graphml-specimen-node-fills-borders.svg, gml-specimen-node-fills-borders-p2.svg)`,
+                    ),
                     shape: v("rectangle", "yFiles for Java 2.19 ShapeNodeRealizer API docs"),
                     borderColor: v("#000000", `${YED_CORPUS} of y:BorderStyle`),
                     borderWidth: v(1, `${YED_CORPUS} of y:BorderStyle`),
@@ -606,6 +729,12 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                     labelSize: v(12, `${YED_CORPUS} of y:NodeLabel`),
                     labelWeight: v("normal", `${YED_CORPUS} of y:NodeLabel`),
                     labelPosition: v("center", `${YED_CORPUS} of y:NodeLabel`),
+                    labelPadding: YED_LABEL_BOX_PADDING,
+                    labelLineHeight: YED_LABEL_LINE_HEIGHT,
+                    labelKeepBlankLines: v(
+                        true,
+                        `${MEASURED}graphml-stm32-func: a label of a line break and "CS" is drawn two lines tall, the words on the second)`,
+                    ),
                 },
                 edge: {
                     color: v("#000000", `${YED_EDGE} (line color defaults to Color.black)`),
@@ -616,6 +745,10 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                     labelColor: v("#000000", `${YED_CORPUS} of y:EdgeLabel`),
                     labelFont: v("DejaVu Sans, sans-serif", `${YED_CORPUS} of y:EdgeLabel (Dialog's face)`),
                     labelSize: v(12, `${YED_CORPUS} of y:EdgeLabel`),
+                    labelKeepBlankLines: v(
+                        true,
+                        `${MEASURED}graphml-stm32-func: a label of a line break and "CS" is drawn two lines tall, the words on the second)`,
+                    ),
                     fanned: v(
                         false,
                         `${YED_EDGE} (an edge is drawn along its own path and bends, whatever other edges join its nodes)`,
@@ -634,7 +767,7 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 version: "yFiles for HTML (API docs retrieved 2026-10-11)",
                 units: "px",
                 roundedCornerRadius: cornerCap("yfiles3"),
-                arrowhead: DRAWIO_ARROWHEAD,
+                arrowhead: YED_LIVE_ARROWHEAD,
                 node: {
                     fill: v("#ffffff", `${Y3} ShapeNodeStyle fill`),
                     borderColor: v("#000000", `${Y3} ShapeNodeStyle stroke`),
@@ -675,6 +808,11 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 version: "gephi 0.11.4-SNAPSHOT",
                 units: "relative",
                 roundedCornerRadius: cornerCap("gephi", "draws no rounded rectangle (its preview draws discs)"),
+                layoutScatterSide: v(
+                    1000,
+                    `${GEPHI} ImportContainerImpl.java lines 895-900 (a file that places no node: each at ` +
+                        "(0.01 + Math.random()) * 1000 - 500 on x and y)",
+                ),
                 arrowhead: {
                     length: (size, width) => 3.25 * width * size,
                     aspect: 0.9,
@@ -869,6 +1007,11 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 version: "Pajek 6.02",
                 // PostScript points, the unit of Pajek's EPS and SVG export (formats/pajek/styles.ts)
                 units: "px",
+                // Dots, read as dotted on a wide line and dashed on a thin one (formats/pajek/styles.ts, pajekDash)
+                dashes: {
+                    dashed: fixedDash(5, 5, `${PAJEK_SVG}specimen-edges-lines: Dots "stroke-dasharray:5" at width 3)`),
+                    dotted: fixedDash(5, 5, `${PAJEK_SVG}specimen-edges-lines: Dots "stroke-dasharray:5" at width 3)`),
+                },
                 roundedCornerRadius: cornerCap("pajek"),
                 // a line's `s` (arrowSize) scales Pajek's arrowhead whatever its width: 6 x s long (tip to its back
                 // corners) and 5 x s wide

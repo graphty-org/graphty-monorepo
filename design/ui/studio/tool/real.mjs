@@ -21,7 +21,8 @@
 //       acts on the live session, waits for the drawing to settle, saves the next NN.png and prints
 //       what a participant would notice
 //   node real.mjs --end <session dir>
-//       closes the browser and frees its browser slot; a participant's folder is copied to the
+//       writes the end-state records (work.json, styles.json, key.json, data.json), closes the
+//       browser and frees its browser slot; a participant's folder is copied to the
 //       round's, adding files and never removing or rewriting a note already there
 //   node real.mjs --leaks <session dir | round dir>
 //       what the participant opened outside its folder; a session whose log it cannot read fails
@@ -91,7 +92,7 @@ import { appendFile, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/
 import { createServer } from "node:http";
 import { connect, createServer as netServer } from "node:net";
 import { homedir } from "node:os";
-import { basename, dirname, extname, join, normalize, resolve } from "node:path";
+import { basename, dirname, extname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PNG } from "pngjs";
@@ -101,11 +102,13 @@ import {
     axeViolations,
     bar6Gaps,
     bar10,
+    dataState,
     drawnColors,
     focusOnPage,
     keyShown,
     LAUNCH,
     NAME_CHARS,
+    networkCounts,
     nodeColors,
     openWork,
     plant,
@@ -113,10 +116,27 @@ import {
     styleChanges,
     styleContent,
     styleTree,
+    tier4Gaps,
     unplant,
     wordsOnScreen,
     workGone,
+    workUnread,
 } from "./measure.mjs";
+import {
+    browserNoise,
+    callsShort,
+    capLine,
+    countFileOf,
+    GEMINI_ROUTE,
+    geminiKey,
+    geminiRouter,
+    scanForKey,
+    sessionSlots,
+    siteFile,
+    TIER6_CAP,
+    usesAssistant,
+} from "./tier6.mjs";
+import { find, refusalFacts, refusedName, resolvedLine, ROLES, TIP } from "./match.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
@@ -134,7 +154,9 @@ const VIEWPORT = { width: vw, height: vh };
 // A session nobody steps for this long is closed, so one whose agent was stopped before --end frees
 // its browser slot soon (two stopped agents held slots for 45 minutes in round 1, 2026-10-06).
 // REAL_IDLE_SECONDS overrides it (the --prove check uses a few seconds).
-const IDLE_MS = (Number(process.env.REAL_IDLE_SECONDS) || 15 * 60) * 1000;
+const MAX_IDLE_MS = 24 * 60 * 60 * 1000;
+const askedIdleMs = Number(process.env.REAL_IDLE_SECONDS) * 1000;
+const IDLE_MS = askedIdleMs > 0 && askedIdleMs < MAX_IDLE_MS ? askedIdleMs : 15 * 60 * 1000;
 
 // GPU rendering. Headless Chromium draws WebGL with SwiftShader, a software rasterizer: each idle
 // graphty page burned 550-690% CPU, so four study browsers loaded the machine past 47 and every step
@@ -204,6 +226,9 @@ function tierOf(dir) {
     const rel = under(d, STUDIO) ? d.slice(STUDIO.length + 1) : under(d, SCRATCH) ? d.slice(SCRATCH.length + 1) : "";
     return rel.match(/^tier(\d+)(?:\/|$)/)?.[1] ?? (process.env.REAL_TIER || "2");
 }
+const tier6 = (dir) => usesAssistant(tierOf(dir));
+// the root .env of the main checkout; REAL_ENV_FILE plants another for --prove
+const ENV_FILE = process.env.REAL_ENV_FILE || join(MAIN, ".env");
 const tierFiles = (dir) => join(here, `../tier${tierOf(dir)}`);
 const setupsOf = (dir) => join(here, `../rounds/tier-${tierOf(dir)}/setups`);
 const frozenSha = (dir) =>
@@ -269,7 +294,7 @@ function sessionTask(dir, task, persona) {
 }
 const tasksText = (tier) => readFileSync(join(here, `../tier${tier ?? 2}`, "tasks.md"), "utf8");
 const sectionOf = (text, head) => {
-    const at = text.search(new RegExp(`^### ${head}\\.`, "m"));
+    const at = text.search(new RegExp(`^### ${reEscape(head)}\\.`, "m"));
     if (at < 0) return null;
     const rest = text.slice(at + 4);
     const end = rest.search(/^#{2,3} /m);
@@ -280,9 +305,11 @@ const oneLine = (t) => t.replace(/\s+/g, " ").trim();
 function taskWords(t) {
     const sec = sectionOf(tasksText(t.tier), t.task);
     if (!sec) return null;
-    const prompt = sec.match(new RegExp(`^- \\*\\*Prompt ${t.half}\\b[^*]*\\*\\* "([\\s\\S]*?)"\\s*$`, "m"))?.[1];
+    const prompt = sec.match(
+        new RegExp(`^- \\*\\*Prompt ${reEscape(t.half)}\\b[^*]*\\*\\* "([\\s\\S]*?)"\\s*$`, "m"),
+    )?.[1];
     const fu = sec.match(/^- \*\*Follow-up[\s\S]*?(?=^- \*\*|$(?![\s\S]))/m)?.[0];
-    const followUp = fu?.match(new RegExp(`^\\s+- ${t.half}: "([\\s\\S]*?)"`, "m"))?.[1];
+    const followUp = fu?.match(new RegExp(`^\\s+- ${reEscape(t.half)}: "([\\s\\S]*?)"`, "m"))?.[1];
     return { prompt: prompt && oneLine(prompt), followUp: followUp && oneLine(followUp) };
 }
 // Files nobody playing a participant may see. In round 1 a participant agent, sent to tasks.md to
@@ -389,7 +416,9 @@ async function brief(dir, task, persona) {
     // entry further down names an older build in backticks, and briefed participants onto it)
     const distLine = readFileSync(join(tierDir, "criteria.md"), "utf8").match(/served from `?([^`\s]+)`?/)?.[1];
     // the start: the plan's, or else the task's half in the roster's "Where each session starts"
-    const cell = roster.match(new RegExp(`^\\| ${t.task} +\\|([^|]*)\\|([^|]*)\\|`, "m"))?.[t.half === "A" ? 1 : 2];
+    const cell = roster.match(new RegExp(`^\\| ${reEscape(t.task)} +\\|([^|]*)\\|([^|]*)\\|`, "m"))?.[
+        t.half === "A" ? 1 : 2
+    ];
     const fromRoster = cell && (/empty/.test(cell) ? "empty" : `setup:${cell.replaceAll("`", "").trim()}`);
     const start = t.start ?? fromRoster ?? "<the start you were given>";
     const doc = [
@@ -499,8 +528,24 @@ function transcriptsFor(own) {
             return dirs.some((d) => names(p, d)) && PARTICIPANT_PROMPT.test(p);
         });
 }
-const stringsIn = (v) =>
-    typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(stringsIn) : [];
+// Text a tool call writes, never opens: a file's new content, an edit's strings, a call's description
+const WRITTEN = new Set(["content", "old_string", "new_string", "description"]);
+// The body of a heredoc that cat or tee writes to a file is text, not something opened (a participant
+// appending notes to its transcript); a heredoc fed to anything else is still read, since a script can
+// open files
+const HEREDOC = /([^\n]*<<-?\s*(["']?)(\w+)\2[^\n]*)\n[\s\S]*?\n\s*\3[ \t]*(?=\n|$)/g;
+const writesText = (cmd) =>
+    cmd.replace(HEREDOC, (all, head) =>
+        /^\s*(?:cat\b[^|;&]*>|tee\b)|[|]\s*tee\b/.test(head.replace(/^.*(?:&&|;)\s*/, "")) ? head : all,
+    );
+const stringsIn = (v, key) =>
+    typeof v === "string"
+        ? WRITTEN.has(key)
+            ? []
+            : [key === "command" ? writesText(v) : v]
+        : v && typeof v === "object"
+          ? Object.entries(v).flatMap(([k, x]) => stringsIn(x, Array.isArray(v) ? key : k))
+          : [];
 // why one string a tool call was given opens something the participant may not
 function leaksIn(s, allowed) {
     const out = [];
@@ -592,6 +637,20 @@ async function copyBack(own, home) {
     for (const line of leakLines(l, own)) console.log(line);
 }
 
+// --end of a tier 6 session: every file of these folders, bytes included, holds no key; a hit names
+// only the file. A check that cannot run fails.
+function keyCheck(dirs) {
+    const key = geminiKey(ENV_FILE);
+    if (!key) {
+        console.log(`FAIL: the key check could not run: no GOOGLE_API_KEY in ${ENV_FILE}`);
+        return false;
+    }
+    const hits = dirs.filter((d) => existsSync(d)).flatMap((d) => scanForKey(d, key).map((f) => join(d, f)));
+    for (const f of hits) console.log(`FAIL: the Gemini key is in ${f}`);
+    if (!hits.length) console.log(`key check: no key in ${dirs.join(" or ")}`);
+    return !hits.length;
+}
+
 // ---------- a round: its leak check and its gate ----------
 // the session rows of a round's plan.md ("| r4-s01 | T20 | A: ... | Nadia | `empty` |")
 const planRows = (rd) => {
@@ -650,7 +709,23 @@ function sameAppCode(sha, commit) {
         sameApp.set(k, spawnSync("git", ["-C", repo, "diff", "--quiet", sha, commit, "--", ...APP_CODE]).status === 0);
     return sameApp.get(k);
 }
-const walkKind = (name) => (/keys|keyboard/i.test(name) ? "keyboard" : /detour/i.test(name) ? "detours" : "success");
+// A walk is the keyboard walk by its name (keys, keyboard), the success walk only when its name says
+// so (success, path, pointer), and otherwise a detours walk: a detour named for where it goes
+// (T67A/x2a-table, T61B/n4-quick-actions) is not a success walk.
+const walkKind = (name) =>
+    /keys|keyboard/i.test(name) ? "keyboard" : /success|path|pointer/i.test(name) ? "success" : "detours";
+// Where a round's readiness walks are: its own (readinessOf), and for round-N the walks of its dry
+// run's passes, rN and rNd1, rNd2, ... beside it (under WALKS, or their own pilot/ in the studio's files)
+function readinessDirs(rd) {
+    const dirs = [readinessOf(rd)];
+    const n = basename(rd).match(/^round-(\d+)$/)?.[1];
+    if (!n) return dirs;
+    const passes = new Set();
+    for (const parent of [dirname(rd), walksOf(dirname(rd))].filter((p) => p && existsSync(p)))
+        for (const x of readdirSync(parent)) if (new RegExp(`^r${reEscape(n)}(?:d\\d+)?$`).test(x)) passes.add(x);
+    for (const x of [...passes].sort()) dirs.push(readinessOf(join(dirname(rd), x)));
+    return [...new Set(dirs)];
+}
 function gateCheck(rd) {
     const sha = frozenSha(rd);
     if (!sha)
@@ -669,13 +744,19 @@ function gateCheck(rd) {
         halves.set(h, halves.get(h) || /--keys\b/.test(t.start ?? ""));
     }
     if (!halves.size) problems.push(`${join(rd, "plan.md")} lists no session`);
-    const pd = readinessOf(rd);
+    // an answer key value not yet read off the frozen build grades the walked build, not the frozen one
+    const key = join(tierFiles(rd), "answers.md");
+    if (existsSync(key) && /pilot to confirm/i.test(readFileSync(key, "utf8")))
+        problems.push(`${key} still holds "pilot to confirm": read each value off the frozen build first`);
+    const pds = readinessDirs(rd);
     for (const [h, keys] of [...halves].sort()) {
-        const hd = join(pd, h);
+        const hd = join(pds[0], h);
         const walks = { success: [], detours: [], keyboard: [] };
         const why = [];
-        for (const w of existsSync(hd) ? readdirSync(hd) : []) {
-            const wd = join(hd, w);
+        for (const wd of pds.flatMap((pd) =>
+            existsSync(join(pd, h)) ? readdirSync(join(pd, h)).map((w) => join(pd, h, w)) : [],
+        )) {
+            const w = relative(pds.find((pd) => wd.startsWith(pd + "/")) ?? dirname(dirname(wd)), wd);
             const sj = join(wd, "session.json");
             if (!existsSync(sj)) continue;
             let sess = null;
@@ -693,18 +774,29 @@ function gateCheck(rd) {
                 why.push(`${w}: build ${sess.commit ?? sess.buildStamp} has app code other than ${sha}'s`);
             else if (kind === "keyboard" && sess.keyboardOnlyMode !== true)
                 why.push(`${w}: not started --keys (keyboardOnlyMode is not true)`);
-            else walks[kind].push(w);
+            else walks[kind].push(wd);
         }
         const needs = ["success", "detours", ...(keys ? ["keyboard"] : [])];
         const missing = needs.filter((k) => !walks[k].length);
+        const where = pds.length > 1 ? `${pds.map((pd) => join(pd, h)).join(", ")}` : `${hd}/`;
         if (missing.length)
             problems.push(
-                `${h}: no ${missing.join(", no ")} walk on build ${sha} under ${hd}/${why.length ? ` (${why.join("; ")})` : ""}`,
+                `${h}: no ${missing.join(", no ")} walk on build ${sha} under ${where}${why.length ? ` (${why.join("; ")})` : ""}`,
             );
-        else evidence.push(`pilot ${h}: ${needs.map((k) => `${k} ${join(hd, walks[k][0])}/`).join(", ")}`);
+        else evidence.push(`pilot ${h}: ${needs.map((k) => `${k} ${walks[k][0]}/`).join(", ")}`);
     }
-    const tier3 = tierOf(rd) === "3";
-    for (const name of tier3 ? ["bars", "bars-light"] : ["bars"]) {
+    const tier = tierOf(rd);
+    const tier3 = tier === "3";
+    const own = tier === "3" || tier === "4";
+    if (usesAssistant(tier)) {
+        const short = callsShort(countFileOf(MAIN, tier), planRows(rd).length);
+        if (short) problems.push(short);
+    }
+    // a tier whose criteria say no bar is scored by a script has no bars run to wait for
+    const scripted = !/No bar here is scored by a script/.test(
+        readFileSync(join(tierFiles(rd), "criteria.md"), "utf8"),
+    );
+    for (const name of own ? ["bars", "bars-light"] : scripted ? ["bars"] : []) {
         const bj = join(rd, name, "bars.json");
         let bars = null;
         try {
@@ -713,17 +805,23 @@ function gateCheck(rd) {
             // missing or unreadable: no bars run
         }
         const bp = [];
-        if (!bars) bp.push(`no bars run: ${bj} is missing (node bars.mjs ${join(rd, name)} --dist <frozen build>)`);
+        const how = own ? ` --tier ${tier}${tier3 ? "" : ` --scheme ${name === "bars-light" ? "light" : "dark"}`}` : "";
+        if (!bars)
+            bp.push(`no bars run: ${bj} is missing (node bars.mjs ${join(rd, name)}${how} --dist <frozen build>)`);
         else {
             if (!sameAppCode(sha, String(bars.build).split(" ")[0]))
                 bp.push(`${bj} measured build ${bars.build}, whose app code is not ${sha}'s`);
             if (bars.untrusted?.length) bp.push(`${bj} missed planted cases: ${bars.untrusted.join("; ")}`);
             const miss = (bars.log ?? []).filter((l) => l.startsWith("MISS"));
             if (miss.length) bp.push(`${bj} has ${miss.length} MISS lines, the first: ${miss[0]}`);
-            if (tier3) {
-                if (bars.tier !== "3") bp.push(`${bj} is not a --tier 3 run`);
-                const gaps = bar6Gaps(bars.walked ?? {}, ["1440x900", "900x700"]);
-                if (gaps.length) bp.push(`${bj} leaves out ${gaps.length} of bar 6's checks, the first: ${gaps[0]}`);
+            if (own) {
+                if (bars.tier !== tier) bp.push(`${bj} is not a --tier ${tier} run`);
+                // tier 4's bar 5 names both themes: bars is the dark run, bars-light the light one
+                if (!tier3 && bars.scheme !== (name === "bars-light" ? "light" : "dark"))
+                    bp.push(`${bj} is not a ${name === "bars-light" ? "light" : "dark"}-theme run (--scheme)`);
+                const gaps = (tier3 ? bar6Gaps : tier4Gaps)(bars.walked ?? {}, ["1440x900", "900x700"]);
+                const bar = tier3 ? "bar 6" : "bar 5";
+                if (gaps.length) bp.push(`${bj} leaves out ${gaps.length} of ${bar}'s checks, the first: ${gaps[0]}`);
                 const sp = join(rd, name, "spoken.json");
                 let spoken = {};
                 try {
@@ -732,6 +830,17 @@ function gateCheck(rd) {
                     // missing: checked below
                 }
                 if (!Object.keys(spoken).length) bp.push(`no spoken text: ${sp} is missing or empty`);
+                if (!tier3) {
+                    // the wording check's input (wording.mjs), one entry per measured screen
+                    let vocab = {};
+                    try {
+                        vocab = JSON.parse(readFileSync(join(rd, name, "vocabulary.json"), "utf8"));
+                    } catch {
+                        // missing: checked below
+                    }
+                    if (!Object.keys(vocab).length)
+                        bp.push(`no screen words: ${join(rd, name, "vocabulary.json")} is missing or empty`);
+                }
             }
         }
         problems.push(...bp);
@@ -898,6 +1007,10 @@ async function start(dir, how, sr, task, keys) {
         console.log(`FAIL: ${ungated}`);
         return 1;
     }
+    if (tier6(dir) && !geminiKey(ENV_FILE)) {
+        console.error(`a tier 6 session needs GOOGLE_API_KEY in ${ENV_FILE}; nothing started`);
+        return 1;
+    }
     if (existsSync(sockOf(dir))) {
         const alive = await ask(dir, { op: "ping" }).catch(() => null);
         if (alive) {
@@ -949,6 +1062,7 @@ async function start(dir, how, sr, task, keys) {
     const log = openSync(join(dir, "session.log"), "a");
     let child = null,
         exited = null;
+    if (tier6(dir)) await closeWarm();
     if (!(await claimWarm(dir, sr, keys))) {
         child = spawn(
             gate,
@@ -959,6 +1073,7 @@ async function start(dir, how, sr, task, keys) {
                 env: {
                     ...process.env,
                     ...(GPU ? { BROWSER_GPU: "1" } : {}),
+                    ...sessionSlots(tierOf(dir), process.env),
                     ...(keys ? { REAL_KEYS_ONLY: "1" } : {}),
                 },
             },
@@ -1003,7 +1118,7 @@ async function start(dir, how, sr, task, keys) {
         waited++;
     }
     child?.unref();
-    topUp();
+    if (!tier6(dir)) topUp();
     const route = {
         start: how || "empty",
         keys: !!keys,
@@ -1013,7 +1128,18 @@ async function start(dir, how, sr, task, keys) {
         dist,
     };
     const r = await ask(dir, { op: "start", setup, task: t && t.task + t.half, followUp, route });
-    return say(r);
+    const failed = say(r);
+    // nobody works in a session whose setup failed: it would keep its browser until the idle timeout
+    if (r.code) {
+        await ask(dir, { op: "end", force: true }).catch(() => {});
+        await socketGone(dir);
+    }
+    return failed;
+}
+// The session process has closed, or will not: its socket goes either way
+async function socketGone(dir) {
+    for (let i = 0; existsSync(sockOf(dir)) && i < 50; i++) await new Promise((ok) => setTimeout(ok, 100));
+    await rm(sockOf(dir), { force: true });
 }
 
 // ---------- the session process: one browser, one page, a socket ----------
@@ -1037,8 +1163,17 @@ async function serve(dir, sr) {
     const { chromium } = await import(join(repo, "node_modules/playwright/index.mjs"));
     if (!existsSync(join(dist, "index.html")))
         throw new Error(`no production build at ${dist}; run pnpm exec nx run graphty:build`);
+    // a warm browser has no tier: it never serves a tier 6 session (claimWarm)
+    const tier = dir ? tierOf(dir) : null;
+    const key = usesAssistant(tier) ? geminiKey(ENV_FILE) : null;
+    if (usesAssistant(tier)) {
+        if (!key) throw new Error(`a tier 6 session needs GOOGLE_API_KEY in ${ENV_FILE}`);
+        delete process.env.GOOGLE_API_KEY; // the browser inherits this process's environment
+    }
     // the app at / (so /samples/*.gml resolve); any path that is not a file is the app's page
     const http = createServer(async (req, res) => {
+        const site = siteFile(tier, new URL(req.url, "http://x").pathname);
+        if (site) return res.writeHead(200, { "content-type": "application/json" }).end(site);
         const f = join(
             dist,
             normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^[/\\]+/, ""),
@@ -1049,6 +1184,11 @@ async function serve(dir, sr) {
         try {
             body = await readFile(f);
         } catch {
+            // the deploy writes site.json beside the app (graphty/sites/<channel>.json); a local
+            // build has none, and the app's 404 for it ended every setup with SETUP FAILED (tier 4)
+            if (f === join(dist, "site.json"))
+                body = await readFile(join(repo, "graphty/sites/production.json")).catch(() => null);
+            if (body) return res.writeHead(200, { "content-type": "application/json" }).end(body);
             if (extname(f)) return res.writeHead(404).end();
             // a rebuild in progress removes the page for a moment; that must not kill the session
             body = await readFile(join(dist, "index.html")).catch(() => null);
@@ -1103,6 +1243,18 @@ async function serve(dir, sr) {
         saved: {},
     };
     await answerPickers(s);
+    if (key) {
+        s.gemini = { file: countFileOf(MAIN, tier), capped: false };
+        await context.route(
+            GEMINI_ROUTE,
+            geminiRouter({
+                key,
+                file: s.gemini.file,
+                onRefused: () => (s.gemini.capped = true),
+                log: console.log,
+            }),
+        );
+    }
     // every session records live regions: a notice that times out while a slow step settles is
     // still reported (goneNotices), as a person would have seen it
     await s.context.addInitScript(watchLive);
@@ -1145,7 +1297,8 @@ async function serve(dir, sr) {
     };
     const touch = () => {
         clearTimeout(idle);
-        const ms = s.idleMs || IDLE_MS;
+        // a setTimeout past 2^31 ms fires at once, so an out-of-range REAL_IDLE_SECONDS is ignored
+        const ms = s.idleMs > 0 && s.idleMs < MAX_IDLE_MS ? s.idleMs : IDLE_MS;
         idle = setTimeout(() => {
             console.log(`no step for ${ms / 1000} seconds; closing the session`);
             close();
@@ -1169,7 +1322,7 @@ async function serve(dir, sr) {
                     else if (req.op === "start") {
                         [s.task, s.followUp] = [req.task, req.followUp];
                         r = await opStart(s, req.setup, req.route);
-                    } else if (req.op === "step") r = await opStep(s, req.steps);
+                    } else if (req.op === "step") r = await opStep(s, req.steps, req.asRecorded);
                     else if (req.op === "plant-spin") r = await plantSpin(s, req.on);
                     else if (req.op === "plant-live") r = await plantLive(s);
                     else if (req.op === "plant-ticker") r = await plantTicker(s);
@@ -1177,8 +1330,11 @@ async function serve(dir, sr) {
                     else if (req.op === "measure") r = await measure(s, req.plant);
                     else if (req.op === "work") r = { out: [], code: 0, data: await s.page.evaluate(openWork) };
                     else if (req.op === "plant-removal") r = await plantRemoval(s);
+                    else if (req.op === "tier-facts") r = { out: [], code: 0, data: await tierFacts(s) };
+                    else if (req.op === "plant-gemini") r = await plantGemini(s);
                     else if (req.op === "plant-dom") r = await plantDom(s, req.kind);
-                    else if (req.op === "end" && s.followUp && !s.followUpGiven) r = await giveFollowUp(s);
+                    else if (req.op === "end" && s.followUp && !s.followUpGiven && !req.force)
+                        r = await giveFollowUp(s);
                     else if (req.op === "end") r = await opEnd(s);
                     else r = { out: [`unknown request ${req.op}`], code: 2 };
                 } catch (e) {
@@ -1256,7 +1412,8 @@ function topUp() {
 }
 // Takes over a ready warm browser for <dir>: true when one answered the claim
 async function claimWarm(dir, sr, keys) {
-    if (!(WARM_POOL > 0)) return false;
+    // the app reads site.json once, and a warm browser loaded it with no session and no flag
+    if (!(WARM_POOL > 0) || tier6(dir)) return false;
     for (const sock of warmOnes().ready) {
         const r = await askAt(sock, {
             op: "claim",
@@ -1269,6 +1426,26 @@ async function claimWarm(dir, sr, keys) {
         if (r?.ok) return true;
     }
     return false;
+}
+// A tier 6 session never takes a warm browser, and one left by an earlier session stands outside the
+// session cap in a slot above 4, so the tier's starts close them all and wait for them to go. A ready
+// one is asked, not signaled: a claim may be under way, and a signal would kill the session it became.
+async function closeWarm() {
+    for (const f of existsSync(WARM_DIR) ? readdirSync(WARM_DIR) : []) {
+        const pid = Number(f.match(/-(\d+)\.(sock|warming)$/)?.[1]);
+        if (!pid || !alive(pid)) continue;
+        if (f.endsWith(".sock")) {
+            const r = await askAt(join(WARM_DIR, f), { op: "close" }).catch(() => null);
+            if (!r?.ok) continue;
+        } else {
+            try {
+                process.kill(-pid, "SIGTERM");
+            } catch {
+                // already gone
+            }
+        }
+        for (let i = 0; alive(pid) && i < 50; i++) await new Promise((ok) => setTimeout(ok, 100));
+    }
 }
 // In the warm browser: open the app, settle, then wait on the pool's socket for one claim
 async function warmUp(s, browser, http) {
@@ -1309,6 +1486,10 @@ async function warmUp(s, browser, http) {
                 buf += d;
                 if (!buf.includes("\n")) return;
                 const req = JSON.parse(buf.slice(0, buf.indexOf("\n")));
+                if (req.op === "close" && !taken) {
+                    c.end(JSON.stringify({ ok: true }) + "\n");
+                    return quit("a tier 6 start closed it");
+                }
                 // one claim only: the first takes it, any other is told to try the next
                 if (req.op !== "claim" || taken) return c.end(JSON.stringify({ ok: false }) + "\n");
                 taken = true;
@@ -1324,19 +1505,33 @@ async function warmUp(s, browser, http) {
     });
 }
 
+// A build with no site.json is the app's normal case (graphty/src/siteConfig.ts), not an error
+const noSiteFile = (url) => new URL(url, "http://x").pathname === "/site.json";
 // A tab of the session's browser: its errors, file choosers and downloads reported to the session
 async function newTab(s) {
     const page = (s.page = await s.context.newPage());
     s.cdp = null;
     const { origin } = s;
     page.on("pageerror", (e) => s.errors.push(`script error: ${e.message.split("\n")[0]}`));
-    page.on("console", (m) => m.type() === "error" && s.errors.push(`console error: ${m.text().slice(0, 300)}`));
+    page.on(
+        "console",
+        (m) =>
+            m.type() === "error" &&
+            !noSiteFile(m.location().url) &&
+            s.errors.push(`console error: ${m.text().slice(0, 300)}`),
+    );
     page.on(
         "response",
-        (r) => r.status() >= 400 && s.errors.push(`failed request: ${r.status()} ${r.url().replace(origin, "")}`),
+        (r) =>
+            r.status() >= 400 &&
+            !noSiteFile(r.url()) &&
+            s.errors.push(`failed request: ${r.status()} ${r.url().replace(origin, "")}`),
     );
-    page.on("requestfailed", (r) =>
-        s.errors.push(`failed request: ${r.url().replace(origin, "")} (${r.failure()?.errorText})`),
+    page.on(
+        "requestfailed",
+        (r) =>
+            !noSiteFile(r.url()) &&
+            s.errors.push(`failed request: ${r.url().replace(origin, "")} (${r.failure()?.errorText})`),
     );
     page.on("filechooser", (c) => {
         s.chooser = c;
@@ -1655,6 +1850,12 @@ async function saveDownload(s, d) {
     for (let k = 2; existsSync(join(dir, name)); k++) name = d.suggestedFilename().replace(/(\.[^.]*)?$/, ` (${k})$1`);
     const path = join(dir, name);
     await d.saveAs(path);
+    // the network as it was when the file was written, for the end-state check's row counts
+    const network = await d
+        .page()
+        .evaluate(networkCounts)
+        .catch((e) => ({ error: e.message.split("\n")[0] }));
+    await appendFile(join(s.dir, "downloads.jsonl"), JSON.stringify({ file: name, network }) + "\n");
     const buf = readFileSync(path);
     // a PNG's size is in its header; anything else is described by its length
     const what =
@@ -1688,10 +1889,11 @@ async function opening(s, out) {
         .catch(() => out.push("the app did not finish loading in 60 s"));
     await s.page
         .waitForFunction(
-            // the workspace, or the start page a first visit with no project open lands on
+            // the workspace, or the landing page a first visit with no project open lands on (.ws-land;
+            // [data-start-door] was the start page before it)
             () =>
                 document.querySelector("#root")?.children.length > 0 &&
-                document.querySelector("main, [role=main], [data-start-door]"),
+                document.querySelector("main, [role=main], .ws-land, [data-start-door], .ws-land-top"),
             null,
             { timeout: 30000 },
         )
@@ -1705,6 +1907,8 @@ async function opStart(s, setup, route) {
     if (!s.warm) await opening(s, out);
     await settle(s, out);
     const commit = commitOf();
+    const hidden = under(s.dir, SCRATCH);
+    s.hadSetup = setup.length > 0;
     await writeFile(
         join(s.dir, "session.json"),
         JSON.stringify(
@@ -1719,7 +1923,9 @@ async function opStart(s, setup, route) {
                 viewport: VIEWPORT,
                 renderer: s.renderer,
                 started: new Date().toISOString(),
-                setup: setup.map((x) => x.join(" ")),
+                // a participant's folder is theirs to read, and a setup's steps can name what the task
+                // measures ("--expect 14 nodes selected"); the setup file holds them for the graders
+                setup: hidden ? setup.length : setup.map((x) => x.join(" ")),
                 task: s.task ?? null,
                 // the follow-up's words stay out of the participant's folder; only whether it was given
                 followUp: s.followUp ? "held until --end" : "none",
@@ -1750,8 +1956,9 @@ async function opStart(s, setup, route) {
         });
         // nor a hover: the setup's last click left the pointer on a control (a row stays lit in 01.png)
         await s.page.mouse.move(-1, -1);
-        await writeFile(join(s.dir, "setup.log"), said.join("\n") + "\n");
-        if (r.code || r.missed) {
+        const failed = r.code || r.missed;
+        await writeFile(join(s.dir, "setup.log"), hidden && !failed ? "" : said.join("\n") + "\n");
+        if (failed) {
             out.push(`SETUP FAILED: a setup step did not work (setup.log):`, ...said.map((l) => "  " + l));
             code = 1;
         }
@@ -1804,9 +2011,11 @@ async function opEnd(s) {
         end = { error: e.message.split("\n")[0] };
     }
     const start = JSON.parse(await readFile(join(s.dir, "work-start.json"), "utf8").catch(() => "null"));
+    // a list that read nothing reports nothing gone, which reads as a clean session
+    const unread = workUnread(start, end, s.hadSetup);
     await writeFile(
         join(s.dir, "work.json"),
-        JSON.stringify({ start, end, gone: workGone(start, end) }, null, 1) + "\n",
+        JSON.stringify({ start, end, gone: workGone(start, end), ...(unread ? { unread } : {}) }, null, 1) + "\n",
     );
     // the whole style tree at the end beside the start's, and what changed in it, for the graders
     const stylesEnd = await s.page.evaluate(styleTree).catch((e) => ({ error: e.message.split("\n")[0] }));
@@ -1821,7 +2030,13 @@ async function opEnd(s) {
     const key = await s.page.evaluate(keyShown).catch((e) => ({ error: e.message.split("\n")[0] }));
     const drawn = await s.page.evaluate(drawnColors).catch((e) => ({ error: e.message.split("\n")[0] }));
     await writeFile(join(s.dir, "key.json"), JSON.stringify({ key, drawn }, null, 1) + "\n");
-    return { out: [`session ended: ${s.dir}`], code: 0, end: true };
+    // the sources, columns, filter cards and counts at the end, for the graders and the end-state
+    // check (endstate.mjs)
+    const data = await s.page.evaluate(dataState).catch((e) => ({ error: e.message.split("\n")[0] }));
+    await writeFile(join(s.dir, "data.json"), JSON.stringify(data, null, 1) + "\n");
+    const capped = s.gemini?.capped ? [capLine(s.gemini.file)] : [];
+    const notRead = unread ? [`FAIL: work.json says nothing about what is gone: ${unread}`] : [];
+    return { out: [...capped, ...notRead, `session ended: ${s.dir}`], code: unread ? 1 : 0, end: true };
 }
 // What the studio's bars read on the page as it is now (bars.mjs): axe, controls sharing a name,
 // focus fallen to the page, the app's words on screen, bar 10's cut text and raw strings. A plant
@@ -1911,6 +2126,29 @@ async function bar10Counts(page) {
     for (const c of cut) delete c.mark;
     return { cut, raw };
 }
+// --prove only: what decides a session's tier, as the session itself sees it
+async function tierFacts(s) {
+    const children = spawnSync("pgrep", ["-P", String(process.pid)], { encoding: "utf8" }).stdout.split("\n");
+    const environs = children.filter(Boolean).map((p) => readFileSync(`/proc/${p}/environ`, "latin1"));
+    return {
+        siteStatus: await s.page.evaluate(() => fetch("/site.json").then((r) => r.status)),
+        assistant: await s.page.getByRole("button", { name: "Assistant" }).count(),
+        chip: await s.page.getByLabel(/^Site: /).count(),
+        url: s.page.url(),
+        routed: !!s.gemini,
+        children: environs.length,
+        keyInChildEnv: environs.some((e) => e.split("\0").some((v) => v.startsWith("GOOGLE_API_KEY="))),
+    };
+}
+// --prove only: one call to Gemini from the page, with the count already at the cap
+async function plantGemini(s) {
+    const status = await s.page.evaluate(() =>
+        fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+            headers: { "x-goog-api-key": "placeholder" },
+        }).then((r) => r.status),
+    );
+    return { out: [], code: 0, data: status };
+}
 // --prove only: clears the graph through the element, as a lost table would go; says the source's name
 async function plantRemoval(s) {
     const [name] = (await s.page.evaluate(openWork)).sources;
@@ -1980,6 +2218,40 @@ async function plantDom(s, kind) {
             setTimeout(() => r.fulfill({ status: 204 }).catch(() => {}), 4500),
         );
     await s.page.evaluate((kind) => {
+        // a page that takes no dropped file: the drag events never reach the app, so nothing allows
+        // the drop (--prove's planted case for "the drop was not delivered")
+        if (kind === "nodrop") {
+            for (const t of ["dragenter", "dragover", "drop"])
+                addEventListener(t, (e) => e.stopImmediatePropagation(), { capture: true });
+            return;
+        }
+        if (kind === "hover-card") {
+            // a mark that opens a card, not a tooltip, on hover (as a column's issue mark does)
+            const b = document.createElement("button");
+            b.textContent = "Planted card mark";
+            Object.assign(b.style, { position: "fixed", left: "600px", top: "40px", zIndex: 99999 });
+            b.onmouseenter = () => {
+                const c = document.createElement("div");
+                c.dataset.realHoverCard = "";
+                c.setAttribute("aria-label", "Planted issues");
+                c.textContent = "2 values with padded spaces";
+                Object.assign(c.style, { position: "fixed", left: "600px", top: "70px", zIndex: 99999 });
+                document.body.append(c);
+                b.onmouseleave = () => c.remove();
+            };
+            document.body.append(b);
+            return;
+        }
+        if (kind === "going") {
+            // a control the app removes while the click still waits for it to hold still
+            const b = document.createElement("button");
+            b.textContent = "Planted going";
+            Object.assign(b.style, { position: "fixed", left: "600px", top: "10px", zIndex: 99999 });
+            b.animate({ left: ["600px", "700px"] }, { duration: 300, iterations: Infinity });
+            setTimeout(() => b.remove(), 1500);
+            document.body.append(b);
+            return;
+        }
         if (kind === "slow") {
             const b = document.createElement("button");
             b.textContent = "Planted slow";
@@ -2008,7 +2280,7 @@ async function plantDom(s, kind) {
 // In screen-reader mode the participant has no pointer: these steps are refused before anything runs
 const POINTER = new Set([...Object.keys(CLICKS), ...Object.keys(AT), "--hover-icon", "--drag", "--wheel", "--drop"]);
 
-async function opStep(s, steps) {
+async function opStep(s, steps, asRecorded = []) {
     const pointer = (s.sr || s.keysOnly) && steps.find(([a]) => POINTER.has(a));
     if (pointer)
         return {
@@ -2018,7 +2290,10 @@ async function opStep(s, steps) {
     const out = [];
     const t0 = performance.now();
     s.ms = {};
-    const r = await run(s, steps, out);
+    // a replay names the clicks its route recorded as refused: checked by name, never done
+    s.asRecorded = new Set(asRecorded);
+    const r = await run(s, steps, out).finally(() => (s.asRecorded = null));
+    if (s.gemini?.capped) out.push(capLine(s.gemini.file));
     const t1 = performance.now();
     const said = await shot(s);
     out.push(said);
@@ -2098,8 +2373,9 @@ function divergence(rec, now) {
     // a route written by hand (its steps only) has no check points but its names
     if (!rec.out) return null;
     if (now.code !== rec.code) return `the step exited ${now.code}, the route's ${rec.code}: ${now.out.join(" | ")}`;
-    const a = rec.out.join("\n"),
-        b = now.out.join("\n");
+    // a refusal by what was refused and the candidates offered, never the tool's wording of it
+    const a = rec.out.map(refusalFacts).join("\n"),
+        b = now.out.map(refusalFacts).join("\n");
     if (a !== b)
         return `the step printed other things: recorded ${JSON.stringify(rec.out)}, now ${JSON.stringify(now.out)}`;
     const left = [...rec.screen];
@@ -2255,157 +2531,6 @@ function canvasDiffers(a, b, clip, covered) {
 }
 
 // ---------- finding controls, nodes and points ----------
-const ROLES = [
-    "button",
-    "link",
-    "menuitem",
-    "menuitemcheckbox",
-    "menuitemradio",
-    "tab",
-    "treeitem",
-    "switch",
-    "option",
-    "checkbox",
-    "radio",
-    "combobox",
-    "textbox",
-    "searchbox",
-];
-const TIP = "[role=tooltip], .mantine-Tooltip-tooltip";
-// The control a click names: "<name>", "<name>#2" or "role=<role>:<name>". Exact names before partial
-// ones, controls before text, a text box's placeholder only when no name matches; a name several
-// controls share is refused with the list of them. With no control of that name, a node whose label is drawn on the canvas,
-// at its center.
-async function find(page, raw, out) {
-    let name = raw,
-        role = null,
-        nth = 0;
-    const r = raw.match(/^role=([a-z]+):(.+)$/);
-    if (r) [role, name] = [r[1], r[2]];
-    const n = name.match(/^(.*\S)#(\d+)$/);
-    if (n) [name, nth] = [n[1], +n[2]];
-    for (const exact of [true, false]) {
-        const locs = role
-            ? [page.getByRole(role, { name, exact })]
-            : [
-                  ...ROLES.map((x) => page.getByRole(x, { name, exact })),
-                  page.getByLabel(name, { exact }),
-                  page.getByText(name, { exact }),
-              ];
-        const seen = new Map(); // one entry per control: text inside a button is that button
-        let behind = 0; // controls of that name behind an open modal dialog, which a person cannot reach
-        // a box is also named by the words it shows: its placeholder, when no accessible name matches
-        for (let loc of [...locs, ...(role ? [] : ["placeholder"])]) {
-            if (loc === "placeholder") {
-                if (seen.size || behind) break;
-                loc = page.getByPlaceholder(name, { exact });
-            }
-            let handles = await loc.filter({ visible: true }).elementHandles();
-            // a radio or checkbox drawn only by its label (a segmented control hides its input):
-            // the label is what a person sees and clicks
-            if (role && !handles.length)
-                handles = (
-                    await Promise.all(
-                        (await loc.elementHandles()).map(async (h) =>
-                            (
-                                await h.evaluateHandle((e) => (e.labels?.[0]?.checkVisibility() ? e.labels[0] : null))
-                            ).asElement(),
-                        ),
-                    )
-                ).filter(Boolean);
-            for (const el of handles) {
-                const [key, desc, control, kind] = await el.evaluate(
-                    (e, [tip, chars]) => {
-                        // a tooltip bubble, hidden text and the graph's canvas are not controls
-                        if (e.closest(`${tip}, [aria-hidden=true], graphty-element, canvas`)) return [null];
-                        // with a modal dialog open, only it (and a list or menu it opened) can be used
-                        const modal = [...document.querySelectorAll("[aria-modal=true]")]
-                            .filter((m) => m.checkVisibility())
-                            .pop();
-                        if (modal && !modal.contains(e) && !e.closest("[role=listbox],[role=menu]")) return ["behind"];
-                        const found = e.closest(
-                            "button,a[href],input,select,textarea,label,tr,[tabindex],[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=treeitem],[role=switch],[role=option],[role=row],[role=checkbox],[role=radio],[role=combobox]",
-                        );
-                        const hit = found || e;
-                        // a label and the control it labels are one control to a person
-                        const c = hit.tagName === "LABEL" && hit.control ? hit.control : hit;
-                        c.dataset.tryKey ??= String((window.__tryKeys = (window.__tryKeys || 0) + 1));
-                        const said = (c.getAttribute("aria-label") || c.innerText || c.value || "")
-                            .trim()
-                            .replace(/\s+/g, " ")
-                            .slice(0, chars);
-                        const input = { checkbox: "checkbox", radio: "radio", range: "slider" }[c.type] || "textbox";
-                        const kind =
-                            c.getAttribute("role") ||
-                            { TR: "row", A: "link", SELECT: "combobox", TEXTAREA: "textbox", INPUT: input }[
-                                c.tagName
-                            ] ||
-                            c.tagName.toLowerCase();
-                        // where a person sees it: an open list or menu sits over the panel behind it
-                        const where = c.closest("[role=listbox],[role=menu]") ? " in the open list" : "";
-                        return [c.dataset.tryKey, `${kind} "${said}"${where}`, found !== null, kind];
-                    },
-                    [TIP, NAME_CHARS],
-                );
-                if (key === "behind") behind++;
-                else if (key && !seen.has(key)) seen.set(key, { el, desc, control, kind });
-            }
-        }
-        let all = [...seen.values()];
-        // controls before text: words that only read the name (a stat's label and its group) give way
-        if (all.some((x) => x.control)) all = all.filter((x) => x.control);
-        if (!all.length && behind)
-            return { miss: `nothing in the open dialog is called "${name}" (a control behind the dialog is)` };
-        if (!all.length && !role) all = await nodesNamed(page, name, exact);
-        if (!all.length) continue;
-        if (nth > all.length)
-            return {
-                miss: `"${raw}": only ${all.length} control${all.length === 1 ? " is" : "s are"} called "${name}" (${all.map((x) => x.desc).join(", ")})`,
-            };
-        // a shared name is refused, never resolved to the first: in round 1 that clicked the wrong
-        // table row (the first of five "Enjolras" cells) and a panel heading for a list row
-        if (!nth && all.length > 1)
-            return {
-                miss: `ambiguous: "${name}" matches ${all.length} controls, so the step did nothing; name one: ${all.map((x, i) => `"${name}#${i + 1}" ${x.desc}`).join(", ")}`,
-            };
-        // "#n" picks by position, which a person never sees; among different kinds of control (a
-        // panel row and the open list's option) it is refused: in round 2 "weight#2" took the panel
-        // row, not the option the participant meant, and threw away a half-made filter step
-        const kinds = [...new Set(all.map((x) => x.kind).filter(Boolean))];
-        if (nth && !role && kinds.length > 1)
-            return {
-                miss: `ambiguous: "${raw}" picks by position among different kinds of control, so the step did nothing; name it by kind: ${kinds.map((k) => `"role=${k}:${name}"`).join(", ")} (${all.map((x) => x.desc).join(", ")})`,
-            };
-        return all[Math.max(nth, 1) - 1];
-    }
-    return { miss: `nothing on screen is called "${name}"` };
-}
-// Nodes whose label reads <name> and is drawn, on screen: graphty-element's labelOf and nodeScreenPosition
-async function nodesNamed(page, name, exact) {
-    return page
-        .evaluate(
-            ([w, exact]) => {
-                const el = document.querySelector("graphty-element");
-                if (!el || typeof el.labelOf !== "function") return [];
-                const box = el.getBoundingClientRect();
-                const hits = [];
-                for (const node of el.getNodes()) {
-                    const label = el.labelOf(node.id);
-                    if (!label?.drawn) continue;
-                    const text = label.text.trim();
-                    if (exact ? text !== w : !text.toLowerCase().includes(w.toLowerCase())) continue;
-                    const at = el.nodeScreenPosition(node.id);
-                    if (!at?.visible) continue;
-                    const x = Math.round(box.x + at.x),
-                        y = Math.round(box.y + at.y);
-                    hits.push({ at: [x, y], desc: `node "${text}" on the canvas, at ${x},${y}` });
-                }
-                return hits;
-            },
-            [name, exact],
-        )
-        .catch(() => []);
-}
 // What is at a point of the window: a node (graphty-element's elementAt), empty canvas, or a control
 async function whatIsAt(page, x, y) {
     return page.evaluate(
@@ -2507,6 +2632,29 @@ async function tooltip(page) {
     }
     return tipNow(page, true);
 }
+// A hover can open a hover card or a popover instead of a tooltip (a column's issue mark opens its
+// fix list). Round 1 printed "tooltip: null" for those and four participants believed it over their
+// screenshot, so a hover reports what it opened: the tooltip, else the card, else null.
+const POP = ".mantine-HoverCard-dropdown, .mantine-Popover-dropdown, [data-real-hover-card]";
+const forgetPops = (page) =>
+    page.evaluate((pop) => document.querySelectorAll(pop).forEach((e) => (e.dataset.realStale = "")), POP);
+const popNow = (page) =>
+    page.evaluate((pop) => {
+        const t = [...document.querySelectorAll(pop)].find(
+            (e) =>
+                !("realStale" in e.dataset) && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+        );
+        if (!t) return null;
+        const name = t.getAttribute("aria-label") || t.querySelector("[aria-label]")?.getAttribute("aria-label");
+        const text = t.innerText.replace(/\s+/g, " ").trim().slice(0, 160);
+        return name ? `${name}: ${text}` : text;
+    }, POP);
+async function hoverLines(page) {
+    const tip = await tooltip(page);
+    if (tip) return [`tooltip: ${JSON.stringify(tip)}`];
+    const card = await popNow(page);
+    return card === null ? ["tooltip: null"] : [`opened a hover card: ${JSON.stringify(card)}`];
+}
 
 // Runs the steps; pushes what a participant would notice onto out; returns { code, missed }
 async function run(s, steps, out, clickMs = CLICK_MS, requestsFail = true) {
@@ -2593,14 +2741,25 @@ async function run(s, steps, out, clickMs = CLICK_MS, requestsFail = true) {
         }
         if (a in CLICKS) {
             const verb = a === "--hover" ? "hover" : a === "--dblclick" ? "dblclick" : "click";
-            const f = await find(page, v, out);
+            let f = await find(page, v);
+            // a replay of a click its recording refused: the matcher resolves it now (a container it
+            // no longer counts), so the replay says what it names and, like the recording, does nothing
+            if (!f.miss && s.asRecorded?.has(v)) f = { miss: resolvedLine(v, f.desc) };
             if (f.miss) {
                 out.push(f.miss);
                 missed++;
             } else {
                 if (f.at) out.push(`${verb === "hover" ? "hovered" : "clicked"} ${f.desc}`);
-                if (verb === "hover") await forgetTips(page);
-                await act(page, f, verb, CLICKS[a], clickMs).catch((e) => {
+                if (verb === "hover") await Promise.all([forgetTips(page), forgetPops(page)]);
+                await act(page, f, verb, CLICKS[a], clickMs).catch(async (e) => {
+                    // the app took the control away between the lookup and the click (a dialog
+                    // closing): to a person it is simply not there
+                    const gone = /not attached to the DOM/.test(e.message) && (await find(page, v)).miss;
+                    if (gone) {
+                        out.push(gone);
+                        missed++;
+                        return;
+                    }
                     // Playwright counts its wait after the click (for navigations it may have started)
                     // inside the limit: a click its call log says was done landed, and was only slow
                     if (callLog(e).some((l) => / action done$/.test(l))) {
@@ -2615,15 +2774,15 @@ async function run(s, steps, out, clickMs = CLICK_MS, requestsFail = true) {
                 });
             }
             if (verb !== "hover") await appIdle(page);
-            if (verb === "hover" && !f.miss) out.push(`tooltip: ${JSON.stringify(await tooltip(page))}`);
+            if (verb === "hover" && !f.miss) out.push(...(await hoverLines(page)));
         } else if (a in AT) {
             const [x, y] = v.split(",").map(Number);
             out.push(`at ${x},${y}: ${await whatIsAt(page, x, y)}`);
             if (a === "--hover-at") {
-                await forgetTips(page);
+                await Promise.all([forgetTips(page), forgetPops(page)]);
                 await page.mouse.move(x, y);
                 out.push(`cursor: ${await cursorAt(page, x, y)}`);
-                out.push(`tooltip: ${JSON.stringify(await tooltip(page))}`);
+                out.push(...(await hoverLines(page)));
             } else {
                 await page.mouse.click(x, y, { button: AT[a].button || "left", clickCount: AT[a].clickCount || 1 });
                 await appIdle(page);
@@ -2652,9 +2811,9 @@ async function run(s, steps, out, clickMs = CLICK_MS, requestsFail = true) {
             }
             const [x, y] = icons[+v - 1];
             out.push(`icon ${v} of ${icons.length}, at ${x},${y}`);
-            await forgetTips(page);
+            await Promise.all([forgetTips(page), forgetPops(page)]);
             await page.mouse.move(x, y);
-            out.push(`tooltip: ${JSON.stringify(await tooltip(page))}`);
+            out.push(...(await hoverLines(page)));
         } else if (a === "--drag") {
             const [[x1, y1], [x2, y2]] = [v, v2].map((p) => p.split(",").map(Number));
             out.push(`drag from ${x1},${y1} (${await whatIsAt(page, x1, y1)}) to ${x2},${y2}`);
@@ -2779,8 +2938,14 @@ async function run(s, steps, out, clickMs = CLICK_MS, requestsFail = true) {
         for (const line of await Promise.all(s.downloads.splice(0))) out.push(line);
     }
     for (const e of s.errors.splice(0)) {
+        // the browser's own words for a refused cross-origin call reach no reader: the log keeps them
+        if (browserNoise(e)) {
+            console.log(e);
+            continue;
+        }
         out.push(e);
-        if (requestsFail || !e.startsWith("failed request: ")) code = 1;
+        // a blocked remote picture on the start page is logged, and is not this step's failure
+        if (!e.startsWith("failed request: ") || (requestsFail && !e.includes("ERR_BLOCKED_BY_ORB"))) code = 1;
     }
     s.ms = { ...s.ms, act: t1 - t0, settle: t2 - t1, after: performance.now() - t2 };
     return { code, missed };
@@ -2838,7 +3003,11 @@ async function replay(from, dir, { endOnDiverge, keep }) {
         const p = parseSteps(rec.steps);
         const r = p.refused
             ? { out: [p.refused], code: 2 }
-            : await ask(dir, { op: "step", steps: p.steps }).catch((e) => ({ out: [e.message], code: 1 }));
+            : await ask(dir, {
+                  op: "step",
+                  steps: p.steps,
+                  asRecorded: (rec.out || []).map(refusedName).filter(Boolean),
+              }).catch((e) => ({ out: [e.message], code: 1 }));
         const why = r.check ? divergence(rec, r.check) : `the step did not run: ${r.out.join(" | ")}`;
         if (why) {
             summary.diverged = {
@@ -3261,7 +3430,9 @@ async function prove() {
                 !pngs(own4).length,
             `exit ${r.status} ${r.stdout}${r.stderr}`,
         );
-        const later = spawn(process.execPath, [self, "--start", own4, "empty"], {
+        const givenSetup = join(base, "participant-setup.txt");
+        await writeFile(givenSetup, "--click role=button:Samples\n--click A club that split in two\n");
+        const later = spawn(process.execPath, [self, "--start", own4, `setup:${givenSetup}`], {
             env: { ...full, REAL_SLOT_WAIT_SECONDS: "120" },
         });
         let said = "";
@@ -3276,6 +3447,12 @@ async function prove() {
             "the same start, run again, starts the session once the slot frees",
             status === 0 && pngs(own4).includes("01.png") && existsSync(sockOf(own4)),
             `exit ${status} ${said}`,
+        );
+        const rec = JSON.parse(readFileSync(join(own4, "session.json"), "utf8"));
+        check(
+            "a participant's folder does not hold the setup's steps",
+            rec.setup === 2 && readFileSync(join(own4, "setup.log"), "utf8") === "",
+            JSON.stringify(rec.setup),
         );
         node(["--end", own4]);
     }
@@ -3321,8 +3498,6 @@ async function prove() {
             "Open a file",
             "--upload",
             "florentine.gml",
-            "--click",
-            "Load",
             "--expect",
             "role=button:Project: florentine",
         );
@@ -3362,10 +3537,27 @@ async function prove() {
             /^slow click \(landed\): "Planted slow"/m.test(x.out) && !/could not click/.test(x.out),
             x.out,
         );
+        await ask(A, { op: "plant-dom", kind: "going" });
+        x = step(A, "--click", "Planted going");
+        check(
+            "a control the app removes during the click is a plain miss, in no Playwright words",
+            /^nothing on screen is called "Planted going"/m.test(x.out) && !/could not click/.test(x.out),
+            x.out,
+        );
         // a tooltip dismissed by CSS, and an empty one, are no tooltip; Everything has none of its own
         await ask(A, { op: "plant-dom", kind: "hidden-tip" });
         x = step(A, "--hover", "Everything");
         check("a hover over a dismissed, hidden tooltip reports tooltip: null", /^tooltip: null$/m.test(x.out), x.out);
+        // a hover that opens a card and no tooltip reports the card, never "tooltip: null" (round 1:
+        // four participants believed the null over their screenshot of the issue mark's fix list)
+        await ask(A, { op: "plant-dom", kind: "hover-card" });
+        x = step(A, "--hover", "Planted card mark");
+        check(
+            "a hover that opens a hover card reports the card, not tooltip: null",
+            /^opened a hover card: "Planted issues: 2 values with padded spaces"$/m.test(x.out) &&
+                !/^tooltip: null$/m.test(x.out),
+            x.out,
+        );
         // a client stopped mid-step (its agent was stopped): the session answers the next step
         // (the request is written, then the client is gone before its answer; the next step queues
         // behind it, so it is answered only after the session tried to answer the gone one)
@@ -3547,12 +3739,11 @@ async function prove() {
         r.status === 1 && /SETUP FAILED/.test(r.stdout),
         `exit ${r.status} ${r.stdout}`,
     );
-    node(["--end", C]);
+    check("a failed setup leaves no session running", !existsSync(sockOf(C)), readdirSync(C).join(" "));
     // a setup click on a control that never becomes clickable (Redo, with nothing to redo) fails the start
     const C2 = join(base, "session-c2");
     await writeFile(setup, "--click role=button:Samples\n--click A club that split in two\n--click Redo\n");
     r = node(["--start", C2, `setup:${setup}`]);
-    node(["--end", C2]);
     check(
         "a setup click on a control that never becomes clickable fails the start",
         r.status === 1 &&
@@ -3588,7 +3779,7 @@ async function prove() {
     await writeFile(
         srSetup,
         // the last click is on a control that stays, so Tab would start after it if the setup left it there
-        "--click Open a file\n--upload florentine.gml\n--click Load\n--click role=button:Graph\n",
+        "--click Open a file\n--upload florentine.gml\n--click role=button:Graph\n",
     );
     r = node(["--start", D, `setup:${srSetup}`, "--sr"]);
     check(
@@ -3675,19 +3866,19 @@ async function prove() {
         let x = step(H, "--click", "PageRank");
         check(
             "a name several controls share is refused, with each candidate named",
-            /ambiguous: "PageRank" matches \d+ controls, so the step did nothing; name one: "PageRank#1" treeitem/.test(
+            /ambiguous: "PageRank" matches \d+ controls, so the step did nothing; name one: "(?:role=treeitem:)?PageRank(?:#1)?" treeitem/.test(
                 x.out,
             ) && pngs(H).length === 2,
             x.out,
         );
-        // a planted two-kind name: the open Attribute list's option "weight" and the Data panel's
-        // row "weight". "#n" picks by position, which a person never sees, so it is refused
+        // a planted two-kind name ("weight" names controls of more than one kind on the Data page;
+        // which kinds moves with the build). "#n" picks by position, which a person never sees, so it is refused
         x = step(H, "--click", "Data", "--click", "Add filter step", "--click", "Attribute");
         const before = pngs(H).length;
         x = step(H, "--click", "weight#1");
         check(
             "a position pick among different kinds of control is refused, naming each kind",
-            /ambiguous: "weight#1" picks by position among different kinds of control, so the step did nothing; name it by kind: .*"role=option:weight"/.test(
+            /ambiguous: "weight#1" picks by position among different kinds of control, so the step did nothing; name it by kind: .*"role=\w+:weight"/.test(
                 x.out,
             ) && pngs(H).length === before + 1,
             x.out,
@@ -3697,10 +3888,24 @@ async function prove() {
         x = step(H, "--key", "Escape", "--key", "Escape");
         x = step(H, "--click", "Nothing is called this");
         check("a participant's miss exits 0", x.code === 0 && /nothing on screen is called/.test(x.out), x.out);
+        // the canvas takes any dropped file (a model goes on the nodes, any other file opens), so a
+        // drop there reaches the page through the browser's own input path
         x = step(H, "--drop", "friends-v2.csv");
         check(
-            "a drop where nothing takes it says it was not delivered",
-            /the drop was not delivered: nothing in the middle of the window \(empty canvas\)/.test(x.out),
+            "a file dropped on the canvas is taken by the page",
+            /dropped the file friends-v2\.csv on the middle of the window \(empty canvas\); the page took it/.test(
+                x.out,
+            ),
+            x.out,
+        );
+        // a page that takes no file: the tool says the drop was not delivered, never that it opened
+        await ask(H, { op: "plant-dom", kind: "nodrop" });
+        x = step(H, "--drop", "friends-v2.csv");
+        check(
+            "a drop the page does not take is reported as not delivered",
+            /the drop was not delivered: nothing in the middle of the window \(empty canvas\) takes a dropped file/.test(
+                x.out,
+            ) && !/the page took it/.test(x.out),
             x.out,
         );
     }
@@ -3714,17 +3919,31 @@ async function prove() {
     if (check("a walk's session starts", r.status === 0, `exit ${r.status} ${r.stdout}${r.stderr}`)) {
         const x = step(M, "--click", "Nothing is called this");
         check("with REAL_MISS_FAILS=1 a planted miss exits 2", x.code === 2, `exit ${x.code} ${x.out}`);
+        // the start screen has a link and a button called Samples: the refusal offers each by kind,
+        // and the pick it offers is taken (it once offered "Samples#1", which it then refused)
+        const y = step(M, "--click", "Samples");
+        const offered = y.out.match(/name one: "(role=[a-z]+:Samples)"/)?.[1];
+        check(
+            "a name shared by different kinds of control is refused with a pick by kind, which is then taken",
+            /ambiguous: "Samples" matches 2 controls, .*"role=button:Samples" button "Samples", "role=link:Samples" link "Samples"/.test(
+                y.out,
+            ) &&
+                !/Samples#\d/.test(y.out) &&
+                Boolean(offered) &&
+                step(M, "--click", offered).code === 0,
+            y.out,
+        );
     }
     node(["--end", M]);
     await proveRoutes(base, check, node, step);
-    await proveWarm(base, check);
+    await proveWarm(base, check, step);
     const I = join(base, "session-i");
     r = node(["--start", I, "empty", "--task", "T17A"]);
     if (check("a start with a task", r.status === 0, `exit ${r.status} ${r.stdout}${r.stderr}`)) {
-        // a data file dropped on the start screen opens the Data page as a new graph, not a project
-        const x = step(I, "--drop", "friends.csv", "--expect", "Open as a new graph");
+        // a data file dropped on the start screen opens as a new graph, with no step between
+        const x = step(I, "--drop", "friends.csv", "--expect", "role=button:Project: friends");
         check(
-            "a file dropped on the start screen opens it on the Data page",
+            "a file dropped on the start screen opens it as a new graph",
             x.code === 0 && /dropped the file friends\.csv .*; the page took it/.test(x.out),
             x.out,
         );
@@ -3750,7 +3969,7 @@ async function proveRoutes(base, check, node, step) {
     const R = join(base, "route-walk");
     let r = node(["--start", R, "empty"]);
     if (!check("a walk to replay starts", r.status === 0, `exit ${r.status} ${r.stdout}${r.stderr}`)) return;
-    step(R, "--click", "Open a file", "--upload", "florentine.gml", "--click", "Load");
+    step(R, "--click", "Open a file", "--upload", "florentine.gml");
     step(R, "--hover", "Undo");
     let x = step(R, "--click", "Nothing is called this", "--key", "Tab");
     check(
@@ -3819,7 +4038,7 @@ async function proveRoutes(base, check, node, step) {
 }
 // --prove's check of the warm pool, in a pool of its own: a start tops it up, and the next start of
 // the same build takes the warm browser over instead of launching one
-async function proveWarm(base, check) {
+async function proveWarm(base, check, step) {
     const self = fileURLToPath(import.meta.url);
     const pool = join(base, "warm-slots");
     await mkdir(pool, { recursive: true });
@@ -3844,6 +4063,15 @@ async function proveWarm(base, check) {
         r.status === 0 && /took over warm browser/.test(log) && existsSync(join(W2, "01.png")),
         `exit ${r.status} in ${took} ms; ${r.stdout}${r.stderr}; session.log: ${log.slice(0, 300)}`,
     );
+    step(W2, "--click", "New project");
+    const facts = await ask(W2, { op: "tier-facts" }).catch((e) => ({ data: e.message }));
+    check(
+        "a session of another tier is unchanged: production's site.json, no Assistant, no Gemini route",
+        facts.data?.siteStatus === 200 && facts.data.assistant === 0 && facts.data.routed === false,
+        JSON.stringify(facts.data),
+    );
+    for (let i = 0; i < 240 && !warmOnes().ready.length; i++) await new Promise((ok) => setTimeout(ok, 500));
+    await proveTier6(base, check, step, env);
     for (const d of [W1, W2]) spawnSync(process.execPath, [self, "--end", d], { env: { ...env, REAL_WARM_POOL: "0" } });
     // the browsers it warmed after: stopped, so the planted pool leaves nothing running
     for (const f of existsSync(WARM_DIR) ? readdirSync(WARM_DIR) : []) {
@@ -3855,6 +4083,110 @@ async function proveWarm(base, check) {
             // already gone
         }
     }
+}
+// --prove's checks of a tier 6 session, with a warm browser ready and a planted key file, so no check
+// touches the real key or spends a call: the count starts at the cap, and the shell's own
+// GOOGLE_API_KEY stands in for one that must not reach the browser
+async function proveTier6(base, check, step, warmEnv) {
+    const self = fileURLToPath(import.meta.url);
+    const fake = "planted-fake-key-0123456789";
+    const T = join(base, "tier6");
+    const envFile = join(base, "tier6.env");
+    const count = join(base, "tier6.count");
+    await writeFile(envFile, `GOOGLE_API_KEY=${fake}\n`);
+    await writeFile(count, "x".repeat(TIER6_CAP));
+    const env = {
+        ...warmEnv,
+        REAL_TIER: "6",
+        REAL_ENV_FILE: envFile,
+        REAL_GEMINI_COUNT: count,
+        GOOGLE_API_KEY: "planted-in-the-shell",
+    };
+    const run = (a, e = env) => spawnSync(process.execPath, [self, ...a], { encoding: "utf8", env: e });
+
+    let r = run(["--start", join(base, "tier6-nokey"), "empty"], { ...env, REAL_ENV_FILE: join(base, "no-such.env") });
+    check(
+        "a tier 6 start with no key fails with one line that starts nothing",
+        r.status === 1 && r.stderr.trim().split("\n").length === 1 && /GOOGLE_API_KEY/.test(r.stderr),
+        `exit ${r.status} ${r.stdout}${r.stderr}`,
+    );
+
+    const ready = warmOnes().ready.length;
+    r = run(["--start", T, "empty"]);
+    if (!check("a tier 6 session starts", r.status === 0, `exit ${r.status} ${r.stdout}${r.stderr}`)) return;
+    const log = readFileSync(join(T, "session.log"), "utf8");
+    check(
+        "a tier 6 start never takes a warm browser, which loaded the app with no flag",
+        ready > 0 && !/took over warm browser/.test(log),
+        `${ready} ready; session.log: ${log.slice(0, 300)}`,
+    );
+    check("a tier 6 start closes the warm browsers it can never take", !warmOnes().ready.length, "still ready");
+    step(T, "--click", "New project");
+    const facts = (await ask(T, { op: "tier-facts" })).data;
+    check(
+        "a tier 6 session has the Assistant, with nothing in the address and no site chip",
+        facts.siteStatus === 200 &&
+            facts.assistant === 1 &&
+            facts.chip === 0 &&
+            facts.routed &&
+            !facts.url.includes("features"),
+        JSON.stringify(facts),
+    );
+    check(
+        "the browser's environment holds no GOOGLE_API_KEY",
+        facts.children > 0 && !facts.keyInChildEnv,
+        JSON.stringify(facts),
+    );
+    const refused = (await ask(T, { op: "plant-gemini" })).data;
+    const x = step(T, "--key", "Escape");
+    check(
+        "at the cap a call is refused, it adds nothing to the count, and the step says so",
+        refused === 429 && statSync(count).size === TIER6_CAP && /the tier's cap of 5000 Gemini requests/.test(x.out),
+        `${refused} ${x.out}`,
+    );
+    r = run(["--end", T]);
+    check(
+        "--end repeats the cap's line and passes the key check",
+        r.status === 0 && /the tier's cap of 5000/.test(r.stdout) && /key check: no key/.test(r.stdout),
+        `exit ${r.status} ${r.stdout}${r.stderr}`,
+    );
+    await writeFile(join(T, "planted.bin"), Buffer.concat([Buffer.from([0, 255]), Buffer.from(fake)]));
+    r = run(["--end", T]);
+    check(
+        "--end fails on a key in the session's folder, naming the file and not the key",
+        r.status === 1 && /FAIL: the Gemini key is in .*planted\.bin/.test(r.stdout) && !r.stdout.includes(fake),
+        `exit ${r.status} ${r.stdout}${r.stderr}`,
+    );
+    await rm(join(T, "planted.bin"));
+
+    // the round's copy: a clean session's copy is scanned too, and a key in the session stays out of it
+    const own = join(SCRATCH, "tier6/rounds/prove/sessions/p1");
+    const home = studioOf(own);
+    await mkdir(own, { recursive: true });
+    await mkdir(home, { recursive: true });
+    await writeFile(join(own, "01.png"), "not a picture");
+    await writeFile(join(home, "transcript.md"), fake);
+    r = run(["--end", own]);
+    check(
+        "--end fails on a key in the round's copy",
+        r.status === 1 && r.stdout.includes(`FAIL: the Gemini key is in ${join(home, "transcript.md")}`),
+        `exit ${r.status} ${r.stdout}${r.stderr}`,
+    );
+    await rm(home, { recursive: true });
+    await writeFile(join(own, "01.png"), fake);
+    r = run(["--end", own]);
+    check(
+        "a key in the session's folder is never copied to the round",
+        r.status === 1 && !existsSync(home),
+        `exit ${r.status} ${r.stdout}${r.stderr}`,
+    );
+    // only the proof's own round: its neighbors are a study's committed reports and session folders
+    const neighbor = join(STUDIO, "tier6/rounds/prove-neighbor");
+    await mkdir(neighbor, { recursive: true });
+    await rm(join(SCRATCH, "tier6/rounds/prove"), { recursive: true, force: true });
+    await rm(join(STUDIO, "tier6/rounds/prove"), { recursive: true, force: true });
+    check("the proof removes its own round and no other", existsSync(neighbor) && !existsSync(dirname(dirname(home))));
+    await rm(neighbor, { recursive: true });
 }
 function finish(bad, dirs) {
     for (const d of dirs)
@@ -3910,17 +4242,19 @@ if (mode === "--serve") {
             code: 0,
             end: true,
         }));
-        if (r.end) {
-            for (let i = 0; existsSync(sockOf(args[1])) && i < 50; i++) await new Promise((ok) => setTimeout(ok, 100));
-            await rm(sockOf(args[1]), { force: true });
-        }
+        if (r.end) await socketGone(args[1]);
         ended = !!r.end;
         code = say(r);
     }
-    const home = args[1] && studioOf(resolve(args[1]));
-    if (ended && home) await copyBack(resolve(args[1]), home);
+    const own = resolve(args[1] || ".");
+    const home = args[1] && studioOf(own);
+    const keyed = ended && args[1] && tier6(own);
+    // a key in the session's folder stays out of the round's copy, which is in git's reach
+    const clean = !keyed || keyCheck([own]);
+    if (ended && home && clean) await copyBack(own, home);
+    if (!clean || (keyed && home && !keyCheck([home]))) code = 1;
     // a slot just came free: warm the next browser of the build this command names
-    if (ended && process.env.REAL_DIST) topUp();
+    if (ended && process.env.REAL_DIST && !keyed) topUp();
 } else if (mode === "--leaks") {
     const [dir, ...given] = args.slice(1);
     if (!dir) {

@@ -43,6 +43,7 @@ import {
     type ForceAtlas2Options,
     type FruchtermanReingoldOptions,
     type LayoutSimulation,
+    NO_CLUSTER,
     resolveNodeVector,
     seedPositions,
     type SimulationOptions,
@@ -55,10 +56,13 @@ import { narrowLayout } from "../acceleration/narrow";
 import { type AccelerationPrecision, CPU_PRECISION, type GraphAccelerator } from "../acceleration/types";
 import { asStrength } from "../algorithms/input/weight";
 import { WRITABLE_LANE } from "../data/lane";
+import type { ElementPositions } from "../data/positions";
 import type { Edge } from "../Edge";
 import { GraphtyError } from "../errors";
 import type { DataManager } from "../managers/DataManager";
 import type { Node } from "../Node";
+import type { DrawnTarget } from "../render/RowTable";
+import { readCommunities, readRowCommunities, sameCommunities } from "./clusterForce";
 import { type EdgePosition, LayoutEngine, type Position } from "./LayoutEngine";
 
 /**
@@ -228,6 +232,30 @@ export function measureEnvelope(
 }
 
 /**
+ * How much of its published disc or ball an arrangement may fill with `nodeGap` nodes: an arrangement fitted to a fixed
+ * radius cannot hold more nodes than fit in it, so a graph too big for `scalingFactor` is published wider instead.
+ */
+const NODE_GAP_FILL = 0.5;
+
+/**
+ * The radius a disc or ball needs to hold nodes of these radii at {@link NODE_GAP_FILL}.
+ *
+ * Left out, a collision in a graph too big for its radius is a runaway: it pushes the arrangement wider, the refit
+ * shrinks the map to match, which grows every radius in simulation units, which pushes the arrangement wider.
+ * @param radii - One radius per node, in scene units.
+ * @param dimensions - 2 for a disc, 3 for a ball.
+ * @returns The radius, in scene units.
+ */
+export function packedRadius(radii: F32, dimensions: 2 | 3): number {
+    let volume = 0;
+    for (const radius of radii) {
+        volume += radius ** dimensions;
+    }
+
+    return (volume / NODE_GAP_FILL) ** (1 / dimensions);
+}
+
+/**
  * The scene-unit point an arrangement is published around.
  * @param centre - Whatever the options carry, in the layout package's `ArrayLike` form.
  * @returns The three components, defaulting to the origin.
@@ -277,6 +305,14 @@ export interface SimulationEngineOptions extends CommonLayoutOptions, Omit<Simul
      * reader can see. `LayoutManager` is what rolls them up.
      */
     readonly scalingFactor: number;
+    /** The node attribute or result field naming each node's community; null or absent for no pull. */
+    readonly clusterBy?: string | null;
+    /** How hard a community is pulled together. */
+    readonly clusterStrength?: number;
+    /** The space kept between nodes' drawn surfaces, in scene units; null or absent keeps nodes as points. */
+    readonly nodeGap?: number | null;
+    /** Whether `nodeGap` is measured across x and y only. */
+    readonly nodeGapFront?: boolean;
     /** Iterations each `step()` submits, or null for the automatic rule re-applied at every load. */
     readonly iterationsPerStep: number | null;
     /** `behavior.layout.stepMultiplier`, which the automatic rule starts from. */
@@ -321,10 +357,74 @@ export interface SimulationEngineInit {
      * every weight as a strength.
      */
     readonly weightMeaning?: () => "strength" | "distance" | null;
+    /**
+     * Where an accelerated simulation on the drawing device fills the row table on the card,
+     * asked at every load and publish; null, or absent, publishes through the upload path.
+     */
+    readonly drawnTarget?: () => DrawnTarget | null;
 }
 
 /** The derived edge column a distance weight is inverted into, for the simulation to read. */
 const STRENGTH_COLUMN = "graphty.layoutStrength";
+
+/**
+ * Slots in the drawn ring. A landed slot is copied at the publish after the frame's step, so it must
+ * outlive every batch in flight plus that one (the GPU layouts' default `maxInFlight` is 2).
+ */
+const DRAWN_SLOTS = 4;
+
+/** drawn = (simulation - center) * scale + target: what the drawn ring and a publish apply. */
+interface DrawnTransform {
+    readonly center: readonly [number, number, number];
+    readonly scale: number;
+    readonly target: readonly [number, number, number];
+}
+
+/**
+ * What an accelerated simulation offers to fill the row table on the card
+ * (design/rendering/row-renderer.md 4.5); optional members of the GPU package's simulation.
+ */
+interface DrawnSimulation {
+    readonly landedDrawn?: GPUBuffer | null;
+    readonly landedDrawnTransform?: DrawnTransform | null;
+    setDrawn(output: { slots: number; rows: Float32Array } | null): void;
+    setDrawnTransform(transform: DrawnTransform): void;
+    setDrawnSkip(mask: Uint32Array): void;
+    writeDrawn(index: number, x: number, y: number, z: number, w: number): void;
+}
+
+/**
+ * The drawn ring of a simulation that has one.
+ * @param simulation - The simulation.
+ * @returns It, as one that fills a drawn ring, or null.
+ */
+function drawnOf(simulation: LayoutSimulation): DrawnSimulation | null {
+    const s = simulation as Partial<DrawnSimulation>;
+    return typeof s.setDrawn === "function" &&
+        typeof s.setDrawnTransform === "function" &&
+        typeof s.setDrawnSkip === "function" &&
+        typeof s.writeDrawn === "function"
+        ? (simulation as unknown as DrawnSimulation)
+        : null;
+}
+
+/** A simulation filling the row table on the card, for the rows it was loaded with. */
+interface DrawnRun {
+    readonly simulation: DrawnSimulation;
+    readonly target: DrawnTarget;
+    readonly n: number;
+    skip: Uint32Array;
+    /** As the target said at the last publish: no copy while a transition draws the rows. */
+    suspended: boolean;
+    /**
+     * Rows the table told the ring, each with the batches submitted by then. The ring writes a told
+     * row into every slot at once, so a batch already in flight lands holding the told row while its
+     * readback moves the row on the CPU: its copy must not stand for those rows.
+     */
+    readonly told: Map<number, number>;
+    /** The mirror this run gave the table, which only this run takes back. */
+    readonly mirror: (row: number, x: number, y: number, z: number, w: number) => void;
+}
 
 /**
  * The refusal for a bridge built without a controller, which is what `LayoutEngine.get(type, {})`
@@ -353,7 +453,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * Every simulation accepts a scope: a held row is OR-ed into the fixed-node mask, so the
      * simulation stops integrating it as well as publishing it. See `LayoutEngineStatics.scoped`.
      */
-    static override scoped = true;
+    static override readonly scoped: boolean = true;
 
     /** Which simulation this bridge drives. */
     readonly simulationType: SimulationType;
@@ -370,6 +470,9 @@ export class SimulationLayoutEngine extends LayoutEngine {
     readonly #report: (error: GraphtyError) => void;
     readonly #dataManager: DataManager;
     readonly #weightMeaning: () => "strength" | "distance" | null;
+    readonly #drawnTarget: () => DrawnTarget | null;
+    /** The simulation filling the row table on the card, or null on the upload path. */
+    #drawn: DrawnRun | null = null;
     /**
      * The `weight` the running simulation was built with, or undefined for a simulation that reads
      * no weight: a load whose answer differs rebuilds it.
@@ -435,6 +538,25 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * by node id, and null for every other form. See {@link SimulationLayoutEngine.resolvedNodeMass}.
      */
     #nodeMass: F32 | null = null;
+
+    /**
+     * The stored record of a row with no `Node`, which the layout manager fills in; read for `clusterBy` under
+     * renderPath "batched".
+     * @internal
+     */
+    rowRecord: ((row: number) => unknown) | null = null;
+
+    /** The last read of `clusterBy`: by `Node` under renderPath "objects", by row under "batched". */
+    #communities: ReadonlyMap<Node | number, number> = new Map();
+
+    /** One radius per row in scene units, gap included, while `nodeGap` is set; see `#collisionRadii`. */
+    #radii: F32 | null = null;
+
+    /** A node changed size, or a load renumbered the rows, since `#radii` was read. */
+    #radiiStale = true;
+
+    /** {@link packedRadius} of `#radii`. */
+    #packedRadius = 0;
 
     /**
      * Every batch promise this bridge has already attached a handler to.
@@ -507,6 +629,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
         this.#dataManager = built.dataManager as DataManager;
         this.#fromSeed = built.fromSeed === true;
         this.#weightMeaning = built.weightMeaning ?? ((): "strength" => "strength");
+        this.#drawnTarget = built.drawnTarget ?? ((): null => null);
         this.#targetCentre = resolveCentre(this.#options.model.center ?? this.#options.center);
 
         // THE FIRST ADOPTION IS THE IDENTITY. Nothing has been published yet, so an arrangement
@@ -641,6 +764,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * attached, or whatever `createSimulation` throws.
      */
     load(snapshot: GraphSnapshot, positions: F32): void {
+        this.#detachDrawn();
         this.#simulation?.dispose();
         this.#simulation = null;
         this.#syncWork();
@@ -708,6 +832,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
         this.#iterations = this.#resolveIterations(snapshot.nodeCount);
         this.#seed(snapshot, simPositions);
         simulation.load(loadable.graph, simPositions);
+        this.#attachDrawn(snapshot.nodeCount);
 
         // THE STOP FLAG SURVIVES A RELOAD. A simulation whose batch rejected is not made well by
         // a new graph, and only a rebuild clears the flag -- which the controller's next
@@ -738,6 +863,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * the next transition that attaches an accelerator brings it back through this same method.
      */
     replaceSimulation(): void {
+        this.#detachDrawn();
         this.#simulation?.dispose();
         this.#simulation = null;
         this.#syncWork();
@@ -808,12 +934,21 @@ export class SimulationLayoutEngine extends LayoutEngine {
 
     /**
      * Submits one batch and waits for it, which the pre-step loop and the tests need.
+     *
+     * SIZES THAT CHANGED SINCE THE COLLISION WAS LAST SET ARE TAKEN IN FIRST. A frame's `step()` takes them at the
+     * publish that follows it, but the pre-steps publish only once they are all spent, so they ran with whatever
+     * radii were measured last -- part-way through the repaint when a frame had happened to measure them then. The
+     * same seed then drew a different graph built before the nodes were drawn than after.
      * @param iterations - Iterations this batch computes.
      * @returns A promise that resolves when the batch has landed, or rejects with its failure.
      */
     async stepAsync(iterations: number): Promise<void> {
         if (this.#simulation === null || this.#failed) {
             return;
+        }
+
+        if (this.#radiiStale && this.#snapshot !== null) {
+            this.#applyCollision(this.#snapshot.nodeCount);
         }
 
         this.#iterationsDone += iterations;
@@ -984,9 +1119,29 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * @returns The pair, valid until the next call; the origin for an endpoint nothing has placed.
      */
     getEdgePosition(e: Edge): EdgePosition {
-        this.#readInto(e.srcNode, this.#edgePair.src);
-        this.#readInto(e.dstNode, this.#edgePair.dst);
+        this.#readEnd(e, "source", this.#edgePair.src);
+        this.#readEnd(e, "target", this.#edgePair.dst);
         return this.#edgePair;
+    }
+
+    /**
+     * Reads one end of an edge into its half of the pair: by its row for an end drawn with no `Node`.
+     * @param e - The edge.
+     * @param end - Which end.
+     * @param out - The half of the pair it goes in.
+     * @param out.x - receives the scene-unit x.
+     * @param out.y - receives the scene-unit y.
+     * @param out.z - receives the scene-unit z.
+     */
+    #readEnd(e: Edge, end: "source" | "target", out: { x: number; y: number; z: number }): void {
+        const row = e.columnEnd(end);
+        if (row === undefined) {
+            this.#readInto(end === "source" ? e.srcNode : e.dstNode, out);
+        } else if (!this.readRowPosition(row.index, out)) {
+            out.x = 0;
+            out.y = 0;
+            out.z = 0;
+        }
     }
 
     /**
@@ -1104,34 +1259,242 @@ export class SimulationLayoutEngine extends LayoutEngine {
 
         const store = this.#dataManager[WRITABLE_LANE];
         this.#landedPublished = this.#landed;
+        // ON THE CARD, A LANDING IS PUBLISHED WITH THE TRANSFORM ITS BATCH DREW WITH, so the lane and the
+        // texture the ring is copied into hold the same rows; the envelope measured now is the next batches'.
+        const drawn = this.#drawnRun();
+        const landed = drawn?.simulation.landedDrawn ?? null;
+        const viaCard =
+            landed !== null && drawn?.suspended === false && !(this.#simulation?.settled ?? true)
+                ? (drawn?.simulation.landedDrawnTransform ?? null)
+                : null;
         this.#fitEnvelope(snapshot, simPositions);
 
-        const scale = this.#envelopeScale;
-        const centre = this.#simCentre;
-        for (const node of this.nodes) {
-            const row = node.index;
-            if (!this.#hasRow(row)) {
+        const scale = viaCard?.scale ?? this.#envelopeScale;
+        const centre = viaCard?.center ?? this.#simCentre;
+        const target = viaCard?.target ?? this.#targetCentre;
+        const { rows, coords } = this.publishScratch(snapshot.nodeCount);
+        let count = 0;
+        let first: Node | ElementPositions | undefined;
+        const put = (row: number): void => {
+            if (!this.#hasRow(row) || (this.#fixedRows.has(row) && store.isPlaced(row))) {
+                return;
+            }
+
+            rows[count] = row;
+            coords[3 * count] = (simPositions[3 * row] - centre[0]) * scale + target[0];
+            coords[3 * count + 1] = (simPositions[3 * row + 1] - centre[1]) * scale + target[1];
+            coords[3 * count + 2] = (simPositions[3 * row + 2] - centre[2]) * scale + target[2];
+            count++;
+        };
+        if (this.#dataManager.renderLimits?.batched() ?? false) {
+            // Under renderPath "batched" every row of the loaded snapshot is published, a row drawn
+            // with no Node included; a removed node's row, live until the next freeze, is one the
+            // batches draw nothing for.
+            first = store;
+            for (let row = 0; row < snapshot.nodeCount; row++) {
+                put(row);
+            }
+        } else {
+            // Under "objects", node by node, as before: a removed node's row lives until the next freeze.
+            for (const node of this.nodes) {
+                const before = count;
+                put(node.index);
+                if (count > before) {
+                    first ??= node;
+                }
+            }
+        }
+
+        // A ROW WITH NO COORDINATE HAS NO PLACEMENT TO PROTECT. A node can be pinned before anything
+        // has placed it: the pin is a byte in a lane, written from a pointer gesture, and it does
+        // not wait for a layout. Refused by the pin guard, such a row would never receive a
+        // coordinate at all and would render at the origin for the rest of its life. So its FIRST
+        // coordinate lands as a placement, and every one after that is the reader's to keep.
+        this.publishColumn(first, rows, coords, count, true);
+        if (drawn !== null) {
+            this.#publishDrawn(drawn, viaCard === null ? null : landed);
+        }
+    }
+
+    /**
+     * Follows the drawn target: a simulation that has a ring fills the table on the card, while the
+     * graph still offers one (renderPath "batched" on the shared device).
+     * @param nodeCount - The rows the simulation was loaded with.
+     */
+    #attachDrawn(nodeCount: number): void {
+        this.#detachDrawn();
+        const simulation = this.#simulation;
+        const drawn = simulation === null || !this.#accelerated ? null : drawnOf(simulation);
+        const target = drawn === null ? null : this.#drawnTarget();
+        if (simulation === null || drawn === null || target === null || target.table.rows < nodeCount) {
+            return;
+        }
+
+        try {
+            drawn.setDrawn({ slots: DRAWN_SLOTS, rows: target.table.rowPosition.subarray(0, 4 * nodeCount) });
+        } catch (error) {
+            this.#onError(error, simulation);
+            return;
+        }
+
+        const run: DrawnRun = {
+            simulation: drawn,
+            target,
+            n: nodeCount,
+            skip: new Uint32Array(Math.ceil(nodeCount / 32)),
+            suspended: false,
+            told: new Map(),
+            mirror: (row, x, y, z, w): void => {
+                if (this.#drawn === run && row < nodeCount) {
+                    drawn.writeDrawn(row, x, y, z, w);
+                    run.told.set(row, this.#landed + this.#inFlight);
+                }
+            },
+        };
+        this.#drawn = run;
+        target.table.drawnMirror = run.mirror;
+        this.#sendDrawnTransform(run);
+    }
+
+    /** Back to the upload path: the ring stops, and the table tells no simulation of its writes. */
+    #detachDrawn(): void {
+        const run = this.#drawn;
+        this.#drawn = null;
+        if (run === null) {
+            return;
+        }
+
+        // Only its own: a layout set over this one attaches its ring before this engine is disposed,
+        // and clearing the table's mirror then left the new ring told of no write the table made.
+        if (run.target.table.drawnMirror === run.mirror) {
+            run.target.table.drawnMirror = null;
+        }
+
+        if (this.#simulation === (run.simulation as unknown)) {
+            try {
+                run.simulation.setDrawn(null);
+            } catch {
+                // a disposed or failed simulation has no ring left to stop
+            }
+        }
+    }
+
+    /**
+     * The run filling the table on the card, while the graph still offers the same target.
+     * @returns The run, or null.
+     */
+    #drawnRun(): DrawnRun | null {
+        const run = this.#drawn;
+        if (run === null) {
+            return null;
+        }
+
+        const target = this.#drawnTarget();
+        if (target?.table !== run.target.table || target.device !== run.target.device) {
+            this.#detachDrawn();
+            return null;
+        }
+
+        run.suspended = target.suspended === true;
+        return run;
+    }
+
+    /**
+     * After a publish on the card (with the transform the landed batch drew with, which a batch's
+     * commands recorded across awaits make unknowable here): the rows the ring must leave as the element wrote them, the copy of
+     * the landed slot, and the transform the next batches draw with.
+     * @param run - The run.
+     * @param landed - The landed slot to copy, or null when this publish goes up by upload.
+     */
+    #publishDrawn(run: DrawnRun, landed: GPUBuffer | null): void {
+        const simulation = this.#simulation;
+        try {
+            this.#sendDrawnSkip(run);
+            if (landed === null) {
+                run.target.table.dropCopy();
+            } else {
+                run.target.table.copyLanded(run.target.device, landed, run.n);
+                this.#resendTold(run);
+            }
+
+            this.#sendDrawnTransform(run);
+        } catch (error) {
+            if (simulation !== null) {
+                this.#onError(error, simulation);
+            }
+        }
+    }
+
+    /**
+     * After a copy of the newest landing: sends the rows told to the ring while that batch was in
+     * flight, whose copied rows are the told ones and not what the publish wrote, and forgets the
+     * rows told before it was submitted, which every later landing holds.
+     * @param run - The run.
+     */
+    #resendTold(run: DrawnRun): void {
+        for (const [row, submitted] of run.told) {
+            if (submitted >= this.#landed) {
+                run.target.table.resend(row);
+            } else {
+                run.told.delete(row);
+            }
+        }
+    }
+
+    /**
+     * Sends the transform the next batches draw with: the envelope last measured.
+     * @param run - The run.
+     */
+    #sendDrawnTransform(run: DrawnRun): void {
+        const transform: DrawnTransform = {
+            center: [this.#simCentre[0], this.#simCentre[1], this.#simCentre[2]],
+            scale: this.#envelopeScale,
+            target: [this.#targetCentre[0], this.#targetCentre[1], this.#targetCentre[2]],
+        };
+        run.simulation.setDrawnTransform(transform);
+    }
+
+    /**
+     * Sends the rows the ring leaves as the element wrote them: no row, held, followers, and what the
+     * table keeps of its own. A row that joins them is written into the ring as the table holds it.
+     * @param run - The run.
+     */
+    #sendDrawnSkip(run: DrawnRun): void {
+        // ponytail: one pass over the rows per publish; a dirty set when held rows churn at a million rows.
+        const store = this.#dataManager[WRITABLE_LANE];
+        const { table } = run.target;
+        const next = new Uint32Array(run.skip.length);
+        let changed = false;
+        for (let row = 0; row < run.n; row++) {
+            const skip =
+                !this.#hasRow(row) ||
+                (this.#fixedRows.has(row) && store.isPlaced(row)) ||
+                this.isFollower(row) ||
+                table.keepsOwnRow(row);
+            if (!skip) {
                 continue;
             }
 
-            // A ROW WITH NO COORDINATE HAS NO PLACEMENT TO PROTECT. A node can be pinned before
-            // anything has placed it: the pin is a byte in a lane, written from a pointer
-            // gesture, and it does not wait for a layout. Skipped here and refused by the pin
-            // guard below, such a row would never receive a coordinate at all and would render
-            // at the origin for the rest of its life. So its FIRST coordinate lands as a
-            // placement, and every one after that is the reader's to keep.
-            const placed = store.isPlaced(row);
-            if (placed && this.#fixedRows.has(row)) {
-                continue;
+            const word = row >>> 5;
+            const bit = 1 << (row & 31);
+            next[word] = (next[word] ?? 0) | bit;
+            if (((run.skip[word] ?? 0) & bit) === 0) {
+                changed = true;
+                const at = 4 * row;
+                const floats = table.rowPosition;
+                run.simulation.writeDrawn(
+                    row,
+                    floats[at] ?? 0,
+                    floats[at + 1] ?? 0,
+                    floats[at + 2] ?? 0,
+                    floats[at + 3] ?? 0,
+                );
             }
+        }
 
-            this.writeNodePosition(
-                node,
-                (simPositions[3 * row] - centre[0]) * scale + this.#targetCentre[0],
-                (simPositions[3 * row + 1] - centre[1]) * scale + this.#targetCentre[1],
-                (simPositions[3 * row + 2] - centre[2]) * scale + this.#targetCentre[2],
-                placed ? "layout" : "placement",
-            );
+        if (changed || next.some((word, i) => word !== run.skip[i])) {
+            run.simulation.setDrawnSkip(next);
+            run.skip = next;
         }
     }
 
@@ -1155,7 +1518,9 @@ export class SimulationLayoutEngine extends LayoutEngine {
             this.#fixedRows.size === 0
                 ? null
                 : (row: number): boolean => (this.#fixedRows.has(row) && store.isPlaced(row)) || this.isFollower(row);
-        const measured = measureEnvelope(simPositions, snapshot.nodeCount, this.#options.scalingFactor, held);
+        const radii = this.#collisionRadii(snapshot.nodeCount);
+        const radius = Math.max(this.#options.scalingFactor, this.#packedRadius);
+        const measured = measureEnvelope(simPositions, snapshot.nodeCount, radius, held);
 
         // NOTHING LEFT TO MEASURE KEEPS THE LAST MAP rather than resetting it to the identity. A
         // graph every row of which is held publishes nothing, but the next `setNodePosition` still
@@ -1167,6 +1532,95 @@ export class SimulationLayoutEngine extends LayoutEngine {
             this.#simCentre[1] = measured.centre[1];
             this.#simCentre[2] = measured.centre[2];
         }
+
+        if (radii !== null) {
+            this.#setCollision(radii, this.#envelopeScale);
+        }
+    }
+
+    /**
+     * One radius per row: the node's reach plus half of `nodeGap`, so two of them add up to what a pair keeps.
+     * A group following its members encloses them and is kept apart from nothing.
+     * @param nodeCount - The loaded snapshot's node count.
+     * @returns The radii, or null when `nodeGap` is unset.
+     */
+    #collisionRadii(nodeCount: number): F32 | null {
+        const gap = this.#options.nodeGap ?? null;
+        if (gap === null) {
+            return null;
+        }
+
+        if (this.#radii?.length === nodeCount && !this.#radiiStale) {
+            return this.#radii;
+        }
+
+        const dimensions =
+            this.#options.nodeGapFront === true ? 2 : (this.#options.model.dim ?? this.#options.dim ?? 3);
+        const radii = new Float32Array(nodeCount);
+        for (const node of this.nodes) {
+            if (this.#hasRow(node.index) && !this.isFollower(node.index)) {
+                radii[node.index] = node.spacingRadius(dimensions === 2) + gap / 2;
+            }
+        }
+
+        this.#radii = radii;
+        this.#radiiStale = false;
+        this.#packedRadius = packedRadius(radii, dimensions);
+        return radii;
+    }
+
+    /**
+     * Tells the simulation what to keep apart, in its own units: a scene unit is 1 / `envelopeScale` of them.
+     * @param radii - The radii, in scene units.
+     * @param envelopeScale - What a simulation unit is multiplied by to reach the scene.
+     */
+    #setCollision(radii: F32, envelopeScale: number): void {
+        const simulation = this.#simulation;
+        try {
+            simulation?.setCollision?.({
+                radii,
+                scale: 1 / envelopeScale,
+                flat: this.#options.nodeGapFront === true,
+            });
+        } catch (error) {
+            if (simulation !== null) {
+                this.#onError(error, simulation);
+            }
+        }
+    }
+
+    /**
+     * Whether `nodeGap` is set.
+     * @returns True when the engine spaces nodes by their drawn size.
+     * @internal
+     */
+    override get spacesBySize(): boolean {
+        return (this.#options.nodeGap ?? null) !== null;
+    }
+
+    /**
+     * Start the layout again because a node's drawn size changed, when `nodeGap` keeps nodes apart by that size. A
+     * running layout reads the new sizes at its next publish.
+     * @returns True when the frame loop has to start stepping this layout again.
+     */
+    override wakeForResize(): boolean {
+        if (!this.spacesBySize) {
+            return false;
+        }
+
+        this.#radiiStale = true;
+        const snapshot = this.#snapshot;
+        if (snapshot === null || this.#simulation === null || !this.isSettled) {
+            return false;
+        }
+
+        const radii = this.#collisionRadii(snapshot.nodeCount);
+        if (radii !== null) {
+            this.#setCollision(radii, this.#envelopeScale);
+        }
+
+        this.reheat();
+        return !this.isSettled;
     }
 
     /**
@@ -1175,6 +1629,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * freeze and at shutdown.
      */
     override dispose(): void {
+        this.#detachDrawn();
         this.#simulation?.dispose();
         this.#simulation = null;
         this.#syncWork();
@@ -1265,6 +1720,89 @@ export class SimulationLayoutEngine extends LayoutEngine {
         simulation.setFixed(mask);
 
         this.#applyInert(simulation, nodeCount);
+        this.#applyClusters(simulation, nodeCount);
+        this.#applyCollision(nodeCount);
+    }
+
+    /**
+     * Reads `clusterBy` over the loaded snapshot.
+     * @returns Each member's community.
+     */
+    #readCommunities(): ReadonlyMap<Node | number, number> {
+        const { clusterBy } = this.#options;
+        if (clusterBy === undefined || clusterBy === null || this.#snapshot === null) {
+            return new Map();
+        }
+
+        const skip = (row: number): boolean => !this.#hasRow(row) || this.isFollower(row);
+        if (this.#dataManager.renderLimits?.batched() ?? false) {
+            // Under renderPath "batched" by row, so a row with no Node is read without building one.
+            const manager = this.#dataManager;
+            return readRowCommunities(
+                clusterBy,
+                this.#snapshot.nodeCount,
+                (row) => manager.nodesByIndex[row]?.data ?? this.rowRecord?.(row),
+                this.clusterColumn,
+                skip,
+                this.#snapshot,
+            );
+        }
+
+        return readCommunities(clusterBy, this.nodes, this.clusterColumn, skip, this.#snapshot);
+    }
+
+    /**
+     * Tells a simulation that has just been loaded what to pull together. AFTER EVERY LOAD, because a freeze renumbers
+     * the rows, and a run that has not finished yet leaves every node in none until its results land.
+     * @param simulation - The running simulation.
+     * @param nodeCount - The loaded snapshot's node count.
+     */
+    #applyClusters(simulation: LayoutSimulation, nodeCount: number): void {
+        this.#communities = this.#readCommunities();
+        if (this.#communities.size === 0) {
+            simulation.setClusters?.(null);
+            return;
+        }
+
+        const communities = new Uint32Array(nodeCount).fill(NO_CLUSTER);
+        for (const [member, community] of this.#communities) {
+            communities[typeof member === "number" ? member : member.index] = community;
+        }
+
+        simulation.setClusters?.({ communities, strength: this.#options.clusterStrength });
+    }
+
+    /**
+     * Read `clusterBy` again, and rebuild the simulation when the communities changed: a full run from the arrangement
+     * as it stands, because a late reheat of Fruchterman-Reingold leaves it too cold for the pull to move anything.
+     * @returns True when the frame loop has to start stepping this layout again.
+     */
+    override wakeForClusters(): boolean {
+        if (sameCommunities(this.#readCommunities(), this.#communities)) {
+            return false;
+        }
+
+        this.replaceSimulation();
+        return true;
+    }
+
+    /**
+     * Tells a simulation that has just been loaded what to keep apart.
+     *
+     * AFTER EVERY LOAD, because a freeze renumbers the rows. Fitted to the arrangement as it stands: the map the last
+     * publish left means nothing to a simulation that has not published yet, whose own units may be far from the
+     * scene's.
+     * @param nodeCount - The loaded snapshot's node count.
+     */
+    #applyCollision(nodeCount: number): void {
+        this.#radiiStale = true;
+        const radii = this.#collisionRadii(nodeCount);
+        const simPositions = this.#simPositions;
+        if (radii !== null && simPositions !== null) {
+            const radius = Math.max(this.#options.scalingFactor, this.#packedRadius);
+            const { placed, scale } = measureEnvelope(simPositions, nodeCount, radius);
+            this.#setCollision(radii, placed > 0 ? scale : this.#envelopeScale);
+        }
     }
 
     /**
@@ -1357,6 +1895,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
         // what knows that: callers pass the snapshot `getSnapshot()` handed them.
         this.#simulation.load(undirected, simPositions);
         this.#applyPins();
+        this.#attachDrawn(snapshot.nodeCount);
     }
 
     /**
@@ -1433,7 +1972,16 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * @returns The options object.
      */
     #simulationOptions(): ForceAtlas2Options | FruchtermanReingoldOptions | SpringElectricalOptions {
-        const { model, iterationsPerStep: _explicit, stepMultiplier: _base, ...common } = this.#options;
+        const {
+            model,
+            iterationsPerStep: _explicit,
+            stepMultiplier: _base,
+            clusterBy: _clusterBy,
+            clusterStrength: _clusterStrength,
+            nodeGap: _gap,
+            nodeGapFront: _front,
+            ...common
+        } = this.#options;
         const resolved = this.#nodeMass === null ? {} : { nodeMass: this.#nodeMass };
         const weight = this.#weightSpec === undefined ? {} : { weight: this.#weightSpec };
         return { ...common, ...model, ...resolved, ...weight, iterationsPerStep: this.#iterations };
@@ -1450,7 +1998,10 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * @returns The graph to load, and the `weight` option, undefined when the model reads none.
      */
     #loadable(snapshot: GraphSnapshot): { graph: GraphSnapshot; weight: boolean | string | undefined } {
-        const graph = this.#dataManager.undirected(snapshot).snapshot;
+        const undirected = this.#dataManager.undirected(snapshot).snapshot;
+        // An edge the filter hides between two shown nodes pulls nothing (see `LayoutEngine.setLeftOut`).
+        const keptEdges = this.keptEdges(undirected);
+        const graph = keptEdges === null ? undirected : undirected.filterEdges(keptEdges).snapshot;
         if ((this.#options.model as { weight?: unknown }).weight !== true) {
             return { graph, weight: undefined };
         }

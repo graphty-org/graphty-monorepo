@@ -9,9 +9,11 @@ import {
     chartPieces,
     clipToBox,
     databaseRim,
+    framedBand,
     imageBox,
     pieSlices,
     pointLists,
+    raisedStrips,
     shapeLinePieces,
     shapePartPieces,
     stripeBands,
@@ -80,6 +82,17 @@ describe("stripes", () => {
         );
         const right = stripeBands({ colors: "red green", direction: "right", size: 0.5 }, 10, 20);
         assert.deepEqual(right[0].box, { x0: -2.5, x1: 0, y0: -5, y1: 5 });
+    });
+
+    test("keep only the rim of a frame, four fractions deep from the top, right, bottom and left", () => {
+        const box = { x0: -10, x1: 10, y0: -5, y1: 5 };
+        assert.deepEqual(framedBand("0.2 0.1 0.1 0.1", box), [
+            { x0: -10, x1: 10, y0: 3, y1: 5 },
+            { x0: -10, x1: 10, y0: -5, y1: -4 },
+            { x0: -10, x1: -8, y0: -4, y1: 3 },
+            { x0: 8, x1: 10, y0: -4, y1: 3 },
+        ]);
+        assert.deepEqual(framedBand(undefined, box), [box]);
     });
 });
 
@@ -212,6 +225,22 @@ describe("a node's further parts and lines (shape.parts, shape.lines)", () => {
         const wide = shapeLinePieces({ lines: "-1,-1 1,-1", lineWidth: 4 }, { width: 0, color: "#000000" }, 20, 10);
         assert.approximately(boxOf(wide[0].outline).y1 - boxOf(wide[0].outline).y0, 4, 1e-9);
         assert.deepEqual(shapeLinePieces({ lines: "-1,-1 1,-1" }, { color: "#000000" }, 20, 10), []);
+    });
+
+    test("draws a halo under each line, wider, in its own color, and none without a halo width or color", () => {
+        const [halo, line] = shapeLinePieces(
+            { lines: "-1,0 1,0", lineWidth: 1, lineHaloWidth: 2, lineHaloColor: "#f7f7f7" },
+            { width: 0, color: "#c8c8c8" },
+            36,
+            36,
+        );
+        assert.deepEqual(halo.rgb, [247 / 255, 247 / 255, 247 / 255]);
+        assert.approximately(boxOf(halo.outline).y1 - boxOf(halo.outline).y0, 2, 1e-9);
+        assert.deepEqual(line.rgb, [200 / 255, 200 / 255, 200 / 255]);
+        assert.approximately(boxOf(line.outline).y1 - boxOf(line.outline).y0, 1, 1e-9);
+        const plain = { width: 1, color: "#000000" };
+        assert.equal(shapeLinePieces({ lines: "-1,0 1,0", lineHaloColor: "#f7f7f7" }, plain, 36, 36).length, 1);
+        assert.equal(shapeLinePieces({ lines: "-1,0 1,0", lineHaloWidth: 2 }, plain, 36, 36).length, 1);
     });
 
     test("closes a line that ends where it starts: a square ring of four sides meeting at their miters", () => {
@@ -389,5 +418,27 @@ describe("a chart", () => {
         assert.lengthOf(chartPieces(undefined, 60, 60), 0);
         assert.lengthOf(chartPieces({ values: "1 2" }, 60, 60), 0);
         assert.lengthOf(chartPieces({ colors: "#ff0000" }, 60, 60), 0);
+    });
+});
+
+describe("raisedStrips", () => {
+    const raised = { width: 1, lightColor: "#ffff00", darkColor: "#b28e00" };
+
+    test("lays strips along the box's inside as Java's fill3DRect does, light left and top, dark bottom and right", () => {
+        const [left, top, bottom, right] = raisedStrips(raised, 10, 6);
+        assert.deepEqual(left.box, { x0: -5, y0: -3, x1: -4, y1: 3 });
+        assert.deepEqual(top.box, { x0: -4, y0: 2, x1: 4, y1: 3 });
+        assert.deepEqual(bottom.box, { x0: -4, y0: -3, x1: 5, y1: -2 });
+        assert.deepEqual(right.box, { x0: 4, y0: -2, x1: 5, y1: 3 });
+        assert.deepEqual(left.rgb, [1, 1, 0]);
+        assert.deepEqual(top.rgb, [1, 1, 0]);
+        assert.deepEqual(bottom.rgb, right.rgb);
+        assert.notDeepEqual(bottom.rgb, left.rgb);
+    });
+
+    test("scales its width and draws nothing with none", () => {
+        assert.strictEqual(raisedStrips(raised, 10, 6, 2)[0].box.x1, -3);
+        assert.lengthOf(raisedStrips({ ...raised, width: 0 }, 10, 6), 0);
+        assert.lengthOf(raisedStrips(undefined, 10, 6), 0);
     });
 });

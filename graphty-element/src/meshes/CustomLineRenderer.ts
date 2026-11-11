@@ -2,6 +2,7 @@ import {
     Color3,
     Constants,
     Effect,
+    type IShaderMaterialOptions,
     Mesh,
     MeshBuilder,
     Scene,
@@ -20,7 +21,46 @@ import {
     JOIN_TEMPLATE_INDICES,
     JOIN_TEMPLATE_POSITIONS,
 } from "./edgeJoinShader";
+import type { EdgeAgeState } from "./FrameRoster";
 import { PerSceneMaterials } from "./PerSceneMaterials";
+
+/** The define a line fading by age is compiled with. */
+const AGED_DEFINE = "#define EDGE_AGED";
+
+/**
+ * Add or remove what fading by age adds to a line material's options.
+ * @param options - The options, changed in place.
+ * @param aged - Whether the line fades by age.
+ * @param blends - Whether it blends without fading by age.
+ */
+function agedOptions(options: IShaderMaterialOptions, aged: boolean, blends: boolean): void {
+    const without = <T>(list: T[], item: T): void => {
+        const at = list.indexOf(item);
+        if (at !== -1) {
+            list.splice(at, 1);
+        }
+    };
+    const toggle = <T>(list: T[], item: T): void => {
+        without(list, item);
+        if (aged) {
+            list.push(item);
+        }
+    };
+    toggle(options.defines, AGED_DEFINE);
+    toggle(options.attributes, "edgeAge");
+    toggle(options.uniforms, "edgeAgeWindow");
+    options.needAlphaBlending = aged || blends;
+}
+
+/** A line's fade by its length on screen, in CSS pixels; see `line.fade`. */
+export interface EdgeFade {
+    /** The length up to which the line does not fade. */
+    readonly start: number;
+    /** The length from which it draws at `opacity` times its own. */
+    readonly end: number;
+    /** What the fade multiplies the line's opacity by at `end`. */
+    readonly opacity: number;
+}
 
 /** How a joined line mesh looks; see {@link CustomLineRenderer.createJoinedLineMesh}. */
 export interface JoinedLineOptions {
@@ -34,19 +74,31 @@ export interface JoinedLineOptions {
     worldWidth?: boolean;
     /** The fewest screen pixels wide the line is drawn at any zoom (`line.minScreenWidth`); default 0. */
     minScreenWidth?: number;
-    /** A dashed or dotted line: its element's length along the line (world units) and its kind. */
-    pattern?: { kind: "dash" | "dot"; elementLength: number; count?: number | undefined };
+    /**
+     * Fade by the edge's length on screen (`line.fade`, `EDGE_FADE`), read from the whole edge's
+     * length, which only a widened batch carries; so it implies `widened`.
+     */
+    fade?: EdgeFade | undefined;
+    /** Draw without alpha blending (`line.blending` false): every fragment at full strength. */
+    opaque?: boolean | undefined;
+    /** A dashed or dotted line: its element's length along the line (world units), its kind, count and gap. */
+    pattern?: { kind: "dash" | "dot"; elementLength: number; count?: number | undefined; gap?: number | undefined };
     /**
      * Whether its slots carry the static values a taper or a shader reads (`EDGE_WIDENED`). A
      * plain line leaves it out and draws exactly as before.
      */
     widened?: boolean;
     /**
-     * A shader drawn on the line (`EDGE_SHADED`): the shader-store name of its fragment stage (the
+     * A shader drawn on the line (`EDGE_SHADED`): its name, the text of its fragment stage (the
      * join fragment with the shader runtime's definitions after it) and what that declares.
      * Implies `widened`.
+     *
+     * The text goes to Babylon inline, never through a shader store: the module that writes it
+     * loads lazily, and on a page where that gave it a second copy of Babylon, its store is not
+     * the engine's, which is the one the compile reads (issue #5894).
      */
     program?: {
+        readonly name: string;
         readonly fragment: string;
         readonly uniforms: readonly string[];
         readonly samplers: readonly string[];
@@ -54,6 +106,113 @@ export interface JoinedLineOptions {
     };
     /** How it blends: straight alpha over (the default), premultiplied over, or added. */
     blend?: "combine" | "premultiplied" | "add";
+    /**
+     * Read each piece's ends from the row table by `gl_VertexID` (`EDGE_PULLED`, `PulledLineBatch`)
+     * instead of from per-piece attributes. A plain line only: not with `widened`, a `program`,
+     * a `fade` or a `pattern`.
+     */
+    pulled?: boolean;
+    /** With `pulled`, read each piece as a point of a lone curve's cut path (`EDGE_PULLED_CURVE`). */
+    pulledCurve?: boolean;
+    /** With `pulled` and no `pulledCurve`, draw each piece's rectangle alone (`EDGE_PULLED_LEAN`). */
+    pulledLean?: boolean;
+}
+
+/**
+ * The defines the join shader is compiled with for one look.
+ * @param options - The look.
+ * @param widened - Whether its batch is widened.
+ * @returns The defines.
+ */
+function joinedLineDefines(options: JoinedLineOptions, widened: boolean): string[] {
+    return [
+        ...(options.worldWidth === true ? ["#define WORLD_WIDTH"] : []),
+        ...(widened ? ["#define EDGE_WIDENED"] : []),
+        ...(options.program === undefined ? [] : ["#define EDGE_SHADED"]),
+        ...(options.fade === undefined ? [] : ["#define EDGE_FADE"]),
+        ...(options.opaque === true ? ["#define EDGE_OPAQUE"] : []),
+        ...(options.pulled === true ? ["#define EDGE_PULLED"] : []),
+        ...(options.pulled === true && options.pulledCurve === true ? ["#define EDGE_PULLED_CURVE"] : []),
+        ...(options.pulled === true && options.pulledCurve !== true && options.pulledLean === true
+            ? ["#define EDGE_PULLED_LEAN"]
+            : []),
+        ...(drawsSlotColor(options, widened) ? ["#define EDGE_SLOT_COLOR"] : []),
+    ];
+}
+
+/**
+ * What a joined line's mesh says about how its batch draws it (`EdgeLineMeta`).
+ * @param options - The look.
+ * @param widened - Whether its batch is widened.
+ * @param color - The look's color.
+ * @returns The metadata.
+ */
+function joinedLineMeta(options: JoinedLineOptions, widened: boolean, color: Color3): Record<string, unknown> {
+    const { pattern } = options;
+    const opaque = options.opaque === true;
+    return {
+        joinedLine: true,
+        pattern: pattern
+            ? { kind: pattern.kind, elementLength: pattern.elementLength, count: pattern.count, gap: pattern.gap }
+            : undefined,
+        ...(widened ? { widened: true } : {}),
+        ...(opaque ? { opaque: true } : {}),
+        // What a new slot is drawn in until its edge writes its own (`EdgeLineBatch.setColor`).
+        ...(drawsSlotColor(options, widened)
+            ? { color: [color.r, color.g, color.b, opaque ? 1 : (options.opacity ?? 1)] as const }
+            : {}),
+    };
+}
+
+/**
+ * Whether a look's batch reads each piece's color and opacity from its slot (`edgeJoinShader`'s
+ * `EDGE_SLOT_COLOR`) rather than from the material: every joined line but a widened or pulled one.
+ * @param options - The look.
+ * @param widened - Whether its batch is widened.
+ * @returns True when the color is per slot.
+ */
+function drawsSlotColor(options: JoinedLineOptions, widened: boolean): boolean {
+    return !widened && options.pulled !== true;
+}
+
+/**
+ * The attributes the join shader reads for one look. A pulled line reads none: `gl_VertexID`
+ * names its piece and corner.
+ * @param options - The look.
+ * @param widened - Whether its batch is widened.
+ * @returns The attribute names.
+ */
+function joinedLineAttributes(options: JoinedLineOptions, widened: boolean): string[] {
+    if (options.pulled === true) {
+        return [];
+    }
+
+    return [
+        "position",
+        "pPrev2",
+        "pPrev",
+        "pA",
+        "pB",
+        "pNext",
+        "pNext2",
+        "run",
+        "edgeHidden",
+        ...(drawsSlotColor(options, widened) ? ["edgeColor"] : []),
+        ...(widened ? ["runTotal", ...EDGE_STATIC_ATTRIBUTES] : []),
+    ];
+}
+
+/**
+ * The textures the join shader itself reads for one look: a pulled line's row and edge tables.
+ * @param options - The look.
+ * @returns The sampler names.
+ */
+function joinedLineSamplers(options: JoinedLineOptions): string[] {
+    if (options.pulled !== true) {
+        return [];
+    }
+
+    return options.pulledCurve === true ? ["rowPosition", "edgeRows", "edgeRoutes"] : ["rowPosition", "edgeRows"];
 }
 
 interface LineGeometry {
@@ -99,6 +258,9 @@ interface CustomLineOptions {
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Utility class with static state for shader registration
 export class CustomLineRenderer {
     private static shadersRegistered = false;
+
+    /** The line materials that write the age uniform as they bind. */
+    private static readonly ageBound = new WeakSet<ShaderMaterial>();
 
     /**
      * Every line material, grouped by scene, each scene's group given that scene's render size
@@ -176,7 +338,7 @@ precision highp float;
 attribute vec3 position;      // Actual vertex position (start or end of segment)
 attribute vec3 direction;     // Segment direction vector (full length from start to end)
 attribute float side;         // -1 or +1 for left/right
-attribute float distance;     // Distance along line (for patterns)
+attribute float lineDistance; // Distance along line (for patterns)
 attribute vec2 uv;
 attribute vec3 segmentStart;  // Segment start position (for consistent perpendicular)
 attribute vec3 segmentEnd;    // Segment end position (for consistent perpendicular)
@@ -269,7 +431,7 @@ void main() {
 
     // Pass to fragment shader
     vUV = uv;
-    vDistance = distance;
+    vDistance = lineDistance;
 }
 `;
         // Register in both stores
@@ -390,29 +552,19 @@ void main(void) {
         vertexData.indices = [...JOIN_TEMPLATE_INDICES];
         vertexData.applyToMesh(mesh);
 
-        const { program } = options;
-        const widened = options.widened === true || program !== undefined;
-        const defines = [
-            ...(options.worldWidth === true ? ["#define WORLD_WIDTH"] : []),
-            ...(widened ? ["#define EDGE_WIDENED"] : []),
-            ...(program === undefined ? [] : ["#define EDGE_SHADED"]),
-        ];
+        const { program, fade } = options;
+        const opaque = options.opaque === true;
+        const pulledTranslucent = options.pulled === true && (options.opacity ?? 1) < 1;
+        const widened = options.widened === true || program !== undefined || fade !== undefined;
+        const defines = joinedLineDefines(options, widened);
         const material = new ShaderMaterial(
             "joinedLineMaterial",
             scene,
-            { vertex: "edgeJoin", fragment: program?.fragment ?? "edgeJoin" },
+            program === undefined
+                ? { vertex: "edgeJoin", fragment: "edgeJoin" }
+                : { vertex: "edgeJoin", fragmentSource: program.fragment, spectorName: program.name },
             {
-                attributes: [
-                    "position",
-                    "pPrev2",
-                    "pPrev",
-                    "pA",
-                    "pB",
-                    "pNext",
-                    "pNext2",
-                    "run",
-                    ...(widened ? ["runTotal", ...EDGE_STATIC_ATTRIBUTES] : []),
-                ],
+                attributes: joinedLineAttributes(options, widened),
                 uniforms: [
                     "world",
                     "viewProjection",
@@ -426,16 +578,27 @@ void main(void) {
                     "opacity",
                     "pattern",
                     ...(widened ? ["edgeReach"] : []),
+                    ...(fade === undefined ? [] : ["edgeFade"]),
                     ...(program?.uniforms ?? []),
                 ],
-                samplers: [...(program?.samplers ?? [])],
+                samplers: [...joinedLineSamplers(options), ...(program?.samplers ?? [])],
                 uniformBuffers: [...(program?.uniformBuffers ?? [])],
                 defines,
-                ...(program === undefined ? {} : { needAlphaBlending: true }),
+                // A faded line is translucent whatever its opacity: in the opaque pass it would
+                // write depth, and hide what is drawn behind it after it. A pulled translucent
+                // batch is too: its pieces carry their own opacity, so its mesh's visibility
+                // cannot put it in the transparent pass.
+                ...(opaque || !(program !== undefined || fade !== undefined || pulledTranslucent)
+                    ? {}
+                    : { needAlphaBlending: true }),
             },
         );
         if (widened) {
             material.setFloat("edgeReach", 1);
+        }
+
+        if (fade !== undefined) {
+            material.setVector3("edgeFade", new Vector3(fade.start, fade.end, fade.opacity));
         }
 
         // The pixels the viewport being drawn holds, read as each draw binds -- the canvas, a
@@ -475,21 +638,65 @@ void main(void) {
 
         // A translucent line is drawn in the transparent pass, as every line renderer before this
         // one put it there; an opaque one blends in place, so a sub-pixel line's coverage shows.
-        if (opacity < 1) {
+        // A pulled batch's mesh is shared by every edge in it, each with its own opacity in its
+        // piece (EDGE_PULLED), so the first edge's opacity must not become the whole mesh's: an
+        // opacity of 0 would stop Babylon drawing the mesh at all.
+        if (opacity < 1 && !opaque && options.pulled !== true) {
             mesh.visibility = opacity;
         }
 
         mesh.alwaysSelectAsActiveMesh = true;
-        this.blendInPlace(mesh, options.blend);
-        mesh.metadata = {
-            joinedLine: true,
-            pattern: pattern
-                ? { kind: pattern.kind, elementLength: pattern.elementLength, count: pattern.count }
-                : undefined,
-            ...(widened ? { widened: true } : {}),
-        };
+        if (!opaque) {
+            this.blendInPlace(mesh, options.blend);
+        }
+
+        mesh.metadata = joinedLineMeta(options, widened, colorObj);
 
         return mesh;
+    }
+
+    /**
+     * Switch a joined line's material to or from fading by age (`EDGE_AGED`), in place: the define,
+     * the `edgeAge` attribute, the `edgeAgeWindow` uniform, and alpha blending, without which a
+     * faded line writes depth in the opaque pass and hides what is drawn after it. The next draw
+     * compiles the new program unless {@link CustomLineRenderer.warmAged} already has.
+     * @param mesh - A mesh from {@link CustomLineRenderer.createJoinedLineMesh}.
+     * @param aged - Whether it fades by age.
+     * @param state - The scene's fade by age, whose window the uniform carries.
+     */
+    static setAged(mesh: Mesh, aged: boolean, state: EdgeAgeState): void {
+        const material = mesh.material as ShaderMaterial;
+        if (aged && !this.ageBound.has(material)) {
+            this.ageBound.add(material);
+            material.onBindObservable.add((drawn) => {
+                const [from, to, fade] = state.window;
+                drawn.subMeshes[0]?.effect?.setFloat3("edgeAgeWindow", from, to, fade);
+            });
+        }
+
+        const blends = (mesh.metadata as { blends?: boolean } | null)?.blends;
+        const before = blends ?? material.options.needAlphaBlending;
+        mesh.metadata = { ...(mesh.metadata as object), blends: before };
+        agedOptions(material.options, aged, before);
+    }
+
+    /**
+     * Compile the program {@link CustomLineRenderer.setAged} would switch a line to, on a copy of its
+     * material, so the switch draws at once: Babylon draws nothing with a material while its new
+     * program compiles, and keeps a compiled program for every material that asks for it again.
+     * @param mesh - The line's mesh.
+     * @param aged - The look to compile.
+     * @returns Settles once it compiled; rejects if it failed.
+     */
+    static async warmAged(mesh: Mesh, aged: boolean): Promise<void> {
+        const material = mesh.material as ShaderMaterial;
+        const probe = material.clone(`${material.name}-aged`);
+        agedOptions(probe.options, aged, false);
+        try {
+            await probe.forceCompilationAsync(mesh, { useInstances: mesh.hasThinInstances });
+        } finally {
+            probe.dispose();
+        }
     }
 
     /**
@@ -877,7 +1084,7 @@ void main(void) {
         // These map to the attribute locations in the shader
         mesh.setVerticesData("direction", geometry.directions, false, 3);
         mesh.setVerticesData("side", geometry.sides, false, 1);
-        mesh.setVerticesData("distance", geometry.distances, false, 1);
+        mesh.setVerticesData("lineDistance", geometry.distances, false, 1);
         mesh.setVerticesData("segmentStart", geometry.segmentStarts, false, 3);
         mesh.setVerticesData("segmentEnd", geometry.segmentEnds, false, 3);
 
@@ -896,7 +1103,7 @@ void main(void) {
                 fragment: "customLine",
             },
             {
-                attributes: ["position", "direction", "side", "distance", "uv", "segmentStart", "segmentEnd"],
+                attributes: ["position", "direction", "side", "lineDistance", "uv", "segmentStart", "segmentEnd"],
                 uniforms: [
                     "world", // Required for Babylon.js to bind the matrix, even though instancesDeclaration also declares it
                     "viewProjection",
@@ -1010,7 +1217,7 @@ void main(void) {
         // Set custom attributes
         mesh.setVerticesData("direction", geometry.directions, false, 3);
         mesh.setVerticesData("side", geometry.sides, false, 1);
-        mesh.setVerticesData("distance", geometry.distances, false, 1);
+        mesh.setVerticesData("lineDistance", geometry.distances, false, 1);
         mesh.setVerticesData("segmentStart", geometry.segmentStarts, false, 3);
         mesh.setVerticesData("segmentEnd", geometry.segmentEnds, false, 3);
 
@@ -1023,7 +1230,7 @@ void main(void) {
                 fragment: "customLine",
             },
             {
-                attributes: ["position", "direction", "side", "distance", "uv", "segmentStart", "segmentEnd"],
+                attributes: ["position", "direction", "side", "lineDistance", "uv", "segmentStart", "segmentEnd"],
                 uniforms: [
                     "world", // Required for Babylon.js to bind the matrix, even though instancesDeclaration also declares it
                     "viewProjection",

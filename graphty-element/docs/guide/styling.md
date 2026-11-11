@@ -163,15 +163,17 @@ then run as a closure. It supports paths, comparisons (`==`, `!=`, `<`, `<=`, `>
 
 It supports **no functions at all** -- no `starts_with`, no `length`, no projections, slices,
 pipes, multi-selects or wildcards. Everything outside the subset is refused where it was typed,
-by name, with the offset. A selector that is accepted means exactly what JMESPath means by it.
+by name, with the offset. A selector that is accepted means exactly what JMESPath means by it,
+but for one convenience below: a lone `true`, `false` or `null` is that value.
 
 Two spelling rules catch everyone once:
 
 - **A record's own fields live under `data.`** So a node imported as `{id: "n1", type: "server"}`
   is selected with `data.type == 'server'`, not `type == 'server'`.
 - **A number or a boolean goes between backticks**, as JMESPath requires: `` data.weight > `0.5` ``
-  and `` data.active == `true` ``. A bare `5` is refused with a message saying so. A string
-  literal takes single quotes: `'server'`.
+  and `` data.active == `true` ``. A bare `5` is refused with a message saying so. A lone `true`,
+  `false` or `null` also reads as that value, so `data.active == true` works too, while
+  `data.false` still names a column. A string literal takes single quotes: `'server'`.
 
 **An edge's endpoints are `data.source` and `data.target`**, the ids of the nodes it leaves and
 reaches, whatever keys the edge record used for them (`src`/`dst` by default). So
@@ -244,6 +246,9 @@ A channel is one visual property with one name. These are all of them:
 | `node.gradientColors`         | CSS colours separated by spaces: every colour the gradient runs through, start to end, in place of the two above                                 |
 | `node.gradientStops`          | fractions 0 to 1 separated by spaces, one per gradient colour: where each sits (otherwise evenly spaced)                                         |
 | `node.gradientKind`           | `linear` (the default) or `radial`: out from the node's middle to its edge                                                                       |
+| `node.gradientCenterX`        | a radial gradient's middle across the node, 0 (left) to 1 (right); 0.5 by default                                                                |
+| `node.gradientCenterY`        | a radial gradient's middle down the node, 0 (top) to 1 (bottom); 0.5 by default                                                                  |
+| `node.gradientRadius`         | how far a radial gradient reaches from its middle, in halves of the node's side; 1 (its edge) by default                                         |
 | `node.size`                   | 0 or more; what it measures is `node.sizeMode`'s                                                                                                 |
 | `node.sizeMode`               | `scale` (the default), `diameter` or `uniform`: what `node.size` measures                                                                        |
 | `node.shape`                  | `sphere`, `box`, `icosphere`, ..., or a flat `rectangle`, `ellipse`, ...                                                                         |
@@ -262,6 +267,8 @@ A channel is one visual property with one name. These are all of them:
 | `node.shapeParts`             | further pieces of the node's body: polygons as `node.shapePoints` writes them, separated by `;`, filled and outlined as the node is              |
 | `node.shapeLines`             | lines over the node in its border's color: polylines as `node.shapeParts` writes polygons; one that ends where it starts is closed               |
 | `node.shapeLineWidth`         | 0 or more: how wide `node.shapeLines` are, in the units of `node.borderWidth`; unset, the border's width                                         |
+| `node.shapeLineHaloColor`     | a color: of a wider line drawn under each of `node.shapeLines`, down the same path                                                               |
+| `node.shapeLineHaloWidth`     | 0 or more: how wide that line under `node.shapeLines` is, in the units of `node.borderWidth`; unset or 0, none                                   |
 | `node.label`                  | the words to draw                                                                                                                                |
 | `node.labelStyle`             | `{font, sizePx, weight, color, background, outline, padding, ...}`                                                                               |
 | `node.labelColor`             | any CSS colour: the label's colour                                                                                                               |
@@ -294,55 +301,59 @@ A channel is one visual property with one name. These are all of them:
 | `node.flat`                   | true or false: one normal per face, so a sphere looks faceted (3D)                                                                               |
 | `node.unlit`                  | true or false: drawn in its own color with no light, as a flat dot (3D)                                                                          |
 
-| Edge channel                  | Takes                                                                                                        |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `edge.color`                  | any CSS colour                                                                                               |
-| `edge.width`                  | 0 or more; 0 draws no line (the caps and label still draw)                                                   |
-| `edge.opacity`                | 0 to 1                                                                                                       |
-| `edge.style`                  | `solid`, `dash`, `dot`, `zigzag`, `double`, `forward-slash`, `separate-arrow`, ... (`EdgeLineTypes.options`) |
-| `edge.patternCount`           | how many dots or dashes to draw, 2 or more (zigzag and sinewave ignore it)                                   |
-| `edge.curvature`              | true or false (a bezier)                                                                                     |
-| `edge.bends`                  | points the line runs through, `"along,across ..."` from source to target                                     |
-| `edge.fanSpacing`             | 0 or more: how far apart curved parallel edges are at their middle                                           |
-| `edge.fanned`                 | false draws a curved edge as its own curve, ignoring the edges beside it                                     |
-| `edge.arrowHead`              | `normal`, `inverted`, `diamond`, `none`, ...                                                                 |
-| `edge.arrowHeadSize`          | 0 or more, 1 being the element's own size; 0 draws no head                                                   |
-| `edge.arrowHeadPosition`      | 0 to 1: how far back along the line the head sits; 0 at the node, 0.5 mid                                    |
-| `edge.arrowHeadColor`         | a colour                                                                                                     |
-| `edge.arrowHeadOpacity`       | 0 to 1                                                                                                       |
-| `edge.arrowHeadText`          | words drawn beside the head cap                                                                              |
-| `edge.arrowHeadTextStyle`     | as `node.labelStyle`                                                                                         |
-| `edge.arrowHeadTextRotation`  | degrees clockwise the head's caption is turned about its middle                                              |
-| `edge.arrowHeadTextOffsetX`   | how far right the head's caption is moved, in scene units on screen                                          |
-| `edge.arrowHeadTextOffsetY`   | how far down the head's caption is moved, in scene units on screen                                           |
-| `edge.arrowTail`              | the same arrows                                                                                              |
-| `edge.arrowTailSize`          | 0 or more; 0 draws no tail                                                                                   |
-| `edge.arrowTailPosition`      | 0 to 1: how far along the line from the source the tail sits                                                 |
-| `edge.arrowTailColor`         | a colour                                                                                                     |
-| `edge.arrowTailOpacity`       | 0 to 1                                                                                                       |
-| `edge.arrowTailText`          | words drawn beside the tail cap                                                                              |
-| `edge.arrowTailTextStyle`     | as `node.labelStyle`                                                                                         |
-| `edge.arrowTailTextRotation`  | as `edge.arrowHeadTextRotation`                                                                              |
-| `edge.arrowTailTextOffsetX`   | as `edge.arrowHeadTextOffsetX`                                                                               |
-| `edge.arrowTailTextOffsetY`   | as `edge.arrowHeadTextOffsetY`                                                                               |
-| `edge.animationSpeed`         | a number                                                                                                     |
-| `edge.label`                  | the words to draw                                                                                            |
-| `edge.labelStyle`             | as `node.labelStyle`                                                                                         |
-| `edge.labelColor`             | as `node.labelColor`                                                                                         |
-| `edge.labelSize`              | as `node.labelSize`                                                                                          |
-| `edge.labelLetterSize`        | as `node.labelLetterSize`                                                                                    |
-| `edge.labelFont`              | as `node.labelFont`                                                                                          |
-| `edge.labelWeight`            | as `node.labelWeight`                                                                                        |
-| `edge.labelItalic`            | as `node.labelItalic`                                                                                        |
-| `edge.labelWrapWidth`         | as `node.labelWrapWidth`                                                                                     |
-| `edge.labelWrapTrailingSpace` | as `node.labelWrapTrailingSpace`                                                                             |
-| `edge.labelWrapEllipsis`      | as `node.labelWrapEllipsis`                                                                                  |
-| `edge.labelWrapAnywhere`      | as `node.labelWrapAnywhere`                                                                                  |
-| `edge.labelWrapSpaceCount`    | as `node.labelWrapSpaceCount`                                                                                |
-| `edge.labelRunAlign`          | as `node.labelRunAlign`                                                                                      |
-| `edge.labelMinScreenSize`     | as `node.labelMinScreenSize`                                                                                 |
-| `edge.labelOnTop`             | as `node.labelOnTop`                                                                                         |
-| `edge.labelRotation`          | as `node.labelRotation`                                                                                      |
+| Edge channel                  | Takes                                                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `edge.color`                  | any CSS colour                                                                                                   |
+| `edge.width`                  | 0 or more; 0 draws no line (the caps and label still draw)                                                       |
+| `edge.opacity`                | 0 to 1                                                                                                           |
+| `edge.fadeEnd`                | CSS pixels: a line this long on screen or longer draws at `edge.fadeOpacity` times its opacity; unset, no fade   |
+| `edge.fadeStart`              | CSS pixels: a line this long on screen or shorter does not fade (0)                                              |
+| `edge.fadeOpacity`            | 0 to 1: what the fade multiplies the longest lines' opacity by (0.25)                                            |
+| `edge.blending`               | false draws the line without alpha blending, at full strength; `edge.opacity` and the fade have no effect (true) |
+| `edge.style`                  | `solid`, `dash`, `dot`, `zigzag`, `double`, `forward-slash`, `separate-arrow`, ... (`EdgeLineTypes.options`)     |
+| `edge.patternCount`           | how many dots or dashes to draw, 2 or more (zigzag and sinewave ignore it)                                       |
+| `edge.curvature`              | true or false (a bezier)                                                                                         |
+| `edge.bends`                  | points the line runs through, `"along,across ..."` from source to target                                         |
+| `edge.fanSpacing`             | 0 or more: how far apart curved parallel edges are at their middle                                               |
+| `edge.fanned`                 | false draws a curved edge as its own curve, ignoring the edges beside it                                         |
+| `edge.arrowHead`              | `normal`, `inverted`, `diamond`, `none`, ...                                                                     |
+| `edge.arrowHeadSize`          | 0 or more, 1 being the element's own size; 0 draws no head                                                       |
+| `edge.arrowHeadPosition`      | 0 to 1: how far back along the line the head sits; 0 at the node, 0.5 mid                                        |
+| `edge.arrowHeadColor`         | a colour                                                                                                         |
+| `edge.arrowHeadOpacity`       | 0 to 1                                                                                                           |
+| `edge.arrowHeadText`          | words drawn beside the head cap                                                                                  |
+| `edge.arrowHeadTextStyle`     | as `node.labelStyle`                                                                                             |
+| `edge.arrowHeadTextRotation`  | degrees clockwise the head's caption is turned about its middle                                                  |
+| `edge.arrowHeadTextOffsetX`   | how far right the head's caption is moved, in scene units on screen                                              |
+| `edge.arrowHeadTextOffsetY`   | how far down the head's caption is moved, in scene units on screen                                               |
+| `edge.arrowTail`              | the same arrows                                                                                                  |
+| `edge.arrowTailSize`          | 0 or more; 0 draws no tail                                                                                       |
+| `edge.arrowTailPosition`      | 0 to 1: how far along the line from the source the tail sits                                                     |
+| `edge.arrowTailColor`         | a colour                                                                                                         |
+| `edge.arrowTailOpacity`       | 0 to 1                                                                                                           |
+| `edge.arrowTailText`          | words drawn beside the tail cap                                                                                  |
+| `edge.arrowTailTextStyle`     | as `node.labelStyle`                                                                                             |
+| `edge.arrowTailTextRotation`  | as `edge.arrowHeadTextRotation`                                                                                  |
+| `edge.arrowTailTextOffsetX`   | as `edge.arrowHeadTextOffsetX`                                                                                   |
+| `edge.arrowTailTextOffsetY`   | as `edge.arrowHeadTextOffsetY`                                                                                   |
+| `edge.animationSpeed`         | a number                                                                                                         |
+| `edge.label`                  | the words to draw                                                                                                |
+| `edge.labelStyle`             | as `node.labelStyle`                                                                                             |
+| `edge.labelColor`             | as `node.labelColor`                                                                                             |
+| `edge.labelSize`              | as `node.labelSize`                                                                                              |
+| `edge.labelLetterSize`        | as `node.labelLetterSize`                                                                                        |
+| `edge.labelFont`              | as `node.labelFont`                                                                                              |
+| `edge.labelWeight`            | as `node.labelWeight`                                                                                            |
+| `edge.labelItalic`            | as `node.labelItalic`                                                                                            |
+| `edge.labelWrapWidth`         | as `node.labelWrapWidth`                                                                                         |
+| `edge.labelWrapTrailingSpace` | as `node.labelWrapTrailingSpace`                                                                                 |
+| `edge.labelWrapEllipsis`      | as `node.labelWrapEllipsis`                                                                                      |
+| `edge.labelWrapAnywhere`      | as `node.labelWrapAnywhere`                                                                                      |
+| `edge.labelWrapSpaceCount`    | as `node.labelWrapSpaceCount`                                                                                    |
+| `edge.labelRunAlign`          | as `node.labelRunAlign`                                                                                          |
+| `edge.labelMinScreenSize`     | as `node.labelMinScreenSize`                                                                                     |
+| `edge.labelOnTop`             | as `node.labelOnTop`                                                                                             |
+| `edge.labelRotation`          | as `node.labelRotation`                                                                                          |
 
 A color may carry an alpha (`#ff000080`, `rgba(255, 0, 0, 0.5)`). On `node.color`,
 `edge.color` and the two arrow colors the alpha multiplies the matching opacity channel, so
@@ -351,6 +362,31 @@ color, alpha included. On `node.glow` it fades the glow. An outline cannot be dr
 `node.outline` draws the color opaque, and `styles.validate()` and the `style:changed` change
 report it as a `W_ALPHA_IGNORED` warning, with `params.channel` and `params.path`. The selection
 halo's color (`setSelectionStyle`) works the same way, multiplied with its `opacity`.
+
+On a dense graph, long edges cross the whole drawing and hide its structure. Two line options help,
+and both are off until you set them. Each is an ordinary channel, so a layer can give them to some
+edges and not others:
+
+```js
+await element.session.styles.add({
+    name: "Dense graph",
+    target: "edge",
+    selector: { match: "everything" },
+    set: { "edge.fadeStart": 50, "edge.fadeEnd": 150, "edge.fadeOpacity": 0.25 },
+});
+```
+
+Here a line 50 CSS pixels long on screen or shorter draws at its own opacity, one 150 or longer at a
+quarter of it, and one between them at a value between. The fade follows the length on screen, so
+zooming in fades more lines and zooming out fewer. A curved or bent edge fades by its whole length.
+A faded line does not animate. The line alone fades, not its arrowheads or its outline, underlay and
+overlay bands, and a line drawn as separate pattern elements (a straight dash, dot, star, diamond,
+box, dash-dot, zigzag or sinewave) or as a gradient does not fade.
+
+`"edge.blending": false` draws the line without alpha blending, which costs less fill rate on a
+graph with many overlapping lines and keeps them from muddying. The line is drawn at its color's
+full strength, so `edge.opacity` and the fade have no effect on it, and a line under a pixel wide is
+not drawn fainter.
 
 Writing `node.label` or `edge.label` is what switches a label on. To switch node labels on
 without choosing the words, write `{ enabled: true }` to `node.labelStyle`: each node is labelled
@@ -725,7 +761,12 @@ await element.session.styles.add({
 `stops` takes the place of `scale`, `domain`, `range` and `palette` (leave `scale` out or set it to
 `"linear"`); the others are refused beside it, because the points already say what each would. It
 is how a Cytoscape continuous mapping is drawn when a file's styles are loaded (see
-[Styles from Files](./file-styles)).
+[Styles from Files](./file-styles), the `file-styles` experiment).
+
+The channels and values added to draw other programs' files (flat node shapes, borders, widths and
+heights, more arrowheads and line patterns, and the rest) are part of the `file-styles` experiment:
+with it off, `session.catalog.channels(target)` leaves them out, and a layer that writes one is
+still drawn. See [Experiments](./experiments).
 
 A number outside what a channel can draw (a negative size, an opacity above 1) is still clamped,
 and a node color with alpha is still drawn opaque; `styles.counts(id)` reports both per layer, as

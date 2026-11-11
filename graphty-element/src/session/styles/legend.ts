@@ -42,6 +42,7 @@
 import type { AlgorithmKey, Binding, Channel, LayerId, PaletteId, Path, RunId } from "../../catalog/types";
 import { groupName, RESULT_ROOT } from "../results/types";
 import type { CodedFact } from "../shared";
+import { asColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
@@ -294,6 +295,13 @@ export interface LegendBlock {
         readonly count: number;
         /** How many elements of that kind the graph holds. */
         readonly of: number;
+        /**
+         * How many elements of that kind are drawn, those no filter step hides: the base `count` is
+         * read over, as a layer's `styles.counts(layerId).visible.of`. Equal to `of` with no filter
+         * on. Absent only on a block written by hand.
+         * @since 3.36.0
+         */
+        readonly visible?: number;
     };
     /** How many rows did not fit, when some did not. The `"other"` row is never counted here. */
     readonly overflow?: {
@@ -472,7 +480,11 @@ export interface LegendSources {
      * @param layerId - The layer.
      * @returns The two counts.
      */
-    readonly selects?: (layerId: LayerId) => { readonly count: number; readonly of: number };
+    readonly selects?: (layerId: LayerId) => {
+        readonly count: number;
+        readonly of: number;
+        readonly visible?: number;
+    };
     /**
      * For each category one layer's binding meets among the elements it selects, how many carry
      * it, how many of those show the layer's paint for the channel, and the layer shown instead on
@@ -598,15 +610,6 @@ function fieldWords(path: Path, target: SelectorTarget, sources: LegendSources):
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Whether a painted value is a colour.
- * @param value - What the encoding painted.
- * @returns True when it carries a hex string, which every colour channel's value does.
- */
-function isColorValue(value: unknown): value is { hex: string } {
-    return typeof value === "object" && value !== null && "hex" in value && typeof value.hex === "string";
-}
-
-/**
  * Split a painted value into the fields a swatch carries it in.
  * @param painted - What the encoding painted, or undefined when it paints this value nothing.
  * @returns The colour, the size, or the finished value of a channel that carries neither.
@@ -616,8 +619,9 @@ function swatchPaint(painted: EncodedValue | undefined): Pick<LegendSwatch, "col
         return {};
     }
 
-    if (isColorValue(painted)) {
-        return { color: painted.hex };
+    const color = asColorValue(painted);
+    if (color !== null) {
+        return { color: color.hex };
     }
 
     if (typeof painted === "number") {
@@ -641,8 +645,9 @@ function paintKey(painted: EncodedValue | undefined): string | null {
         return null;
     }
 
-    if (isColorValue(painted)) {
-        return painted.hex;
+    const color = asColorValue(painted);
+    if (color !== null) {
+        return color.hex;
     }
 
     return typeof painted === "object" ? JSON.stringify(painted) : String(painted);
@@ -1140,7 +1145,15 @@ function buildBlock(
             : { palette: { name: prepared.palette.id, reversed: rule?.reverse === true } }),
         swatches: Object.freeze(capped.swatches),
         ...(painted === undefined ? {} : { painted: painted[channel] ?? 0 }),
-        ...(scoped ? { scope: { count: selects.count, of: selects.of } } : {}),
+        ...(scoped
+            ? {
+                  scope: {
+                      count: selects.count,
+                      of: selects.of,
+                      ...(selects.visible === undefined ? {} : { visible: selects.visible }),
+                  },
+              }
+            : {}),
         ...(capped.hidden === 0 ? {} : { overflow: { hidden: capped.hidden } }),
         facts: Object.freeze([...facts]),
         departures: Object.freeze(facts.map(departureSentence)),
@@ -1298,11 +1311,14 @@ function foldGroup(copies: readonly LegendBlock[], reached: LegendSources["reach
         : undefined;
     const { scope: _scope, ...keptRest } = kept;
     const of = kept.scope?.of ?? 0;
+    const visible = kept.scope?.visible;
     const folded = {
         ...keptRest,
         layers: Object.freeze(copies.map((copy) => copy.layerId)),
         ...painted,
-        ...(together !== undefined && together < of ? { scope: { count: together, of } } : {}),
+        ...(together !== undefined && together < of
+            ? { scope: { count: together, of, ...(visible === undefined ? {} : { visible }) } }
+            : {}),
     };
     // A ramp's rows are samples along the domain, not categories an element carries: kept whole,
     // or the ramp lost both its end values to the category filter below.

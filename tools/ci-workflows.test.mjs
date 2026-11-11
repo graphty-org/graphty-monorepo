@@ -27,13 +27,20 @@ import { after, describe, it } from "node:test";
 
 import { parse as parseYaml } from "yaml";
 
+import { TEST_STEP_LIMIT_MS } from "./results/run-group.mjs";
+
 import {
     ciCommand,
-    GROUPS,
+    fitsCheckout,
     groupEntry,
+    GROUPS,
     MATRIX_CAP,
     matrixLine,
+    OUTPUTS_BUDGET,
+    OUTPUTS_LIMIT,
+    outputLines,
     parseOnly,
+    LARGE_GRAPH_PARTS,
     plan,
     SHARDS,
     splitLines,
@@ -57,6 +64,7 @@ import {
 } from "./master-guard.mjs";
 import { linksIssue, skipReason } from "./pr-issue-link.mjs";
 import { summarize } from "./pr-status-broker.mjs";
+import { BIN_LIMIT_MS, binCost, packBins } from "./test-select.mjs";
 import {
     fingerprint,
     inputKey,
@@ -111,12 +119,21 @@ const PACKAGES = [...new Set(SHARDS.map((s) => s.package))];
 const QUEUE =
     "startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'mergify[bot]'";
 
+// a full run's jobs: one per shard, a group's members sharing one
+const FULL_RUN_JOBS = SHARDS.length - Object.values(GROUPS).flat().length + Object.keys(GROUPS).length;
+
 describe("the test matrix", () => {
-    it("runs every shard exactly once on a full run, in 27 jobs", () => {
+    // #5845: the deadline must fall inside the job, with room to reach the tests before it and to stop them after
+    it("stops a hung run inside the test job's limit", () => {
+        const minutes = Number(/timeout-minutes: (\d+)/u.exec(job(workflow("ci.yml"), "test"))[1]);
+        assert.ok(TEST_STEP_LIMIT_MS + 100_000 + 120_000 <= minutes * 60_000);
+    });
+
+    it("runs every shard exactly once on a full run, in one job per shard or group", () => {
         const include = plan(PACKAGES);
         const ran = include.flatMap((e) => (e.shard in GROUPS ? GROUPS[e.shard] : [e.shard]));
         assert.deepEqual([...ran].sort(), SHARDS.map((s) => s.shard).sort());
-        assert.equal(include.length, 27);
+        assert.equal(include.length, FULL_RUN_JOBS);
     });
 
     // A shard's nx target can depend on builds (cytoscape-extensions:coverage dependsOn ^build), and
@@ -140,8 +157,12 @@ describe("the test matrix", () => {
     it("leaves out the groups and shards of unaffected packages", () => {
         assert.deepEqual(plan([]), []);
         assert.deepEqual(
-            plan(["graphty-element"]).map((e) => e.shard),
-            SHARDS.filter((s) => s.package === "graphty-element").map((s) => s.shard),
+            plan(["graphty-element"])
+                .flatMap((e) => e.members ?? [e.shard])
+                .sort(),
+            SHARDS.filter((s) => s.package === "graphty-element")
+                .map((s) => s.shard)
+                .sort(),
         );
     });
 
@@ -184,6 +205,36 @@ describe("the test matrix", () => {
         assert.equal(own["graphty-storybook"], undefined);
         assert.equal(own["graphty-element-default"], undefined);
         assert.equal(own["webgpu-graph-algorithms-node"], undefined);
+    });
+
+    // Vitest runs a project any one --project matches, so the graphty parts name theirs, and a project missing from
+    // the list would silently never run in CI.
+    it("runs every graphty project in one shard family: large-graph alone, the stories alone, the rest in the parts", () => {
+        const config = readFileSync(new URL("../graphty/vitest.config.ts", import.meta.url), "utf8");
+        const declared = [...config.matchAll(/^ {20}name: "([a-z-]+)",$|realElementProject\("([a-z-]+)"/gmu)].map(
+            (m) => m[1] ?? m[2],
+        );
+        const parts = SHARDS.find((s) => s.shard === "graphty-1")["test-command"];
+        const named = [...parts.matchAll(/--project=(\S+)/gu)].map((m) => m[1]);
+        assert.deepEqual([...named, "large-graph", "storybook"].sort(), [...declared].sort());
+        const large = SHARDS.filter((s) => s.shard.startsWith("graphty-large-graph-"));
+        assert.equal(large.length, LARGE_GRAPH_PARTS);
+        large.forEach((s, i) => {
+            assert.match(
+                s["test-command"],
+                new RegExp(`--project=large-graph --shard=${i + 1}/${LARGE_GRAPH_PARTS}$`, "u"),
+            );
+            assert.equal(plan(PACKAGES).find((e) => e.shard === s.shard).coverage, undefined);
+        });
+    });
+
+    // Vitest's --shard hands N parts one file each only when there are N files, and a job has room for one.
+    it("gives every large-graph file a part and a bin of its own", () => {
+        const dir = new URL("../graphty/src/workspace/selection/__tests__/", import.meta.url);
+        const files = readdirSync(dir).filter((f) => /^LargeGraph\..*\.real-element\.test\.tsx$/u.test(f));
+        assert.equal(files.length, LARGE_GRAPH_PARTS);
+        const { overheadMs, scale } = binCost("graphty-large-graph");
+        assert.equal(packBins(files, new Map(), BIN_LIMIT_MS, overheadMs, scale).length, files.length);
     });
 
     // graph-io-storybook's fidelity stories decode the oracles' PNGs, Git LFS objects; a pointer file fails to
@@ -234,6 +285,11 @@ describe("the push tools", () => {
 
     describe("tools/visual-preview.sh --head, against a throwaway repository", () => {
         const realGit = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+        const realDate = spawnSync("bash", ["-c", "command -v date"], { encoding: "utf8" }).stdout.trim();
+        const realTimeout = spawnSync("bash", ["-c", "command -v timeout"], { encoding: "utf8" }).stdout.trim();
+        // With STUB_CLOCK (a file holding the epoch second), date +%s reads that file and timeout runs its
+        // command with no limit, except a capture under STUB_HANG: that one spends its whole limit on the
+        // clock and exits 124, as a stuck capture does. So a limit is stepped, never waited out (#5832).
         // Stubs for everything outside git: gh finds no pull request, or with STUB_GH_DIR lists pull
         // request 7 at STUB_OLD_HEAD for the first STUB_OLD_TIMES asks and at STUB_NEW_HEAD after
         // (counted in $STUB_GH_DIR/calls); pnpm installs nothing and says project p is affected; node's capture writes a results.json with the story status asked for;
@@ -251,7 +307,6 @@ esac
             pnpm: '#!/bin/sh\ncase "$*" in *"show projects"*) echo \'["p"]\';; esac\n',
             node: `#!/bin/bash
 if [ "$2" = capture ]; then
-    [ -n "$STUB_HANG" ] && exec sleep 300
     [ -n "$STUB_CAPTURES" ] && echo x >> "$STUB_CAPTURES"
     while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done
     mkdir -p "$out"
@@ -259,6 +314,19 @@ if [ "$2" = capture ]; then
     exit 0
 fi
 exec ${process.execPath} "$@"
+`,
+            date: `#!/bin/bash
+[ -n "$STUB_CLOCK" ] && [ "$*" = "+%s" ] && exec cat "$STUB_CLOCK"
+exec ${realDate} "$@"
+`,
+            timeout: `#!/bin/bash
+[ -n "$STUB_CLOCK" ] || exec ${realTimeout} "$@"
+[ "\${1#--kill-after=}" != "$1" ] && shift
+limit="\${1%s}"; shift
+if [ -n "$STUB_HANG" ] && [ "$3" = capture ]; then
+    echo $(( $(cat "$STUB_CLOCK") + limit )) > "$STUB_CLOCK"; exit 124
+fi
+exec "$@"
 `,
             git: `#!/bin/bash
 case " $* " in
@@ -402,15 +470,21 @@ exec ${realGit} "$@"
 
         it("does not count the wait for a browser slot against its limit, but times out a stuck capture", () => {
             return sandbox(({ run, head, main, local }) => {
-                // The browser cap, held by someone else for longer than the whole limit (#1820).
+                // The browser cap, held by someone else for longer than the whole limit (#1820). The limit
+                // runs on a stepped clock, so a slow machine spends none of it (#5832).
                 mkdirSync(join(main, "tmp"), { recursive: true });
+                const clock = join(main, "tmp/clock");
+                writeFileSync(clock, "1000000000\n");
                 const wrapper = join(main, "tmp/with-browser.sh");
-                writeFileSync(wrapper, '#!/bin/sh\nsleep "$STUB_SLOT_WAIT"\nexec "$@"\n', {
-                    mode: 0o755,
-                });
+                writeFileSync(
+                    wrapper,
+                    '#!/bin/sh\necho $(( $(cat "$STUB_CLOCK") + STUB_SLOT_WAIT )) > "$STUB_CLOCK"\nexec "$@"\n',
+                    { mode: 0o755 },
+                );
                 const waited = run(
                     {
                         STUB_STATUS: "changed",
+                        STUB_CLOCK: clock,
                         VISUAL_PREVIEW_TIMEOUT: "10s",
                         STUB_SLOT_WAIT: "11",
                         WITH_BROWSER: wrapper,
@@ -420,17 +494,24 @@ exec ${realGit} "$@"
                 );
                 assert.equal(waited.status, 0, waited.stdout + waited.stderr);
                 assert.match(waited.stdout, /p: waiting for a browser slot \(not counted against 10s\)/);
-                assert.match(waited.stdout, /p: capturing \(\d+s left\)/);
+                assert.match(waited.stdout, /p: capturing \(10s left\)/);
 
                 // A capture that holds its slot and never finishes still fails, once its limit is spent
                 // (the finished capture of the same head is discarded first, or it would be reused).
                 assert.equal(run({}, "--discard", head).status, 0);
                 const stuck = run(
-                    { STUB_HANG: "1", VISUAL_PREVIEW_TIMEOUT: "2s", STUB_SLOT_WAIT: "0", WITH_BROWSER: wrapper },
+                    {
+                        STUB_HANG: "1",
+                        STUB_CLOCK: clock,
+                        VISUAL_PREVIEW_TIMEOUT: "2s",
+                        STUB_SLOT_WAIT: "0",
+                        WITH_BROWSER: wrapper,
+                    },
                     "--head",
                     head,
                 );
                 assert.equal(stuck.status, 1, stuck.stdout + stuck.stderr);
+                assert.match(stuck.stdout, /p: capturing \(2s left\)/);
                 assert.match(stuck.stdout, /p: timed out: the capture ran past what was left of 2s/);
                 assert.match(stuck.stderr, /capture failed: p/);
                 const status = JSON.parse(readFileSync(join(local, `.pending-${head}/status.json`), "utf8"));
@@ -1195,7 +1276,7 @@ describe("ci.yml", () => {
         assert.equal(build.match(/echo "light=true"/g).length, 2);
         assert.match(build, /if \[\[ -n "\$SHARDS" \]\]; then\n\s+echo "light=true" >> "\$GITHUB_OUTPUT"\n/);
         assert.match(build, /elif \[\[ "\$EVENT" == "pull_request" && "\$MERGE_QUEUE" != "true" \]\]; then/);
-        assert.equal(plan(PACKAGES).length, 27, "a full run is every shard");
+        assert.equal(plan(PACKAGES).length, FULL_RUN_JOBS, "a full run is every shard");
         // no test-type job is limited to pushes or to master (the nx cache write environment and its probe's
         // WRITES pick a token on master; they skip nothing)
         for (const name of ["test", "links", "cost-accuracy", "performance", "lint", "checks", "docs"]) {
@@ -1212,6 +1293,58 @@ describe("ci.yml", () => {
         for (const c of checkouts) {
             assert.match(c, /ref: \$\{\{ inputs.ref \}\}/, c);
         }
+    });
+});
+
+describe("the test matrix on a commit older than its tools (#5996)", () => {
+    const shard = (command) => ({ shard: "s", package: "p", "test-command": command });
+    const checkout = (files) => {
+        const root = mkdtempSync(join(tmpdir(), "fits-checkout-"));
+        mkdirSync(join(root, "p"));
+        for (const [name, text] of Object.entries(files)) writeFileSync(join(root, "p", name), text);
+        return root;
+    };
+
+    it("finds every shard's project in this commit's configs", () => {
+        assert.deepEqual(
+            SHARDS.filter((s) => !fitsCheckout(s)).map((s) => s.shard),
+            [],
+        );
+    });
+
+    it("leaves out a shard only when its config holds none of the projects it names", () => {
+        const root = checkout({ "vitest.config.ts": 'project("real-element"); // not `large-graph`' });
+        const fits = (command) => fitsCheckout(shard(command), root);
+        assert.equal(fits("vitest run --project=large-graph --shard=1/4"), false);
+        assert.equal(fits("vitest run --project=real-element --project=large-graph"), true);
+        assert.equal(fits("vitest run --project=real-element-features-on"), true);
+        assert.equal(fits("vitest run"), true);
+    });
+
+    it("reads the config a shard names, and keeps a shard whose config it cannot read", () => {
+        const root = checkout({ "vitest.storybook.config.ts": 'name: "storybook"' });
+        assert.equal(
+            fitsCheckout(shard("vitest run --config vitest.storybook.config.ts --project=storybook"), root),
+            true,
+        );
+        assert.equal(
+            fitsCheckout(shard("vitest run --config vitest.storybook.config.ts --project=other"), root),
+            false,
+        );
+        assert.equal(fitsCheckout(shard("vitest run --project=other"), root), true);
+    });
+
+    it("plans a group without a member the commit does not have", () => {
+        const [name, members] = Object.entries(GROUPS)[0];
+        const shards = SHARDS.filter((s) => s.shard !== members[0]);
+        const entry = plan(
+            SHARDS.map((s) => s.package),
+            undefined,
+            undefined,
+            false,
+            shards,
+        ).find((e) => e.shard === name);
+        assert.ok(!entry.members.includes(members[0]));
     });
 });
 
@@ -1313,7 +1446,7 @@ describe("verification runs of ci.yml", () => {
         assert.equal(called.status, 0, called.stderr);
         assert.equal(called.out.full, "true");
         assert.equal(called.out.light, undefined, "a verification run is not light");
-        assert.equal(called.out["test-count"], "27");
+        assert.equal(called.out["test-count"], String(FULL_RUN_JOBS));
         const master = planStep({ EVENT: "push" });
         assert.equal(master.status, 0, master.stderr);
         assert.equal(master.out.light, "true");
@@ -1489,7 +1622,7 @@ describe("verification runs of ci.yml", () => {
         assert.match(job(ci, "story-tests"), /RESULTS_PART: \$\{\{ matrix\.part \}\}/);
         assert.match(job(ci, "story-tests"), /name: story-parts-\$\{\{ matrix\.name \}\}-/);
         // every attempt's parts, then each part's newest attempt: a re-run of failed jobs re-runs only the failed parts
-        assert.match(job(ci, "story-tests-merge"), /pattern: story-parts-\$\{\{ matrix\.project \}\}-\*\n/);
+        assert.match(job(ci, "story-tests-merge"), /pattern: story-parts-\$\{\{ matrix\.project \}\}-\[0-9\]\*\n/);
         assert.match(job(ci, "story-tests-merge"), /sort -V \| awk .*sub\(\/-\[0-9\]\+\$\/, "", part\)/);
         assert.match(job(ci, "story-tests-merge"), /merge-results --project .* "\$RUNNER_TEMP"\/parts\/\*\/part-\*\//);
         assert.match(
@@ -1497,7 +1630,10 @@ describe("verification runs of ci.yml", () => {
             /name: visual-\$\{\{ matrix\.project \}\}-\$\{\{ github\.run_attempt \}\}/,
         );
         // One matrix leg per project, each skipped when the run does not test its storybook shard.
-        assert.match(job(ci, "story-tests"), /- project: graphty-element\n\s+shard: graphty-element-storybook-1\n/);
+        assert.match(
+            job(ci, "story-tests"),
+            /- project: graphty-element\n\s+name: graphty-element-1\n\s+part: 1\n\s+parts: 3\n\s+shard: graphty-element-storybook-1\n/,
+        );
         assert.match(
             job(ci, "story-tests"),
             /- project: graphty\n\s+name: graphty-1\n\s+part: 1\n\s+parts: 2\n\s+shard: graphty-storybook\n/,
@@ -1534,7 +1670,7 @@ describe("verification runs of ci.yml", () => {
         const jobs = parseYaml(ci).jobs;
         const include = jobs["story-tests"].strategy.matrix.include;
         const split = [...new Set(include.filter((r) => r.parts).map((r) => r.project))].sort();
-        assert.deepEqual(split, ["graph-io-fidelity", "graphty"]);
+        assert.deepEqual(split, ["graph-io-fidelity", "graphty", "graphty-element"]);
         assert.deepEqual([...jobs["story-tests-merge"].strategy.matrix.project].sort(), split);
         for (const project of split) {
             const legs = include.filter((r) => r.project === project);
@@ -1552,11 +1688,14 @@ describe("verification runs of ci.yml", () => {
             // and every leg tests the same files of the same project
             assert.equal(new Set(legs.map((r) => r.command.replace(/ --shard=\S+$/, ""))).size, 1, project);
         }
-        // story-tests-merge's artifact pattern for one split project never matches another project's parts
+        // story-tests-merge's artifact pattern for one split project (story-parts-<project>-[0-9]*) never matches
+        // another project's parts: graphty's must not take graphty-element's (#6178)
         for (const a of split)
-            for (const b of include.map((r) => r.name).filter(Boolean)) {
-                if (!b.startsWith(`${a}-`)) continue;
-                assert.match(b.slice(a.length + 1), /^\d+$/, `story-parts-${a}-* would match ${b}`);
+            for (const r of include.filter((x) => x.name)) {
+                const artifact = `story-parts-${r.name}-1`;
+                const matches =
+                    artifact.startsWith(`story-parts-${a}-`) && /^\d/.test(artifact.slice(`story-parts-${a}-`.length));
+                assert.equal(matches, r.project === a, `story-parts-${a}-[0-9]* and ${artifact}`);
             }
     });
 
@@ -2636,8 +2775,16 @@ describe("pr-title.yml", () => {
         assert.equal(pr.split(QUEUE).length, 2);
     });
     // The breaking-change step's script, against a stub gh: one GraphQL page with the commits, the labels and
-    // who added them; `fail` is gh's error output for a failed call.
-    const breaking = ({ title = "fix(tools): a", commits = ["fix: a"], labels = [], by = [], fail = "" } = {}) => {
+    // who added them; `fail` is gh's error output for a failed call; `ruled` is master's release-not-breaking.json
+    // list (commit `i` has the id `c<i>`).
+    const breaking = ({
+        title = "fix(tools): a",
+        commits = ["fix: a"],
+        labels = [],
+        by = [],
+        fail = "",
+        ruled,
+    } = {}) => {
         const pr = workflow("pr-title.yml");
         const body = pr.slice(pr.indexOf("- name: No breaking change without the owner's go"));
         const script = /run: \|\n([\s\S]*?)\n\n/.exec(body)[1].replaceAll(/^ {18}/gm, "");
@@ -2645,6 +2792,9 @@ describe("pr-title.yml", () => {
         const page = {
             data: {
                 repository: {
+                    notBreaking: ruled && {
+                        text: JSON.stringify({ notBreaking: ruled.map((commit) => ({ commit })) }),
+                    },
                     pullRequest: {
                         labels: { nodes: labels.map((name) => ({ name })) },
                         timelineItems: {
@@ -2652,7 +2802,7 @@ describe("pr-title.yml", () => {
                         },
                         commits: {
                             pageInfo: { hasNextPage: false, endCursor: null },
-                            nodes: commits.map((message) => ({ commit: { message } })),
+                            nodes: commits.map((message, i) => ({ commit: { oid: `c${i}`, message } })),
                         },
                     },
                 },
@@ -2691,6 +2841,16 @@ describe("pr-title.yml", () => {
         assert.equal(breaking({ commits: ["feat!: x"], labels: ["breaking-go"], by: ["graphty-agent"] }), 1);
         assert.equal(breaking({ commits: ["feat!: x"], labels: ["breaking-go"], by: ["apowers313"] }), 0);
         assert.equal(breaking({ commits: ["feat!: x"], by: ["apowers313"] }), 1, "the label was removed");
+    });
+    it("skips a breaking commit master's release-not-breaking.json rules not breaking", () => {
+        assert.equal(breaking({ commits: ["fix: a", "feat(x)!: y"], ruled: ["c1"] }), 0);
+        assert.equal(breaking({ commits: ["feat(x)!: y", "fix: b\n\nBREAKING CHANGE: z"], ruled: ["c0"] }), 1);
+        assert.equal(breaking({ commits: ["feat(x)!: y"], ruled: [] }), 1);
+        assert.equal(
+            breaking({ title: "feat!: x", commits: ["feat!: x"], ruled: ["c0"] }),
+            1,
+            "the title still counts",
+        );
     });
     it("fails closed, naming the cause, when the GitHub API cannot be asked", () => {
         assert.equal(breaking({ fail: "gh: API rate limit exceeded for installation ID 1. (HTTP 403)" }), 1);
@@ -2789,6 +2949,173 @@ describe("the lanes outside CI", () => {
     });
 });
 
+describe("no outside download at run time (#6308, #6390)", () => {
+    // A job that fetches from a host on every run fails whenever that host is briefly down: GitHub release
+    // downloads answered 504 for over an hour on 2026-11-08 (lychee; master, the full run and pull requests
+    // went red three times) and a T4 runner could not reach archive.ubuntu.com (run 42555029230).
+    const stub = (bin, name, body) => writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+
+    it("installs lychee from the cache keyed on its pinned version and sha256 before every link check", () => {
+        const action = parseYaml(readFileSync(new URL("../.github/actions/lychee/action.yml", import.meta.url), "utf8"))
+            .runs.steps;
+        assert.match(action[0].run, /LYCHEE_VERSION=.*\n.*LYCHEE_SHA256=/s);
+        assert.match(action[0].run, /key=lychee-\$version-\$\{sha:\?\}/);
+        assert.match(action[1].uses, /^actions\/cache\/restore@/);
+        assert.equal(action[2].run, "./tools/check-links.sh --install");
+        assert.match(action[3].uses, /^actions\/cache\/save@/);
+        assert.match(action[3].if, /github\.event_name != 'pull_request'/);
+        assert.equal(action[1].with.path, action[3].with.path);
+        assert.match(action[1].with.path, /lychee\.tar\.gz$/, "caches the tarball, whose sha256 the script checks");
+        let checked = 0;
+        for (const file of ["ci.yml", "links-weekly.yml"]) {
+            for (const [name, j] of Object.entries(parseYaml(workflow(file)).jobs)) {
+                const steps = j.steps ?? [];
+                const check = steps.findIndex((st) => /tools\/check-links\.sh/.test(st.run ?? ""));
+                if (check === -1) continue;
+                const install = steps.findIndex((st) => st.uses === "./.github/actions/lychee");
+                assert.ok(install !== -1 && install < check, `${file} ${name}: installs lychee first`);
+                checked++;
+            }
+        }
+        assert.equal(checked, 3, "the checks, links and weekly jobs");
+    });
+
+    const lychee = (cached, { sha } = {}) => {
+        const root = mkdtempSync(join(TMP, "lychee-"));
+        const bin = join(root, "bin");
+        mkdirSync(join(root, "tools"), { recursive: true });
+        mkdirSync(bin);
+        let script = readFileSync(new URL("./check-links.sh", import.meta.url), "utf8");
+        const dir = join(root, "node_modules/.cache/lychee", script.match(/^LYCHEE_VERSION=(.*)$/m)[1]);
+        mkdirSync(dir, { recursive: true });
+        if (cached) {
+            const src = join(root, "src/lychee-x86_64-unknown-linux-musl");
+            mkdirSync(src, { recursive: true });
+            writeFileSync(join(src, "lychee"), "#!/bin/sh\necho lychee fake\n", { mode: 0o755 });
+            execFileSync("tar", [
+                "-czf",
+                join(dir, "lychee.tar.gz"),
+                "-C",
+                join(root, "src"),
+                "lychee-x86_64-unknown-linux-musl",
+            ]);
+            const real = createHash("sha256")
+                .update(readFileSync(join(dir, "lychee.tar.gz")))
+                .digest("hex");
+            script = script.replace(/^LYCHEE_SHA256=.*$/m, `LYCHEE_SHA256=${sha ?? real}`);
+        }
+        writeFileSync(join(root, "tools/check-links.sh"), script, { mode: 0o755 });
+        stub(bin, "curl", `echo "curl $*" >> "${root}/calls"; exit 22`);
+        const path = `${bin}:${process.env.PATH.split(":")
+            .filter((d) => !existsSync(join(d, "lychee")))
+            .join(":")}`;
+        const r = spawnSync("bash", [join(root, "tools/check-links.sh"), "--install"], {
+            encoding: "utf8",
+            env: { ...process.env, PATH: path },
+        });
+        const calls = existsSync(join(root, "calls")) ? readFileSync(join(root, "calls"), "utf8") : "";
+        return {
+            ...r,
+            calls,
+            tarball: existsSync(join(dir, "lychee.tar.gz")),
+            binary: existsSync(join(dir, "lychee")),
+        };
+    };
+
+    it("check-links.sh --install extracts a cached tarball whose sha256 matches, with no download", () => {
+        const r = lychee(true);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.equal(r.calls, "");
+        assert.match(r.stdout, /lychee fake/);
+        assert.ok(r.binary && r.tarball, "keeps the tarball for the cache save");
+    });
+
+    it("check-links.sh --install refuses and deletes a cached tarball whose sha256 does not match", () => {
+        const r = lychee(true, { sha: "0".repeat(64) });
+        assert.equal(r.status, 2);
+        assert.equal(r.calls, "");
+        assert.ok(!r.binary && !r.tarball);
+    });
+
+    it("check-links.sh --install downloads when nothing is cached and fails loudly when it cannot", () => {
+        const r = lychee(false);
+        assert.equal(r.status, 2);
+        assert.match(r.calls, /^curl .*releases\/download\/lychee-v/);
+        assert.ok(!r.tarball, "leaves no partial tarball for the cache to save");
+    });
+
+    // Runs a T4 job's bootstrap step against a fake apt and dpkg, with the cache directory and apt's
+    // configuration moved into a temporary directory.
+    const bootstrap = (file, { hit, cached = [], installed }) => {
+        const root = mkdtempSync(join(TMP, "t4-debs-"));
+        const bin = join(root, "bin");
+        const debs = join(root, "debs");
+        const conf = join(root, "apt.conf.d");
+        for (const d of [bin, debs, conf]) mkdirSync(d);
+        for (const d of cached) writeFileSync(join(debs, d), "");
+        const steps = parseYaml(workflow(file)).jobs;
+        const step = Object.values(steps)
+            .flatMap((j) => j.steps ?? [])
+            .find((st) => /^Bootstrap the container/.test(st.name ?? ""));
+        const run = step.run.replaceAll("/var/cache/t4-debs", debs).replaceAll("/etc/apt/apt.conf.d", conf);
+        const log = (name) => stub(bin, name, `echo "${name} $*" >> "${root}/calls"`);
+        log("apt-get");
+        log("dpkg");
+        const all = step.env.PACKAGES;
+        stub(
+            bin,
+            "dpkg-query",
+            `for p in "\${@:3}"; do case " ${installed ?? all} " in *" $p "*) echo "ii  $p";; *) echo "dpkg-query: no packages found matching $p" >&2;; esac; done`,
+        );
+        const r = spawnSync("bash", ["-e", "-c", run], {
+            encoding: "utf8",
+            env: { ...process.env, HIT: hit, PACKAGES: all, PATH: `${bin}:${process.env.PATH}` },
+        });
+        const calls = existsSync(join(root, "calls")) ? readFileSync(join(root, "calls"), "utf8") : "";
+        return { ...r, calls, debs, conf: readdirSync(conf) };
+    };
+
+    for (const file of ["gpu.yml", "gpu-weekly-paired.yml"]) {
+        it(`${file}: a cache hit installs the T4 container's packages with dpkg and never runs apt`, () => {
+            const r = bootstrap(file, { hit: "true", cached: ["a.deb", "b.deb"] });
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.match(r.calls, /^dpkg -i \S+\/a\.deb \S+\/b\.deb\n$/);
+        });
+
+        it(`${file}: a cache hit that installed too little fails the bootstrap`, () => {
+            const r = bootstrap(file, { hit: "true", cached: ["a.deb"], installed: "git" });
+            assert.equal(r.status, 1);
+            assert.match(r.stdout, /::error::the container's packages are not all installed: .*libvulkan1/s);
+        });
+
+        it(`${file}: a miss installs with apt, retrying, into the directory the cache saves`, () => {
+            const r = bootstrap(file, { hit: "" });
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.match(
+                r.calls,
+                /^apt-get update\napt-get install -y --no-install-recommends -o Dir::Cache::Archives=(\S+) .*\blibvulkan1 libegl1\b/,
+            );
+            assert.ok(r.calls.includes(`Dir::Cache::Archives=${r.debs} `));
+            assert.deepEqual(r.conf, ["99-ci-timeouts"]);
+        });
+    }
+
+    it("gpu.yml keys the cached sets on the bare image and installs Chromium's packages through the cached action", () => {
+        const steps = parseYaml(workflow("gpu.yml")).jobs["test-gpu"].steps;
+        const key = steps.findIndex((st) => st.id === "t4-debs-key");
+        const boot = steps.findIndex((st) => /^Bootstrap the container/.test(st.name ?? ""));
+        assert.ok(key !== -1 && key < boot, "the key reads dpkg before anything is installed");
+        assert.match(steps[key].run, /dpkg-query -W/);
+        assert.match(steps[boot].run, /rm -f \/etc\/apt\/apt\.conf\.d\/docker-clean\n/);
+        const deps = steps.find((st) => st.uses === "./.github/actions/playwright-system-deps");
+        assert.equal(deps.with.image, "${{ steps.t4-debs-key.outputs.key }}");
+        assert.ok(
+            !steps.some((st) => /--with-deps|install-deps/.test(st.run ?? "")),
+            "no apt outside the cached paths",
+        );
+    });
+});
+
 describe("apt in the workflows", () => {
     it("drops the Microsoft apt sources before every job's first apt use", () => {
         // packages.microsoft.com, a source the hosted Ubuntu images ship and nothing here installs from,
@@ -2845,7 +3172,10 @@ describe("actions/cache in the workflows", () => {
             const target = JSON.parse(readFileSync(new URL(`../${project}/project.json`, import.meta.url), "utf8"))
                 .targets.lint;
             // only CI sets ESLINT_CACHE: a local lint never caches, so check:quick lints every file
-            assert.match(target.options.command, /^eslint [^&]*\$ESLINT_CACHE &&/);
+            assert.match(
+                target.options.command,
+                /^(node \.\.\/tools\/test-slots\.mjs --lint )?eslint [^&]*\$ESLINT_CACHE &&/,
+            );
             assert.deepEqual(target.outputs, ["{projectRoot}/node_modules/.cache/eslint"]);
             // never "--concurrency auto": it starts one type-aware worker (2.5 GB or more each) per two cores, 16 on
             // the 32-core dev machine, which drove the machine out of memory and got the lint killed with SIGTERM
@@ -2918,7 +3248,8 @@ describe("actions/cache in the workflows", () => {
         for (const file of files) {
             const text = readFileSync(new URL(file, import.meta.url), "utf8");
             const code = text.replace(/^\s*#.*$/gm, "");
-            if (!/actions\/cache(\/\w+)?@|cache: "?(pnpm|npm|yarn)|playwright-system-deps/.test(code)) continue;
+            if (!/actions\/cache(\/\w+)?@|cache: "?(pnpm|npm|yarn)|playwright-system-deps|actions\/lychee/.test(code))
+                continue;
             const mins = Number(parseYaml(text)?.env?.SEGMENT_DOWNLOAD_TIMEOUT_MINS);
             assert.ok(mins > 0 && mins <= 2, `${file}: env SEGMENT_DOWNLOAD_TIMEOUT_MINS is 1 or 2 (got ${mins})`);
             checked++;
@@ -2938,7 +3269,7 @@ describe("Playwright's system packages", () => {
     it("keys the cache on the runner image and the Playwright version", () => {
         assert.match(
             action,
-            /key=playwright-debs-\$\{ImageOS:\?\}-\$\{ImageVersion:\?\}-\$\(pnpm exec playwright --version/,
+            /key=playwright-debs-\$\{IMAGE:-\$\{ImageOS:\?\}-\$\{ImageVersion:\?\}\}-\$\(pnpm exec playwright --version/,
         );
         assert.match(action, /path: ~\/\.cache\/playwright-debs/);
         assert.match(action, /run: '"\$GITHUB_ACTION_PATH\/install\.sh"'\n/);
@@ -3104,8 +3435,13 @@ describe("gpu.yml", () => {
                 const where = `${file}: ${body.trim().split("\n")[0]}`;
                 assert.match(body, /\n {8}container:\n {12}image: ubuntu:24\.04\n {12}options: --gpus all\b/, where);
                 assert.match(body, /NVIDIA_DRIVER_CAPABILITIES: all\n/, where);
-                // the whole apt-get install command, with its backslash-continued lines
-                const install = body.match(/apt-get install(?:[^\n]*\\\n)*[^\n]*/)?.[0] ?? "";
+                // the bootstrap's package list, which the cached .deb set is keyed on and checked against (#6390)
+                const install = body.match(/\n {18}PACKAGES: [^\n]*/)?.[0] ?? "";
+                assert.match(
+                    body,
+                    /apt-get install -y --no-install-recommends -o Dir::Cache::Archives="\$dir" \$PACKAGES\n/,
+                    where,
+                );
                 assert.match(install, /\blibvulkan1 libegl1\b/, where);
                 assert.match(
                     install,
@@ -3404,7 +3740,8 @@ describe("the webgpu-graph-algorithms node suite on every lane", () => {
             readFileSync(new URL("../webgpu-graph-algorithms/package.json", import.meta.url), "utf8"),
         );
         const lines = [
-            ...SHARDS.map((s) => s["test-command"]),
+            // graphty has a `node` project of its own, with no GPU in it
+            ...SHARDS.filter((s) => s.package === "webgpu-graph-algorithms").map((s) => s["test-command"]),
             ...Object.values(pkg.scripts),
             ...workflow("hosts.yml").split("\n"),
             ...workflow("gpu.yml").split("\n"),
@@ -3953,7 +4290,9 @@ describe("release.yml", () => {
             );
             // a group keeps one pending job and cancels the rest: a third lane's filing would be dropped
             assert.equal(red.concurrency, undefined);
-            assert.deepEqual(red.permissions, { contents: "read", issues: "write" });
+            // the T4 filer reads its job's failed steps: a runner refused by machine.dev is an owner item
+            const reads = lane === "t4" ? { actions: "read" } : {};
+            assert.deepEqual(red.permissions, { ...reads, contents: "read", issues: "write" });
             const step = red.steps.at(-1);
             assert.equal(step.run, "node tools/full-run.mjs lane-red");
             assert.equal(step.env.LANE, lane);
@@ -7445,14 +7784,14 @@ describe("the light pull-request check (#3443, merging.md 4.1)", () => {
                 },
             ],
             whole: [],
-            none: ["graphty-element-default"],
+            none: ["graphty-element-default", "graphty-element-webgpu", "graphty-element-gpu-loss"],
         };
         const include = plan(["graphty-element"], undefined, light);
         const bin = include.find((e) => e.shard === "graphty-element-browser-1");
-        assert.deepEqual(bin.files, ["graphty-element/test/browser/a.test.ts"]);
+        assert.match(bin["test-command"], /test\/browser\/a\.test\.ts'$/u, "its command names its files");
         assert.equal(bin.coverage, undefined, "a bin writes no coverage");
         assert.ok(bin["test-command"].startsWith("node tools/results/run-group.mjs graphty-element-browser-1 '"));
-        assert.ok(!include.some((e) => /^graphty-element-browser-[2-5]$/.test(e.shard)), "the bin replaces its shards");
+        assert.ok(!include.some((e) => /^graphty-element-browser-[2-9]$/.test(e.shard)), "the bin replaces its shards");
         assert.ok(
             !include.some((e) => e.shard === "graphty-element-default"),
             "a shard with nothing selected runs nowhere",
@@ -7499,6 +7838,87 @@ describe("the light pull-request check (#3443, merging.md 4.1)", () => {
         assert.equal(verdict("3", "skipped").status, 1, "a planned Test job that never ran fails");
         assert.equal(verdict("3", "failure").status, 1);
         assert.equal(verdict("3", "cancelled").status, 1);
+    });
+
+    // GitHub fails the Build job with no failed step when its outputs pass 1 MiB (run 42116998023, #5949): a change
+    // to a run-everything file packs every test file into bins, and each bin's command lists its files.
+    describe("a plan too large for the job's outputs", () => {
+        const { shard, package: pkg } = SHARDS.find((s) => s.package === "graph-io" && !s["full-run-only"]);
+        const name = (i) => `${pkg}/test/a-directory-with-a-long-name/a-test-file-with-a-long-name-${i}.test.ts`;
+        const bin = (i, fields = {}) => ({
+            name: `${shard}-${i}`,
+            shard,
+            covers: [shard],
+            files: [name(i)],
+            command: `cd ${pkg} && pnpm exec vitest run ${Array.from({ length: 40 }, (_, f) => `'${name(f)}'`).join(" ")}`,
+            ...fields,
+        });
+        const huge = (fields) => ({
+            bins: Array.from({ length: 400 }, (_, i) => bin(i + 1, fields)),
+            whole: [],
+            none: [],
+        });
+        const legs = (lines, key) => JSON.parse(lines.find((l) => l.startsWith(`${key}=`)).split(/=(.*)/su)[1]).include;
+        const size = (lines) => lines.join("").length;
+
+        it("stays under the limit, with every output inside it, and runs the selected shard whole", () => {
+            assert.ok(JSON.stringify(plan([pkg], undefined, huge())).length > OUTPUTS_LIMIT, "the bins alone overflow");
+            // a selected bin of a package nx does not call affected is still tested
+            const lines = outputLines([], undefined, huge());
+            assert.ok(size(lines) <= OUTPUTS_BUDGET, `${size(lines)} characters`);
+            assert.ok(OUTPUTS_BUDGET < OUTPUTS_LIMIT);
+            const run = legs(lines, "test-matrix");
+            assert.ok(
+                run.some((e) => [e.shard, ...(e.members ?? [])].includes(shard)),
+                "the whole shard stands in for its bins",
+            );
+            assert.ok(!run.some((e) => e.shard === `${shard}-1`), "no bin is left");
+            assert.equal(Number(lines.find((l) => l.startsWith("test-count=")).split("=")[1]), run.length);
+        });
+
+        it("leaves out what the bins left out: a shard with nothing selected, a whole family nx did not call affected", () => {
+            const other = SHARDS.find((s) => s.package === pkg && s.shard !== shard && !s["full-run-only"]).shard;
+            const family = SHARDS.find((s) => s.package === "algorithms" && !s["full-run-only"]).shard;
+            const unaffected = { ...bin(0), shard: family, covers: [family], whole: "algorithms" };
+            const bins = [...huge().bins, unaffected];
+            const lines = outputLines([pkg], undefined, { bins, whole: [], none: [other] });
+            const names = legs(lines, "test-matrix").flatMap((e) => [e.shard, ...(e.members ?? [])]);
+            assert.ok(names.includes(shard));
+            assert.ok(!names.includes(other), other);
+            assert.ok(!names.includes(family), family);
+        });
+
+        it("takes the same way past the two Test jobs' 512 legs, and keeps the story bins", () => {
+            const storyBins = [
+                { name: "s-1", project: "layout", storybook: "layout/storybook-static", files: ["a"], ids: [] },
+            ];
+            const bins = Array.from({ length: 2 * MATRIX_CAP + 1 }, (_, i) => ({ ...bin(i + 1), command: "x" }));
+            const lines = outputLines([pkg], undefined, { bins, whole: [], none: [], storyBins });
+            assert.ok(legs(lines, "test-matrix").length < MATRIX_CAP);
+            assert.deepEqual(
+                legs(lines, "stories-matrix").map((e) => e.name),
+                ["s-1"],
+            );
+        });
+
+        it("leaves a plan that fits as its bins, and says so in words when even whole shards do not fit", () => {
+            const small = { bins: [{ ...bin(1), command: "x" }], whole: [], none: [] };
+            const names = legs(outputLines([pkg], undefined, small), "test-matrix").map((e) => e.shard);
+            assert.ok(names.includes(`${shard}-1`) && !names.includes(shard), names.join(" "));
+            const storyBins = [
+                {
+                    name: "s-1",
+                    project: "layout",
+                    storybook: "layout/storybook-static",
+                    files: ["a".repeat(OUTPUTS_LIMIT)],
+                    ids: [],
+                },
+            ];
+            assert.throws(
+                () => outputLines([pkg], undefined, { bins: [], whole: [], none: [], storyBins }),
+                /job's outputs hold more than \d+ characters even as whole shards: .*stories-matrix \d+/u,
+            );
+        });
     });
 
     // GitHub fails a matrix above 256 jobs without running a leg: PR #5525's plan made 302 and All Checks Pass

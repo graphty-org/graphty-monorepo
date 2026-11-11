@@ -33,6 +33,7 @@ import {
     Frustum,
     type InstancedMesh,
     type Mesh,
+    type Plane,
     RawTexture,
     type Scene,
 } from "@babylonjs/core";
@@ -116,10 +117,11 @@ export interface NodeShaderLook {
     readonly glow: { readonly color: string; readonly strength: number } | null;
 }
 
-/** What the drawing needs from a node: its id, its mesh and a way to be drawn again. */
+/** What the drawing needs from a node: its id, whether it is in view and a way to be drawn again. */
 export interface ShadedNode {
     readonly id: string | number;
-    readonly mesh: AbstractMesh;
+    /** Whether it is inside the view. */
+    isDrawnInFrustum(planes: Plane[]): boolean;
     /** Draw the node again from the paint it holds, because a shader it names became drawable. */
     refreshShaderPaint(): void;
     /** Its selected, hovered and pinned states now, as the state bits; read when it first draws a shader. */
@@ -855,7 +857,7 @@ export class NodeShaderDrawing {
         this.resolving.add(id);
         void trackOnScene(
             this.scene,
-            "shader",
+            "node-shader",
             "a node shader is still loading",
             Promise.all([controller.drawable(id), this.load(host)]),
         ).then(
@@ -992,7 +994,9 @@ export class NodeShaderDrawing {
         const entry: BatchEntry = { batch, ready: undefined };
         this.batches.set(key, entry);
         this.waitOn(shader.id, node);
-        void batch.ready.then((ready) => {
+        // Held as pending work: the nodes it draws change their mesh when it is ready, so neither
+        // the final framing nor a stable frame is taken before then (issue #6284).
+        void trackOnScene(this.scene, "node-shader", "a node shader is still compiling", batch.ready).then((ready) => {
             entry.ready = ready;
             runtime.noteDrawn([shader.hash]);
             const known = this.known.get(shader.id);
@@ -1581,7 +1585,7 @@ export class NodeShaderDrawing {
             }
 
             planes ??= Frustum.GetPlanes(camera.getTransformationMatrix());
-            if (entry.node.mesh.isInFrustum(planes)) {
+            if (entry.node.isDrawnInFrustum(planes)) {
                 return true;
             }
         }

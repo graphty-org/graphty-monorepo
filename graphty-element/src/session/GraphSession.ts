@@ -17,7 +17,6 @@ import {
     ACCELERATION_POLICY_DEFAULT,
     AccelerationController,
     type AccelerationPolicy,
-    type Capabilities,
     type GraphAccelerator,
     type XrCapability,
 } from "../acceleration";
@@ -55,7 +54,8 @@ import { otherIdSpelling, rowOfEitherSpelling } from "../data/nodeIdSpelling";
 import type { ElementPositions } from "../data/positions";
 import type { LoadReport } from "../data/report";
 import { GraphtyError, isGraphtyError } from "../errors";
-import { type EnabledFeatures, pageDefaultFeatures, resolveFeatures } from "../features/resolve";
+import type { FeatureId } from "../features/registry";
+import { type EnabledFeatures, featureOff, pageDefaultFeatures, resolveFeatures } from "../features/resolve";
 import { graphvizAvailability } from "../layout/graphviz/availability";
 import { type AssetsApiInternal, createAssetsApi } from "./assets/AssetsApi";
 import { dataRevisionOf, type InputCounters, inputCountersOf } from "./attributes";
@@ -66,9 +66,11 @@ import { declarationKey, FILE_GRAPH_VALUE, type FileGraphValue } from "./command
 import { DEFAULT_LAYOUT } from "./commands/layout";
 import { type CostEstimate, DEFAULT_COST_GATE_LIMITS } from "./cost";
 import { headlessDataService, SessionData, sliceRecords } from "./data";
+import { dispatcherOf, registerDispatcher } from "./dispatchers";
 import { englishRunLabel } from "./english";
 import { createJournal, type JournalApi } from "./journal";
 import { graphvizEngineFor, type LayoutRecommendation, recommendLayout } from "./layout";
+import { RenderLimits } from "./limits";
 import { loadLineOf } from "./loadLine";
 import { createNetworkApi, type NetworkApiInternal } from "./network";
 import { createNoteFacts } from "./notes/countIndex";
@@ -86,6 +88,7 @@ import {
     type PlanningContext,
     type SessionCommand,
 } from "./planning";
+export { dispatcherOf } from "./dispatchers";
 import { boundaryOf, projectBoundary } from "./project/boundary";
 import { dataDigest } from "./project/digest";
 import {
@@ -117,6 +120,7 @@ import {
     type RunExecutor,
     type RunOptions,
     type RunOutcome,
+    type RunReader,
     type RunsApi,
     type SessionRunsApi,
 } from "./runs";
@@ -127,10 +131,19 @@ import {
     edgeSpaceOf,
     type MaskIdSpace,
     type ScopeApi,
+    type ScopeEdit,
     type ScopeResolver,
 } from "./scope";
+import { createStepRuns, type StepRuns } from "./scope/stepRuns";
+import { freezeLiveReferences, mapUnions } from "./scope/steps";
 import { sealedSet } from "./sealed";
-import { createSelectionApi, type RuleCheck, type SelectionOwner, type SelectionTextMode } from "./selection";
+import {
+    createSelectionApi,
+    type RuleCheck,
+    type SelectionOwner,
+    type SelectionSources,
+    type SelectionTextMode,
+} from "./selection";
 import { createMaterialiser } from "./sets/algebra";
 import { outcomeOf, SetsCache } from "./sets/cache";
 import { captureItem, captureOf, type HeldCaptures, heldItems, nextCaptures } from "./sets/captures";
@@ -159,6 +172,7 @@ import { atStylePath, channelsFor } from "./styles/channels";
 import { isFileStylePath, parseFileStylePath } from "./styles/fileStyles/path";
 import { asFileStyleStore, FILE_STYLES_VALUE, fileStyleColumn, type FileStyleStore } from "./styles/fileStyles/store";
 import { createHoverSource } from "./styles/hover";
+import { readsWholeColumn } from "./styles/labelTemplate";
 import type { CompiledLayer } from "./styles/Layer";
 import { renamePaths, rulePath } from "./styles/predicate";
 import {
@@ -178,8 +192,10 @@ import {
     STRUCTURE_PATHS,
 } from "./styles/sources";
 import { paintingOf } from "./styles/StylesApi";
+import type { EdgeAgeFade } from "./time/ageFade";
 import { numericBound } from "./time/parse";
-import { createTimeApi, type TimeApi, type TimeInternals } from "./time/TimeApi";
+import { createTimeApi, gatedTimeApi, type TimeApi, type TimeInternals } from "./time/TimeApi";
+import { isTimeZone } from "./time/zone";
 import type {
     AccelerationControllerLike,
     CommandOutcome,
@@ -192,12 +208,14 @@ import type {
     GroupOutlineClick,
     HistoryClearOptions,
     HistoryOutcome,
+    HistoryRestoreOptions,
     LocationColumns,
     ModelChange,
     PositionEntry,
     ProjectConfig,
     ProjectConfigPatch,
     ProjectSlice,
+    SessionCapabilities,
     SessionCatalogApi,
     SessionConfig,
     SessionDataApi,
@@ -215,8 +233,14 @@ import type {
     TransactionOptions,
     TransactionScope,
 } from "./types";
-import { createVisibilityApi, type FilterValueSource, type SessionVisibilityApi } from "./visibility";
-import type { FilterRunResult, TimeWindow } from "./visibility/filter";
+import {
+    createVisibilityApi,
+    type FilterSources,
+    type FilterValueSource,
+    type SessionVisibilityApi,
+} from "./visibility";
+import { type FilterRunResult, type TimeWindow, windowNeedsTimeline } from "./visibility/filter";
+import type { SlideCounts } from "./visibility/slide";
 
 /**
  * A store with its coordinate lane writable: what the arrangement hook restores coordinates and
@@ -263,7 +287,9 @@ export interface LaneStore extends Omit<SessionGraphStore, "positions"> {
  * read live. No entry point exports it.
  * @internal
  */
-export interface ElementSessionOptions extends Omit<CreateGraphSessionOptions, "config" | "features"> {
+export interface ElementSessionOptions extends Omit<CreateGraphSessionOptions, "config" | "features" | "limits"> {
+    /** The ceilings in force, which the element sets from its render path and `limits`. */
+    readonly ceilings?: RenderLimits;
     /** The requested experiments, read once, when `features` is first read. */
     readonly features?: () => readonly string[] | undefined;
     /** The store to read. When absent the session builds one of its own and disposes it. */
@@ -272,6 +298,8 @@ export interface ElementSessionOptions extends Omit<CreateGraphSessionOptions, "
     readonly records?: SessionRecordSource;
     /** What VR and AR can do on the renderer this session draws through. */
     readonly xr?: XrSource;
+    /** The drawn nodes inside a polygon on the canvas, for a `region` selection target. */
+    readonly region?: SelectionSources["region"];
     /** The configuration; `data` may be a function, read on every use. */
     readonly config?: Omit<NonNullable<CreateGraphSessionOptions["config"]>, "data"> & {
         readonly data?: SessionDataConfigInput | (() => SessionDataConfig);
@@ -351,6 +379,7 @@ const TX_PARTS = [
     "visibility",
     "styles",
     "shaders",
+    "time",
     "views",
     "positions",
     "config",
@@ -367,8 +396,8 @@ interface SessionParts {
     readonly store: LaneStore;
     /** The catalogue: the shared tables, plus the metric listing for this session's own graph. */
     readonly catalog: SessionCatalogApi;
-    /** The requested experiments, read once, when `features` is first read. */
-    readonly features: () => readonly string[] | undefined;
+    /** The experiments, settled on first read. */
+    readonly features: () => EnabledFeatures;
     /** The store when this session built it, so that disposal releases it. */
     readonly ownedStore: GraphStore | null;
     /** Stops the renumbering delivery from a store someone else built. */
@@ -383,6 +412,8 @@ interface SessionParts {
     readonly ownedAcceleration: AccelerationController | null;
     /** What VR and AR can do. */
     readonly xr: XrSource;
+    /** The ceilings in force, for `capabilities.limits`. */
+    readonly ceilings: RenderLimits;
     /** Starting runs, finding them and taking them away, plus the teardown a session owes them. */
     readonly runs: SessionRunsApi;
     /** Addressing what those runs produced. */
@@ -401,8 +432,12 @@ interface SessionParts {
     readonly visibility: SessionVisibilityApi;
     /** The timeline over the time window. */
     readonly time: TimeApi;
+    /** Whether the timeline experiment is on. */
+    readonly timelineOn: () => boolean;
     /** Stops playback, for `dispose()`. */
     readonly stopTime: () => void;
+    /** What the renderer fades edges by age with; see {@link ElementSession.edgeAges}. */
+    readonly edgeAges: () => EdgeAgeFade | null;
     /** The style stack, with the element's own layers already at the bottom of it. */
     readonly styles: SessionStylesApi;
     /** The project's shaders, and whether each may run. */
@@ -431,6 +466,10 @@ interface SessionInternals {
     readonly scheduler?: Scheduler;
     /** Open the baseline window: what the page declared at construction is not undoable. */
     readonly baselineWindow?: boolean;
+    /** Settles on the next drawn frame, or at once when no frame is coming; absent with no renderer. */
+    readonly renderedFrame?: () => Promise<void>;
+    /** Whether the element draws on the `"batched"` render path, which allows the repaint's uniform mesh-key fill. */
+    readonly batched?: () => boolean;
 }
 
 /**
@@ -484,6 +523,23 @@ function sharingIndexes(execute: RunExecutor, snapshot: () => GraphSnapshot, tok
 }
 
 /**
+ * Whether a command does something only the timeline experiment applies.
+ * @param command - The command.
+ * @returns True for playback settings, a window that names the timeline's options, and a batch
+ *   holding either.
+ */
+function needsTimeline(command: SessionCommand): boolean {
+    if (command.op === "batch") {
+        return command.steps.some(needsTimeline);
+    }
+
+    return (
+        command.op === "visibility.playback" ||
+        (command.op === "visibility.window" && windowNeedsTimeline(command.window))
+    );
+}
+
+/**
  * A graph with no view attached.
  *
  * Build one with {@link createGraphSession} rather than with `new`: the factory is what settles
@@ -527,6 +583,8 @@ class Session implements ElementSession {
     private readonly shadersController: ShadersController;
     /** Stops playback. */
     private readonly stopTime: () => void;
+    /** See {@link ElementSession.edgeAges}. */
+    readonly edgeAges: () => EdgeAgeFade | null;
     private readonly sessionRuns: SessionRunsApi;
     private readonly planning: PlanningContext;
     private readonly watchers: Watchers;
@@ -540,8 +598,11 @@ class Session implements ElementSession {
     /** The controller, when this session built it and therefore has to dispose it. */
     private readonly ownedAcceleration: AccelerationController | null;
     private readonly xr: XrSource;
+    private readonly ceilings: RenderLimits;
+    /** Stops the ceilings subscription `capabilities:changed` is also published from. */
+    private readonly unwatchCeilings: () => void;
     /** The capability document last composed, kept while neither of its parts changes. */
-    private composed: Pick<Capabilities, "acceleration" | "xr"> | null = null;
+    private composed: SessionCapabilities | null = null;
     /** Stops the controller subscription `capabilities:changed` is published from. */
     private readonly unwatchController: () => void;
     /** Stops the XR subscription `capabilities:changed` is also published from. */
@@ -553,9 +614,9 @@ class Session implements ElementSession {
     private disposed = false;
     /** The lane with the positions verbs beside it; built once, on first read. */
     private positionsView: SessionPositions | undefined;
-    private readonly requestedFeatures: () => readonly string[] | undefined;
-    /** The experiments, settled on first read. */
-    private resolvedFeatures: EnabledFeatures | undefined;
+    private readonly settledFeatures: () => EnabledFeatures;
+    /** Whether the timeline experiment is on, for a command that has no `session.time` to ask. */
+    private readonly timelineOn: () => boolean;
 
     /**
      * Assemble the session from parts the factory has already decided the ownership of.
@@ -569,7 +630,8 @@ class Session implements ElementSession {
         this.sessionData = parts.data;
         this.data = parts.data;
         this.catalog = parts.catalog;
-        this.requestedFeatures = parts.features;
+        this.settledFeatures = parts.features;
+        this.timelineOn = parts.timelineOn;
         this.controller = parts.controller;
         this.ownedAcceleration = parts.ownedAcceleration;
         this.sessionRuns = parts.runs;
@@ -591,12 +653,13 @@ class Session implements ElementSession {
             },
             () => this.project.id,
         );
-        this.assets = createAssetsApi(this.network);
+        this.assets = createAssetsApi(this.network, () => this.styles);
         this.journal = parts.journal;
         this.selection = parts.selection;
         this.visibility = parts.visibility;
         this.time = parts.time;
         this.stopTime = parts.stopTime;
+        this.edgeAges = parts.edgeAges;
         this.styles = parts.styles;
         this.shaders = parts.shaders.api;
         this.shadersController = parts.shaders;
@@ -614,6 +677,8 @@ class Session implements ElementSession {
         };
         this.unwatchController = this.controller.onChange(changed);
         this.unwatchXr = this.xr.onChange(changed);
+        this.ceilings = parts.ceilings;
+        this.unwatchCeilings = this.ceilings.onChange(changed);
         let version = 0;
         this.dispatcher = parts.dispatcher;
         // Chained: the kept sets hear each change after it, to tell `set:changed`.
@@ -660,7 +725,7 @@ class Session implements ElementSession {
                 }
             },
         };
-        DISPATCHERS.set(this, this.dispatcher);
+        registerDispatcher(this, this.dispatcher);
         LANES.set(this, this.store);
         SESSION_RUNS.set(this, this.sessionRuns);
         this.history = historyOf(this.dispatcher, () => version);
@@ -692,10 +757,13 @@ class Session implements ElementSession {
             if (advice === undefined) {
                 return undefined;
             }
+            // Graphviz's routes draw a placed DOT file as Graphviz does: part of the file styles experiment.
+            const routed = advice.options?.edgeRoutes === "graphviz";
+            const options = routed && this.dispatcher.services.fileStyles?.() === false ? undefined : advice.options;
             const advised = {
                 id: advice.layout.id,
                 engine: advice.layout.engine,
-                ...(advice.options === undefined ? {} : { options: advice.options }),
+                ...(options === undefined ? {} : { options }),
             };
 
             // A file that placed some nodes and not others: its placed nodes stay where it put
@@ -718,12 +786,15 @@ class Session implements ElementSession {
                 publish(this.watchers, "project:status", change);
             },
             isDerived: (id) => this.sessionRuns.isDerivedId(id),
+            restoreDerived: (id) => {
+                this.sessionRuns.restoreDerived(id);
+            },
             projectChanged: () => {
                 this.network.projectChanged();
             },
             sources: {
-                restore: (read) => {
-                    this.sessionData.restoreSourceMember(read);
+                restore: (read, autosave) => {
+                    this.sessionData.restoreSourceMember(read, autosave);
                 },
             },
         });
@@ -735,8 +806,7 @@ class Session implements ElementSession {
      * @returns The enabled and unknown ids.
      */
     get features(): EnabledFeatures {
-        this.resolvedFeatures ??= resolveFeatures(this.requestedFeatures());
-        return this.resolvedFeatures;
+        return this.settledFeatures();
     }
 
     /**
@@ -817,6 +887,10 @@ class Session implements ElementSession {
             options?: DispatchOptions,
         ) => Promise<void>,
     ): CommandOutcome<C> {
+        if (needsTimeline(command) && !this.timelineOn()) {
+            return Promise.reject(featureOff("timeline", command.op)) as CommandOutcome<C>;
+        }
+
         if (
             command.op === "view.immersive" &&
             command.mode !== null &&
@@ -998,7 +1072,7 @@ class Session implements ElementSession {
      * asks the browser about XR: the renderer does that once, after its first frame.
      * @returns the capability document
      */
-    get capabilities(): Pick<Capabilities, "acceleration" | "xr"> {
+    get capabilities(): SessionCapabilities {
         // The probe starts HERE rather than at construction, and only for a controller this
         // session built. Constructing a session must not reach for the hardware: a renderer builds
         // one on its way up, and asking for a GPU adapter on the way to drawing a 30-node graph is
@@ -1017,11 +1091,16 @@ class Session implements ElementSession {
      * until either changes, so a consumer that cached the last one can compare it by identity.
      * @returns The document.
      */
-    private document(): Pick<Capabilities, "acceleration" | "xr"> {
+    private document(): SessionCapabilities {
         const { acceleration } = this.controller.capabilities;
         const xr = this.xr.capability;
-        if (this.composed?.acceleration !== acceleration || this.composed.xr !== xr) {
-            this.composed = Object.freeze({ acceleration, xr });
+        const limits = this.ceilings.effective;
+        if (
+            this.composed?.acceleration !== acceleration ||
+            this.composed.xr !== xr ||
+            this.composed.limits !== limits
+        ) {
+            this.composed = Object.freeze({ acceleration, xr, limits });
         }
 
         return this.composed;
@@ -1231,6 +1310,7 @@ class Session implements ElementSession {
         this.dispatcher.clear();
         this.unwatchController();
         this.unwatchXr();
+        this.unwatchCeilings();
         this.unfollowStore();
         // Runs first: a run still in flight holds a reference to the data it is reading, and
         // disposing the store under it would have it finish against a graph that no longer exists.
@@ -1290,6 +1370,29 @@ const ROW_PAINTERS = new WeakMap<
     (stack: readonly CompiledLayer[], dirty: ReadonlySet<string>, edgeRows: readonly number[]) => Promise<void>
 >();
 
+/** Each element session's repaint after a graph pass, by dispatcher; see {@link repaintGraphPass}. */
+const GRAPH_REPAINTS = new WeakMap<
+    Dispatcher,
+    (dirty: ReadonlySet<string> | null, paintWhole: () => Promise<boolean>) => Promise<void>
+>();
+
+/**
+ * Bring the paint up to date after a graph pass, for a renderer: the rows the pass appended and
+ * edited when that is all that can look different (see `paintsRowAlone`), and otherwise the whole
+ * graph (issue #5893).
+ * @param session - A session this module built.
+ * @param dirty - The pass's dirty keys, or null when only a whole-graph paint will do.
+ * @param paintWhole - Paints the whole graph; resolves true when it did.
+ * @returns Settles once the paint is up to date.
+ */
+export async function repaintGraphPass(
+    session: GraphSession,
+    dirty: ReadonlySet<string> | null,
+    paintWhole: () => Promise<boolean>,
+): Promise<void> {
+    await GRAPH_REPAINTS.get(dispatcherOf(session))?.(dirty, paintWhole);
+}
+
 /**
  * Paint the nodes and edges a graph pass added, from the whole stack, and nothing else.
  *
@@ -1313,9 +1416,6 @@ export async function paintAddedRows(
     await ROW_PAINTERS.get(dispatcherOf(session))?.(stack, dirty, edgeRows);
 }
 
-/** Each session's dispatcher, for the element's own tests; see {@link dispatcherOf}. */
-const DISPATCHERS = new WeakMap<GraphSession, Dispatcher>();
-
 /** Each session's store, with its lane writable; see {@link laneOf}. */
 const LANES = new WeakMap<GraphSession, LaneStore>();
 
@@ -1333,21 +1433,6 @@ export function laneOf(session: GraphSession): ElementPositions {
     }
 
     return store.positions;
-}
-
-/**
- * The dispatcher behind a session. Not published: the element's own tests spy on it and read the
- * project state it holds.
- * @param session - A session this module built.
- * @returns Its dispatcher.
- */
-export function dispatcherOf(session: GraphSession): Dispatcher {
-    const dispatcher = DISPATCHERS.get(session);
-    if (dispatcher === undefined) {
-        throw new GraphtyError({ code: "E_INTERNAL", message: "That session was not built here.", source: "history" });
-    }
-
-    return dispatcher;
 }
 
 /**
@@ -1671,7 +1756,8 @@ function historyOf(dispatcher: Dispatcher, version: () => number): SessionHistor
         set limitSteps(value: number) {
             history.limitSteps = value;
         },
-        restoreTo: (step: string | null) => dispatcher.restoreTo(step) as Promise<HistoryOutcome>,
+        restoreTo: (step: string | null, options?: HistoryRestoreOptions) =>
+            dispatcher.restoreTo(step, options?.redo === "drop") as Promise<HistoryOutcome>,
         cancel: (pending: string) => dispatcher.cancel(pending) as Published["pending"],
         clear: (options?: HistoryClearOptions) => {
             dispatcher.clear(options?.pending === "keep");
@@ -1999,6 +2085,47 @@ function elementBaseLayers(): readonly ElementLayerSpec[] {
             set: baseStyleOf(defaultEdgeStyle, "edge"),
         },
     ];
+}
+
+/** No element layers. */
+const NO_LAYERS: readonly ElementLayerSpec[] = Object.freeze([]);
+
+/**
+ * The layers that draw a peek: a slate halo and band, in no hue the data draws with, dark enough to
+ * read on the element's light canvas. Base layers, so a key never lists them.
+ * @param peeked - What it shows.
+ * @param peeked.nodes - The nodes.
+ * @param peeked.edges - The edges.
+ * @returns The layers.
+ */
+function peekLayersOf(peeked: {
+    readonly nodes: readonly NodeId[];
+    readonly edges: readonly EdgeId[];
+}): ElementLayerSpec[] {
+    const made: ElementLayerSpec[] = [];
+    if (peeked.nodes.length > 0) {
+        made.push({
+            name: "Peeked nodes",
+            kind: "base",
+            source: { by: "element", reason: "hover" },
+            target: "node",
+            selector: { match: "ids", nodes: peeked.nodes },
+            set: { "node.haloColor": "#334155", "node.haloScale": 1.6, "node.haloOpacity": 1 },
+        });
+    }
+
+    if (peeked.edges.length > 0) {
+        made.push({
+            name: "Peeked edges",
+            kind: "base",
+            source: { by: "element", reason: "hover" },
+            target: "edge",
+            selector: { match: "ids", edges: peeked.edges },
+            set: { "edge.bandColor": "#334155", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+        });
+    }
+
+    return made;
 }
 
 /**
@@ -2376,6 +2503,7 @@ function repaintAgainstCurrentData(
             meshStyleOf: (target, key) => engine.meshStyleOf(target, key),
             meshCount: (target) => engine.meshCount(target),
             lastPainted: (target) => engine.lastPainted(target),
+            lastPaintRowsOnly: () => engine.lastPaintRowsOnly(),
             onPainted: (listener) => engine.onPainted(listener),
             painting: () => engine.painting(),
             problems: () => engine.problems(),
@@ -2391,6 +2519,12 @@ function repaintAgainstCurrentData(
             return engine.repaintElements(stack, dirty, context);
         },
         repaintMoved: async (stack, moved, kept, dirty, context, still) => {
+            // The engine carries the record of what each layer was applied to with the rows: this
+            // pass repaints too few elements to rebuild it, and a layer needs it to take its paint
+            // back once its selector matches nothing. Every binding is settled again, whether or
+            // not the snapshot changed, because the engine compares that with what is on screen.
+            indexedBy = readSnapshot();
+            painted = null;
             againstCurrentData();
 
             return engine.repaintMoved(stack, moved, kept, dirty, context, still);
@@ -2436,7 +2570,12 @@ function repaintAgainstCurrentData(
 export function createGraphSession(options: CreateGraphSessionOptions = {}): GraphSession {
     // Only the published options, even from a caller the types did not check: a store or a record
     // source handed in would make that caller a second writer of the graph.
-    const { config, acceleration, runs, features } = options;
+    const { config, acceleration, runs, features, limits } = options;
+    const ceilings = new RenderLimits(true);
+    if (limits !== undefined) {
+        ceilings.request(limits);
+    }
+
     // Copied now, as documented: a later setDefaultFeatures, or a change to the caller's array,
     // must not reach a session that already exists.
     const requested = Object.freeze([...(features ?? pageDefaultFeatures())]);
@@ -2445,6 +2584,7 @@ export function createGraphSession(options: CreateGraphSessionOptions = {}): Gra
         ...(acceleration === undefined ? {} : { acceleration }),
         ...(runs === undefined ? {} : { runs }),
         features: () => requested,
+        ceilings,
     });
 }
 
@@ -2481,17 +2621,47 @@ export function createElementSession(
 /**
  * A time window's attribute and numeric bounds, for comparing two windows.
  * @param window - The window, or null.
+ * @param zoneOf - The zone a window's text bounds read in.
  * @returns The bounds, or null for no window.
  */
 function windowBoundsOf(
     window: TimeWindow | null,
+    zoneOf: (attribute: string) => string | undefined,
 ): { readonly attribute: string; readonly from: number; readonly to: number } | null {
-    return window === null
-        ? null
-        : { attribute: window.attribute, from: numericBound(window.from), to: numericBound(window.to) };
+    if (window === null) {
+        return null;
+    }
+
+    const zone = zoneOf(window.attribute);
+
+    return { attribute: window.attribute, from: numericBound(window.from, zone), to: numericBound(window.to, zone) };
 }
 
 function buildSession(options: ElementSessionOptions, internals: SessionInternals = {}): Session {
+    let settledFeatures: EnabledFeatures | undefined;
+    const requested = options.features ?? ((): undefined => undefined);
+    const settleFeatures = (): EnabledFeatures => (settledFeatures ??= resolveFeatures(requested()));
+    const ceilings = options.ceilings ?? new RenderLimits(true);
+    // Asked without settling, as an element's attributes may still be arriving, and on every
+    // timeline move: resolved again only when the ids asked for are a new array.
+    let askedFor: readonly string[] | null = null;
+    let askedOn: readonly FeatureId[] = [];
+    const featureOn = (id: FeatureId): boolean => {
+        if (settledFeatures !== undefined) {
+            return settledFeatures.enabled.includes(id);
+        }
+
+        const asked = requested() ?? pageDefaultFeatures();
+        if (asked !== askedFor) {
+            askedFor = asked;
+            askedOn = resolveFeatures(asked).enabled;
+        }
+
+        return askedOn.includes(id);
+    };
+    const timelineOn = (): boolean => featureOn("timeline");
+    const fileStylesOn = (): boolean =>
+        (settledFeatures ?? resolveFeatures(requested())).enabled.includes("file-styles");
     const runsOptions = options.runs ?? {};
     // ONE queue for both, whether the host handed one in or not: a filter pass and an algorithm
     // run both read the whole graph, and two queues would let one start while the other is
@@ -2511,6 +2681,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     const readProject = projectConfigReader(dispatcher, resolveDataConfig(options.config?.data));
     dispatcher.services.config = readProject;
+    dispatcher.services.timeline = timelineOn;
+    dispatcher.services.fileStyles = fileStylesOn;
     const readData = (): SessionDataConfig => readProject().data;
     // A controller handed in is the authority on its own policy: the session does not own it, so
     // it cannot make a configuration value true merely by declaring it.
@@ -2526,9 +2698,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // Assigned below, and read only from inside a callback: a store this session built delivers
     // its freeze remaps here, and a freeze cannot happen before the store exists.
     let selection: SelectionOwner | null = null;
+    /**
+     * The hovered node, else the one selected node: what an `orSelected` hover layer and a union
+     * step's `"hovered-or-selected"` follow.
+     * @returns The node, or null.
+     */
+    const focusedNode = (): NodeId | null => {
+        const hovered = selection?.hovered ?? null;
+        const selected = selection?.nodes ?? [];
+        return hovered ?? (selected.length === 1 ? selected[0] : null);
+    };
     // Set once the style stack exists: what a selection change repaints.
     let repaintSelected = (): void => undefined;
-    let repaintGhosts = (): void => undefined;
+    let repaintGhosts = (_moved?: SlideCounts): void => undefined;
 
     // The style stack, late-bound because the runs are built before it and the auto-apply policy
     // hands a run's derived layer to it. A thunk rather than a captured object for the reason the
@@ -2537,6 +2719,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let stack: SessionStylesApi | null = null;
     // Set once the stack exists; until then no layer reads the pointer.
     let repaintHover = (): void => undefined;
+    let repaintPeek = (_dirty: ElementIndices): void => undefined;
+    // Moves whenever the selection, or an element's state a `{match:"state"}` layer reads, moves:
+    // the style stack keeps its readings until it does.
+    let stateRevision = 0;
+    // Set once the selection and the filter exist: what a `state` leaf and a state layer read.
+    let elementInState: NonNullable<FilterSources["inState"]> = () => false;
     // The query engine, late-bound for the same reason: it reads the style layers' selector
     // source, which reads the runs, and the scope and visibility APIs are built before both.
     let query: QueryEngine | null = null;
@@ -2588,6 +2776,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             },
             importer: () => dispatcher.capturedDispatch(),
             loadLine: loadLineOf(dispatcher),
+            ceilings,
             slice,
             measure: async (command, config) => {
                 const scratch = createGraphSession({ config: { data: config, acceleration: { policy: "off" } } });
@@ -2633,7 +2822,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             resolve: (spec: ScopeInput) => scope.resolveNow(scope.canonical(spec)),
             // And the query engine, below that.
             search: (text, request) => requireQuery(query).search(text, request),
-            textTest: (text, mode, target) => requireQuery(query).textTest(text, mode, target),
+            textTest: (text, mode, target, only) => requireQuery(query).textTest(text, mode, target, only),
+            matchWhere: (where, target) =>
+                new Set<NodeId | EdgeId>(
+                    target === "node" ? requireQuery(query).nodes(where) : requireQuery(query).edges(where),
+                ),
             // Read through calls: the runs are built below.
             run: (id: RunId) => runs.get(id),
             runIds: () => runs.list().map((run) => run.id),
@@ -2643,7 +2836,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 return kind === "node" ? values.nodeValue(index, path) : values.edgeValue(index, path);
             },
             // Read through calls: the timeline and the visibility are built below.
-            timeParsed: (kind, column) => timeline?.parsedCount(kind, column),
+            timeParsed: (kind, column) => timeline()?.parsedCount(kind, column),
+            timeline: () => timelineOn(),
+            fileStyles: () => fileStylesOn(),
             visibleMasks: () => ({ nodes: visibility.nodeMask(), edges: visibility.edgeMask() }),
         },
     );
@@ -2651,7 +2846,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // A session that holds a store of its own kind writes it through its own ingest; the element
     // hands its data manager's in instead.
     if (store.store instanceof GraphStore) {
-        dispatcher.services.data = headlessDataService(store.store, dispatcher, readData);
+        dispatcher.services.data = headlessDataService(store.store, dispatcher, readData, ceilings);
     }
 
     const components = componentLabelsOf(data);
@@ -2814,7 +3009,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
         return {
             execution: executionOf(run),
-            fields: result.fields,
+            // With what the run's own fields carry from the catalogue (a field's unstable names).
+            fields: result.fields.map((field) => ({
+                ...runs.get(run)?.fields.find((each) => each.name === field.name),
+                ...field,
+            })),
             nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
             edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
         };
@@ -2838,6 +3037,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const suppliedNow = (keys: readonly SourceKey[]): ReturnType<typeof suppliedBy> =>
         suppliedBy(dispatcher.state.graph.values.get(PROVENANCE_VALUE) as Provenance | undefined, keys);
 
+    // The runs a union step's `measure` leaf reads, built once the runs and the planner exist.
+    const stepRunsRef: { current?: StepRuns } = {};
     const scope: ScopeResolver = createScopeApi({
         snapshot,
         store: store.store,
@@ -2864,20 +3065,50 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         matchEdges: (where: Query) => requireQuery(query).edges(where),
         values: valueSourceOf(records, snapshot, fieldKinds, () => elements),
         supplied: suppliedNow,
+        focus: () => focusedNode(),
+        inState: (state, target, index) => elementInState(state, target, index),
+        stateRevision: () => stateRevision,
+        // The runs a union step's measure reads: built once the runs and the estimate exist.
+        stepRuns: () => stepRunsRef.current,
+        edit: () => openEdit(),
+        subscribe: (watch) => notifier.subscribe(watch),
+        runScopeOf: (run: RunId) => runs.get(run)?.record.scope.spec,
     });
 
     /** The timeline's hooks, built after the runs it re-runs; read through calls until then. */
-    let timeline: TimeInternals | null = null;
+    let timeInternals: TimeInternals | null = null;
+    const timeline = (): TimeInternals | null => (timelineOn() ? timeInternals : null);
+    const boundZone = (attribute: Path): string | undefined => timeline()?.boundZone(attribute);
     /** Told when the reader changes the selection by hand: the select conditions switch off. */
     let onHandSelection: (() => void) | null = null;
     const visibility = createVisibilityApi({
         snapshot,
-        instants: (path: Path) => timeline?.instants(path) ?? null,
+        // Not behind the experiment: a saved window's bounds are instants of the parsed column.
+        instants: (path: Path) => timeInternals?.instants(path) ?? null,
+        boundZone,
+        timeline: timelineOn,
         components,
         dispatcher,
         dependencies,
-        admit: (filter: RuleTree) => scope.admit(filter),
+        // A filter cannot follow the pointer: a union's live references are frozen to the nodes
+        // they hold as it is written (design/ui/selection-groups/element-api.md section 7).
+        admit: (filter: RuleTree) =>
+            mapUnions(scope.admit(filter), (leaf) =>
+                freezeLiveReferences(leaf, (reference) => {
+                    if (reference === "selection") {
+                        return selection?.nodes ?? [];
+                    }
+
+                    const focused = focusedNode();
+                    return focused === null ? [] : [focused];
+                }),
+            ),
         scope: (spec: Scope) => scope.leafOf(spec),
+        // A condition's union reads its measure steps' runs as the scope API does.
+        steps: {
+            gate: (step, frame) => stepRunsRef.current?.gate(step, frame) ?? null,
+            result: (leaf, frame) => stepRunsRef.current?.result(leaf, frame),
+        },
         // The resolver's context turns a capture into bitmaps over the current snapshot.
         captured: (item: ResultItem) => scope.contextNow().captured?.(item),
         watch: {
@@ -2895,12 +3126,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         supplied: suppliedNow,
         onChange: (change) => {
             notifier.notify({ kind: "visibility" });
-            timeline?.visibilityChanged(change);
+            timeline()?.visibilityChanged(change);
             repaintGhosts();
             publish(watchers, "visibility:changed", change);
         },
-        onSlide: () => {
-            repaintGhosts();
+        onSlide: (moved) => {
+            repaintGhosts(moved);
         },
         onMaskVersion: advanceTick,
         selection: {
@@ -2968,7 +3199,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
             const data = dataNow();
             // A run over the visible graph records the time window it was computed in.
-            const bounds = spec === "visible" ? windowBoundsOf(visibility.window) : undefined;
+            const bounds =
+                spec === "visible" && timelineOn() ? windowBoundsOf(visibility.window, boundZone) : undefined;
             const summary = bounds === undefined || bounds === null ? null : visibility.summary;
             const window =
                 bounds === undefined
@@ -2985,9 +3217,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 : { set: { id: kept.id, revision: kept.revision }, reading, dataDigest: data, ...window };
         },
         dataDigest: () => dataNow(),
-        acceptedDigest: (id: RunId, ranOn: string) => timeline?.acceptedDigest(id, ranOn),
-        windowNow: () => windowBoundsOf(visibility.window),
-        acceptedWindow: (id: RunId) => timeline?.acceptedWindow(id),
+        defaultWeight: () => data.weightKey(),
+        acceptedDigest: (id: RunId, ranOn: string) => timeline()?.acceptedDigest(id, ranOn),
+        timeline: timelineOn,
+        windowNow: () => windowBoundsOf(visibility.window, boundZone),
+        acceptedWindow: (id: RunId) => timeline()?.acceptedWindow(id),
         setName: (id: SetId) => sets.get(id)?.name,
         execute: sharingIndexes(
             answeringFromProject(runsOptions.execute ?? refuseToExecute, canned),
@@ -3080,6 +3314,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 (stack?.list() ?? [])
                     .filter((layer) => layer.source.by === "run" && layer.source.runId === runId)
                     .map((layer) => layer.id),
+            // The selections whose steps read a run: what its removal leaves waiting.
+            readers: (runId) => runReaders(runId),
         },
         onChange: (change) => {
             // The token is minted when the work starts, but the result it stamps is published
@@ -3114,9 +3350,15 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
     });
 
+    const readableZone = (zone: string | null | undefined): string | null =>
+        timelineOn() && isTimeZone(zone) ? zone : null;
     const time = createTimeApi({
         snapshot,
+        timeline: timelineOn,
         token: () => dispatcher.state.graph.token,
+        rewrites: () => dispatcher.graph.rewrites,
+        loading: () => dispatcher.services.data?.loading?.() ?? null,
+        column: (kind, key) => records.column(kind, key),
         dataRevision,
         values: valueSourceOf(records, snapshot, fieldKinds, () => elements),
         knownFields: () => {
@@ -3124,8 +3366,15 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return {
                 nodeTimePath: known.nodeTimePath,
                 nodeTimeUnit: known.nodeTimeUnit ?? null,
+                // A saved zone stays saved with the timeline off or a name this engine lacks, unread.
+                nodeTimeParseZone: readableZone(known.nodeTimeParseZone),
+                nodeTimeEndPath: known.nodeTimeEndPath ?? null,
+                nodeTimeSpellsPath: known.nodeTimeSpellsPath ?? null,
                 edgeTimePath: known.edgeTimePath,
                 edgeTimeUnit: known.edgeTimeUnit ?? null,
+                edgeTimeParseZone: readableZone(known.edgeTimeParseZone),
+                edgeTimeEndPath: known.edgeTimeEndPath ?? null,
+                edgeTimeSpellsPath: known.edgeTimeSpellsPath ?? null,
             };
         },
         declarations: () => dispatcher.state.attributes,
@@ -3141,8 +3390,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         emit: (event, detail) => {
             publish(watchers, event, detail);
         },
+        ...(internals.renderedFrame === undefined ? {} : { renderedFrame: internals.renderedFrame }),
     });
-    timeline = time.internals;
+    timeInternals = time.internals;
+    dispatcher.services.timeFieldChanged = () => {
+        publish(watchers, "time:field", { field: time.api.field });
+    };
 
     const results = createResultsApi({
         entry: (id) => runEntry(runs, id),
@@ -3226,10 +3479,14 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     const engine = query;
 
+    // Settled on first asking, as the session's `features` is.
+    let peekable: boolean | undefined;
+    let peekLayers: readonly ElementLayerSpec[] = NO_LAYERS;
     selection = createSelectionApi({
         snapshot,
         scope,
         results,
+        ...(options.region === undefined ? {} : { region: options.region }),
         match: (where: Query) => engine.select(where),
         find: (text: string, mode: SelectionTextMode) => engine.find(text, mode),
         // A rule reads a file column by its bare name ("minutes"); the published path is the
@@ -3280,6 +3537,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         records,
         onChange: (delta) => {
+            stateRevision++;
             notifier.notify({ kind: "selection" });
             repaintSelected();
             publish(watchers, "selection:changed", delta);
@@ -3296,6 +3554,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             });
             // An input moved: what a count read before the move is stale now.
             advanceTick();
+            // A union step reading "hovered-or-selected" follows the pointer.
+            notifier.notify({ kind: "hover" });
             repaintStates({ node: nodes, edge: [] });
             // The pointer moved to another node, or off every node: repaint what a hover layer paints.
             repaintHover();
@@ -3304,6 +3564,15 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         onHoverPreview: (ids) => {
             advanceTick();
             repaintStates({ node: ids.flatMap((id) => nodeIndex(id) ?? []), edge: [] });
+        },
+        onPeek: (dirty, peeked) => {
+            peekLayers = peeked === null ? NO_LAYERS : peekLayersOf(peeked);
+            advanceTick();
+            repaintPeek(dirty);
+        },
+        canPeek: () => {
+            peekable ??= resolveFeatures(options.features?.()).has("assistant");
+            return peekable;
         },
         // The origin moved with no member: `selection:changed` stays a membership event, so the
         // origin has its own.
@@ -3330,9 +3599,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // the elements one run measured walks that run's 300 rows, not the graph's 50,000.
             measured: elements.measured,
             scales,
+            fileStyles: fileStylesOn,
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
             ...(internals.now === undefined ? {} : { now: internals.now }),
+            ...(internals.batched === undefined ? {} : { uniformFill: internals.batched }),
         }),
         snapshot,
     );
@@ -3342,8 +3613,27 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // step: each change repaints exactly the elements whose state moved, when a layer reads one.
     const readsState = (): boolean =>
         stack?.compiled().some((entry) => entry.layer.selector.match === "state") ?? false;
-    const repaintStates = (dirty: ElementIndices): void => {
+    const repaintStates = (dirty: ElementIndices, rowsOnly = false): void => {
+        if (dirty.node.length > 0 || dirty.edge.length > 0) {
+            stateRevision++;
+            // A rule reading a state follows it through its live scope.
+            notifier.notify({ kind: "state" });
+        }
         if (stack === null || (dirty.node.length === 0 && dirty.edge.length === 0) || !readsState()) {
+            return;
+        }
+
+        painter
+            .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined, rowsOnly })
+            .catch((error: unknown) => {
+                if (!teardown.signal.aborted) {
+                    console.error("[graphty] Could not repaint the layers reading the selection.", error);
+                }
+            });
+    };
+    // The peek's layers leave the stack as it ends, so its repaint cannot ask what reads a state.
+    repaintPeek = (dirty: ElementIndices): void => {
+        if (stack === null) {
             return;
         }
 
@@ -3351,7 +3641,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined })
             .catch((error: unknown) => {
                 if (!teardown.signal.aborted) {
-                    console.error("[graphty] Could not repaint the layers reading the selection.", error);
+                    console.error("[graphty] Could not repaint the elements a peek moved.", error);
                 }
             });
     };
@@ -3392,14 +3682,36 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // The ghosts as last repainted: a window move, a slide or the ghost setting repaints the
     // elements that became or stopped being ghosts.
     let paintedGhosts: { readonly node: Uint8Array; readonly edge: Uint8Array } | null = null;
-    repaintGhosts = (): void => {
+    let seenGhosts: ReturnType<typeof visibility.ghosts> = null;
+    repaintGhosts = (moved?: SlideCounts): void => {
+        const ghosts = visibility.ghosts();
+        // A slide can carry the same bytes forward with different rows in them.
+        if (ghosts !== seenGhosts || moved !== undefined) {
+            seenGhosts = ghosts;
+            stateRevision++;
+            notifier.notify({ kind: "state" });
+        }
+
         if (!readsState()) {
             paintedGhosts = null;
             return;
         }
 
-        const ghosts = visibility.ghosts();
         if (ghosts === null && paintedGhosts === null) {
+            return;
+        }
+
+        // The same bytes, brought forward by the slide's rows: those rows are all that moved.
+        if (moved !== undefined && ghosts !== null && ghosts.node === paintedGhosts?.node) {
+            const { enteredNodes, leftNodes, enteredEdges, leftEdges } = moved.rows;
+            paintedGhosts = ghosts;
+            repaintStates(
+                {
+                    node: [...Array.from(enteredNodes), ...Array.from(leftNodes)],
+                    edge: [...Array.from(enteredEdges), ...Array.from(leftEdges)],
+                },
+                true,
+            );
             return;
         }
 
@@ -3445,6 +3757,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
             return painter
                 .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined })
+                .then(() => {
+                    // The members moved without a command: a key and a count read again on this.
+                    dispatcher.repaintedOutsidePass(["styles"]);
+                })
                 .catch((error: unknown) => {
                     if (!teardown.signal.aborted) {
                         console.error("[graphty] Could not repaint the layers naming a set that changed.", error);
@@ -3456,6 +3772,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stopHearing();
         layerScopes.dispose();
         notifier.dispose();
+        selection?.endPeek();
     });
     const nodeIndex = nodeIndexOf(snapshot);
     const edgeIndex = edgeIndexOf(snapshot);
@@ -3465,11 +3782,29 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     // The hovered node, else the one selected node: what an `orSelected` hover layer follows.
     const focusSource = createHoverSource(snapshot, () => {
-        const hovered = selection?.hovered ?? null;
-        const selected = selection?.nodes ?? [];
-        const id = hovered ?? (selected.length === 1 ? selected[0] : null);
+        const id = focusedNode();
         return id === null ? undefined : nodeIndex(id);
     });
+    elementInState = (state, target, index) => {
+        if (state === "ghosted") {
+            return visibility.ghosted(target, index);
+        }
+
+        if (state === "pinned") {
+            return target === "node" && store.store.positions.isPinned(index);
+        }
+
+        const owner = requireSelection(selection);
+        if (state === "hovered") {
+            return (
+                target === "node" &&
+                ((owner.hovered !== null && nodeIndex(owner.hovered) === index) ||
+                    (owner.hoverPreview && owner.nodeMembers().has(index)))
+            );
+        }
+
+        return (target === "node" ? owner.nodeMembers() : owner.edgeMembers()).has(index);
+    };
     const styles = createStylesApi({
         dispatcher,
         elements: {
@@ -3477,31 +3812,14 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             nodeIndex,
             edgeIndex,
             scope: (spec: Scope) => layerScopes.live(spec),
-            inState: (state, target, index) => {
-                if (state === "ghosted") {
-                    return visibility.ghosted(target, index);
-                }
-
-                if (state === "pinned") {
-                    return target === "node" && store.store.positions.isPinned(index);
-                }
-
-                const owner = requireSelection(selection);
-                if (state === "hovered") {
-                    return (
-                        target === "node" &&
-                        ((owner.hovered !== null && nodeIndex(owner.hovered) === index) ||
-                            (owner.hoverPreview && owner.nodeMembers().has(index)))
-                    );
-                }
-
-                return (target === "node" ? owner.nodeMembers() : owner.edgeMembers()).has(index);
-            },
+            inState: elementInState,
             hover: hoverSource,
             focus: focusSource,
         },
         admitScope: (spec: unknown) => scope.admit(spec),
+        admitRule: (rule: unknown) => scope.canonicalUnions(rule),
         base: elementBaseLayers(),
+        transient: () => peekLayers,
         directed: () => snapshot().directed,
         // `edge.lift` rises out of a flat layout's plane: drawn only for a flat layout in 3D.
         liftDrawn: () => {
@@ -3510,6 +3828,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         paths,
         scales,
+        fileStyles: fileStylesOn,
         runs: encodingSourceOf(runs),
         columns: {
             attributes: () => data.attributes(),
@@ -3537,13 +3856,23 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         resolveScope: (spec: Scope) => scope.resolveNow(spec),
         engine: runsOptions.engine ?? ENGINE_VERSIONS,
         inputRevision: () => inputs.tick.value,
+        stateRevision: () => stateRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
             layerScopes.keep(layerScopesOf(stack));
             publish(watchers, "style:changed", change);
         },
+        onRefused: (refusal) => {
+            publish(watchers, "style:refused", refusal);
+        },
         onBatch: (batch) => {
             publish(watchers, "style:batch-changed", batch);
+        },
+        onBranchesShown: (shown) => {
+            publish(watchers, "style:branches-shown-changed", { shown });
+        },
+        holdCondition: (id, all) => {
+            visibility.hold(id, all);
         },
         disposed: teardown.signal,
     });
@@ -3650,14 +3979,85 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // carried to and the rows whose records changed. At a hundred thousand nodes that is the
     // difference between one row and a hundred thousand per layer. The default layers are of
     // this kind, so a session nobody styled takes this path on every add.
+    //
+    // AN ADD ALSO LEAVES AN ENCODING OR AN EXPRESSION ON THAT PATH (issue #5897), when rows were
+    // only appended and the layer reads nothing but its own row and a whole column: the engine
+    // settles each binding again and paints everything if one settled differently, and a degree
+    // moves only at the ends of the added edges, which are painted with the new rows.
     /** The graph this hook last left painted: renumbering freezes then, and its row counts. */
     let paintedThrough: { readonly renumbers: number; readonly nodes: number; readonly edges: number } | null = null;
+    /**
+     * The counts {@link paintedThrough} holds, as the graph stands now.
+     * @returns The renumber count and the row counts.
+     */
+    const rowsNow = (): { readonly renumbers: number; readonly nodes: number; readonly edges: number } => {
+        const graph = snapshot();
+        return {
+            renumbers: store.store.renumberCount ?? Number.NaN,
+            nodes: graph.nodeCount,
+            edges: graph.edgeCount,
+        };
+    };
+    /**
+     * Paint the rows nothing was carried to and the rows whose records changed, and nothing else,
+     * when no other element can look different.
+     * @param stack - The stack as it paints.
+     * @param dirty - The pass's dirty keys.
+     * @param followsRenumbering - Whether the caller can take rows that moved, or only rows appended.
+     * @returns True when it painted them; false leaves the paint to the caller.
+     */
+    const paintChangedRows = async (
+        stack: readonly CompiledLayer[],
+        dirty: ReadonlySet<string>,
+        followsRenumbering: boolean,
+    ): Promise<boolean> => {
+        const now = rowsNow();
+        const through = paintedThrough;
+        const moved = rowsMoved(through, now, store.store.lastRenumbering ?? null);
+        const followed = moved !== null && (followsRenumbering || (moved.node === null && moved.edge === null));
+        const added = dirty.has(NODES_ADDED) || dirty.has(EDGES_ADDED);
+        const narrows = added && through?.renumbers === now.renumbers ? paintsFromRowAndColumn : paintsRowAlone;
+        if (through === null || !followed || ![...dirty].every(changesRowsOnly) || !stack.every(narrows)) {
+            return false;
+        }
+
+        const kept = { node: through.nodes, edge: through.edges };
+        const still = (): boolean => store.store.renumberCount === now.renumbers;
+        const graph = snapshot();
+        const rows = editedRows(graph, dirty);
+        if (stack.some(readsStructure)) {
+            pushEndsOfEdgesFrom(rows.node, graph, through.edges);
+        }
+
+        await painter.repaintMoved(stack, moved, kept, rows, RUNS_PASS, still);
+        // A freeze that renumbered the rows while the pass ran leaves the next pass to paint
+        // everything.
+        paintedThrough = still() ? now : null;
+        return true;
+    };
+    // The renderer's half of the same rule, for rows appended only.
+    // ponytail: an add settles every encoding again, O(n log n) per continuous binding, and paints
+    // only if one moved; keep running extents per column if adds to a huge encoded graph show it.
+    GRAPH_REPAINTS.set(dispatcher, async (dirty, paintWhole) => {
+        const added = dirty?.has(NODES_ADDED) === true || dirty?.has(EDGES_ADDED) === true;
+        if (dirty !== null && added && (await paintChangedRows(styles.compiled(), dirty, false))) {
+            return;
+        }
+
+        const now = rowsNow();
+        const painted = await paintWhole();
+        paintedThrough = painted && store.store.renumberCount === now.renumbers ? now : null;
+    });
     ROW_PAINTERS.set(dispatcher, async (layers, dirty, edgeRows) => {
         const graph = snapshot();
         const rows = editedRows(graph, dirty);
         rows.edge.push(...edgeRows.filter((row) => row < graph.edgeCount));
         if (layers.length > 0 && (rows.node.length > 0 || rows.edge.length > 0)) {
             await painter.repaintElements(layers, rows, RUNS_PASS);
+            // These rows settled each binding against a graph the other rows were not painted for.
+            if (!layers.every(paintsRowAlone)) {
+                paintedThrough = null;
+            }
         }
     });
     HEADLESS_GRAPH_PAINT.set(
@@ -3692,29 +4092,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 return;
             }
 
-            const graph = snapshot();
-            const now = {
-                renumbers: store.store.renumberCount ?? Number.NaN,
-                nodes: graph.nodeCount,
-                edges: graph.edgeCount,
-            };
-            const moved = rowsMoved(paintedThrough, now, store.store.lastRenumbering ?? null);
-            if (
-                !recordsOnly &&
-                paintedThrough !== null &&
-                moved !== null &&
-                [...dirty].every(changesRowsOnly) &&
-                stack.every(paintsRowAlone)
-            ) {
-                const kept = { node: paintedThrough.nodes, edge: paintedThrough.edges };
-                const still = (): boolean => store.store.renumberCount === now.renumbers;
-                await painter.repaintMoved(stack, moved, kept, editedRows(graph, dirty), RUNS_PASS, still);
-                // A freeze that renumbered the rows while the pass ran leaves the next pass to
-                // paint everything.
-                paintedThrough = still() ? now : null;
+            if (!recordsOnly && (await paintChangedRows(stack, dirty, true))) {
                 return;
             }
 
+            const now = rowsNow();
             painter.invalidate();
             const edits = readers.map((entry) => ({ previous: entry, next: entry }));
             const fromIndex = stack.indexOf(readers[0]);
@@ -3757,6 +4139,120 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         locationDesignation: () => session.config.data.knownFields,
         previewSteps: (steps) => visibility.previewSteps(steps),
     };
+    stepRunsRef.current = createStepRuns({
+        runs,
+        execute: sharingIndexes(
+            answeringFromProject(runsOptions.execute ?? refuseToExecute, canned),
+            snapshot,
+            () => dispatcher.state.graph.token,
+        ),
+        resolveScope: (spec: Scope) => scope.resolveNow(spec),
+        idsOf: (nodes) => {
+            const graph = snapshot();
+            const ids: NodeId[] = [];
+            nodes.forEach((byte, index) => {
+                if (byte === 1) {
+                    ids.push(graph.ids.idOf(index));
+                }
+            });
+            return ids;
+        },
+        readerOf: (result, run) => {
+            const graph = snapshot();
+            const space = edgeSpaceOf(graph);
+            return {
+                execution: run === undefined ? `#${identityOf(result)}` : executionOf(run),
+                fields: result.fields,
+                nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
+                edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+            };
+        },
+        estimateMs: (algorithm, params, spec) => {
+            const estimate = estimateCommand(planning, { op: "algo.run", algorithm, params, scope: spec });
+            return estimate.available ? estimate.seconds * 1000 : undefined;
+        },
+        optionType: (algorithm, option) =>
+            SESSION_CATALOG_TABLES.algorithms()
+                .find((descriptor) => descriptor.key === algorithm)
+                ?.options.find((descriptor) => descriptor.name === option)?.type,
+        options: () => scope.options,
+        hovering: () => (selection?.hovered ?? null) !== null,
+        moved: () => {
+            advanceTick();
+            notifier.notify({ kind: "run", run: "graphty-steps" });
+        },
+    });
+
+    /**
+     * The selections whose steps read a run: style layers' selectors, then filter conditions.
+     * @param id - The run.
+     * @returns The readers.
+     */
+    function runReaders(id: RunId): RunReader[] {
+        const run = runs.get(id);
+        const stepRuns = stepRunsRef.current;
+        if (run === undefined || stepRuns === undefined) {
+            return [];
+        }
+
+        const reads = (rule: RuleTree): boolean => {
+            let found = false;
+            mapUnions(rule, (leaf) => {
+                found ||= leaf.branches.some((branch) =>
+                    branch.steps.some((step) => stepRuns.reads(step, leaf.within, run)),
+                );
+                return leaf;
+            });
+            return found;
+        };
+        return [
+            ...(stack?.list() ?? []).flatMap((layer): RunReader[] =>
+                layer.selector.match === "rule" && reads(layer.selector.where) ? [{ kind: "layer", id: layer.id }] : [],
+            ),
+            ...visibility.conditions.flatMap((condition): RunReader[] =>
+                reads(condition.rule) ? [{ kind: "filter", id: condition.id }] : [],
+            ),
+        ];
+    }
+
+    /**
+     * Open a visit to a selection editor: the runs its steps start while it is open are its own.
+     * @returns The visit.
+     */
+    function openEdit(): ScopeEdit {
+        const from = stepRunsRef.current?.begun().length ?? 0;
+        const before = new Set(runs.list().map((run) => run.id));
+        let open = true;
+        const started = (): RunId[] =>
+            [...new Set((stepRunsRef.current?.begun() ?? []).slice(from))].filter(
+                (id) => !before.has(id) && runs.get(id) !== undefined,
+            );
+        const end = async (keep: (id: RunId) => boolean): Promise<void> => {
+            if (!open) {
+                return;
+            }
+
+            open = false;
+            const drop = started().filter((id) => !keep(id));
+            if (drop.length === 0) {
+                return;
+            }
+
+            await dispatcher.transaction("Remove runs", (tx) =>
+                Promise.all(drop.map((runId) => tx.dispatch({ op: "algo.remove", runId }))),
+            );
+            // Forgotten once gone, so a step that names one again later starts it rather than
+            // waiting as it does for a run the reader removed.
+            stepRunsRef.current?.forget(new Set(drop));
+        };
+        return {
+            get started() {
+                return Object.freeze(started());
+            },
+            commit: () => end((id) => runReaders(id).length > 0 || runs.bindings(id).length > 0),
+            discard: () => end(() => false),
+        };
+    }
 
     const shaders = createSessionShaders({
         dispatcher,
@@ -3782,12 +4278,15 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             results: () => results,
             projectShaders: () => shaders.descriptors(),
             nodeValues: (path) => planning.nodeValues?.(path) ?? null,
+            fileStyles: fileStylesOn,
         }),
-        features: options.features ?? (() => undefined),
+        features: settleFeatures,
+        timelineOn,
         readProject,
         controller: acceleration.controller,
         ownedAcceleration: acceleration.owned,
         xr: options.xr ?? HEADLESS_XR,
+        ceilings,
         runs,
         results,
         scope,
@@ -3796,10 +4295,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         journal,
         selection,
         visibility,
-        time: time.api,
+        time: gatedTimeApi(time.api, timelineOn),
         stopTime: () => {
             time.internals.dispose();
         },
+        edgeAges: () => (timelineOn() ? time.internals.edgeAges() : null),
         styles,
         stopStyleEdits: () => {
             teardown.abort(new DOMException("The session was disposed.", "AbortError"));
@@ -3870,12 +4370,61 @@ const FILE_STYLES_KEY = `v:${FILE_STYLES_VALUE}`;
 /**
  * Whether a layer paints each element from that element alone: fixed values only, selected by
  * everything, a column's presence or named ids. Rows appended beside it change nothing it painted.
+ *
+ * A binding reads the whole column for its domain and can read a node's degree, which an added
+ * edge moves at both its ends; a `top` ranks a column; the other selectors can follow the
+ * structure or a set. A presence test at an edge's end reads another element's row, which the
+ * same pass may have edited. So a layer with any of those is not of this kind.
  * @param entry - The layer.
  * @returns True when it does.
  */
 function paintsRowAlone(entry: CompiledLayer): boolean {
+    return entry.layer.encode === undefined && entry.selector.match !== "expression" && paintsFromRowAndColumn(entry);
+}
+
+/**
+ * Whether a layer paints each element from that element's own values, read through bindings the
+ * engine can tell have settled differently. Appended rows beside it change nothing it painted but
+ * what those two checks find: a degree at an added edge's end, and a binding that settled apart.
+ *
+ * Not of this kind, so an add under one paints the whole graph: a `top`, which ranks a column; a
+ * `member` or `rule` selector, whose set can follow the structure; `state` and `hover`, which can
+ * reach a neighbor; a value read at an edge's end, which an edit or a degree moves on every edge
+ * at that node; and a template's `|count` or `|rank`, which no settled fact describes.
+ * @param entry - The layer.
+ * @returns True when it does.
+ */
+function paintsFromRowAndColumn(entry: CompiledLayer): boolean {
     const { match } = entry.selector;
-    return entry.layer.encode === undefined && (match === "everything" || match === "has" || match === "ids");
+    return (
+        (match === "everything" || match === "has" || match === "ids" || match === "expression") &&
+        !entry.reads.some((path) => edgeEndPathOf(path) !== undefined) &&
+        !Object.values(entry.layer.encode ?? {}).some(
+            (binding) => binding !== undefined && "template" in binding && readsWholeColumn(binding.template),
+        )
+    );
+}
+
+/**
+ * Whether a layer reads a node's degree.
+ * @param entry - The layer.
+ * @returns True when it does.
+ */
+function readsStructure(entry: CompiledLayer): boolean {
+    return entry.reads.some((path) => (STRUCTURE_PATHS as readonly string[]).includes(path));
+}
+
+/**
+ * Add the node rows at the ends of the edges from one row on, repeats included. Pushed one by one
+ * because an add can carry more edges than a call can take arguments.
+ * @param rows - Where they go.
+ * @param graph - The snapshot.
+ * @param from - The first edge row.
+ */
+function pushEndsOfEdgesFrom(rows: number[], graph: GraphSnapshot, from: number): void {
+    for (let edge = from; edge < graph.edgeCount; edge++) {
+        rows.push(graph.edgeSource(edge), graph.edgeTarget(edge));
+    }
 }
 
 /**

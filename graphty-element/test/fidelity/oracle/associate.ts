@@ -19,6 +19,8 @@ import {
     bandPaintedAsFill,
     boxOfPoints,
     compareIds,
+    figureOf,
+    insideFigure,
     PAINTED_OUTLINE,
     type PaintedBand,
     type PArrow,
@@ -36,6 +38,7 @@ import {
     type PText,
     shapeId,
     strokedBarb,
+    taperedOutline,
     taperPaintedAsFill,
 } from "./primitives";
 
@@ -141,17 +144,18 @@ export function shapeOf(p: Prim): PShape | null {
             // within 2% of the box: an absolute tolerance passes every corner of a node drawn a few units across
             const slack = 0.02 * Math.max(b.x1 - b.x0, b.y1 - b.y0);
             const near = (v: number, at: number): boolean => Math.abs(v - at) < slack;
-            // each vertex once: a closed outline repeats its first point at its end
+            // each vertex once: a closed outline repeats its first point at its end, and a polygon the file closes
+            // itself and the reader closes again repeats it twice (Graphviz's, dot-synth-nodes s_parallelogram)
             const first = p.points[0];
-            const last = p.points.at(-1);
-            const vertices =
-                p.points.length > 1 &&
+            const vertices = [...p.points];
+            while (
+                vertices.length > 1 &&
                 first !== undefined &&
-                last !== undefined &&
-                near(first[0], last[0]) &&
-                near(first[1], last[1])
-                    ? p.points.slice(0, -1)
-                    : p.points;
+                near(first[0], vertices[vertices.length - 1][0]) &&
+                near(first[1], vertices[vertices.length - 1][1])
+            ) {
+                vertices.pop();
+            }
             const onCorner = vertices.filter(
                 ([x, y]) => (near(x, b.x0) || near(x, b.x1)) && (near(y, b.y0) || near(y, b.y1)),
             ).length;
@@ -203,7 +207,9 @@ function curvedShapeOf(p: Prim): PShape | null {
     const onSide = p.points.filter(
         ([x, y]) => Math.min(x - b.x0, b.x1 - x) < 0.03 * 2 * a || Math.min(y - b.y0, b.y1 - y) < 0.03 * 2 * c,
     ).length;
-    return fills > 0.86 && onSide >= 0.3 * p.points.length ? "roundrect" : "other";
+    // a rounded rectangle rounds every corner: one drawn square is a shape with a curved side (yEd's delay, document
+    // and stored data), which also fills most of its box
+    return fills > 0.86 && onSide >= 0.3 * p.points.length && p.squareCorner !== true ? "roundrect" : "other";
 }
 
 /**
@@ -215,9 +221,48 @@ function curvedShapeOf(p: Prim): PShape | null {
 const guideSize = (n: PNode): number => Math.max(n.w, n.h) + (n.inset === true ? (n.stroke?.width ?? 0) : 0);
 
 /**
+ * Whether a shape of a node's drawing is the shadow yEd draws under the node, not the node: drawn before an opaque
+ * body of the node and off its spot, either a hard copy of the body's box in a color of its own (`y:DropShadow`: a
+ * 36 by 36 rect at 1006,604.222 under the 36 by 36 node at 1002,600.222 in `yed-graphml-specimen-node-fills-borders`),
+ * or a picture about the body's size its body mostly covers (a soft shadow: the PNG under the 56 by 36 entity at
+ * 1020,509.111 in `yed-graphml-specimen-node-shapes-p2` paints 1018 to 1082 across and 507.111 to 552.111 down).
+ * @param u - the shape
+ * @param shapes - the node's shapes
+ * @param body - whether a shape can be the node's body
+ * @returns true for a shadow
+ */
+function shadowOf(u: Prim, shapes: readonly Prim[], body: (p: Prim) => boolean): boolean {
+    const picture = u.kind === "image";
+    if (!picture && (!body(u) || u.stroke !== null || u.fill === null)) {
+        return false;
+    }
+    return shapes.some((v) => {
+        // a body mostly opaque hides what is under it (`graphml-galaxy-lcms-workflow`'s artifacts are filled at 0.9)
+        const opaque = (v.fill?.opacity ?? 0) >= 0.5;
+        if (v === u || !body(v) || v.index < u.index || !opaque || area(v.box) <= 0) {
+            return false;
+        }
+        const off = Math.hypot(cx(u.box) - cx(v.box), cy(u.box) - cy(v.box));
+        // mostly under the body: pieces side by side (stripes, a table's rows) are not under one another
+        const covered =
+            Math.max(0, Math.min(u.box.x1, v.box.x1) - Math.max(u.box.x0, v.box.x0)) *
+                Math.max(0, Math.min(u.box.y1, v.box.y1) - Math.max(u.box.y0, v.box.y0)) >=
+            0.5 * area(u.box);
+        if (!picture) {
+            // opaque, as yEd paints it: a see-through copy off its spot is a node beside another or a ghost
+            const same = Math.abs(bw(u.box) - bw(v.box)) <= 0.5 && Math.abs(bh(u.box) - bh(v.box)) <= 0.5;
+            return off >= 1 && covered && same && (u.fill?.opacity ?? 0) >= 0.99;
+        }
+        const near = (a: number, b: number): boolean => a >= b && a <= 1.5 * b;
+        return off >= 1 && covered && near(bw(u.box), bw(v.box)) && near(bh(u.box), bh(v.box));
+    });
+}
+
+/**
  * The shapes a node's drawing holds that are an underlay or a halo, not its body: a see-through, unstroked fill drawn
  * before a smaller, opaque shape of the node and reaching past it by the same padding on every side (Cytoscape.js's
- * `underlay-*`). Neither its size, nor its color, nor an outline is the node's.
+ * `underlay-*`), or drawn just before an opaque copy of itself, off its spot (Cytoscape.js's `ghost`: json-cyjs-synth-nodes
+ * n78). Neither its size, nor its color, nor an outline is the node's.
  * @param shapes - the node's shapes
  * @returns the underlays
  */
@@ -225,6 +270,10 @@ export function underlaysOf(shapes: readonly Prim[]): Set<Prim> {
     const body = (p: Prim): boolean => p.kind !== "image" && p.tag !== PAINTED_OUTLINE;
     const out = new Set<Prim>();
     for (const u of shapes) {
+        if (shadowOf(u, shapes, body)) {
+            out.add(u);
+            continue;
+        }
         if (!body(u) || u.stroke !== null || u.fill === null || u.fill.opacity >= 1) {
             continue;
         }
@@ -236,7 +285,16 @@ export function underlaysOf(shapes: readonly Prim[]): Set<Prim> {
                 return false;
             }
             const pad = [v.box.x0 - u.box.x0, v.box.y0 - u.box.y0, u.box.x1 - v.box.x1, u.box.y1 - v.box.y1];
-            return Math.min(...pad) >= 1 && Math.max(...pad) - Math.min(...pad) <= Math.max(1, 0.1 * Math.min(...pad));
+            const ghost =
+                v.index === u.index + 1 &&
+                v.fill?.color === u.fill?.color &&
+                Math.abs(bw(u.box) - bw(v.box)) <= 0.5 &&
+                Math.abs(bh(u.box) - bh(v.box)) <= 0.5 &&
+                Math.max(...pad.map(Math.abs)) >= 1;
+            return (
+                ghost ||
+                (Math.min(...pad) >= 1 && Math.max(...pad) - Math.min(...pad) <= Math.max(1, 0.1 * Math.min(...pad)))
+            );
         });
         if (over) {
             out.add(u);
@@ -308,6 +366,30 @@ function piecesFirst(shapes: readonly Prim[]): Prim | null {
     return fills.some((s) => area(s.box) < 0.95 * whole) ? [...fills].sort((a, b) => a.index - b.index)[0] : null;
 }
 
+/**
+ * The line a reader sees along an outline: a narrower one drawn over it down the same path (yFiles' bevel, a line of 1
+ * over a lighter one of 2), which leaves the wider only a halo either side. A line under half as wide is the gap of a
+ * double line (Cytoscape.js's `double` border, a third of its width), whose outline is the wider.
+ * @param line - the outline
+ * @param shapes - the node's shapes
+ * @returns the narrower line drawn over it, else the outline
+ */
+export function lineOnTop(line: Prim | undefined, shapes: readonly Prim[]): Prim | undefined {
+    const width = line?.stroke?.width;
+    if (line === undefined || width === undefined) {
+        return line;
+    }
+    const along = (s: Prim): boolean =>
+        s.index > line.index &&
+        s.fill === null &&
+        s.stroke !== null &&
+        s.stroke.width < width &&
+        s.stroke.width >= width / 2 &&
+        s.points.length === line.points.length &&
+        s.points.every(([x, y], i) => Math.hypot(x - line.points[i][0], y - line.points[i][1]) <= 0.01);
+    return shapes.filter(along).at(-1) ?? line;
+}
+
 /** The node shapes whose outline is not their box's, nor an ellipse in it: a line ends on their slanted sides. */
 const SLANTED: ReadonlySet<PShape> = new Set(["triangle", "diamond", "hexagon", "octagon"]);
 
@@ -341,6 +423,13 @@ function toOutline(p: Pt, outline: readonly Pt[]): number {
 /** How much of a node's box, and of a picture's, the two share for the picture to be the node's face. */
 const FACE_COVERED = 0.9;
 
+/**
+ * How much of a node's largest shape another of its shapes covers to count toward its box: half, a hair under so a part
+ * drawn exactly half as large counts whatever the file's coordinates round to (Graphviz's `fivepoverhang` and
+ * `threepoverhang` bars, 24 and 12 wide: the same two bars, 0.5 by a float's rounding either way).
+ */
+const PART_OF_BODY = 0.499;
+
 /** A node built from the primitives that draw it. */
 function nodeFrom(
     id: string,
@@ -357,25 +446,41 @@ function nodeFrom(
     // zigzag spikes past a small node) is its line, not its extent
     const rest = all.filter((s) => s.tag !== PAINTED_OUTLINE);
     const reach = rest.length === 0 ? Infinity : 1.25 * Math.max(bw(rest[0].box), bh(rest[0].box));
-    const sorted = all.filter((s) => s.tag !== PAINTED_OUTLINE || Math.max(bw(s.box), bh(s.box)) <= reach);
+    // a wave's swing is the line's on either axis: 38 px tall round a 48 x 18 hexagon (cx2-syn-mappings 195)
+    const swings = (s: Prim): boolean =>
+        rest.length > 0 &&
+        (s.stroke?.dashClass === "zigzag" || s.stroke?.dashClass === "sinewave") &&
+        (bw(s.box) > 1.25 * bw(rest[0].box) || bh(s.box) > 1.25 * bh(rest[0].box));
+    const sorted = all.filter(
+        (s) => s.tag !== PAINTED_OUTLINE || (Math.max(bw(s.box), bh(s.box)) <= reach && !swings(s)),
+    );
     const body = sorted[0];
     // an image drawn over a node (a custom graphic) has no outline of its own: the shape is the largest drawn one
     // and an outline drawn as a fill of its own (`outlinePaintedAsFill`) says nothing of the shape: its body does
     const outline =
         sorted.find((s) => s.kind !== "image" && s.tag !== PAINTED_OUTLINE) ?? sorted.find((s) => s.kind !== "image");
     // and a table's rows, however short each is: the table is their union (#5347)
-    const box = body
-        ? union(sorted.filter((s) => area(s.box) >= 0.5 * area(body.box) || rows.has(s)).map((s) => s.box))
+    const drawnBox = body
+        ? union(sorted.filter((s) => area(s.box) >= PART_OF_BODY * area(body.box) || rows.has(s)).map((s) => s.box))
         : union(texts.map((t) => t.box));
+    // its body's, and half the wave's line round it, as any border drawn on the body's outline reaches
+    const grow = (all.find((s) => s.tag === PAINTED_OUTLINE && swings(s))?.stroke?.width ?? 0) / 2;
+    const box = {
+        x0: drawnBox.x0 - grow,
+        y0: drawnBox.y0 - grow,
+        x1: drawnBox.x1 + grow,
+        y1: drawnBox.y1 + grow,
+    };
     // a fill over no area paints nothing: Cytoscape draws a 1 x 1 anchor node with a 1 px border as a
     // shape of size 0, its round-capped outline a dot and its fill nowhere
     const filled = piecesFirst(sorted) ?? sorted.find((s) => s.fill !== null && area(s.box) > 0);
     // of several outlines, the one centered on the body (a line of dots passing the node is not its outline)
     const at = body ?? all[0];
     const off = (s: Prim): number => (at ? Math.hypot(cx(s.box) - cx(at.box), cy(s.box) - cy(at.box)) : 0);
-    const stroked = all
+    const strokedFirst = all
         .filter((s) => s.stroke !== null)
         .sort((a, b) => off(a) - off(b) || area(b.box) - area(a.box) || a.index - b.index)[0];
+    const stroked = lineOnTop(strokedFirst, all);
     // a gradient painted as a picture over the node's whole face (Cytoscape desktop's gradient custom graphics) is the
     // node's fill as a reader sees it, not a picture on it
     const overlap = (a: PBox, b: PBox): number =>
@@ -392,17 +497,31 @@ function nodeFrom(
             ? null
             : { color: painted.gradient.stops[0]?.color ?? "#000000", opacity: 1, gradient: painted.gradient };
     const pictures = shapes.filter((s) => s.kind === "image" && s !== painted).map((s) => s.box);
+    const faces =
+        piecesFirst(sorted) === null
+            ? []
+            : sorted.flatMap((s) =>
+                  s.fill === null || s.kind === "image" ? [] : [{ box: s.box, color: s.fill.color }],
+              );
     const shape = outline && area(outline.box) > 0 ? shapeOf(outline) : null;
+    const nodeFill = paintedFill ?? filled?.fill ?? null;
+    const bands = shapes.flatMap((s) =>
+        s.uncut !== undefined && s.fill !== null && s.fill.color !== nodeFill?.color
+            ? [{ box: s.box, color: s.fill.color }]
+            : [],
+    );
     const node: PNode = {
         id,
         ...(pictures.length > 0 ? { pictures } : {}),
+        ...(faces.length > 0 ? { faces } : {}),
+        ...(bands.length > 0 ? { bands } : {}),
         cx: cx(box),
         cy: cy(box),
         w: bw(box),
         h: bh(box),
         // a dot (an outline of no size, drawn by its round-capped stroke) has no shape to read
         shape,
-        fill: paintedFill ?? filled?.fill ?? null,
+        fill: nodeFill,
         stroke: stroked?.stroke ?? null,
         ring:
             ringPrim === null || ringPrim.stroke === null
@@ -416,10 +535,21 @@ function nodeFrom(
                       ),
                   },
         label: mergeTexts(texts),
+        // a node the program draws as its words alone (Graphviz's unfilled plain, plaintext and none: a `<g
+        // class="node">` holding one `<text>`) is a text-only node, read as graphty's are (`facelessAsTexts`): its words,
+        // no node, unless the other side draws a node there (dot-real-happiness c, dot-real-linux-kernel LKD)
+        ...(drawn.length === 0 && texts.length > 0 ? { faceless: texts.map((t) => ({ ...t, owner: id })) } : {}),
         ...(drawn.length > 0 ? { order: Math.max(...drawn.map((p) => p.index)) } : {}),
+        ...((painted ?? filled) ? { fillOrder: (painted ?? filled)?.index } : {}),
     };
     if (outline !== undefined && shape !== null && SLANTED.has(shape) && outline.points.length >= 3) {
         slantedOutlines.set(node, outline.points);
+    }
+    // a figure with a dent (Pajek's man): its lines are cut, and what it hides judged, at its own outline
+    const figure =
+        outline?.closed === true && shape !== null ? figureOf(outline.fine ?? outline.points, node) : undefined;
+    if (figure !== undefined) {
+        node.figure = figure;
     }
     return node;
 }
@@ -475,6 +605,41 @@ function joinRuns(texts: readonly PText[], keepApart: (a: PText, b: PText) => bo
     return out;
 }
 
+/** How much of a fill's box an outline drawn round it covers (the same box, give or take a stroke). */
+const ROUND_THE_FILL = 0.9;
+
+/** How far apart, as a share of the shorter one's height, two texts' middles may sit and still be one row. */
+const ONE_ROW = 0.25;
+
+/**
+ * Texts in reading order: the level ones row by row, top to bottom (a text joins the row of the first one in it when
+ * their middles are under a quarter of a line apart, `ONE_ROW`), each row left to right; the turned ones after them
+ * (`byText`). Words drawn side by side on one row read left to right even where one sits a little lower than the
+ * others, as a reader reads them (graphty's edge label and its head and tail labels, each placed by a rule of its own,
+ * where Graphviz draws all three on one baseline: dot-specimen-edge-labels label-and-head-tail).
+ * @param texts - the texts
+ * @returns them, in reading order
+ */
+function readingOrder(texts: readonly PText[]): PText[] {
+    const sorted = [...texts].sort(byText);
+    const rows: PText[][] = [];
+    for (const t of sorted.filter((x) => x.rotation === 0)) {
+        const row = rows.at(-1);
+        if (
+            row !== undefined &&
+            Math.abs(cy(row[0].box) - cy(t.box)) <= ONE_ROW * Math.min(bh(row[0].box), bh(t.box))
+        ) {
+            row.push(t);
+        } else {
+            rows.push([t]);
+        }
+    }
+    return [
+        ...rows.flatMap((row) => row.sort((a, b) => a.x - b.x || a.y - b.y)),
+        ...sorted.filter((x) => x.rotation !== 0),
+    ];
+}
+
 /**
  * Lines of one label, drawn as separate text elements, as one text.
  * @param texts - the lines
@@ -485,7 +650,7 @@ export function mergeTexts(texts: readonly PText[], apart?: (a: PText, b: PText)
     if (texts.length === 0) {
         return null;
     }
-    const lines = joinRuns(texts, apart).sort(byText);
+    const lines = readingOrder(joinRuns(texts, apart));
     const first = lines[0];
     const box = union(lines.map((t) => t.box));
     return {
@@ -586,6 +751,18 @@ export function measureArrow(
         ...(end === "middle" || gap === null ? {} : { lineGap: gap }),
     };
 }
+
+/** How far inside a node's box a shape's middle must lie to be inside it, and not on its outline, in pixels. */
+const ON_OUTLINE_PX = 0.5;
+
+/** How near two strokes' ends lie to be one fork of an arrowhead drawn in strokes, in pixels. */
+const FORK_PX = 1;
+
+/** The heads a program draws in strokes: a bar, an open arrow's arms, a crow's foot's tines. */
+const STROKED_HEADS: ReadonlySet<ArrowShape> = new Set(["tee", "vee", "crow"]);
+
+/** How far back from its line's end a bar may stand, in its own lengths: yEd's white_delta_bar, 21 back and 16 long. */
+const BAR_REACH = 1.5;
 
 /** How far off its line's middle a head's point may lie and still meet the line, at least, in pixels. */
 const ON_LINE_PX = 1.5;
@@ -711,10 +888,10 @@ function endBack(pts: readonly Pt[], reach: number): Pt | undefined {
 const CAP_AXIS_AGREE = (5 * Math.PI) / 180;
 
 /**
- * The axis of a pointed cap symmetric about the line from a point through its tip: the unit direction from the point
- * to the cap's farthest point from it, when every point away from that tip lies well behind it (a box's or a tee's two
- * front corners do not, nor an inverted triangle's or a crow's) and the cap's middle (the centroid of its area, which
- * a repeated closing point does not move) lies on that line, within CAP_AXIS_AGREE.
+ * The axis of a pointed cap symmetric about the line from a point through its tip: the unit direction from the cap's
+ * middle (the centroid of its area, which a repeated closing point does not move) to its farthest point from the point,
+ * when every point away from that tip lies well behind it (a box's or a tee's two front corners do not, nor an inverted
+ * triangle's or a crow's) and the middle lies on the line from the point to the tip, within CAP_AXIS_AGREE.
  * @param pts - the cap's points
  * @param end - the point
  * @returns the direction, or null for a cap that is not so
@@ -735,7 +912,13 @@ function pointedAxis(pts: readonly Pt[], end: Pt): Pt | null {
     const mid = areaCentroid(pts);
     const off =
         mid === null ? Math.PI : Math.abs(Math.atan2(mid[1] - end[1], mid[0] - end[0]) - Math.atan2(axis[1], axis[0]));
-    return pointed && Math.min(off, 2 * Math.PI - off) <= CAP_AXIS_AGREE ? axis : null;
+    if (mid === null || !pointed || Math.min(off, 2 * Math.PI - off) > CAP_AXIS_AGREE) {
+        return null;
+    }
+    // through its own middle: the point is only near the axis where a line's end is itself read roughly (a zigzag's
+    // fitted axis, cx-syn-mappings 342->345: 6 degrees off a flat diamond's, which makes no shape of it)
+    const own = Math.hypot(tip[0] - mid[0], tip[1] - mid[1]);
+    return own > 1e-9 ? [(tip[0] - mid[0]) / own, (tip[1] - mid[1]) / own] : axis;
 }
 
 /**
@@ -871,6 +1054,14 @@ function arrowFrom(p: Prim, path: readonly Pt[], end: ArrowEnd, background: stri
         color: filled ? (p.fill?.color ?? null) : (p.stroke?.color ?? null),
         ...(p.subpaths === undefined ? {} : { pieces: p.subpaths }),
     });
+    // a bar drawn as a stroke across the line (yEd's dash and t_shape) is solid, as long as its stroke is wide
+    if (arrow.shape === "tee" && p.stroke !== null && arrow.length < p.stroke.width) {
+        return { ...arrow, length: p.stroke.width, filled: true, color: p.stroke.color };
+    }
+    // a cross has no inside to fill: it is its strokes, whatever fill the program gave them (yEd black, yEd Live none)
+    if (arrow.shape === "cross" && p.stroke !== null) {
+        return { ...arrow, filled: true, color: p.stroke.color };
+    }
     // half an arrow drawn as a thin strip is one open stroked barb (Cytoscape desktop's HALF_TOP), not a filled wedge
     return arrow.shape === "half" && arrow.filled && strokedBarb(p.points) ? { ...arrow, filled: false } : arrow;
 }
@@ -1148,6 +1339,37 @@ const longestPath = (prims: readonly Prim[]): Prim | undefined => {
         .sort((a, b) => pathLength(b.points) - pathLength(a.points) || a.index - b.index)[0];
 };
 
+/**
+ * An edge's line drawn as one filled outline with no stroke (Graphviz's style=tapered, `taperedOutline`), as the line
+ * it draws: its axis, as wide as the outline at its widest, in its fill.
+ * @param part - the primitives the markup names one edge, none of them a line
+ * @returns the line and the outline it was read from, or null when none is drawn so
+ */
+function taperedLine(part: readonly Prim[]): { line: Prim; outline: Prim } | null {
+    for (const p of part) {
+        const band = p.kind === "shape" && p.fill !== null && p.stroke === null ? taperedOutline(p.points) : null;
+        if (band !== null && p.fill !== null) {
+            const line: Prim = {
+                ...p,
+                kind: "path",
+                closed: false,
+                points: band.route ?? band.ends,
+                fill: null,
+                stroke: {
+                    color: p.fill.color,
+                    opacity: p.fill.opacity,
+                    width: band.width ?? Number.NaN,
+                    dash: null,
+                    dashClass: band.dashClass,
+                    painted: true,
+                },
+            };
+            return { line, outline: p };
+        }
+    }
+    return null;
+}
+
 // A drawing's point lists are never changed once read, so what is measured along one is kept by the list: matching
 // a shape against every line's ends and middle asks again for each shape (json-vis-siblings: about 400 shapes against
 // 284 curves of 128 points each, measured afresh over 2 s of its 7 s story, past the capture's limit on a CI runner).
@@ -1244,6 +1466,43 @@ export function lineCapSize(e: Pick<PEdge, "stroke">): number {
 }
 
 /**
+ * How thin a shape is, however it is turned: the least of its extents square to each of its sides.
+ * @param pts - the shape's points
+ * @returns the extent
+ */
+function thinnest(pts: readonly Pt[]): number {
+    const across = pts.map(([x, y], i) => {
+        const [qx, qy] = pts[(i + 1) % pts.length];
+        const len = Math.hypot(qx - x, qy - y);
+        const offs = pts.map(([px, py]) => ((px - x) * (qy - y) - (py - y) * (qx - x)) / (len || 1));
+        return len > 1e-9 ? Math.max(...offs) - Math.min(...offs) : Infinity;
+    });
+    return Math.min(...across);
+}
+
+/**
+ * Whether a shape is the end of a line, painted in the line's own color and no wider than the line however it is turned
+ * (Cytoscape desktop closes a line under a diamond head with a notched square, which is 1.4 widths across its box when
+ * the line runs at 45 degrees): it is the line, not one of its arrowheads. A head of that color and box is wider than
+ * the line, or points away from the line's end (yEd Live's 8 x 6 head on a 5 px line, as thin as the line across its
+ * slanted sides), and stays a head.
+ * @param p - the shape
+ * @param e - the line
+ * @param end - the end of the line nearest the shape
+ * @returns true for the line's end
+ */
+function lineEndPiece(p: Prim, e: Pick<PEdge, "stroke">, end: Pt): boolean {
+    const size = lineCapSize(e);
+    return (
+        p.fill !== null &&
+        p.fill.color === e.stroke?.color &&
+        Math.max(bw(p.box), bh(p.box)) <= Math.SQRT2 * size &&
+        thinnest(p.points) <= size &&
+        pointedAxis(p.points, end) === null
+    );
+}
+
+/**
  * Where an edge's line meets the node at one end: its end point, or, for a line drawn on to the node's center
  * under the node (vis-network draws each edge from center to center and its arrowhead at the node's outline), where
  * it leaves the node's box, beside which the arrowhead sits.
@@ -1310,21 +1569,71 @@ function offPath(q: Pt, pts: readonly Pt[]): number {
     return best;
 }
 
+/** How far apart, in px, two lines between one pair of nodes are drawn to be one line to a reader (`oneRoute`). */
+const ONE_ROUTE_PX = 1;
+
+/**
+ * Whether two lines of one pair of nodes are drawn over one another: one lies along the other, either way round.
+ * yEd stops a line at the back of its arrowhead, so two drawn together may differ in length by a head's length, which
+ * `sameRoute` reads as lines apart (graphml-synthetic-edges n13 -> n14: 6.5 px longer, 0.03 px off).
+ * @param a - one line
+ * @param b - the other
+ * @returns true when they share a route
+ */
+function oneRoute(a: PEdge, b: PEdge): boolean {
+    const along = (x: PEdge, y: PEdge): boolean => x.points.every((q) => offPath(q, y.points) <= ONE_ROUTE_PX);
+    return along(a, b) || along(b, a);
+}
+
 const endOf = (e: PEdge, end: "source" | "target"): Pt =>
     end === "source" ? e.points[0] : (e.points.at(-1) ?? e.points[0]);
 
 /**
- * How far a shape's nearest point is from where a line drawn on under its node leaves the node.
+ * How far a shape comes, at its nearest, to where a line drawn on under its node leaves the node: by its corners, or,
+ * `across`, by its sides and, for a shape lying across the line there, by its front measured along the line. A head
+ * that meets the node with a flat side (vis-network's bar, box and inv_triangle) touches it between two corners; one
+ * whose front spans the line with nothing on it (vis-network's crow, its tines either side and its notch empty)
+ * touches it beside the line.
  * @param p - the shape
  * @param e - the edge
  * @param end - which end
  * @param nodes - the drawn nodes
+ * @param across - whether to measure by its sides and its front rather than its corners
  * @returns the distance
  */
-function tipGap(p: Prim, e: PEdge, end: "source" | "target", nodes: readonly PNode[]): number {
+function tipGap(p: Prim, e: PEdge, end: "source" | "target", nodes: readonly PNode[], across = false): number {
     const id = end === "source" ? e.source : e.target;
     const q = drawnEnd(e.points, end, nodeById(nodes, id));
-    return Math.min(...p.points.map((v) => Math.hypot(v[0] - q[0], v[1] - q[1])));
+    // a picture has no outline points: its tip is wherever its box meets the end (vis-network's image arrows)
+    if (p.kind === "image") {
+        return toBox(q, p.box);
+    }
+    if (!across) {
+        return Math.min(...p.points.map((v) => Math.hypot(v[0] - q[0], v[1] - q[1])));
+    }
+    return Math.min(offPath(q, p.closed ? [...p.points, p.points[0]] : p.points), frontGap(p.points, e, end, q));
+}
+
+/**
+ * How far a shape lying across a line stops short of a point on the line, or runs past it, measured along the line.
+ * @param points - the shape's points
+ * @param e - the edge
+ * @param end - which end
+ * @param q - the point on the line
+ * @returns the distance, or infinity for a shape wholly to one side of the line
+ */
+function frontGap(points: readonly Pt[], e: PEdge, end: "source" | "target", q: Pt): number {
+    const far = end === "source" ? (e.points.at(-1) ?? q) : e.points[0];
+    const len = Math.hypot(far[0] - q[0], far[1] - q[1]);
+    if (len < 1e-9) {
+        return Number.POSITIVE_INFINITY;
+    }
+    const [ux, uy] = [(far[0] - q[0]) / len, (far[1] - q[1]) / len];
+    const side = points.map((v) => (v[1] - q[1]) * ux - (v[0] - q[0]) * uy);
+    if (!(Math.min(...side) < 0 && Math.max(...side) > 0)) {
+        return Number.POSITIVE_INFINITY;
+    }
+    return Math.abs(Math.min(...points.map((v) => (v[0] - q[0]) * ux + (v[1] - q[1]) * uy)));
 }
 
 /**
@@ -1442,10 +1751,15 @@ function oneSided(stroke: readonly Pt[], path: readonly Pt[], end: "source" | "t
  * @param stroke - the stroke's points
  * @param e - the edge
  * @param end - which end, or the middle
+ * @param reach - how far back from the end its middle may lie, in lengths of its chord
  * @returns true for a stroke that caps the end
  */
-function capsAcross(stroke: readonly Pt[], e: PEdge, end: ArrowEnd): boolean {
-    const run = end === "source" ? e.points : [...e.points].reverse();
+function capsAcross(stroke: readonly Pt[], e: PEdge, end: ArrowEnd, reach = 1, nodes: readonly PNode[] = []): boolean {
+    const run = end === "source" ? [...e.points] : [...e.points].reverse();
+    // a line drawn on to its node's center is capped where it leaves the node (vis-network's curve and inv_curve)
+    if (end !== "middle") {
+        run[0] = drawnEnd(e.points, end, nodeById(nodes, end === "source" ? e.source : e.target));
+    }
     // a cap part-way along the line (vis-network's middle curve) spans the line at its middle, along the longer of the
     // two runs either side of it
     const [q, back] = end === "middle" ? middleAxis(e.points) : [run[0], run[Math.min(1, run.length - 1)]];
@@ -1458,7 +1772,7 @@ function capsAcross(stroke: readonly Pt[], e: PEdge, end: ArrowEnd): boolean {
     }
     const across = Math.abs(((b[0] - a[0]) * (back[0] - q[0]) + (b[1] - a[1]) * (back[1] - q[1])) / (chord * dir));
     const middle = Math.hypot((a[0] + b[0]) / 2 - q[0], (a[1] + b[1]) / 2 - q[1]);
-    return across < 0.3 && middle <= chord;
+    return across < 0.3 && middle <= reach * chord;
 }
 
 /**
@@ -1541,10 +1855,17 @@ export function arrowheadEdge(
     // A shape holding a node's center, or centered in a node and half its size, is part of the node's drawing. A flat
     // node's size is not its thickness: vis-network's 5 px arrowheads lying over a neighbour's 26 x 7 box, drawn after
     // every node, are their lines' (json-vis-siblings, 31 of 284 read as free shapes)
+    // Two arms drawn out and back have no inside to hold anything: a plain head as wide as the small node it meets only
+    // spans its middle (gml-synthetic-coverage, 29->40).
+    const armsOnly = p.closed && p.points.length > 2 && areaCentroid(p.points) === null;
     if (
         !lineEnd &&
+        !armsOnly &&
         nodes.some(
-            (n) => inside([n.cx, n.cy], p.box) || (inside(c, boxOfNode(n)) && size >= 0.5 * Math.sqrt(n.w * n.h)),
+            (n) =>
+                inside([n.cx, n.cy], p.box) ||
+                // its middle on the outline is its line's end, not the node's inside (yEd's transparent_circle)
+                (inside(c, boxOfNode(n), -ON_OUTLINE_PX) && size >= 0.5 * Math.sqrt(n.w * n.h)),
         )
     ) {
         return null;
@@ -1614,14 +1935,14 @@ export function arrowheadEdge(
     // edges drawn over one another, a line's two ends) go by the nearest tip
     const mid = (p.closed ? areaCentroid(p.points) : null) ?? c;
     // both searches below measure the same tips and the same distances off each line: each is measured once
-    const tips = new Map<PEdge, { source?: number; target?: number }>();
-    const tipOf = (e: PEdge, end: "source" | "target"): number => {
+    const tips = new Map<PEdge, Partial<Record<string, number>>>();
+    const tipOf = (e: PEdge, end: "source" | "target", across: boolean): number => {
         let byEnd = tips.get(e);
         if (byEnd === undefined) {
             byEnd = {};
             tips.set(e, byEnd);
         }
-        return (byEnd[end] ??= tipGap(p, e, end, nodes));
+        return (byEnd[`${end}${String(across)}`] ??= tipGap(p, e, end, nodes, across));
     };
     const offs = new Map<PEdge, number>();
     const offOf = (e: PEdge): number => {
@@ -1632,26 +1953,40 @@ export function arrowheadEdge(
         }
         return d;
     };
-    const onLine = centerLines
-        ? nearestEnd(edges, (e, end) => (tipOf(e, end) <= 3 ? offOf(e) : Number.POSITIVE_INFINITY), Number.MAX_VALUE, [
-              "source",
-              "target",
-          ])
-        : null;
-    const best =
-        (onLine === null
+    const touching = (across: boolean): { e: PEdge; end: ArrowEnd } | null => {
+        const onLine = nearestEnd(
+            edges,
+            (e, end) => (tipOf(e, end, across) <= 3 ? offOf(e) : Number.POSITIVE_INFINITY),
+            Number.MAX_VALUE,
+            ["source", "target"],
+        );
+        return onLine === null
             ? null
             : nearestEnd(
                   edges,
                   (e, end) => {
-                      const tip = tipOf(e, end);
+                      const tip = tipOf(e, end, across);
                       return tip <= 3 && offOf(e) <= onLine.d + 0.5 ? tip : Number.POSITIVE_INFINITY;
                   },
                   3,
                   ["source", "target"],
-              )) ??
+              );
+    };
+    // by a corner first; only a head no line's end touches at a corner, and no line's middle it points at, is measured
+    // by its sides and its front (a bar, a box, a crow at the node's outline): a neighbor's head at a crowded node lies
+    // with a side by many ends (json-vis-siblings), a middle cap's base across its line by the source
+    const best =
+        (centerLines ? touching(false) : null) ??
         pointed ??
-        (held || middle === null || (ends !== null && ends.d < middle.d) ? ends : middle);
+        (centerLines ? touching(true) : null) ??
+        // a cap within reach of an end that does not reach its line's middle is that end's, stood back from it: on a
+        // short line yEd's circle or bar in a row sits nearer the middle than the end (gml-specimen-arrows-p2), where a
+        // middle cap, however it is set on the middle, covers it
+        (held ||
+        middle === null ||
+        (ends !== null && (ends.d < middle.d || toBox(pointAlong(middle.e.points, 0.5), p.box) > 1))
+            ? ends
+            : middle);
     if (best === null) {
         return null;
     }
@@ -1667,6 +2002,98 @@ export function arrowheadEdge(
         return n !== undefined && toBox([n.cx, n.cy], p.box) <= 0.5 * Math.max(n.w, n.h) + 3;
     };
     return size > Math.max(pathLength(best.e.points), 12) && !capsShortLine() ? null : { e: best.e, end: best.end };
+}
+
+/**
+ * Whether a primitive is a stroke with no fill, open at its ends.
+ * @param p - the primitive
+ * @returns true for one
+ */
+function openStroke(p: Prim): boolean {
+    return p.kind === "path" && !p.closed && p.fill === null && p.stroke !== null;
+}
+
+/**
+ * The arrowheads a program draws as separate strokes at a line's end (yEd's `<line>`s and quadratic arms): strokes from
+ * one fork are one head (a crow's foot's three tines, a concave arrow's two arms), its outline each stroke drawn out from
+ * the fork and back, as a program spiking a filled shape draws it; a lone straight stroke across the end is a bar. A
+ * stroke of neither kind is left alone.
+ * @param strokes - the candidate strokes
+ * @param edges - the edges of the drawing
+ * @param nodes - its nodes
+ * @param centerLines - whether its lines run on to the nodes' centers
+ * @param drawnAt - where in the drawing each edge found by geometry was drawn
+ * @returns each head, its strokes and its outline as one primitive
+ */
+function strokedHeads(
+    strokes: readonly Prim[],
+    edges: readonly PEdge[],
+    nodes: readonly PNode[],
+    centerLines: boolean,
+    drawnAt: ReadonlyMap<PEdge, number>,
+): { e: PEdge; end: "source" | "target"; outline: Prim; parts: readonly Prim[] }[] {
+    const ends = (p: Prim): [Pt, Pt] => [p.points[0], p.points.at(-1) ?? p.points[0]];
+    const meet = (a: Prim, b: Prim): Pt | null =>
+        ends(a).find((q) => ends(b).some((r) => Math.hypot(q[0] - r[0], q[1] - r[1]) <= FORK_PX)) ?? null;
+    const outlined = (p: Prim, points: Pt[]): Prim => ({
+        ...p,
+        kind: "shape",
+        closed: true,
+        points,
+        box: boxOfPoints(points),
+    });
+    const byEnd = new Map<string, { e: PEdge; end: "source" | "target"; parts: Prim[] }>();
+    for (const p of strokes) {
+        // in its line's color: at a crowded node a stroke of another color is another line's head
+        const lines = edges.filter((e) => e.stroke?.color === p.stroke?.color);
+        const at = arrowheadEdge(p, lines, nodes, centerLines);
+        if (at !== null && at.end !== "middle") {
+            // of lines drawn over one another, the last drawn before it: a bar stood back from one line's end sits at
+            // the end of the line stopped short for another's head (graphml-synthetic-edges n16 -> n17)
+            const before = (o: PEdge): number => drawnAt.get(o) ?? p.index;
+            const e =
+                lines
+                    .filter(
+                        (o) =>
+                            o.source === at.e.source &&
+                            o.target === at.e.target &&
+                            before(o) < p.index &&
+                            oneRoute(o, at.e),
+                    )
+                    .sort((x, y) => before(x) - before(y))
+                    .at(-1) ?? at.e;
+            const key = `${e.id}\u0000${at.end}`;
+            const held = byEnd.get(key) ?? { e, end: at.end, parts: [] };
+            held.parts.push(p);
+            byEnd.set(key, held);
+        }
+    }
+    return [...byEnd.values()].flatMap(({ e, end, parts }) => {
+        const forked = parts.filter((p) => parts.some((q) => q !== p && meet(p, q) !== null));
+        const fork = forked.length >= 2 ? meet(forked[0], forked[1]) : null;
+        const bars = parts.filter(
+            (p) => !forked.includes(p) && p.points.length === 2 && capsAcross(p.points, e, end, BAR_REACH),
+        );
+        const heads = bars.map((p) => ({ e, end, outline: outlined(p, [...p.points, p.points[0]]), parts: [p] }));
+        if (fork === null) {
+            return heads;
+        }
+        const out = (p: Prim): Pt[] => {
+            const [a, b] = ends(p);
+            const fromFork = Math.hypot(a[0] - fork[0], a[1] - fork[1]) <= Math.hypot(b[0] - fork[0], b[1] - fork[1]);
+            return fromFork ? [...p.points] : [...p.points].reverse();
+        };
+        const points = forked.flatMap((p) => [...out(p), ...out(p).reverse()]);
+        return [
+            ...heads,
+            {
+                e,
+                end,
+                parts: forked,
+                outline: outlined(forked[0], points),
+            },
+        ];
+    });
 }
 
 /**
@@ -1864,6 +2291,12 @@ function undrawnEnds(guide: PScene, nodes: ReadonlyMap<string, PNode>, fit: Simi
  */
 const OWN_HEAD_REACH = 8;
 
+/** How many times longer than it is wide an arrowhead drawn alone, with no line, may be. */
+const HEAD_MOST_LONG = 4;
+
+/** The most of the sheet's longer side an arrowhead spans. */
+const HEAD_MOST = 0.5;
+
 /** The arrowheads drawn with a line, by the end each caps: its source's, its target's. */
 type OwnHeads = readonly [readonly Prim[], readonly Prim[]];
 
@@ -2019,9 +2452,145 @@ function placeUndrawnBodies(nodes: Map<string, PNode>, edges: readonly PEdge[]):
     }
 }
 
+/** A filled, unstroked shape: what Java's `fill3DRect` draws a body and each strip of its border as. */
+const flatFill = (p: Prim): boolean => p.kind === "shape" && p.fill !== null && p.stroke === null;
+
+/**
+ * The frame four shapes make, when they are a raised border: Java's `fill3DRect`, which yEd draws a UML class node and a
+ * 3D rectangle with, draws four strips of one thickness all round a body, a light one left and top and a dark one
+ * bottom and right (`graphml-libcitygml-mapping` CityObject: 1 px strips round a 154 x 26 body, 156 x 28 together, the
+ * size the file gives). One strip lies along each side of their box; a strip's own box is read from its sampled
+ * outline, which may fall a few percent short of its corners (a 208 px top strip reads 204.55).
+ * @param strips - the four shapes
+ * @returns the frame's outer box and its thickness, or null when they are none
+ */
+function raisedFrame(strips: readonly Prim[]): { box: PBox; thickness: number } | null {
+    if (strips.length !== 4 || !strips.every(flatFill)) {
+        return null;
+    }
+    const thin = (p: Prim): number => Math.min(bw(p.box), bh(p.box));
+    const thickness = thin(strips[0]);
+    const box = union(strips.map((p) => p.box));
+    const round = 0.01;
+    const near = (a: number, b: number): boolean => Math.abs(a - b) <= round;
+    const side = ({ box: b }: Prim): string | null => {
+        const tall = bh(b) > bw(b);
+        const spans = tall ? bh(b) >= 0.9 * bh(box) : bw(b) >= 0.9 * bw(box);
+        const [low, high] = tall ? [near(b.x0, box.x0), near(b.x1, box.x1)] : [near(b.y0, box.y0), near(b.y1, box.y1)];
+        return spans && low !== high ? `${tall ? "x" : "y"}${low ? "0" : "1"}` : null;
+    };
+    const sides = new Set(strips.map(side));
+    return thickness > 0 && !sides.has(null) && sides.size === 4 && strips.every((p) => near(thin(p), thickness))
+        ? { box, thickness }
+        : null;
+}
+
+/**
+ * The drawing with each raised border folded into its body, so a strip is not read as an arrowhead at a line stopping
+ * on it, and the body has its whole size. `associate` keeps the strips as strays: they are drawn, and graphty's flat box
+ * does not draw them. The body is inside the frame, drawn just before it, or
+ * under it at the frame's own size, drawn before the node's label (yEd's 3D rectangle in GML, gml-synthetic-coverage
+ * v10: an 80 x 40 body, the label, then the strips along the body's edge). Strips round no body are left as they are.
+ * @param prims - the oracle's primitives
+ * @returns the primitives, each raised body at its whole size and its strips gone
+ */
+export function foldRaisedBorders(prims: readonly Prim[]): Prim[] {
+    const out: Prim[] = [];
+    const same = (a: PBox, b: PBox, by: number): boolean =>
+        [a.x0 + by - b.x0, a.y0 + by - b.y0, b.x1 - a.x1 + by, b.y1 - a.y1 + by].every((d) => Math.abs(d) <= 0.01);
+    for (let i = 0; i < prims.length; i++) {
+        const frame = raisedFrame(prims.slice(i, i + 4));
+        const at =
+            frame === null
+                ? -1
+                : out.findIndex(
+                      (p) => flatFill(p) && (same(frame.box, p.box, 0) || same(frame.box, p.box, frame.thickness)),
+                  );
+        if (frame === null || at < 0) {
+            out.push(prims[i]);
+            continue;
+        }
+        const body = out[at];
+        const [sx, sy] = [bw(frame.box) / bw(body.box), bh(frame.box) / bh(body.box)];
+        const [mx, my] = [cx(frame.box), cy(frame.box)];
+        const points = body.points.map(([x, y]): Pt => [mx + (x - mx) * sx, my + (y - my) * sy]);
+        out[at] = { ...body, box: frame.box, points };
+        i += 3;
+    }
+    return out;
+}
+
+/**
+ * Whether three shapes are a two-part bevel: a flat lower half, an upper half over it by a pixel at most, and a line
+ * inside the two.
+ * @param lower - the first shape
+ * @param upper - the next
+ * @param line - the one after it
+ * @returns true for such shapes
+ */
+function areBevelHalves(lower: Prim, upper: Prim, line: Prim | undefined): boolean {
+    const halves = [lower, upper].every((p) => p.tag === "path" && p.stroke === null && p.fill !== null);
+    const aligned =
+        Math.abs(lower.box.x0 - upper.box.x0) <= 0.01 &&
+        Math.abs(lower.box.x1 - upper.box.x1) <= 0.01 &&
+        upper.box.y1 >= lower.box.y0 &&
+        upper.box.y1 - lower.box.y0 <= 1.5;
+    if (!halves || !aligned || lower.fill?.gradient !== null || line?.fill !== null || line.stroke === null) {
+        return false;
+    }
+    const { box } = line;
+    return box.x0 > lower.box.x0 && box.x1 < lower.box.x1 && box.y0 > upper.box.y0 && box.y1 < lower.box.y1;
+}
+
+/**
+ * The drawing with each two-part bevel read as the one body it is: yEd paints its BevelNode family as a flat lower half
+ * and, over it, an upper half in a ramp, the two overlapping by a pixel, with the node's line inside them. Neither is
+ * the node, and alone each is a box half its size. Two such halves become a whole body painted as both were.
+ * @param prims - the oracle's primitives
+ * @returns the primitives, each bevel's two halves one body
+ */
+export function foldBevelHalves(prims: readonly Prim[]): Prim[] {
+    const out: Prim[] = [];
+    for (let i = 0; i < prims.length; i++) {
+        const [lower, upper, line] = [prims[i], prims[i + 1], prims.at(i + 2)];
+        const ramp = upper?.fill?.gradient;
+        const halves = ramp !== null && ramp !== undefined && areBevelHalves(lower, upper, line);
+        if (!halves) {
+            out.push(lower);
+            continue;
+        }
+        const box = union([lower.box, upper.box]);
+        const seam = bh(upper.box) / bh(box);
+        const color = lower.fill?.color ?? "#000000";
+        const { squareCorner: _seam, ...body } = upper;
+        out.push({
+            ...body,
+            box,
+            points: [
+                ...upper.points.filter(([, y]) => y < lower.box.y0),
+                ...lower.points.filter(([, y]) => y > upper.box.y1),
+            ],
+            fill: {
+                color: upper.fill?.color ?? color,
+                opacity: upper.fill?.opacity ?? 1,
+                gradient: {
+                    ...ramp,
+                    stops: [
+                        ...ramp.stops.map((s) => ({ ...s, offset: s.offset * seam })),
+                        { color, opacity: 1, offset: seam },
+                        { color, opacity: 1, offset: 1 },
+                    ],
+                },
+            },
+        });
+        i += 1;
+    }
+    return out;
+}
+
 /**
  * Associates an oracle's primitives with graph elements.
- * @param prims - the oracle's primitives (`readSvgPrimitives`)
+ * @param primitives - the oracle's primitives (`readSvgPrimitives`)
  * @param width - the oracle's rendered width
  * @param height - the oracle's rendered height
  * @param guide - graphty's drawing of the same file, in graphty pixels
@@ -2031,12 +2600,15 @@ function placeUndrawnBodies(nodes: Map<string, PNode>, edges: readonly PEdge[]):
  * @returns the oracle scene
  */
 export function associate(
-    prims: readonly Prim[],
+    primitives: readonly Prim[],
     width: number,
     height: number,
     guide: PScene,
     options: { ownLayout?: boolean } = {},
 ): Association {
+    const prims = foldBevelHalves(foldRaisedBorders(primitives));
+    const kept = new Set(prims.map((p) => p.index));
+    const strips = primitives.filter((p) => !kept.has(p.index));
     const used = new Set<number>();
     const take = (p: Prim): Prim => {
         used.add(p.index);
@@ -2115,7 +2687,9 @@ export function associate(
                 const dress = new Set(whole.filter((p) => labelDress(p, whole)));
                 const part = whole.filter((p) => !dress.has(p));
                 const segmented = segmentedLine(part);
-                const line = segmented?.line ?? longestPath(part);
+                // with no line drawn, a line drawn as one filled outline (Graphviz's style=tapered) is the line
+                const tapered = segmented === null && longestPath(part) === undefined ? taperedLine(part) : null;
+                const line = tapered?.line ?? segmented?.line ?? longestPath(part);
                 if (line === undefined) {
                     continue;
                 }
@@ -2123,7 +2697,7 @@ export function associate(
                 const pairId = `${ends[0]}->${ends[1]}`;
                 const k = edgeCount.get(pairId) ?? 0;
                 edgeCount.set(pairId, k + 1);
-                const heads = part.filter((p) => p !== line && p.kind === "shape");
+                const heads = part.filter((p) => p !== line && p !== tapered?.outline && p.kind === "shape");
                 let { points } = line;
                 const endOf = (h: Prim): "source" | "target" => {
                     const c: Pt = [cx(h.box), cy(h.box)];
@@ -2217,13 +2791,20 @@ export function associate(
                 continue;
             }
             ps.forEach(take);
+            // a fill drawn in pieces under an unfilled outline (Graphviz's striped cluster: a stripe per color, then
+            // the outline over them) is the group's fill, its first color, as a node's is (`piecesFirst`)
+            const first = box.fill === null ? piecesFirst(ps.filter((p) => p !== box && p.kind === "shape")) : null;
+            const pieces = first === null ? [] : ps.filter((p) => p !== box && p.kind === "shape" && p.fill !== null);
             groups.push({
                 id: ps[0]?.hint?.id ?? id,
                 box: box.box,
-                fill: box.fill,
+                fill: first?.fill ?? box.fill,
                 stroke: box.stroke,
                 label: mergeTexts(ps.flatMap((p) => (p.text ? [p.text] : []))),
                 members: [],
+                ...(pieces.length > 0
+                    ? { faces: pieces.map((p) => ({ box: p.box, color: p.fill?.color ?? "#000000" })) }
+                    : {}),
             });
         }
     }
@@ -2373,13 +2954,20 @@ export function associate(
     }
     // a line drawn in pieces is no arrowhead (cys-syn-mappings 420->426: an open half circle at its end, read through
     // its double line to the far node, was taken for the edge)
-    const heads = free().filter(
-        (q) =>
-            q.kind === "shape" &&
-            q.lettering !== true &&
-            !painted.has(q) &&
-            !nodeList.some((n) => inside([n.cx, n.cy], q.box)),
-    );
+    const shapes = free().filter((q) => q.kind === "shape" && q.lettering !== true && !painted.has(q));
+    const heads = shapes.filter((q) => !nodeList.some((n) => inside([n.cx, n.cy], q.box)));
+    // a big head may lie over a small node, painted alone (cx-syn-mappings 408->414: 92 px over 411, 30 px across); a
+    // group's box, drawn after a line too, is outlined or holds its members
+    const overNode = shapes.filter((q) => {
+        const under = nodeList.filter((n) => inside([n.cx, n.cy], q.box));
+        return (
+            q.stroke === null &&
+            q.fill !== null &&
+            deltaE(q.fill.color, canvas) > 3 &&
+            under.length === 1 &&
+            Math.max(under[0].w, under[0].h) < Math.max(bw(q.box), bh(q.box))
+        );
+    });
     const gap = (a: PBox, b: PBox): number =>
         Math.hypot(Math.max(b.x0 - a.x1, 0, a.x0 - b.x1), Math.max(b.y0 - a.y1, 0, a.y0 - b.y1));
     // every node one of some shapes reaches, nearest first
@@ -2602,10 +3190,12 @@ export function associate(
     /** Where in the drawing each edge found by geometry was drawn: what is drawn first lies under what comes after. */
     const drawnAt = new Map<PEdge, number>();
     const arcs: { readonly p: Prim; readonly piece: PEdge | null }[] = [];
+    /** The strokes read as pieces of one node's drawing, which an arrowhead drawn in strokes may be. */
+    const strokes = new Map<Prim, PEdge>();
     // An edge's line a program drew as a filled band (Cytoscape desktop's zigzag, sine-wave, dotted, slashed and double
     // edges), its route the band's axis: one of the pairs graphty draws, between two nodes, read after the lines.
     const byIndex = new Map(prims.map((p) => [p.index, p]));
-    const headSet = new Set(heads);
+    const headSet = new Set([...heads, ...overNode]);
     // A program that draws each edge whole draws its arrowheads right after its line (Cytoscape desktop: the line, then
     // its source's and its target's arrowheads): of those, the ones by an end, within the line's width or a band's swing,
     // cap that end.
@@ -2615,15 +3205,24 @@ export function associate(
         const dot = lineCapSize(p);
         let caps = 0;
         for (let q = byIndex.get(p.index + 1); q !== undefined && caps < 2; q = byIndex.get(q.index + 1)) {
-            if (!headSet.has(q)) {
+            const end = lineEndPiece(q, p, toBox(a, q.box) <= toBox(b, q.box) ? a : b);
+            if (!end && !headSet.has(q)) {
                 break;
             }
             after.push(q);
-            caps += Math.max(bw(q.box), bh(q.box)) > dot ? 1 : 0;
+            caps += !end && Math.max(bw(q.box), bh(q.box)) > dot ? 1 : 0;
         }
         const reach = Math.max(OWN_HEAD_REACH, Number.isFinite(swing) ? swing : 0);
         const by = (end: Pt, other: Pt): Prim[] =>
-            after.filter((h) => toBox(end, h.box) <= reach && toBox(end, h.box) < toBox(other, h.box));
+            // by its outline: a half arrow leaning off its line has a box nearer the far end, if the line is short
+            // (cx-syn-mappings 408->414: a 33 px line under a 86 px barb); a shape along the whole line, at both its ends,
+            // caps neither (yEd's framed line, its frame drawn after the band)
+            after.filter(
+                (h) =>
+                    toBox(end, h.box) <= reach &&
+                    toOutline(end, h.points) < toOutline(other, h.points) &&
+                    (toBox(end, h.box) < toBox(other, h.box) || toOutline(other, h.points) > reach),
+            );
         return [by(a, b), by(b, a)];
     };
     const ownCaps = new Map<Prim, { e: PEdge; end: "source" | "target" }>();
@@ -2779,6 +3378,7 @@ export function associate(
             stroke: p.stroke,
             arrows: [],
             label: null,
+            ...(p.lineOutline === undefined ? {} : { outline: p.lineOutline }),
         };
         withPieces.push(edge);
         drawnAt.set(edge, p.index);
@@ -2797,8 +3397,14 @@ export function associate(
         ) {
             // a small curved open stroke beside one node may be an arrowhead drawn as a stroke (Cytoscape's open
             // half circle; vis-network's curve and inv_curve, a half circle larger than a small node), judged with the
-            // arrowheads below
+            // arrowheads below; one bent but not round is an arm of a head drawn in strokes from one fork (yEd's
+            // concave and convex arrows, two quadratic arms), judged with the stroked heads
             arcs.push({ p, piece: edge });
+            if (!strokedArc(p)) {
+                strokes.set(p, edge);
+            }
+        } else if (box === undefined && a === b) {
+            strokes.set(p, edge);
         }
     }
     // A self-loop a program draws as a whole circle on its node's outline (vis-network's selfReference) is a closed
@@ -2875,6 +3481,130 @@ export function associate(
         edges.splice(edges.indexOf(band), 1);
         withPieces.splice(withPieces.indexOf(band), 1);
     }
+    // An edge drawn as its heads alone: Cytoscape desktop stops a line at its heads' bases, so between two nodes nearer
+    // than its heads' lengths it draws no line, only the heads, one after the other (cx-radiation-bibliography: a blue
+    // edge's two circles between boxes 3.7 px apart at 148,727; a green edge's triangle between overlapping boxes at
+    // 184,239). A run of one or two filled shapes no line took, touching both nodes of a pair graphty draws that no line
+    // of the drawing has taken, is that edge: its route from one end of the run to the other, its line unpainted.
+    const lineless = heads.filter(
+        (q) => q.fill !== null && q.closed && !ownCaps.has(q) && !used.has(q.index) && !painted.has(q),
+    );
+    const linelessSet = new Set(lineless);
+    for (let i = 0; i < lineless.length; i++) {
+        const first = lineless[i];
+        const next = byIndex.get(first.index + 1);
+        const paired =
+            next !== undefined &&
+            linelessSet.has(next) &&
+            next.fill?.color === first.fill?.color &&
+            boxGap(first.box, next.box) <= Math.min(bw(first.box), bh(first.box), bw(next.box), bh(next.box));
+        const run = paired ? [first, next] : [first];
+        const mids = run.map((q): Pt => areaCentroid(q.points) ?? [cx(q.box), cy(q.box)]);
+        const farFrom = (q: Prim, from: Pt): Pt =>
+            q.points.reduce((best, p) =>
+                Math.hypot(p[0] - from[0], p[1] - from[1]) > Math.hypot(best[0] - from[0], best[1] - from[1])
+                    ? p
+                    : best,
+            );
+        // one head points at its node from its middle; two run from the far side of one to the far side of the other
+        const tip = farFrom(first, mids[0]);
+        const probe: Pt[] = paired
+            ? [farFrom(first, mids[1]), farFrom(next, mids[0])]
+            : [[mids[0][0] + (mids[0][0] - tip[0]) / 2, mids[0][1] + (mids[0][1] - tip[1]) / 2], tip];
+        const ends = endsOf(probe, first.fill?.color ?? "");
+        const union = run
+            .map((q) => q.box)
+            .reduce((u, b) => ({
+                x0: Math.min(u.x0, b.x0),
+                y0: Math.min(u.y0, b.y0),
+                x1: Math.max(u.x1, b.x1),
+                y1: Math.max(u.y1, b.y1),
+            }));
+        if (
+            ends === null ||
+            ends[0] === ends[1] ||
+            (guidePairs.get(pairOf(ends[0].id, ends[1].id)) ?? 0) <= 0 ||
+            // an edge the markup names is found already (gexf-graphology-rio ncs92->ncs93)
+            edges.filter((x) => pairOf(x.source, x.target) === pairOf(ends[0].id, ends[1].id)).length >=
+                guide.edges.filter((x) => pairOf(x.source, x.target) === pairOf(ends[0].id, ends[1].id)).length ||
+            ends.some((n) => boxGap(union, nodeBox(n)) > STUB_TOUCH) ||
+            // a head is a few times longer than it is wide at most; a long thin fill is a line drawn as one (Graphviz's
+            // tapered style, dot-specimen-edges-lines)
+            run.some((q, j) => {
+                const far = farFrom(q, mids[j]);
+                const len = Math.hypot(far[0] - mids[j][0], far[1] - mids[j][1]);
+                const u: Pt = len > 1e-9 ? [(far[0] - mids[j][0]) / len, (far[1] - mids[j][1]) / len] : [1, 0];
+                const along = q.points.map(([x, y]) => x * u[0] + y * u[1]);
+                const across = q.points.map(([x, y]) => -x * u[1] + y * u[0]);
+                return (
+                    Math.max(...along) - Math.min(...along) >
+                    HEAD_MOST_LONG * (Math.max(...across) - Math.min(...across))
+                );
+            })
+        ) {
+            continue;
+        }
+        // which end is the source is the file's: the way graphty runs the edge, where it runs it one way only; else a
+        // lone head's node is the target, and two heads keep the order they were read in
+        const way = (x: PNode, y: PNode): boolean => guideWays.has(`${x.id}\u0000${y.id}`);
+        const oneWay = way(ends[0], ends[1]) !== way(ends[1], ends[0]);
+        // A lone head's tip is on the outline of the node it caps, a border's half width out, even where it points
+        // back into the other: Cytoscape desktop aims it from the source's outline to the target's, which cross over
+        // between nodes nearer than the head is long (cx-radiation-bibliography 283->279: its tip 0.9 px outside 279's
+        // ellipse, pointing on into 283, 2.9 px inside its box). Where the tip lies about as near both outlines (552->612:
+        // 1.2 px off 552's box, 2.9 px off 612's ellipse), the drawing does not say, and the end graphty caps decides.
+        const onTip = nodesOn(tip, Infinity);
+        const tipGap = (n: PNode): number => onTip.find((x) => x.n === n)?.d ?? Infinity;
+        const [g0, g1] = [tipGap(ends[0]), tipGap(ends[1])];
+        const [from, to] = way(ends[0], ends[1]) ? ends : [ends[1], ends[0]];
+        const guideEnds = new Set(
+            guide.edges.find((x) => x.source === from.id && x.target === to.id)?.arrows.map((x) => x.end) ?? [],
+        );
+        const capsOne = oneWay && guideEnds.has("source") !== guideEnds.has("target");
+        const byGuide = guideEnds.has("target") ? to : from;
+        const nearer = g0 <= g1 ? ends[0] : ends[1];
+        const capped1 = Math.abs(g0 - g1) <= END_TIE && capsOne ? byGuide : nearer;
+        let [a, b]: [PNode, PNode] = paired ? ends : [capped1 === ends[0] ? ends[1] : ends[0], capped1];
+        if (oneWay && !way(a, b)) {
+            [a, b] = [b, a];
+        }
+        // a lone head's route runs along its axis, from its back to its tip or the other way; two heads' across them
+        // from a's side to b's
+        const dir: Pt = [b.cx - a.cx, b.cy - a.cy];
+        const along = (q: Pt): number => q[0] * dir[0] + q[1] * dir[1];
+        const all = run.flatMap((q) => q.points);
+        const across: Pt[] = [
+            all.reduce((m, q) => (along(q) < along(m) ? q : m)),
+            all.reduce((m, q) => (along(q) > along(m) ? q : m)),
+        ];
+        const lone = capped1 === b ? probe : reversedOf(probe);
+        const path = paired ? across : lone;
+        guidePairs.set(pairOf(a.id, b.id), (guidePairs.get(pairOf(a.id, b.id)) ?? 0) - 1);
+        const key = `${a.id}->${b.id}`;
+        const k = geoEdges.get(key) ?? 0;
+        geoEdges.set(key, k + 1);
+        const e: PEdge = {
+            id: `${key}#g${String(k)}`,
+            source: a.id,
+            target: b.id,
+            points: path,
+            stroke: null,
+            arrows: [],
+            label: null,
+        };
+        withPieces.push(e);
+        drawnAt.set(e, first.index);
+        edges.push(e);
+        // a lone head caps the node it points into; of two, the first is the source's (Cytoscape desktop draws an
+        // edge's source head, then its target's)
+        if (paired) {
+            ownCaps.set(first, { e, end: "source" });
+            ownCaps.set(next, { e, end: "target" });
+            i++;
+        } else {
+            ownCaps.set(first, { e, end: capped1 === b ? "target" : "source" });
+        }
+    }
     // a drawing whose lines mostly run on to the nodes' centers draws its arrowheads at the nodes' outlines
     const atCenter = (e: PEdge, end: "source" | "target"): boolean => {
         const n = nodes.get(end === "source" ? e.source : e.target);
@@ -2887,24 +3617,46 @@ export function associate(
         lines.filter((e) => atCenter(e, "source") && atCenter(e, "target")).length > 0.5 * lines.length;
     // arrowheads: small closed shapes at an edge's end -- not a box drawn tight behind words (a label's background
     // near an edge's end), which the labels take below
-    const wordsDrawn = free().flatMap((p) => (p.text === null ? [] : [p.text]));
+    const wordsDrawn = free().flatMap((p) => (p.text === null ? [] : [{ t: p.text, index: p.index }]));
     // the annotations graphty draws, carried into the oracle's frame: a shape under one is that annotation, judged as
     // such, even at a line's end (cx2-wp1449-tlr: a circle annotation where lines meet at an anchor)
     const annotated = frame === null ? [] : guide.strays.map((x) => carryBox(frame, x.box));
     const knockouts = new Map<string, { arrow: PArrow; box: PBox }>();
+    // arrowheads drawn in strokes; a stroke of one is no piece another arrowhead may be read onto (yEd's circle behind a
+    // bar, nearer the bar's ends than its line's)
+    const stroked = strokedHeads(
+        [...strokes.keys(), ...free().filter(openStroke)].filter((p) => !strokedArc(p)),
+        edges,
+        nodeList,
+        centerLines,
+        drawnAt,
+    );
+    const headPieces = new Set(stroked.flatMap((h) => h.parts).map((p) => strokes.get(p)));
+    const capped = withPieces.filter((e) => !headPieces.has(e));
+    const ownArrows = new Set<PArrow>();
     for (const p of free()) {
         const picture = p.kind === "image";
         // words drawn as glyph outlines beside an end (a custom graphic's label) are no arrowhead
         if (
             (p.kind !== "shape" && !picture) ||
             p.lettering === true ||
+            // a group's title bar across the sheet by an end (graphml-cla-checker-graph) is no head of any line
+            Math.max(bw(p.box), bh(p.box)) > HEAD_MOST * Math.max(width, height) ||
             annotated.some((b) => boxIoU(b, p.box) >= 0.5) ||
             noteHeads.has(p) ||
-            wordsDrawn.some((t) => t.sizePx > 0 && backsText(p, t))
+            // a box under words, drawn before them: tight round them, or the band they sit on across a node or group
+            // (graphml-open-archaeo's group band, read as the head of a line ending under it); a shape drawn over the
+            // words is still a head (gml-synthetic-coverage 38: a diamond over its node's label)
+            wordsDrawn.some(
+                ({ t, index }) =>
+                    t.sizePx > 0 &&
+                    index > p.index &&
+                    (backsText(p, t) || (within(t.box, p.box) && bandsGroup(p, t, p.box))),
+            )
         ) {
             continue;
         }
-        const best = ownCaps.get(p) ?? arrowheadEdge(p, withPieces, nodeList, centerLines);
+        const best = ownCaps.get(p) ?? arrowheadEdge(p, capped, nodeList, centerLines);
         // a picture is an arrowhead only centered on its line, as vis-network stands one there; a picture beside an
         // edge's end (an annotation's, a node's offset graphic) is not
         if (best === null || (picture && !centeredOnLine(p.box, best.e, best.end))) {
@@ -2922,7 +3674,7 @@ export function associate(
         // its own
         if (picture) {
             const { x0, y0, x1, y1 } = p.box;
-            const corners: Pt[] = [
+            const corners: readonly Pt[] = p.quad ?? [
                 [x0, y0],
                 [x1, y0],
                 [x1, y1],
@@ -2935,7 +3687,8 @@ export function associate(
         }
         // A cap no wider than the line itself (Cytoscape draws a line-wide dot for arrow shape
         // NONE) shows nothing beyond the line: it is part of the line, not an arrowhead.
-        if (Math.max(bw(p.box), bh(p.box)) > lineCapSize(best.e)) {
+        const lineEnd = best.end === "source" ? best.e.points[0] : best.e.points[best.e.points.length - 1];
+        if (Math.max(bw(p.box), bh(p.box)) > lineCapSize(best.e) && !lineEndPiece(p, best.e, lineEnd)) {
             const arrow = arrowFrom(p, best.e.points, best.end, canvas);
             // Cytoscape.js erases the canvas under a translucent edge's arrowhead before it paints it (cytoscape.js
             // 3.34.3 `drawArrowhead`: the same shape filled white under `destination-out`, which the SVG replay records
@@ -2950,10 +3703,18 @@ export function associate(
                 knockouts.set(key, { arrow, box: p.box });
             }
             best.e.arrows.push(arrow);
+            if (ownCaps.has(p)) {
+                ownArrows.add(arrow);
+            }
             if (best.end !== "middle") {
                 best.e.points = extendToTip(best.e.points, p.points, best.end);
             }
         }
+    }
+    // an end's own head comes first: a head some other line lost lands on the nearest end (a line Cytoscape desktop did
+    // not draw, its two heads meeting: cx2-syn-mappings 189->192)
+    for (const e of withPieces) {
+        e.arrows.sort((a, b) => Number(ownArrows.has(b)) - Number(ownArrows.has(a)));
     }
     // a small open stroke at an edge's end is its arrowhead, beside the line, which it does not carry on
     // a small curved open stroke no edge took, across an edge's end: that end's arrowhead drawn as a stroke (vis-network's
@@ -2964,7 +3725,11 @@ export function associate(
             arcs.push({ p, piece: null });
         }
     }
+    const forkedArms = new Set(stroked.flatMap((h) => (h.parts.length >= 2 ? h.parts : [])));
     for (const { p, piece } of arcs) {
+        if (forkedArms.has(p)) {
+            continue;
+        }
         const best = arrowheadEdge(
             p,
             withPieces.filter((e) => e !== piece),
@@ -2975,7 +3740,7 @@ export function associate(
             best !== null &&
             (best.end !== "middle" || piece === null) &&
             best.e.arrows.every((x) => x.end !== best.end) &&
-            capsAcross(p.points, best.e, best.end)
+            capsAcross(p.points, best.e, best.end, 1, nodeList)
         ) {
             if (piece === null) {
                 take(p);
@@ -2985,6 +3750,25 @@ export function associate(
             // curve bulges toward the node, its inv_curve away from it): hollow
             best.e.arrows.push(strokedArc(p) ? { ...arrow, shape: "half-circle", filled: false } : arrow);
         }
+    }
+    for (const head of stroked) {
+        const arrow = arrowFrom(head.outline, head.e.points, head.end, canvas);
+        // strokes meeting at a point with no head's shape are something else drawn by the line's end
+        if (!STROKED_HEADS.has(arrow.shape)) {
+            continue;
+        }
+        head.parts.filter((p) => free().includes(p)).forEach(take);
+        // a crow's foot's tines are strokes with no inside to leave hollow, as graphty's filled tines are
+        head.e.arrows.push(arrow.shape === "crow" ? { ...arrow, filled: true } : arrow);
+        head.e.points = extendToTip(head.e.points, head.outline.points, head.end);
+    }
+    // a row of parts reads from the line's end back, as graphty lists its caps
+    for (const e of new Set(stroked.map((h) => h.e))) {
+        const fromEnd = (a: PArrow): number => {
+            const q = endOf(e, a.end === "source" ? "source" : "target");
+            return a.at === undefined ? 0 : Math.hypot(a.at[0] - q[0], a.at[1] - q[1]);
+        };
+        e.arrows.sort((a, b) => fromEnd(a) - fromEnd(b));
     }
 
     // ---- labels by geometry: graphty's label text near the node it belongs to. Every line goes to
@@ -3108,6 +3892,11 @@ export function associate(
     // another between the same nodes (json-cyjs-tokyo's lines of two companies between stacked stations) each carry
     // their own words, and each of the oracle's lines there takes one of them.
     const pairWords = wordsByPair(guide.edges);
+    const pairLines = new Map<string, PEdge[]>();
+    for (const e of edges) {
+        const k = unorderedPair(e.source, e.target);
+        pairLines.set(k, [...(pairLines.get(k) ?? []), e]);
+    }
     const edgeCandidates = edges.flatMap((e, ei) => {
         const wants = pairWords.get(unorderedPair(e.source, e.target));
         if (e.label !== null || wants === undefined) {
@@ -3115,8 +3904,12 @@ export function associate(
         }
         // the whole label near the edge's middle, halfway along it: a straight line drawn as one segment has two
         // points, the middle one of which is its target end (cytoscapejs-specimen-edge-labels: each source label went
-        // to the edge whose target end it sat next to)
-        const mid = pointAlong(e.points, 0.5);
+        // to the edge whose target end it sat next to). Lines drawn over one another share one middle: where a line
+        // stops short of its arrowhead says nothing about the words, which `edgeCandidates` then give by paint order
+        const mid = pointAlong(
+            (pairLines.get(unorderedPair(e.source, e.target))?.find((o) => oneRoute(o, e)) ?? e).points,
+            0.5,
+        );
         // graphty's words for this very edge go before others within a pixel of as near: two lines drawn one over
         // the other between the same nodes, each label on the same spot, were told apart by sub-pixel noise
         // (json-cyjs-tokyo's 7634 -> 7635 and 7635 -> 7634, #5506)
@@ -3125,10 +3918,17 @@ export function associate(
             .filter((p) => wants.has(norm(p.text?.content ?? "")))
             .map((p) => {
                 const d = Math.hypot(cx(p.box) - mid[0], cy(p.box) - mid[1]);
-                return { ei, p, d, rank: d + (norm(p.text?.content ?? "") === own ? 0 : 1) };
+                // how far back in the drawing the line lies, none before the text counting as farthest
+                const at = drawnAt.get(e) ?? p.index;
+                const back = at < p.index ? p.index - at : Number.MAX_SAFE_INTEGER;
+                return { ei, p, d, rank: d + (norm(p.text?.content ?? "") === own ? 0 : 1), back };
             });
     });
-    edgeCandidates.sort((a, b) => a.rank - b.rank || a.p.index - b.p.index || a.ei - b.ei);
+    // Of lines drawn over one another, words go to the last drawn before them: nothing on the page tells two such lines
+    // apart, but a program that draws each edge whole draws an edge's label straight after its line and head
+    // (graphml-synthetic-edges: yEd's "label 0" on n4 -> n5, 0.02 px from either line, follows the line with the
+    // standard head that the file gives it, not the one with the diamond)
+    edgeCandidates.sort((a, b) => a.rank - b.rank || a.back - b.back || a.p.index - b.p.index || a.ei - b.ei);
     for (const c of edgeCandidates) {
         const e = edges[c.ei];
         const parts = runParts.get(c.p) ?? [c.p];
@@ -3167,6 +3967,16 @@ export function associate(
         e.label = mergeTexts(picked);
     }
 
+    // ---- labels drawn as glyph outlines: rows of lettering inside a node's box with no label of its own are its label,
+    // inside the smallest node that holds them (yEd's HTML labels, graphml-libcitygml-mapping)
+    for (const n of [...nodeList].sort((a, b) => a.w * a.h - b.w * b.h)) {
+        const rows = free().filter((p) => p.lettering === true && within(p.box, nodeBox(n)));
+        if (n.label === null && rows.length > 0) {
+            rows.forEach(take);
+            n.label = glyphLabel(rows);
+        }
+    }
+
     // ---- group boxes by geometry: a box-like closed shape around the centers of two or more drawn
     // nodes, each no wider and no taller than it (an edge drawn as a filled ribbon passes through
     // node centers but is thinner than the nodes, or encloses little of its box); a fill and an
@@ -3183,6 +3993,7 @@ export function associate(
             take(p);
             twin.fill ??= p.fill;
             twin.stroke ??= p.stroke;
+            twin.panel ??= p.panel;
             continue;
         }
         // inside the outline itself, not only its box: a wide edge drawn as a filled band has a box over the nodes it
@@ -3204,6 +4015,7 @@ export function associate(
                 box: p.box,
                 fill: p.fill,
                 stroke: p.stroke,
+                ...(p.panel === undefined ? {} : { panel: p.panel }),
                 label: null,
                 members: members.map((n) => n.id),
             });
@@ -3241,18 +4053,55 @@ export function associate(
             .filter((a) => a.kind === "shape")
             .map((a) => boxOfPoints([at(a.box.x0, a.box.y0), at(a.box.x1, a.box.y1)]));
     };
-    const labelled = [
-        ...nodeList.map((n) => ({ t: n.label, n })),
-        ...[...edges].sort((a, b) => compareIds(a.id, b.id)).map((e) => ({ t: e.label, n: undefined })),
-        ...[...groups].sort((a, b) => compareIds(a.id, b.id)).map((g) => ({ t: g.label, n: undefined })),
-    ].filter((x): x is { t: PText; n: PNode | undefined } => x.t !== null && x.t.sizePx > 0);
-    for (const { t, n } of labelled) {
+    // a background is painted before its words: a shape drawn over them is not behind them (the label box of the next
+    // node over a label beside it, graphml-synthetic-nodes label-sides-e; an arrowhead over a node's label,
+    // gml-synthetic-coverage 38). A label read from no text of the drawing has no such order.
+    const drawnWords = prims.filter((p) => p.text !== null);
+    const wordsFrom = (t: PText): number =>
+        Math.min(
+            ...drawnWords
+                .filter((p) => {
+                    // its own words, not another label's set over it
+                    const words = p.text?.content.trim() ?? "";
+                    return words !== "" && t.content.includes(words) && inside([cx(p.box), cy(p.box)], t.box);
+                })
+                .map((p) => p.index),
+        );
+    const labelled: { t: PText | null; n?: PNode; group?: PBox }[] = [
+        // a node's label band runs its node's width as a group's does (a closed yEd group, drawn as a node)
+        ...nodeList.map((n) => ({ t: n.label, n, group: nodeBox(n) })),
+        ...[...edges].sort((a, b) => compareIds(a.id, b.id)).map((e) => ({ t: e.label })),
+        ...[...groups].sort((a, b) => compareIds(a.id, b.id)).map((g) => ({ t: g.label, group: g.box })),
+    ];
+    for (const { t, n, group } of labelled) {
+        if (t === null || !(t.sizePx > 0)) {
+            continue;
+        }
         const framed = guideAnnotations(n, t);
+        const words = wordsFrom(t);
         const backs = free()
-            .filter((p) => p.kind === "shape" && backsText(p, t) && !framed.some((b) => boxIoU(b, p.box) >= 0.5))
+            .filter(
+                (p) =>
+                    p.kind === "shape" &&
+                    (p.index < words || p.fill === null) &&
+                    (backsText(p, t) || (group !== undefined && bandsGroup(p, t, group))) &&
+                    !framed.some((b) => boxIoU(b, p.box) >= 0.5),
+            )
             .sort((a, b) => area(a.box) - area(b.box) || a.index - b.index);
         const filled = backs.find((p) => p.fill !== null);
-        const bordered = backs.find((p) => p.stroke !== null && (filled === undefined || p.fill === null));
+        // the outline is the one drawn round the fill, else the smallest: a table's cell outlines are drawn inside its
+        // own (Graphviz's HTML-like table label, BORDER round CELLBORDER, the table's fill and outline one box), and
+        // stay shapes of their own, which graphty draws as its cells
+        // an outline drawn after the words is theirs only round their fill (Graphviz strokes a table's border after its
+        // cells' words: dot-specimen-edge-labels), not alone (the next label's box beside them)
+        const strokes = backs.filter(
+            (p) =>
+                p.stroke !== null &&
+                (filled === undefined || p.fill === null) &&
+                (p.index < words || (filled !== undefined && boxIoU(p.box, filled.box) >= ROUND_THE_FILL)),
+        );
+        const bordered =
+            strokes.find((p) => filled !== undefined && boxIoU(p.box, filled.box) >= ROUND_THE_FILL) ?? strokes[0];
         const parts = [filled, bordered].filter((p): p is Prim => p !== undefined);
         if (parts.length === 0) {
             continue;
@@ -3260,13 +4109,7 @@ export function associate(
         parts.forEach(take);
         // its shape as drawn along the words: a turned label's box turned back first
         const drawn = filled ?? parts[0];
-        const a = (-t.rotation * Math.PI) / 180;
-        const [ox, oy] = [cx(drawn.box), cy(drawn.box)];
-        const upright = drawn.points.map(([x, y]): Pt => [
-            ox + (x - ox) * Math.cos(a) - (y - oy) * Math.sin(a),
-            oy + (x - ox) * Math.sin(a) + (y - oy) * Math.cos(a),
-        ]);
-        const outline = shapeOf(t.rotation === 0 ? drawn : { ...drawn, points: upright, box: boxOfPoints(upright) });
+        const outline = shapeOf(t.rotation === 0 ? drawn : turnedBack(drawn, t.rotation));
         t.background = {
             box: union(parts.map((p) => p.box)),
             fill: filled?.fill ?? null,
@@ -3300,10 +4143,13 @@ export function associate(
             edges: [...edges].sort((a, b) => compareIds(a.id, b.id)),
             groups: [...groups].sort((a, b) => (a.id < b.id ? -1 : 1)),
             texts: rest.flatMap((p) => (p.text ? [p.text] : [])).sort(byText),
-            strays: rest.filter((p) => p.text === null).map(strayOf),
+            strays: [...rest.filter((p) => p.text === null), ...strips].map(strayOf),
         },
     };
 }
+
+/** The share of a group's side a band behind its label runs: a rounded group's band stops short of its outline. */
+const BAND_OF_GROUP = 0.9;
 
 /**
  * Whether a shape is the box drawn behind a label: it holds the label's middle and most of its words, and reaches past
@@ -3329,6 +4175,68 @@ function backsText(p: Prim, t: PText): boolean {
     );
 }
 
+/**
+ * A shape turned back by an angle about its middle: a turned label's box as drawn along its words.
+ * @param p - the shape
+ * @param degrees - the angle it is turned by
+ * @returns the shape, upright
+ */
+function turnedBack(p: Prim, degrees: number): Prim {
+    const a = (-degrees * Math.PI) / 180;
+    const [ox, oy] = [cx(p.box), cy(p.box)];
+    const points = p.points.map(([x, y]): Pt => [
+        ox + (x - ox) * Math.cos(a) - (y - oy) * Math.sin(a),
+        oy + (x - ox) * Math.sin(a) + (y - oy) * Math.cos(a),
+    ]);
+    return { ...p, points, box: boxOfPoints(points) };
+}
+
+/**
+ * Whether a shape is the box drawn behind a turned label in the label's own frame: tight round the words
+ * (`backsText`), and a box, rounded or not, once turned back by the label's angle (Cytoscape desktop's label
+ * background: cx-syn-mappings' M07, at 35.8 degrees, its rounded 41.3 x 21 box under the label's matrix). Turned, its
+ * bounds grow to about a small node's own.
+ * @param p - the shape
+ * @param t - the label
+ * @returns true for a turned label's background
+ */
+function backsTurnedLabel(p: Prim, t: PText): boolean {
+    if (t.rotation % 90 === 0 || p.kind !== "shape" || !p.closed || !backsText(p, t)) {
+        return false;
+    }
+    // read off its outline, not its tag: a rect element turned with the page is no box in the label's frame
+    const upright = shapeOf({ ...turnedBack(p, t.rotation), tag: "path" });
+    return upright === "rect" || upright === "roundrect";
+}
+
+/**
+ * Whether a shape is the band a group's label is drawn on: a filled box behind the words that runs the group's whole
+ * width, or height for a label down its side, and reaches past the words the other way no further than a label's
+ * background does (yEd's `autoSizePolicy="node_width"`: graphml-galaxy-lcms-workflow's green band under "Preprocessing").
+ * @param p - the shape
+ * @param t - the label
+ * @param group - the group's box
+ * @returns true for the group's label band
+ */
+export function bandsGroup(p: Prim, t: PText, group: PBox): boolean {
+    const reach = Math.max(2 * t.sizePx, 4);
+    const b = p.box;
+    const across = bw(b) >= BAND_OF_GROUP * bw(group) && b.y0 >= t.box.y0 - reach && b.y1 <= t.box.y1 + reach;
+    const down = bh(b) >= BAND_OF_GROUP * bh(group) && b.x0 >= t.box.x0 - reach && b.x1 <= t.box.x1 + reach;
+    // a band is a box running one way, about inside its node or group (a group's drop shadow offset under it,
+    // graphml-magiclantern-architecture): a box the whole of it both ways is a fill of it, and a disc round a node (an
+    // underlay, a ghost) no band of its label
+    const inBox = within(b, { x0: group.x0 - reach, y0: group.y0 - reach, x1: group.x1 + reach, y1: group.y1 + reach });
+    const box = shapeOf(p);
+    return (
+        p.fill !== null &&
+        (box === "rect" || box === "roundrect") &&
+        inBox &&
+        inside([cx(t.box), cy(t.box)], b) &&
+        across !== down
+    );
+}
+
 /** Intersection over union of two boxes. */
 function boxIoU(a: PBox, b: PBox): number {
     const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
@@ -3336,6 +4244,42 @@ function boxIoU(a: PBox, b: PBox): number {
     const inter = w > 0 && h > 0 ? w * h : 0;
     const union = area(a) + area(b) - inter;
     return union > 0 ? inter / union : 0;
+}
+
+/**
+ * A label from rows of lettering: where it was drawn and in what color, with no words. A row drawn twice (a halo under
+ * its letters) is one line.
+ * @param rows - the rows
+ * @returns the label
+ */
+function glyphLabel(rows: readonly Prim[]): PText {
+    const lines = rows
+        .filter((p, i) => rows.findIndex((q) => sameBox(q.box, p.box)) === i)
+        .map((p) => p.box)
+        .sort((a, b) => a.y0 - b.y0);
+    const box = boxOfPoints(
+        lines.flatMap((b): Pt[] => [
+            [b.x0, b.y0],
+            [b.x1, b.y1],
+        ]),
+    );
+    const fill = rows.find((p) => p.fill !== null)?.fill ?? null;
+    return {
+        content: "",
+        x: cx(box),
+        y: cy(box),
+        box,
+        sizePx: lines.reduce((s, b) => s + bh(b), 0) / lines.length,
+        family: "",
+        weight: 400,
+        style: "normal",
+        anchor: "middle",
+        rotation: 0,
+        color: fill?.color ?? "#000000",
+        opacity: fill?.opacity ?? 1,
+        lines,
+        glyphs: true,
+    };
 }
 
 /**
@@ -3626,12 +4570,17 @@ function endWordsAt(guide: PScene, node: string): Set<string> {
     );
 }
 
+/** The most lines {@link stackedTexts} stacks into one text. */
+const MAX_STACKED_LINES = 16;
+
 /** The lines each stacked run of {@link stackedTexts} is made of. */
 const runParts = new WeakMap<Prim, Prim[]>();
 
 /**
- * The texts, and each run of two to four lines stacked one under another as one text: a program that wraps a long
- * label (Cytoscape at its label width) draws it as one `<text>` per line, where graphty's label is one line.
+ * The texts, and each run of two to {@link MAX_STACKED_LINES} lines stacked one under another as one text: a program
+ * that wraps a long label (Cytoscape at its label width) draws it as one `<text>` per line, where graphty's label is
+ * one line, or lines broken at other words (cx2-ndex-90f78bcd 304542: Cytoscape desktop's six lines, read as their
+ * first two alone while runs stopped at four, put the label above its node where both programs center it).
  * @param texts - the text primitives
  * @returns the texts, then the stacked runs (each the first line's primitive with the run's words and box)
  */
@@ -3659,7 +4608,7 @@ export function stackedTexts(texts: readonly Prim[]): Prim[] {
     const runs: Prim[] = [];
     for (const first of texts) {
         let run = [first];
-        for (let next = below(first); next !== undefined && run.length < 4; next = below(next)) {
+        for (let next = below(first); next !== undefined && run.length < MAX_STACKED_LINES; next = below(next)) {
             run = [...run, next];
             const stacked: Prim = {
                 ...first,
@@ -3891,20 +4840,26 @@ function matchBodies(
     const dot = (p: Prim): boolean =>
         p.kind === "shape" && area(p.box) === 0 && (p.stroke?.width ?? 0) > 0 && Math.max(bw(p.box), bh(p.box)) < 1;
     const shapes = free.filter((p) => ((p.kind === "shape" || p.kind === "image") && area(p.box) > 0) || dot(p));
-    const extent = (p: Prim): number => Math.max(bw(p.box), bh(p.box)) + (dot(p) ? (p.stroke?.width ?? 0) : 0);
+    // a fill its clip cuts is matched as the whole shape it was drawn as, each piece the node's (yEd's entity header)
+    const whole = (p: Prim): PBox => p.uncut ?? p.box;
+    const extent = (p: Prim): number => Math.max(bw(whole(p)), bh(whole(p))) + (dot(p) ? (p.stroke?.width ?? 0) : 0);
     // A box drawn tight round a label is its background (Cytoscape's NODE_LABEL_BACKGROUND), a poorer body than any
     // shape near the node; still the body where nothing else is drawn there (vis-network's box fits its label).
+    // a turned label's box is measured in the label's frame: turned, its bounds no longer hold the words' (cx2-syn-mappings'
+    // M07 box, inside its words' bounds, was taken for the node's body over its parallelogram)
     const texts = free.filter((p) => p.text !== null);
+    const turnedLabels = texts.flatMap((p) => (p.text !== null && p.text.rotation % 90 !== 0 ? [p.text] : []));
     const backsALabel = (p: Prim): boolean =>
         p.fill !== null &&
-        texts.some(
+        (texts.some(
             (t) =>
                 t.box.x0 >= p.box.x0 - 1 &&
                 t.box.y0 >= p.box.y0 - 1 &&
                 t.box.x1 <= p.box.x1 + 1 &&
                 t.box.y1 <= p.box.y1 + 1 &&
                 area(p.box) <= 2.5 * area(t.box),
-        );
+        ) ||
+            turnedLabels.some((t) => backsTurnedLabel(p, t)));
     const cand: { cost: number; id: string; p: Prim }[] = [];
     // graphty's container groups claim their own boxes first, so a box drawn around a few nodes is
     // not taken for the body of one of them; a group claims only a shape over its box, and what it claims stays free
@@ -3951,7 +4906,7 @@ function matchBodies(
     for (const [n, at] of spots) {
         const { x: px, y: py, s, reach } = at;
         for (const p of shapes) {
-            const d = Math.hypot(cx(p.box) - px, cy(p.box) - py);
+            const d = Math.hypot(cx(whole(p)) - px, cy(whole(p)) - py);
             const size = extent(p);
             if (d > Math.max(s, 8) * reach) {
                 continue;
@@ -4025,15 +4980,18 @@ function matchBodies(
                     !drawnAlike(q, body) &&
                     !(
                         filledAlike(q, body) &&
-                        Math.hypot(cx(q.box) - cx(body.box), cy(q.box) - cy(body.box)) > 0.05 * size + 0.5
+                        Math.hypot(cx(whole(q)) - cx(whole(body)), cy(whole(q)) - cy(whole(body))) > 0.05 * size + 0.5
                     ) &&
-                    Math.hypot(cx(q.box) - cx(body.box), cy(q.box) - cy(body.box)) <= 0.2 * size + 0.5 &&
+                    Math.hypot(cx(whole(q)) - cx(whole(body)), cy(whole(q)) - cy(whole(body))) <= 0.2 * size + 0.5 &&
                     // and over it, not beside it: two flat boxes stacked a little under their height apart are two nodes,
                     // however short that is of their width (cx2-wp1449-tlr: two 45.7 x 10.5 labels 9.6 px apart)
-                    (dot(body) || around(q) || boxIoU(q.box, body.box) >= TWIN_OVERLAP) &&
-                    ((near(bw(q.box) + 1, bw(body.box) + 1) && near(bh(q.box) + 1, bh(body.box) + 1)) || around(q)) &&
+                    (dot(body) || around(q) || boxIoU(whole(q), whole(body)) >= TWIN_OVERLAP) &&
+                    ((near(bw(whole(q)) + 1, bw(whole(body)) + 1) && near(bh(whole(q)) + 1, bh(whole(body)) + 1)) ||
+                        around(q)) &&
                     // a group's twin is drawn over its box, not a flat node inside it of about its width
-                    (!c.id.startsWith(GROUP_CLAIM) || boxIoU(q.box, body.box) >= 0.6),
+                    (!c.id.startsWith(GROUP_CLAIM) || boxIoU(q.box, body.box) >= 0.6) &&
+                    // a box drawn behind a turned label, which the body is not, is the label's background
+                    !turnedLabels.some((t) => backsTurnedLabel(q, t) && !backsTurnedLabel(body, t)),
             )
             // of outlines drawn alike, the one drawn next to the body: another is a twin node's on the same spot
             // (#4264); outlines painted differently (a double border's two lines) are all the body's
@@ -4455,9 +5413,38 @@ export function withoutCovered(scene: PScene, guide?: PScene): PScene {
         shown.has(b.id) &&
         boxWithin(boxOf(a), boxOf(b), slack) &&
         boxWithin(boxOf(b), boxOf(a), slack);
+    // a figure (Pajek's man) hides only what lies under its own outline, not what is in a corner of its box beside his
+    // arm, as graphty's side judges its figures (`coveredBy` in extract-scene.ts): every corner of the box, or every
+    // point round a round node's outline
+    const underFigure = (n: PNode, c: PNode): boolean => {
+        if (c.figure === undefined) {
+            return true;
+        }
+        const b = boxOf(n);
+        const [mx, my, rx, ry] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.x1 - b.x0) / 2, (b.y1 - b.y0) / 2];
+        const points: Pt[] =
+            n.shape === "ellipse"
+                ? Array.from({ length: 16 }, (_, k) => [
+                      mx + rx * Math.cos((k * Math.PI) / 8),
+                      my + ry * Math.sin((k * Math.PI) / 8),
+                  ])
+                : [
+                      [b.x0, b.y0],
+                      [b.x1, b.y0],
+                      [b.x0, b.y1],
+                      [b.x1, b.y1],
+                  ];
+        const reach = slack + (c.stroke?.width ?? 0) / 2;
+        return points.every((q) => insideFigure(c.figure ?? [], c, q, reach));
+    };
     for (const n of scene.nodes) {
         const over = covers.filter(
-            (c) => c.n !== n && c.order > (n.order ?? Infinity) && boxWithin(boxOf(n), c.box, slack) && !twins(n, c.n),
+            (c) =>
+                c.n !== n &&
+                c.order > (n.order ?? Infinity) &&
+                boxWithin(boxOf(n), c.box, slack) &&
+                underFigure(n, c.n) &&
+                !twins(n, c.n),
         );
         if (over.length > 0) {
             coverOf.set(n, over.reduce((a, b) => (b.order > a.order ? b : a)).n);
@@ -4472,7 +5459,12 @@ export function withoutCovered(scene: PScene, guide?: PScene): PScene {
     const strays = scene.strays.filter(
         (s) =>
             s.kind !== "shape" ||
-            !covers.some((c) => c.order > s.index && withinShape(s.box, c.box, c.n.shape === "ellipse", slack)),
+            // hidden by a node that paints its fill over it: a piece drawn over the node's own fill (a chart's slice
+            // before the node's other slices, cx-syn-bypass's ring on node 2280) is drawn over it, not under
+            !covers.some(
+                (c) =>
+                    (c.n.fillOrder ?? c.order) > s.index && withinShape(s.box, c.box, c.n.shape === "ellipse", slack),
+            ),
     );
     if (covered.size === 0 && strays.length === scene.strays.length) {
         return scene;

@@ -873,8 +873,10 @@ export interface ResultSummary {
     readonly normalization: Normalization;
     /** The highest-ranked elements, best first. Bounded however large the graph is. */
     readonly top: readonly SummaryEntry[];
-    /** The groups, largest first, for a result that partitions. */
+    /** The largest groups, largest first, for a result that partitions. Stops at ten. */
     readonly groups?: readonly SummaryGroup[];
+    /** How many groups there are, however few of them `groups` lists. Set whenever `groups` is. */
+    readonly groupCount?: number;
     /** What qualifies these numbers. */
     readonly caveats: Caveats;
     /** How long the run took, in milliseconds. */
@@ -963,6 +965,18 @@ export interface RunResult {
      * @returns The summary.
      */
     summary(): ResultSummary;
+    /**
+     * Every group's rank by its group id written as text: 1 for the largest, the same rank the
+     * summary's groups, the legend's swatches and a page's group column carry, for every group and
+     * not only the ones a summary lists. An application names a group by it ("Community 12").
+     *
+     * ```ts
+     * const rank = result.groupRanks()?.get(String(value)); // 12
+     * ```
+     * @returns The ranks, or undefined for a result that is not a partition into groups.
+     * @beta
+     */
+    groupRanks(): ReadonlyMap<string, number> | undefined;
     /**
      * What this result means, as a code and the figures it is about: one fact per result shape.
      *

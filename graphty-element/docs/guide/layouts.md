@@ -115,12 +115,13 @@ graph.setLayout("ngraph", {
 
 ### Keeping nodes from being drawn inside each other
 
-The force layout treats every node as a point, so two nodes drawn large -- a size bound to a
+A force layout treats every node as a point, so two nodes drawn large -- a size bound to a
 ranking, say -- can land inside each other. Set `nodeGap` and the layout keeps every two nodes at
-least their drawn radii plus `nodeGap` apart, in the same units as `springLength`. It reads each
-node's size as it is drawn, so a style that makes nodes larger after the layout came to rest starts
-the layout again until no two of them overlap. `0` lets nodes touch; unset (`null`, the default)
-keeps the layout as it always was.
+least their drawn radii plus `nodeGap` apart, in scene units. It reads each node's size as it is
+drawn, so a style that makes nodes larger after the layout came to rest starts the layout again
+until no two of them overlap. `0` lets nodes touch; unset (`null`, the default) keeps the layout as
+it always was. A shape that is not round is kept apart by a circle around its corners, except under
+`ngraph`, which compares bounding boxes.
 
 ```typescript
 element.layoutConfig = { nodeGap: 2 };
@@ -134,8 +135,33 @@ the graph from the front, so no node is drawn over another until the camera is t
 element.layoutConfig = { nodeGap: 2, nodeGapFront: true };
 ```
 
-`nodeGap` is honored by the `ngraph` engine; from two thousand nodes, with a hardware accelerator
-attached, the element draws the default arrangement with `spring-electrical`, which does not read it.
+`nodeGap` works on `ngraph`, `d3`, `forceatlas2`, `spring` and `spring-electrical`, on the processor
+and on a hardware accelerator alike; `nodeGapFront` on all of them but `d3`. `forceatlas2` and `spring`
+fit a graph to `scalingFactor`, so a graph whose nodes do not fit in that radius is published wider
+rather than left overlapping. In a very crowded graph a run may end with a few pairs still overlapping
+by a small share of their size.
+
+### Pulling communities together
+
+Community detection only colors the nodes of a community; they stay where the forces put them. Set
+`clusterBy` and each community is also pulled toward its own centroid, so it reads as a lump. Name
+a node attribute, or a run's field the way a style layer does. Every force layout takes it (`ngraph`,
+`d3`, `forceatlas2`, `spring` and `spring-electrical`), and with a hardware accelerator attached the
+centroids are computed on the device.
+
+```typescript
+element.layoutConfig = { clusterBy: "results.louvain.group" };
+await element.session.runs.start("louvain", {}, { as: "louvain" });
+```
+
+The run does not have to exist yet: until it finishes the layout runs as it would without
+`clusterBy`, and when the results land, change or are removed the layout starts again from where it
+stands. A node with no value, such as one a run left out, is in no community and only feels the
+other forces. `clusterBy: "data.department"` does the same for an attribute of your own.
+
+`clusterStrength` says how hard the pull is: `1`, the default, is about one more edge tying each
+node to the centroid, and larger values make tighter lumps. Unset (`null`, the default), `clusterBy`
+leaves the layout as it always was.
 
 ### The same drawing every time
 
@@ -353,13 +379,15 @@ last kind away (`setRole(column, null)`) turns the search off. Before any kind i
   when the data spans a small part of it, so it is drawn `size` across. The camera opens framed on
   the whole globe, which fills the view.
 - **Map scale.** `mapScale` (default 1) draws the map, flat or globe, that many times larger
-  than `size` makes it while nodes and edges keep their size (in scene units, or on screen with
-  `nodeScale: "screen"`), so a dense region (an airline network over the United States or
+  than `size` makes it while nodes and edges keep their size in scene units, so a dense region (an airline network over the United States or
   Europe) draws its nodes further apart instead of as one grey patch: `{ mapScale: 3 }` gives
-  three times the room between neighbors. The camera still opens framed on the whole map.
+  three times the room between neighbors. The camera still opens framed on the whole map. With
+  `nodeScale: "screen"`, a flat map's nodes are drawn `mapScale` times smaller on screen, which
+  gives the same room; a globe's keep their size on screen.
 - **Node size.** `nodeScale: "scene"` (the default) draws a node of size 1 one scene unit wide,
   so it grows as the camera zooms in; `"screen"` keeps it at `1 / size` of the view's height
-  whatever the zoom, measured at the map's surface, with its arrowheads in proportion.
+  (`flatNodeScale / (size * mapScale)` on a flat map, where `flatNodeScale` defaults to 1) whatever
+  the zoom, measured at the map's surface, with its arrowheads in proportion.
 - **The globe's look.** `element.globeLook = { atmosphere: true, background: "#05070d", sun: { lat, lon } }`
   draws a glow of air around the globe's rim, clears the canvas to a colour while the globe is drawn,
   and lights one side from where the sun is overhead. Each part is off unless set; a view
@@ -624,6 +652,27 @@ The same scope is the `layoutScope` property and the `layout-scope` attribute (J
 - **Removing the set releases the hold**: the layout runs over the whole graph, and nothing throws.
 - Held nodes still push and pull on the members, so a scoped layout costs the same per step as a
   whole-graph one, and a small scope is spread over the whole layout's extent.
+
+## Laying out only what the filter shows
+
+By default a layout runs over the whole graph, nodes the [visibility filter](./filter-conditions)
+hides included, so the shown nodes keep the places the whole graph gave them. Set
+`layout.visibleOnly` in the layout behaviour to lay out only what the filter shows:
+
+```typescript
+element.layoutBehavior = { layout: { visibleOnly: true } };
+
+// Show two communities: the layout runs again over just their nodes
+await element.session.visibility.set({ kind: "member", of: { nodes: ["a", "b", "c", "d"] } });
+```
+
+- **A hidden node takes no part.** It pushes and pulls nothing, its edges pull nothing, and a
+  circle, a grid or any other layout gives it no slot. Every layout honours it, your own included.
+- **The layout runs again when the filter changes**, and when `visibleOnly` is switched on or off.
+- **A hidden node stays where it was**, so taking the filter away shows it where it last was
+  drawn; the layout then runs again over everything shown.
+- **It combines with a scope.** A scoped layout still holds the nodes outside its scope, and
+  those still push and pull on its members unless the filter hides them.
 
 ## Performance Tips
 

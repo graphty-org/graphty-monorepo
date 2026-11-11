@@ -77,7 +77,7 @@ import {
 import { type LabelTable, readLabelTable } from "./html-table.js";
 import { type LabelPlaceContext, leftOutEdgeLabels, leftOutXlabels, readLabelPlaces } from "./label-places.js";
 import { CLUSTER_COLUMN, LABEL_ATTRIBUTE, POS_ATTRIBUTE } from "./names.js";
-import { layoutRecord } from "./record.js";
+import { fontWidths, layoutRecord } from "./record.js";
 
 /**
  * The graph attribute holding the `graphty.styles` block of a DOT file graphty wrote.
@@ -124,6 +124,10 @@ export const DOT_STYLE_CAPABILITIES: StyleWriteCapabilities = Object.freeze({
         "lineStyle",
         "sourceArrow",
         "targetArrow",
+        "sourceArrowParts",
+        "targetArrowParts",
+        "sourceArrowSide",
+        "targetArrowSide",
         "sourceArrowColor",
         "targetArrowColor",
         "arrowSize",
@@ -448,21 +452,30 @@ function stripTags(text: string): string {
 /**
  * Reads the font runs of an HTML-like label (`<B>`, `<I>`, `<FONT COLOR FACE POINT-SIZE>`) as Graphviz draws them:
  * one run in a font of its own sets the label's own font (color, size, family, weight, slant), several are
- * `labelRuns`. Underline, overline, strike-through, `<SUB>` and `<SUP>` have no neutral slot and draw plain.
+ * `labelRuns`, a `<SUB>` or `<SUP>` run lowered or raised (`shift`). Underline, overline and strike-through have no
+ * neutral slot and draw plain.
  * @param raw - the label as the file gives it
  * @param html - the file's HTML strings
  * @param scheme - the element's color scheme
+ * @param size - the label's own font size (`fontsize`)
  * @param put - receives the values
  * @param at - the sites
  */
-function readHtmlRuns(raw: string, html: ReadonlySet<string>, scheme: string | null, put: Put, at: At): void {
+function readHtmlRuns(
+    raw: string,
+    html: ReadonlySet<string>,
+    scheme: string | null,
+    size: number,
+    put: Put,
+    at: At,
+): void {
     if (!isHtmlString(raw) && !html.has(`<${raw}>`)) {
         return;
     }
     const markup = isHtmlString(raw) ? raw : `<${raw}>`;
     const runs: Record<string, StyleValue>[] = [];
     for (const span of htmlLabelSpans(markup)) {
-        const run = { text: span.text, ...htmlRunFont(span.tags, scheme, at("labelRuns")) };
+        const run = { text: span.text, ...htmlRunFont(span.tags, scheme, size, at("labelRuns")) };
         const last = runs.at(-1);
         if (last !== undefined && JSON.stringify({ ...last, text: "" }) === JSON.stringify({ ...run, text: "" })) {
             last.text = `${String(last.text)}${run.text}`;
@@ -475,7 +488,8 @@ function readHtmlRuns(raw: string, html: ReadonlySet<string>, scheme: string | n
         return;
     }
     if (runs.length === 1) {
-        const { text: _text, ...font } = runs[0];
+        // a label raised or lowered whole is drawn where the label is
+        const { text: _text, shift: _shift, ...font } = runs[0];
         for (const [property, value] of Object.entries(font)) {
             put(RUN_PROPERTY[property], value);
         }
@@ -512,18 +526,27 @@ const RUN_PROPERTY: Readonly<Record<string, string>> = {
 };
 
 /**
- * The font of a run inside HTML font tags, as `labelRuns` fields: bold, italic, and the innermost `FONT`'s face,
- * point size and color.
+ * The font of a run inside HTML font tags, as `labelRuns` fields: bold, italic, the innermost `FONT`'s face, point
+ * size and color, and how far `<SUB>` lowers it or `<SUP>` raises it.
  * @param tags - the open tags, outermost first
  * @param scheme - the element's color scheme
+ * @param size - the label's own font size
  * @param site - where a bad color is noted
  * @returns the fields that differ from the label's own font
  */
-function htmlRunFont(tags: readonly string[], scheme: string | null, site: CanonSite): Record<string, StyleValue> {
+export function htmlRunFont(
+    tags: readonly string[],
+    scheme: string | null,
+    size: number,
+    site: CanonSite,
+): Record<string, StyleValue> {
     const out: Record<string, StyleValue> = {};
+    let shift = 0;
     for (const tag of tags) {
         const name = /^<(\w+)/.exec(tag)?.[1].toLowerCase();
-        if (name === "b") {
+        if (name === "sub" || name === "sup") {
+            shift += name === "sub" ? 1 : -1;
+        } else if (name === "b") {
             out.weight = "bold";
         } else if (name === "i") {
             out.italic = true;
@@ -533,8 +556,30 @@ function htmlRunFont(tags: readonly string[], scheme: string | null, site: Canon
             }
         }
     }
+    if (shift !== 0) {
+        const own = typeof out.size === "number" ? out.size : size;
+        out.shift = Math.round(shift * SUB_SUP_SHIFT * own * 100) / 100;
+    }
     return out;
 }
+
+/**
+ * A `fontsize` as Graphviz reads it, 14 when it is unset or no size.
+ * @param raw - the attribute's value
+ * @returns the size
+ */
+function fontSizeOf(raw: string | null): number {
+    const size = Number(raw ?? Number.NaN);
+    return Number.isFinite(size) && size > 0 ? size : 14;
+}
+
+/**
+ * How far `<SUB>` lowers a run and `<SUP>` raises it, over its font size. Graphviz writes `baseline-shift="sub"` and
+ * `"super"` in its SVG (plugin/core/gvrender_core_svg.c) and leaves the distance to the viewer; Chromium shifts by half
+ * the font's height (ascent plus descent), 0.585 of a DejaVu Sans em, measured.
+ * ponytail: one share for every face; read the face's own height when a serif label is judged off by it
+ */
+const SUB_SUP_SHIFT = 0.585;
 
 /**
  * Reads one attribute of a `FONT` tag into a run's font fields: its face, point size or color.
@@ -698,6 +743,15 @@ function inches(raw: string | null, at: CanonSite): number | null {
 }
 
 /**
+ * Whether a style draws nothing: Graphviz takes `invisible` for `invis` too (emit.c `parse_style`).
+ * @param tokens - the style tokens
+ * @returns true for invis
+ */
+function isInvis(tokens: readonly string[]): boolean {
+    return tokens.includes("invis") || tokens.includes("invisible");
+}
+
+/**
  * Reads the attributes every element shares: font, tooltip, visibility.
  * @param get - the element's attributes
  * @param tokens - its style tokens
@@ -714,8 +768,7 @@ function readCommon(
     put: Put,
     at: At,
 ): void {
-    // Graphviz takes `invisible` for `invis` too (emit.c `parse_style`)
-    if (tokens.includes("invis") || tokens.includes("invisible")) {
+    if (isInvis(tokens)) {
         put("visible", false);
     }
     // a part-transparent font color draws its text so (`#377eb880`); an opaque one needs no opacity
@@ -811,7 +864,11 @@ function htmlTableFrame(
     const cells = readLabelTable(
         markup,
         tagAttrs,
-        (tags) => htmlRunFont(tags, scheme, site),
+        (tags) => {
+            // ponytail: a table cell's SUB and SUP draw on the line; carry the shift into cells when one is judged
+            const { shift: _shift, ...font } = htmlRunFont(tags, scheme, 0, site);
+            return font;
+        },
         (value) => {
             const c = canonColor(value, "graphviz", site, { scheme, use: "fill" });
             return c === null || c.alpha <= 0 ? null : c.color;
@@ -947,7 +1004,7 @@ function readNodeLabel(n: NodeRead, label: string | null, shown: string, names: 
     if (label !== null && !(cx.cluster && label === "")) {
         put("label", shown);
         readLabelAlign(label, names, cx.html, RECORD.has(shape), put);
-        readHtmlRuns(label, cx.html, n.scheme, put, at);
+        readHtmlRuns(label, cx.html, n.scheme, fontSizeOf(get("fontsize")), put, at);
         if (n.table !== null) {
             // a text line set as Graphviz sets it; a cell sized by its picture counts each of its pixels as Graphviz does
             put("labelTable", JSON.stringify({ ...n.table.cells, ...HTML_LINE, imagePixel: IMAGE_POINTS_PER_PIXEL }));
@@ -1013,7 +1070,7 @@ function readRecord(n: NodeRead, label: string, names: DotEscapeNames): void {
         pt("width", DEFAULT_NODE_SIZE.w),
         pt("height", DEFAULT_NODE_SIZE.h),
         isTrue(get("fixedsize")),
-        Number.isFinite(size) && size > 0 ? size : 14,
+        { size: Number.isFinite(size) && size > 0 ? size : 14, widths: fontWidths(get("fontname")) },
         (line) => dotLabelText(line, names),
     );
     const hw = lay.width / 2;
@@ -1055,11 +1112,24 @@ function readClusterBox(get: Attr, put: Put): void {
  * Reads one node, or one cluster's container, the way Graphviz draws it.
  * @param get - its attributes
  * @param cx - its name and kind
- * @param put - receives the values
+ * @param drawnPut - receives the values
  * @param at - the sites
+ * @returns whether it is an invis node, which draws nothing
  */
-function readNode(get: Attr, cx: NodeContext, put: Put, at: At): void {
+function readNode(get: Attr, cx: NodeContext, drawnPut: Put, at: At): boolean {
     const tokens = styleTokens(get("style"), at("visible"));
+    // An invis node draws nothing but is still laid out, and Graphviz draws every edge that ends at it, up to its rim
+    // (dot-real-linux-kernel's `HI -> HI_` to a `shape=point, style=invis` node): it stays visible, keeps its outline's
+    // shape and size, and paints no fill, outline or label. An invis cluster's box is hidden as before.
+    // ponytail: its label is dropped, so a node graphty grows round its label (`labelFit`) keeps its least size
+    const invisible = !cx.cluster && isInvis(tokens);
+    const put: Put = invisible
+        ? (property, value) => {
+              if (INVISIBLE_KEEPS.has(property)) {
+                  drawnPut(property, value);
+              }
+          }
+        : drawnPut;
     const shapeRaw = nonEmpty(get("shape"));
     const shape = (shapeRaw ?? "").toLowerCase();
     const n: NodeRead = {
@@ -1088,7 +1158,16 @@ function readNode(get: Attr, cx: NodeContext, put: Put, at: At): void {
     readNodeShape(n);
     readNodeLabelAndSize(n, names);
     readNodeImage(n);
+    if (invisible) {
+        drawnPut("fillOpacity", 0);
+        drawnPut("borderWidth", 0);
+        drawnPut("label", "");
+    }
+    return invisible;
 }
+
+/** What an invis node keeps of what it reads: where its edges end, its outline's shape and size. */
+const INVISIBLE_KEEPS: ReadonlySet<string> = new Set(["shape", "shapePoints", "shapePointsStretch", "width", "height"]);
 
 /** Where `imagepos` puts a node's image, 0 to 1 across and down, by its first and second letter. */
 const IMAGE_POS: Readonly<Record<string, number>> = { t: 0, m: 0.5, b: 1, l: 0, c: 0.5, r: 1 };
@@ -1300,7 +1379,34 @@ function readFillGradient(n: NodeRead, raw: string | null): void {
     const angle = Number(nonEmpty(n.get("gradientangle")) ?? "0");
     // 0 up to 360: the neutral angle turns clockwise on screen, Graphviz's counter-clockwise
     const turned = Number.isFinite(angle) ? ((-angle % 360) + 360) % 360 : 0;
-    n.put("fillGradientAngle", num6(turned) + 0);
+    // ponytail: a cluster's box is known only once it is laid out, so its ramp keeps the angle as written
+    const stretched = n.point || n.cx.cluster ? turned : boxRampAngle(turned, nodeLeastSize(n.get, n.shape));
+    n.put("fillGradientAngle", num6(stretched) + 0);
+}
+
+/**
+ * The neutral angle that draws Graphviz's linear gradient on a node's box. Graphviz runs the gradient's vector from
+ * the box's middle out to (half its width x cos(angle), half its height x sin(angle)) on screen (`get_gradient_points`
+ * in lib/common/utils.c), so its color changes along atan2(height x sin, width x cos): gradientangle=315 on a 59.5 x
+ * 36 box changes along 31.2 degrees, not 45. graphty-element paints its ramp across a square and stretches the square
+ * over the box, so its color changes along atan2(sin / height, cos / width); the two agree at atan2(height^2 x sin,
+ * width^2 x cos). A square box, or a ramp along a side, keeps its angle.
+ * ponytail: the box is the node's least size (`nodeLeastSize`); a node Graphviz grows round a long label is wider,
+ * which leaves its ramp a few degrees steeper than Graphviz's (n_lingrad2: 36 where Graphviz draws 31). Reading the
+ * grown size needs the label's width at import.
+ * @param turned - the neutral angle, degrees clockwise on screen
+ * @param box - the node's width and height
+ * @param box.w - its width
+ * @param box.h - its height
+ * @returns the neutral angle to draw, 0 up to 360
+ */
+function boxRampAngle(turned: number, box: { w: number; h: number }): number {
+    if (!(box.w > 0 && box.h > 0)) {
+        return turned;
+    }
+    const rad = (turned * Math.PI) / 180;
+    const deg = (Math.atan2(box.h * box.h * Math.sin(rad), box.w * box.w * Math.cos(rad)) * 180) / Math.PI;
+    return ((deg % 360) + 360) % 360;
 }
 
 /**
@@ -1540,37 +1646,59 @@ function readNodeShape(n: NodeRead): void {
         // a polygon shape's corners are where Graphviz draws them, one reaching past its box too
         n.put("shapePointsStretch", false);
     } else if (GRAPHVIZ_GLYPH_SHAPES.has(n.shape)) {
-        const size = (name: string): number | null => {
-            const v = inches(n.get(name), n.at(name));
-            return v === null ? null : v * DOT_POINTS_PER_INCH;
-        };
-        putGlyph(
-            n.shape,
-            size("width"),
-            size("height"),
-            n.put,
-            () => {
-                const raw = nonEmpty(n.get("penwidth")) ?? setLineWidth(n.tokens);
-                const pen = raw === null ? Number.NaN : Number(raw);
-                if (Number.isFinite(pen)) {
-                    return Math.max(0, pen);
-                }
-                return n.tokens.includes("bold") ? 2 : 1;
-            },
-            () =>
-                n.color === null
-                    ? null
-                    : (canonColor(n.color, "graphviz", n.at("outerBorderColor"), { scheme: n.scheme, use: "line" })
-                          ?.color ?? null),
-        );
+        readGlyphShape(n);
     } else if (n.shapeRaw !== null) {
-        const shape =
-            rounded && BOX_LIKE.has(n.shape)
-                ? "round-rectangle"
-                : canonEnum("shape", n.shapeRaw, "graphviz", n.at("shape"));
-        // a filled shape=none is its box filled, with no outline (its border is 0): a rectangle, not a node with no body
-        // so is a shape=none whose label is a table with an outline: the table's box
-        n.put("shape", shape === "none" && (isFilled(n) || drawsTableOutline(n)) ? "rectangle" : shape);
+        readNamedShape(n, n.shapeRaw, rounded);
+    }
+}
+
+/**
+ * Reads a node drawn as one of Graphviz's glyph shapes, at its size, pen width and color.
+ * @param n - the node
+ */
+function readGlyphShape(n: NodeRead): void {
+    const size = (name: string): number | null => {
+        const v = inches(n.get(name), n.at(name));
+        return v === null ? null : v * DOT_POINTS_PER_INCH;
+    };
+    putGlyph(
+        n.shape,
+        size("width"),
+        size("height"),
+        n.put,
+        () => {
+            const raw = nonEmpty(n.get("penwidth")) ?? setLineWidth(n.tokens);
+            const pen = raw === null ? Number.NaN : Number(raw);
+            if (Number.isFinite(pen)) {
+                return Math.max(0, pen);
+            }
+            return n.tokens.includes("bold") ? 2 : 1;
+        },
+        () =>
+            n.color === null
+                ? null
+                : (canonColor(n.color, "graphviz", n.at("outerBorderColor"), { scheme: n.scheme, use: "line" })
+                      ?.color ?? null),
+    );
+}
+
+/**
+ * Reads a node's named shape; a filled or table-outlined shape with no outline of its own is drawn as its box.
+ * @param n - the node
+ * @param raw - the shape as the file names it
+ * @param rounded - whether the `rounded` style rounds a box-like shape
+ */
+function readNamedShape(n: NodeRead, raw: string, rounded: boolean): void {
+    const shape =
+        rounded && BOX_LIKE.has(n.shape) ? "round-rectangle" : canonEnum("shape", raw, "graphviz", n.at("shape"));
+    // a filled shape=none is its box filled, with no outline (its border is 0): a rectangle, not a node with no body
+    // so is a shape=none whose label is a table with an outline: the table's box. plain and plaintext are none with
+    // other margins (Graphviz's shapes documentation), so an unfilled one draws its label alone too
+    const bodiless = shape === "none" || NO_OUTLINE.has(n.shape);
+    if (bodiless && (isFilled(n) || drawsTableOutline(n))) {
+        n.put("shape", "rectangle");
+    } else {
+        n.put("shape", bodiless ? "none" : shape);
     }
 }
 
@@ -1989,7 +2117,8 @@ function readEdge(get: Attr, cx: EdgeContext, put: Put, at: At): void {
             put(property, labelText(raw, cx.names, cx.html, false, at(property)));
             if (property === "label") {
                 readLabelAlign(raw, cx.names, cx.html, false, put);
-                readHtmlRuns(raw, cx.html, scheme, put, at);
+                readHtmlRuns(raw, cx.html, scheme, fontSizeOf(get("fontsize")), put, at);
+                readEdgeLabelTable(htmlTableFrame(raw, cx.html, scheme, at("label")), get, put, at);
             }
         }
     }
@@ -1999,6 +2128,39 @@ function readEdge(get: Attr, cx: EdgeContext, put: Put, at: At): void {
         put("xlabel", labelText(xlabel, cx.names, cx.html, false, at("xlabel")));
     }
     readEndLabelFace(get, scheme, put, at);
+}
+
+/**
+ * Reads an edge label that is an HTML-like table: the table itself (`labelTable`, laid out by whoever draws it), and
+ * for a reader that does not lay it out, its box: its fill (the table's, else a lone cell's), its outline and its
+ * cells' (in the table's color, else the edge's) and the room between the outline and the words.
+ * @param table - the frame of the table the label is, or null
+ * @param get - the edge's attributes
+ * @param put - receives the values
+ * @param at - the sites
+ */
+function readEdgeLabelTable(table: HtmlTableFrame | null, get: Attr, put: Put, at: At): void {
+    if (table === null || table.style.includes("invis")) {
+        return;
+    }
+    const { border, cellBorder, cellSpacing, cellPadding, fill, rows } = table.cells;
+    const cell = rows.length === 1 && rows[0].cells.length === 1 ? rows[0].cells[0] : null;
+    put("labelBackground", fill ?? cell?.fill ?? null);
+    put("labelPadding", border + cellSpacing + (cell?.border ?? cellBorder) + (cell?.padding ?? cellPadding));
+    // a text line set as Graphviz sets it, as a node's table label is
+    put("labelTable", JSON.stringify({ ...table.cells, ...HTML_LINE }));
+    readColor(
+        table.color ?? nonEmpty(get("color")) ?? "black",
+        get("colorscheme"),
+        "line",
+        "labelBorderColor",
+        null,
+        put,
+        at,
+    );
+    if (border > 0) {
+        put("labelBorderWidth", border);
+    }
 }
 
 /**
@@ -2317,6 +2479,12 @@ export function readEdgeArrow(end: "target" | "source", raw: string | null, on: 
     }
 }
 
+/** The shapes of Graphviz's arrow grammar (arrows.c), as a regular expression's alternatives. */
+const GRAPHVIZ_ARROW_SHAPES = "normal|crow|tee|box|diamond|dot|none|inv|vee|icurve|curve";
+
+/** The first shape of an arrow name, with its modifiers. */
+const GRAPHVIZ_ARROW_SHAPE = new RegExp(`^([olr]{0,3})(${GRAPHVIZ_ARROW_SHAPES})`);
+
 /** The sides an `l` or `r` arrow modifier keeps, by their first letters. */
 const ARROW_SIDES = ["left", "right"] as const;
 
@@ -2385,7 +2553,7 @@ function graphvizArrows(raw: string): GraphvizArrowShape[] | null {
     const shapes: GraphvizArrowShape[] = [];
     // arrows.c reads at most NUMB_OF_ARROWHEADS (4) shapes, a `none` among them, and ignores the rest
     for (let slot = 0; rest.length > 0 && slot < 4; slot++) {
-        const m = /^([olr]{0,3})(normal|crow|tee|box|diamond|dot|none|inv|vee|icurve|curve)/.exec(rest);
+        const m = GRAPHVIZ_ARROW_SHAPE.exec(rest);
         if (m === null) {
             return shapes.length === 0 ? null : shapes;
         }
@@ -2606,6 +2774,27 @@ function writeGraphRotation(graph: GraphSnapshot["graph"], rotation: StyleValue 
 }
 
 /**
+ * Reads the route of an edge: the one it stores, else the loop Graphviz lays itself, whose label `selfRight` hangs
+ * outside it, the box's left side on the loop's far point, level with the node.
+ * ponytail: a node's later loops clear an earlier one's label in Graphviz; here they run through it
+ * @param stored - the bends of its stored route, or null
+ * @param loop - the bends of the loop Graphviz lays, or null for an edge that is no such loop
+ * @param get - the edge's attributes
+ * @param put - receives the values
+ */
+function readEdgeRoute(stored: string | null, loop: () => string | null, get: Attr, put: Put): void {
+    const laid = stored === null ? loop() : null;
+    const bends = stored ?? laid;
+    if (bends !== null) {
+        put("bends", bends);
+    }
+    if (laid !== null && get(LABEL_ATTRIBUTE) !== null) {
+        put("labelPosition", "center");
+        put("labelShiftX", 0.5);
+    }
+}
+
+/**
  * The styles of a DOT file, read the way Graphviz draws it, with Graphviz's defaults beneath: an unfilled black
  * ellipse 54 x 36 labeled with its name, black edges with a target arrow in a directed graph. A file graphty wrote
  * gives back its `graphty.styles` block.
@@ -2633,8 +2822,8 @@ export function dotStyles(snapshot: GraphSnapshot, context: StyleReadContext): I
         const put: Put = (p, v) => {
             node.put(i, p, v);
         };
-        readNode(get, ncx, put, at);
-        readNodeXlabel(get, ncx, places.center(i), put, at, leftOut.has(i));
+        const invisible = readNode(get, ncx, put, at);
+        readNodeXlabel(get, ncx, places.center(i), put, at, invisible || leftOut.has(i));
         const shown = defaultLabel(ncx, (get("shape") ?? "").toLowerCase(), notes);
         if (shown !== null) {
             nameColumn[i] = shown;
@@ -2673,13 +2862,11 @@ export function dotStyles(snapshot: GraphSnapshot, context: StyleReadContext): I
         if (noEdges) {
             edge.put(e, "visible", false);
         }
-        const bends = splineBends(snapshot, e, get(POS_ATTRIBUTE)) ?? loops.bendsOf(e, get);
-        if (bends !== null) {
-            edge.put(e, "bends", bends);
-        }
-        readLabelPlaces(snapshot, places, e, get, (p, v) => {
+        const put: Put = (p, v) => {
             edge.put(e, p, v);
-        });
+        };
+        readEdgeRoute(splineBends(snapshot, e, get(POS_ATTRIBUTE)), () => loops.bendsOf(e, get), get, put);
+        readLabelPlaces(snapshot, places, e, get, put, cx.edge(e).directed);
     }
     const graph = graphBackground(snapshot, notes);
     readGraphRotation(snapshot, graph);
@@ -2780,6 +2967,26 @@ const ARROWS: ReadonlyMap<string, string> = new Map([
     ["other:open-square", "obox"],
     ["other:open-inverted", "oinv"],
 ]);
+
+/**
+ * The Graphviz arrows a name is made of: every neutral arrow that has one. A shape outside this table would make the
+ * whole name one Graphviz does not know. The element draws `icurve` as its open half circle.
+ */
+const ARROW_NAME_SHAPES: ReadonlyMap<string, string> = new Map([
+    ...ARROWS,
+    ["other:curve", "curve"],
+    ["other:inv-curve", "icurve"],
+    ["other:open-half-circle", "icurve"],
+]);
+
+/** The most shapes a Graphviz arrow name holds (arrows.c's NUMB_OF_ARROWHEADS). */
+const MAX_ARROW_NAME_SHAPES = 4;
+
+/**
+ * An `other:` arrow whose name Graphviz reads: its shapes and modifiers in any order, the deprecated `e`, `half`, `empty`
+ * and `open` included (`ebox`, `halfbox`, `emptydot`). No word here is made of others, so a long name cannot backtrack.
+ */
+const GRAPHVIZ_OTHER_ARROW_NAME = new RegExp(`^other:((?:o|l|r|e|half|empty|open|${GRAPHVIZ_ARROW_SHAPES})+)$`);
 
 /** Line and border styles Graphviz draws exactly; the others are written as the nearest. */
 const STROKES: ReadonlyMap<string, string> = new Map([
@@ -3234,7 +3441,9 @@ function writeEdgeArrows(get: Get, directed: boolean, approximate: Approximate, 
     const target = get("targetArrow");
     const tail = typeof source === "string" && source !== "none";
     const head = typeof target === "string" && target !== "none";
-    const plain = directed ? head && !tail && target === "triangle" && get("targetArrowSide") === null : !head && !tail;
+    const plain = directed
+        ? head && !tail && target === "triangle" && get("targetArrowParts") === null && get("targetArrowSide") === null
+        : !head && !tail;
     if (plain || (source === null && target === null)) {
         return;
     }
@@ -3247,23 +3456,71 @@ function writeEdgeArrows(get: Get, directed: boolean, approximate: Approximate, 
         dir = "back";
     }
     out.set("dir", dir);
-    // a one-sided arrow is its shape with an `l` or `r` before it; the neutral half arrow, one barb, is nearest to the
-    // left half of Graphviz's triangle, which reads back as that
-    const arrow = (value: string, side: StyleValue | null, property: string): string => {
+    // the neutral half arrow, one barb, is nearest to the left half of Graphviz's triangle, which reads back as that
+    const arrow = (value: string, property: string): string => {
+        const parts = get(`${property}Parts`);
+        const side = sideSuffix(get(`${property}Side`));
+        if (typeof parts === "string") {
+            return arrowName(`${value}${side} ${parts}`, property, approximate);
+        }
         if (value === "half") {
             approximate(property, value);
             approximate(`${property}Side`, value);
             return "lnormal";
         }
-        const name = spelled(ARROWS, value, "normal", property, approximate);
-        return side === "left" || side === "right" ? `${side[0]}${name}` : name;
+        // an `other:` name Graphviz reads, though no neutral arrow has it, is written as it is, with no side
+        const kept = ARROW_NAME_SHAPES.has(value) ? undefined : GRAPHVIZ_OTHER_ARROW_NAME.exec(value)?.[1];
+        if (kept === undefined) {
+            return arrowName(`${value}${side}`, property, approximate);
+        }
+        if (side !== "") {
+            approximate(`${property}Side`, value);
+        }
+        return kept;
     };
     if (head) {
-        out.set("arrowhead", arrow(target, get("targetArrowSide"), "targetArrow"));
+        out.set("arrowhead", arrow(target, "targetArrow"));
     }
     if (tail) {
-        out.set("arrowtail", arrow(source, get("sourceArrowSide"), "sourceArrow"));
+        out.set("arrowtail", arrow(source, "sourceArrow"));
     }
+}
+
+/**
+ * A side as an arrow word writes it after its shape.
+ * @param side - the side, or null for the whole shape
+ * @returns the suffix
+ */
+function sideSuffix(side: StyleValue | null): string {
+    return side === "left" || side === "right" ? `:${side}` : "";
+}
+
+/**
+ * The Graphviz name of an arrow of one shape or several, nearest the node first, each with an `l` or `r` before it for
+ * the side it keeps: the inverse of graphvizArrows(). A shape Graphviz has no name for and any past the fourth are left
+ * out, so the name stays one Graphviz reads, and a name with no shape left is its plain arrow.
+ * @param shapes - the shapes as `targetArrowParts` writes them, separated by spaces
+ * @param property - the property, for the approximation note
+ * @param approximate - records approximations
+ * @returns the name
+ */
+function arrowName(shapes: string, property: string, approximate: Approximate): string {
+    const names = shapes
+        .trim()
+        .split(/\s+/)
+        .flatMap((word) => {
+            const side = /:(left|right)$/.exec(word)?.[1];
+            const name = ARROW_NAME_SHAPES.get(word.replace(/:(left|right)$/, ""));
+            if (name === undefined) {
+                approximate(property, word);
+                return [];
+            }
+            return [side === undefined ? name : name.replace(/^o?/, `$&${side[0]}`)];
+        });
+    for (const dropped of names.slice(MAX_ARROW_NAME_SHAPES)) {
+        approximate(property, dropped);
+    }
+    return names.slice(0, MAX_ARROW_NAME_SHAPES).join("") || "normal";
 }
 
 /**

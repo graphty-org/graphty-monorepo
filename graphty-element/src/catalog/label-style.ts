@@ -170,6 +170,12 @@ export interface LabelStyle {
      */
     wrapSpaceCount?: number;
     /**
+     * Whether a blank line before or between lines of words is drawn one line of the label's font tall, as a text
+     * layout sets it (yEd draws "\nCS" two lines tall). Unset or false, a blank line takes no height. A blank line
+     * after the last words takes none either way.
+     */
+    keepBlankLines?: boolean;
+    /**
      * Where runs of different sizes in one line of label markup meet: their alphabetic baselines ("baseline"), their
      * hanging baselines, so their tops line up ("hanging", as vis-network draws a label below a node), or their middles
      * ("middle"). Unset, their alphabetic baselines.
@@ -274,6 +280,21 @@ export interface LabelStyle {
      * one that set `shiftOf` (a file's style layer does, for Pajek) keeps that layer's `shiftOf`.
      */
     shiftOf?: "box" | "words";
+    /**
+     * What a label outside its node (`location` `top`, `bottom`, `left`, `right` or a corner) is placed against the
+     * node by: `"box"`, the label's whole box, the margins round its words included, or `"words"`, its words' own font
+     * box, so the bottom of a top label's words sits on the node's outline, as Cytoscape.js draws it. Unset, `"box"`.
+     */
+    gapOf?: "box" | "words";
+    /**
+     * What the label's box is sized to, and what becomes of a box larger than its target. `"words"`: the box is round
+     * its words, and an `inside-*` label too large for its target is centered on that axis. `"words-at-side"`: the box
+     * is round its words, and an `inside-*` label stays against the side it names however large it is, its far end
+     * reaching past the target. `"target-width"`: as `"words-at-side"`, and the box is at least as wide as its target,
+     * a band across it, with `textAlign` lining the words up inside it. A label with no box of a target to measure (on
+     * an edge, or at a point) keeps the box round its words. Unset, `"words"`.
+     */
+    box?: "words" | "words-at-side" | "target-width";
     /**
      * Whether the panel is kept inside the canvas. One that would cross an edge first moves to
      * the other side of its node (right to left, top to bottom), then is moved in if it still
@@ -421,6 +442,7 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     wrapEllipsis: 0,
     wrapAnywhere: 0,
     wrapSpaceCount: 0,
+    keepBlankLines: 0,
     runAlign: 0,
     rotation: 0,
     lineHeight: 0,
@@ -449,6 +471,8 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     shiftX: 0,
     shiftY: 0,
     shiftOf: 0,
+    gapOf: 0,
+    box: 0,
     keepInView: 0,
     marginTop: 0,
     marginBottom: 0,
@@ -512,6 +536,7 @@ export const RICH_TEXT_KEYS = {
     wrapEllipsis: "wrapEllipsis",
     wrapAnywhere: "wrapAnywhere",
     wrapSpaceCount: "wrapSpaceCount",
+    keepBlankLines: "keepBlankLines",
     runAlign: "runAlign",
     rotation: "rotation",
     color: "textColor",
@@ -540,6 +565,8 @@ export const RICH_TEXT_KEYS = {
     shiftX: "shiftX",
     shiftY: "shiftY",
     shiftOf: "shiftOf",
+    gapOf: "gapOf",
+    box: "box",
     keepInView: "keepInView",
     marginTop: "marginTop",
     marginBottom: "marginBottom",

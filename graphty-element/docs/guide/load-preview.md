@@ -319,6 +319,10 @@ reader changes the key or the options:
 | `clash`        | Per column the graph already has: `"keep"`, `"overwrite"` or `"both"` (default)       |
 | `repeated`     | Several rows with one key: `"first"` (default) or `"both"` (a list, or one edge each) |
 | `via`          | A joined mapping table whose columns translate the incoming keys to the graph's       |
+| `lookup`       | A mapping table held apart from the graph (`draft.lookup()`), read as `via` reads one |
+
+Every shape, choice and count, with linking by a shared value, merging and comparing two lists,
+is in [Joining Data](./joins).
 
 A table whose two columns name edges the graph already holds (at least 80% of its rows) reads as
 values for those edges: its keys are `{ file: "from", graph: "source" }` and
@@ -367,8 +371,9 @@ try {
 | `E_DUPLICATE_ID`              | `load` with `duplicateIds: "refuse"` meets a repeated node id; `details.id` |
 | `E_DISPOSED`                  | The draft was loaded or disposed                                            |
 
-`details` is typed `Readonly<Record<string, unknown>>` for every code, so check a value's type
-before using it (`Array.isArray(error.details.candidates)`).
+Checking `code` narrows `details` to that code's facts (`GraphtyErrorDetailsMap`): after
+`error.code === "E_UNKNOWN_ATTRIBUTE"`, `error.details.candidates` is a `readonly string[]` or
+`undefined`. Every documented fact is optional, so check it before using it.
 
 Only one draft is held at a time. A new `prepare`, and any `import`, disposes the one before it,
 and a successful `load` disposes its own. Disposing lets go of the rows only: `draft.type`,

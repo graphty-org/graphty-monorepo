@@ -33,6 +33,7 @@ import {
     ciCommand,
     fitsCheckout,
     groupEntry,
+    GRAPHTY_PARTS,
     GROUPS,
     MATRIX_CAP,
     matrixLine,
@@ -55,9 +56,8 @@ import {
     decide,
     examineRed,
     fileIssue,
-    FREEZE_PREFIX,
-    frozenSha,
     mergedPrs,
+    RED_PREFIX,
     revertBody,
     revertTitle,
     superseded,
@@ -197,8 +197,8 @@ describe("the test matrix", () => {
     // coverage-<shard> name; graphty-element and webgpu-graph-algorithms have upload steps of their own.
     it("uploads coverage for every shard with a job of its own that writes it", () => {
         const own = Object.fromEntries(plan(PACKAGES).map((e) => [e.shard, e.coverage]));
-        // the five graphty parts keep their reports apart
-        for (const n of [1, 2, 3, 4, 5]) {
+        // the graphty parts keep their reports apart
+        for (let n = 1; n <= GRAPHTY_PARTS; n++) {
             assert.equal(own[`graphty-${n}`], `graphty-${n}=graphty/.coverage-parts/graphty-${n}/lcov.info`);
         }
         assert.equal(own["graph-io"], "graph-io=graph-io/coverage/lcov.info");
@@ -3171,16 +3171,18 @@ describe("actions/cache in the workflows", () => {
         for (const project of ["graphty-element", "graphty"]) {
             const target = JSON.parse(readFileSync(new URL(`../${project}/project.json`, import.meta.url), "utf8"))
                 .targets.lint;
-            // only CI sets ESLINT_CACHE: a local lint never caches, so check:quick lints every file
-            assert.match(
-                target.options.command,
-                /^(node \.\.\/tools\/test-slots\.mjs --lint )?eslint [^&]*\$ESLINT_CACHE &&/,
-            );
+            // the nx target and `npm run lint` are one command, so they run the same checks under the same slot
+            assert.equal(target.options.command, "npm run lint");
+            const script = JSON.parse(readFileSync(new URL(`../${project}/package.json`, import.meta.url), "utf8"))
+                .scripts.lint;
+            // only CI sets ESLINT_CACHE: a local lint never caches, so check:quick lints every file; eslint runs
+            // in the machine-wide lint slot so agents' eslints never stack up and get killed (#5904)
+            assert.match(script, /^node \.\.\/tools\/test-slots\.mjs --lint eslint [^&]*\$ESLINT_CACHE &&/);
             assert.deepEqual(target.outputs, ["{projectRoot}/node_modules/.cache/eslint"]);
             // never "--concurrency auto": it starts one type-aware worker (2.5 GB or more each) per two cores, 16 on
             // the 32-core dev machine, which drove the machine out of memory and got the lint killed with SIGTERM
             // ("Terminated", #5181); a fixed 2 is what auto gives on CI's 4-core runner
-            assert.doesNotMatch(target.options.command, /--concurrency auto/);
+            assert.doesNotMatch(script, /--concurrency auto/);
         }
     });
 
@@ -3385,6 +3387,11 @@ describe("Mergify is retired", () => {
             assert.doesNotMatch(workflow(name), /gha-mergify-ci|Mergify Test Insights/, name);
         }
     });
+    it("has master-guard stop no merges: no Mergify freeze, no Mergify key (#7261)", () => {
+        const guard = readFileSync(new URL("./master-guard.mjs", import.meta.url), "utf8");
+        assert.doesNotMatch(guard, /mergify|freeze/i);
+        assert.doesNotMatch(workflow("master-guard.yml"), /mergify|freeze/i);
+    });
 });
 
 describe("gpu.yml", () => {
@@ -3403,6 +3410,40 @@ describe("gpu.yml", () => {
             /- uses: actions\/checkout@v\d+\n {14}with: \{ ref: "\$\{\{ inputs.ref \}\}" \}/,
         );
         assert.doesNotMatch(gpu, /gpu-lane-needed|T4 GPU gate/);
+    });
+
+    it("checks the large-graph GPU screenshots, uploads them, and fails the job naming the stories that differ", () => {
+        const t4 = job(gpu, "test-gpu");
+        assert.match(
+            t4,
+            /git lfs pull --include "visual-fonts\/\*\*,cytoscape-extensions\/test\/gpu-screenshots\/\*\*"/,
+        );
+        assert.match(
+            t4,
+            /id: shots\n\s+if: \$\{\{ !inputs\.files \}\}\n\s+continue-on-error: true\n[\s\S]*?run: node scripts\/gpu-screenshots\.mjs --check\n/,
+        );
+        // a bisect point (inputs.files set) runs only its failing test files: no LFS pull, Storybook build or screenshots
+        for (const name of [
+            "Fetch the pinned fonts and the GPU screenshot references from Git LFS",
+            "Build the cytoscape-extensions Storybook",
+            "Large-graph story screenshots on NVIDIA against the reference images",
+        ]) {
+            const at = t4.indexOf(`- name: ${name}\n`);
+            assert.ok(at > 0, name);
+            const step = t4.slice(at, t4.indexOf("\n            - ", at + 1));
+            assert.match(step, /\n\s+if: \$\{\{ !inputs\.files \}\}\n/, name);
+        }
+        // git-lfs comes from the container's cached bootstrap packages, in both the cache key and the install
+        assert.equal(t4.match(/PACKAGES: ca-certificates curl git git-lfs /g)?.length, 2);
+        assert.match(t4, /name: "gpu-screenshots-\$\{\{ github\.run_id \}\}"/);
+        assert.match(
+            t4,
+            /if: \$\{\{ !cancelled\(\) && steps\.shots\.outcome == 'failure' \}\}[\s\S]*?::error::[\s\S]*?exit 1\n/,
+        );
+        // never cached: a dispatch of any branch could save a cache the release train restores (CodeQL cache poisoning)
+        assert.doesNotMatch(t4, /path: \.git\/lfs\/objects/);
+        // --update writes references; only a person on a GPU machine runs it
+        assert.doesNotMatch(gpu, /gpu-screenshots\.mjs --update/);
     });
 
     it("runs on an on-demand T4 by default, the release train included, with spot and hosted as dispatch options", () => {
@@ -3772,7 +3813,7 @@ describe("hosts.yml", () => {
 describe("master-guard", () => {
     const run = (name, conclusion, event = "push") => ({ name, conclusion, event });
 
-    it("freezes on a red master CI, lifts on a green one, and leaves the hardware lanes to the release train", () => {
+    it("acts on a red or green master CI, and leaves the hardware lanes to the release train", () => {
         assert.equal(decide(run("CI", "failure")), "red");
         assert.equal(decide(run("CI", "timed_out")), "red");
         assert.equal(decide(run("CI", "success")), "green");
@@ -3791,7 +3832,7 @@ describe("master-guard", () => {
         assert.equal(decide(run("CI", "cancelled")), "stopped");
         assert.equal(decide(run("CI", "startup_failure")), "stopped");
         assert.equal(decide(run("CI", "cancelled", "pull_request")), "none");
-        // timed_out and failure stay red: freeze, revert and issue as before
+        // timed_out and failure stay red: revert and issue as before
         assert.equal(decide(run("CI", "timed_out")), "red");
         assert.equal(decide(run("CI", "failure")), "red");
 
@@ -3848,14 +3889,9 @@ describe("master-guard", () => {
         assert.match(workflow("deploy-pages.yml"), /^name: Deploy to GitHub Pages$/m);
     });
 
-    it("finds the commit in its own freezes and the pull request in a merge commit", () => {
-        const sha = "a".repeat(40);
-        assert.equal(frozenSha(`${FREEZE_PREFIX}${sha} (url)`), sha);
-        assert.equal(frozenSha("release freeze"), null);
+    it("finds the pull request in a merge commit", () => {
         assert.deepEqual(mergedPrs("Merge pull request #1011 from graphty-org/x\n\nbody"), [1011]);
-        assert.deepEqual(mergedPrs("Merged #42, #43, #44\n\nMerged by Mergify Merge Queue"), [42, 43, 44]);
-        assert.deepEqual(mergedPrs("Merged #42\n\nMerged by Mergify Merge Queue"), [42]);
-        // the merges inside a batch branch are not landings of their own
+        assert.deepEqual(mergedPrs("Merged #42, #43, #44\n\nMerged by Mergify Merge Queue"), []);
         assert.deepEqual(mergedPrs("Merge of #42"), []);
         assert.deepEqual(mergedPrs("chore(release): publish"), []);
     });
@@ -3889,8 +3925,8 @@ describe("master-guard", () => {
         return { gh, writes };
     };
     const red = (sha) => ({
-        prefix: FREEZE_PREFIX,
-        title: `${FREEZE_PREFIX}${sha}`,
+        prefix: RED_PREFIX,
+        title: `${RED_PREFIX}${sha}`,
         labels: ["bug"],
         body: `body ${sha}`,
         comment: `also ${sha}`,
@@ -3900,7 +3936,7 @@ describe("master-guard", () => {
         const { gh, writes } = repo([
             { number: 7, title: "Something else" },
             { number: 9, title: "Fix the thing", pull_request: {} },
-            { number: 1124, title: `${FREEZE_PREFIX}7edecd1` },
+            { number: 1124, title: `${RED_PREFIX}7edecd1` },
         ]);
         assert.equal(await fileIssue(gh, red("056ee80")), 1124);
         assert.deepEqual(writes, [["POST", "/issues/1124/comments", { body: "also 056ee80" }]]);
@@ -3910,12 +3946,12 @@ describe("master-guard", () => {
         const { gh, writes } = repo([{ number: 7, title: "GPU lane red on master" }]);
         assert.equal(await fileIssue(gh, red("7edecd1")), 2000);
         assert.deepEqual(writes, [
-            ["POST", "/issues", { title: `${FREEZE_PREFIX}7edecd1`, labels: ["bug"], body: "body 7edecd1" }],
+            ["POST", "/issues", { title: `${RED_PREFIX}7edecd1`, labels: ["bug"], body: "body 7edecd1" }],
         ]);
     });
 
     it("closes its own issue as a duplicate when a racing run opened one first", async () => {
-        const { gh, writes } = repo([], { number: 1128, title: `${FREEZE_PREFIX}056ee80` });
+        const { gh, writes } = repo([], { number: 1128, title: `${RED_PREFIX}056ee80` });
         assert.equal(await fileIssue(gh, red("df92205")), 1128);
         assert.deepEqual(writes.slice(1), [
             ["POST", "/issues/2000/comments", { body: "Duplicate of #1128." }],
@@ -3925,7 +3961,7 @@ describe("master-guard", () => {
     });
 
     it("keeps its issue when the racing run's issue is the newer one", async () => {
-        const { gh, writes } = repo([], { number: 3000, title: `${FREEZE_PREFIX}056ee80` });
+        const { gh, writes } = repo([], { number: 3000, title: `${RED_PREFIX}056ee80` });
         assert.equal(await fileIssue(gh, red("df92205")), 2000);
         assert.equal(writes.length, 1);
     });
@@ -3940,24 +3976,16 @@ describe("master-guard", () => {
         const sha = "0123456789abcdef0123456789abcdef01234567";
         assert.equal(lint(revertTitle(sha, [1011])), 0);
         assert.equal(lint(revertTitle(sha, [])), 0);
-        assert.equal(lint(revertTitle(sha, [42, 43, 44])), 0);
-    });
-
-    it("names every pull request of a reverted batch", () => {
-        const sha = "0123456789abcdef0123456789abcdef01234567";
-        assert.equal(revertTitle(sha, [42, 43, 44]), "revert: batch #42, #43, #44, master CI red at 0123456");
         assert.equal(revertTitle(sha, [1011]), "revert: pull request #1011, master CI red at 0123456");
     });
 
     it("tells authors to revert the revert, never to re-queue a merged pull request", () => {
         const sha = "0123456789abcdef0123456789abcdef01234567";
-        for (const prs of [[], [1011], [42, 43, 44]]) {
+        for (const prs of [[], [1011]]) {
             const body = revertBody(sha, "https://run", prs);
             assert.match(body, /reverts this revert/);
-            assert.doesNotMatch(body, /re-enter/);
+            assert.doesNotMatch(body, /re-enter|queue/);
         }
-        // a batch went red on the tree the queue passed: point at master-only jobs and flakes first
-        assert.match(revertBody(sha, "https://run", [42, 43, 44]), /#42, #43, #44.*jobs that run only on master/s);
     });
 
     // A red CI run on master as the jobs API and the logs show it. `logs` maps a failed job's name to the lines
@@ -4110,6 +4138,11 @@ describe("release.yml", () => {
     const landSh = readFileSync(new URL("./channel/land.sh", import.meta.url), "utf8");
     const publish = job(release, "publish");
     const approve = job(release, "approve");
+
+    it("gives the land its identity in the environment, so a local run cannot write the shared .git/config", () => {
+        assert.doesNotMatch(landSh, /^\s*git config/m);
+        assert.match(landSh, /^export GIT_AUTHOR_NAME=/m);
+    });
 
     it("opens no pull request and pushes to master only from the land job, with the deploy key", () => {
         assert.doesNotMatch(release, /gh pr create|head_commit/);
@@ -6499,6 +6532,10 @@ describe("the source-only checks before the queue (tools/prepush-source-checks.s
                 `import { appendFileSync } from "node:fs";\nappendFileSync("${dir}/calls", "figma-lock\\n");\n`,
             );
             writeFileSync(
+                join(dir, "tools/check-saved-format-allowlist.mjs"),
+                `import { appendFileSync } from "node:fs";\nappendFileSync("${dir}/calls", "saved-format\\n");\n`,
+            );
+            writeFileSync(
                 join(dir, "tools/release-dry-run.mjs"),
                 `import { appendFileSync } from "node:fs";\nappendFileSync("${dir}/calls", "release\\n");\n`,
             );
@@ -6575,6 +6612,7 @@ describe("the source-only checks before the queue (tools/prepush-source-checks.s
             writeFileSync(join(gate, "tools/sonar-gate.mjs"), sonar("gate-sonar"));
             writeFileSync(join(gate, "tools/check-committed-images.mjs"), sonar("gate-images"));
             writeFileSync(join(gate, "tools/check-figma-lock.mjs"), sonar("gate-figma-lock"));
+            writeFileSync(join(gate, "tools/check-saved-format-allowlist.mjs"), sonar("gate-saved-format"));
             writeFileSync(join(gate, "tools/release-dry-run.mjs"), sonar("gate-release"));
             writeFileSync(join(root, "tools/check-links.sh"), log("root-links"), { mode: 0o755 });
             writeFileSync(join(root, "tools/sonar-gate.mjs"), sonar("root-sonar"));
@@ -7422,10 +7460,12 @@ describe("release.yml's nightly promotion (#1020)", () => {
         );
         const decide = gate.steps.find((st) => st.id === "promote");
         assert.deepEqual([decide.run, decide.env.STATE], ["node tools/channel/nightly.mjs decide", "approved"]);
-        // only a gate refusal is recorded (rejected), never a wait for a publish hold
-        const rejected = gate.steps.find((st) => st.run === "node tools/channel/resume.mjs record");
-        assert.equal(rejected.if, "${{ steps.gate.outputs.outcome == 'failure' }}");
-        assert.equal(rejected.env.STATE, "rejected");
+        // only a gate refusal is recorded (refused, never the owner's rejected: #6783), with the judging run a retry
+        // needs, never a wait for a publish hold
+        const refused = gate.steps.find((st) => st.run === "node tools/channel/resume.mjs record");
+        assert.equal(refused.if, "${{ steps.gate.outputs.outcome == 'failure' }}");
+        assert.equal(refused.env.STATE, "refused");
+        assert.equal(refused.env.SOURCE_RUN, "${{ needs.pick.outputs.source_run }}");
         // the builds the promotion ships: those the judging run kept for its held green-images head
         assert.equal(
             steps.keep_builds.if,

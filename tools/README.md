@@ -118,9 +118,10 @@ The `tools/` directory holds the build, test, CI and pipeline scripts. The ones 
 
 ### Secret Scan and Secret Files
 
-`.husky/pre-commit` runs secretlint (`.secretlintrc.json`) on the staged files and refuses a commit that holds
+`.husky/pre-commit` runs secretlint (`.secretlintrc.json`) on the staged changes and refuses a commit that holds
 something shaped like a credential, then runs prettier on the staged files (`tools/format-staged.sh`).
-`.husky/pre-push` runs the same scan on every file the branch changed since it left `origin/master`, the Git LFS
+`.husky/pre-push` runs the same scan on every file the branch changed since it left `origin/master` and on every
+line each of its commits adds (a secret a later commit removes is still pushed, so it is still refused), the Git LFS
 upload (`tools/lfs-pre-push.sh`) and the committed-images limit; `pr-open.sh` runs the scan and the LFS upload
 too. For a false positive, add the path to `.secretlintignore`. Tokens live in the root `.env` (gitignored);
 scripts read them from there and never print them. `.claude/settings.json` denies agents `Read` on `.env` files,
@@ -205,7 +206,7 @@ section). The two packages without a CLAUDE.md:
 **cytoscape-extensions:**
 
 - Single test project (Node.js, headless Cytoscape); resolves the graphty packages through their dist, so build them first. Dataset downloads are answered from `graph-samples/dist/data/v1/` (`test/setup/local-datasets.mjs`), never the network. `test/gpu-device.test.ts` needs a real GPU and follows the `GRAPHTY_GPU_REQUIRE` rule of webgpu-graph-algorithms
-- Storybook demo (`npm run storybook`, `stories/`): every layout, algorithm, generator, small dataset and file format in a real Cytoscape instance, one story per tile; `test/demo-catalog.test.ts` fails when the extension registers something `stories/catalog.ts` does not list. The capture browser has no WebGPU, so the screenshots show the CPU path; the GPU path is covered by the package's GPU tests
+- Storybook demo (`npm run storybook`, `stories/`): every layout, algorithm, generator, small dataset and file format in a real Cytoscape instance, one story per tile; `test/demo-catalog.test.ts` fails when the extension registers something `stories/catalog.ts` does not list. The capture browser has no WebGPU, so the screenshots show the CPU path and leave the Large graphs stories out; those are screenshotted WITH WebGPU on the full run's T4 against owner-approved references (cytoscape-extensions/CLAUDE.md, "GPU screenshots"), and the rest of the GPU path is covered by the package's GPU tests
 
 ### Running Specific Test Projects
 
@@ -214,7 +215,9 @@ section). The two packages without a CLAUDE.md:
 
 ### Coverage Thresholds
 
-All packages: 80% lines/functions/statements, 75% branches
+At least 80% lines, functions and statements and 75% branches in every package; graph-format, graph-io,
+graph-samples, babylonjs-map, algorithms and layout require 90% in all four. Every package is moving to 90
+(issue #3043); a package's thresholds rise to 90 in the pull request that brings it there.
 
 ## Testing
 

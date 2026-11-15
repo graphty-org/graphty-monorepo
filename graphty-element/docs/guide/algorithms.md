@@ -39,8 +39,9 @@ await graph.runAlgorithm("graphty", "betweenness");
 
 `eigenvector` stops after `maxIterations` power-iteration passes (default 1000, at most 10000). If it
 has not met `tolerance` by then the run fails with a `GraphtyError` whose code is
-`E_NOT_CONVERGED`, rather than publishing scores that are not the answer. Long paths and large
-grids need more passes; raise the param and run it again:
+`E_NOT_CONVERGED`, rather than publishing scores that are not the answer. `tolerance` is relative
+to the scores, so the answer is as close on a large graph as on a small one. Large grids and sparse
+random graphs (about one edge per node or fewer) need more passes; raise the param and run it again:
 
 ```typescript
 await graph.runAlgorithm("graphty", "eigenvector", { algorithmOptions: { maxIterations: 5000 } });
@@ -506,6 +507,23 @@ console.log(run.record.scope.set); // the set's id, and its revision when the ru
   `session.catalog.algorithms()` publishes which is which as `scopeInput`.
 
 With no `scope`, a run is over `"visible"`: the whole graph, or what the visibility filter shows.
+
+### Describing an entry in your own words
+
+Every catalogue entry the element ships -- algorithm, layout, layout engine, camera, log destination,
+and a format that needs explaining -- carries a `descriptionId`, a stable id to key your own words on:
+`algorithm.<key>`, `layout.<id>`, `layout.<id>:<engine>`, `camera.<id>`, `logSink.<id>` and
+`format.<id>`. Each described option carries one too (`algorithm.<key>.<option>`). The English
+`description` beside it is deprecated and goes in a later release.
+
+```typescript
+const MY_WORDS: Record<string, string> = { "algorithm.pagerank": "Who the influential nodes are." };
+const line = (entry: { descriptionId?: string }) => MY_WORDS[entry.descriptionId ?? ""] ?? "";
+const lines = element.session.catalog.algorithms().map(line);
+```
+
+An extension that describes its entries supplies its own `descriptionId`, prefixed with its
+namespace.
 
 ### Options for this graph
 

@@ -25,6 +25,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
+import { MAP_DEPTH_INDEPENDENT_SIZE, readPreference } from "../settings/preferences";
 
 /**
  * How the open project was opened, when opening it again gives the same project: one of the app's
@@ -302,6 +303,11 @@ export interface WorkspaceState {
      * true or false is the reader's own choice.
      */
     readonly sameSizeAtAnyDepth: boolean | null;
+    /**
+     * Settings, General: while the map layout is drawn, every node keeps one size on screen. On by
+     * default; kept in this browser.
+     */
+    readonly mapDepthIndependentSize: boolean;
     /** Graph settings, Lighting: how the 3D nodes are lit. A view preference, never saved. */
     readonly lighting: Lighting;
     /** Camera > Auto-rotate: whether the 3D view turns on its own. A view preference, never saved. */
@@ -312,6 +318,8 @@ export interface WorkspaceState {
      * showing whenever the dock is open (tier 4, R14).
      */
     readonly exportOn: "image" | "nodes" | "edges";
+    /** The algorithm Analyze opens on (a Quick actions row picked it, by key), else null. */
+    readonly analyzeOn: string | null;
     /** The source a Sources row's Export... opened Data on (its key), else null. */
     readonly exportSource: string | null;
     /** The source the server form opens on (a catalog id, Open network data's card), else null. */
@@ -323,9 +331,15 @@ export interface WorkspaceState {
     readonly notice: Notice | null;
     /**
      * The note being written in the Notes place: what it is about, fixed when its door opened
-     * it, and the text so far, kept until it is saved or cleared. Null when no editor is open.
+     * it, and the text and tags so far, kept until it is saved or cleared. Null when no editor is open.
      */
-    readonly noteDraft: { readonly targets: readonly NoteTargetInput[]; readonly text: string } | null;
+    readonly noteDraft: {
+        readonly targets: readonly NoteTargetInput[];
+        readonly text: string;
+        readonly tags?: readonly string[];
+    } | null;
+    /** The reader closed the "no author name" warning over the note editor, for this page view. */
+    readonly authorWarningClosed: boolean;
     /**
      * The one polite status line for the core path: a load finished with its size, a run
      * started, a run finished. Each replaces the last.
@@ -426,15 +440,18 @@ const INITIAL: WorkspaceState = {
     labelsAvoid: true,
     layoutShownOnly: true,
     sameSizeAtAnyDepth: null,
+    mapDepthIndependentSize: true,
     lighting: "studio",
     autoRotate: false,
     exportOn: "image",
     exportSource: null,
     serverKind: null,
+    analyzeOn: null,
     serverEdit: null,
     singleKeyShortcuts: true,
     notice: null,
     noteDraft: null,
+    authorWarningClosed: false,
     announcement: "",
     announced: 0,
     opening: null,
@@ -526,7 +543,11 @@ export function newProjectId(state: WorkspaceState): number {
  * @returns the store.
  */
 export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): WorkspaceStore {
-    let state: WorkspaceState = { ...INITIAL, ...initial };
+    let state: WorkspaceState = {
+        ...INITIAL,
+        mapDepthIndependentSize: readPreference(MAP_DEPTH_INDEPENDENT_SIZE) === "on",
+        ...initial,
+    };
     const listeners = new Set<() => void>();
     return {
         get: () => state,

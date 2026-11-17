@@ -9,7 +9,6 @@ import { bootSignal } from "../bootSignal";
 import { findKept, reopenOwn } from "./autosave/autosave";
 import { createRegistry, type WorkspaceRegistration } from "./commands/registry";
 import { ExportDialog } from "./export/ExportDialog";
-import { selectionWorkspaceOn } from "./features";
 import { focusIsLost, focusOpenedGraph, focusOpenedGraphLater, installFocusGuard } from "./frame/focus";
 import { HelpDialogs } from "./frame/HelpDialogs";
 import { NoticeSlot } from "./frame/NoticeSlot";
@@ -22,8 +21,8 @@ import { ProjectDialogs } from "./project/ProjectDialogs";
 import { notReadWords } from "./project/words";
 import { REGISTRATIONS } from "./registrations";
 import { cardPalette } from "./selection/cardPalette";
+import { readAuthor } from "./settings/preferences";
 import { SettingsDialog } from "./settings/SettingsDialog";
-import { NetworkDataDialog } from "./start/NetworkDataDialog";
 import { openAgain, useDropToOpen } from "./start/open";
 import { SamplesDialog } from "./start/SamplesDialog";
 import { StartScreen } from "./start/StartScreen";
@@ -135,18 +134,21 @@ export function Workspace({
         session.scope.setOptions({
             liveMs: 50,
             askAboveMs: 1000,
-            ...(selectionWorkspaceOn(session) ? { branchPalette: cardPalette(session.catalog.palettes()) } : {}),
+            branchPalette: cardPalette(session.catalog.palettes()),
         });
+        // The reader's name from Settings, which graphty-element stamps on each note and never
+        // saves in a project file, so each opened project is told it again.
+        const author = readAuthor();
+        const patch = {
+            ...(session.config.startingRows && session.config.editableBase && session.config.runPlacement === "top"
+                ? {}
+                : { startingRows: true, editableBase: true, runPlacement: "top" as const, pinnedStyle: PINNED_LOOK }),
+            ...(author === "" || session.config.author === author ? {} : { author }),
+        };
         const defaults =
-            project?.id === startProjectId ||
-            (session.config.startingRows && session.config.editableBase && session.config.runPlacement === "top")
+            project?.id === startProjectId || Object.keys(patch).length === 0
                 ? Promise.resolve()
-                : session.config.set({
-                      startingRows: true,
-                      editableBase: true,
-                      runPlacement: "top",
-                      pinnedStyle: PINNED_LOOK,
-                  });
+                : session.config.set(patch);
         if (opening === null) {
             // Nothing waits on the app's starting choices here; a refusal is logged, not shown.
             void defaults.catch((error: unknown) => {
@@ -425,7 +427,6 @@ export function Workspace({
                 <span key={announced}>{announcement}</span>
             </VisuallyHidden>
             <SamplesDialog />
-            <NetworkDataDialog />
         </WorkspaceContext.Provider>
     );
 }

@@ -104,12 +104,6 @@ interface ViewReader {
     readonly view: Ask;
     /** The reader naming the whole graph, when it has a word for it. */
     readonly whole?: Ask;
-    /**
-     * It reads what is visible through the visibility masks, which the time window still narrows:
-     * the window is not part of the working graph, but it hides through those masks until PR #7424
-     * moves it to styles.
-     */
-    readonly windowMasks?: true;
 }
 
 /**
@@ -156,8 +150,11 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "assets.rename()": "writes",
     "assets.usedBy()": "not the graph",
     "data.readExample()": "not the graph",
+    // A column's name, read from the column descriptors as `data.attributes()` is.
+    "data.roleCandidate()": "not the graph",
     "data.sourceSettings()": "not the graph",
     "features.has()": "not the graph",
+    "files.kindOf()": "not the graph",
     "project.assetChoices()": "not the graph",
     "results.compare()": "state",
     "selection.members()": "state",
@@ -171,17 +168,31 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "config.minMarkSize": "not the graph",
     // A computed column: defining one writes, and the list is the definitions, not their values.
     "data.derive()": "writes",
+    "data.deriveScore()": "writes",
     "data.derivedColumns()": "not the graph",
     // A collapse or an expand edits the original graph, hidden members included, so nothing is lost.
+    "graphs.create()": "writes",
+    "graphs.currentId": "state",
+    "graphs.list()": "state",
+    "graphs.switch()": "writes",
     "groups.collapse()": "writes",
     "groups.expand()": "writes",
     // The groups the project holds collapsed: project state, kept whatever a filter hides.
     "groups.list()": "state",
-    // The colours the drawing paints: the drawing already leaves out what a filter hides.
+    // The colors the drawing paints: the drawing already leaves out what a filter hides.
     "styles.grayCollisions()": "not the graph",
+    "annotations.add()": "writes",
+    "annotations.clear()": "writes",
+    "annotations.list()": "not the graph",
+    "annotations.remove()": "writes",
+    "annotations.scale": "not the graph",
+    "annotations.update()": "writes",
+    "assets.accept()": "writes",
     "assets.add()": "writes",
     "assets.addEach()": "writes",
     "assets.allowHosts()": "writes",
+    "assets.copy()": "writes",
+    "assets.dropPart()": "writes",
     "assets.files()": "not the graph",
     "assets.find()": "not the graph",
     "assets.get()": "not the graph",
@@ -190,10 +201,13 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "assets.offer()": "writes",
     "assets.ready()": "not the graph",
     "assets.remove()": "writes",
+    "assets.setDefaults()": "writes",
     "assets.setLimits()": "writes",
     "assets.states()": "not the graph",
     "assets.supply()": "writes",
     "assets.waiting()": "not the graph",
+    // Measures this machine for cost estimates.
+    "calibrate()": "not the graph",
     canRedo: "not the graph",
     canUndo: "not the graph",
     capabilities: "not the graph",
@@ -202,6 +216,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "config.background": "not the graph",
     "config.data": "not the graph",
     "config.editableBase": "not the graph",
+    "config.framing.box": "not the graph",
     "config.framing.extent": "not the graph",
     "config.framing.padding": "not the graph",
     "config.layoutBehavior": "not the graph",
@@ -212,6 +227,9 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "config.runPlacement": "not the graph",
     "config.selectionStyle": "not the graph",
     "config.startingRows": "not the graph",
+    "config.timelineHiddenLook": "not the graph",
+    "config.timelineHiddenAdded": "not the graph",
+    "config.startingCamerasWritten": "not the graph",
     "config.viewRotation": "not the graph",
     "config.acceleration": "not the graph",
     "config.backgroundColor": "not the graph",
@@ -228,10 +246,39 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "data.edgePage()": {
         view: (s) => s.data.edgePage({ limit: 50 }),
         whole: (s) => s.data.edgePage({ limit: 50, scope: "graph" }),
-        windowMasks: true,
     },
     "data.count()": { view: (s) => s.data.count() },
     "data.edges()": { view: (s) => s.data.edges() },
+    // The source-steps experiment's members. Its readers describe the sources and the build that
+    // makes the graph (steps, spaces, types, reader edits, conflicts between sources), which a filter
+    // on what is shown does not change; the rest read the one element or key the caller names.
+    "data.add()": "writes",
+    "data.cell()": "names its target",
+    "data.conflicts()": "not the graph",
+    "data.connect()": "writes",
+    "data.currentDraft()": "not the graph",
+    "data.declareType()": "writes",
+    "data.draft()": "not the graph",
+    "data.edits()": "not the graph",
+    "data.extract()": "writes",
+    "data.lineage()": "names its target",
+    "data.matchCounts()": "not the graph",
+    "data.matchValues()": "not the graph",
+    "data.merge()": "writes",
+    "data.moveColumns()": "writes",
+    "data.pick()": "writes",
+    "data.ref()": "names its target",
+    "data.removeEdit()": "writes",
+    "data.removeStep()": "writes",
+    "data.resolveStep()": "writes",
+    "data.setStepOff()": "writes",
+    "data.settleEdit()": "writes",
+    "data.spaces()": "not the graph",
+    "data.stage()": "writes",
+    "data.steps()": "not the graph",
+    "data.types()": "not the graph",
+    "data.use()": "writes",
+    "data.values()": "names its target",
     "data.editJoin()": "writes",
     "data.editJoinReport()": "not the graph",
     "data.expand()": "writes",
@@ -271,13 +318,11 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "data.neighbors()": {
         view: (s) => s.data.neighbors("a"),
         whole: (s) => s.data.neighbors("a", { scope: "graph" }),
-        windowMasks: true,
     },
     "data.node()": "names its target",
     "data.nodePage()": {
         view: (s) => s.data.nodePage({ limit: 50 }),
         whole: (s) => s.data.nodePage({ limit: 50, scope: "graph" }),
-        windowMasks: true,
     },
     "data.nodes()": { view: (s) => s.data.nodes() },
     "data.nodeSource()": "names its target",
@@ -285,6 +330,16 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "data.overRepresented()": { view: (s) => s.data.overRepresented("data.type") },
     "data.pendingSourceLoads()": "not the graph",
     "data.prepare()": "writes",
+    "data.preparePage()": {
+        view: async (s) => {
+            await s.data.preparePage("node", { sort: { key: "id" } });
+            return s.data.nodePage({ limit: 50, sort: { key: "id" } });
+        },
+        whole: async (s) => {
+            await s.data.preparePage("node", { scope: "graph", sort: { key: "id" } });
+            return s.data.nodePage({ limit: 50, scope: "graph", sort: { key: "id" } });
+        },
+    },
     "data.previewSource()": "not the graph",
     "data.previewType()": "not the graph",
     "data.readableValues()": "not the graph",
@@ -305,6 +360,9 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "data.setValueLabel()": "writes",
     "data.snapshot()": { wholeProbe: (s) => s.data.snapshot().nodeCount },
     "data.source()": "not the graph",
+    // Each load's copy or reference choice: a fact about the source, not its rows.
+    "data.copies()": "not the graph",
+    "data.setCopy()": "writes",
     "data.sources()": "not the graph",
     "data.sourceInput()": "names its target",
     "data.sourcesOf()": "names its target",
@@ -347,7 +405,6 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "find()": {
         view: (s) => s.find("host"),
         whole: (s) => s.find("host", { scope: "graph" }),
-        windowMasks: true,
     },
     "fingerprint()": "not the graph",
     "hidden.add()": "writes",
@@ -420,8 +477,11 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "positions.set()": "writes",
     "positions.snapshot()": "not the graph",
     "positions.unpin()": "writes",
+    // Facts about the file a save would write (sizes, sources, refusals), and about a file not opened yet.
+    "project.describe()": "not the graph",
     "project.dirty": "not the graph",
     "project.id": "not the graph",
+    "project.inspect()": "not the graph",
     "project.markSaved()": "writes",
     "project.name": "not the graph",
     "project.open()": "writes",
@@ -429,6 +489,9 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     // The project file holds the whole graph (agreed point 5): what the file's data member writes.
     "project.save()": { wholeProbe: async (s) => savedGraph((await s.project.save()).text) },
     "recipe()": "not the graph",
+    "recipes.apply()": "writes",
+    // The recipe names columns, never a node or an edge.
+    "recipes.export()": "not the graph",
     "recommendLayout()": { view: (s) => s.recommendLayout() },
     "redo()": "writes",
     "results.get()": "state",
@@ -450,6 +513,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "runs.remove()": "writes",
     "runs.rename()": "writes",
     "runs.start()": "writes",
+    "runs.stability()": "writes",
     "runs.sweep()": "writes",
     "scope.allowRun()": "writes",
     "scope.asUnion()": "names its target",
@@ -473,14 +537,12 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
             await s.selection.apply({ where: "type == 'host'" });
             return [...s.selection.nodes];
         },
-        windowMasks: true,
     },
     "selection.cap": "not the graph",
     "selection.checkRule()": "names its target",
     "selection.clear()": "writes",
     "selection.count()": {
         view: (s) => s.selection.count({ where: "type == 'host'" }),
-        windowMasks: true,
     },
     "selection.edgeMask()": "state",
     "selection.edges": "state",
@@ -540,7 +602,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "styles.addRow()": "writes",
     "styles.agreement()": "names its target",
     "styles.applyTemplate()": "writes",
-    "styles.categories()": { view: (s) => s.styles.categories(layerOf(s), "node.color"), windowMasks: true },
+    "styles.categories()": { view: (s) => s.styles.categories(layerOf(s), "node.color") },
     "styles.colors()": "names its target",
     "styles.counts()": {
         view: (s) => {
@@ -551,14 +613,14 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
             const { matched, painted, noValue } = s.styles.counts(layerOf(s), { scope: "graph" });
             return { matched, painted, noValue };
         },
-        windowMasks: true,
     },
     "styles.defaultValue()": "not the graph",
     "styles.deleteRow()": "writes",
+    "styles.duplicateRow()": "writes",
     "styles.encode()": "writes",
     "styles.explain()": "names its target",
     "styles.get()": "not the graph",
-    "styles.groups()": { view: (s) => s.styles.groups(layerOf(s), "data.type"), windowMasks: true },
+    "styles.groups()": { view: (s) => s.styles.groups(layerOf(s), "data.type") },
     "styles.hideRow()": "writes",
     "styles.highlight()": "writes",
     "styles.highlightStyle()": "names its target",
@@ -566,10 +628,9 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "styles.layersUnder()": "names its target",
     // A key's rows are the categories some shown element carries; its painted count is the whole
     // graph's unless the legend names `within` (decision C), so the probes read the rows.
-    "styles.legend()": { view: async (s) => legendRows(await weightLayer(s), s.styles.legend()), windowMasks: true },
+    "styles.legend()": { view: async (s) => legendRows(await weightLayer(s), s.styles.legend()) },
     "styles.legendOf()": {
         view: async (s) => legendRows(await weightLayer(s), s.styles.legendOf(await weightLayer(s))),
-        windowMasks: true,
     },
     "styles.list()": "not the graph",
     "styles.lockRow()": "writes",
@@ -617,6 +678,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "time.current": "state",
     "time.extent()": { wholeProbe: (s) => s.time.extent() },
     "time.field": "not the graph",
+    "time.inside": "the filter's own",
     "time.interval": "not the graph",
     "time.mode": "not the graph",
     "time.notices()": "not the graph",
@@ -640,10 +702,19 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "time.stepBy()": "writes",
     "time.timeZone": "not the graph",
     "time.window()": "writes",
+    "tours.move()": "writes",
+    "tours.remove()": "writes",
+    "tours.rename()": "writes",
+    "tours.save()": "writes",
     "transaction()": "writes",
     "undo()": "writes",
+    "views.move()": "writes",
+    "views.open()": "writes",
     "views.remove()": "writes",
+    "views.rename()": "writes",
     "views.save()": "writes",
+    "views.setKey()": "writes",
+    "views.setStartingCameras()": "writes",
     "visibility.addCondition()": "writes",
     "visibility.conditionCounts()": "the filter's own",
     "visibility.conditions": "the filter's own",
@@ -651,7 +722,9 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "visibility.edgeMask()": "the filter's own",
     "visibility.edges": "the filter's own",
     "visibility.filter": "the filter's own",
+    "visibility.held": "the filter's own",
     "visibility.isVisible()": "names its target",
+    "visibility.moveStep()": "writes",
     "visibility.nodeMask()": "the filter's own",
     "visibility.nodes": "the filter's own",
     "visibility.notDrawn": "state",
@@ -661,6 +734,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "visibility.setSteps()": "writes",
     "visibility.setWindow()": "writes",
     "visibility.showContext": "the filter's own",
+    "visibility.stepCounts()": "the filter's own",
     "visibility.steps": "the filter's own",
     "visibility.summary.totalEdges": "the filter's own",
     "visibility.summary.totalNodes": "the filter's own",
@@ -772,7 +846,6 @@ type Hider = "filter" | "window";
 async function sessionOf(withHidden: boolean, hider: Hider | null): Promise<GraphSession> {
     const session = createGraphSession({
         runs: { execute: executeNothing },
-        features: ["timeline"],
         workingGraph: true,
     });
     await session.data.addNodes(withHidden ? [...SHOWN, HIDDEN] : SHOWN);
@@ -902,15 +975,7 @@ describe("a view reader answers as on the graph without what is hidden", () => {
             // The time window is not part of the working graph (owner rule 2026-11-12): a reader of
             // the view reads a node only the window hides as if nothing hid it.
             const windowed = await answers(kind.view, "window");
-            if (kind.windowMasks === true) {
-                assert.deepStrictEqual(windowed.filtered, windowed.without, `${member} reads the visible masks`);
-            } else {
-                assert.deepStrictEqual(
-                    windowed.filtered,
-                    windowed.unfiltered,
-                    `${member} leaves the time window aside`,
-                );
-            }
+            assert.deepStrictEqual(windowed.filtered, windowed.unfiltered, `${member} leaves the time window aside`);
             if (kind.whole !== undefined) {
                 const whole = await answers(kind.whole);
                 // A reader allowed to find hidden items marks them hidden; the marks aside, it reads it all.

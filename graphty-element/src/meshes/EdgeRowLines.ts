@@ -5,12 +5,13 @@ import { INVALID_INDEX } from "@graphty/graph-format";
 import type { EdgeStyleConfig } from "../config";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
+import { GraphtyError } from "../errors/GraphtyError";
 import { type EdgePaint, isPlainPaint } from "../managers/StylePainter";
 import type { RowTable } from "../render/RowTable";
 import { EdgeMesh } from "./EdgeMesh";
 import { batchUploadFrames } from "./FrameRoster";
 import type { MeshCache } from "./MeshCache";
-import type { PulledLineBatch } from "./PulledLineBatch";
+import type { LeanLines, PulledLineBatch } from "./PulledLineBatch";
 
 /** Style keys a row line may set: any other needs an `Edge` (a cap, a label or a band is drawn by one). */
 const ROW_STYLE_KEYS = new Set(["line", "label", "arrowHead", "arrowTail", "band", "visible"]);
@@ -106,7 +107,7 @@ export interface EdgeRowLinesHost {
     readonly cache: MeshCache;
     readonly rows: RowTable;
     /** Whether lines take the lean program (`GraphContext.leansLines`). */
-    readonly lean: () => boolean;
+    readonly lean: () => LeanLines;
     /** Ask for a frame, so a row painted or unpainted shows. */
     readonly requestFrame: () => void;
 }
@@ -337,17 +338,24 @@ export class EdgeRowLines {
         }
 
         const { width, color } = look;
-        const batch = EdgeMesh.pulledBatch(
-            cache,
-            { styleId: meshKey, width, color },
-            style,
-            scene,
-            () => rows.positionTexture,
-            { route: "straight", lean: this.host.lean() },
-        );
+        const batch = EdgeMesh.pulledBatch(cache, { styleId: meshKey, width, color }, style, scene, () => rows, {
+            route: "straight",
+            lean: this.host.lean(),
+        });
         // as `Edge.pullLine` gives its piece the look: in 2D a world width
         const drawnWidth = EdgeMesh.drawsFlat(scene) ? width / 40 : width * 20;
-        const piece = batch.acquire(drawnWidth);
+        let piece: number;
+        try {
+            piece = batch.acquire(drawnWidth);
+        } catch (error) {
+            // a batch the card cannot hold more of: the row's `Edge` draws it, and reports it (`Edge.refuseTooLarge`)
+            if (error instanceof GraphtyError && error.code === "E_TOO_LARGE") {
+                return false;
+            }
+
+            throw error;
+        }
+
         batch.setLook(piece, look.rgb, look.opacity, drawnWidth);
         batch.setRows(piece, source, target);
         let at = this.batches.indexOf(batch);

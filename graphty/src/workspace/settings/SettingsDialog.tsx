@@ -1,6 +1,7 @@
 import { ModalFooter, PageList, SegmentedControl } from "@graphty/compact-mantine";
 import type { AccelerationStatus } from "@graphty/graphty-element/session";
 import {
+    Anchor,
     Button,
     Input,
     type MantineColorScheme,
@@ -20,7 +21,7 @@ import { AI_PROVIDER_SECTION, assistantOn } from "../assistant-door/commands";
 import { providerDisclosure } from "../assistant-door/provider";
 import { fileStylesOn } from "../features";
 import { useAccelerationStatus } from "../frame/useAccelerationStatus";
-import { answerUsageData, useUsageAnswer } from "../privacy/usageData";
+import { ANONYMOUS_COUNTS, answerUsageData, useAnalyticsSends, useUsageAnswer } from "../privacy/usageData";
 import { UsageDataText } from "../privacy/UsageDataText";
 import { useAssistantSendsTo } from "../privacy/useAssistantSendsTo";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
@@ -33,6 +34,7 @@ import {
     readAuthor,
     readPreference,
     SINGLE_KEY_SHORTCUTS,
+    TIMELINE_STYLE,
     writeAuthor,
     writeFileStylesChoice,
     writePreference,
@@ -82,8 +84,8 @@ function YourName(): React.JSX.Element {
 }
 
 /**
- * General: Your name, Theme (the app's chrome only), Number format, Import styles from files and the map
- * layout's node size rule.
+ * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Import
+ * styles from files and the map layout's node size rule.
  * @returns The section
  */
 function General(): React.JSX.Element {
@@ -94,6 +96,7 @@ function General(): React.JSX.Element {
     // start screen has no session yet, so there the site's feature list decides, as the element will.
     const { session, store } = useWorkspace();
     const styled = session ? fileStylesOn(session) : siteFileStyles();
+    const [timelineStyle, setTimelineStyle] = useState(() => readPreference(TIMELINE_STYLE));
     const mapAuto = useWorkspaceState((state) => state.mapDepthIndependentSize);
     return (
         <Stack gap="md">
@@ -126,6 +129,28 @@ function General(): React.JSX.Element {
                         { value: "period", label: "1,234.5" },
                         { value: "comma", label: "1.234,5" },
                         { value: "space", label: "1 234,5" },
+                    ]}
+                />
+            </Input.Wrapper>
+            <Input.Wrapper
+                label="Default timeline style"
+                description="How a new project draws what lies outside the time window. Hidden leaves it out; Ghost draws it nearly transparent."
+            >
+                <SegmentedControl
+                    value={timelineStyle}
+                    onChange={(value) => {
+                        const next = TIMELINE_STYLE.values.find((v) => v === value) ?? TIMELINE_STYLE.fallback;
+                        setTimelineStyle(next);
+                        writePreference(TIMELINE_STYLE, next);
+                        // The open project's row comes when its timeline first turns on, so the
+                        // choice applies to it too; a row already there is never rewritten.
+                        if (session !== null && session.config.timelineHiddenLook !== next) {
+                            void session.config.set({ timelineHiddenLook: next });
+                        }
+                    }}
+                    data={[
+                        { value: "hidden", label: "Hidden" },
+                        { value: "ghost", label: "Ghost" },
                     ]}
                 />
             </Input.Wrapper>
@@ -163,7 +188,14 @@ function General(): React.JSX.Element {
 function Privacy(): React.JSX.Element {
     const on = useUsageAnswer() === "share";
     const sendsTo = useAssistantSendsTo();
-    const usageOff = sendsTo === null ? "Usage data: off. Nothing is sent." : "Usage data: off.";
+    const analytics = useAnalyticsSends();
+    let usageOff = sendsTo === null ? "Usage data: off. Nothing is sent." : "Usage data: off.";
+    if (analytics) {
+        usageOff =
+            sendsTo === null
+                ? `Usage data: off. Anonymous counts are still sent: ${ANONYMOUS_COUNTS}.`
+                : "Usage data: off. Anonymous counts are still sent.";
+    }
     return (
         <Stack gap="md">
             <Stack gap={6}>
@@ -190,6 +222,16 @@ function Privacy(): React.JSX.Element {
                 <Text size="xs">
                     {on ? "Usage data: sent with content masked, only while Share usage data is on." : usageOff}
                 </Text>
+                {analytics && !on ? (
+                    <Text size="xs">
+                        Anonymous counts: while Share is off, with no cookies or stored id (PostHog, US).
+                    </Text>
+                ) : null}
+                {analytics ? (
+                    <Anchor href="/privacy.html" target="_blank" rel="noopener noreferrer" size="xs">
+                        Privacy details
+                    </Anchor>
+                ) : null}
             </Stack>
         </Stack>
     );

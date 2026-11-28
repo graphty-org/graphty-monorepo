@@ -1226,7 +1226,7 @@ export class Graph implements GraphContext {
 
     /**
      * A canvas of a new size frames the graph again when `camera.refitOnResize` is on and the camera
-     * is still where a fit left it. Without it, a resize after the picture was final kept a framing
+     * is still where a fit left it, and no drawn draft keeps the camera. Without it, a resize after the picture was final kept a framing
      * for the old size, so a page whose panel opened before or after that point drew two pictures
      * (issue #5097). A camera somebody placed is left alone.
      */
@@ -3581,7 +3581,11 @@ export class Graph implements GraphContext {
                 if (
                     this.styles.config.behavior.camera.refitOnResize &&
                     !this.#cameraPlaced &&
-                    this.updateManager.zoomToFitCompleted
+                    this.updateManager.zoomToFitCompleted &&
+                    // A drawn draft that keeps the camera kept a framing of the graph without its
+                    // adds: framing again here took them in, so a canvas that shrank and grew back
+                    // drew another picture than one that never resized (issue #10576).
+                    !sessionDataOf(this.session).draftKeepsCamera()
                 ) {
                     this.autoFrame();
                 }

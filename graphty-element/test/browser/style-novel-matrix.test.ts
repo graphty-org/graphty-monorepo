@@ -257,7 +257,7 @@ async function settle(m: Mounted): Promise<void> {
  * @param m - The element.
  * @param specs - The layers, bottom first.
  */
-async function setLayers(m: Mounted, specs: readonly LayerSpec[]): Promise<void> {
+async function setLayers(m: Mounted, specs: readonly LayerSpec[], moving = false): Promise<void> {
     const { styles } = m.element.session;
     for (const id of m.layerIds) {
         await styles.remove(id);
@@ -267,7 +267,12 @@ async function setLayers(m: Mounted, specs: readonly LayerSpec[]): Promise<void>
         const layer = await styles.add(spec);
         m.layerIds.push(layer.id);
     }
-    await settle(m);
+    if (moving) {
+        // a layout is running: the frame is not stable until it ends, so wait only for the styles
+        await styles.settled();
+    } else {
+        await settle(m);
+    }
 }
 
 /**
@@ -788,8 +793,8 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         trace("m.element.graph.setLayout(\"ngraph\", { seed: 10370 ");
         await m.element.graph.setLayout("ngraph", { seed: 10370 } as never);
         if (row.motion === "restyle-during-layout") {
-            trace("setLayers(m, layers);");
-            await setLayers(m, layers);
+            trace("setLayers(m, layers, moving);");
+            await setLayers(m, layers, true);
         }
         offsets = await recordOffsets(m, 8, breaks);
         trace("m.element.graph.setLayout(\"fixed\", { dim: 3 });");

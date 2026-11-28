@@ -1479,7 +1479,7 @@ export function edgeSet(row: Readonly<Row>, extra: Extra = {}): Record<string, u
 
 /** One layer the runner adds, with the role the model reads. */
 export interface PlannedLayer {
-    role: "nodes" | "node-b" | "second" | "hidden-a" | "state" | "edges";
+    role: "ring" | "nodes" | "node-b" | "second" | "hidden-a" | "state" | "edges";
     spec: LayerSpec;
 }
 
@@ -1505,7 +1505,7 @@ function secondSet(row: Readonly<Row>, palette: typeof PALETTE_A | typeof PALETT
 export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}): PlannedLayer[] {
     const nodes: PlannedLayer = {
         role: "nodes",
-        spec: { name: "novel nodes", target: "node", selector: { match: "everything" }, set: nodeSet(row, PALETTE_A, assets, extra) },
+        spec: { name: "novel nodes", target: "node", selector: { match: "ids", nodes: ["a", "b", "c"] }, set: nodeSet(row, PALETTE_A, assets, extra) },
     };
     const b: PlannedLayer = {
         role: "node-b",
@@ -1524,7 +1524,7 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
             spec: {
                 name: "novel second",
                 target: "node",
-                selector: subset ? { match: "ids", nodes: ["b"] } : { match: "everything" },
+                selector: { match: "ids", nodes: subset ? ["b"] : ["a", "b", "c"] },
                 set: secondSet(row, subset ? PALETTE_B : PALETTE_A),
             },
         };
@@ -1548,6 +1548,19 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
                 target: "node",
                 selector: { match: "state", state: "selected" },
                 set: row.state === "selected+layer-halo-false" ? { "node.halo": false } : { "node.haloColor": hexOf(PALETTE_A.halo2) },
+            },
+        });
+    }
+    if (row.nodeCount !== "3") {
+        // the crowd on the ring only loads the render path: drawn plain, so a restyle is not 5000 rebuilds of the
+        // measured look (a camera move took 23 s to settle and a restyle 56 s with the full look on every node)
+        layers.unshift({
+            role: "ring",
+            spec: {
+                name: "novel ring",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.color": hexOf(PALETTE_A.fill), "node.unlit": true, "node.shape": "sphere" },
             },
         });
     }

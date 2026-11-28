@@ -805,18 +805,19 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     if (row.layers === "removed-readded") {
         trace("setLayers(m, layers);");
         await setLayers(m, layers);
-        const second = m.layerIds[2];
+        const at = layersOf(row, ASSETS, c.extra).findIndex((l) => l.role === "second");
+        const second = m.layerIds[at];
         trace("m.element.session.styles.remove(second);");
         await m.element.session.styles.remove(second);
-        m.layerIds.splice(2, 1);
+        m.layerIds.splice(at, 1);
         trace("settle(m);");
         await settle(m);
-        trace("m.element.session.styles.add(layers[2]);");
-        const readded = await m.element.session.styles.add(layers[2]);
+        trace("re-add");
+        const readded = await m.element.session.styles.add(layers[at]);
         // keep the edges layer last: put the second layer back where it was
         trace("m.element.session.styles.move(readded.id, m.layerI");
-        await m.element.session.styles.move(readded.id, m.layerIds[2] ?? null);
-        m.layerIds.splice(2, 0, readded.id);
+        await m.element.session.styles.move(readded.id, m.layerIds[at] ?? null);
+        m.layerIds.splice(at, 0, readded.id);
         trace("settle(m);");
         await settle(m);
     } else {

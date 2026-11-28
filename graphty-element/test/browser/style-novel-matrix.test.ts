@@ -405,8 +405,7 @@ function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     for (const n of ids) {
         for (const [part, meshes] of fieldPartsOf(m, n)) {
             for (const mesh of meshes) {
-                mesh.computeWorldMatrix(true);
-                const at = mesh.getBoundingInfo().boundingBox.centerWorld;
+                const at = vertexCenter(mesh);
                 let owner = n;
                 let best = Infinity;
                 for (const [k, c] of centers) {
@@ -423,6 +422,24 @@ function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
         }
     }
     return out;
+}
+
+/**
+ * The mean of a mesh's world vertices, as the frame draws them (its bounding box can disagree: node a's halo field
+ * was seen with a box round node a and vertices round node c).
+ * @param mesh - The mesh.
+ * @returns The point.
+ */
+function vertexCenter(mesh: AbstractMesh): Vector3 {
+    mesh.computeWorldMatrix(true);
+    const source = (mesh as InstancedMesh).sourceMesh ?? mesh;
+    const positions = source.getVerticesData("position") ?? [];
+    const world = mesh.getWorldMatrix();
+    const sum = Vector3.Zero();
+    for (let i = 0; i < positions.length; i += 3) {
+        sum.addInPlace(Vector3.TransformCoordinates(new Vector3(positions[i], positions[i + 1], positions[i + 2]), world));
+    }
+    return positions.length === 0 ? mesh.getAbsolutePosition() : sum.scale(3 / positions.length);
 }
 
 /**

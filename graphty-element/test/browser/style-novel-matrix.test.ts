@@ -321,7 +321,7 @@ async function applyGraph(m: Mounted, row: Row): Promise<void> {
     element.labelDeclutter = g.labelDeclutter;
     if (m.bAt !== row.overlap) {
         m.bAt = row.overlap;
-        await element.session.data.updateNodes([{ id: "b", position: placeOfB(row) } as never]);
+        await element.session.data.updateNodes([{ id: "b", values: { position: placeOfB(row) } }]);
         await element.graph.setLayout("fixed", { dim: 3 });
     }
     const wantFanned = row.edgeRoute === "fanned";
@@ -356,7 +356,8 @@ async function setView(m: Mounted, view: string): Promise<void> {
  */
 async function aim(m: Mounted, row: Row): Promise<void> {
     const { width, height } = canvasOf(row);
-    await m.element.setCameraState(cameraOfRow(row, width / height) as never, { animate: false });
+    // the camera for the view now shown (a dimension switch draws the row's camera in the other view first)
+    await m.element.setCameraState(cameraOfRow({ ...row, view: m.view }, width / height) as never, { animate: false });
     await settle(m);
 }
 
@@ -927,6 +928,13 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
 
     // checks on the element itself
     checks.push(...finiteChecks(m));
+    // the scene is the one the case asks for: node b where its overlap puts it (a suite check, not an element one)
+    const bMesh = nodeOf(m, "b")?.mesh ?? null;
+    if (bMesh !== null && row.motion === "fixed" && row.view === "3d") {
+        const want = placeOfB(row);
+        const got = bMesh.getAbsolutePosition();
+        checks.push(within("scene-b-placed", "b", Math.hypot(got.x - want.x, got.y - want.y, got.z - want.z), 0, 1e-3));
+    }
     // with every node and edge hidden, a one-color background is all the frame shows: a mesh left behind that no
     // layer hides would be read as background by every check below
     const bg = backgroundOf(row);

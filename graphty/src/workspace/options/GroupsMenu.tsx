@@ -1,5 +1,5 @@
 import { Popout, type PopoutPlacement, TargetTooltip } from "@graphty/compact-mantine";
-import { ActionIcon, Menu, Stack } from "@mantine/core";
+import { ActionIcon, Menu, Stack, Tooltip } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -67,7 +67,14 @@ export function GroupsMenu({
     if (groups.length === 1) {
         return (
             <Popout>
-                <Popout.Trigger>{button}</Popout.Trigger>
+                {/* Mantine's Tooltip, which Popout.Trigger reaches through to mark the button it opens. */}
+                <Popout.Trigger>
+                    <Tooltip label={label}>
+                        <ActionIcon variant="subtle" size="sm" aria-label={label}>
+                            <GLYPHS.more size={14} aria-hidden />
+                        </ActionIcon>
+                    </Tooltip>
+                </Popout.Trigger>
                 {panel(only, false)}
             </Popout>
         );

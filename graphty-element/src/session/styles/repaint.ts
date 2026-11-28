@@ -520,11 +520,28 @@ const SLICE_MS = 8;
 const SLICE_SHARE = 0.25;
 
 /**
+ * How long the thread has to be away before the next slice takes as long as it was away.
+ *
+ * The renderer's rule for a slow frame (`SLOW_FRAME_MS` in UpdateManager.ts), here for the pass
+ * that feeds it. A quarter share keeps frames short only while the pass is what makes them long;
+ * behind a running layout's 250-450 ms frames on 50,000 nodes it spread a repaint of about 120 ms
+ * over three of them, and the new color reached the screen about 1.9 s after Enter (#10322).
+ * Past this, a slice takes the time the thread was away, so a frame at most doubles and the pass
+ * ends in one or two of them.
+ */
+const SLOW_AWAY_MS = 100;
+
+/**
  * How long a pass's next slice may hold the thread.
  * @param awayMs - How long the thread was away after the last slice handed it back.
- * @returns The slice, in milliseconds: {@link SLICE_MS} on a page that answers at once.
+ * @returns The slice, in milliseconds: {@link SLICE_MS} on a page that answers at once, a share of
+ *     a longer absence, and a slow absence's own length.
  */
 export function sliceAfter(awayMs: number): number {
+    if (awayMs >= SLOW_AWAY_MS) {
+        return awayMs;
+    }
+
     return Math.max(SLICE_MS, awayMs * SLICE_SHARE);
 }
 

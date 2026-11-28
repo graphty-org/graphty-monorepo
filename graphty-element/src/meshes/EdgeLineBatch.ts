@@ -227,6 +227,12 @@ export class EdgeLineBatch {
     /** Whether the mesh has the curve run's template yet: given it when the first curve is placed. */
     private curveTemplate = false;
 
+    /**
+     * Slots drawing a whole curve ({@link EdgeLineBatch.isCurve}): at 0 the next upload gives the mesh back its one-piece
+     * template, so the batch's other slots stop running the curve's copies once its last curve leaves (#10423).
+     */
+    private curves = 0;
+
     /** Every slot, live or free, packed end to end, {@link EdgeLineBatch.stride} floats each. */
     private slots: Float32Array;
 
@@ -569,7 +575,9 @@ export class EdgeLineBatch {
         // A slot the visibility mask parked stays parked, holding the placement it will be shown at.
         const { stride } = this;
         const parked = from.isParked(index);
+        const was = this.isCurve(slot);
         this.slots.set(from.placementOf(index), slot * stride);
+        this.recount(slot, was);
         if (from.isCurve(index)) {
             this.takeCurveTemplate();
         }
@@ -830,6 +838,7 @@ export class EdgeLineBatch {
 
         this.takeCurveTemplate();
         this.forget(index);
+        const was = this.isCurve(index);
         const [shape0, shape1, shape2] = curveShape(span);
         const at = index * this.stride;
         const s = this.slots;
@@ -849,7 +858,20 @@ export class EdgeLineBatch {
         s[at + 12] = shape1;
         s[at + 13] = CURVE_MARK;
         s[at + 14] = shape2;
+        this.recount(index, was);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
+    }
+
+    /**
+     * Keep {@link EdgeLineBatch.curves} after a write to one slot.
+     * @param index - The slot written.
+     * @param was - Whether it drew a whole curve before the write.
+     */
+    private recount(index: number, was: boolean): void {
+        const now = this.isCurve(index);
+        if (now !== was) {
+            this.curves += now ? 1 : -1;
+        }
     }
 
     /**
@@ -861,7 +883,18 @@ export class EdgeLineBatch {
         return this.drawsCurves && this.slots[index * this.stride + 13] === CURVE_MARK;
     }
 
-    /** Give the mesh the curve run's template, once (`CustomLineRenderer.setCurveTemplate`). */
+    /**
+     * Give the mesh back its one-piece template once no slot draws a curve ({@link EdgeLineBatch.curves}). Checked at
+     * each upload, not at each write: a curve placed again is released and placed in one frame.
+     */
+    private dropCurveTemplate(): void {
+        if (this.curveTemplate && this.curves === 0) {
+            this.curveTemplate = false;
+            CustomLineRenderer.setCurveTemplate(this.mesh, 1);
+        }
+    }
+
+    /** Give the mesh the curve run's template (`CustomLineRenderer.setCurveTemplate`) unless it has it. */
     private takeCurveTemplate(): void {
         if (!this.curveTemplate) {
             this.curveTemplate = true;
@@ -1075,6 +1108,7 @@ export class EdgeLineBatch {
             return;
         }
 
+        this.dropCurveTemplate();
         this.followAges();
         const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
@@ -1457,6 +1491,7 @@ export class EdgeLineBatch {
     ): void {
         const { distance, spacing, total } = along;
         this.forget(index);
+        const was = this.isCurve(index);
         const at = index * this.stride;
         const s = this.slots;
         prev.toArray(s, at);
@@ -1471,6 +1506,7 @@ export class EdgeLineBatch {
             s[at + 20] = total;
         }
 
+        this.recount(index, was);
         this.writeMatrix(index);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
     }
@@ -1503,6 +1539,7 @@ export class EdgeLineBatch {
         const next = piece === pieces - 1 ? piece + 1 : piece + 2;
         const next2 = piece >= pieces - 2 ? next : piece + 3;
         this.forget(index);
+        const was = this.isCurve(index);
         const at = index * this.stride;
         const s = this.slots;
         for (let k = 0; k < 3; k++) {
@@ -1520,6 +1557,7 @@ export class EdgeLineBatch {
             s[at + 20] = total;
         }
 
+        this.recount(index, was);
         this.writeMatrix(index);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
     }
@@ -1558,7 +1596,9 @@ export class EdgeLineBatch {
      * @param index - The slot.
      */
     private collapse(index: number): void {
+        const was = this.isCurve(index);
         this.slots.fill(0, index * this.stride, (index + 1) * this.stride);
+        this.recount(index, was);
         this.matrices?.fill(0, index * FLOATS_PER_MATRIX, (index + 1) * FLOATS_PER_MATRIX);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
     }

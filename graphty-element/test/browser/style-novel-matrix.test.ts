@@ -1,0 +1,1553 @@
+/**
+ * @file The novel style combination sweep (issue #10370, second sweep): node and edge settings drawn together under
+ * viewing conditions the first sweep never used (fov, roll, pole and grazing cameras, odd canvases and pixel ratios,
+ * WebGPU, the batched path, antialias modes, many nodes, overlap, off-canvas nodes, a running layout, restyles,
+ * dimension switches, hover, selection and pins, dark and skybox backgrounds, translucency, layer precedence),
+ * judged only by mesh geometry and pixel measurement against models computed from the settings
+ * (test/helpers/style-novel.ts).
+ *
+ * Two modes.
+ * - Unset, this is the regression suite: the self-check. Each check runs against plain correct drawings, which must
+ *   pass, and against deliberately broken ones (a ring scaled 5% too wide, a fill painted the wrong color, a stale
+ *   mesh left behind, a perturbed frame, a wrong expectation), which must fail it.
+ * - With VITE_STYLE_SHARD and VITE_STYLE_SHARDS set, it is one shard of the sweep: every case of the shard is drawn
+ *   and measured, nothing fails the test, and the results go to `<VITE_STYLE_OUT>/shard-<i>.json` (and a PNG for
+ *   each failing case). VITE_STYLE_CASES (comma-separated ids) narrows the run to those cases, VITE_STYLE_PILOT=<n>
+ *   to an n-case spread over every family, VITE_STYLE_LIMIT=<n> to the first n. test/browser/style-novel-matrix.sh
+ *   runs a shard holding one of the machine's browser slots.
+ */
+
+import "../../src/graphty-element";
+
+import { type AbstractMesh, type InstancedMesh, Matrix, type Mesh, Vector3 } from "@babylonjs/core";
+import { afterAll, assert, beforeAll, describe, it } from "vitest";
+import { commands } from "vitest/browser";
+
+import type { Graphty } from "../../index.js";
+import type { LayerSpec } from "../../src/catalog/types";
+import { operationQueueOf } from "../../src/Graph";
+import { convexHull } from "../../src/meshes/shapeOutlines";
+import { DEFAULT_NODE_SCREEN_REFERENCE } from "../../src/render/nodeSizeSpace";
+import { SKYBOX_PNG } from "../session/history/fixtures";
+import { captureCanvas } from "../helpers/frame-recorder";
+import { click, hover, nodePoint } from "../helpers/real-input";
+import { drawnMeshes, type DrawnNode } from "../helpers/style-matrix";
+import {
+    aaPx,
+    allColors,
+    type Assets,
+    bandRadii,
+    cameraOfRow,
+    canvasOf,
+    circleBands,
+    classifyAgainst,
+    composite,
+    DEFAULT_ROW,
+    dilate,
+    EDGE_PX,
+    effectsOf,
+    emptyMask,
+    fillConvex,
+    framesDiffer,
+    graphSettingsOf,
+    hideLayers,
+    inkOutside,
+    interiorPx,
+    inventoryDiff,
+    type InventoryRow,
+    layersOf,
+    type Mask,
+    mergedChannels,
+    minus,
+    MIXED,
+    type ModelLayer,
+    mountKey,
+    type NovelCase,
+    type NovelCheck,
+    novelCases,
+    type P2,
+    type Paint,
+    PALETTE_A,
+    PER_SIZE,
+    pilotOf,
+    placeOfB,
+    type Rgb,
+    rgbOfHex,
+    ringNodes,
+    type Row,
+    screenDiameterPx,
+    sizeOfRow,
+    union,
+    within,
+} from "../helpers/style-novel";
+
+const env = import.meta.env as Record<string, string | undefined>;
+const SHARD = env.VITE_STYLE_SHARD;
+const SHARDS = Number(env.VITE_STYLE_SHARDS ?? "1");
+const OUT = env.VITE_STYLE_OUT ?? "tmp/style-novel";
+const PNG_DIR = env.VITE_STYLE_RESULTS_DIR ?? OUT;
+
+/** A frame as read back: RGBA, rows top-down. */
+interface Frame {
+    data: Uint8Array;
+    width: number;
+    height: number;
+}
+
+/** What the runner reads of a node: the element's private mesh fields (as the first sweep's runner reads them). */
+type NodeFields = DrawnNode<AbstractMesh> & {
+    label?: { labelMesh: Mesh | null };
+    xlabelLabel?: { labelMesh: Mesh | null };
+    shapeTextLabels?: { labelMesh: Mesh | null }[];
+    isSelected(): boolean;
+    isPinned(): boolean;
+};
+
+const ASSETS: Assets = {
+    models: {
+        server: new URL("../../assets/models/server.glb", import.meta.url).href,
+        tree: new URL("../../assets/models/tree.glb", import.meta.url).href,
+        person: new URL("../../assets/models/person.glb", import.meta.url).href,
+        box: new URL("../../assets/models/box.glb", import.meta.url).href,
+        Fox: new URL("../fixtures/models/Fox.glb", import.meta.url).href,
+        police: new URL("../fixtures/models/police.glb", import.meta.url).href,
+    },
+    image: quadrantImage(),
+    skybox: SKYBOX_PNG,
+};
+
+/**
+ * An 8 x 8 PNG data URL in four quadrants of fill2, border2, halo2 and label2.
+ * @returns The data URL.
+ */
+function quadrantImage(): string {
+    const canvas = document.createElement("canvas");
+    canvas.width = 8;
+    canvas.height = 8;
+    const context = canvas.getContext("2d");
+    if (context === null) {
+        return "";
+    }
+    const quads: [number, number, Rgb][] = [
+        [0, 0, PALETTE_A.fill2],
+        [4, 0, PALETTE_A.border2],
+        [0, 4, PALETTE_A.halo2],
+        [4, 4, PALETTE_A.label2],
+    ];
+    for (const [x, y, c] of quads) {
+        context.fillStyle = `rgb(${c.join(",")})`;
+        context.fillRect(x, y, 4, 4);
+    }
+    return canvas.toDataURL("image/png");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The element
+// ---------------------------------------------------------------------------------------------
+
+/** A mounted element and what it was mounted with. */
+interface Mounted {
+    element: Graphty;
+    key: string;
+    row: Row;
+    view: string;
+    layerIds: string[];
+    fanned: string | null;
+    bAt: string;
+}
+
+let current: Mounted | null = null;
+let reference: Mounted | null = null;
+
+/**
+ * Mount an element for a row's mount key: renderer, render path, antialias, canvas, pixel ratio, node count and
+ * draw-on-demand are all read once, when the element is built.
+ * @param row - The row.
+ * @param asReference - Mount the parity reference: WebGL, objects, antialias on.
+ * @returns The element.
+ */
+async function mount(row: Row, asReference = false): Promise<Mounted> {
+    const r: Row = asReference ? { ...row, engine: "webgl", renderPath: "objects", antialias: "true" } : row;
+    const { width, height } = canvasOf(r);
+    const element = document.createElement("graphty-element");
+    element.style.display = "block";
+    element.style.width = `${String(width)}px`;
+    element.style.height = `${String(height)}px`;
+    if (r.engine === "webgpu") {
+        element.setAttribute("renderer", "webgpu");
+    }
+    element.setAttribute("render-path", r.renderPath === "objects" ? "objects" : "batched");
+    element.setAttribute("antialias", r.antialias);
+    document.body.appendChild(element);
+    element.pixelRatio = Number(r.dpr) as never;
+    element.renderOnDemand = r.renderOnDemand === "true";
+    if (r.renderPath === "batched-past-objectRows") {
+        element.limits = { objectRows: 2 };
+    }
+    await element.updateComplete;
+    const nodes = [
+        { id: "a", position: { x: 0, y: 0, z: 0 } },
+        { id: "b", position: { x: -3.8, y: 1.2, z: -3 } },
+        { id: "c", position: { x: 3.8, y: -1.2, z: 2 } },
+        ...ringNodes(Number(r.nodeCount)),
+    ];
+    await element.session.data.addNodes(nodes);
+    await element.session.data.addEdges([
+        { source: "a", target: "b" },
+        { source: "a", target: "c" },
+    ]);
+    await element.graph.setLayout("fixed", { dim: 3 });
+    await operationQueueOf(element.graph).waitForCompletion();
+    await element.waitForStableFrame();
+    return { element, key: mountKey(r), row: r, view: "", layerIds: [], fanned: null, bAt: "separate" };
+}
+
+/**
+ * The element a row draws on, remounted when its key changes.
+ * @param row - The row.
+ * @returns The element.
+ */
+async function elementFor(row: Row): Promise<Mounted> {
+    if (current?.key !== mountKey(row)) {
+        current?.element.remove();
+        current = await mount(row);
+    }
+    return current;
+}
+
+/**
+ * The parity reference for a row, remounted when its canvas, ratio, node count or draw-on-demand changes.
+ * @param row - The row.
+ * @returns The reference element.
+ */
+async function referenceFor(row: Row): Promise<Mounted> {
+    const key = mountKey({ ...row, engine: "webgl", renderPath: "objects", antialias: "true" });
+    if (reference?.key !== key) {
+        reference?.element.remove();
+        reference = await mount(row, true);
+    }
+    return reference;
+}
+
+/**
+ * Wait until everything asked of the element is drawn.
+ * @param m - The element.
+ */
+async function settle(m: Mounted): Promise<void> {
+    await operationQueueOf(m.element.graph).waitForCompletion();
+    await m.element.session.styles.settled();
+    await m.element.waitForStableFrame();
+}
+
+/**
+ * Replace the case's layers with a new list.
+ * @param m - The element.
+ * @param specs - The layers, bottom first.
+ */
+async function setLayers(m: Mounted, specs: readonly LayerSpec[]): Promise<void> {
+    const { styles } = m.element.session;
+    for (const id of m.layerIds) {
+        await styles.remove(id);
+    }
+    m.layerIds = [];
+    for (const spec of specs) {
+        const layer = await styles.add(spec);
+        m.layerIds.push(layer.id);
+    }
+    await settle(m);
+}
+
+/**
+ * Add layers on top, returning their ids.
+ * @param m - The element.
+ * @param specs - The layers.
+ * @returns Their ids.
+ */
+async function addOnTop(m: Mounted, specs: readonly LayerSpec[]): Promise<string[]> {
+    const ids: string[] = [];
+    for (const spec of specs) {
+        ids.push((await m.element.session.styles.add(spec)).id);
+    }
+    await settle(m);
+    return ids;
+}
+
+/**
+ * Remove layers by id.
+ * @param m - The element.
+ * @param ids - The layers.
+ */
+async function removeLayers(m: Mounted, ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
+        await m.element.session.styles.remove(id);
+    }
+    await settle(m);
+}
+
+/**
+ * Put a row's graph-wide settings, node b's place and the fanned edge on the element.
+ * @param m - The element.
+ * @param row - The row.
+ */
+async function applyGraph(m: Mounted, row: Row): Promise<void> {
+    const { element } = m;
+    const g = graphSettingsOf(row, ASSETS);
+    element.background = g.background as never;
+    element.colorScheme = g.colorScheme;
+    element.lighting = g.lighting as never;
+    element.directed = g.directed;
+    element.selectionStyle = g.selectionStyle as never;
+    element.layoutBehavior = { node: { ...(g.sizeSpace === undefined ? {} : { sizeSpace: g.sizeSpace }) } } as never;
+    element.labelDeclutter = g.labelDeclutter;
+    if (m.bAt !== row.overlap) {
+        m.bAt = row.overlap;
+        await element.session.data.updateNodes([{ id: "b", position: placeOfB(row) } as never]);
+        await element.graph.setLayout("fixed", { dim: 3 });
+    }
+    const wantFanned = row.edgeRoute === "fanned";
+    if (wantFanned && m.fanned === null) {
+        await element.session.data.addEdges([{ source: "a", target: "c" }]);
+        const edges = element.session.data.edges();
+        m.fanned = String(edges[edges.length - 1].id);
+    } else if (!wantFanned && m.fanned !== null) {
+        await element.session.data.removeEdges([m.fanned]);
+        m.fanned = null;
+    }
+    await settle(m);
+}
+
+/**
+ * Set the view mode, when it changed.
+ * @param m - The element.
+ * @param view - "2d" or "3d".
+ */
+async function setView(m: Mounted, view: string): Promise<void> {
+    if (m.view !== view) {
+        m.view = view;
+        await m.element.setViewMode(view as "2d" | "3d");
+        await settle(m);
+    }
+}
+
+/**
+ * Point the camera for a row.
+ * @param m - The element.
+ * @param row - The row.
+ */
+async function aim(m: Mounted, row: Row): Promise<void> {
+    const { width, height } = canvasOf(row);
+    await m.element.setCameraState(cameraOfRow(row, width / height) as never, { animate: false });
+    await settle(m);
+}
+
+/** Whether the element draws with WebGPU. */
+function onWebGpu(m: Mounted): boolean {
+    return m.element.rendererStatus?.active === "webgpu";
+}
+
+/**
+ * Draw the current state and read it back, rows top-down.
+ * @param m - The element.
+ * @returns The frame.
+ */
+async function draw(m: Mounted): Promise<Frame> {
+    await settle(m);
+    const { engine, scene } = m.element.graph;
+    scene.render();
+    const width = engine.getRenderWidth();
+    const height = engine.getRenderHeight();
+    const raw = new Uint8Array((await engine.readPixels(0, 0, width, height)).buffer.slice(0));
+    if (onWebGpu(m)) {
+        return { data: raw.subarray(0, width * height * 4), width, height };
+    }
+    const data = new Uint8Array(width * height * 4);
+    for (let row = 0; row < height; row++) {
+        const from = (height - 1 - row) * width * 4;
+        data.set(raw.subarray(from, from + width * 4), row * width * 4);
+    }
+    return { data, width, height };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meshes
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A node's fields.
+ * @param m - The element.
+ * @param id - The node.
+ * @returns Its fields, or undefined when it has no Node.
+ */
+function nodeOf(m: Mounted, id: string): NodeFields | undefined {
+    return m.element.graph.getDataManager().nodes.get(id) as unknown as NodeFields | undefined;
+}
+
+/** Every mesh a node draws, by part, its labels included. */
+function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
+    const node = nodeOf(m, id);
+    const parts = new Map<string, AbstractMesh[]>();
+    if (node === undefined) {
+        return parts;
+    }
+    const drawn = new Set(drawnMeshes(node));
+    const put = (part: string, mesh: AbstractMesh | null | undefined): void => {
+        if (mesh !== null && mesh !== undefined && drawn.has(mesh)) {
+            parts.set(part, [...(parts.get(part) ?? []), mesh]);
+            drawn.delete(mesh);
+        }
+    };
+    put("fill", node.mesh);
+    put("border", node.border);
+    put("outer", node.outerBorder);
+    put("underlay", node.underlay);
+    put("overlay", node.overlay);
+    put("halo", node.halo);
+    for (const s of node.shadow) {
+        put("shadow", s);
+    }
+    for (const d of node.decorations) {
+        put("decoration", d);
+    }
+    for (const rest of drawn) {
+        put("outline", rest);
+    }
+    const labels = [node.label, node.xlabelLabel, ...(node.shapeTextLabels ?? [])]
+        .map((l) => l?.labelMesh ?? null)
+        .filter((l): l is Mesh => l !== null && l.isEnabled() && l.isVisible && l.visibility > 0);
+    if (labels.length > 0) {
+        parts.set("label", labels);
+    }
+    return parts;
+}
+
+/**
+ * A mesh's vertices projected by the camera: device pixels (y down) and depth.
+ * @param m - The element.
+ * @param mesh - The mesh.
+ * @returns x, y and z of each vertex.
+ */
+function projected(m: Mounted, mesh: AbstractMesh): [number, number, number][] {
+    const { scene, engine } = m.element.graph;
+    const transform = scene.getTransformMatrix();
+    const viewport = { x: 0, y: 0, width: engine.getRenderWidth(), height: engine.getRenderHeight() };
+    mesh.computeWorldMatrix(true);
+    const source = (mesh as InstancedMesh).sourceMesh ?? mesh;
+    const positions = source.getVerticesData("position") ?? [];
+    const world = mesh.getWorldMatrix();
+    const out: [number, number, number][] = [];
+    for (let i = 0; i < positions.length; i += 3) {
+        const p = Vector3.TransformCoordinates(new Vector3(positions[i], positions[i + 1], positions[i + 2]), world);
+        const s = Vector3.Project(p, Matrix.Identity(), transform, viewport as never);
+        out.push([s.x, s.y, s.z]);
+    }
+    return out;
+}
+
+/**
+ * A mesh's screen hull, in device pixels.
+ * @param m - The element.
+ * @param mesh - The mesh.
+ * @returns The hull, empty with no vertices in front of the camera.
+ */
+function hullOf(m: Mounted, mesh: AbstractMesh): P2[] {
+    const pts = projected(m, mesh)
+        .filter(([, , z]) => z > 0 && z < 1)
+        .map(([x, y]): P2 => [x, y]);
+    return pts.length < 3 ? [] : (convexHull(pts as [number, number][]) as P2[]);
+}
+
+/**
+ * A mask of meshes' screen hulls.
+ * @param m - The element.
+ * @param meshes - The meshes.
+ * @param frame - The frame's size.
+ * @returns The mask.
+ */
+function maskOf(m: Mounted, meshes: readonly AbstractMesh[], frame: Frame): Mask {
+    const mask = emptyMask(frame.width, frame.height);
+    for (const mesh of meshes) {
+        fillConvex(mask, hullOf(m, mesh));
+    }
+    return mask;
+}
+
+/**
+ * The mesh inventory: every enabled, visible mesh in the scene, with its owner when a node holds it.
+ * @param m - The element.
+ * @returns The rows, sorted.
+ */
+function inventory(m: Mounted): InventoryRow[] {
+    const owners = new Map<AbstractMesh, string>();
+    for (const id of ["a", "b", "c"]) {
+        for (const [part, meshes] of partsOf(m, id)) {
+            for (const mesh of meshes) {
+                owners.set(mesh, `${id}.${part}`);
+            }
+        }
+    }
+    const rows: InventoryRow[] = [];
+    for (const mesh of m.element.graph.scene.meshes) {
+        if (!mesh.isEnabled() || !mesh.isVisible || mesh.visibility <= 0 || mesh.name.startsWith("r")) {
+            continue;
+        }
+        mesh.computeWorldMatrix(true);
+        const box = mesh.getBoundingInfo().boundingBox;
+        const material = mesh.material as { emissiveColor?: { toHexString(): string }; diffuseColor?: { toHexString(): string }; alpha?: number } | null;
+        const [owner, part] = (owners.get(mesh) ?? `-.${mesh.name.replace(/[0-9]+/g, "#")}`).split(".");
+        rows.push({
+            owner,
+            part,
+            vertices: mesh.getTotalVertices(),
+            bbox: [...box.minimumWorld.asArray(), ...box.maximumWorld.asArray()],
+            color: material?.emissiveColor?.toHexString() ?? material?.diffuseColor?.toHexString() ?? "-",
+            alpha: material?.alpha ?? 1,
+            group: mesh.renderingGroupId,
+            alphaIndex: Number.isFinite(mesh.alphaIndex) ? mesh.alphaIndex : -1,
+        });
+    }
+    return rows.sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The row whose look a restyle starts from (A of A-B) or passes through (B of A-B-A): another shape, border and
+ * colors, so every part is rebuilt.
+ * @param row - The case's row.
+ * @returns The other row.
+ */
+function otherLook(row: Row): Row {
+    return {
+        ...row,
+        shape: row.shape === "box" ? "sphere" : "box",
+        border: row.border === "none" ? "outside" : "none",
+        effects: row.effects === "none" ? "halo" : "none",
+        fillOpacity: row.fillOpacity === "1" ? "0.5" : "1",
+        corner: "0",
+        meshDetail: "full",
+        shapeRotation: "0",
+        planar: "false",
+        face: "none",
+        extents: "uniform",
+    };
+}
+
+/**
+ * Drive the states a row names with real input (hover, click) and the pin API.
+ * @param m - The element.
+ * @param state - The state.
+ */
+async function enterState(m: Mounted, state: string): Promise<void> {
+    const { element } = m;
+    if (state.includes("hovered")) {
+        await hover(element, nodePoint(element, "a"));
+    }
+    if (state.includes("selected")) {
+        await click(element, nodePoint(element, "a"));
+    }
+    if (state.includes("pinned")) {
+        element.pin("a");
+    }
+    await settle(m);
+}
+
+/** A point on the canvas no node covers: the top-left corner. */
+const EMPTY_POINT = { x: 1, y: 1 };
+
+/**
+ * Leave every state: pointer off the nodes, nothing selected, nothing pinned.
+ * @param m - The element.
+ */
+async function clearState(m: Mounted): Promise<void> {
+    const { element } = m;
+    await hover(element, EMPTY_POINT);
+    if (nodeOf(m, "a")?.isSelected() === true) {
+        element.deselectNode();
+    }
+    element.unpin("a");
+    await settle(m);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Running a case
+// ---------------------------------------------------------------------------------------------
+
+/** One measured case. */
+interface CaseResult {
+    id: string;
+    family: string;
+    row: Row;
+    extra: NovelCase["extra"];
+    checks: NovelCheck[];
+    pass: boolean;
+    ms: number;
+    png?: string;
+    error?: string;
+}
+
+/** Ways the self-check breaks a drawing or an expectation, so a check must fail. */
+interface Breaks {
+    /** Scale a part of node a after the full frame is drawn, then draw it again. */
+    scalePart?: { part: string; by: number };
+    /** Paint node a's fill material another color. */
+    fillColor?: Rgb;
+    /** Leave a copy of node a's border mesh, moved, in the restyled state only. */
+    staleMesh?: boolean;
+    /** Paint a block of the measured frame. */
+    paintBlock?: boolean;
+    /** Expect this much more on a named check. */
+    expectMore?: Record<string, number>;
+}
+
+/** Families whose cases compare the drawing with a fresh draw of the same final state. */
+function lifecycleOf(row: Row): boolean {
+    return (
+        row.restyle !== "none" ||
+        row.dimSwitch !== "none" ||
+        row.motion !== "fixed" ||
+        row.layers === "removed-readded" ||
+        row.state === "unhovered" ||
+        row.state === "unselected"
+    );
+}
+
+/** Whether a row draws on a path or engine the reference (WebGL, objects, antialias on) does not. */
+function variantOf(row: Row): boolean {
+    return row.engine !== "webgl" || row.renderPath !== "objects" || row.antialias !== "true";
+}
+
+/**
+ * Draw and measure one case.
+ * @param c - The case.
+ * @param breaks - What the self-check breaks.
+ * @returns The result and the frame drawn.
+ */
+async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: CaseResult; frame: Frame }> {
+    const started = performance.now();
+    const { row } = c;
+    const checks: NovelCheck[] = [];
+    const m = await elementFor(row);
+    const layers = layersOf(row, ASSETS, c.extra).map((l) => l.spec);
+    await clearState(m);
+    await applyGraph(m, row);
+
+    // the view and the lifecycle that leads to the final state
+    const other = row.view === "2d" ? "3d" : "2d";
+    await setView(m, row.dimSwitch === "2d-3d" ? (row.view === "3d" ? "2d" : "3d") : row.view);
+    if (row.dimSwitch !== "none") {
+        await setLayers(m, layers);
+        await aim(m, row);
+        await draw(m);
+        await setView(m, row.dimSwitch === "3d-2d-3d" ? other : row.view);
+        await draw(m);
+        await setView(m, row.view);
+    }
+    await aim(m, row);
+    if (row.restyle === "A-B") {
+        await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
+        await draw(m);
+    } else if (row.restyle === "A-B-A") {
+        await setLayers(m, layers);
+        await draw(m);
+        await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
+        await draw(m);
+    } else if (row.restyle === "border-add-remove") {
+        await setLayers(m, layersOf({ ...row, border: row.border === "none" ? "outside" : "none" }, ASSETS, c.extra).map((l) => l.spec));
+        await draw(m);
+    } else if (row.restyle === "shape-change") {
+        await setLayers(m, layersOf({ ...row, shape: row.shape === "sphere" ? "box" : "sphere", corner: "0", meshDetail: "full", shapeRotation: "0", planar: "false", extents: "uniform", face: "none" }, ASSETS, c.extra).map((l) => l.spec));
+        await draw(m);
+    }
+    let offsets: number[] = [];
+    if (row.motion !== "fixed") {
+        if (row.motion === "restyle-during-layout") {
+            await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
+        }
+        await m.element.graph.setLayout("ngraph", { seed: 10370 } as never);
+        if (row.motion === "restyle-during-layout") {
+            await setLayers(m, layers);
+        }
+        offsets = await recordOffsets(m, 8, breaks);
+        await m.element.graph.setLayout("fixed", { dim: 3 });
+        await settle(m);
+    }
+    if (row.layers === "removed-readded") {
+        await setLayers(m, layers);
+        const second = m.layerIds[2];
+        await m.element.session.styles.remove(second);
+        m.layerIds.splice(2, 1);
+        await settle(m);
+        const readded = await m.element.session.styles.add(layers[2]);
+        // keep the edges layer last: put the second layer back where it was
+        await m.element.session.styles.move(readded.id, m.layerIds[2] ?? null);
+        m.layerIds.splice(2, 0, readded.id);
+        await settle(m);
+    } else {
+        await setLayers(m, layers);
+    }
+    await aim(m, row);
+    // states: unhovered and unselected compare against the frame before the state was entered
+    let before: { frame: Frame; inv: InventoryRow[] } | null = null;
+    if (row.state === "unhovered" || row.state === "unselected") {
+        before = { frame: await draw(m), inv: inventory(m) };
+        await enterState(m, row.state === "unhovered" ? "hovered" : "selected");
+        await draw(m);
+        if (row.state === "unhovered") {
+            await hover(m.element, EMPTY_POINT);
+        } else {
+            await click(m.element, EMPTY_POINT);
+        }
+        await settle(m);
+    } else if (row.state !== "none") {
+        await enterState(m, row.state);
+    }
+
+    if (breaks.fillColor !== undefined) {
+        const material = nodeOf(m, "a")?.mesh?.material as { emissiveColor?: { set(r: number, g: number, b: number): void } } | null;
+        const [r, g, b] = breaks.fillColor;
+        material?.emissiveColor?.set(r / 255, g / 255, b / 255);
+    }
+    let stale: AbstractMesh | null = null;
+    if (breaks.staleMesh === true) {
+        const border = nodeOf(m, "a")?.border;
+        stale = border?.clone("stale-border", null) ?? null;
+        stale?.position.addInPlace(new Vector3(2.5, 0, 0));
+    }
+    if (breaks.scalePart !== undefined) {
+        const part = partsOf(m, "a").get(breaks.scalePart.part)?.[0];
+        part?.scaling.scaleInPlace(breaks.scalePart.by);
+    }
+
+    // the frames: full, then nodes only (edges hidden), then empty
+    const full = await draw(m);
+    const presented = row.renderOnDemand === "true" ? captureCanvas(m.element.graph) : null;
+    const inv = inventory(m);
+    const masks = {
+        a: partsOf(m, "a"),
+        b: partsOf(m, "b"),
+        c: partsOf(m, "c"),
+    };
+    const modelLayers: ModelLayer[] = m.element.session.styles
+        .list()
+        .filter((l) => l.enabled && l.target === "node" && l.set !== undefined)
+        .map((l) => ({ selector: l.selector as ModelLayer["selector"], set: l.set as Record<string, unknown> }));
+    const states = new Set<string>();
+    const a = nodeOf(m, "a");
+    if (a?.isSelected() === true) {
+        states.add("selected");
+    }
+    if (a?.isPinned() === true) {
+        states.add("pinned");
+    }
+    if (row.state === "hovered") {
+        states.add("hovered");
+    }
+    // the fresh draw of the same final state: every layer removed and added again
+    if (lifecycleOf(row)) {
+        stale?.dispose();
+        stale = null;
+        await setLayers(m, layers);
+        const again = await draw(m);
+        const diff = inventoryDiff(inv, inventory(m), 1e-4);
+        checks.push(within("fresh-redraw-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
+        checks.push(within("fresh-redraw-frame", "frame", framesDiffer(full.data, again.data), 0, 0));
+    }
+    if (before !== null) {
+        const diff = inventoryDiff(before.inv, inventory(m), 1e-4);
+        checks.push(within("state-left-clean-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
+        checks.push(within("state-left-clean-frame", "frame", framesDiffer(before.frame.data, full.data), 0, 0));
+    }
+    stale?.dispose();
+    const hideEdges = await addOnTop(m, hideLayers("edges"));
+    const nodesFrame = await draw(m);
+    const hideNodes = await addOnTop(m, hideLayers("all").slice(0, 1));
+    const empty = await draw(m);
+    await removeLayers(m, [...hideNodes, ...hideEdges]);
+    if (breaks.paintBlock === true) {
+        paintBlock(nodesFrame, nodesFrame.width / 2, nodesFrame.height / 2);
+    }
+
+    // checks on the element itself
+    checks.push(...finiteChecks(m));
+    if (presented !== null) {
+        const top = { data: new Uint8Array(presented.pixels.buffer.slice(0)), width: presented.width, height: presented.height };
+        if (breaks.paintBlock === true) {
+            paintBlock(top, top.width / 2, top.height / 2);
+        }
+        checks.push(within("on-demand-presents", "frame", framesDiffer(top.data, full.data), 0, 0));
+    }
+    if (row.visible === "false") {
+        const left = [...partsOf(m, "a").entries()].filter(([part]) => part !== "label").length;
+        checks.push(within("hidden-node-meshes", "a", left + (breaks.expectMore?.["hidden-node-meshes"] ?? 0), 0, 0));
+    }
+    if (row.size === "0") {
+        let px = 0;
+        for (const [part, meshes] of masks.a) {
+            if (part !== "label") {
+                px += meshes.reduce((sum, mesh) => sum + areaOf(hullOf(m, mesh)), 0);
+            }
+        }
+        checks.push(within("size-zero-draws-nothing", "a", px, 0, 1, "projected hull area of a's meshes, device px"));
+    }
+    if (row.renderPath === "objects" && !onWebGpu(m)) {
+        checks.push(...culledChecks(m, full));
+    }
+    if (offsets.length > 0) {
+        const worst = Math.max(...offsets);
+        checks.push(within("decorations-same-frame", "a", worst, breaks.expectMore?.["decorations-same-frame"] ?? 0, 1e-4 * PER_SIZE * Math.max(sizeOfRow(row), 1), "largest ring center minus body center over 8 drawn frames, world units"));
+    }
+
+    // checks on the pixels
+    const aa = row.antialias;
+    const glowKernel = glowReachPx(m);
+    const allowed = dilate(
+        union(
+            [...Object.values(masks).flatMap((parts) => [...parts.values()].flat())].map((mesh) => maskOf(m, [mesh], full)),
+            full.width,
+            full.height,
+        ),
+        EDGE_PX + Math.max(0, aaPx(aa)) + glowKernel,
+    );
+    if (!variantOf(row)) {
+        const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
+        checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));
+        checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty, breaks));
+        checks.push(...ringChecks(m, row, nodesFrame, empty, breaks));
+        const ss = screenSizeCheck(m, row, breaks);
+        if (ss !== null) {
+            checks.push(ss);
+        }
+    } else {
+        checks.push(...(await parityChecks(c, nodesFrame, empty, breaks)));
+    }
+    const result: CaseResult = {
+        id: c.id,
+        family: c.family,
+        row,
+        extra: c.extra,
+        checks,
+        pass: checks.every((k) => k.pass),
+        ms: Math.round(performance.now() - started),
+    };
+    await clearState(m);
+    return { result, frame: full };
+}
+
+/**
+ * A polygon's area.
+ * @param hull - The polygon.
+ * @returns Its area.
+ */
+function areaOf(hull: readonly P2[]): number {
+    let s = 0;
+    for (let i = 0; i < hull.length; i++) {
+        const [x0, y0] = hull[i];
+        const [x1, y1] = hull[(i + 1) % hull.length];
+        s += x0 * y1 - x1 * y0;
+    }
+    return Math.abs(s) / 2;
+}
+
+/**
+ * Paint an 8 x 8 block of a frame magenta: the self-check's perturbed frame.
+ * @param frame - The frame, changed.
+ * @param cx - Center x.
+ * @param cy - Center y.
+ */
+function paintBlock(frame: Frame, cx: number, cy: number): void {
+    for (let y = Math.floor(cy) - 4; y < Math.floor(cy) + 4; y++) {
+        for (let x = Math.floor(cx) - 4; x < Math.floor(cx) + 4; x++) {
+            const i = (y * frame.width + x) * 4;
+            frame.data[i] = 255;
+            frame.data[i + 1] = 0;
+            frame.data[i + 2] = 255;
+        }
+    }
+}
+
+/**
+ * How far past its meshes the glow layer draws, in device pixels: its blur reaches `blurHorizontalSize` texels of its
+ * texture each side, a texel being 1 / mainTextureRatio device pixels, and the texture is read back bilinearly
+ * (one more device pixel).
+ * @param m - The element.
+ * @returns Pixels; 0 with no glow layer.
+ */
+function glowReachPx(m: Mounted): number {
+    let reach = 0;
+    for (const layer of m.element.graph.scene.effectLayers) {
+        const l = layer as unknown as { blurHorizontalSize?: number; _options?: { mainTextureRatio?: number } };
+        if (l.blurHorizontalSize !== undefined && layer.isEnabled) {
+            const ratio = l._options?.mainTextureRatio ?? 0.5;
+            reach = Math.max(reach, l.blurHorizontalSize / ratio + 1);
+        }
+    }
+    return reach;
+}
+
+/**
+ * Every enabled mesh's world matrix holds finite numbers, and so does the camera's view (pole and grazing cameras).
+ * @param m - The element.
+ * @returns The checks.
+ */
+function finiteChecks(m: Mounted): NovelCheck[] {
+    const { scene } = m.element.graph;
+    let bad = 0;
+    for (const mesh of scene.meshes) {
+        if (mesh.isEnabled() && !mesh.getWorldMatrix().m.every(Number.isFinite)) {
+            bad++;
+        }
+    }
+    const view = scene.activeCamera?.getViewMatrix().m ?? [];
+    return [
+        within("finite-mesh-matrices", "scene", bad, 0, 0),
+        within("finite-view-matrix", "camera", [...view].every(Number.isFinite) ? 0 : 1, 0, 0),
+    ];
+}
+
+/**
+ * Every node mesh wholly in front of the camera whose hull is on the canvas is among the meshes the scene draws.
+ * @param m - The element.
+ * @param frame - The frame's size.
+ * @returns The check.
+ */
+function culledChecks(m: Mounted, frame: Frame): NovelCheck[] {
+    const active = new Set(m.element.graph.scene.getActiveMeshes().data);
+    let missing = 0;
+    const names: string[] = [];
+    for (const id of ["a", "b", "c"]) {
+        for (const [part, meshes] of partsOf(m, id)) {
+            if (part === "label") {
+                continue;
+            }
+            for (const mesh of meshes) {
+                const pts = projected(m, mesh);
+                if (pts.length === 0 || !pts.every(([, , z]) => z > 0 && z < 1)) {
+                    continue;
+                }
+                const on = pts.some(([x, y]) => x >= 0 && y >= 0 && x <= frame.width && y <= frame.height);
+                const src = (mesh as InstancedMesh).sourceMesh as AbstractMesh | undefined;
+                if (on && !active.has(mesh) && !(src !== undefined && active.has(src))) {
+                    missing++;
+                    names.push(`${id}.${part}`);
+                }
+            }
+        }
+    }
+    return [within("culled-correctly", "nodes", missing, 0, 0, names.join(" "))];
+}
+
+/**
+ * Record, over `frames` drawn frames while a layout runs, how far each of node a's ring meshes' centers is from its
+ * body's: the rings are built round the body, so in every frame the offset is 0.
+ * @param m - The element.
+ * @param frames - How many frames.
+ * @param breaks - What the self-check breaks.
+ * @returns The largest offset per frame, world units.
+ */
+async function recordOffsets(m: Mounted, frames: number, breaks: Breaks): Promise<number[]> {
+    const { scene } = m.element.graph;
+    const out: number[] = [];
+    await new Promise<void>((resolve) => {
+        const observer = scene.onAfterRenderObservable.add(() => {
+            const parts = partsOf(m, "a");
+            const body = parts.get("fill")?.[0];
+            if (body !== undefined) {
+                const center = body.getBoundingInfo().boundingBox.centerWorld;
+                let worst = 0;
+                for (const part of ["border", "outer", "halo"]) {
+                    for (const mesh of parts.get(part) ?? []) {
+                        const c = mesh.getBoundingInfo().boundingBox.centerWorld;
+                        // compared in the plane square to the view: a ring billboarded round a solid sits at its own depth
+                        worst = Math.max(worst, Math.hypot(c.x - center.x, c.y - center.y));
+                    }
+                }
+                out.push(worst);
+            }
+            if (out.length >= frames) {
+                scene.onAfterRenderObservable.remove(observer);
+                resolve();
+            }
+        });
+    });
+    return out;
+}
+
+/**
+ * The colors drawn where only one part of a node lies, against the alpha-blending model: node a's (and b's) fill
+ * core, border ring and halo band, each composed back to front over whatever the empty frame shows there, with the
+ * colors and opacities the layers give it (last matching layer wins, rows.ts). Only unlit, solid-paint, undecorated
+ * parts are read: a lit body's shade is the light's, a gradient's color varies, a face or shader covers the fill.
+ * @param m - The element.
+ * @param row - The row.
+ * @param masks - Each node's meshes by part.
+ * @param layers - The element's layers, bottom first.
+ * @param states - The states node a is in.
+ * @param frame - The nodes frame (edges hidden).
+ * @param empty - The empty frame.
+ * @param breaks - What the self-check breaks.
+ * @returns The checks.
+ */
+function colorChecks(
+    m: Mounted,
+    row: Row,
+    masks: Record<"a" | "b" | "c", Map<string, AbstractMesh[]>>,
+    layers: readonly ModelLayer[],
+    states: ReadonlySet<string>,
+    frame: Frame,
+    empty: Frame,
+    breaks: Breaks,
+): NovelCheck[] {
+    const unlit = row.material === "unlit";
+    const plain = ["solid", "equal-bg", "equal-border"].includes(row.fillPaint) && row.face === "none" && row.shaders !== "node-shader";
+    if (!unlit || !plain || row.shape.startsWith("model") || row.size === "0") {
+        return [];
+    }
+    const checks: NovelCheck[] = [];
+    const inset = interiorPx(row.antialias);
+    const { width, height } = frame;
+    for (const id of ["a", "b"] as const) {
+        const parts = masks[id];
+        if (!parts.has("fill")) {
+            continue;
+        }
+        const merged = mergedChannels(layers, id, id === "a" ? states : new Set());
+        const mask = (part: string): Mask => maskOf(m, parts.get(part) ?? [], frame);
+        // everything another node draws, and this node's labels, faces and outline rings, may cover any pixel
+        const others = union(
+            [
+                ...(["a", "b", "c"] as const).filter((o) => o !== id).map((o) => maskOf(m, [...masks[o].values()].flat(), frame)),
+                mask("label"),
+                mask("decoration"),
+            ],
+            width,
+            height,
+        );
+        const blocked = dilate(others, inset);
+        const fx = effectsOf(row);
+        const halo = mask("halo");
+        const shadow = mask("shadow");
+        const underlay = mask("underlay");
+        const overlay = mask("overlay");
+        const fillColor = rgbOfHex(merged["node.color"]);
+        const fillAlpha = typeof merged["node.opacity"] === "number" ? merged["node.opacity"] : 1;
+        const haloOn = merged["node.halo"] === true && parts.has("halo");
+        const haloColor = rgbOfHex(merged["node.haloColor"]);
+        const haloAlpha = typeof merged["node.haloOpacity"] === "number" ? merged["node.haloOpacity"] : 1;
+        const underlayPaint: Paint | null = parts.has("underlay")
+            ? { color: rgbOfHex(merged["node.underlayColor"]) ?? [0, 0, 0], alpha: Number(merged["node.underlayOpacity"] ?? 1) }
+            : null;
+        const overlayPaint: Paint | null = parts.has("overlay")
+            ? { color: rgbOfHex(merged["node.overlayColor"]) ?? [0, 0, 0], alpha: Number(merged["node.overlayOpacity"] ?? 1) }
+            : null;
+        // the fill's core: in from its hull by a blend's width and, where a ring is drawn over its edge, the border
+        const fill = mask("fill");
+        const borderPx = parts.has("border") ? borderWidthPx(m, row) : 0;
+        const core = minus(dilate(fill, -(inset + borderPx)), blocked);
+        // behind the fill: only pixels with at most one of shadow, underlay and halo behind (their order among
+        // themselves is not documented), and none of them when the glow, drawn over the frame, could reach
+        const behindCount = (p: number): number =>
+            (shadow.data[p] ?? 0) + (underlay.data[p] ?? 0) + (haloOn ? (halo.data[p] ?? 0) : 0);
+        if (fillColor !== null && !(fx.glow && fillAlpha < 1)) {
+            const region = emptyMask(width, height);
+            for (let p = 0; p < region.data.length; p++) {
+                region.data[p] = core.data[p] === 1 && (fillAlpha === 1 || behindCount(p) <= 1) ? 1 : 0;
+            }
+            checks.push(
+                regionCheck(`fill-color`, id, frame, empty, region, (p) => {
+                    const stack: Paint[] = [];
+                    if (fillAlpha < 1) {
+                        if (shadow.data[p] === 1) {
+                            stack.push({ color: rgbOfHex(merged["node.shadowColor"]) ?? [0, 0, 0], alpha: Number(merged["node.shadowOpacity"] ?? 1) });
+                        }
+                        if (underlay.data[p] === 1 && underlayPaint !== null) {
+                            stack.push(underlayPaint);
+                        }
+                        if (haloOn && halo.data[p] === 1 && haloColor !== null) {
+                            stack.push({ color: haloColor, alpha: haloAlpha });
+                        }
+                    }
+                    stack.push({ color: fillColor, alpha: fillAlpha });
+                    if (overlayPaint !== null && overlay.data[p] === 1) {
+                        stack.push(overlayPaint);
+                    }
+                    return stack;
+                }),
+            );
+        }
+        // the halo band: past every ring, plate and the outline, where nothing else lies
+        if (haloOn && haloColor !== null && !fx.glow && overlayPaint === null) {
+            const near = union([fill, mask("border"), mask("outer"), mask("outline"), underlay, shadow], width, height);
+            const band = minus(dilate(halo, -inset), union([dilate(near, inset), blocked], width, height));
+            checks.push(regionCheck("halo-color", id, frame, empty, band, () => [{ color: haloColor, alpha: haloAlpha }]));
+        }
+    }
+    return checks;
+}
+
+/**
+ * The border's width in device pixels, at most, through node a's center: for a screen-pixel border its screen width,
+ * else its world width over the frame's pixels per world unit at the node.
+ * @param m - The element.
+ * @param row - The row.
+ * @returns Pixels.
+ */
+function borderWidthPx(m: Mounted, row: Row): number {
+    if (row.border === "none") {
+        return 0;
+    }
+    const ratio = m.element.graph.engine.getRenderWidth() / canvasOf(row).width;
+    if (row.border === "screen") {
+        return 4 * ratio;
+    }
+    const amplitude = row.border === "zigzag" || row.border === "sinewave" ? 2 : 1;
+    return 0.3 * PER_SIZE * sizeOfRow(row) * pixelsPerWorld(m) * amplitude + 1;
+}
+
+/**
+ * Device pixels per world unit at node a's center, the largest along the screen's axes.
+ * @param m - The element.
+ * @returns Pixels per unit.
+ */
+function pixelsPerWorld(m: Mounted): number {
+    const { scene, engine } = m.element.graph;
+    const viewport = { x: 0, y: 0, width: engine.getRenderWidth(), height: engine.getRenderHeight() };
+    const t = scene.getTransformMatrix();
+    const at = (p: Vector3): Vector3 => Vector3.Project(p, Matrix.Identity(), t, viewport as never);
+    const camera = scene.activeCamera;
+    const right = camera?.getDirection(Vector3.Right()) ?? Vector3.Right();
+    const up = camera?.getDirection(Vector3.Up()) ?? Vector3.Up();
+    const o = at(Vector3.Zero());
+    const r = at(right);
+    const u = at(up);
+    return Math.max(Math.hypot(r.x - o.x, r.y - o.y), Math.hypot(u.x - o.x, u.y - o.y));
+}
+
+/**
+ * A color check over a region: every pixel within the blend model's tolerance of its composition over the empty
+ * frame's pixel. The tolerance is 8-bit rounding, one per blend step plus one.
+ * @param name - The check.
+ * @param subject - The node.
+ * @param frame - The frame.
+ * @param empty - The empty frame.
+ * @param region - The pixels.
+ * @param stack - The parts at a pixel, bottom first.
+ * @returns The check: measured is the share of pixels off.
+ */
+function regionCheck(
+    name: string,
+    subject: string,
+    frame: Frame,
+    empty: Frame,
+    region: Mask,
+    stack: (p: number) => Paint[],
+): NovelCheck {
+    let n = 0;
+    let off = 0;
+    let first = "";
+    for (let p = 0; p < region.data.length; p++) {
+        if (region.data[p] === 0) {
+            continue;
+        }
+        n++;
+        const i = p * 4;
+        const layers = stack(p);
+        const want = composite([empty.data[i], empty.data[i + 1], empty.data[i + 2]], layers);
+        const tol = layers.filter((l) => l.alpha < 1).length + 1;
+        const got = [frame.data[i], frame.data[i + 1], frame.data[i + 2]];
+        if (got.some((v, k) => Math.abs(v - want[k]) > tol)) {
+            off++;
+            if (first === "") {
+                first = `at ${String(p % frame.width)},${String(Math.floor(p / frame.width))} drew ${got.join(",")} model ${want.map((v) => v.toFixed(1)).join(",")}`;
+            }
+        }
+    }
+    return n < 9
+        ? { name, subject, measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: `${String(n)} pixels` }
+        : within(name, subject, off / n, 0, 0, `${String(n)} pixels; ${first}`);
+}
+
+/**
+ * Where a flat circle's rings are, in 2D: along 32 rays from node a's center, every pixel of the fill, border and
+ * outer ring classes lies inside its band of the channel docs' model (circleBands), within a blend's width, and the
+ * outermost ring reaches its band's outer edge. Read only for an opaque, unlit, solid-paint circle seen in 2D, with
+ * no overlay (which covers the rings) and nothing turning its outline.
+ * @param m - The element.
+ * @param row - The row.
+ * @param frame - The nodes frame.
+ * @param empty - The empty frame.
+ * @param breaks - What the self-check breaks.
+ * @returns The checks.
+ */
+function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Breaks): NovelCheck[] {
+    const flatSolid =
+        row.shape === "circle" &&
+        row.view === "2d" &&
+        row.extents === "uniform" &&
+        row.material === "unlit" &&
+        row.fillPaint === "solid" &&
+        row.fillOpacity === "1" &&
+        row.borderOpacity === "1" &&
+        row.face === "none" &&
+        row.shaders === "none" &&
+        !row.plate.startsWith("overlay") &&
+        row.plate !== "both" &&
+        row.size === "1" &&
+        row.sizeSpace === "scene" &&
+        ["none", "outside", "inside", "center"].includes(row.border) &&
+        row.offCanvas === "centered" &&
+        row.layers === "single" &&
+        row.state === "none" &&
+        row.overlap === "separate";
+    if (!flatSolid) {
+        return [];
+    }
+    const colors = allColors().map(([, c]) => c);
+    const classes = classifyAgainst(frame.data, empty.data, colors);
+    const idx = (c: Rgb): number => 2 + colors.findIndex((k) => k[0] === c[0] && k[1] === c[1] && k[2] === c[2]);
+    const center = Vector3.Project(
+        Vector3.Zero(),
+        Matrix.Identity(),
+        m.element.graph.scene.getTransformMatrix(),
+        { x: 0, y: 0, width: frame.width, height: frame.height } as never,
+    );
+    const ppu = pixelsPerWorld(m);
+    const bands = circleBands(row, sizeOfRow(row));
+    const tol = EDGE_PX + aaPx(row.antialias);
+    const reachPx = 4 * ppu;
+    // what else lies in a ray's way ends it: node b's and c's colors, labels, the halo's band past the rings
+    const blocked = new Set<number>([MIXED]);
+    for (const [name, c] of allColors()) {
+        if (name.startsWith("b.") || name.endsWith("label") || name.endsWith("labelBg") || name.endsWith("label2")) {
+            blocked.add(idx(c));
+        }
+    }
+    const checks: NovelCheck[] = [];
+    const parts: [string, Rgb, [number, number][] | undefined][] = [
+        ["fill", PALETTE_A.fill, bands.fill],
+        ["border", PALETTE_A.border, bands.border],
+        ["outer", PALETTE_A.outer, row.outer === "dashed" || row.outer === "translucent" ? undefined : bands.outer],
+    ];
+    for (const [part, color, band] of parts) {
+        if (band === undefined || band.length === 0) {
+            continue;
+        }
+        const lo = Math.min(...band.map(([s]) => s)) * ppu;
+        const hi = Math.max(...band.map(([, e]) => e)) * ppu;
+        const radii = bandRadii(classes, frame.width, frame.height, [center.x, center.y], idx(color), reachPx, 32, blocked);
+        const seen = radii.filter((r): r is [number, number] => r !== null);
+        const outside = seen.filter(([a, b]) => a < lo - tol || b > hi + tol).length;
+        checks.push(
+            seen.length < 8
+                ? { name: `ring-${part}-within-band`, subject: "a", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true }
+                : within(`ring-${part}-within-band`, "a", outside, 0, 0, `band ${lo.toFixed(1)}..${hi.toFixed(1)} px; seen ${seen.slice(0, 4).map(([a, b]) => `${a.toFixed(1)}..${b.toFixed(1)}`).join(" ")}`),
+        );
+        // the outer edge of the outermost ring this circle draws reaches its band's outer edge (nothing covers it)
+        const outermost = part === (bands.outer !== undefined && row.outer !== "negative" ? "outer" : bands.border !== undefined ? "border" : "fill");
+        if (outermost && seen.length >= 8 && !effectsOf(row).outline) {
+            const edges = seen.map(([, b]) => b).sort((x, y) => x - y);
+            const median = edges[Math.floor(edges.length / 2)];
+            const expected = hi + (breaks.expectMore?.["ring-outer-edge"] ?? 0);
+            checks.push(within(`ring-${part}-outer-edge`, "a", median, expected, tol, "median over rays, device px"));
+        }
+    }
+    return checks;
+}
+
+/**
+ * Under sizeSpace screen, node a's drawn diameter, read off its fill mesh's projected vertices, against
+ * PER_SIZE x size over the layout's screen reference of the frame's height (nodeSizeSpace.ts viewSizeScale). Read for
+ * an unturned sphere at the view's center, at its default sizeMode.
+ * @param m - The element.
+ * @param row - The row.
+ * @param breaks - What the self-check breaks.
+ * @returns The check, or null when it does not apply.
+ */
+function screenSizeCheck(m: Mounted, row: Row, breaks: Breaks): NovelCheck | null {
+    const screen = row.sizeSpace === "screen" || row.sizeSpace === "graph-default-screen";
+    if (!screen || row.shape !== "sphere" || row.extents !== "uniform" || row.offCanvas !== "centered" || !["1", "0.05"].includes(row.size) || row.planar === "true") {
+        return null;
+    }
+    const fill = partsOf(m, "a").get("fill")?.[0];
+    if (fill === undefined) {
+        return null;
+    }
+    const pts = projected(m, fill);
+    if (pts.length === 0 || !pts.every(([, , z]) => z > 0 && z < 1)) {
+        return null;
+    }
+    const ys = pts.map(([, y]) => y);
+    const measured = Math.max(...ys) - Math.min(...ys);
+    // a sphere's poles are vertices on its center plane's vertical: their spread is the scale's extent, not the
+    // silhouette's (which a perspective view widens)
+    const expected =
+        screenDiameterPx(sizeOfRow(row), m.element.graph.engine.getRenderHeight(), DEFAULT_NODE_SCREEN_REFERENCE) *
+        (1 + (breaks.expectMore?.["screen-size"] ?? 0));
+    return within("screen-size", "a", measured, expected, 0.5 + 1e-3 * expected, "fill mesh vertical extent, device px");
+}
+
+/**
+ * Parity: the same final state drawn by the reference element (WebGL, objects, antialias on) classifies the same on
+ * every interior pixel, a pixel whose neighborhood out to a blend's width is one class in the reference.
+ * @param c - The case.
+ * @param frame - The variant's nodes frame.
+ * @param empty - The variant's empty frame.
+ * @param breaks - What the self-check breaks.
+ * @returns The checks.
+ */
+async function parityChecks(c: NovelCase, frame: Frame, empty: Frame, breaks: Breaks): Promise<NovelCheck[]> {
+    const { row } = c;
+    if (lifecycleOf(row) || row.state !== "none" || row.material !== "unlit") {
+        return [
+            { name: "path-parity", subject: "frame", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: "a lifecycle, state or lit case is not drawn on the reference" },
+        ];
+    }
+    const variant = current;
+    const ref = await referenceFor(row);
+    await applyGraph(ref, row);
+    await setView(ref, row.view);
+    await setLayers(ref, [...layersOf(row, ASSETS, c.extra).map((l) => l.spec), ...hideLayers("edges")]);
+    await aim(ref, row);
+    const refFrame = await draw(ref);
+    const refEmptyIds = await addOnTop(ref, hideLayers("all").slice(0, 1));
+    const refEmpty = await draw(ref);
+    await removeLayers(ref, refEmptyIds);
+    current = variant;
+    const colors = allColors().map(([, k]) => k);
+    const a = classifyAgainst(refFrame.data, refEmpty.data, colors);
+    const b = classifyAgainst(frame.data, empty.data, colors);
+    const r = Math.ceil(EDGE_PX + Math.max(aaPx(row.antialias), 0) + 1);
+    const { width, height } = frame;
+    let mismatch = 0;
+    let interior = 0;
+    let first = "";
+    for (let y = r; y < height - r; y++) {
+        for (let x = r; x < width - r; x++) {
+            const k = a[y * width + x];
+            if (k === MIXED) {
+                continue;
+            }
+            let pure = true;
+            for (let dy = -r; dy <= r && pure; dy++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    if (a[(y + dy) * width + x + dx] !== k) {
+                        pure = false;
+                        break;
+                    }
+                }
+            }
+            if (!pure) {
+                continue;
+            }
+            interior++;
+            if (b[y * width + x] !== k) {
+                mismatch++;
+                if (first === "") {
+                    first = `at ${String(x)},${String(y)} reference ${String(k)} variant ${String(b[y * width + x])}`;
+                }
+            }
+        }
+    }
+    const status = row.engine === "webgpu" && current?.element.rendererStatus?.active !== "webgpu";
+    if (status) {
+        return [
+            { name: "engine-parity", subject: "frame", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: "WebGPU did not open: drawn with WebGL" },
+        ];
+    }
+    return [within("path-parity", "frame", mismatch, 0, 0, `${String(interior)} interior pixels; ${first}`)];
+}
+
+/**
+ * Write a frame as a PNG.
+ * @param frame - The frame, rows top-down.
+ * @param path - Where, relative to graphty-element.
+ */
+async function writePng(frame: Frame, path: string): Promise<void> {
+    const canvas = new OffscreenCanvas(frame.width, frame.height);
+    const context = canvas.getContext("2d");
+    assert.isNotNull(context);
+    const image = context.createImageData(frame.width, frame.height);
+    image.data.set(frame.data);
+    context.putImageData(image, 0, 0);
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (const byte of bytes) {
+        binary += String.fromCharCode(byte);
+    }
+    await commands.writeFile(path, btoa(binary), "base64");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The two modes
+// ---------------------------------------------------------------------------------------------
+
+if (SHARD === undefined) {
+    describe("novel style sweep: the checks can be trusted", () => {
+        afterAll(() => {
+            current?.element.remove();
+            reference?.element.remove();
+            current = null;
+            reference = null;
+        });
+
+        const plain = (over: Partial<Row>): NovelCase => ({ id: "self", family: "self", row: { ...DEFAULT_ROW, ...over }, extra: {} });
+        const failed = (r: CaseResult): string[] =>
+            r.checks.filter((k) => !k.pass).map((k) => `${k.name}(${k.subject}): ${String(k.measured)} vs ${String(k.expected)} +- ${String(k.tolerance)} ${k.note ?? ""}`);
+        const passes = (r: CaseResult, name: string): boolean | undefined => {
+            const list = r.checks.filter((k) => k.name === name && !(k.unread ?? false));
+            return list.length === 0 ? undefined : list.every((k) => k.pass);
+        };
+
+        const ring = plain({ border: "outside", outer: "gap", zoom: "near" });
+        const translucent = plain({ fillOpacity: "0.5", plate: "underlay", zoom: "near" });
+
+        /** Each correct drawing, the checks it must read, and each way it is broken with the checks that must fail. */
+        const proofs: { label: string; c: NovelCase; reads: string[]; broken: [Breaks, string[]][] }[] = [
+            {
+                label: "a circle with an outside border and an outer ring, in 2D",
+                c: ring,
+                reads: ["no-ink-outside-model", "fill-color", "ring-fill-within-band", "ring-border-within-band", "ring-outer-within-band", "ring-outer-outer-edge"],
+                broken: [
+                    [{ scalePart: { part: "outer", by: 1.05 } }, ["ring-outer-within-band"]],
+                    [{ fillColor: [0, 0, 0] }, ["fill-color"]],
+                    [{ staleMesh: true }, ["no-ink-outside-model"]],
+                    [{ expectMore: { "ring-outer-edge": 3 } }, ["ring-outer-outer-edge"]],
+                ],
+            },
+            {
+                label: "a half-transparent circle over an opaque underlay, in 2D",
+                c: translucent,
+                reads: ["no-ink-outside-model", "fill-color"],
+                broken: [[{ fillColor: [255, 255, 255] }, ["fill-color"]]],
+            },
+            {
+                label: "a sphere with a halo in 3D, seen from the front",
+                c: plain({ shape: "sphere", effects: "halo", view: "3d", zoom: "near" }),
+                reads: ["no-ink-outside-model", "fill-color", "halo-color"],
+                broken: [[{ paintBlock: true }, ["fill-color"]]],
+            },
+            {
+                label: "two layers, the second painting both nodes, in 2D",
+                c: plain({ layers: "two-full-override", zoom: "mid" }),
+                reads: ["fill-color"],
+                broken: [[{ fillColor: [255, 0, 0] }, ["fill-color"]]],
+            },
+            {
+                label: "a restyle A-B-A, in 2D",
+                c: plain({ restyle: "A-B-A", border: "outside", zoom: "mid" }),
+                reads: ["fresh-redraw-inventory", "fresh-redraw-frame"],
+                broken: [[{ staleMesh: true }, ["fresh-redraw-inventory", "fresh-redraw-frame"]]],
+            },
+            {
+                label: "a hidden node a, in 3D",
+                c: plain({ visible: "false", view: "3d" }),
+                reads: ["hidden-node-meshes", "no-ink-outside-model"],
+                broken: [[{ expectMore: { "hidden-node-meshes": 1 } }, ["hidden-node-meshes"]]],
+            },
+            {
+                label: "a screen-sized sphere in 3D",
+                c: plain({ shape: "sphere", sizeSpace: "screen", view: "3d", zoom: "mid" }),
+                reads: ["screen-size"],
+                broken: [[{ expectMore: { "screen-size": 0.05 } }, ["screen-size"]]],
+            },
+            {
+                label: "a layout running under a bordered circle, in 2D",
+                c: plain({ motion: "layout-running", border: "outside" }),
+                reads: ["decorations-same-frame", "fresh-redraw-frame"],
+                broken: [[{ expectMore: { "decorations-same-frame": 0.05 } }, ["decorations-same-frame"]]],
+            },
+            {
+                label: "the batched path against the objects path, in 2D",
+                c: plain({ renderPath: "batched", border: "outside", zoom: "mid" }),
+                reads: ["path-parity"],
+                broken: [[{ paintBlock: true }, ["path-parity"]]],
+            },
+            {
+                label: "draw on demand presents what a forced render draws, in 2D",
+                c: plain({ renderOnDemand: "true", border: "outside" }),
+                reads: ["on-demand-presents"],
+                broken: [[{ paintBlock: true }, ["on-demand-presents"]]],
+            },
+        ];
+
+        for (const proof of proofs) {
+            it(`${proof.label}: every check passes and each listed one is read`, async () => {
+                const { result } = await runCase(proof.c);
+                assert.deepEqual(failed(result), []);
+                for (const name of proof.reads) {
+                    assert.isDefined(passes(result, name), `${name} is read`);
+                }
+            });
+            for (const [broken, mustFail] of proof.broken) {
+                it(`${proof.label}: ${mustFail.join(", ")} fail when broken by ${JSON.stringify(broken)}`, async () => {
+                    const { result } = await runCase(proof.c, broken);
+                    for (const name of mustFail) {
+                        assert.strictEqual(passes(result, name), false, `${name} fails`);
+                    }
+                });
+            }
+        }
+    });
+} else {
+    const index = Number(SHARD);
+    let cases = novelCases();
+    if (env.VITE_STYLE_PILOT !== undefined) {
+        cases = pilotOf(cases, Number(env.VITE_STYLE_PILOT));
+    }
+    if (env.VITE_STYLE_CASES === undefined) {
+        cases = cases.filter((_, i) => i % SHARDS === index);
+    } else {
+        const wanted = new Set(env.VITE_STYLE_CASES.split(","));
+        cases = novelCases().filter((c) => wanted.has(c.id));
+    }
+    if (env.VITE_STYLE_LIMIT !== undefined) {
+        cases = cases.slice(0, Number(env.VITE_STYLE_LIMIT));
+    }
+    const results: CaseResult[] = [];
+    const save = async (): Promise<void> => {
+        await commands.writeFile(
+            `${OUT}/shard-${String(index)}.json`,
+            JSON.stringify({ shard: index, shards: SHARDS, cases: results.length, results }, null, 1),
+        );
+    };
+
+    describe(`novel style sweep, shard ${String(index)} of ${String(SHARDS)} (${String(cases.length)} cases)`, () => {
+        beforeAll(() => undefined);
+        afterAll(async () => {
+            await save();
+            current?.element.remove();
+            reference?.element.remove();
+        });
+
+        it.each(cases.map((c) => [c.id, c] as const))("%s", async (_, c) => {
+            const started = performance.now();
+            try {
+                const { result, frame } = await runCase(c);
+                if (!result.pass) {
+                    await writePng(frame, `${OUT}/png/${c.id}.png`);
+                    result.png = `${PNG_DIR}/png/${c.id}.png`;
+                }
+                results.push(result);
+            } catch (error) {
+                results.push({
+                    id: c.id,
+                    family: c.family,
+                    row: c.row,
+                    extra: c.extra,
+                    checks: [],
+                    pass: false,
+                    ms: Math.round(performance.now() - started),
+                    error: String(error instanceof Error ? (error.stack ?? error.message) : error),
+                });
+                // a failed case may leave the element in any state: start the next on a new one
+                current?.element.remove();
+                current = null;
+            }
+            if (results.length % 10 === 0) {
+                await save();
+            }
+        });
+    });
+}

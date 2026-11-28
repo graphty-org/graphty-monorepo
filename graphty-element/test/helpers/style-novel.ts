@@ -735,7 +735,8 @@ export function novelCases(): NovelCase[] {
             cases.push({ id: `${FAMILY_NAMES[g]}-${pad(n)}`, family: FAMILY_NAMES[g], row, extra: {} });
         });
     });
-    const base = (view: string): Row => ({ ...DEFAULT_ROW, view, shape: "circle" });
+    // near: a node about 75 device px across, so its rings and its core can be read
+    const base = (view: string): Row => ({ ...DEFAULT_ROW, view, shape: "circle", zoom: "near" });
     for (const view of DIMS.view) {
         // E1: every arrow, plus a middle head, a tail and an image head, against three ring setups
         for (const value of [...ARROW_TYPES, "middle", "tail", "image"]) {

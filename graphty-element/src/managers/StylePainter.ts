@@ -821,7 +821,8 @@ function resolveRelativeExtents(style: NodeStyleConfig): NodeStyleConfig {
  */
 function chartInPlace(style: NodeStyleConfig): NodeStyleConfig {
     const { chart } = style;
-    if (chart?.place !== "replace" || chart.values === undefined) {
+    // a chart that draws nothing (no values or no colors, as chartPieces reads them) leaves the shape alone
+    if (chart?.place !== "replace" || (chart.values ?? "").trim() === "" || (chart.colors ?? "").trim() === "") {
         return style;
     }
 

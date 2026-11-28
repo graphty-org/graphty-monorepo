@@ -1028,6 +1028,18 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     if (!variantOf(row)) {
         const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
         checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));
+        if (count > 0 && SHARD !== undefined) {
+            // the nodes frame with the pixels any mesh may cover dimmed: the ink left bright is what no mesh explains
+            const shown = { ...nodesFrame, data: new Uint8Array(nodesFrame.data) };
+            for (let p = 0; p < allowed.data.length; p++) {
+                if (allowed.data[p] === 1) {
+                    for (let k = 0; k < 3; k++) {
+                        shown.data[p * 4 + k] = Math.round(shown.data[p * 4 + k] * 0.3);
+                    }
+                }
+            }
+            await writePng(shown, `${OUT}/png/${c.id}-ink.png`);
+        }
         if (c.extra.kind !== "model") {
             checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty));
         }

@@ -173,6 +173,7 @@ const DECLARED = [
     "node.stripeSize",
     "node.stripeFrame",
     "node.chartKind",
+    "node.chartPlace",
     "node.chartValues",
     "node.chartColors",
     "node.chartMin",

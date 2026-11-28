@@ -14,6 +14,7 @@ import { type OptionTile, ShaderGallery } from "./ShaderGallery";
 import { ShaderRow } from "./ShaderRow";
 import { addShader, moveShader, pickedShader, placeOf, shaderEntries, type ShaderEntry } from "./shaderSlots";
 import { headerBottom } from "./useFocusLine";
+import { useShaderEditorOn } from "./useShaderEditorOn";
 import { channelWord, failureWords, LISTED_PLACES, type SectionSpec } from "./words";
 
 /**
@@ -77,8 +78,7 @@ export function useShaderList(
     const { store } = useWorkspace();
     // on reload: fresh: pointer: the gallery held open by its control
     const [gallery, setGallery] = useState(false);
-    // on reload: fresh: request: a one-time open of the code dialog
-    const [code, setCode] = useState<PasteInit | null>(null);
+    const [code, setCode] = useShaderEditorOn(`${ctx.side}:${ctx.row.join(",")}`);
     const tab = ctx.side;
     const all = active ? shaderEntries(ctx) : [];
     const entries = all.filter(

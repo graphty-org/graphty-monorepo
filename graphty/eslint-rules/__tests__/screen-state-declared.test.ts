@@ -25,7 +25,7 @@ const KINDS = ["request", "in flight", "notice", "read", "derived", "pointer"];
  * reload drops, each tracked by its issue. Only lower it, but for a name moved out of
  * screen-state-baseline.json into a gap, which MAX_BASELINE lowers by as much.
  */
-const MAX_COMPONENT_GAPS = 6;
+const MAX_COMPONENT_GAPS = 0;
 
 /**
  * The most files, and the most names, screen-state-baseline.json may excuse: it may only shrink.

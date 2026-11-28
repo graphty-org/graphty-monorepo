@@ -673,6 +673,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.stripeSize": "Stripe size",
     "node.stripeFrame": "Stripe frame",
     "node.chartKind": "Chart kind",
+    "node.chartPlace": "Chart place",
     "node.chartValues": "Chart values",
     "node.chartColors": "Chart colors",
     "node.chartMin": "Chart min",

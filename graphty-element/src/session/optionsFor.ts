@@ -29,7 +29,8 @@ import {
     type Scope,
 } from "../catalog/types";
 import { GraphtyError } from "../errors/GraphtyError";
-import { columnFits, type ColumnValues, type LocationRole } from "../layout/locationMap/source";
+import { detectionRows } from "../layout/locationMap/sample";
+import { type ColumnFit, columnFits, type ColumnValues, type LocationRole } from "../layout/locationMap/source";
 import { fieldMeasurement, type ResultsApi } from "./results/types";
 import type { Resolution } from "./sets/resolve";
 
@@ -50,8 +51,21 @@ export interface OptionsForSource {
     attributes?(): readonly AttributeDescriptor[];
     /** A node attribute's values by row, for the location options' choices; none when absent. */
     nodeValues?(path: string): readonly unknown[] | null;
+    /**
+     * Many node attributes' values at once, read only at `rows` when given; the location options
+     * read their choices through it, at the rows that decide a column, when present.
+     */
+    nodeColumns?(paths: readonly string[], rows?: readonly number[]): readonly (readonly unknown[] | null)[];
     /** The session's results, for a partition's choices; none when absent. */
     results?(): ResultsApi;
+    /**
+     * Keeps a role's column fits while the node columns stand: reading every column and guessing
+     * which hold locations is the cost of an answer. Absent, each answer reads them fresh.
+     * @param role - The role.
+     * @param read - Reads the fits.
+     * @returns The kept fits, or fresh ones.
+     */
+    keptFits?(role: LocationRole, read: () => readonly ColumnFit[]): readonly ColumnFit[];
 }
 
 /**
@@ -175,19 +189,36 @@ const LOCATION_ROLES: ReadonlySet<string> = new Set<LocationRole>(["latitude", "
  * @returns The choices.
  */
 function locationChoices(
-    columns: readonly ColumnValues[],
+    columns: () => readonly ColumnValues[],
     role: LocationRole,
     source: OptionsForSource,
 ): OptionDescriptor["values"] {
     const names = new Map(
         (source.attributes?.() ?? []).filter((a) => a.kind === "node").map((a) => [a.name, a.plainName]),
     );
-    return columnFits(columns, role).map((fit) => ({
+    const read = (): readonly ColumnFit[] => columnFits(columns(), role);
+    return (source.keptFits?.(role, read) ?? read()).map((fit) => ({
         value: fit.name,
         label: names.get(fit.name) ?? fit.name,
         ...(fit.fits
             ? {}
             : { refusal: { code: "location.column-unfit" as const, params: { role, share: fit.share } } }),
+    }));
+}
+
+/**
+ * The node columns the location options choose among, read only at the rows that decide what a
+ * column holds ({@link detectionRows}) when the source reads many columns at once.
+ * @param source - What the options read.
+ * @param nodeCount - The rows of a node column.
+ * @returns The columns.
+ */
+function locationValues(source: OptionsForSource, nodeCount: number): ColumnValues[] {
+    const names = (source.attributes?.() ?? []).flatMap((a) => (a.kind === "node" ? [a.name] : []));
+    const read = source.nodeColumns?.(names, detectionRows(nodeCount));
+    return names.map((name, at) => ({
+        name,
+        values: (read === undefined ? source.nodeValues?.(name) : read[at]) ?? [],
     }));
 }
 
@@ -251,10 +282,9 @@ export function optionsFor(
         }
 
         if (key === "location-map" && LOCATION_ROLES.has(option.name)) {
-            locationColumns ??= (source.attributes?.() ?? [])
-                .filter((a) => a.kind === "node")
-                .map((a) => ({ name: a.name, values: source.nodeValues?.(a.name) ?? [] }));
-            resolved.values = locationChoices(locationColumns, option.name as LocationRole, source);
+            const columns = (): readonly ColumnValues[] =>
+                (locationColumns ??= locationValues(source, graph.nodeCount));
+            resolved.values = locationChoices(columns, option.name as LocationRole, source);
         }
 
         // ponytail: node partitions only; an edge partition keeps no choices until one exists.

@@ -541,6 +541,30 @@ function projected(m: Mounted, mesh: AbstractMesh, at?: Matrix): [number, number
 }
 
 /**
+ * Every mesh the scene draws: each enabled, visible mesh, and each enabled instance of any source, enabled or not (the
+ * element's instances are drawn through their source and are not all in the scene's mesh list: a halo instance was
+ * drawn whose source was disabled and which no list held).
+ * @param m - The element.
+ * @returns The meshes.
+ */
+function drawnSceneMeshes(m: Mounted): AbstractMesh[] {
+    const out = new Set<AbstractMesh>();
+    const shown = (mesh: AbstractMesh): boolean =>
+        mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 && !mesh.infiniteDistance && mesh.getTotalVertices() > 0;
+    for (const mesh of m.element.graph.scene.meshes) {
+        if (shown(mesh)) {
+            out.add(mesh);
+        }
+        for (const instance of (mesh as Mesh).instances ?? []) {
+            if (shown(instance)) {
+                out.add(instance);
+            }
+        }
+    }
+    return [...out];
+}
+
+/**
  * Each world matrix a mesh is drawn with: its own, or one per thin instance (a model drawn on many nodes is one mesh
  * with an instance per node).
  * @param mesh - The mesh.
@@ -952,13 +976,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         c: partMasks(m, "c", nodesFrame),
     };
     // everything any mesh in the scene may cover in this frame (a node's shader draws on a mesh of its own)
-    const sceneMask = maskOf(
-        m,
-        m.element.graph.scene.meshes.filter(
-            (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 && !mesh.infiniteDistance && mesh.getTotalVertices() > 0,
-        ),
-        nodesFrame,
-    );
+    const sceneMask = maskOf(m, drawnSceneMeshes(m), nodesFrame);
     trace("addOnTop(m, hideLayers(\"all\").slice(0, 1));");
     const hideNodes = await addOnTop(m, hideLayers("all").slice(0, 1));
     trace("draw(m);");
@@ -1048,22 +1066,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     const allowed = dilate(sceneMask, EDGE_PX + Math.max(0, aaPx(aa)) + glowKernel);
     if (!variantOf(row)) {
         const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
-        // a batch that places its copies in its vertex shader (per-instance buffers other than thin-instance matrices,
-        // as the 2D picture batch draws models) has no vertices that say where it drew: stray ink is then unread
-        const shaderPlaced = m.element.graph.scene.meshes
-            .filter((mesh) => mesh.isEnabled() && mesh.isVisible)
-            .filter((mesh) =>
-                Object.entries((mesh as Mesh).getVertexBuffers?.() ?? {}).some(
-                    ([kind, buffer]) => buffer?.getIsInstanced() === true && !/^world[0-3]$/.test(kind) && kind !== "color",
-                ),
-            )
-            .map((mesh) => mesh.name);
-        const inkNote = at.map((p) => p.join(",")).join(" ");
-        checks.push(
-            count > 0 && shaderPlaced.length > 0
-                ? { name: "no-ink-outside-model", subject: "nodes", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: `${String(count)} px; placed in a shader: ${shaderPlaced.slice(0, 3).join(" ")}` }
-                : within("no-ink-outside-model", "nodes", count, 0, 0, inkNote),
-        );
+        checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));
         if (count > 0 && SHARD !== undefined) {
             // the nodes frame with the pixels any mesh may cover dimmed: the ink left bright is what no mesh explains
             const shown = { ...nodesFrame, data: new Uint8Array(nodesFrame.data) };
@@ -1078,6 +1081,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
             // which meshes, of any state, lie under the first stray pixel
             const [px, py] = at[0];
             const under = m.element.graph.scene.meshes
+                .flatMap((mesh) => [mesh, ...((mesh as Mesh).instances ?? [])])
                 .filter((mesh) => {
                     const one = emptyMask(nodesFrame.width, nodesFrame.height);
                     for (const world of worldsOf(mesh)) {

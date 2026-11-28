@@ -7,6 +7,10 @@
  * 50,000 nodes made full-size textures faster than the sweep shrank them: 5.7 GB of them, until the GPU ran out of
  * memory and the WebGL context was lost.
  *
+ * Labels made with the graph, before the camera has framed it, waited for that framing (issue #10552): fitted from the
+ * camera's starting place, 50,000 labels came out at 117 texels each, filled the label atlas, uploaded 4 GB of textures
+ * of their own beside it, and the first frame lost the WebGL context.
+ *
  * Counted, on both render paths: the uploads of each label's texture, and the most texture bytes the labels held at
  * once, from the style call to the stable frame. Read from the scene: each label's uploaded texture against the
  * pixels its plane covers, and the two paths' pictures against each other.
@@ -59,14 +63,24 @@ function countUploads(): Uploads {
     return uploads;
 }
 
+/** The labels' style layer. */
+const LABELS = {
+    name: "labels",
+    target: "node",
+    selector: { match: "everything" },
+    set: { "node.label": "XRCC2", "node.labelStyle": { location: "center" } },
+} as const;
+
 /**
  * Label every node of a grid on one render path.
  * @param path - The render path.
+ * @param withLoad - Label the nodes as they are added, before the camera frames them, rather than once drawn.
  * @returns What was uploaded, how many labels are fitted to their pixels on screen, the bytes they hold, and the
  * picture.
  */
 async function labelGrid(
     path: "objects" | "batched",
+    withLoad = false,
 ): Promise<{ uploads: Uploads; fitted: number; bytes: number; frame: CanvasFrame }> {
     renderPathDefault.value = path;
     const container = document.createElement("div");
@@ -77,6 +91,10 @@ async function labelGrid(
     try {
         await graph.init();
         assert.strictEqual(graph.renderPath, path);
+        const early = withLoad ? countUploads() : null;
+        if (withLoad) {
+            await graph.getSession().styles.add(LABELS);
+        }
         await graph.addNodes(
             Array.from({ length: COUNT }, (_, at) => ({
                 id: `n${String(at)}`,
@@ -87,14 +105,11 @@ async function labelGrid(
         await operationQueueOf(graph).waitForCompletion();
         await graph.waitForStableFrame();
 
-        const uploads = countUploads();
-        await graph.getSession().styles.add({
-            name: "labels",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.label": "XRCC2", "node.labelStyle": { location: "center" } },
-        });
-        await graph.waitForStableFrame();
+        const uploads = early ?? countUploads();
+        if (!withLoad) {
+            await graph.getSession().styles.add(LABELS);
+            await graph.waitForStableFrame();
+        }
 
         const { scene } = graph;
         const engine = scene.getEngine();
@@ -130,10 +145,13 @@ async function labelGrid(
 }
 
 describe("a new label's texture", () => {
-    it("is uploaded once, at the pixels it covers on screen, on both render paths", async () => {
+    it.each([
+        ["added to a graph on screen", false],
+        ["made with the graph, before the camera frames it", true],
+    ])("is uploaded once, at the pixels it covers on screen, on both render paths: %s", async (_, withLoad) => {
         const frames: CanvasFrame[] = [];
         for (const path of ["objects", "batched"] as const) {
-            const { uploads, fitted, bytes, frame } = await labelGrid(path);
+            const { uploads, fitted, bytes, frame } = await labelGrid(path, withLoad);
             frames.push(frame);
             assert.strictEqual(fitted, COUNT, `${path}: every label is uploaded at about the pixels it covers`);
             assert.strictEqual(uploads.count.size, COUNT, `${path}: one texture per label`);

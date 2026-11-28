@@ -625,6 +625,12 @@ export class RichTextLabel {
     /** Set while the label is made: its texture is drawn but not uploaded until its size on screen is known. */
     private uploadHeld = false;
 
+    /**
+     * Set when the label was made while the camera was still to frame the graph: its texture is drawn and not yet
+     * uploaded, and the texture sweep uploads it at its size once it is on screen (issue #10552).
+     */
+    private uploadOwed = false;
+
     /** Whether the scene's label atlas draws the label, its plane drawing nothing; see {@link drawInAtlas}. */
     private inAtlas = false;
 
@@ -669,7 +675,8 @@ export class RichTextLabel {
             perEm = this.screenFontPx(camera) * scale;
         }
 
-        if (this.uploadAt(texture, perEm)) {
+        if (this.uploadAt(texture, perEm) || this.uploadOwed) {
+            this.uploadOwed = false;
             uploadPremultiplied(texture);
         }
     }
@@ -1465,10 +1472,11 @@ export class RichTextLabel {
         }
 
         const target = this.screenFit(camera, texture);
-        if (target === undefined || target === this.screenTexelsPerEm) {
+        if (target === undefined || (target === this.screenTexelsPerEm && !this.uploadOwed)) {
             return false;
         }
 
+        this.uploadOwed = false;
         this.screenTexelsPerEm = target;
         this.uploadAt(texture, this.screenTexelsPerEm);
         uploadPremultiplied(texture);
@@ -1485,8 +1493,7 @@ export class RichTextLabel {
      */
     private screenFit(camera: Camera, texture: LabelTexture): number | null | undefined {
         const { mesh } = this;
-        const fittable = this.options.autoSize && this.captureScale === 1 && !capturing.has(this.scene);
-        if (!fittable || !mesh) {
+        if (!this.screenFittable() || !mesh) {
             return undefined;
         }
 
@@ -1506,6 +1513,14 @@ export class RichTextLabel {
     }
 
     /**
+     * Whether the label's texture is sized to its words on screen: it sizes itself, and is not drawn for a capture.
+     * @returns True when the texture sweep fits it.
+     */
+    private screenFittable(): boolean {
+        return this.options.autoSize && this.captureScale === 1 && !capturing.has(this.scene);
+    }
+
+    /**
      * Upload a new label's texture for the first time, at its size on screen when it has a plane where the camera
      * sees it (issue #10018).
      *
@@ -1522,6 +1537,20 @@ export class RichTextLabel {
 
         // Undefined, not null, in a scene that never had a camera.
         const camera = this.scene.activeCamera;
+        // While the camera is still to frame the graph, the size a label covers now says nothing about the size it
+        // will be drawn at: from the camera's starting place, 50,000 labels fitted at 117 texels each filled the label
+        // atlas, uploaded 4 GB of textures of their own beside it, and the first frame lost the WebGL context. Left for
+        // the texture sweep, each is uploaded once, at its size from the camera that draws it.
+        if (
+            texture instanceof LabelTexture &&
+            camera &&
+            this.screenFittable() &&
+            (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true
+        ) {
+            this.uploadOwed = true;
+            return;
+        }
+
         if (texture instanceof LabelTexture && camera) {
             const fit = this.screenFit(camera, texture);
             if (fit !== undefined) {
@@ -1811,7 +1840,8 @@ export class RichTextLabel {
         const { width } = this.texture.getSize();
         const { height } = this.texture.getSize();
         this.paint(ctx, width, height);
-        if (!this.uploadHeld) {
+        // A label owed its first upload gets it, at its size, from the texture sweep.
+        if (!this.uploadHeld && !this.uploadOwed) {
             uploadPremultiplied(this.texture);
         }
     }

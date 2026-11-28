@@ -885,6 +885,7 @@ export class UpdateManager implements Manager {
         (scene.metadata as GraphSceneMetadata).thawActiveMeshes = () => {
             this.thawActiveMeshes();
         };
+        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.needsZoomToFit || this.forceZoomToFit;
     }
 
     /**

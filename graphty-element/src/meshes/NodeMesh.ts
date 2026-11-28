@@ -49,10 +49,10 @@ import {
     isFlatShape,
     mitredEdges,
     offsetOutline,
+    outlineOfTriangles,
     type Point2,
     type RingPiece,
     sharpTwinOf,
-    silhouetteOutline,
     type WaveShape,
 } from "./shapeOutlines";
 
@@ -357,6 +357,19 @@ function placeByDrawOrder(mesh: Mesh, drawOrder: number | undefined): void {
 
     mesh.setVerticesData(VertexBuffer.PositionKind, positions);
     mesh.refreshBoundingInfo();
+}
+
+/**
+ * An outline grown by a distance for a plate filled from its middle (an underlay, overlay or shadow layer). A corner too
+ * sharp to mitre in full is cut square, as a ring's is ({@link mitredEdges}): pulling its mitre in along the bisector
+ * drew both sides meeting there in toward the node, so a vee's plate came within 0.51 of it where 0.6 was promised. An
+ * outline drawn in (a soft shadow's inner layer) is moved as {@link offsetOutline} moves it.
+ * @param outline - The outline, counter-clockwise.
+ * @param distance - How far out; below 0, how far in.
+ * @returns The grown outline.
+ */
+function plateOutline(outline: readonly Point2[], distance: number): Point2[] {
+    return distance > 0 ? mitredEdges(outline, [distance])[0] : offsetOutline(outline, distance);
 }
 
 /** How finely a round shape is tessellated: the shape's own mesh, the low-detail one, or a count. */
@@ -1252,7 +1265,7 @@ export class NodeMesh {
                 );
             } else {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
-                outline = offsetOutline(nodeOutline, reach);
+                outline = plateOutline(nodeOutline, reach);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1270,7 +1283,7 @@ export class NodeMesh {
                 mesh.refreshBoundingInfo();
             }
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(mesh, fill, depth, (round) => piecesOf(offsetOutline(round, reach)));
+                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, reach)));
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
 
@@ -1295,7 +1308,7 @@ export class NodeMesh {
      * style key, as its underlay is.
      * @param cache - The mesh cache the node's own mesh came from.
      * @param options - The node's mesh options.
-     * @param shape - The node's shape block.
+     * @param createOptions - The node's shape, and its border, whose inset a solid's fill is drawn in by.
      * @param shadow - The shadow.
      * @param fill - The node's own mesh, whose outline and depth it follows.
      * @param scene - The scene.
@@ -1304,11 +1317,12 @@ export class NodeMesh {
     static createShadow(
         cache: MeshCache,
         options: NodeMeshOptions,
-        shape: NodeStyleConfig["shape"],
+        createOptions: Pick<NodeMeshCreateOptions, "shape" | "border">,
         shadow: NodeStyleConfig["shadow"],
         fill: AbstractMesh,
         scene?: Scene,
     ): InstancedMesh[] {
+        const { shape } = createOptions;
         const opacity = shadow?.opacity ?? 0;
         if (shape?.type === undefined || opacity <= 0) {
             return [];
@@ -1332,7 +1346,7 @@ export class NodeMesh {
             const instance = cache.get(key, () => {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
                 const piecesOf = (round: Point2[]): RingPiece[] => {
-                    const outline = offsetOutline(round, pad).map(([x, y]): Point2 => [x + dx, y + dy]);
+                    const outline = plateOutline(round, pad).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
                 };
                 fill.computeWorldMatrix(true);
@@ -1660,25 +1674,8 @@ export class NodeMesh {
         at?: Vector3,
         groups = this.modelGroups(fill),
     ): Point2[] {
-        if (groups !== null) {
-            // a model is seldom convex (a person's arms and legs): its outline is its triangles' own, every part's
-            const points: Point2[] = [];
-            const triangles: number[] = [];
-            for (const group of groups) {
-                const base = points.length;
-                points.push(...projectedVertices(group, view, at));
-                const indices = group.getIndices() ?? [];
-                for (const index of indices) {
-                    triangles.push(base + index);
-                }
-            }
-
-            return silhouetteOutline(points, triangles);
-        }
-
-        const source = this.sourceOf(fill);
         // a fill drawn in inside its border is seen at its plain size: its rings keep to the plain solid's outline
-        const plain = this.plainOf.get(source);
+        const plain = groups === null ? this.plainOf.get(this.sourceOf(fill)) : undefined;
         if (Array.isArray(plain) && view === undefined) {
             return [...plain];
         }
@@ -1686,8 +1683,20 @@ export class NodeMesh {
             plain instanceof Vector3
                 ? Matrix.Scaling(1 / plain.x, 1 / plain.y, 1 / plain.z).multiply(view ?? Matrix.Identity())
                 : view;
+        // a model's outline is every part's; a built-in solid's is its source mesh's
+        const parts = groups ?? [this.sourceOf(fill)];
+        const points: Point2[] = [];
+        const triangles: number[] = [];
+        for (const part of parts) {
+            const base = points.length;
+            points.push(...projectedVertices(part, unscaled, at));
+            for (const index of part.getIndices() ?? []) {
+                triangles.push(base + index);
+            }
+        }
 
-        return convexHull(projectedVertices(source, unscaled, at));
+        // a solid that is not convex (a torus-knot, a person's arms and legs) gets its triangles' own outline
+        return outlineOfTriangles(points, triangles);
     }
 
     /**

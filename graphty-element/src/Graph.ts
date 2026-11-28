@@ -3840,12 +3840,17 @@ export class Graph implements GraphContext {
         });
 
         const insetsBefore = JSON.stringify(this.styles.config.behavior.camera.fitInsets);
+        const uprightBefore = this.styles.config.behavior.node.upright;
         this.writeViewSettings((settings) => {
             settings.behavior = view;
         });
 
         // A label declutter switched on or off changes the picture without moving anything.
         this.renderManager.requestFrame();
+        // `node.upright` rolls cards as their world matrices are computed, which a frozen scene does not do.
+        if (this.styles.config.behavior.node.upright !== uprightBefore) {
+            this.updateManager.thawActiveMeshes();
+        }
         // `layout.visibleOnly` switched lays the graph out again over what it now covers.
         this.followShown();
 

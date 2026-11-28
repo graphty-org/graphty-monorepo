@@ -33,6 +33,19 @@ const NodeBehaviorShape = z.strictObject({
      * An XR session draws every node at its scene size.
      */
     sizeSpace: NodeSizeSpaces.optional(),
+
+    /**
+     * Whether a node's chart, image, pie, stripes and glyph keep the camera's up-down as the 3D
+     * camera orbits, as labels do.
+     *
+     * OFF BY DEFAULT, which is the mechanism underneath: on a solid node in the 3D view these face
+     * the camera's position with their up along the world's Y axis, so a camera that has rolled
+     * against that axis -- the element's trackball camera does, after any tilt -- sees them turned
+     * clockwise or counter-clockwise. On, they take their up from the camera's, so they read the
+     * same way up on screen at any orbit. Flat shapes and the 2D view do not turn them either way.
+     * @since 3.72.0
+     */
+    upright: z.boolean().optional(),
 });
 
 /**

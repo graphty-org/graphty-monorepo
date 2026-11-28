@@ -611,6 +611,21 @@ element.layoutBehavior = { node: { sizeSpace: "screen" } };
 
 An XR session draws every node at its scene size, whatever the value.
 
+### Keeping charts and pictures upright in 3D
+
+On a solid node in the 3D view, a node's chart, image, pie, stripes and glyph turn to face the
+camera. By default they keep their up along the world's vertical axis, so once the 3D camera has
+tilted, orbiting it left and right turns them clockwise or counter-clockwise on screen. Set
+`layoutBehavior.node.upright` to keep them the camera's way up instead, as labels are, at any
+orbit:
+
+```typescript
+element.layoutBehavior = { node: { upright: true } };
+```
+
+It applies to every node and takes effect on the next frame. Flat shapes and the 2D view do not
+turn these pictures either way.
+
 ### Drawing a style editor
 
 `CHANNEL_DESCRIPTORS`, from `@graphty/graphty-element/catalog`, describes every channel as plain

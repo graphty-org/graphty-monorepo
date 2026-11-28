@@ -1060,6 +1060,21 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
                 }
             }
             await writePng(shown, `${OUT}/png/${c.id}-ink.png`);
+            // which meshes, of any state, lie under the first stray pixel
+            const [px, py] = at[0];
+            const under = m.element.graph.scene.meshes
+                .filter((mesh) => {
+                    const one = emptyMask(nodesFrame.width, nodesFrame.height);
+                    for (const world of worldsOf(mesh)) {
+                        const pts = projected(m, mesh, world).map(([x, y]): [number, number] => [x, y]);
+                        if (pts.length >= 3) {
+                            fillConvex(one, convexHull(pts) as P2[]);
+                        }
+                    }
+                    return one.data[py * one.width + px] === 1;
+                })
+                .map((mesh) => `${mesh.name}[en=${String(mesh.isEnabled())} vis=${String(mesh.isVisible)} v=${String(mesh.visibility)} inf=${String(mesh.infiniteDistance)} n=${String(mesh.getTotalVertices())}]`);
+            checks.at(-1)!.note = `${checks.at(-1)?.note ?? ""} under: ${under.join(" ")}`;
         }
         if (c.extra.kind !== "model") {
             checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty));

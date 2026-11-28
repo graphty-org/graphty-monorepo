@@ -250,8 +250,11 @@ async function referenceFor(row: Row): Promise<Mounted> {
  * @param m - The element.
  */
 async function settle(m: Mounted): Promise<void> {
+    trace("settle: queue");
     await operationQueueOf(m.element.graph).waitForCompletion();
+    trace("settle: styles");
     await m.element.session.styles.settled();
+    trace("settle: stable frame");
     await m.element.waitForStableFrame();
 }
 

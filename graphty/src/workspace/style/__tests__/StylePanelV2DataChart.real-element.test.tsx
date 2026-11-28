@@ -83,6 +83,7 @@ describe("Style panel v2's chart from data", () => {
             assert.deepEqual(written(session, layer, "node.chartData"), { entries: [{ pattern: "expr" }] });
         });
         assert.isUndefined(written(session, layer, "node.chartValues"));
+        assert.strictEqual(written(session, layer, "node.chartPlace"), "replace", "the chart takes the node's place");
         // The line holds its source, the pattern it reads (never one node's values).
         await waitFor(() => {
             const field = within(sectionOf(tab, "node-fill")).getByRole("combobox", { name: "Field" });

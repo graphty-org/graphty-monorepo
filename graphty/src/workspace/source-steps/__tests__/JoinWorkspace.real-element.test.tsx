@@ -168,7 +168,9 @@ describe("the join workspace looks and works like the selection workspace (#1036
             );
         });
         assert.isNull(within(modal).queryByRole("button", { name: "Frame" }), "no Frame under the tables");
-        await userEvent.click(page.elementLocator(head ?? modal).getByRole("button", { name: "More for Join", exact: true }));
+        await userEvent.click(
+            page.elementLocator(head ?? modal).getByRole("button", { name: "More for Join", exact: true }),
+        );
         await screen.findByRole("menuitem", { name: /Frame the matches/ });
     });
 

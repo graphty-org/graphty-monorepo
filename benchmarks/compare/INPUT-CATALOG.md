@@ -429,7 +429,8 @@ keyed by commit, tier and machine (CPU, Chromium version, GPU renderer and NVIDI
 percentile (a repetition that hit the time limit is left out), state, settled, dropped frames, and what the drawn time ends
 on. `compare` judges the newest run against the one before it and the oldest of the ten before it, and fails a cell
 that is slower (median and 95th percentile both up 20 percent and one frame), slower in the tail alone past 150 ms,
-creeping (the same rise against the oldest run), newly over 300 ms, no longer measured, or missing. `report` lists
+creeping (the same rise against the oldest run), newly over 300 ms, hitting the time limit more often, no longer
+measured, or missing. `report` lists
 every cell over 300 ms, every cell between 150 and 300 ms, the unmeasured cells, and the cells timed to state because
 the canvas change was not seen. Only the owner accepts a slowdown (`benchmarks/interaction-latency-accepted.json`,
 with his comment as proof, as for load time). See INTERACTION-LATENCY.md.

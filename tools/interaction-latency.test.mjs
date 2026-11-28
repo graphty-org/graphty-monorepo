@@ -150,6 +150,8 @@ describe("interaction-latency", () => {
         const before = line("r1", "a", 100, 120);
         assert.equal(cellStatus(line("r2", "a", null, null), before), "lost");
         assert.equal(cellStatus(undefined, before), "missing");
+        // Two of five repetitions hung to the limit: the times of the other three look fine, the count does not.
+        assert.equal(cellStatus(line("r2", "a", 100, 120, { timeouts: 2 }), before), "timeouts");
         const { cells, failing } = compareRuns([line("r2", "b", 10, 10)], [before, line("r1", "b", 10, 10)]);
         assert.equal(failing, 1);
         assert.equal(cells.find((c) => c.cell === "a").status, "missing");

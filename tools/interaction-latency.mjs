@@ -32,7 +32,8 @@
  * A cell fails the comparison when it is: slower (median AND 95th percentile both past THRESHOLD times the previous
  * run's and FLOOR_MS more), tail (the 95th percentile alone past that, and over 150 ms), creep (median and 95th
  * percentile past THRESHOLD times the oldest of the CREEP_RUNS runs before it), fails (moved over 300 ms), lost
- * (measured before, nothing measured now) or missing (in the previous run, absent now).
+ * (measured before, nothing measured now), timeouts (more repetitions hit the time limit than before) or missing
+ * (in the previous run, absent now).
  *
  * Accepting a slowdown is the owner's, as for load time (tools/load-time.mjs): an entry in
  * benchmarks/interaction-latency-accepted.json, `{ "row": "<cell>", "commit": "<sha>", "ratio": 1.3, "reason": "...",
@@ -167,13 +168,15 @@ const tailPast = (now, b, k) => now.p95Ms > k * b.p95Ms && now.p95Ms - b.p95Ms >
  * @param before - the older line, if any
  * @param accepted - the owner's applying acceptance for the cell, if any
  * @param reference - the cell in the oldest run of the creep window, if any
- * @returns "new", "unmeasured", "lost", "missing", "ok", "faster", "slower", "tail", "creep", "fails" or
- *   "accepted"; every one from "lost" to "fails" fails the comparison
+ * @returns "new", "unmeasured", "lost", "missing", "ok", "faster", "timeouts", "slower", "tail", "creep", "fails"
+ *   or "accepted"; every one from "lost" to "fails" fails the comparison
  */
 export function cellStatus(now, before, accepted, reference) {
     if (!now) return measured(before) ? "missing" : "ok";
     if (!measured(now)) return measured(before) ? "lost" : "unmeasured";
     if (!measured(before)) return "new";
+    // Timed-out repetitions are left out of the times, so a cell that starts hanging is caught by its count.
+    if ((now.timeouts ?? 0) > (before.timeouts ?? 0)) return "timeouts";
     const slow = slowdown(now, before, reference);
     if (slow) return excused(slow, now, before, reference, accepted) ? "accepted" : slow;
     const faster = before.medianMs > THRESHOLD * now.medianMs && before.medianMs - now.medianMs > FLOOR_MS;
@@ -212,7 +215,7 @@ function excused(kind, now, before, reference, accepted) {
     return now.p95Ms <= before.p95Ms * accepted.ratio;
 }
 
-export const FAILING = new Set(["lost", "missing", "slower", "tail", "creep", "fails"]);
+export const FAILING = new Set(["lost", "missing", "timeouts", "slower", "tail", "creep", "fails"]);
 
 /**
  * Every cell of the newer run against the older, and every cell of the older run the newer one lacks.
@@ -431,6 +434,7 @@ const WHY = {
     creep: `median and p95 both above x${THRESHOLD} the oldest of the last ${CREEP_RUNS} runs'`,
     fails: `moved over ${FAIL_MS} ms`,
     lost: "measured before, nothing measured now (every repetition failed)",
+    timeouts: "more repetitions hit the time limit than in the previous run",
     missing: "in the previous run, absent now (its page failed or the input was dropped)",
 };
 

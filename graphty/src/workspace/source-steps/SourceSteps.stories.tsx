@@ -137,6 +137,31 @@ async function joinAs(modal: HTMLElement, words: string): Promise<void> {
 }
 
 /**
+ * Waits until the drawing covers the workspace's preview cell and the element has drawn its
+ * finished picture there. The cell changes size as tables come and go (a picked source's rows
+ * show under it), the canvas follows a frame later, and the element frames the graph again for
+ * the new size: a play that clicks on before that leaves another camera (#10574).
+ * @param context - the play's context.
+ * @param modal - the workspace.
+ */
+async function canvasPlaced(context: Context, modal: HTMLElement): Promise<void> {
+    const doc = context.canvasElement.ownerDocument;
+    await waitFor(() => {
+        const cell = modal.querySelector(".sel-ws-preview")?.getBoundingClientRect();
+        const drawing = doc.querySelector(".ws-canvas-surface")?.getBoundingClientRect();
+        if (cell === undefined || drawing === undefined) {
+            throw new Error("the workspace has a preview cell and a drawing");
+        }
+        if (Math.abs(cell.height - drawing.height) > 1 || Math.abs(cell.width - drawing.width) > 1) {
+            throw new Error("the drawing covers the preview cell");
+        }
+    });
+    await doc
+        .querySelector<HTMLElementTagNameMap["graphty-element"]>("graphty-element:not([data-start-page])")
+        ?.waitForStableFrame();
+}
+
+/**
  * Opens the join workspace and matches people and the staged source by badge.
  * @param context - the play's context.
  * @param source - the staged source.
@@ -406,8 +431,11 @@ export const JoinWorkspaceAddStaged: Story = {
         const session = await staged(context, "doors.csv", DOORS_CSV);
         const modal = await openJoin(context);
         await choose(modal, "Source 1", "doors");
+        await within(modal).findByRole("grid", { name: "doors" });
+        await canvasPlaced(context, modal);
         await userEvent.click(await within(modal).findByRole("button", { name: "Add as is" }));
         await within(modal).findByRole("gridcell", { name: "doors, added" });
+        await canvasPlaced(context, modal);
         await session.styles.settled();
     },
 };

@@ -829,21 +829,22 @@ export function mountKey(row: Readonly<Row>): string {
 }
 
 /**
- * A spread of cases over every family, for a pilot: `per` cases from each family, evenly through its list.
+ * A spread of cases over every family, for a pilot: an even share from each family, evenly through its list.
  * @param cases - All cases.
  * @param total - How many to take.
  * @returns The pilot, in the cases' order.
  */
 export function pilotOf(cases: readonly NovelCase[], total: number): NovelCase[] {
     const families = [...new Set(cases.map((c) => c.family))];
-    const per = Math.max(1, Math.floor(total / families.length));
     const chosen = new Set<string>();
-    for (const family of families) {
+    families.forEach((family, f) => {
         const list = cases.filter((c) => c.family === family);
+        // an even share, the remainder to the first families
+        const per = Math.floor(total / families.length) + (f < total % families.length ? 1 : 0);
         for (let i = 0; i < per && i < list.length; i++) {
             chosen.add(list[Math.floor((i * list.length) / per)].id);
         }
-    }
+    });
     return cases.filter((c) => chosen.has(c.id));
 }
 

@@ -176,7 +176,7 @@ describe("the novel sweep's generator", () => {
 
     it("picks a pilot from every family", () => {
         const pilot = pilotOf(novelCases(), 150);
-        assert.isAtLeast(pilot.length, 136);
+        assert.strictEqual(pilot.length, 150);
         assert.strictEqual(new Set(pilot.map((c) => c.family)).size, 17);
     });
 });

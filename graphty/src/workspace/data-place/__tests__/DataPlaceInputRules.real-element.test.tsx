@@ -112,7 +112,12 @@ describe("the Data place's inputs follow the input rules", () => {
         assertRules(fields(), "Fields");
         // The Weight entry's name is its small label above the drop-down.
         const weight = within(fields()).getByRole("combobox", { name: "Edge weight" });
-        const caption = within(fields()).getByText("Weight", { exact: true });
+        const caption = [...fields().querySelectorAll<HTMLElement>("[data-testid=field-row-caption]")].find(
+            (each) => each.textContent === "Weight",
+        );
+        if (caption === undefined) {
+            throw new Error("no Weight label above the drop-down");
+        }
         assert.isAtMost(caption.getBoundingClientRect().bottom, weight.getBoundingClientRect().top + 1);
 
         // Higher means: grouped buttons showing the element's default (not stated) until one is picked.
@@ -194,7 +199,13 @@ describe("the Data place's inputs follow the input rules", () => {
         const dialog = await screen.findByRole("dialog", { name: "Custom score" });
         assertRules(dialog.querySelector<HTMLElement>("[data-score-dialog]") ?? dialog, "Custom score");
         const name = within(dialog).getByRole("textbox", { name: "Name" });
-        const caption = within(dialog).getByText("Name", { exact: true });
+        // The small label FieldRow draws above the field.
+        const caption = [...dialog.querySelectorAll<HTMLElement>("[data-testid=field-row-caption]")].find(
+            (each) => each.textContent === "Name",
+        );
+        if (caption === undefined) {
+            throw new Error("no Name label above the field");
+        }
         assert.isAtMost(caption.getBoundingClientRect().bottom, name.getBoundingClientRect().top + 1);
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Create", exact: true }));
         await waitFor(() => {

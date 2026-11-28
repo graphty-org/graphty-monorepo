@@ -41,6 +41,7 @@ import { ON_TOP_RENDERING_GROUP } from "./RichTextLabel";
 import {
     bandRing,
     borderRing,
+    convexHull,
     drawnAgainstBox,
     flatShapeOutline,
     insetOutline,
@@ -51,6 +52,7 @@ import {
     outlineOfTriangles,
     type Point2,
     type RingPiece,
+    sameOutline,
     sharpTwinOf,
     type WaveShape,
 } from "./shapeOutlines";
@@ -305,18 +307,6 @@ function placedRing(
         positions[i + 2] = positions[i + 2] * scale[2] + shift;
     }
     return data;
-}
-
-/**
- * Whether two outlines are one.
- * @param a - An outline.
- * @param b - Another.
- * @returns Whether they are the same, point for point, to a hair.
- */
-function sameOutline(a: readonly Point2[], b: readonly Point2[]): boolean {
-    return (
-        a.length === b.length && a.every(([x, y], i) => Math.abs(x - b[i][0]) < 1e-6 && Math.abs(y - b[i][1]) < 1e-6)
-    );
 }
 
 /**
@@ -1377,8 +1367,7 @@ export class NodeMesh {
         const flat = isFlatShape(shape.type);
         // a fitted solid's fill is drawn in by a centered or inside border (createMeshWithoutCache): grow its outline
         // back out to the box first; a flat shape's and a drawn-in solid's outline is already the plain one
-        const plain = flat || this.plainOf.has(this.sourceOf(fill));
-        const reach = plain ? pad : pad + this.borderFit(shape, border, sized).inset;
+        const reach = pad + this.grownBackInset(shape, border, sized, fill);
         const instance = cache.get(`node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}`, () => {
             const own = halo?.shape;
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
@@ -1468,8 +1457,7 @@ export class NodeMesh {
         // a solid's fill is drawn in by a centered or inside border, fitted or not (createMeshWithoutCache); grow its
         // outline back out to the box first, as the halo's is (createHalo). A drawn-in solid's outline is already the
         // plain one (solidOutline): grown again, its shadow reached the inset past the node on every side
-        const plain = flat || this.plainOf.has(this.sourceOf(fill));
-        const inset = plain ? 0 : this.borderFit(shape, border, sized).inset;
+        const inset = this.grownBackInset(shape, border, sized, fill);
         const count = blur > 0 ? SHADOW_LAYERS : 1;
         // a layer drawn alone at `share` and `count` of them over one another make `opacity`
         const share = 1 - (1 - opacity) ** (1 / count);
@@ -1835,6 +1823,26 @@ export class NodeMesh {
     }
 
     /**
+     * How far a ring round the fill (a halo, a shadow) grows the fill's outline back out to the box: a fitted
+     * solid's fill is drawn in by a centered or inside border (createMeshWithoutCache), while a flat shape's and a
+     * drawn-in solid's outline (solidOutline) is already the plain one.
+     * @param shape - The node's shape block.
+     * @param border - The node's border block.
+     * @param sized - The node's extents at its size.
+     * @param fill - The node's mesh.
+     * @returns The inset to grow back by, 0 when the outline is already the plain one.
+     */
+    private static grownBackInset(
+        shape: NodeStyleConfig["shape"],
+        border: NodeStyleConfig["border"],
+        sized: NodeExtents,
+        fill: AbstractMesh,
+    ): number {
+        const plain = isFlatShape(shape?.type ?? "") || this.plainOf.has(this.sourceOf(fill));
+        return plain ? 0 : this.borderFit(shape, border, sized).inset;
+    }
+
+    /**
      * Keep a solid's ring (its border, outer border, underlay, overlay or shadow) on the outline the solid shows the
      * camera. The ring turns to face the camera in a 3D view, but a solid's outline changes shape as the camera goes
      * round it (an icosahedron's is a decagon from one side and a hexagon from another), and with perspective the
@@ -1922,7 +1930,7 @@ export class NodeMesh {
             if (
                 Math.abs(shift - drawnShift) < 1e-6 &&
                 Math.abs(grow - drawnGrow) < 1e-6 &&
-                sameOutline(outline, drawn)
+                sameOutline(outline, drawn, 1e-6)
             ) {
                 return;
             }

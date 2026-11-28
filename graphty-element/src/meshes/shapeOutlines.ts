@@ -188,6 +188,20 @@ function arcPoints(from: Point2, rx: number, ry: number, sameFlags: boolean, swe
 }
 
 /**
+ * Whether two outlines are the same, point for point, to within a tolerance.
+ * @param a - One outline.
+ * @param b - The other.
+ * @param tolerance - How far apart, on either axis, two points may be and still match.
+ * @returns True when they match point for point.
+ */
+export function sameOutline(a: readonly Point2[], b: readonly Point2[], tolerance: number): boolean {
+    return (
+        a.length === b.length &&
+        a.every(([x, y], i) => Math.abs(x - b[i][0]) < tolerance && Math.abs(y - b[i][1]) < tolerance)
+    );
+}
+
+/**
  * The signed area (twice it) inside an outline (shoelace): positive when it runs counter-clockwise.
  * @param outline - The outline.
  * @returns The area.

@@ -1599,7 +1599,7 @@ export class Node implements ModelUser {
             this.outerBorder.parent = this.#anchor;
             this.outerBorder.position.setAll(0);
         }
-        this.outlineReach = this.drawnBorderReach(style, width);
+        this.outlineReach = this.drawnBorderReach(style, this.borderWidth);
 
         for (const kind of ["underlay", "overlay"] as const) {
             const old = this[kind];

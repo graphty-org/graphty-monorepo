@@ -16,7 +16,7 @@ import { GraphtyLogger, type Logger } from "../logging";
 import { DEFAULT_GLOW_COLOR, DEFAULT_OUTLINE_COLOR } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { readColor } from "./readColor";
-import { convexHull, offsetOutline, type Point2, signedArea } from "./shapeOutlines";
+import { convexHull, offsetOutline, type Point2, sameOutline, signedArea } from "./shapeOutlines";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "effects"]);
 
@@ -94,22 +94,6 @@ interface OutlineRingMetadata {
     world: Matrix;
     /** The outline the ring was last built round, in its own plane, in world units; empty before the first. */
     drawn: Point2[];
-}
-
-/**
- * Whether two outlines are the same to within {@link RING_REBUILD_TOLERANCE}.
- * @param a - One outline.
- * @param b - The other.
- * @returns True when they match point for point.
- */
-function sameOutline(a: readonly Point2[], b: readonly Point2[]): boolean {
-    return (
-        a.length === b.length &&
-        a.every(
-            ([x, y], i) =>
-                Math.abs(x - b[i][0]) < RING_REBUILD_TOLERANCE && Math.abs(y - b[i][1]) < RING_REBUILD_TOLERANCE,
-        )
-    );
 }
 
 /**
@@ -606,7 +590,7 @@ export class NodeEffects {
             rings.length > 0
                 ? outline.map(([x, y]): Point2 => [x / OUTLINE_RING_INNER, y / OUTLINE_RING_INNER])
                 : outline;
-        if (!sameOutline(fitted, metadata.drawn)) {
+        if (!sameOutline(fitted, metadata.drawn, RING_REBUILD_TOLERANCE)) {
             this.rebuildRing(ring, fitted);
         }
 

@@ -112,8 +112,7 @@ describe("the provider pages the Assistant links to", () => {
 
     it("names each provider's own steps, and says OpenAI needs credit", async () => {
         const dialog = await openKeyPage();
-        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Provider", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "OpenAI", exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("tab", { name: "OpenAI", exact: true }));
         await userEvent.click(
             page.elementLocator(dialog).getByRole("button", { name: "How to get a key from OpenAI", exact: true }),
         );

@@ -1,12 +1,14 @@
 /**
  * A waiting question is its card's title: it reads in the approval title's size, weight and ink,
- * not as a field caption, while the group keeps the question as its name and the radios keep
- * their size.
+ * not as a field caption, while the group keeps the question as its name. One answer from fewer
+ * than six choices is grouped buttons, from six or more a drop-down (the input rules).
  */
 import { Text } from "@mantine/core";
 import React from "react";
 import { assert, describe, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { render, screen } from "../../../test/test-utils";
 import { createRegistry } from "../../commands/registry";
 import { REGISTRATIONS } from "../../registrations";
@@ -22,14 +24,17 @@ const QUESTION = "Which group should be colored first?";
  * @param multiple - checkboxes instead of radios.
  * @returns the question's text and the reference.
  */
-function show(multiple: boolean): { question: HTMLElement; title: HTMLElement } {
+function show(
+    multiple: boolean,
+    choices: readonly string[] = ["even", "odd"],
+): { question: HTMLElement; title: HTMLElement } {
     const store = createWorkspaceStore();
     const value = makeWorkspaceValue(store, createRegistry(REGISTRATIONS), null, null);
     const view: AssistantView = {
         status: null,
         conversation: null,
         approvals: [],
-        questions: [{ id: "q1", question: QUESTION, choices: ["even", "odd"], multiple }],
+        questions: [{ id: "q1", question: QUESTION, choices: [...choices], multiple }],
         linked: true,
         keyMissing: false,
     };
@@ -57,9 +62,18 @@ describe("QuestionCard", () => {
         });
     }
 
-    it("keeps the radios their own size", () => {
+    it("draws one answer from fewer than six choices as grouped buttons, picked by a click", async () => {
         show(false);
-        const radio = screen.getByRole("radio", { name: "even" });
-        assert.isAtMost(radio.getBoundingClientRect().height, 16);
+        const group = screen.getByRole("radiogroup", { name: QUESTION });
+        assert.isTrue(group.classList.contains("mantine-SegmentedControl-root"));
+        await userEvent.click(page.getByText("odd", { exact: true }));
+        assert.isTrue(screen.getByRole<HTMLInputElement>("radio", { name: "odd" }).checked);
+        assert.strictEqual(measureSurface(screen.getByRole("region", { name: "Waiting for you" })).rows, 2);
+    });
+
+    it("draws one answer from six or more choices as a drop-down", () => {
+        show(false, ["a", "b", "c", "d", "e", "f"]);
+        assert.isNull(screen.queryByRole("radiogroup"));
+        assert.isOk(screen.getByRole("textbox", { name: QUESTION }));
     });
 });

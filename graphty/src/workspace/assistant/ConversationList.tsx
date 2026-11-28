@@ -176,8 +176,9 @@ interface ConversationListProps {
 }
 
 /**
- * The chats in place of the log: newest first, each opened, renamed or deleted from its row. Opening
- * the list focuses the open chat's row; Esc returns to the log.
+ * The chats, in a pop-over under the header's switch while the log stays drawn: newest first, each
+ * opened, renamed or deleted from its row. Opening the list focuses the open chat's row; Esc returns
+ * to the composer.
  * @param props - Component props
  * @param props.id - the list's id, which the header's switch controls
  * @param props.rows - the chats
@@ -249,6 +250,7 @@ export function ConversationList({ id, rows, openId, reload, onClose }: Conversa
             ref={list}
             id={id}
             className="ws-assistant-log"
+            style={{ maxHeight: "60vh" }}
             aria-label={WORDS["assistant.list.name"]}
             onKeyDown={(event) => {
                 // A menu's portal bubbles its Esc here through React; that Esc only closes the menu.

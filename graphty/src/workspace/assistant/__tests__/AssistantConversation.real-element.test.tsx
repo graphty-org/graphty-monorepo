@@ -113,7 +113,7 @@ async function say(text: string): Promise<void> {
  */
 async function openModel(model: string): Promise<void> {
     await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: `${model}...`, exact: true }));
+    await userEvent.click(page.getByRole("dialog", { name: "Options" }).getByRole("button", { name: `${model}...` }));
 }
 
 /** Sets up Google through the panel's own door, ending in the composer. */
@@ -176,6 +176,12 @@ async function openList(count: number): Promise<HTMLElement> {
         assert.strictEqual(chatsButton().getAttribute("aria-label"), `Chats, ${String(count)}`);
         assert.strictEqual(chatsButton().textContent, "Chats", "the list open, the switch names it");
     });
+    // The input rules: the list is a pop-over of its own, and the log stays drawn under it.
+    assert.isNotNull(list.closest('[role="dialog"]'), "the list opens in a pop-over");
+    const logs = [...document.querySelectorAll(".ws-assistant-log")].filter(
+        (log) => log.closest('[role="dialog"]') === null,
+    );
+    assert.lengthOf(logs, 1, "the log stays drawn");
     return list;
 }
 
@@ -237,14 +243,17 @@ describe("talking to the Assistant", () => {
         await openPanel();
         await userEvent.click(page.getByRole("button", { name: "AI provider...", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
-        const provider = await within(dialog).findByRole("combobox", { name: "Provider" });
-        assert.strictEqual((provider as HTMLInputElement).value, "Google");
+        const provider = await within(dialog).findByRole("tablist", { name: "Provider" });
+        assert.strictEqual(within(provider).getByRole("tab", { selected: true }).textContent, "Google");
         const modelField = within(dialog).getByRole("combobox", { name: "Model" });
         assert.strictEqual((modelField as HTMLInputElement).value, "Gemini 3.8 Flash");
-        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Provider", exact: true }));
-        await screen.findByRole("option", { name: "OpenAI" });
-        assert.isNull(screen.queryByRole("option", { name: "Mock" }));
-        assert.isNull(screen.queryByRole("option", { name: "WebLLM" }));
+        assert.deepEqual(
+            within(provider)
+                .getAllByRole("tab")
+                .map((tab) => tab.textContent),
+            ["OpenAI", "Anthropic", "Google"],
+            "neither the mock nor WebLLM",
+        );
     });
 
     it("words a key of the wrong shape, on blur and on Save, and does not save it", async () => {
@@ -272,7 +281,9 @@ describe("talking to the Assistant", () => {
             assert.strictEqual(document.activeElement, field);
         });
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        await screen.findByRole("menuitem", { name: "Gemini 3.8 Flash..." });
+        await within(await screen.findByRole("dialog", { name: "Options" })).findByRole("button", {
+            name: "Gemini 3.8 Flash...",
+        });
         await userEvent.keyboard("{Escape}");
         await screen.findByRole("button", { name: "Sends to Google" });
         assert.deepInclude(readAssistantChoice(), { provider: "google", model: "gemini-3.8-flash", remember: false });
@@ -1141,7 +1152,8 @@ describe("talking to the Assistant", () => {
         assert.isNotNull(element);
         await openModel("Gemini 3.8 Flash");
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
-        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Forget key", exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "More for this provider" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Forget key", exact: true }));
         await waitFor(() => {
             assert.isNull(readAssistantChoice());
         });
@@ -1165,15 +1177,21 @@ describe("talking to the Assistant", () => {
         });
         await openModel("Gemini 3.8 Flash");
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
-        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Forget key", exact: true }));
+        const more = page.elementLocator(dialog).getByRole("button", { name: "More for this provider" });
+        await userEvent.click(more);
+        await userEvent.click(page.getByRole("menuitem", { name: "Forget key", exact: true }));
         await waitFor(() => {
             assert.isNull(readAssistantChoice());
         });
-        await userEvent.click(
-            page.elementLocator(dialog).getByRole("button", { name: "Delete all chats", exact: true }),
-        );
-        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Delete all", exact: true }));
-        await within(dialog).findByRole("button", { name: "Delete all chats" });
+        // Delete all chats sits under "...", and asks in its own pop-over beside it: the Save line stays.
+        await userEvent.click(more);
+        await userEvent.click(page.getByRole("menuitem", { name: "Delete all chats...", exact: true }));
+        const asking = await screen.findByRole("dialog", { name: "Delete all chats?" });
+        within(dialog).getByRole("button", { name: "Save" });
+        await userEvent.click(page.elementLocator(asking).getByRole("button", { name: "Delete all", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Delete all chats?" }));
+        });
 
         await userEvent.click(page.elementLocator(dialog).getByLabelText("API key", { exact: true }));
         await userEvent.keyboard(KEY);

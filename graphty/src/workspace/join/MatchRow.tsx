@@ -1,10 +1,11 @@
-import { Popout, PopoutManager } from "@graphty/compact-mantine";
+import { PopoutManager } from "@graphty/compact-mantine";
 import type { JoinChoices, JoinKey, JoinShape } from "@graphty/graphty-element/session";
-import { ActionIcon, Checkbox, Select, Stack } from "@mantine/core";
+import { ActionIcon, Checkbox, Select } from "@mantine/core";
 import React from "react";
 
 import { GLYPHS } from "../glyphs";
 import { LabeledChoice } from "../LabeledChoice";
+import { GroupsMenu } from "../options/GroupsMenu";
 import { keysFor } from "./commands";
 
 /** The shapes a join can take, as the Match row's first dropdown names them. */
@@ -185,60 +186,55 @@ export function MatchRow({
                 </ActionIcon>
             )}
             <PopoutManager>
-                <Popout>
-                    <Popout.Trigger>
-                        <ActionIcon
-                            variant="subtle"
-                            size="sm"
-                            aria-label="Match options"
-                            aria-description={options > 0 ? `${String(options)} set` : undefined}
-                        >
-                            <GLYPHS.more size={14} aria-hidden />
-                        </ActionIcon>
-                    </Popout.Trigger>
-                    <Popout.Panel
-                        width={240}
-                        header={{ variant: "title", title: "Match options" }}
-                        closeLabel="Close Match options"
-                        placement="right"
-                    >
-                        <Popout.Content>
-                            <Stack gap="xs">
-                                <Checkbox
-                                    size="xs"
-                                    label={ignoreLabel("Ignore case", extra.ignoringCase)}
-                                    checked={choices.ignoreCase === true}
-                                    onChange={(event) => {
-                                        onChange({ ...choices, ignoreCase: event.currentTarget.checked });
-                                    }}
-                                />
-                                <Checkbox
-                                    size="xs"
-                                    label={ignoreLabel("Ignore spaces", extra.ignoringSpaces)}
-                                    checked={choices.ignoreSpaces === true}
-                                    onChange={(event) => {
-                                        onChange({ ...choices, ignoreSpaces: event.currentTarget.checked });
-                                    }}
-                                />
-                                {mappings.length === 0 ? null : (
-                                    <Select
+                <GroupsMenu
+                    label="Match options"
+                    width={240}
+                    placement="right"
+                    groups={[
+                        {
+                            id: "match",
+                            title: "Match options",
+                            set: options > 0,
+                            body: (
+                                <>
+                                    <Checkbox
                                         size="xs"
-                                        label="Mapping table"
-                                        // Its list opens inside the pop-over, so a pick is not a click outside it.
-                                        comboboxProps={{ withinPortal: false }}
-                                        data={[{ value: "", label: "None" }, ...mappings]}
-                                        value={choices.via ?? ""}
-                                        allowDeselect={false}
-                                        onChange={(value) => {
-                                            const { via: _gone, ...rest } = choices;
-                                            onChange(value === null || value === "" ? rest : { ...rest, via: value });
+                                        label={ignoreLabel("Ignore case", extra.ignoringCase)}
+                                        checked={choices.ignoreCase === true}
+                                        onChange={(event) => {
+                                            onChange({ ...choices, ignoreCase: event.currentTarget.checked });
                                         }}
                                     />
-                                )}
-                            </Stack>
-                        </Popout.Content>
-                    </Popout.Panel>
-                </Popout>
+                                    <Checkbox
+                                        size="xs"
+                                        label={ignoreLabel("Ignore spaces", extra.ignoringSpaces)}
+                                        checked={choices.ignoreSpaces === true}
+                                        onChange={(event) => {
+                                            onChange({ ...choices, ignoreSpaces: event.currentTarget.checked });
+                                        }}
+                                    />
+                                    {mappings.length === 0 ? null : (
+                                        <Select
+                                            size="xs"
+                                            label="Mapping table"
+                                            // Its list opens inside the pop-over, so a pick is not a click outside it.
+                                            comboboxProps={{ withinPortal: false }}
+                                            data={[{ value: "", label: "None" }, ...mappings]}
+                                            value={choices.via ?? ""}
+                                            allowDeselect={false}
+                                            onChange={(value) => {
+                                                const { via: _gone, ...rest } = choices;
+                                                onChange(
+                                                    value === null || value === "" ? rest : { ...rest, via: value },
+                                                );
+                                            }}
+                                        />
+                                    )}
+                                </>
+                            ),
+                        },
+                    ]}
+                />
             </PopoutManager>
         </div>
     );

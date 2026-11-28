@@ -161,7 +161,7 @@ interface IssueWhere {
  * @param props.onShowRows - narrows the table to the rows the issue is on (an open issue's "Show rows")
  * @returns the row
  */
-export function IssueRow({
+function IssueRow({
     issue,
     where,
     onShowRows,

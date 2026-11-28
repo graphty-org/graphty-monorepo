@@ -610,7 +610,7 @@ function StripFilters({
             ) : null}
             {filtered && groupRun === undefined && shownRows === null && (kind === "edge" || shownMembers === null) ? (
                 // The strip is one line: its name is the tooltip, not a label above.
-                <Tooltip label="Records: the ones the filters show, or all">
+                <Tooltip label="Records">
                     <SegmentedControl
                         size="xs"
                         aria-label="Records"

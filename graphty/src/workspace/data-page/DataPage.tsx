@@ -52,6 +52,7 @@ import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { valueWord } from "../inspector/words";
 import { LabeledChoice } from "../LabeledChoice";
+import { GroupsMenu, type OptionGroup } from "../options/GroupsMenu";
 import { openProjectFile } from "../project/actions";
 import { replaceWith } from "../replace/commands";
 import { writeFileStylesChoice } from "../settings/preferences";
@@ -996,9 +997,6 @@ function weightTable(page: LoadDraftState, draft: LoadDraft | null): DraftTable 
     );
 }
 
-/** The "..." menu's groups: each opens its own pop-over beside the button. */
-type MoreGroup = "file" | "load";
-
 /**
  * The table pane's "..." (section 2.10, item 3): a menu of the page's two groups of less common
  * settings, File settings (format, a CSV's separator, the error limit; a change reads the source
@@ -1010,9 +1008,6 @@ type MoreGroup = "file" | "load";
  */
 function PageMore({ page }: PartProps): React.JSX.Element {
     const { session } = useWorkspace();
-    // on reload: fresh: pointer: a pop-over opened from "..." for a look
-    const [open, setOpen] = useState<MoreGroup | null>(null);
-    const anchor = useRef<HTMLButtonElement>(null);
     const { draft, settings, choices } = page;
     const type = settings.type ?? draft?.type;
     const weighted = weightTable(page, draft);
@@ -1021,138 +1016,89 @@ function PageMore({ page }: PartProps): React.JSX.Element {
         (Object.keys(DIRECTIONS) as (keyof typeof DIRECTIONS)[]).find((key) => DIRECTIONS[key] === choices.directed) ??
         "auto";
     const styles = draft !== null && fileStylesOn(session) && offersStyles(draft);
-    const set: Record<MoreGroup, boolean> = {
-        file: settings.type !== undefined || settings.delimiter !== undefined || settings.errorLimit !== undefined,
-        load: direction !== "auto" || meaning !== null,
-    };
-    const item = (group: MoreGroup, words: string): React.JSX.Element => (
-        <Menu.Item
-            aria-description={set[group] ? "Set" : undefined}
-            rightSection={set[group] ? <GLYPHS.check size={12} aria-hidden /> : undefined}
-            onClick={() => {
-                setOpen(group);
-            }}
-        >
-            {words}
-        </Menu.Item>
-    );
-    const panel = (group: MoreGroup, title: string, body: React.ReactNode): React.JSX.Element => (
-        <Popout
-            opened={open === group}
-            onOpenChange={(opened) => {
-                setOpen(opened ? group : null);
-            }}
-        >
-            {/* Opened from the menu, so there is no Popout.Trigger: the panel docks beside "...". */}
-            <Popout.Panel
-                width={SETTINGS_WIDTH}
-                header={{ variant: "title", title }}
-                closeLabel={`Close ${title}`}
-                anchorX={anchor}
-                anchorY={anchor}
-                placement="left"
-            >
-                <Popout.Content>{open === group ? <Stack gap="xs">{body}</Stack> : null}</Popout.Content>
-            </Popout.Panel>
-        </Popout>
-    );
-    return (
-        <>
-            <Menu position="bottom-end">
-                <Menu.Target>
-                    <TargetTooltip label="More">
-                        <ActionIcon ref={anchor} variant="subtle" size="sm" aria-label="More">
-                            <GLYPHS.more size={14} aria-hidden />
-                        </ActionIcon>
-                    </TargetTooltip>
-                </Menu.Target>
-                <Menu.Dropdown>
-                    {item("file", "File settings")}
-                    {item("load", "Load options")}
-                </Menu.Dropdown>
-            </Menu>
-            {panel(
-                "file",
-                "File settings",
-                <>
-                    <Select
-                        label="Format"
-                        // Its list opens inside the popover, so a pick is not a click outside it.
-                        comboboxProps={{ withinPortal: false }}
-                        size="sm"
-                        data={[{ value: "", label: "Auto" }, ...READABLE_FORMATS]}
-                        value={settings.type ?? ""}
-                        allowDeselect={false}
-                        onChange={(value) => {
-                            page.setSettings({ ...settings, type: value === null || value === "" ? undefined : value });
-                        }}
-                    />
-                    {type === "csv" ? (
-                        <LabeledChoice
-                            fullWidth
-                            label="Separator"
-                            value={settings.delimiter ?? ""}
-                            data={SEPARATORS}
-                            onChange={(value) => {
-                                page.setSettings({ ...settings, delimiter: value === "" ? undefined : value });
-                            }}
-                        />
-                    ) : null}
-                    <ErrorLimit page={page} />
-                </>,
-            )}
-            {panel(
-                "load",
-                "Load options",
-                <>
+    const file: OptionGroup = {
+        id: "file",
+        title: "File settings",
+        set: settings.type !== undefined || settings.delimiter !== undefined || settings.errorLimit !== undefined,
+        body: (
+            <>
+                <Select
+                    label="Format"
+                    // Its list opens inside the popover, so a pick is not a click outside it.
+                    comboboxProps={{ withinPortal: false }}
+                    size="sm"
+                    data={[{ value: "", label: "Auto" }, ...READABLE_FORMATS]}
+                    value={settings.type ?? ""}
+                    allowDeselect={false}
+                    onChange={(value) => {
+                        page.setSettings({ ...settings, type: value === null || value === "" ? undefined : value });
+                    }}
+                />
+                {type === "csv" ? (
                     <LabeledChoice
                         fullWidth
-                        label="Direction"
-                        value={direction}
-                        data={DIRECTION_CHOICES}
+                        label="Separator"
+                        value={settings.delimiter ?? ""}
+                        data={SEPARATORS}
                         onChange={(value) => {
-                            page.setChoices({
-                                ...choices,
-                                directed: DIRECTIONS[(value in DIRECTIONS ? value : "auto") as keyof typeof DIRECTIONS],
-                            });
+                            page.setSettings({ ...settings, delimiter: value === "" ? undefined : value });
                         }}
                     />
-                    {weighted === undefined ? null : (
-                        <LabeledChoice
-                            fullWidth
-                            label="Higher means"
-                            value={meaning ?? ""}
-                            data={HIGHER_MEANS}
-                            onChange={(value) => {
-                                const picked = HIGHER_MEANS.find((each) => each.value === value);
-                                if (picked !== undefined) {
-                                    page.setChoices(
-                                        setWeightMeaning(
-                                            weighted,
-                                            picked.value === "" ? undefined : picked.value,
-                                            choices,
-                                        ),
-                                    );
-                                }
-                            }}
-                        />
-                    )}
-                    {styles ? (
-                        <Checkbox
-                            label="Import styles from the file"
-                            size="xs"
-                            checked={choices.styles === "file"}
-                            onChange={(event) => {
-                                const on = event.currentTarget.checked;
-                                writeFileStylesChoice(on);
-                                page.setChoices({ ...choices, styles: on ? "file" : "none" });
-                            }}
-                        />
-                    ) : null}
-                </>,
-            )}
-        </>
-    );
+                ) : null}
+                <ErrorLimit page={page} />
+            </>
+        ),
+    };
+    const load: OptionGroup = {
+        id: "load",
+        title: "Load options",
+        set: direction !== "auto" || meaning !== null,
+        body: (
+            <>
+                <LabeledChoice
+                    fullWidth
+                    label="Direction"
+                    value={direction}
+                    data={DIRECTION_CHOICES}
+                    onChange={(value) => {
+                        page.setChoices({
+                            ...choices,
+                            directed: DIRECTIONS[(value in DIRECTIONS ? value : "auto") as keyof typeof DIRECTIONS],
+                        });
+                    }}
+                />
+                {weighted === undefined ? null : (
+                    <LabeledChoice
+                        fullWidth
+                        label="Higher means"
+                        value={meaning ?? ""}
+                        data={HIGHER_MEANS}
+                        onChange={(value) => {
+                            const picked = HIGHER_MEANS.find((each) => each.value === value);
+                            if (picked !== undefined) {
+                                page.setChoices(
+                                    setWeightMeaning(weighted, picked.value === "" ? undefined : picked.value, choices),
+                                );
+                            }
+                        }}
+                    />
+                )}
+                {styles ? (
+                    <Checkbox
+                        label="Import styles from the file"
+                        size="xs"
+                        checked={choices.styles === "file"}
+                        onChange={(event) => {
+                            const on = event.currentTarget.checked;
+                            writeFileStylesChoice(on);
+                            page.setChoices({ ...choices, styles: on ? "file" : "none" });
+                        }}
+                    />
+                ) : null}
+            </>
+        ),
+    };
+    return <GroupsMenu groups={[file, load]} width={SETTINGS_WIDTH} />;
 }
 
 /**

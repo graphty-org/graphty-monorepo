@@ -167,7 +167,10 @@ describe("the input rules on the data loading surfaces", () => {
         drop(new File([EXTRA], "extra.csv"));
         const join = await screen.findByRole("region", { name: "Join extra.csv" });
 
-        const bar = within(join).getByRole("banner");
+        const bar = join.querySelector<HTMLElement>("header");
+        if (bar === null) {
+            throw new Error("the join screen has no bar");
+        }
         assertRules(join, "Join screen");
         const acts = within(bar).getByRole("tablist", { name: "Join as" });
         assert.isAtLeast(within(acts).getAllByRole("tab").length, 2);
@@ -194,8 +197,7 @@ describe("the input rules on the data loading surfaces", () => {
         await waitFor(() => {
             assert.isTrue(session.data.attributes().some((each) => each.name === "score"));
         });
-        const b = session.data.nodes().find((node) => node.id === "b");
-        assert.strictEqual((b?.data as Record<string, unknown> | undefined)?.score, 2, "B matched b with Ignore case");
+        assert.strictEqual(String(session.data.node("b")?.score), "2", "B matched b with Ignore case");
     });
 
     it("the table's header menu has headings of six or fewer, its warning is a mark, and the issue is fixed from its list", async () => {

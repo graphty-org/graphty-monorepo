@@ -88,6 +88,17 @@ const SHARD = env.VITE_STYLE_SHARD;
 const SHARDS = Number(env.VITE_STYLE_SHARDS ?? "1");
 const OUT = env.VITE_STYLE_OUT ?? "tmp/style-novel";
 const PNG_DIR = env.VITE_STYLE_RESULTS_DIR ?? OUT;
+const TRACE = env.VITE_STYLE_TRACE !== undefined;
+
+/**
+ * Say which step a case is on, with VITE_STYLE_TRACE set: a case that never ends names the step it stopped in.
+ * @param step - The step.
+ */
+function trace(step: string): void {
+    if (TRACE) {
+        console.log(`[novel] ${step}`);
+    }
+}
 
 /** A frame as read back: RGBA, rows top-down. */
 interface Frame {
@@ -715,79 +726,119 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     const started = performance.now();
     const { row } = c;
     const checks: NovelCheck[] = [];
+    trace("elementFor(row);");
     const m = await elementFor(row);
     const layers = layersOf(row, ASSETS, c.extra).map((l) => l.spec);
+    trace("clearState(m);");
     await clearState(m);
+    trace("applyGraph(m, row);");
     await applyGraph(m, row);
 
     // the view and the lifecycle that leads to the final state
     const other = row.view === "2d" ? "3d" : "2d";
+    trace("setView(m, row.dimSwitch === \"2d-3d\" ? (row.view =");
     await setView(m, row.dimSwitch === "2d-3d" ? (row.view === "3d" ? "2d" : "3d") : row.view);
     if (row.dimSwitch !== "none") {
+        trace("setLayers(m, layers);");
         await setLayers(m, layers);
+        trace("aim(m, row);");
         await aim(m, row);
+        trace("draw(m);");
         await draw(m);
+        trace("setView(m, row.dimSwitch === \"3d-2d-3d\" ? other : ");
         await setView(m, row.dimSwitch === "3d-2d-3d" ? other : row.view);
+        trace("draw(m);");
         await draw(m);
+        trace("setView(m, row.view);");
         await setView(m, row.view);
     }
+    trace("aim(m, row);");
     await aim(m, row);
     if (row.restyle === "A-B") {
+        trace("setLayers(m, layersOf(otherLook(row), ASSETS, c.ex");
         await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
+        trace("draw(m);");
         await draw(m);
     } else if (row.restyle === "A-B-A") {
+        trace("setLayers(m, layers);");
         await setLayers(m, layers);
+        trace("draw(m);");
         await draw(m);
+        trace("setLayers(m, layersOf(otherLook(row), ASSETS, c.ex");
         await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
+        trace("draw(m);");
         await draw(m);
     } else if (row.restyle === "border-add-remove") {
+        trace("setLayers(m, layersOf({ ...row, border: row.border");
         await setLayers(m, layersOf({ ...row, border: row.border === "none" ? "outside" : "none" }, ASSETS, c.extra).map((l) => l.spec));
+        trace("draw(m);");
         await draw(m);
     } else if (row.restyle === "shape-change") {
+        trace("setLayers(m, layersOf({ ...row, shape: row.shape =");
         await setLayers(m, layersOf({ ...row, shape: row.shape === "sphere" ? "box" : "sphere", corner: "0", meshDetail: "full", shapeRotation: "0", planar: "false", extents: "uniform", face: "none" }, ASSETS, c.extra).map((l) => l.spec));
+        trace("draw(m);");
         await draw(m);
     }
     let offsets: number[] = [];
     if (row.motion !== "fixed") {
         if (row.motion === "restyle-during-layout") {
+            trace("setLayers(m, layersOf(otherLook(row), ASSETS, c.ex");
             await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
         }
+        trace("m.element.graph.setLayout(\"ngraph\", { seed: 10370 ");
         await m.element.graph.setLayout("ngraph", { seed: 10370 } as never);
         if (row.motion === "restyle-during-layout") {
+            trace("setLayers(m, layers);");
             await setLayers(m, layers);
         }
         offsets = await recordOffsets(m, 8, breaks);
+        trace("m.element.graph.setLayout(\"fixed\", { dim: 3 });");
         await m.element.graph.setLayout("fixed", { dim: 3 });
+        trace("settle(m);");
         await settle(m);
     }
     if (row.layers === "removed-readded") {
+        trace("setLayers(m, layers);");
         await setLayers(m, layers);
         const second = m.layerIds[2];
+        trace("m.element.session.styles.remove(second);");
         await m.element.session.styles.remove(second);
         m.layerIds.splice(2, 1);
+        trace("settle(m);");
         await settle(m);
+        trace("m.element.session.styles.add(layers[2]);");
         const readded = await m.element.session.styles.add(layers[2]);
         // keep the edges layer last: put the second layer back where it was
+        trace("m.element.session.styles.move(readded.id, m.layerI");
         await m.element.session.styles.move(readded.id, m.layerIds[2] ?? null);
         m.layerIds.splice(2, 0, readded.id);
+        trace("settle(m);");
         await settle(m);
     } else {
+        trace("setLayers(m, layers);");
         await setLayers(m, layers);
     }
+    trace("aim(m, row);");
     await aim(m, row);
     // states: unhovered and unselected compare against the frame before the state was entered
     let before: { frame: Frame; inv: InventoryRow[] } | null = null;
     if (row.state === "unhovered" || row.state === "unselected") {
         before = { frame: await draw(m), inv: inventory(m) };
+        trace("enterState(m, row.state === \"unhovered\" ? \"hovered");
         await enterState(m, row.state === "unhovered" ? "hovered" : "selected");
+        trace("draw(m);");
         await draw(m);
         if (row.state === "unhovered") {
+            trace("hover(m.element, EMPTY_POINT);");
             await hover(m.element, EMPTY_POINT);
         } else {
+            trace("click(m.element, EMPTY_POINT);");
             await click(m.element, EMPTY_POINT);
         }
+        trace("settle(m);");
         await settle(m);
     } else if (row.state !== "none") {
+        trace("enterState(m, row.state);");
         await enterState(m, row.state);
     }
 
@@ -808,6 +859,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     }
 
     // the frames: full, then nodes only (edges hidden), then empty
+    trace("draw(m);");
     const full = await draw(m);
     const presented = row.renderOnDemand === "true" ? captureCanvas(m.element.graph) : null;
     const inv = inventory(m);
@@ -830,7 +882,9 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     if (lifecycleOf(row)) {
         stale?.dispose();
         stale = null;
+        trace("setLayers(m, layers);");
         await setLayers(m, layers);
+        trace("draw(m);");
         const again = await draw(m);
         const diff = inventoryDiff(inv, inventory(m), 1e-4);
         checks.push(within("fresh-redraw-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
@@ -841,7 +895,9 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         checks.push(within("state-left-clean-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
         checks.push(within("state-left-clean-frame", "frame", framesDiffer(before.frame.data, full.data), 0, 0));
     }
+    trace("addOnTop(m, hideLayers(\"edges\"));");
     const hideEdges = await addOnTop(m, hideLayers("edges"));
+    trace("draw(m);");
     const nodesFrame = await draw(m);
     // each node's parts as pixel masks, taken in the frame they were drawn in: a mesh object can be handed to another
     // node once layers change, so meshes are never kept past their frame
@@ -850,8 +906,11 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         b: partMasks(m, "b", nodesFrame),
         c: partMasks(m, "c", nodesFrame),
     };
+    trace("addOnTop(m, hideLayers(\"all\").slice(0, 1));");
     const hideNodes = await addOnTop(m, hideLayers("all").slice(0, 1));
+    trace("draw(m);");
     const empty = await draw(m);
+    trace("removeLayers(m, [...hideNodes, ...hideEdges]);");
     await removeLayers(m, [...hideNodes, ...hideEdges]);
     stale?.dispose();
     if (breaks.paintBlock === true) {
@@ -932,6 +991,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         pass: checks.every((k) => k.pass),
         ms: Math.round(performance.now() - started),
     };
+    trace("clearState(m);");
     await clearState(m);
     return { result, frame: full };
 }

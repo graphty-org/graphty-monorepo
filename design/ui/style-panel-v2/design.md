@@ -88,10 +88,10 @@ A shader is never a section of its own on either tab: shaders are Effects' Shade
 draws instead of the node is a Shape kind (E378).
 
 **Kind groups.** Several kinds of one style are one "+" item whose row carries its kind in the name column:
-node Label (Text, Card, Dark, Pill, Callout or Glyph), edge Label (Text, Card, Dark, Pill or Callout), node
-Plate (Behind or Over), edge Arrow (Target, Source, Middle to target, Middle to source), edge End caption
-(Target or Source) and edge Outline (Under line or Over line). Tooltip and External label are kind groups too,
-whose kinds are the label looks. A kind group that holds one row per kind (Plate, Arrow, End caption, Outline)
+node Label (Text, Card, Dark, Pill, Callout, Tooltip or Glyph), edge Label (Text, Card, Dark, Pill, Callout or
+Tooltip), node Plate (Behind or Over), edge Arrow (Target, Source, Middle to target, Middle to source), edge End
+caption (Target or Source) and edge Outline (Under line or Over line). External label is a kind group too, whose
+kinds are the label looks. A kind group that holds one row per kind (Plate, Arrow, End caption, Outline)
 is one "+" item that adds the first free kind in that order, so a second "+" Arrow gives a Source arrow beside
 the Target one. Label is "many": its one "+" item adds a further Label row each time, and its
 preset is picked in its pop-over (below). Glyph is never a "+" item: it is reached only from a Label row's Switch
@@ -99,11 +99,14 @@ to (E275, E276). A row's kind is changed from its Switch to (5).
 
 **A label's look is a preset** (owner, 2026-11-24: "card, dark, pill, and callout are just presets. add a presets
 dropdown to the first level popout for labels"; this replaces E196's looks as "+" items). The Text section's "+"
-offers Label alone. The label's first pop-over has a Preset drop-down under its Text / Glyph tabs: Default, Card,
-Dark, Pill, Callout (graphty-element's `look`: `default`, `card`, `dark`, `pill`, `callout`), five choices that are
-a drop-down because the owner asked for one. Picking a preset writes `look` and nothing else, one undo step; the
-reader's own edits stay. A further label, a Tooltip, an External label and an End caption have the same Preset
-line. Glyph draws a character instead of text and has no preset line. The row is still named by its preset
+offers no preset. The label's first pop-over has a Preset drop-down under its Text / Glyph tabs: Default, Card,
+Dark, Pill, Callout (graphty-element's `look`: `default`, `card`, `dark`, `pill`, `callout`) and Tooltip. Picking a
+look writes `look` and nothing else, one undo step; the reader's own edits stay. **Tooltip is a preset too**
+(owner, 2026-11-28: "tooltip is a preset, not a separate option to add"): picking it moves the label's words, style,
+color and size to graphty-element's hover-only tooltip (`node.tooltip`, `node.tooltipStyle`; the edge's), drawn in
+the tooltip's own look, in one undo step; picking any other preset moves them back. A project's tooltip shows as a
+Label row whose Preset reads Tooltip, beside its label's row when it has both. A further label, an External label
+and an End caption have the Preset line without Tooltip (graphty-element draws one tooltip per node or edge). Glyph draws a character instead of text and has no preset line. The row is still named by its preset
 ("Card"). Not built yet from tmp/formatted-string/final-design.md section 1: the Clear edits button and moving
 loose fields into an "Other settings" group.
 
@@ -212,14 +215,14 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 
 ### 4.1 Node tab
 
-| Section    | "+" menu (dividers between tiers)                                     | Cardinality                      |
-| ---------- | --------------------------------------------------------------------- | -------------------------------- |
-| Fill       | Fill \| Image \| Stripes, Pie, Chart, Finish                          | one each                         |
-| Text       | Label, Card, Dark, Pill, Callout \| Tooltip \| Record, External label | each Label kind many; others one |
-| Shape      | Size, Shape                                                           | one each                         |
-| Border     | Border                                                                | one                              |
-| Visibility | Visible                                                               | one                              |
-| Effects    | Ring, Shader, Glow \| Drop shadow, Raised edge, Plate                 | Shader many; others one          |
+| Section    | "+" menu (dividers between tiers)                                  | Cardinality             |
+| ---------- | ------------------------------------------------------------------ | ----------------------- |
+| Fill       | Fill \| Image \| Stripes, Pie, Chart, Finish                       | one each                |
+| Text       | Fixed text, Calculated, Formatted string \| Record, External label | labels many; others one |
+| Shape      | Size, Shape                                                        | one each                |
+| Border     | Border                                                             | one                     |
+| Visibility | Visible                                                            | one                     |
+| Effects    | Ring, Shader, Glow \| Drop shadow, Raised edge, Plate              | Shader many; others one |
 
 - **Fill** (kinds Solid and Gradient). The color box's "%" writes `node.opacity`.
 - **Image** absorbs the old Fill kind Picture as its **Wrap around shape** setting: off (the default) places the
@@ -227,10 +230,14 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
   dims (`x-picture-hides-fill`).
 - **Stripes, Pie, Chart** as today. **Finish** (3D only, hidden in 2D): a Shading row, Smooth (the default), Flat
   or Unlit.
-- **Label** (many; kinds Text, Card, Dark, Pill, Callout and Glyph, 2.3). Each look is a "+" item that adds a
-  Label row of that kind ("Label" adds Text). Glyph is a kind of Label, never a separate style and never a "+"
-  item: a Label row's Switch to reaches it (E275, E276); the looks are kinds, never a select (E196).
-  **Tooltip**, **Record** (a table of fields inside the node) and **External label** as today.
+- **Label** (many; presets Default, Card, Dark, Pill, Callout and Tooltip, and the Glyph kind, 2.3). "+" adds a
+  label as one of three kinds of text (owner, 2026-11-28): **Fixed text** opens on its words' field, focused;
+  **Calculated** opens the value list with the data and calculated values alone (no Fixed text or Formatted string
+  rows), its source showing the link once bound; **Formatted string** writes an empty formatted string and opens
+  its pop-out. The first adds the main label, each later one a further label. The row's source keeps its whole
+  list, so a label can still change between the three. Glyph is a kind of Label, never a separate style and never
+  a "+" item: a Label row's Switch to reaches it (E275, E276). **Record** (a table of fields inside the node) and
+  **External label** as today.
 - **Size**: the shape's size, its own row, so "size by degree" needs no Shape row (E189).
 - **Shape** (kinds Basic shape, Model, and every shader that declares place "replace", built-in or custom, with
   "New shader..." in the same list). The row's drop-down picks the shape, a model or a shader in every state, the one
@@ -261,14 +268,14 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 
 ### 4.2 Edge tab
 
-| Section    | "+" menu                                                                | Cardinality                                    |
-| ---------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
-| Line       | Line, Pattern \| Outline                                                | one each                                       |
-| Arrows     | Arrow                                                                   | one per kind (four)                            |
-| Route      | Route \| Force curves                                                   | one each                                       |
-| Text       | Label, Card, Dark, Pill, Callout \| End caption, Record, External label | each Label kind many; End caption one per kind |
-| Visibility | Visible                                                                 | one                                            |
-| Effects    | Shader, Animation                                                       | Shader many; Animation one                     |
+| Section    | "+" menu                                                                        | Cardinality                           |
+| ---------- | ------------------------------------------------------------------------------- | ------------------------------------- |
+| Line       | Line, Pattern \| Outline                                                        | one each                              |
+| Arrows     | Arrow                                                                           | one per kind (four)                   |
+| Route      | Route \| Force curves                                                           | one each                              |
+| Text       | Fixed text, Calculated, Formatted string \| End caption, Record, External label | labels many; End caption one per kind |
+| Visibility | Visible                                                                         | one                                   |
+| Effects    | Shader, Animation                                                               | Shader many; Animation one            |
 
 - **Line** (kinds Solid and Gradient). Width is its line; the color box's "%" writes `edge.opacity`.
   **Pattern** (dashed, dotted, wavy and the rest) is its own item, so "dashed" is in "+".
@@ -282,10 +289,9 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
   into shared paths, force-directed edge bundling) and the rest -- with Curve as its line; ports and node gaps
   are its Attach sub-group, and lift its 3D sub-group. **Force curves** (the force-bowed curve, edges bent by a
   physics simulation) is a separate item.
-- **Label** (many; kinds Text, Card, Dark, Pill and Callout, each a "+" item as on the node tab); **End caption**
-  (kinds Target and Source); **Record** (the label table, `edge.labelTable`);
-  **External label**. Tooltip joins Text as on the node tab once graphty-element draws an edge tooltip (10.2,
-  fix 2).
+- **Label** (many; added as Fixed text, Calculated or Formatted string, its presets with Tooltip, as on the node
+  tab); **End caption** (kinds Target and Source); **Record** (the label table, `edge.labelTable`); **External
+  label**.
 - **Visibility**: Visible, Shown or Hidden.
 - **Shader** is ONE gallery for the edge, the shaders that declare place "paint" or "along", built-in and custom
   alike, "New shader..." first; the list is not split by place. **Animation**: a texture running along a solid

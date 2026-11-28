@@ -154,10 +154,8 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
     "edge.bundling",
     "edge.endCaption",
     "edge.label",
-    "edge.tooltip",
     "edge.xlabel",
     "node.label",
-    "node.tooltip",
     "node.xlabel",
 ];
 
@@ -197,16 +195,8 @@ const GROWING_GROUPS: Readonly<Record<string, Readonly<Partial<Record<Channel, C
     "edge.route > Bends": { "edge.curvature": true },
 };
 
-/** The text things (labels, tooltips, captions) share the label's groups, so grow as the node label's do. */
-const TEXT_WALKS = new Set([
-    "node.label",
-    "node.tooltip",
-    "node.xlabel",
-    "edge.label",
-    "edge.tooltip",
-    "edge.xlabel",
-    "edge.endCaption",
-]);
+/** The text things (labels, captions) share the label's groups, so grow as the node label's do. */
+const TEXT_WALKS = new Set(["node.label", "node.xlabel", "edge.label", "edge.xlabel", "edge.endCaption"]);
 
 /**
  * Whether a group one line tall grows in another state (GROWING_GROUPS).

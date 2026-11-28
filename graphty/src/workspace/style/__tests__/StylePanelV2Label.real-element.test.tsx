@@ -82,7 +82,7 @@ async function addLabel(tab: HTMLElement): Promise<HTMLElement> {
     const plus = text.querySelector<HTMLElement>("[data-plus]");
     assert.isNotNull(plus, 'the section\'s "+"');
     await userEvent.click(plus);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
     const list = await screen.findByRole("group", { name: "Node label" });
     await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
     return waitFor(() => {
@@ -149,13 +149,14 @@ describe("Style panel v2's Text section", () => {
         );
         await userEvent.keyboard("{Escape}");
 
-        // Label stays in "+", enabled, while set: it adds a further label (StylePanelV2SeveralLabels).
+        // The kinds of text stay in "+", enabled, while a label is set: each adds a further label
+        // (StylePanelV2SeveralLabels).
         const text = sectionOf(tab, "node-text");
         await userEvent.click(within(text).getByRole("button", { name: /^Add to / }));
-        const label = await screen.findByRole("menuitem", { name: "Label" });
+        const label = await screen.findByRole("menuitem", { name: "Fixed text" });
         assert.isFalse(
             label.hasAttribute("disabled") || label.getAttribute("aria-disabled") === "true",
-            "Label is enabled",
+            "Fixed text is enabled",
         );
         await userEvent.keyboard("{Escape}");
     });
@@ -256,7 +257,7 @@ describe("Style panel v2's Text section", () => {
         const plus = text.querySelector<HTMLElement>("[data-plus]");
         assert.isNotNull(plus, 'the section\'s "+"');
         await userEvent.click(plus);
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
         await screen.findByRole("group", { name: "Node label" });
         await userEvent.keyboard("{Escape}");
         const row = await waitFor(() => {

@@ -50,7 +50,7 @@ const KINDS: readonly TextKind[] = [
     {
         name: "node Tooltip",
         side: "node",
-        thing: "tooltip",
+        thing: "label",
         set: { "node.tooltip": "Hello" },
         size: "node.tooltipStyle.size",
         color: "node.tooltipStyle.color",
@@ -99,7 +99,7 @@ const KINDS: readonly TextKind[] = [
     {
         name: "edge Tooltip",
         side: "edge",
-        thing: "tooltip",
+        thing: "label",
         set: { "edge.tooltip": "Hello" },
         size: "edge.tooltipStyle.size",
         color: "edge.tooltipStyle.color",
@@ -147,8 +147,11 @@ describe("Style panel v2's text rows carry Size and Color", () => {
             await showKind(kind.side);
             const section = sectionOf(tab, `${kind.side}-text`);
             const row = await waitFor(() => {
-                const found = section.querySelector<HTMLElement>(`[data-thing="${kind.thing}"]`);
-                assert.isNotNull(found);
+                // A Label row with its Tooltip preset is told from the label's by its own Size line.
+                const found = [...section.querySelectorAll<HTMLElement>(`[data-thing="${kind.thing}"]`)].find(
+                    (each) => each.querySelector(`[data-line="${kind.size}"]`) !== null,
+                );
+                assert.isDefined(found);
                 return found;
             });
             const shot = async (): Promise<ImageData> => {

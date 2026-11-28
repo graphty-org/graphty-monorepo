@@ -169,17 +169,18 @@ export const SECTIONS: Readonly<Record<"node" | "edge", readonly SectionThings[]
         {
             part: "text",
             groups: [
-                // Label is Text or Glyph, picked from its row (kindGroups.ts): Glyph is no thing of its own (E275).
+                // Label is Text or Glyph, picked from its row (kindGroups.ts): Glyph is no thing of its own (E275), and
+                // Tooltip is one of its presets, never a "+" item (owner, 2026-11-28). "+" adds it as Fixed text,
+                // Calculated or Formatted string (TEXT_STARTS).
                 [
                     {
                         id: "label",
                         name: "Label",
-                        items: ["label"],
-                        main: ["node.label", "node.glyph"],
+                        items: ["label", "tooltip"],
+                        main: ["node.label", "node.glyph", "node.tooltip"],
                         start: "node.label",
                     },
                 ],
-                [{ id: "tooltip", name: "Tooltip", items: ["tooltip"], main: ["node.tooltip"] }],
                 [
                     {
                         id: "record",
@@ -311,9 +312,16 @@ export const SECTIONS: Readonly<Record<"node" | "edge", readonly SectionThings[]
         {
             part: "text",
             groups: [
-                [{ id: "label", name: "Label", items: ["label"], main: ["edge.label"] }],
-                // In the node tab's place (ia-design 5, fix 2), so the two Text "+" menus match.
-                [{ id: "tooltip", name: "Tooltip", items: ["tooltip"], main: ["edge.tooltip"] }],
+                // Tooltip is one of the label's presets, as on the node tab (owner, 2026-11-28).
+                [
+                    {
+                        id: "label",
+                        name: "Label",
+                        items: ["label", "tooltip"],
+                        main: ["edge.label", "edge.tooltip"],
+                        start: "edge.label",
+                    },
+                ],
                 // The two end captions are one End caption item, a row per end (kindGroups.ts, C1).
                 [
                     {

@@ -1,8 +1,9 @@
 /**
- * Style panel v2's edge Tooltip on the REAL graphty-element and real input (ia-design 5, fix 2): graphty-element
- * draws an edge's tooltip (`edge.tooltip`) while the pointer is over its line, so the edge tab's Text "+" lists
- * Tooltip in the node tab's place and the two Text "+" menus match, less the node-only items. A reader adds an edge
- * tooltip from "+", gives it words, points at a line on the canvas and sees the tooltip drawn.
+ * Style panel v2's edge Tooltip on the REAL graphty-element and real input (ia-design 5, fix 2; owner, 2026-11-28):
+ * graphty-element draws an edge's tooltip (`edge.tooltip`) while the pointer is over its line. A tooltip is a label's
+ * preset, so the two Text "+" menus match, each adding a label as Fixed text, Calculated or Formatted string, less
+ * the node-only items. A reader adds an edge label from "+", gives it words, picks its Tooltip preset, points at a
+ * line on the canvas and sees the tooltip drawn.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -12,18 +13,18 @@ import { assert, describe, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
-import { openGraph, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
+import { closeSettings, openGraph, openStyle, pickKind, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
 /**
- * Each tab's Text "+" items, "|" where a divider sits: a label in each look (E196, never a Glyph), and the edge tab
+ * Each tab's Text "+" items, "|" where a divider sits: a label as each kind of text (never a Glyph), and the edge tab
  * adds End caption, an edge's own text.
  */
 const TEXT_ITEMS = {
-    // A label's looks are its Preset line's, not "+" items (owner, 2026-11-24).
-    node: ["Label", "|", "Tooltip", "|", "Record", "External label"],
-    edge: ["Label", "|", "Tooltip", "|", "End caption", "Record", "External label"],
+    // A label's looks and its Tooltip are its Preset line's, not "+" items (owner, 2026-11-24, 2026-11-28).
+    node: ["Fixed text", "Calculated", "Formatted string", "|", "Record", "External label"],
+    edge: ["Fixed text", "Calculated", "Formatted string", "|", "End caption", "Record", "External label"],
 } as const;
 
 /**
@@ -40,7 +41,7 @@ function menuItems(menu: HTMLElement): string[] {
 describe("Style panel v2's edge Tooltip", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("lists Tooltip in each Text '+' menu in the same place", async () => {
+    it("lists the same kinds of text in each Text '+' menu, and no Tooltip", async () => {
         await openGraph();
         for (const [kind, layer] of [
             ["node", "Key people"],
@@ -59,21 +60,27 @@ describe("Style panel v2's edge Tooltip", () => {
         }
     });
 
-    it("'+' Tooltip on the edge tab writes edge.tooltip, and pointing at a line draws it", async () => {
+    it("an edge label's Tooltip preset writes edge.tooltip, and pointing at a line draws it", async () => {
         const { session, element, edges } = await openGraph();
         const tab = await openStyle("Links");
         await showKind("edge");
         const text = sectionOf(tab, "edge-text");
         await userEvent.click(within(text).getByRole("button", { name: "Add to edge text" }));
-        await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Tooltip" }));
-        // A tooltip's words come from its source list, open at once; Fixed text opens the words' own field.
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: "Fixed text" }));
-        await userEvent.click(await screen.findByRole("textbox", { name: "Edge tooltip text" }));
-        await userEvent.keyboard("busy line{Enter}");
+        await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Fixed text" }));
+        // Fixed text opens the words' own field.
+        await userEvent.click(await screen.findByRole("textbox", { name: "Edge label text" }));
+        await userEvent.keyboard("{Control>}a{/Control}busy line{Enter}");
+        await waitFor(() => {
+            assert.equal(written(session, edges, "edge.label"), "busy line");
+        });
+        await pickKind(sectionOf(tab, "edge-text"), "edge label", "Tooltip");
         await waitFor(() => {
             assert.equal(written(session, edges, "edge.tooltip"), "busy line");
-            assert.isNotNull(text.querySelector('[data-thing="tooltip"]'), "the Tooltip row");
+            assert.isUndefined(written(session, edges, "edge.label"), "no label is drawn");
+            const box = document.querySelector<HTMLInputElement>('[data-look-menu] input[role="combobox"]');
+            assert.strictEqual(box?.value, "Tooltip", "the row's Preset reads Tooltip");
         });
+        await closeSettings();
         await session.styles.settled();
 
         // The pointer over empty canvas, then over the middle of the line from a to b.

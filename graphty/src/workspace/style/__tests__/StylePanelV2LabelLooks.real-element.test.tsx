@@ -1,7 +1,7 @@
 /**
  * A label's preset (owner, 2026-11-24: "card, dark, pill, and callout are just presets. add a presets dropdown to
- * the first level popout for labels"), on the REAL graphty-element and real input: "+" offers Label alone and always
- * adds a Text label, a further one once a label is drawn; the label pop-over's Preset line picks Default, Card,
+ * the first level popout for labels"), on the REAL graphty-element and real input: "+" adds a Text label as Fixed
+ * text, Calculated or Formatted string, a further one once a label is drawn; the label pop-over's Preset line picks Default, Card,
  * Dark, Pill or Callout and writes only the look, on the node and the edge tab; a further label's Preset line writes
  * only its own look; and an End caption's End buttons pick its end, its Preset line its look.
  */
@@ -31,8 +31,8 @@ import {
 } from "./v2Harness";
 
 /**
- * Clicks a Text section's "+" and one of its items, then picks Node id from the source list that opens, or on the
- * edge tab types the words.
+ * Clicks a Text section's "+" and adds a label: Calculated, picking Node id from the list that opens, or on the edge
+ * tab Fixed text, typing the words. "Label" names that label; any other item is picked as named.
  * @param tab - the Style tab.
  * @param kind - nodes or edges.
  * @param item - the "+" item.
@@ -40,16 +40,17 @@ import {
  */
 async function plus(tab: HTMLElement, kind: "node" | "edge", item: string, list: string): Promise<void> {
     await userEvent.click(within(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text` }));
-    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: item }));
-    const [options] = await screen.findAllByRole("group", { name: list });
-    if (kind === "node") {
+    // An edge has no id column to read: its words are typed.
+    const label = { node: "Calculated", edge: "Fixed text" }[kind];
+    const named = item === "Label" ? label : item;
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: named }));
+    if (named !== "Fixed text") {
+        const [options] = await screen.findAllByRole("group", { name: list });
         await userEvent.click(await within(options).findByRole("option", { name: /^Node id/ }));
         return;
     }
-    // An edge has no id column to read: its words are typed.
-    await userEvent.click(await within(options).findByRole("option", { name: "Fixed text" }));
     await userEvent.click(await screen.findByRole("textbox", { name: `${list} text` }));
-    await userEvent.keyboard("link{Enter}");
+    await userEvent.keyboard("{Control>}a{/Control}link{Enter}");
 }
 
 /**
@@ -218,8 +219,8 @@ describe("a label's look is a kind of its row", () => {
                 within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" }),
             );
             const menu = await screen.findByRole("menu");
-            // The adding item, after the labels already drawn (the main one is listed as "Label" too, to edit).
-            const item = within(menu).queryAllByRole("menuitem", { name: "Label" }).at(-1) ?? null;
+            // The adding item, after the labels already drawn.
+            const item = within(menu).queryByRole("menuitem", { name: "Fixed text" });
             await userEvent.keyboard("{Escape}");
             return item;
         };
@@ -228,18 +229,18 @@ describe("a label's look is a kind of its row", () => {
         assert.notEqual(room.getAttribute("data-disabled"), "true");
         await session.styles.update(nodes, { set: { ...session.styles.get(nodes)?.set, "node.labels": eight } });
         await session.styles.settled();
-        // At the cap Label is still listed, but not pickable, and so is every look it adds.
+        // At the cap Fixed text is still listed, but not pickable.
         const disabled = (item: HTMLElement | null): boolean =>
             item !== null && (item.getAttribute("data-disabled") === "true" || item.hasAttribute("disabled"));
         await waitFor(async () => {
             const full = await open();
-            assert.isNotNull(full, "Label is still listed");
+            assert.isNotNull(full, "Fixed text is still listed");
             assert.isTrue(disabled(full), "but not pickable");
         });
         await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" }));
         const menu = await screen.findByRole("menu");
         assert.isNull(within(menu).queryByRole("menuitem", { name: "Card" }), "a preset is never a '+' item");
-        assert.isFalse(disabled(within(menu).queryByRole("menuitem", { name: "Tooltip" })), "Tooltip still is");
+        assert.isNull(within(menu).queryByRole("menuitem", { name: "Tooltip" }), "nor is Tooltip, a preset too");
         await userEvent.keyboard("{Escape}");
     });
 
@@ -265,22 +266,6 @@ describe("a label's look is a kind of its row", () => {
             assert.isNotNull(rowButton(text, "node card"), "the main is a Card");
             assert.isNotNull(rowButton(text, "node label 2"), "the further label is still named Label");
         });
-    });
-
-    it("a node Tooltip's Kind Card writes only the look", async () => {
-        const { session, nodes } = await openGraph();
-        const tab = await openStyle("Key people");
-        await plus(tab, "node", "Tooltip", "Node tooltip");
-        await waitFor(() => {
-            assert.isDefined(session.styles.get(nodes)?.encode?.["node.tooltip"]);
-        });
-        const before = restOf(session, nodes, "node.tooltipStyle");
-        const was = styleOf(session, nodes, "node.tooltipStyle");
-        await switchTo(sectionOf(tab, "node-text"), "node tooltip", "Card");
-        await waitFor(() => {
-            assert.deepEqual(styleOf(session, nodes, "node.tooltipStyle"), { ...was, look: "card" });
-        });
-        assert.equal(restOf(session, nodes, "node.tooltipStyle"), before, "the switch writes only the look");
     });
 
     it("'+' Label on an empty Text adds a Text label, and its Kind Card writes only the look", async () => {

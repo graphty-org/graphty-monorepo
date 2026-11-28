@@ -47,6 +47,7 @@ import {
     roomForLabel,
     writeEntry,
 } from "./labelEntries";
+import type { TextStart } from "./LabelRow";
 import { TEXT_THINGS } from "./labelRubric";
 import { labelWords } from "./labelWords";
 import { drawnItems, firstColors, ITEM_LISTS, LISTS } from "./lists";
@@ -276,6 +277,19 @@ interface ThingRowOf {
     readonly entry?: { readonly id: string; readonly n: number };
 }
 
+/**
+ * The Text "+" items that add a label, each starting it as one kind of text (owner, 2026-11-28): typed words, a data
+ * or calculated value, or a formatted string. Each is keyed `label+<start>`.
+ */
+const TEXT_STARTS: readonly { readonly start: TextStart; readonly name: string }[] = [
+    { start: "fixed", name: "Fixed text" },
+    { start: "calculated", name: "Calculated" },
+    { start: "formatted", name: "Formatted string" },
+];
+
+/** What a Text "+" item that adds a label is keyed with. */
+const LABEL_ADD = "label+";
+
 /** What a waiting further label's key starts with: `label:@<id>`. */
 const ENTRY_WAIT = "label:@";
 
@@ -305,9 +319,10 @@ function rowKeyOf(row: ThingRowOf): string {
     if (entry !== undefined || kind === undefined) {
         return waitKeyOf(row);
     }
-    // A Label is one row whatever its kind; another text's looks share their style's row.
+    // A Label is one row whatever its kind but its Tooltip, which a project may draw beside the label; another text's
+    // looks share their style's row.
     if (thing.id === "label") {
-        return thing.id;
+        return kind.preset === true ? `${thing.id}:${kind.id}` : thing.id;
     }
     return kind.look === undefined ? waitKeyOf(row) : `${thing.id}:${kind.look.style}`;
     return waitKeyOf(row);
@@ -514,8 +529,15 @@ function ThingSection({
     // The thing "+" just added whose pop-over or picker opens at once (a list, an image).
     // on reload: fresh: request: a one-time open of the thing just added
     const [opening, setOpening] = useState<string | undefined>(undefined);
+    // What the label "+" just added starts as, by its wait key.
+    // on reload: fresh: request: a one-time start of the label just added
+    const [opensAs, setOpensAs] = useState<{ readonly key: string; readonly start: TextStart } | undefined>(undefined);
     const { things, shown } = thingsOf(ctx, part, section, waiting);
     const rows = shown.flatMap(({ thing, channels }) => rowsOf(ctx, thing, channels, waiting));
+    // The main label's row, drawn or waiting: a Tooltip alone leaves room for the main label.
+    const mainLabelShown = rows.some(
+        (row) => row.thing.id === "label" && row.entry === undefined && row.kind?.preset !== true,
+    );
     const shownIds = [
         ...entryIds(ctx),
         ...waiting.filter((key) => key.startsWith(ENTRY_WAIT)).map((key) => key.slice(ENTRY_WAIT.length)),
@@ -528,6 +550,16 @@ function ThingSection({
                     // Any number of shaders: the item always opens the gallery.
                     return [{ key: thing.id, label: thing.name }];
                 }
+                // A label is added as one of its kinds of text. Several rows edited together share plain channels
+                // only, so a further label waits for one row; graphty-element draws at most LABEL_CAP further labels.
+                if (thing.id === "label") {
+                    const room = !mainLabelShown || (ctx.many === undefined && roomForLabel(ctx, shownIds));
+                    return TEXT_STARTS.map(({ start, name }) => ({
+                        key: `${LABEL_ADD}${start}`,
+                        label: name,
+                        disabled: room ? undefined : true,
+                    }));
+                }
                 if (!shown.some((each) => each.thing === thing)) {
                     return [{ key: thing.id, label: thing.name, hint: thing.hint }];
                 }
@@ -536,17 +568,7 @@ function ThingSection({
                 if (free !== undefined) {
                     return [{ key: thing.id, label: thing.name, hint: thing.hint }];
                 }
-                // Several rows edited together share plain channels only, so a further label waits for one row.
-                // graphty-element draws at most LABEL_CAP further labels, so "+" stops offering one there.
-                return thing.id === "label"
-                    ? [
-                          {
-                              key: thing.id,
-                              label: thing.name,
-                              disabled: ctx.many === undefined && roomForLabel(ctx, shownIds) ? undefined : true,
-                          },
-                      ]
-                    : [];
+                return [];
             }),
         ),
     ];
@@ -556,7 +578,7 @@ function ThingSection({
     // Above them, apart, the further labels already drawn: the row's own and those a layer beneath draws, to restyle
     // here (E263, E265). Each has a pencil, as it edits a label rather than adding one, and picking it opens its
     // pop-over.
-    const label = plus.flat().find((option) => option.key === "label");
+    const label = plus.flat().find((option) => option.key.startsWith(LABEL_ADD));
     const own = entryIds(ctx);
     const existing: AddOption[] =
         label === undefined
@@ -582,19 +604,26 @@ function ThingSection({
     const fail = (error: unknown): void => {
         store.set({ notice: { message: failureWords("Label", "added", error), error: true } });
     };
-    const addsEntry = (thing: ThingSpec | undefined): boolean => {
-        if (thing?.id !== "label" || !shown.some((each) => each.thing === thing)) {
-            return false;
+    const addLabel = (start: TextStart): void => {
+        let key: string;
+        if (mainLabelShown) {
+            const taken = waiting
+                .filter((each) => each.startsWith(ENTRY_WAIT))
+                .map((each) => each.slice(ENTRY_WAIT.length));
+            const entry = freshEntryId(ctx, taken);
+            if (entry === undefined) {
+                return;
+            }
+            key = `${ENTRY_WAIT}${entry}`;
+            // A further Label names the plain preset: one naming none draws in the main label's, whatever that becomes.
+            writeEntry(ctx, entry, { style: { look: PLAIN_LOOK } }).catch(fail);
+        } else {
+            // Beside a Tooltip the main label waits as its Text kind, its own row.
+            key = shown.some((each) => each.thing.id === "label") ? "label:text" : "label";
         }
-        const taken = waiting.filter((key) => key.startsWith(ENTRY_WAIT)).map((key) => key.slice(ENTRY_WAIT.length));
-        const entry = freshEntryId(ctx, taken);
-        if (entry === undefined) {
-            return false;
-        }
-        setWaiting((now) => [...now, `${ENTRY_WAIT}${entry}`]);
-        // A further Label names the plain preset: one naming none draws in the main label's, whatever that becomes.
-        writeEntry(ctx, entry, { style: { look: PLAIN_LOOK } }).catch(fail);
-        return true;
+        const added = key;
+        setWaiting((now) => (now.includes(added) ? now : [...now, added]));
+        setOpensAs({ key: added, start });
     };
     // A label already drawn: its pop-over opens (the main label's on its row), and one a layer beneath draws gets
     // a row here, waiting for the first thing the reader changes on it.
@@ -619,10 +648,12 @@ function ThingSection({
             editDrawn(id);
             return;
         }
-        const found = things.flat().find((each) => each.thing.id === id);
-        if (addsEntry(found?.thing)) {
+        const start = TEXT_STARTS.find((each) => `${LABEL_ADD}${each.start}` === id)?.start;
+        if (start !== undefined) {
+            addLabel(start);
             return;
         }
+        const found = things.flat().find((each) => each.thing.id === id);
         const { free, main } = plusTarget(ctx, found, shown, waiting);
         const thing = found?.thing;
         if (thing === undefined || main === undefined) {
@@ -638,15 +669,14 @@ function ThingSection({
         if (first !== undefined || id === "image" || (ctx.side === "node" && Object.hasOwn(LISTS, id))) {
             setOpening(id);
         }
-        const start = first?.[main.channel] ?? (main.accepts === "text" ? undefined : startForOrNone(ctx, main));
+        const value = first?.[main.channel] ?? (main.accepts === "text" ? undefined : startForOrNone(ctx, main));
         // A thing with no plain starting value (a text source, a list) waits for the reader's first pick.
-        if (typeof start !== "number" && typeof start !== "boolean" && (typeof start !== "string" || start === "")) {
+        if (typeof value !== "number" && typeof value !== "boolean" && (typeof value !== "string" || value === "")) {
             // A further kind of a drawn thing waits as a row of its own (a second End caption is the source end).
             const key = free === undefined ? id : `${id}:${free.id}`;
             setWaiting((now) => (now.includes(key) ? now : [...now, key]));
             return;
         }
-        const value = start;
         // What "+" adds draws at once (design 5.1): with it, what graphty-element says it needs to draw and starts
         // with (a plate's card shape), over a list's first item (a chart's values and colors).
         const starts = Object.fromEntries(
@@ -716,6 +746,12 @@ function ThingSection({
                                 kind={kind}
                                 entry={entry}
                                 pending={waiting.includes(key) || (entry === undefined && waiting.includes(thing.id))}
+                                opensAs={
+                                    opensAs !== undefined &&
+                                    (opensAs.key === key || (entry === undefined && opensAs.key === thing.id))
+                                        ? opensAs.start
+                                        : undefined
+                                }
                                 opening={opening === (entry === undefined ? thing.id : key)}
                                 onOpened={() => {
                                     setOpening(undefined);

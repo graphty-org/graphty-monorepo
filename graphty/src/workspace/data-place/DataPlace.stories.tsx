@@ -101,11 +101,26 @@ export const PlainJson: Story = {
     },
 };
 
-/** An event table: Fields shows its fixed rows (Source, Target, Direction) and an empty list of fields. */
+/** An event table: Fields shows the graph's Direction and an empty list of fields. */
 export const EventTable: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {
         await loadLog(canvasElement);
+    },
+};
+
+/** An event table's Read as pop-over, opened beside the sidebar from its "...": Rows are, Source and Target. */
+export const ReadAs: Story = {
+    args: { initialState: OPEN },
+    play: async ({ canvasElement }) => {
+        const element = await loadLog(canvasElement);
+        const place = within(canvasElement).getByRole("region", { name: "Data place" });
+        const row = await within(place).findByRole("listitem", { name: "auth-log.csv" });
+        await userEvent.hover(row);
+        await userEvent.click(within(row).getByRole("button", { name: "auth-log.csv menu" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: "Read as..." }));
+        await within(document.body).findByRole("dialog", { name: "Read auth-log.csv as" });
+        await element.waitForStableFrame();
     },
 };
 
@@ -149,8 +164,8 @@ export const FieldEntries: Story = {
         await addField(canvasElement, "edge", "Kind of source", "user");
         await addField(canvasElement, "edge", "Weight", "bytes");
         const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
-        await userEvent.click(await place.findByRole("combobox", { name: "Higher means, edge weight" }));
-        await userEvent.click(await within(document.body).findByRole("option", { name: "farther" }));
+        const meaning = await place.findByRole("radiogroup", { name: "Higher means, edge weight" });
+        await userEvent.click(within(meaning).getByText("farther", { exact: true }));
         await waitFor(() => {
             if (element.session.config.data.knownFields.edgeWeightMeaning !== "distance") {
                 throw new Error("the meaning is not written yet");

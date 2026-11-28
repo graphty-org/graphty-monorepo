@@ -767,16 +767,22 @@ export class NodeMesh {
     /**
      * A ring's cache key: its kind, the node's style and view, and for a model node its first group, so a node of
      * one style drawn as its shape while its model loads, then as the model, gets a ring round each rather than the
-     * shape's round the model.
+     * shape's round the model, and a solid in a 3D view its own (`ownRingSuffix`).
      * @param kind - The ring's kind ("node-border", "node-outer-border").
      * @param options - The node's mesh options.
+     * @param shape - The node's shape block.
      * @param fill - The node's own mesh.
      * @returns The key.
      */
-    private static ringKey(kind: string, options: NodeMeshOptions, fill: AbstractMesh): string {
+    private static ringKey(
+        kind: string,
+        options: NodeMeshOptions,
+        shape: NodeStyleConfig["shape"],
+        fill: AbstractMesh,
+    ): string {
         const groups = this.modelGroups(fill);
         const model = groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
-        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${model}`;
+        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${model}${ownRingSuffix(shape, options.is2D, fill)}`;
     }
 
     /**
@@ -1079,22 +1085,19 @@ export class NodeMesh {
         }
 
         const flat = isFlatShape(shape.type);
-        const instance = cache.get(
-            `${this.ringKey("node-border", options, fill)}${ownRingSuffix(shape, options.is2D, fill)}`,
-            () => {
-                const extents = this.fillExtents(sized, inset);
-                const outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
-                const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
-                const wave = NodeMesh.waveOf(border, this.extentPerSize(shape));
-                const piecesOf = (round: Point2[]): RingPiece[] =>
-                    borderRing(round, width, border?.style ?? "solid", wave, options.dashUnit);
-                const color = border?.color ?? "#000000";
+        const instance = cache.get(this.ringKey("node-border", options, shape, fill), () => {
+            const extents = this.fillExtents(sized, inset);
+            const outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
+            const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
+            const wave = NodeMesh.waveOf(border, this.extentPerSize(shape));
+            const piecesOf = (round: Point2[]): RingPiece[] =>
+                borderRing(round, width, border?.style ?? "solid", wave, options.dashUnit);
+            const color = border?.color ?? "#000000";
 
-                const ring = { outline, depth, piecesOf, flat, color, opacity };
+            const ring = { outline, depth, piecesOf, flat, color, opacity };
 
-                return this.borderSlab("node-border", ring, shape, options, fill, scene);
-            },
-        );
+            return this.borderSlab("node-border", ring, shape, options, fill, scene);
+        });
 
         instance.sourceMesh.isPickable = false;
         instance.isPickable = false;
@@ -1139,27 +1142,24 @@ export class NodeMesh {
         // out past the border's outer edge, wherever the border is drawn (a border at opacity 0 still takes its room)
         const gap = ring + (outerBorder?.offset ?? 0) * perSize;
         const flat = isFlatShape(shape.type);
-        const instance = cache.get(
-            `${this.ringKey("node-outer-border", options, fill)}${ownRingSuffix(shape, options.is2D, fill)}`,
-            () => {
-                const extents = this.fillExtents(sized, inset);
-                const outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
-                const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
-                // each further ring (`count`, Graphviz's peripheries) starts the offset beyond the one before
-                const step = width + Math.max(0, (outerBorder?.offset ?? 0) * perSize);
-                const piecesOf = (round: Point2[]): RingPiece[] =>
-                    Array.from({ length: Math.floor(outerBorder?.count ?? 1) }, (_, i) => {
-                        const at = gap + i * step;
-                        // offset as the main ring's edges are, its sharp corners cut square, so it starts on the ring's outer edge
-                        const base = at > 0 ? mitredEdges(round, [at])[0] : round;
-                        return borderRing(base, width, outerBorder?.style ?? "solid", undefined, options.dashUnit);
-                    }).flat();
-                const color = outerBorder?.color ?? "#000000";
-                const ring = { outline, depth, piecesOf, flat, color, opacity };
+        const instance = cache.get(this.ringKey("node-outer-border", options, shape, fill), () => {
+            const extents = this.fillExtents(sized, inset);
+            const outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
+            const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
+            // each further ring (`count`, Graphviz's peripheries) starts the offset beyond the one before
+            const step = width + Math.max(0, (outerBorder?.offset ?? 0) * perSize);
+            const piecesOf = (round: Point2[]): RingPiece[] =>
+                Array.from({ length: Math.floor(outerBorder?.count ?? 1) }, (_, i) => {
+                    const at = gap + i * step;
+                    // offset as the main ring's edges are, its sharp corners cut square, so it starts on the ring's outer edge
+                    const base = at > 0 ? mitredEdges(round, [at])[0] : round;
+                    return borderRing(base, width, outerBorder?.style ?? "solid", undefined, options.dashUnit);
+                }).flat();
+            const color = outerBorder?.color ?? "#000000";
+            const ring = { outline, depth, piecesOf, flat, color, opacity };
 
-                return this.borderSlab("node-outer-border", ring, shape, options, fill, scene);
-            },
-        );
+            return this.borderSlab("node-outer-border", ring, shape, options, fill, scene);
+        });
 
         instance.sourceMesh.isPickable = false;
         instance.isPickable = false;
@@ -1203,8 +1203,8 @@ export class NodeMesh {
         const pad = (halo?.padding ?? 0) * perSize;
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
-        // a solid's fill, fitted or not, is drawn in by a centered or inside border (createMeshWithoutCache); grow its
-        // outline back out to the box first
+        // a solid's fill, fitted or at its own proportions, is drawn in by a centered or inside border
+        // (createMeshWithoutCache); grow its outline back out to the box first
         const reach = flat ? pad : pad + this.borderFit(shape, border, sized).inset;
         const ownRing =
             halo?.shape !== undefined && isFlatShape(halo.shape) ? "" : ownRingSuffix(shape, options.is2D, fill);

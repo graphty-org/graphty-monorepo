@@ -26,7 +26,7 @@
  * The history is benchmarks/results/interaction-latency-history.jsonl: one line per cell per run. A cell's time is
  * its drawn latency (input to the first presented frame whose pixels show the result; the state time when the canvas
  * was never seen to change, marked by noVisible and endsOn), as a median and a 95th percentile over the run's
- * repetitions; a repetition that timed out counts at its cap. The machine is the CPU, the browser version, the GPU
+ * repetitions; a repetition that hit the time limit is left out (counted in timeouts). The machine is the CPU, the browser version, the GPU
  * renderer and the NVIDIA driver: a change of any starts a new series.
  *
  * A cell fails the comparison when it is: slower (median AND 95th percentile both past THRESHOLD times the previous
@@ -264,7 +264,8 @@ export const MATRIX_FILE = join(REPO, "benchmarks/results/interaction-latency/la
 
 /**
  * The guard: every cell the baseline matrix measured at or under FAIL_MS (median) must stay there. A covered cell
- * whose median is now over FAIL_MS, that died, or that the new run measured nothing for, fails; a cell already over
+ * whose median is now over FAIL_MS, that died, that hit the time limit in more repetitions than before, or that the
+ * new run measured nothing for, fails; a cell already over
  * FAIL_MS in the baseline is a known defect (its own issue) and is listed, never failed, so it fails the guard
  * only once it has been fixed and then goes back over.
  * @param baseline - the baseline runner rows
@@ -278,7 +279,9 @@ export function guardCells(baseline, rows) {
     const failing = [];
     const known = [];
     for (const [cell, b] of cells(baseline)) {
-        if (typeof b.median_ms !== "number" || b.died) continue;
+        // A baseline cell whose every repetition hit the time limit measured nothing (older runs wrote the limit
+        // as its median).
+        if (typeof b.median_ms !== "number" || b.died || (b.timeouts && b.timeouts >= b.samples)) continue;
         const r = now.get(cell);
         if (b.median_ms > FAIL_MS) {
             if (r) known.push({ cell, before: b.median_ms, now: r.median_ms ?? null });
@@ -289,6 +292,8 @@ export function guardCells(baseline, rows) {
             failing.push({ cell, before: b.median_ms, now: null, why: r.died ?? "nothing measured" });
         else if (r.median_ms > FAIL_MS)
             failing.push({ cell, before: b.median_ms, now: r.median_ms, why: "over 300 ms" });
+        else if (r.timeouts > (b.timeouts ?? 0))
+            failing.push({ cell, before: b.median_ms, now: r.median_ms, why: `${r.timeouts} hit the time limit` });
     }
     return { failing, known };
 }

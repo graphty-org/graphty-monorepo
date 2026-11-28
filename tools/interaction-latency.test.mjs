@@ -243,4 +243,26 @@ describe("interaction-latency", () => {
         );
         assert.deepEqual(guardCells(base, base.slice(0, 2)).failing, []);
     });
+
+    it("fails a cell that hits the time limit and never holds a baseline cell that only hit it", () => {
+        const base = [
+            elementRow("hover-node", 40, 60),
+            // An older run wrote a cell whose every repetition hit the limit with the limit as its median.
+            { ...elementRow("lasso-select", 30000, 30000), timeouts: 3 },
+        ];
+        const now = [
+            { ...elementRow("hover-node", 42, 42), samples: 3, timeouts: 2 },
+            {
+                ...elementRow("lasso-select", null, null),
+                timeouts: 3,
+                notMeasured: "every repetition hit the 30 s time limit",
+            },
+        ];
+        const { failing, known } = guardCells(base, now);
+        assert.deepEqual(
+            failing.map((f) => [f.cell.split(" | ")[1], f.why]),
+            [["hover-node", "2 hit the time limit"]],
+        );
+        assert.deepEqual(known, []);
+    });
 });

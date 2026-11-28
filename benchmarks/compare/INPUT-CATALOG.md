@@ -426,7 +426,7 @@ run that grows shows which page grew. Each page holds the GPU lock from load to 
 `node tools/interaction-latency.mjs run quick|full` checks that the bench page and graphty/dist were built from
 HEAD's sources, runs a tier, and appends one line per cell to `benchmarks/results/interaction-latency-history.jsonl`,
 keyed by commit, tier and machine (CPU, Chromium version, GPU renderer and NVIDIA driver): drawn median and 95th
-percentile (a timed-out repetition counts at its cap), state, settled, dropped frames, and what the drawn time ends
+percentile (a repetition that hit the time limit is left out), state, settled, dropped frames, and what the drawn time ends
 on. `compare` judges the newest run against the one before it and the oldest of the ten before it, and fails a cell
 that is slower (median and 95th percentile both up 20 percent and one frame), slower in the tail alone past 150 ms,
 creeping (the same rise against the oldest run), newly over 300 ms, no longer measured, or missing. `report` lists

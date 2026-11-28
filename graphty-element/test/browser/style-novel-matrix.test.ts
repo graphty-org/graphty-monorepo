@@ -96,7 +96,7 @@ const TRACE = env.VITE_STYLE_TRACE !== undefined;
  */
 function trace(step: string): void {
     if (TRACE) {
-        console.log(`[novel] ${step}`);
+        console.log(`[novel] ${(performance.now() / 1000).toFixed(1)}s ${step}`);
     }
 }
 

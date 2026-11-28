@@ -44,7 +44,7 @@ const KINDS: readonly AlignKind[] = [
     {
         name: "node Tooltip",
         side: "node",
-        thing: "tooltip",
+        thing: "label",
         style: "node.tooltipStyle",
         set: { "node.tooltip": "ab" },
         hovered: true,
@@ -74,7 +74,7 @@ const KINDS: readonly AlignKind[] = [
     {
         name: "edge Tooltip",
         side: "edge",
-        thing: "tooltip",
+        thing: "label",
         style: "edge.tooltipStyle",
         set: { "edge.tooltip": "ab" },
         hovered: true,
@@ -110,8 +110,11 @@ describe("Style panel v2's Align line", () => {
             await showKind(kind.side);
             const section = sectionOf(tab, `${kind.side}-text`);
             const row = await waitFor(() => {
-                const found = section.querySelector<HTMLElement>(`[data-thing="${kind.thing}"]`);
-                assert.isNotNull(found);
+                // A Label row with its Tooltip preset is told from the label's by its own style's lines.
+                const found = [...section.querySelectorAll<HTMLElement>(`[data-thing="${kind.thing}"]`)].find(
+                    (each) => each.querySelector(`[data-line^="${kind.style}."]`) !== null,
+                );
+                assert.isDefined(found);
                 return found;
             });
             const owner = (): { x: number; y: number } => {

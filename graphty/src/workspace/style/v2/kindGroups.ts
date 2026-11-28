@@ -53,6 +53,11 @@ export interface KindMember {
      * share its channels and are told apart by the style's `look`; a switch between two writes only `look`.
      */
     readonly look?: { readonly id: LabelLookId; readonly style: Channel };
+    /**
+     * Listed on the Preset line with the text's looks, though it is no look of their style: a label's Tooltip, the
+     * same words drawn only while the pointer is over the node or edge (owner, 2026-11-28).
+     */
+    readonly preset?: true;
 }
 
 /**
@@ -227,7 +232,7 @@ function lookBeneath(ctx: Pick<RowContext, "many" | "beneath">, style: Channel):
 }
 
 /**
- * A text's looks as kinds (E196): the plain look, named as its thing is ("Label", "Tooltip", as "+" names it), then
+ * A text's looks as kinds (E196): the plain look, named as its thing is ("Label", "External label"), then
  * Card, Dark, Pill and Callout, in graphty-element's order. Each owns the same channels and writes only its look.
  * @param name - the thing's name, the plain look's name.
  * @param head - the text's words.
@@ -273,7 +278,7 @@ function lookKinds(
  * @returns the group.
  */
 function textLooks(side: "node" | "edge", thing: string, head: Channel, style: Channel): KindGroup {
-    const plainName = thing === "tooltip" ? "Tooltip" : "External label";
+    const plainName = "External label";
     return {
         id: `${side}.${thing}`,
         plainName,
@@ -282,6 +287,56 @@ function textLooks(side: "node" | "edge", thing: string, head: Channel, style: C
         rowsByHead: true,
         members: lookKinds(plainName, head, style, () => true),
     };
+}
+
+/**
+ * A label's Tooltip preset: graphty-element's hover-only text. A switch carries the label's words, style, color and
+ * size to the tooltip's same-named channels and back (the label looks' prefix), and the tooltip draws in its own
+ * look, so a label's Card or Pill is not carried over.
+ * @param side - nodes or edges.
+ * @returns the kind.
+ */
+function tooltipPreset(side: "node" | "edge"): KindMember {
+    const prefix = `${side}.tooltip`;
+    const style = `${side}.tooltipStyle` as Channel;
+    return {
+        id: "tooltip",
+        plainName: "Tooltip",
+        head: prefix as Channel,
+        owns: (channel) => channel.startsWith(prefix),
+        slots: {
+            color: [`${side}.tooltipColor` as Channel, { style, field: "color" }],
+            size: [{ style, field: "size" }],
+        },
+        // An empty style keeps the row while no words are written yet.
+        start: () => ({ [style]: {} }),
+        prefix,
+        onSwitch: (moved) => {
+            const held = moved[style];
+            if (typeof held !== "object" || held === null) {
+                return {};
+            }
+            const { look: _look, ...rest } = held as Readonly<Record<string, unknown>>;
+            return { [style]: rest };
+        },
+        preset: true,
+    };
+}
+
+/**
+ * A label's looks, then its Tooltip preset: the looks carry their words and style to the tooltip's channels by name.
+ * @param side - nodes or edges.
+ * @param owns - the channels the label's text owns.
+ * @param color - where its color moves to and from.
+ * @returns the kinds.
+ */
+function labelPresets(
+    side: "node" | "edge",
+    owns: (channel: Channel) => boolean,
+    color: readonly SlotRef[],
+): KindMember[] {
+    const looks = lookKinds("Label", `${side}.label` as Channel, `${side}.labelStyle` as Channel, owns, color);
+    return [...looks.map((member) => ({ ...member, prefix: `${side}.label` })), tooltipPreset(side)];
 }
 
 /** Every kind group (ia-design 2; the collapse candidates of implementation plan 6.2). */
@@ -409,14 +464,16 @@ export const KIND_GROUPS: readonly KindGroup[] = [
         plainName: "Label",
         side: "node",
         thing: "label",
+        items: ["label", "tooltip"],
         rowsByHead: true,
         members: [
             // The further labels are rows of their own (labelEntries.ts), never the main label's.
-            ...lookKinds(
-                "Label",
-                "node.label",
-                "node.labelStyle",
-                (channel) => !channel.startsWith("node.glyph") && channel !== "node.labels",
+            ...labelPresets(
+                "node",
+                (channel) =>
+                    !channel.startsWith("node.glyph") &&
+                    !channel.startsWith("node.tooltip") &&
+                    channel !== "node.labels",
                 ["node.labelColor", { style: "node.labelStyle", field: "color" }],
             ),
             {
@@ -439,15 +496,14 @@ export const KIND_GROUPS: readonly KindGroup[] = [
         plainName: "Label",
         side: "edge",
         thing: "label",
+        items: ["label", "tooltip"],
         rowsByHead: true,
-        members: lookKinds("Label", "edge.label", "edge.labelStyle", (channel) => channel !== "edge.labels", [
+        members: labelPresets("edge", (channel) => !channel.startsWith("edge.tooltip") && channel !== "edge.labels", [
             "edge.labelColor",
             { style: "edge.labelStyle", field: "color" },
         ]),
     },
-    textLooks("node", "tooltip", "node.tooltip", "node.tooltipStyle"),
     textLooks("node", "xlabel", "node.xlabel", "node.xlabelStyle"),
-    textLooks("edge", "tooltip", "edge.tooltip", "edge.tooltipStyle"),
     textLooks("edge", "xlabel", "edge.xlabel", "edge.xlabelStyle"),
 ];
 
@@ -706,7 +762,9 @@ export async function switchKind(ctx: RowContext, group: KindGroup, from: KindMe
     store.set(keyOf(from), left);
     const back = store.get(keyOf(to));
     let next: { set: Readonly<Record<string, unknown>>; encode: Readonly<Record<string, unknown>> };
-    if (holdsAny(back)) {
+    // A label and its Tooltip preset are one text: a switch between them carries what it draws now, never what the
+    // other held.
+    if (holdsAny(back) && from.preset !== true && to.preset !== true) {
         next = back;
     } else {
         // Kinds of one channel family carry every value across by name (an arrow's opacity and image, a plate's

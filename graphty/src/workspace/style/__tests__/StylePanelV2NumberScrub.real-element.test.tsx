@@ -110,7 +110,7 @@ describe("every v2 number is Figma's number input", () => {
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
         await userEvent.click(within(text).getByRole("button", { name: /^Add to node text/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
         await screen.findByRole("group", { name: "Node label" });
         await userEvent.keyboard("{Escape}");
         // Size is a line of the row itself, set or not (ia-design 2).

@@ -269,11 +269,13 @@ export function KindMenu({
     });
     // A kind drawn only in the other view is not offered in this one, unless it is the row's (design "Input rules").
     const offered = group.members.filter((member) => member.id === now.id || !channelHidden(ctx.session, member.head));
-    const looks = offered.filter((member) => member.look !== undefined);
-    const others = offered.filter((member) => member.look === undefined);
+    // A label's Tooltip is one of its presets, listed after its looks (owner, 2026-11-28).
+    const isPreset = (member: KindMember): boolean => member.look !== undefined || member.preset === true;
+    const looks = offered.filter((member) => isPreset(member));
+    const others = offered.filter((member) => !isPreset(member));
     // A text's looks share every setting: a Look line, never tabs.
     const lookLine =
-        now.look === undefined || looks.length < 2 ? null : (
+        !isPreset(now) || looks.length < 2 ? null : (
             <SwitchMenu
                 attribute={{ "data-look-menu": group.id }}
                 name="Preset"
@@ -299,7 +301,7 @@ export function KindMenu({
                         { key: TEXT_TAB, name: "Text", disabled: false },
                         ...others.map((member) => choice(member)),
                     ]}
-                    now={now.look === undefined ? now.id : TEXT_TAB}
+                    now={isPreset(now) ? TEXT_TAB : now.id}
                     onChoose={(picked) => {
                         if (picked.key !== TEXT_TAB) {
                             switchTo(others.find((member) => member.id === picked.key));

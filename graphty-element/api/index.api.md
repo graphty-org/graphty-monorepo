@@ -921,11 +921,9 @@ export class DataManager implements Manager {
     init(): Promise<void>;
     get isLoading(): boolean;
     get lastImport(): LoadReport | null;
-    // (undocumented)
     meshCache: MeshCache;
     // @internal
     nodeAtRow(row: number): Node_2 | undefined;
-    // (undocumented)
     nodeCache: Map<NodeIdType, Node_2>;
     // @internal
     nodeIdAtRow(row: number): NodeIdType | undefined;
@@ -1398,6 +1396,7 @@ export const EdgeStyle: z.ZodObject<{
             "open-vee": "open-vee";
             slash: "slash";
             stem: "stem";
+            "hollow-vee": "hollow-vee";
         }>>>;
         size: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         width: z.ZodOptional<z.ZodNumber>;
@@ -1704,6 +1703,7 @@ export const EdgeStyle: z.ZodObject<{
             "open-vee": "open-vee";
             slash: "slash";
             stem: "stem";
+            "hollow-vee": "hollow-vee";
         }>>>;
         size: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         width: z.ZodOptional<z.ZodNumber>;
@@ -2010,6 +2010,7 @@ export const EdgeStyle: z.ZodObject<{
             "open-vee": "open-vee";
             slash: "slash";
             stem: "stem";
+            "hollow-vee": "hollow-vee";
         }>>>;
         image: z.ZodOptional<z.ZodString>;
         color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
@@ -2061,6 +2062,7 @@ export const EdgeStyle: z.ZodObject<{
             "open-vee": "open-vee";
             slash: "slash";
             stem: "stem";
+            "hollow-vee": "hollow-vee";
         }>>>;
         image: z.ZodOptional<z.ZodString>;
         color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
@@ -6386,6 +6388,8 @@ class Node_2 implements ModelUser {
         min: Vector3;
         max: Vector3;
     };
+    // @internal
+    framingReach(): number;
     getPosition(): {
         x: number;
         y: number;
@@ -7107,6 +7111,10 @@ export const NodeStyle: z.ZodObject<{
             bar: "bar";
             "stacked-bar": "stacked-bar";
             cells: "cells";
+        }>>;
+        place: z.ZodOptional<z.ZodEnum<{
+            replace: "replace";
+            over: "over";
         }>>;
         values: z.ZodOptional<z.ZodString>;
         colors: z.ZodOptional<z.ZodString>;
@@ -8629,6 +8637,7 @@ export class RenderManager implements Manager {
         gpuBehind: number;
         smooth: number;
         awaitedLanding: number;
+        drawnNow: number;
     };
 }
 
@@ -9084,6 +9093,8 @@ export class SelectionManager implements Manager {
     deselect(): void;
     dispose(): void;
     getSelectedNode(): Node_2 | null;
+    // @internal
+    getSelectedNodeIds(): readonly NodeIdType[] | null;
     getSelectedNodes(): Node_2[];
     // @internal
     highlightedNodes(): IterableIterator<Node_2>;
@@ -9700,7 +9711,7 @@ export class UpdateManager implements Manager {
     } | null;
     get graphIsDrawn(): boolean;
     // @internal
-    haloTouched(mesh: AbstractMesh, built: boolean): void;
+    haloTouched(mesh: AbstractMesh, built: number): void;
     holdSelectionFollow(following?: readonly Node_2[]): void;
     // @internal
     holdsMesh(node: Node_2): void;

@@ -1,9 +1,9 @@
 /**
  * A long Style panel v2 section groups its rows by kind (implementation plan 6.7, ledger E268: "the list of label
  * styles is massive, is there a way to break it up?"), on the REAL graphty-element and real input: nine Text rows
- * added by real "+" clicks (a Label, six further labels, a Tooltip and an External label) sit under three always
- * open legends, Label, Tooltip and External label; nothing below the section's own header folds, and every row is
- * shown without a click.
+ * (a Label and six further labels added by real "+" clicks, a Tooltip the project holds, and an External label from
+ * "+") sit under two always open legends, Label (a Tooltip is a label's preset) and External label; nothing below
+ * the section's own header folds, and every row is shown without a click.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -41,32 +41,34 @@ function rowsOf(text: HTMLElement): HTMLElement[] {
 describe("a long Style section", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("groups nine Text rows under three open legends, with no fold below the section", async () => {
-        await openGraph();
+    it("groups nine Text rows under two open legends, with no fold below the section", async () => {
+        const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
-        await plus(text, "Label", "Node label");
+        await plus(text, "Calculated", "Node label");
         for (let n = 2; n <= 7; n++) {
-            await plus(text, "Label", `Node label ${String(n)}`);
+            await plus(text, "Calculated", `Node label ${String(n)}`);
             await waitFor(() => {
                 assert.lengthOf(rowsOf(text), n, `${String(n)} label rows`);
             });
         }
-        await plus(text, "Tooltip", "Node tooltip");
+        // A Tooltip is a label's preset, never a "+" item: the project holds one.
+        await session.styles.update(nodes, { set: { ...session.styles.get(nodes)?.set, "node.tooltip": "Hello" } });
+        await session.styles.settled();
         await plus(text, "External label", "Node external label");
         await waitFor(() => {
             assert.lengthOf(rowsOf(text), 9, "nine Text rows");
         });
 
-        // Three always-open legends, one per kind, in the section's order, each over its own rows.
+        // Two always-open legends, one per kind, in the section's order, each over its own rows.
         const legends = [...text.querySelectorAll<HTMLElement>("[data-plus-list-kind]")];
         assert.deepEqual(
             legends.map((legend) => legend.dataset.plusListKind),
-            ["Label", "Tooltip", "External label"],
+            ["Label", "External label"],
         );
         assert.deepEqual(
             legends.map((legend) => legend.querySelectorAll("[data-thing]").length),
-            [7, 1, 1],
+            [8, 1],
         );
         for (const legend of legends) {
             const shown = legend.querySelector<HTMLElement>('[data-testid="control-group-label"]');

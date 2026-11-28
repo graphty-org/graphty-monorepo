@@ -249,7 +249,7 @@ describe("Style panel v2: options that would change nothing", () => {
         const plus = text.querySelector<HTMLElement>("[data-plus]");
         assert.isNotNull(plus);
         await userEvent.click(plus);
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
         const list = await screen.findByRole("group", { name: "Node label" });
         await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
         await waitFor(() => {

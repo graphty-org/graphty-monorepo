@@ -98,6 +98,7 @@ export function ElementHost({
     // Graph settings: the reader's choices, view preferences that record no step. Same size at
     // any depth follows the size binding until the reader sets it.
     const labelsAvoid = useWorkspaceState((state) => state.labelsAvoid);
+    const keepUpright = useWorkspaceState((state) => state.keepUpright);
     const labelText = useWorkspaceState((state) => state.labelText);
     const labelSampleCell = useWorkspaceState((state) => state.labelSampleCell);
     const sameSize = useWorkspaceState((state) => state.sameSizeAtAnyDepth) ?? sizeBound;
@@ -120,7 +121,7 @@ export function ElementHost({
                 ...(labelText === null ? {} : { labelText }),
                 ...(labelSampleCell === null ? {} : { sampleCell: labelSampleCell }),
             },
-            node: { sizeSpace },
+            node: { sizeSpace, upright: keepUpright },
             rendering: { onDemand: true },
             layout: { visibleOnly: layoutShownOnly },
             // A pick moves the camera; a filter card's Select or an undo does not. The inspector
@@ -134,7 +135,16 @@ export function ElementHost({
                 hoverWhileDragging: false,
             },
         }),
-        [allLabelsShown, labelsAvoid, labelText, labelSampleCell, sizeSpace, layoutShownOnly, followSelection],
+        [
+            allLabelsShown,
+            labelsAvoid,
+            keepUpright,
+            labelText,
+            labelSampleCell,
+            sizeSpace,
+            layoutShownOnly,
+            followSelection,
+        ],
     );
     // The element follows the system's reduced-motion setting itself (no glides, no auto-rotate, a
     // running layout shown once settled), and the globe is drawn as the earth from space

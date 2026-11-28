@@ -21,10 +21,10 @@ import { openGraph, openStyle, picture, pixelsApart, sectionOf } from "./v2Harne
 const TEXT_KINDS = [
     { side: "node", thing: "label", style: "node.labelStyle", set: { "node.label": "Hello" } },
     { side: "node", thing: "xlabel", style: "node.xlabelStyle", set: { "node.xlabel": "Hello" } },
-    { side: "node", thing: "tooltip", style: "node.tooltipStyle", set: { "node.tooltip": "Hello" } },
+    { side: "node", thing: "label", style: "node.tooltipStyle", set: { "node.tooltip": "Hello" } },
     { side: "edge", thing: "label", style: "edge.labelStyle", set: { "edge.label": "Hello" } },
     { side: "edge", thing: "xlabel", style: "edge.xlabelStyle", set: { "edge.xlabel": "Hello" } },
-    { side: "edge", thing: "tooltip", style: "edge.tooltipStyle", set: { "edge.tooltip": "Hello" } },
+    { side: "edge", thing: "label", style: "edge.tooltipStyle", set: { "edge.tooltip": "Hello" } },
     {
         side: "edge",
         thing: "endCaption",
@@ -304,7 +304,8 @@ describe("Style panel v2's by-data links", () => {
                 );
                 assert.isAbove(drawn, 1, `${kind.style}.${field} differs across ${kind.side}s`);
             });
-            if (kind.thing !== "tooltip") {
+            // A tooltip is drawn only while the pointer is over its node or edge.
+            if (!kind.style.endsWith(".tooltipStyle")) {
                 assert.isAbove(pixelsApart(before, await picture(element)), 0, `${kind.style}.${field} drew`);
             }
             await waitFor(() => {

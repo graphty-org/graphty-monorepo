@@ -28,7 +28,7 @@ import { openGraph, openStyle, picture, pixelsApart, sectionOf } from "./v2Harne
 async function formatted(session: GraphSession, nodes: string): Promise<HTMLElement> {
     const tab = await openStyle("Key people");
     await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Label" }));
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Calculated" }));
     const [first] = await screen.findAllByRole("group", { name: "Node label" });
     await userEvent.click(await within(first).findByRole("option", { name: /^Node id/ }));
     await waitFor(() => {
@@ -254,7 +254,7 @@ describe("Style panel v2's formatted string", () => {
             await userEvent.click(
                 within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }),
             );
-            await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+            await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
             const options = await screen.findByRole("group", { name: list });
             await userEvent.click(await within(options).findByRole("option", { name: /^Node id(,|$)/ }));
         };

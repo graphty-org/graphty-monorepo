@@ -281,6 +281,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.stripeDirection": NOT_PLACED,
     "node.stripeSize": NOT_PLACED,
     "node.chartKind": NOT_PLACED,
+    "node.chartPlace": NOT_PLACED,
     "node.chartValues": NOT_PLACED,
     "node.chartColors": NOT_PLACED,
     "node.chartMin": NOT_PLACED,

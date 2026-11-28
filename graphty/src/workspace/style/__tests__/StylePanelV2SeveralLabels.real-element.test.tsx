@@ -37,7 +37,7 @@ function entries(session: GraphSession, id: string): readonly LabelEntry[] {
  */
 async function addLabel(tab: HTMLElement, list: string): Promise<void> {
     await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
     const options = await screen.findByRole("group", { name: list });
     await userEvent.click(await within(options).findByRole("option", { name: /^Node id(,|$)/ }));
 }
@@ -82,7 +82,7 @@ describe("several labels per node", () => {
         const tab = await openStyle("Key people");
         await addLabel(tab, "Node label");
         await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Label" }));
+        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
         const options = await screen.findByRole("group", { name: /^Node label 2/ });
         await userEvent.click(await within(options).findByRole("option", { name: /^Node id(,|$)/ }));
         // Card is a preset of the further label, from its Preset line (owner, 2026-11-24).

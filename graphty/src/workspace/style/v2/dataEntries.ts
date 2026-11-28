@@ -103,6 +103,14 @@ export function sampleFacts(
 }
 
 /**
+ * What a data channel's thing writes beside its first spec, where its layer has none: a chart the panel adds takes the
+ * node's place instead of lying over its shape (owner, 2026-11-28); graphty-element's own default draws it over.
+ */
+const ALSO_ON_ADD: Readonly<Partial<Record<DataChannel, Readonly<Partial<Record<Channel, "replace">>>>>> = {
+    "node.chartData": { "node.chartPlace": "replace" },
+};
+
+/**
  * Write a spec, or take it off: one `styles.update` of the layer's whole set, so it is one undo step. Writing data
  * unsets the fixed lists the channel fills; taking data off writes `fixed` (the thing's first fixed values) instead.
  * @param ctx - the row.
@@ -119,7 +127,7 @@ export async function writeSpec(
 ): Promise<unknown> {
     const layer = holderOf(ctx, channel);
     if (layer === undefined) {
-        return spec === undefined ? undefined : writeIn(ctx, channel, { value: spec as never });
+        return spec === undefined ? undefined : writeIn(ctx, channel, { value: spec as never }, ALSO_ON_ADD[channel]);
     }
     const set: Record<string, unknown> = { ...layer.set };
     if (spec === undefined) {
@@ -130,6 +138,9 @@ export async function writeSpec(
             Reflect.deleteProperty(set, each);
         }
         set[channel] = spec;
+        for (const [each, value] of Object.entries(ALSO_ON_ADD[channel] ?? {})) {
+            set[each] ??= value;
+        }
     }
     return ctx.session.styles.update(layer.id, { set }, { keepEmpty: true });
 }

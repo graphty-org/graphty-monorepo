@@ -3902,7 +3902,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             ceilings,
             slice,
             measure: async (command, config) => {
-                const scratch = createGraphSession({ config: { data: config, acceleration: { policy: "off" } } });
+                // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
+                const scratch = createGraphSession({
+                    config: { data: config, acceleration: { policy: "off" } },
+                    limits: ceilings.effective,
+                });
                 try {
                     await dispatcherOf(scratch).dispatch(command);
                     const report = scratch.data.lastImport();
@@ -4182,7 +4186,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // Change notification (design/sets 11): live users of a set re-resolve from here, before any
     // public event. The store owner's side -- freezes and attribute writes -- arrives on the tick.
     const notifier = new SetsNotifier();
+    // Moves on every set commit, which moves what a layer naming the set selects with no input tick.
+    let setsRevision = 0;
     keptSets.onCommit((changes) => {
+        setsRevision++;
         notifier.notify({ kind: "sets", ids: changes.map((change) => change.id) });
     });
     // The attribute fields record edits changed since the graph hook last ran, by element: what
@@ -5665,6 +5672,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
         inputRevisionBesidesPointer: () => inputs.tick.value - pointerTicks,
+        setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
             layerScopes.keep(layerScopesOf(stack));
@@ -6055,7 +6063,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         snapshot,
         nodeValues: (path) =>
             sessionColumns(session, [], {}, "layout").read(snapshot(), path, "node", String)?.values ?? null,
-        nodeColumns: (paths) => readNodeColumns(session, snapshot(), paths).map((column) => column?.values ?? null),
+        nodeColumns: (paths, rows) =>
+            readNodeColumns(session, snapshot(), paths, rows).map((column) => column?.values ?? null),
         runOf: (path) => results.roots.find((root) => root.fields.some((field) => field.path === path))?.runId,
         nodeAttributes: () => data.columns().flatMap((a) => (a.kind === "node" ? [a.name] : [])),
         locationDesignation: () => session.config.data.knownFields,
@@ -6211,6 +6220,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             results: () => results,
             projectShaders: () => shaders.descriptors(),
             nodeValues: (path) => planning.nodeValues?.(path) ?? null,
+            // The input tick less the pointer's moves: a write, a freeze or a run moves a column.
+            columnsRevision: () => inputs.tick.value - pointerTicks,
+            nodeColumns: planning.nodeColumns,
             fileStyles: fileStylesOn,
             timeCandidates: () => time.api.candidates(),
             query: {

@@ -168,8 +168,9 @@ export class NodeBatch {
      * @param scale - Its size against the source the batch was built from.
      * @param rank - Where its source draws among the sources the batch draws, which the objects
      *   path draws one after another: a depth tie between two rows goes to the later draw.
+     * @param matrix - Its matrix against its table place, 16 floats, in place of `scale`: a halo's stretch and lift.
      */
-    put(row: number, color: Rgba | null, scale = 1, rank = 0): void {
+    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>): void {
         let slot = this.slotOfRow(row);
         if (slot === NO_SLOT) {
             slot = this.slots;
@@ -205,6 +206,19 @@ export class NodeBatch {
 
         // A row drawn from its own matrix keeps it; any other slot's is its scale alone.
         const m = slot * MATRIX_FLOATS;
+        if (matrix !== undefined) {
+            const matrices = this.matrices ?? this.scaleRows();
+            for (let i = 0; i < MATRIX_FLOATS; i++) {
+                if (matrices[m + i] !== Math.fround(matrix[i] ?? 0)) {
+                    matrices.set(matrix, m);
+                    this.matricesDirty = true;
+                    break;
+                }
+            }
+
+            return;
+        }
+
         const matrices = this.matrices ?? (Math.fround(scale) === 1 ? undefined : this.scaleRows());
         if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale)) {
             matrices.fill(0, m, m + MATRIX_FLOATS);

@@ -6,7 +6,7 @@ import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
-import { type Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -78,6 +78,7 @@ import {
     isPatternedBorder,
     PATTERN_UNIT_FLOOR_PX,
     type Point2,
+    rayReach,
     shapeTexts,
 } from "./meshes/shapeOutlines";
 import type { TemplateAnimation } from "./models/animateTemplate";
@@ -357,6 +358,47 @@ let ownAnchor: (node: Node) => TransformNode;
 
 /** A decoration on a solid in 3D turns about the node's center to look at the camera's position. */
 const FACE_THE_CAMERA = TransformNode.BILLBOARDMODE_ALL | TransformNode.BILLBOARDMODE_USE_POSITION;
+
+/** Scratch for {@link rollToCameraUp}. */
+const uprightRoll = new Matrix();
+const uprightWorld = new Matrix();
+
+/**
+ * Roll a camera-facing decoration about the line it faces the camera along, so its up is the
+ * camera's up (`layoutBehavior.node.upright`). Babylon's position billboard turns the card by yaw
+ * and pitch alone, keeping its up on the world's Y axis; the element's trackball camera rolls
+ * against that axis as it orbits, so the card turned on screen. Called right after Babylon
+ * computes the card's world matrix, which for a billboard is every frame it is drawn.
+ * @param mesh - The decoration, its world matrix just computed.
+ */
+function rollToCameraUp(mesh: AbstractMesh): void {
+    const camera = mesh.getScene().activeCamera;
+    if (!camera) {
+        return;
+    }
+    const w = mesh.getWorldMatrix();
+    const { m } = w;
+    // The camera's up in the world is the second column of its view matrix's rotation.
+    const v = camera.getViewMatrix().m;
+    const ux = v[1];
+    const uy = v[5];
+    const uz = v[9];
+    const xLength = Math.hypot(m[0], m[1], m[2]);
+    const yLength = Math.hypot(m[4], m[5], m[6]);
+    if (xLength === 0 || yLength === 0) {
+        return;
+    }
+    const alongX = (ux * m[0] + uy * m[1] + uz * m[2]) / xLength;
+    const alongY = (ux * m[4] + uy * m[5] + uz * m[6]) / yLength;
+    // Turning the card by `angle` about its own z moves its y row to -sin(angle) x + cos(angle) y.
+    const angle = Math.atan2(-alongX, alongY);
+    if (angle === 0) {
+        return;
+    }
+    Matrix.RotationZToRef(angle, uprightRoll);
+    uprightRoll.multiplyToRef(w, uprightWorld);
+    w.copyFrom(uprightWorld);
+}
 
 /** Keeps a node's mesh through a 2D/3D switch; see {@link keepNodeMeshForDimension}. */
 let keepForDimension: (node: Node) => InstancedMesh | null;
@@ -948,6 +990,9 @@ export class Node implements ModelUser {
     /** How far the border reaches past the outline, in the units positions are laid out in. */
     private borderWidth = 0;
 
+    /** How far the border and the outer border together reach past the fill: where the outline ring starts. */
+    private outlineReach = 0;
+
     /**
      * What the border was last built from: the mesh key and style, and for a border in screen
      * pixels (`border.screenWidth`) the screen pixels one scene unit was drawn as then, rounded to
@@ -990,6 +1035,8 @@ export class Node implements ModelUser {
         style: NodeStyleConfig | null;
         fit: { width: number; height: number } | null;
         value: readonly Point2[] | null;
+        /** The shape's own outline and its drawn-in fill's, in the mesh's units, for {@link Node.borderReachAlong}. */
+        drawn: { outline: readonly Point2[]; fill: readonly Point2[] } | null;
     } | null = null;
 
     /**
@@ -1236,9 +1283,23 @@ export class Node implements ModelUser {
     borderReachAlong(dir: Xyz): number {
         const reach = this.borderReach;
         const outline = reach > 0 ? this.reachOutline : null;
-        const inset = outline !== null && NodeMesh.isFitted(this.drawnStyle?.shape) ? this.fillInset() : 0;
+        const inset = outline === null ? 0 : this.fillInset();
         if (outline === null || inset <= 0) {
             return reach;
+        }
+
+        // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
+        // runs from where it leaves that fill to where it crosses the shape's own outline
+        const drawn = this.reachOutlineBuilt?.drawn ?? null;
+        const own = this.#anchor.scaling;
+        const [x, y] = [dir.x / Math.abs(own.x), dir.y / Math.abs(own.y)];
+        const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
+        if (drawn !== null && fromFill > 0) {
+            const box = this.outlineHalfExtents;
+            // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
+            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, outline);
+            const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
+            return Math.max(0, Math.min(shrunk + reach - fromFill, past));
         }
 
         const toOutline =
@@ -1291,6 +1352,31 @@ export class Node implements ModelUser {
             Math.fround((box.extendSize[axis] * Math.abs(scale[axis])) / grown + reach) * Math.abs(root?.[axis] ?? 1);
         const half = new Vector3(along("x", far), along("y", far), along("z", 1));
         return { min: box.centerWorld.subtract(half), max: box.centerWorld.add(half) };
+    }
+
+    /**
+     * The farthest {@link Node.framingBounds} reaches from this node's position on any axis, in the units its position
+     * is laid out in (inside the graph root): what a box around the layout's positions grows by to hold this node.
+     * Read from the mesh's own extent and scaling, so it computes no world matrix. A group's face is not measured here.
+     * @returns The reach.
+     * @internal
+     */
+    framingReach(): number {
+        if (this.#anchor.isDisposed()) {
+            return this.size / 2;
+        }
+
+        const { minimum, maximum } = (this.#mesh ?? this.#source).getBoundingInfo();
+        const scale = this.#anchor.scaling;
+        const border = this.sceneBorderReach;
+        let widest = 0;
+        for (const axis of ["x", "y", "z"] as const) {
+            const s = Math.abs(scale[axis]);
+            const half = Math.fround(((maximum[axis] - minimum[axis]) / 2) * s + border);
+            widest = Math.max(widest, (Math.abs(maximum[axis] + minimum[axis]) / 2) * s + half);
+        }
+
+        return widest;
     }
 
     /**
@@ -1363,7 +1449,8 @@ export class Node implements ModelUser {
      * current zoom, under a key of its own per zoom step; any other border as it is, under the node's key.
      * @param meshKey - The source mesh key the node is drawn under.
      * @param border - The resolved style's border.
-     * @param scale - Scene units per screen pixel, or null when the node is not sized on the screen.
+     * @param scale - Screen pixels per unit of the node's mesh ({@link Node.screenScale}), or null when the border is
+     *     not in screen pixels.
      * @param perSize - The shape's extent per unit of size.
      * @returns The border and its mesh key.
      */
@@ -1376,9 +1463,13 @@ export class Node implements ModelUser {
         if (scale === null || border?.screenWidth === undefined) {
             return { border, key: meshKey };
         }
-        // Never wider than the node, as vis-network caps it (NodeBase.initContextForDraw).
+        // Never wider than the node, as vis-network caps it (NodeBase.initContextForDraw). The ring is built in the
+        // node's mesh, which the view then scales by its size space (#wholeScale): both widths are in the mesh's units,
+        // not the scene's (#10407).
         const box = this.bounds().boundingBox.extendSize;
-        const across = 2 * Math.min(box.x * Math.abs(this.#anchor.scaling.x), box.y * Math.abs(this.#anchor.scaling.y));
+        const view = Math.abs(this.#wholeScale) || 1;
+        const across =
+            (2 * Math.min(box.x * Math.abs(this.#anchor.scaling.x), box.y * Math.abs(this.#anchor.scaling.y))) / view;
         // ponytail: a ring per style and zoom step stays in the mesh cache until the scene
         // goes; a reader zooms over a few dozen steps, so it is a few dozen small rings.
         return {
@@ -1392,8 +1483,9 @@ export class Node implements ModelUser {
      * channels' drawnWhen), so in 3D both are left empty.
      * @param key - The mesh cache key of this style and zoom step.
      * @param style - The resolved style.
+     * @param border - The border, whose inset a solid's fill is drawn in by.
      */
-    private syncPlates(key: string, style: NodeStyleConfig): void {
+    private syncPlates(key: string, style: NodeStyleConfig, border: NodeStyleConfig["border"]): void {
         for (const kind of ["underlay", "overlay"] as const) {
             const old = this[kind];
             if (old !== null && !old.isDisposed()) {
@@ -1403,7 +1495,7 @@ export class Node implements ModelUser {
             const plate = NodeMesh.createPlate(
                 this.context.getMeshCache(),
                 { styleId: key, is2D: this.context.is2D(), size: this.size },
-                style.shape,
+                { shape: style.shape, border },
                 this.context.is2D() ? style[kind] : undefined,
                 kind,
                 this.#anchor as AbstractMesh,
@@ -1475,6 +1567,26 @@ export class Node implements ModelUser {
     }
 
     /**
+     * How far the built border and outer border reach past the fill: the border's ring, and the outer
+     * border past it by its offset, then each of its rings (`outerBorder.count`) and the offsets between
+     * them, as NodeMesh.createOuterBorder lays them.
+     * @param style - The resolved style.
+     * @param ring - The border's drawn width.
+     * @returns The reach, in the fill's units.
+     */
+    private drawnBorderReach(style: NodeStyleConfig, ring: number): number {
+        const own = this.border === null ? 0 : ring;
+        if (this.outerBorder === null) {
+            return own;
+        }
+        const perSize = NodeMesh.extentPerSize(style.shape);
+        const width = (style.outerBorder?.width ?? 0) * perSize;
+        const offset = (style.outerBorder?.offset ?? 0) * perSize;
+        const count = Math.max(1, Math.floor(style.outerBorder?.count ?? 1));
+        return Math.max(own, ring + offset + (count - 1) * (width + Math.max(0, offset)) + width);
+    }
+
+    /**
      * Build this node's border from its style, as a child of its mesh so it moves, hides and is
      * disposed with the node. Called after every new mesh: the old border went with the old mesh.
      * @param meshKey - The source mesh key the node is drawn under.
@@ -1519,8 +1631,9 @@ export class Node implements ModelUser {
             this.outerBorder.parent = this.#anchor;
             this.outerBorder.position.setAll(0);
         }
+        this.outlineReach = this.drawnBorderReach(style, width);
 
-        this.syncPlates(key, style);
+        this.syncPlates(key, style, border);
 
         for (const layer of this.shadow) {
             if (!layer.isDisposed()) {
@@ -1530,7 +1643,7 @@ export class Node implements ModelUser {
         this.shadow = NodeMesh.createShadow(
             this.context.getMeshCache(),
             { styleId: key, is2D: this.context.is2D(), size: this.size },
-            style.shape,
+            { shape: style.shape, border },
             style.shadow,
             this.#anchor as AbstractMesh,
             this.context.getScene(),
@@ -1597,6 +1710,16 @@ export class Node implements ModelUser {
             mesh.parent = this.#anchor;
             mesh.position.setAll(0);
             mesh.billboardMode = facesCamera ? FACE_THE_CAMERA : TransformNode.BILLBOARDMODE_NONE;
+            if (facesCamera) {
+                // Read each time, so a change reaches cards already drawn. ponytail: one roll per
+                // decorated node per drawn frame, as Babylon's own billboard already costs; a vertex
+                // shader billboard is the upgrade if it shows in the frame budget.
+                mesh.onAfterWorldMatrixUpdateObservable.add(() => {
+                    if (this.context.getStyles().config.behavior.node.upright) {
+                        rollToCameraUp(mesh);
+                    }
+                });
+            }
         }
     }
 
@@ -1614,25 +1737,29 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The screen pixels one scene unit is drawn as where this node is, rounded to 1/16 of a
-     * doubling, for a style whose border is in screen pixels; null for any other.
+     * The screen pixels one unit of the node's own mesh is drawn as where this node is (a scene unit times the view
+     * scale its size space draws it at), rounded to 1/16 of a doubling, for a style whose border is in screen pixels;
+     * null for any other.
      * @param style - The style the border is built from.
      * @returns The rounded scale, or null.
      */
     private screenScale(style: NodeStyleConfig): number | null {
-        return style.border?.screenWidth === undefined ? null : this.roundedPixelsPerUnit();
+        return style.border?.screenWidth === undefined ? null : this.roundedPixelsPerUnit(this.#wholeScale);
     }
 
     /**
      * The screen pixels one scene unit is drawn as where this node is, rounded to 1/16 of a doubling.
+     * @param factor - A scale to multiply it by before it is rounded.
      * @returns The rounded scale; 1 with no camera.
      */
-    private roundedPixelsPerUnit(): number {
+    private roundedPixelsPerUnit(factor = 1): number {
         const camera = this.context.getScene().activeCamera;
         // In CSS pixels, as a program drawing on a page counts them: a render pixel is a fraction
         // of one on a high-density screen.
         const ppu = camera
-            ? pixelsPerUnit(camera, this.#anchor.getAbsolutePosition()) * camera.getEngine().getHardwareScalingLevel()
+            ? pixelsPerUnit(camera, this.#anchor.getAbsolutePosition()) *
+              camera.getEngine().getHardwareScalingLevel() *
+              Math.abs(factor)
             : 0;
 
         // ponytail: the scale of the scene's root (an XR gesture's) is not divided out; a border
@@ -2583,6 +2710,9 @@ export class Node implements ModelUser {
         if (this.#wholeScale !== whole) {
             this.#wholeScale = whole;
             this.context.getNodeBatches?.()?.rescale(this);
+            // a screen-pixel border is built in the mesh's units, which the view scale sets: with the camera still,
+            // nothing else rebuilds it (#10434)
+            this.refreshScreenBorder();
         }
     }
 
@@ -3792,6 +3922,10 @@ export class Node implements ModelUser {
         }
 
         const built = this.build(fit.meshKey, fit.style);
+        // the new mesh is drawn at scale 1 until the sizing pass scales it for its size space: a view scale left from
+        // the old mesh built a screen-pixel border for a size the node is no longer drawn at (#10434). Leaving a batch
+        // builds a mesh too, but moves the old scale onto it, so the view scale is kept there.
+        this.#wholeScale = 1;
 
         // Restore the saved position to the new mesh
         this.setMeshPosition(savedPosition.x, savedPosition.y, savedPosition.z);
@@ -4463,12 +4597,19 @@ export class Node implements ModelUser {
 
         const style = this.drawnStyle;
         const shape = style?.shape;
-        const value = NodeMesh.reachOutlineOf(
-            { shape: this.fittedExtent === null ? shape : { ...shape, ...this.fittedExtent }, border: style?.border },
-            this.size,
-            source,
-        );
-        this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value };
+        const options = {
+            shape: this.fittedExtent === null ? shape : { ...shape, ...this.fittedExtent },
+            border: style?.border,
+        };
+        const value = NodeMesh.reachOutlineOf(options, this.size, source);
+        const drawn =
+            value === null
+                ? null
+                : {
+                      outline: NodeMesh.faceOf({ shape: options.shape }, this.size, source).outline,
+                      fill: NodeMesh.faceOf(options, this.size, source).outline,
+                  };
+        this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value, drawn };
         return value;
     }
 
@@ -4496,9 +4637,26 @@ export class Node implements ModelUser {
      */
     get outlineHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
         const half = this.drawnHalfExtents;
-        // only a fitted mesh (a flat shape, or one sized to its extents) is drawn in by the border's inset
-        const inset = NodeMesh.isFitted(this.drawnStyle?.shape) ? this.fillInset() : 0;
-        return inset === 0 ? half : { x: half.x + inset, y: half.y + inset, z: half.z };
+        // every mesh, fitted or kept at its own proportions, is drawn in by the border's inset (#10403)
+        const inset = this.fillInset();
+        if (inset === 0) {
+            return half;
+        }
+        // a polygon's fill is its outline drawn in by the inset on every side, not its box shrunk by it: a triangle's
+        // drawn-in fill is a smaller triangle whose box is more than the inset inside the outline's, so the outline is
+        // out from the fill by what its box is out from the fill's
+        const drawn = this.reachOutline === null ? null : this.reachOutlineBuilt?.drawn;
+        if (drawn) {
+            const own = this.#anchor.scaling;
+            const span = (points: readonly Point2[], axis: 0 | 1): number =>
+                Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
+            return {
+                x: half.x + ((span(drawn.outline, 0) - span(drawn.fill, 0)) / 2) * Math.abs(own.x),
+                y: half.y + ((span(drawn.outline, 1) - span(drawn.fill, 1)) / 2) * Math.abs(own.y),
+                z: half.z,
+            };
+        }
+        return { x: half.x + inset, y: half.y + inset, z: half.z };
     }
 
     /**

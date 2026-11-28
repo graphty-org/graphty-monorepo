@@ -11,7 +11,7 @@ import "./labelRename.css";
 import { ContextMenu, InlineRename } from "@graphty/compact-mantine";
 import { type Channel, type ChannelDescriptor, MAIN_LABEL_ID } from "@graphty/graphty-element/catalog";
 import type { LabelStyle } from "@graphty/graphty-element/schema";
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { CommandMenuItem } from "../../frame/menus";
 import { GLYPHS } from "../../glyphs";
@@ -43,6 +43,112 @@ import { setOn } from "./things";
 import { ValueButton } from "./ValueButton";
 
 /**
+ * What the Text "+" item that added a label starts it as (owner, 2026-11-28): typed words, a data or calculated value,
+ * or a formatted string.
+ */
+export type TextStart = "fixed" | "calculated" | "formatted";
+
+/**
+ * How a text source "+" just added opens: its list (of values only, for Calculated), its words' field, or its
+ * formatted string's editor.
+ * @param opensAtOnce - just added, waiting for its first value.
+ * @param opensAs - what "+" added it as.
+ * @param canFormat - whether it can hold a formatted string.
+ * @returns what opens.
+ */
+function startOf(
+    opensAtOnce: boolean,
+    opensAs: TextStart | undefined,
+    canFormat: boolean,
+): { readonly list: boolean; readonly typing: boolean; readonly valuesOnly: boolean; readonly formats: boolean } {
+    const starts = opensAtOnce ? opensAs : undefined;
+    const formats = starts === "formatted" && canFormat;
+    return {
+        list: opensAtOnce && starts !== "fixed" && !formats,
+        typing: starts === "fixed",
+        valuesOnly: starts === "calculated",
+        formats,
+    };
+}
+
+/**
+ * Whether a text source's list shows the data and calculated values alone: from Calculated, until it first closes.
+ * @param open - whether the list is open.
+ * @param initial - whether "+" added it as Calculated.
+ * @returns whether it does.
+ */
+function useValuesOnly(open: boolean, initial: boolean): boolean {
+    // on reload: fresh: request: a one-time list of values only
+    const [only, setOnly] = useState(initial);
+    useEffect(() => {
+        if (!open) {
+            setOnly(false);
+        }
+    }, [open]);
+    return only;
+}
+
+/**
+ * A source list's Fixed text and Formatted string rows, or none while it lists the values alone.
+ * @param valuesOnly - whether it lists the data and calculated values alone.
+ * @param rows - the rows' handlers.
+ * @param rows.onFixed - picks Fixed text.
+ * @param rows.onFormatted - picks Formatted string, where the label can hold one.
+ * @returns the handlers the list gets.
+ */
+function withoutWords(
+    valuesOnly: boolean,
+    rows: { readonly onFixed: () => void; readonly onFormatted: (() => void) | undefined },
+): { readonly onFixed?: () => void; readonly onFormatted?: () => void } {
+    return valuesOnly ? {} : rows;
+}
+
+/**
+ * A label "+" added as Fixed text: its words' field takes focus once the closing "+" menu has handed focus back, so
+ * typing replaces the words it shows.
+ * @param box - holds the field.
+ * @param on - whether it was added so.
+ */
+function useFocusOnStart(box: React.RefObject<HTMLElement | null>, on: boolean): void {
+    useEffect(() => {
+        if (!on) {
+            return undefined;
+        }
+        const frame = requestAnimationFrame(() => {
+            box.current?.querySelector("input")?.focus();
+        });
+        return () => {
+            cancelAnimationFrame(frame);
+        };
+    }, [box, on]);
+}
+
+/**
+ * A label "+" added as Formatted string: writes an empty formatted string once, then opens its editor.
+ * @param formats - whether it was added so and can hold one.
+ * @param onTemplate - writes the formatted string.
+ * @param onWritten - opens the editor.
+ * @param fail - reports a failed write.
+ */
+function useFormattedStart(
+    formats: boolean,
+    onTemplate: ((binding: TemplateWrite) => Promise<unknown>) | undefined,
+    onWritten: () => void,
+    fail: (error: unknown) => void,
+): void {
+    const started = useRef(false);
+    useEffect(() => {
+        if (!formats || onTemplate === undefined || started.current) {
+            return;
+        }
+        started.current = true;
+        onTemplate({ template: [""] })
+            .then(onWritten)
+            .catch(fail);
+    }, [formats, onTemplate, onWritten, fail]);
+}
+
+/**
  * The text source (R12): a field showing where the words come from, which opens today's source
  * list; Fixed text turns it into the words' own field until they are typed.
  * @param props - Component props
@@ -50,6 +156,7 @@ import { ValueButton } from "./ValueButton";
  * @param props.kind - the text thing
  * @param props.title - its name with its kind ("Node label")
  * @param props.opensAtOnce - just added: the list opens at once
+ * @param props.opensAs - what "+" added it as: its words' field, its list of values only, or its formatted string
  * @param props.words - where the words come from now, if anywhere
  * @param props.also - where the label sits, said after its source when another label reads the same one
  * @param props.onWrite - writes picked or typed words
@@ -62,6 +169,7 @@ function TextSource({
     kind,
     title,
     opensAtOnce,
+    opensAs,
     words,
     also,
     onWrite,
@@ -72,6 +180,7 @@ function TextSource({
     kind: TextThing;
     title: string;
     opensAtOnce: boolean;
+    opensAs?: TextStart;
     words: Line | undefined;
     also: string;
     onWrite: (write: { readonly value: string } | { readonly binding: DataBinding }) => Promise<unknown>;
@@ -79,10 +188,14 @@ function TextSource({
     onTemplate?: (binding: TemplateWrite) => Promise<unknown>;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
+    // What "+" added it as, while it waits for its first value.
+    const start = startOf(opensAtOnce, opensAs, onTemplate !== undefined);
     // on reload: fresh: pointer: a pop-over held open by its control
-    const [open, setOpen] = useState(opensAtOnce);
+    const [open, setOpen] = useState(start.list);
     // on reload: fresh: in flight: typed text not yet written
-    const [typing, setTyping] = useState(false);
+    const [typing, setTyping] = useState(start.typing);
+    // Added as Calculated: its list opens on the data and calculated values alone, once.
+    const valuesOnly = useValuesOnly(open, start.valuesOnly);
     // on reload: fresh: pointer: the formatting pop-over held open by its control
     const [formatting, setFormatting] = useState(false);
     const { session } = ctx;
@@ -92,22 +205,33 @@ function TextSource({
     const shown = also === "" || said === "" ? said : `${said}, ${also}`;
     const bound = words?.binding !== undefined;
     const typed = words !== undefined && !bound && words.template === undefined && typeof words.value === "string";
-    const fail = (error: unknown): void => {
-        store.set({ notice: { message: failureWords(title, "changed", error), error: true } });
-    };
+    const fail = useCallback(
+        (error: unknown): void => {
+            store.set({ notice: { message: failureWords(title, "changed", error), error: true } });
+        },
+        [store, title],
+    );
+    const openFormatting = useCallback(() => {
+        setFormatting(true);
+    }, []);
+    useFormattedStart(start.formats, onTemplate, openFormatting, fail);
+    const box = useRef<HTMLDivElement>(null);
+    useFocusOnStart(box, start.typing);
     const descriptor = shownChannel(session, ctx.side, kind.words, true);
     if (typing && descriptor !== undefined) {
         return (
-            <ValueField
-                descriptor={descriptor}
-                label={`${title} text`}
-                value={typed ? source : undefined}
-                shown={undefined}
-                onChange={(next) => {
-                    setTyping(false);
-                    onWrite({ value: String(next) }).catch(fail);
-                }}
-            />
+            <div ref={box} style={{ display: "contents" }}>
+                <ValueField
+                    descriptor={descriptor}
+                    label={`${title} text`}
+                    value={typed ? source : undefined}
+                    shown={undefined}
+                    onChange={(next) => {
+                        setTyping(false);
+                        onWrite({ value: String(next) }).catch(fail);
+                    }}
+                />
+            </div>
         );
     }
     const template = words?.templateBinding;
@@ -121,27 +245,28 @@ function TextSource({
             inUse={bound ? [words.binding.by] : []}
             fixedInForce={typed}
             formattedInForce={template !== undefined}
-            onFormatted={
-                onTemplate === undefined
-                    ? undefined
-                    : () => {
-                          setOpen(false);
-                          // A new formatted string starts from what the label draws now: its value, else its words.
-                          if (template === undefined) {
-                              onTemplate({ template: [startLine(words, source)] }).catch(fail);
-                          }
-                          requestAnimationFrame(() => {
-                              setFormatting(true);
-                          });
-                      }
-            }
-            onFixed={() => {
-                setOpen(false);
-                // The words' field opens once the closing list has handed focus back to its trigger.
-                requestAnimationFrame(() => {
-                    setTyping(true);
-                });
-            }}
+            {...withoutWords(valuesOnly, {
+                onFormatted:
+                    onTemplate === undefined
+                        ? undefined
+                        : () => {
+                              setOpen(false);
+                              // A new formatted string starts from what the label draws now: its value, else its words.
+                              if (template === undefined) {
+                                  onTemplate({ template: [startLine(words, source)] }).catch(fail);
+                              }
+                              requestAnimationFrame(() => {
+                                  setFormatting(true);
+                              });
+                          },
+                onFixed: () => {
+                    setOpen(false);
+                    // The words' field opens once the closing list has handed focus back to its trigger.
+                    requestAnimationFrame(() => {
+                        setTyping(true);
+                    });
+                },
+            })}
             onPick={(choice) => {
                 setOpen(false);
                 const proposal = propose(session, choice, kind.words);
@@ -236,6 +361,8 @@ interface LabelRowProps {
     readonly channels: readonly Channel[];
     /** Just added with "+", waiting for its source. */
     readonly pending: boolean;
+    /** What "+" added it as, while it waits for its source. */
+    readonly opensAs?: TextStart;
     /** Its Switch to, when it has kinds (a node's Label: Text or Glyph). */
     readonly member?: React.ReactNode;
     readonly removeLabel: string;
@@ -274,6 +401,7 @@ function partnersOf(style: Readonly<LabelStyle>, patch: LabelPatch): LabelPatch 
  * @param props.title - see LabelRowProps
  * @param props.channels - see LabelRowProps
  * @param props.pending - see LabelRowProps
+ * @param props.opensAs - see LabelRowProps
  * @param props.member - see LabelRowProps
  * @param props.removeLabel - see LabelRowProps
  * @param props.onRemove - see LabelRowProps
@@ -289,6 +417,7 @@ export function LabelRow({
     title,
     channels,
     pending,
+    opensAs,
     member,
     removeLabel,
     onRemove,
@@ -436,6 +565,7 @@ export function LabelRow({
                     kind={kind}
                     title={title}
                     opensAtOnce={pending && words === undefined}
+                    opensAs={opensAs}
                     words={words}
                     also={sharedWhere(ctx, kind, entry)}
                     onWrite={writeWords}

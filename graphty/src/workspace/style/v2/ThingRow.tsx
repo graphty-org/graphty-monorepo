@@ -33,7 +33,7 @@ import { familyOf, replaceUse } from "./families";
 import { ItemListEditor } from "./ItemListEditor";
 import { kindGroupOf, type KindMember } from "./kindGroups";
 import { removeEntry } from "./labelEntries";
-import { LabelRow } from "./LabelRow";
+import { LabelRow, type TextStart } from "./LabelRow";
 import { TEXT_THINGS, type TextThing } from "./labelRubric";
 import { unsetIn } from "./lineWrites";
 import { firstItemWords, ITEM_LISTS, listOf } from "./lists";
@@ -483,7 +483,8 @@ function textThingOf(
     main: Channel,
 ): TextThing | undefined {
     const own = TEXT_THINGS[ctx.side][thing.id] as TextThing | undefined;
-    if (own !== undefined || kind === undefined) {
+    // A Label row with its Tooltip preset edits the tooltip's words and style.
+    if (kind?.preset !== true && (own !== undefined || kind === undefined)) {
         return own;
     }
     return Object.values(TEXT_THINGS[ctx.side]).find((each) => each.words === main);
@@ -551,6 +552,7 @@ function othersOf(
  * @param props.pending - added with "+" and waiting for its first value
  * @param props.opening - just added: opens its pop-over on its list, or an Image's picker (design 5.1)
  * @param props.onOpened - told once it has opened
+ * @param props.opensAs - a label's: what the Text "+" item that added it starts it as
  * @param props.onCancel - takes a waiting thing away again
  * @param props.kind - the kind it draws, for a kind group's row (its channels are that kind's)
  * @param props.entry - a further label's row (labelEntries.ts): its id and its place among the labels, 2 on
@@ -563,6 +565,7 @@ export function ThingRow({
     pending,
     opening = false,
     onOpened,
+    opensAs,
     onCancel,
     kind,
     entry,
@@ -574,6 +577,7 @@ export function ThingRow({
     kind?: KindMember;
     opening?: boolean;
     onOpened?: () => void;
+    opensAs?: TextStart;
     onCancel: () => void;
     entry?: { readonly id: string; readonly n: number };
 }>): React.JSX.Element | null {
@@ -725,6 +729,7 @@ export function ThingRow({
                     title={title}
                     channels={channels}
                     pending={pending}
+                    opensAs={opensAs}
                     member={member}
                     removeLabel={removeLabel}
                     onRemove={remove}

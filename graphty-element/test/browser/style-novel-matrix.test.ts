@@ -533,6 +533,17 @@ function hullOf(m: Mounted, mesh: AbstractMesh): P2[] {
 }
 
 /**
+ * A node's parts as pixel masks of their screen hulls, in the current frame.
+ * @param m - The element.
+ * @param id - The node.
+ * @param frame - The frame's size.
+ * @returns The masks by part.
+ */
+function partMasks(m: Mounted, id: string, frame: Frame): Map<string, Mask> {
+    return new Map([...partsOf(m, id)].map(([part, meshes]) => [part, maskOf(m, meshes, frame)]));
+}
+
+/**
  * A mask of meshes' screen hulls.
  * @param m - The element.
  * @param meshes - The meshes.
@@ -800,11 +811,6 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     const full = await draw(m);
     const presented = row.renderOnDemand === "true" ? captureCanvas(m.element.graph) : null;
     const inv = inventory(m);
-    const masks = {
-        a: partsOf(m, "a"),
-        b: partsOf(m, "b"),
-        c: partsOf(m, "c"),
-    };
     const modelLayers: ModelLayer[] = m.element.session.styles
         .list()
         .filter((l) => l.enabled && l.target === "node" && l.set !== undefined)
@@ -837,6 +843,13 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     }
     const hideEdges = await addOnTop(m, hideLayers("edges"));
     const nodesFrame = await draw(m);
+    // each node's parts as pixel masks, taken in the frame they were drawn in: a mesh object can be handed to another
+    // node once layers change, so meshes are never kept past their frame
+    const masks = {
+        a: partMasks(m, "a", nodesFrame),
+        b: partMasks(m, "b", nodesFrame),
+        c: partMasks(m, "c", nodesFrame),
+    };
     const hideNodes = await addOnTop(m, hideLayers("all").slice(0, 1));
     const empty = await draw(m);
     await removeLayers(m, [...hideNodes, ...hideEdges]);
@@ -872,9 +885,9 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     }
     if (row.size === "0") {
         let px = 0;
-        for (const [part, meshes] of masks.a) {
+        for (const [part, mask] of masks.a) {
             if (part !== "label") {
-                px += meshes.reduce((sum, mesh) => sum + areaOf(hullOf(m, mesh)), 0);
+                px += area(mask);
             }
         }
         checks.push(within("size-zero-draws-nothing", "a", px, 0, 1, "projected hull area of a's meshes, device px"));
@@ -892,7 +905,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     const glowKernel = glowReachPx(m);
     const allowed = dilate(
         union(
-            [...Object.values(masks).flatMap((parts) => [...parts.values()].flat())].map((mesh) => maskOf(m, [mesh], full)),
+            Object.values(masks).flatMap((parts) => [...parts.values()]),
             full.width,
             full.height,
         ),
@@ -921,21 +934,6 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     };
     await clearState(m);
     return { result, frame: full };
-}
-
-/**
- * A polygon's area.
- * @param hull - The polygon.
- * @returns Its area.
- */
-function areaOf(hull: readonly P2[]): number {
-    let s = 0;
-    for (let i = 0; i < hull.length; i++) {
-        const [x0, y0] = hull[i];
-        const [x1, y1] = hull[(i + 1) % hull.length];
-        s += x0 * y1 - x1 * y0;
-    }
-    return Math.abs(s) / 2;
 }
 
 /**
@@ -1069,7 +1067,7 @@ async function recordOffsets(m: Mounted, frames: number, breaks: Breaks): Promis
  * parts are read: a lit body's shade is the light's, a gradient's color varies, a face or shader covers the fill.
  * @param m - The element.
  * @param row - The row.
- * @param masks - Each node's meshes by part.
+ * @param masks - Each node's parts as pixel masks.
  * @param layers - The element's layers, bottom first.
  * @param states - The states node a is in.
  * @param frame - The nodes frame (edges hidden).
@@ -1080,7 +1078,7 @@ async function recordOffsets(m: Mounted, frames: number, breaks: Breaks): Promis
 function colorChecks(
     m: Mounted,
     row: Row,
-    masks: Record<"a" | "b" | "c", Map<string, AbstractMesh[]>>,
+    masks: Record<"a" | "b" | "c", Map<string, Mask>>,
     layers: readonly ModelLayer[],
     states: ReadonlySet<string>,
     frame: Frame,
@@ -1101,11 +1099,11 @@ function colorChecks(
             continue;
         }
         const merged = mergedChannels(layers, id, id === "a" ? states : new Set());
-        const mask = (part: string): Mask => maskOf(m, parts.get(part) ?? [], frame);
+        const mask = (part: string): Mask => parts.get(part) ?? emptyMask(width, height);
         // everything another node draws, and this node's labels, faces and outline rings, may cover any pixel
         const others = union(
             [
-                ...(["a", "b", "c"] as const).filter((o) => o !== id).map((o) => maskOf(m, [...masks[o].values()].flat(), frame)),
+                ...(["a", "b", "c"] as const).filter((o) => o !== id).flatMap((o) => [...masks[o].values()]),
                 mask("label"),
                 mask("decoration"),
             ],
@@ -1142,7 +1140,7 @@ function colorChecks(
             for (let p = 0; p < region.data.length; p++) {
                 region.data[p] = core.data[p] === 1 && (fillAlpha === 1 || behindCount(p) <= 1) ? 1 : 0;
             }
-            const areas = `fill ${String(area(fill))} core ${String(area(core))} blocked ${String(area(blocked))}; ${(["a", "b", "c"] as const).map((o) => [...masks[o].entries()].map(([k, v]) => `${o}.${k}:${String(area(maskOf(m, v, frame)))}@${v.map((mesh) => { const h = hullOf(m, mesh); return h.length === 0 ? "-" : [Math.min(...h.map((q) => q[0])), Math.min(...h.map((q) => q[1])), Math.max(...h.map((q) => q[0])), Math.max(...h.map((q) => q[1]))].map((x) => x.toFixed(0)).join(","); }).join("/")}`).join(" ")).join(" ")}`;
+            const areas = `fill ${String(area(fill))} core ${String(area(core))} blocked ${String(area(blocked))}`;
             checks.push(
                 regionCheck(`fill-color`, id, frame, empty, region, areas, (p) => {
                     const stack: Paint[] = [];

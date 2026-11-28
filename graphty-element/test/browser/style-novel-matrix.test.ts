@@ -324,6 +324,7 @@ async function applyGraph(m: Mounted, row: Row): Promise<void> {
                   })
                 : Promise.resolve();
         element.background = g.background as never;
+        trace("applyGraph: loaded;");
         await loaded;
     }
     element.colorScheme = g.colorScheme;
@@ -334,18 +335,23 @@ async function applyGraph(m: Mounted, row: Row): Promise<void> {
     element.labelDeclutter = g.labelDeclutter;
     if (m.bAt !== row.overlap) {
         m.bAt = row.overlap;
+        trace("applyGraph: element.session.data.updateNodes([{ id: \"b\", value");
         await element.session.data.updateNodes([{ id: "b", values: { position: placeOfB(row) } }]);
+        trace("applyGraph: element.graph.setLayout(\"fixed\", { dim: 3 });");
         await element.graph.setLayout("fixed", { dim: 3 });
     }
     const wantFanned = row.edgeRoute === "fanned";
     if (wantFanned && m.fanned === null) {
+        trace("applyGraph: element.session.data.addEdges([{ source: \"a\", targ");
         await element.session.data.addEdges([{ source: "a", target: "c" }]);
         const edges = element.session.data.edges();
         m.fanned = edges[edges.length - 1].id;
     } else if (!wantFanned && m.fanned !== null) {
+        trace("applyGraph: element.session.data.removeEdges([m.fanned]);");
         await element.session.data.removeEdges([m.fanned]);
         m.fanned = null;
     }
+    trace("applyGraph: settle(m);");
     await settle(m);
 }
 

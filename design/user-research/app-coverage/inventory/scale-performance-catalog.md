@@ -361,7 +361,7 @@ asking the in-app AI assistant), `element-only` (in graphty-element, no way to r
 - List (id -- name -- extensions -- file styles read):
     - json -- JSON -- .json -- yes; dialects read and written: node-link (NetworkX), cytoscape
       (Cytoscape.js), jgf (JSON Graph Format), graphology, vis (vis.js), d3, obographs (OBO Graphs)
-    - csv -- CSV -- .csv .tsv .tab .edges .edgelist -- no (Gephi and Neo4j admin-import CSV recognised)
+    - csv -- CSV -- .csv .tsv .tab .edges .edgelist -- no (Gephi and Neo4j admin-import CSV recognized)
     - graphml -- GraphML -- .graphml .xml -- yes (yEd, yEd Live)
     - gexf -- GEXF -- .gexf .xml -- yes
     - gml -- GML -- .gml -- yes

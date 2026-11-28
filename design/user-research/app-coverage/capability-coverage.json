@@ -12117,7 +12117,7 @@
                 },
                 {
                     "priority": "Library parity",
-                    "text": "Report \"no match\" as a result code, distinct from an error or a cancelled run",
+                    "text": "Report \"no match\" as a result code, distinct from an error or a canceled run",
                     "status": "missing",
                     "evidence": "No pattern run"
                 },
@@ -22046,7 +22046,7 @@
             "app_evidence": [],
             "existing_tests": [],
             "uat_hint": "",
-            "gap": "Phone number normalization (country and dialling codes) as a data fix, and a per-column 'times in this column are in zone X' control at import (the element's parseZone is per side, not per column, and unexposed).",
+            "gap": "Phone number normalization (country and dialing codes) as a data fix, and a per-column 'times in this column are in zone X' control at import (the element's parseZone is per side, not per column, and unexposed).",
             "batch": "data-03",
             "usedBy": ["W97", "W100"],
             "inScopeWorkflows": ["W97", "W100"],
@@ -33097,7 +33097,7 @@
             "category": "performance",
             "status": "partial",
             "availability": ["master"],
-            "summary": "While an analysis runs the inspector shows 'Running' (or 'Queued, 2nd') with a Cancel button, Run all can be cancelled as a batch, heavy CPU work runs in a worker so the page stays responsive, and failures are worded by code. There is no percent done, no step count, no time remaining while it runs, elapsed time only in an exported Report, and layout runs show no progress at all.",
+            "summary": "While an analysis runs the inspector shows 'Running' (or 'Queued, 2nd') with a Cancel button, Run all can be canceled as a batch, heavy CPU work runs in a worker so the page stays responsive, and failures are worded by code. There is no percent done, no step count, no time remaining while it runs, elapsed time only in an exported Report, and layout runs show no progress at all.",
             "requirements": [
                 {
                     "priority": "Library parity",
@@ -33131,13 +33131,13 @@
                 },
                 {
                     "priority": "Library parity",
-                    "text": "Let the user stop any long run; a stopped run returns a distinct cancelled state and leaves the graph as it was before the run",
+                    "text": "Let the user stop any long run; a stopped run returns a distinct canceled state and leaves the graph as it was before the run",
                     "status": "partial",
                     "evidence": "Algorithm runs: RunValues.tsx:76-87 Cancel button (only when run.cancelable) and Analyze Cancel all for a batch (AnalyzePopover.tsx:97, analyze/words.ts:39). Layouts (force, Graphviz) have no stop control anywhere in graphty/src."
                 },
                 {
                     "priority": "Library parity",
-                    "text": "Report how a run ended (completed, cancelled, failed with an error code such as out of memory) and how long it took",
+                    "text": "Report how a run ended (completed, canceled, failed with an error code such as out of memory) and how long it took",
                     "status": "partial",
                     "evidence": "Failed runs are worded by code in Data > Calculated (data-place/Runs.tsx:68-70, inspector/words.ts runFailureWords); a canceled run carries no ended-how mark there; how long a run took appears only in Export > Report > Methods (\"Took: N ms\", export/report.ts:162) and only for succeeded runs"
                 },
@@ -33161,7 +33161,7 @@
                 },
                 {
                     "priority": "Must",
-                    "text": "Record each finished, failed or cancelled run (algorithm, parameters, seed, outcome) in analysis-history",
+                    "text": "Record each finished, failed or canceled run (algorithm, parameters, seed, outcome) in analysis-history",
                     "status": "partial",
                     "evidence": "Data > Calculated lists every run the element keeps except removed ones, with algorithm and settings (data-place/Runs.tsx:319); Export > Report > Methods writes algorithm, parameters, seed, duration and \"Stopped early\" for succeeded runs only (export/report.ts:45, :151-168); no history view records failed and canceled outcomes with their seed"
                 },
@@ -33750,7 +33750,7 @@
             "category": "performance",
             "status": "partial",
             "availability": ["master"],
-            "summary": "During a load the canvas shows 'Reading <project>' with live node and edge counts and a progress bar, the library warns before opening a large dataset, and network loads can be capped with honest 'capped' wording. A load cannot be cancelled, results are never marked as computed on partial data, the app offers no subset of a too-large file, and datasets past the ceiling are hidden without saying so.",
+            "summary": "During a load the canvas shows 'Reading <project>' with live node and edge counts and a progress bar, the library warns before opening a large dataset, and network loads can be capped with honest 'capped' wording. A load cannot be canceled, results are never marked as computed on partial data, the app offers no subset of a too-large file, and datasets past the ceiling are hidden without saying so.",
             "requirements": [
                 {
                     "priority": "Library parity",
@@ -60949,7 +60949,7 @@
         },
         {
             "id": "fcm-participatory-modeller",
-            "name": "FCM Participatory Modeller",
+            "name": "FCM Participatory Modeler",
             "tier": "none",
             "scope": "deferred",
             "roster": "systems-mapping-facilitator",

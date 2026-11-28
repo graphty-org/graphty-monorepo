@@ -749,7 +749,7 @@ Research: [systems-and-stakeholder-mapping-civic.md](../systems-and-stakeholder-
 | Persona                                                                                | Tier | Scope    | In-scope workflows here | Coverage here | Coverage over all of this persona's workflows |
 | -------------------------------------------------------------------------------------- | ---- | -------- | ----------------------- | ------------- | --------------------------------------------- |
 | civic-power-researcher -- Civic Power Researcher                                       | A    | in-scope | 3                       | 54%           | 54%                                           |
-| fcm-participatory-modeller -- FCM Participatory Modeller                               | none | deferred | 1                       | 48%           | 48%                                           |
+| `fcm-participatory-modeller` -- FCM Participatory Modeler                              | none | deferred | 1                       | 48%           | 48%                                           |
 | mel-theory-of-change-officer -- MEL Theory of Change Officer                           | B    | in-scope | 4                       | 55%           | 55%                                           |
 | nonprofit-operations-analyst -- Nonprofit Operations Analyst                           | A    | in-scope | 3                       | 57%           | 57%                                           |
 | participatory-systems-mapping-facilitator -- Participatory Systems Mapping Facilitator | B    | in-scope | 6                       | 53%           | 54%                                           |

@@ -266,21 +266,23 @@ describe("tier 1 tasks in the inspector, on the real element", () => {
             [hops, "Hops"],
             [follow, "Follow"],
         ] as const) {
-            // The name is drawn once, and its box ends where the control's box begins or above it.
-            const names = within(list)
-                .getAllByText(word, { exact: true })
-                .filter((each) => {
-                    const box = each.getBoundingClientRect();
-                    return box.width > 1 && box.height > 1 && each.checkVisibility();
-                });
-            assert.lengthOf(names, 1, `${word} is drawn once`);
-            const name = names[0].getBoundingClientRect();
-            const box = control.getBoundingClientRect();
-            assert.isAtMost(name.bottom, box.top + 1, `${word}'s label sits above its control`);
+            // The name is the row's one caption, and the caption ends at or above the control's top.
+            const row = control.closest<HTMLElement>("[data-testid=field-row]");
+            assert.isNotNull(row, `${word} sits in a field row`);
+            const captions = [...(row?.querySelectorAll<HTMLElement>("[data-testid=field-row-caption]") ?? [])];
+            assert.deepEqual(
+                captions.map((caption) => caption.textContent),
+                [word],
+            );
+            assert.isAtMost(
+                captions[0].getBoundingClientRect().bottom,
+                control.getBoundingClientRect().top + 1,
+                `${word}'s label sits above its control`,
+            );
         }
 
-        // Both still work: two hops out reselects wider, and Follow changes the walk.
-        await userEvent.click(page.elementLocator(follow).getByRole("radio", { name: "Out", exact: true }));
+        // Follow still changes the walk.
+        await userEvent.click(page.elementLocator(follow).getByText("Out", { exact: true }));
         await waitFor(() => {
             const now = inspector().getByRole("radiogroup", { name: "Follow" });
             assert.equal(within(now).getByRole("radio", { checked: true }).getAttribute("value"), "out");

@@ -911,6 +911,26 @@ function reloadOf(
 }
 
 /**
+ * What a load's rows offer to edit: the chrome store, the ends held while being picked, the load's
+ * columns, and the reload that writes a change.
+ * @param session - the element's session
+ * @param source - the load, or undefined
+ * @returns them
+ */
+function useLoadEdits(
+    session: GraphSession,
+    source: LoadedSource | undefined,
+): ReturnType<typeof reloadOf> & {
+    readonly store: WorkspaceStore;
+    readonly ends: ReturnType<typeof useHeldEnds>;
+    readonly attributes: ReturnType<GraphSession["data"]["attributes"]>;
+} {
+    const { store } = useWorkspace();
+    const ends = useHeldEnds(source);
+    return { store, ends, attributes: attributesOf(session, source), ...reloadOf(session, store, source) };
+}
+
+/**
  * The settings chosen when a load's rows are read, which read it again when changed: Rows are,
  * the node Id or an edge's Source and Target (on one line), and whether an id under two kinds is
  * one node. They sit in the load's Read as pop-over, and in its entry only while the ends of rows
@@ -924,10 +944,7 @@ export function ReadAsRows({
     session,
     source,
 }: Readonly<{ session: GraphSession; source: LoadedSource }>): React.JSX.Element {
-    const { store } = useWorkspace();
-    const ends = useHeldEnds(source);
-    const attributes = attributesOf(session, source);
-    const { fail, reload } = reloadOf(session, store, source);
+    const { store, ends, attributes, fail, reload } = useLoadEdits(session, source);
     const rowsAre = rowsAreOf(source, ends);
     const kinds = source.reloadable === true ? session.data.lastImport()?.kinds : undefined;
     const fixed = (side: FieldSide): React.ReactNode => {
@@ -1030,10 +1047,7 @@ export function SourceFields({
     session,
     source,
 }: Readonly<{ session: GraphSession; source: LoadedSource | undefined }>): React.JSX.Element {
-    const { store } = useWorkspace();
-    const ends = useHeldEnds(source);
-    const attributes = attributesOf(session, source);
-    const { fail, reload } = reloadOf(session, store, source);
+    const { ends, attributes, fail, reload } = useLoadEdits(session, source);
     const { totalNodes, totalEdges } = session.visibility.summary;
     if (ends !== null && source !== undefined) {
         return (

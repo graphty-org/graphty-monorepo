@@ -394,25 +394,30 @@ function nodeOf(m: Mounted, id: string): NodeFields | undefined {
  */
 function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     const ids = ["a", "b", "c"];
+    const ratio = m.element.graph.engine.getRenderWidth() / canvasOf(m.row).width;
+    // where each node is drawn, by the element's public answer, in device pixels
     const centers = new Map(
         ids.map((n) => {
-            const mesh = nodeOf(m, n)?.mesh ?? null;
-            mesh?.computeWorldMatrix(true);
-            return [n, mesh?.getAbsolutePosition().clone() ?? null] as const;
+            const at = m.element.nodeScreenPosition(n);
+            return [n, at === undefined ? null : ([at.x * ratio, at.y * ratio] as const)] as const;
         }),
     );
     const out = new Map<string, AbstractMesh[]>();
     for (const n of ids) {
         for (const [part, meshes] of fieldPartsOf(m, n)) {
             for (const mesh of meshes) {
-                const at = vertexCenter(mesh);
+                const hull = hullOf(m, mesh);
                 let owner = n;
-                let best = Infinity;
-                for (const [k, c] of centers) {
-                    const d = c === null ? Infinity : Vector3.Distance(c, at);
-                    if (d < best) {
-                        best = d;
-                        owner = k;
+                if (hull.length > 0 && part !== "label") {
+                    const cx = hull.reduce((t, q) => t + q[0], 0) / hull.length;
+                    const cy = hull.reduce((t, q) => t + q[1], 0) / hull.length;
+                    let best = Infinity;
+                    for (const [k, c] of centers) {
+                        const d = c === null ? Infinity : Math.hypot(c[0] - cx, c[1] - cy);
+                        if (d < best) {
+                            best = d;
+                            owner = k;
+                        }
                     }
                 }
                 if (owner === id) {

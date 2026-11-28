@@ -333,11 +333,9 @@ describe("the novel sweep's models", () => {
         assert.closeTo(neg.outer?.[0][0] ?? 0, 0.45, 1e-9);
     });
 
-    it("sizes a screen-space node as PER_SIZE x size over the reference of the frame's height", () => {
-        // size 6 over 50 of 360 px: 1.5 x 6 / 50 x 360 = 64.8
-        assert.closeTo(screenDiameterPx(6, 360, 50), 64.8, 1e-9);
-        // a sphere of radius 3 seen from 6: tan(asin(0.5)) / 0.5 = 1.1547
-        assert.closeTo(screenDiameterPx(6, 360, 50, 0.5), 64.8 * 1.1547005, 1e-4);
+    it("sizes a screen-space node as size over the reference of the frame's height", () => {
+        // size 6 over 50 of 360 px: 43.2
+        assert.closeTo(screenDiameterPx(6, 360, 50), 43.2, 1e-9);
     });
 
     it("adds half a pixel less for a hard edge and one more for FXAA", () => {

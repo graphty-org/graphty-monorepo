@@ -2037,24 +2037,15 @@ export function circleBands(row: Readonly<Row>, size: number): Partial<Record<"f
 }
 
 /**
- * The fill's drawn extent in device pixels under sizeSpace screen (nodeSizeSpace.ts viewSizeScale): the view's height
- * at the node's depth over the reference, so a node's PER_SIZE x size world extent is that share of the frame's
- * height. A sphere seen in perspective projects past its center plane: its silhouette's half-angle is asin(r / d),
- * not atan(r / d).
+ * A node's drawn extent in device pixels under sizeSpace screen, as nodeSizeSpace.ts documents it: "a node of size `s`
+ * covers `s / reference` of the view's height at any depth and zoom".
  * @param size - The node size.
  * @param renderHeight - Device pixels the frame is high.
  * @param reference - The layout's node screen reference.
- * @param perspective - The sphere's radius over its distance, for the silhouette correction, or 0 orthographic.
- * @returns The diameter in device pixels.
+ * @returns The extent in device pixels.
  */
-export function screenDiameterPx(size: number, renderHeight: number, reference: number, perspective = 0): number {
-    const flat = ((PER_SIZE * size) / reference) * renderHeight;
-    if (perspective <= 0) {
-        return flat;
-    }
-    // r/d -> tan(asin(r/d)) / (r/d)
-    const k = perspective;
-    return (flat * (k / Math.sqrt(1 - k * k))) / k;
+export function screenDiameterPx(size: number, renderHeight: number, reference: number): number {
+    return (size / reference) * renderHeight;
 }
 
 // ---------------------------------------------------------------------------------------------

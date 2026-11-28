@@ -35,6 +35,7 @@ import { drawnMeshes, type DrawnNode } from "../helpers/style-matrix";
 import {
     aaPx,
     allColors,
+    backgroundOf,
     type Assets,
     bandRadii,
     cameraOfRow,
@@ -78,6 +79,7 @@ import {
     screenDiameterPx,
     sizeOfRow,
     union,
+    area,
     within,
 } from "../helpers/style-novel";
 
@@ -759,18 +761,30 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         checks.push(within("state-left-clean-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
         checks.push(within("state-left-clean-frame", "frame", framesDiffer(before.frame.data, full.data), 0, 0));
     }
-    stale?.dispose();
     const hideEdges = await addOnTop(m, hideLayers("edges"));
     const nodesFrame = await draw(m);
     const hideNodes = await addOnTop(m, hideLayers("all").slice(0, 1));
     const empty = await draw(m);
     await removeLayers(m, [...hideNodes, ...hideEdges]);
+    stale?.dispose();
     if (breaks.paintBlock === true) {
         paintBlock(nodesFrame, nodesFrame.width / 2, nodesFrame.height / 2);
     }
 
     // checks on the element itself
     checks.push(...finiteChecks(m));
+    // with every node and edge hidden, a one-color background is all the frame shows: a mesh left behind that no
+    // layer hides would be read as background by every check below
+    const bg = backgroundOf(row);
+    if (bg !== null && row.shaders === "none") {
+        let stray = 0;
+        for (let p = 0; p < empty.data.length; p += 4) {
+            if (Math.abs(empty.data[p] - bg[0]) > 1 || Math.abs(empty.data[p + 1] - bg[1]) > 1 || Math.abs(empty.data[p + 2] - bg[2]) > 1) {
+                stray++;
+            }
+        }
+        checks.push(within("empty-frame-is-background", "frame", stray, 0, 0, `background ${bg.join(",")}`));
+    }
     if (presented !== null) {
         const top = { data: new Uint8Array(presented.pixels.buffer.slice(0)), width: presented.width, height: presented.height };
         if (breaks.paintBlock === true) {
@@ -1054,8 +1068,9 @@ function colorChecks(
             for (let p = 0; p < region.data.length; p++) {
                 region.data[p] = core.data[p] === 1 && (fillAlpha === 1 || behindCount(p) <= 1) ? 1 : 0;
             }
+            const areas = `fill ${String(area(fill))} core ${String(area(core))} blocked ${String(area(blocked))}`;
             checks.push(
-                regionCheck(`fill-color`, id, frame, empty, region, (p) => {
+                regionCheck(`fill-color`, id, frame, empty, region, areas, (p) => {
                     const stack: Paint[] = [];
                     if (fillAlpha < 1) {
                         if (shadow.data[p] === 1) {
@@ -1080,7 +1095,7 @@ function colorChecks(
         if (haloOn && haloColor !== null && !fx.glow && overlayPaint === null) {
             const near = union([fill, mask("border"), mask("outer"), mask("outline"), underlay, shadow], width, height);
             const band = minus(dilate(halo, -inset), union([dilate(near, inset), blocked], width, height));
-            checks.push(regionCheck("halo-color", id, frame, empty, band, () => [{ color: haloColor, alpha: haloAlpha }]));
+            checks.push(regionCheck("halo-color", id, frame, empty, band, `halo ${String(area(halo))}`, () => [{ color: haloColor, alpha: haloAlpha }]));
         }
     }
     return checks;
@@ -1141,6 +1156,7 @@ function regionCheck(
     frame: Frame,
     empty: Frame,
     region: Mask,
+    why: string,
     stack: (p: number) => Paint[],
 ): NovelCheck {
     let n = 0;
@@ -1164,7 +1180,7 @@ function regionCheck(
         }
     }
     return n < 9
-        ? { name, subject, measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: `${String(n)} pixels` }
+        ? { name, subject, measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: `${String(n)} pixels; ${why}` }
         : within(name, subject, off / n, 0, 0, `${String(n)} pixels; ${first}`);
 }
 
@@ -1205,6 +1221,14 @@ function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Br
     }
     const colors = allColors().map(([, c]) => c);
     const classes = classifyAgainst(frame.data, empty.data, colors);
+    // another node's pixels end a ray: node c paints node a's palette
+    const OTHER = -1;
+    const others = dilate(maskOf(m, ["b", "c"].flatMap((id) => [...partsOf(m, id).values()].flat()), frame), EDGE_PX);
+    for (let p = 0; p < classes.length; p++) {
+        if (others.data[p] === 1) {
+            classes[p] = OTHER;
+        }
+    }
     const idx = (c: Rgb): number => 2 + colors.findIndex((k) => k[0] === c[0] && k[1] === c[1] && k[2] === c[2]);
     const center = Vector3.Project(
         Vector3.Zero(),
@@ -1217,7 +1241,7 @@ function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Br
     const tol = EDGE_PX + aaPx(row.antialias);
     const reachPx = 4 * ppu;
     // what else lies in a ray's way ends it: node b's colors and the labels (a blended pixel at a band's edge does not)
-    const blocked = new Set<number>();
+    const blocked = new Set<number>([OTHER]);
     for (const [name, c] of allColors()) {
         if (name.startsWith("b.") || name.endsWith("label") || name.endsWith("labelBg") || name.endsWith("label2")) {
             blocked.add(idx(c));
@@ -1414,11 +1438,11 @@ if (SHARD === undefined) {
             {
                 label: "a circle with an outside border and an outer ring, in 2D",
                 c: ring,
-                reads: ["no-ink-outside-model", "fill-color", "ring-fill-within-band", "ring-border-within-band", "ring-outer-within-band", "ring-outer-outer-edge"],
+                reads: ["no-ink-outside-model", "empty-frame-is-background", "fill-color", "ring-fill-within-band", "ring-border-within-band", "ring-outer-within-band", "ring-outer-outer-edge"],
                 broken: [
                     [{ scalePart: { part: "outer", by: 1.05 } }, ["ring-outer-within-band"]],
                     [{ fillColor: [0, 0, 0] }, ["fill-color"]],
-                    [{ staleMesh: true }, ["no-ink-outside-model"]],
+                    [{ staleMesh: true }, ["empty-frame-is-background"]],
                     [{ expectMore: { "ring-outer-edge": 3 } }, ["ring-outer-outer-edge"]],
                 ],
             },
@@ -1426,7 +1450,7 @@ if (SHARD === undefined) {
                 label: "a half-transparent circle over an opaque underlay, in 2D",
                 c: translucent,
                 reads: ["no-ink-outside-model", "fill-color"],
-                broken: [[{ fillColor: [255, 255, 255] }, ["fill-color"]]],
+                broken: [[{ paintBlock: true }, ["fill-color"]]],
             },
             {
                 label: "a sphere with a halo in 3D, seen from the front",

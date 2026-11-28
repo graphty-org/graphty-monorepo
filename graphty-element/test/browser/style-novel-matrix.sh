@@ -11,7 +11,7 @@ slots=${STYLE_SLOT_DIR:-$repo/tmp/style-sweep}
 mkdir -p "$slots"
 cd "$here"
 if [ $# -eq 0 ]; then
-  run() { FC_FONTATIONS=1 ../tools/low-priority.sh pnpm exec vitest run --project=browser test/browser/style-novel-matrix.test.ts; }
+  run() { FC_FONTATIONS=1 ../tools/low-priority.sh pnpm exec vitest run --project=browser test/browser/style-novel-matrix.test.ts ${VITEST_ARGS:-}; }
 else
   index=${1:?shard index}
   count=${2:?shard count}

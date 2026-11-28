@@ -1216,8 +1216,8 @@ function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Br
     const bands = circleBands(row, sizeOfRow(row));
     const tol = EDGE_PX + aaPx(row.antialias);
     const reachPx = 4 * ppu;
-    // what else lies in a ray's way ends it: node b's and c's colors, labels, the halo's band past the rings
-    const blocked = new Set<number>([MIXED]);
+    // what else lies in a ray's way ends it: node b's colors and the labels (a blended pixel at a band's edge does not)
+    const blocked = new Set<number>();
     for (const [name, c] of allColors()) {
         if (name.startsWith("b.") || name.endsWith("label") || name.endsWith("labelBg") || name.endsWith("label2")) {
             blocked.add(idx(c));

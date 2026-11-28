@@ -394,12 +394,18 @@ function nodeOf(m: Mounted, id: string): NodeFields | undefined {
  */
 function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     const ids = ["a", "b", "c"];
-    const ratio = m.element.graph.engine.getRenderWidth() / canvasOf(m.row).width;
-    // where each node is drawn, by the element's public answer, in device pixels
+    // where each node is drawn: its body's projected center (nodeScreenPosition answers undefined for a node in a
+    // frame it was not asked about yet)
     const centers = new Map(
         ids.map((n) => {
-            const at = m.element.nodeScreenPosition(n);
-            return [n, at === undefined ? null : ([at.x * ratio, at.y * ratio] as const)] as const;
+            const body = nodeOf(m, n)?.mesh ?? null;
+            const hull = body === null ? [] : hullOf(m, body);
+            return [
+                n,
+                hull.length === 0
+                    ? null
+                    : ([hull.reduce((t, q) => t + q[0], 0) / hull.length, hull.reduce((t, q) => t + q[1], 0) / hull.length] as const),
+            ] as const;
         }),
     );
     const out = new Map<string, AbstractMesh[]>();

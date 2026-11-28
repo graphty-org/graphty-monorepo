@@ -28,15 +28,15 @@ import type { LayerSpec } from "../../src/catalog/types";
 import { operationQueueOf } from "../../src/Graph";
 import { convexHull } from "../../src/meshes/shapeOutlines";
 import { DEFAULT_NODE_SCREEN_REFERENCE } from "../../src/render/nodeSizeSpace";
-import { SKYBOX_PNG } from "../session/history/fixtures";
 import { captureCanvas } from "../helpers/frame-recorder";
 import { click, hover, nodePoint } from "../helpers/real-input";
 import { drawnMeshes, type DrawnNode } from "../helpers/style-matrix";
 import {
     aaPx,
     allColors,
-    backgroundOf,
+    area,
     type Assets,
+    backgroundOf,
     bandRadii,
     cameraOfRow,
     canvasOf,
@@ -64,8 +64,8 @@ import {
     type ModelLayer,
     mountKey,
     type NovelCase,
-    type NovelCheck,
     novelCases,
+    type NovelCheck,
     type P2,
     type Paint,
     PALETTE_A,
@@ -79,9 +79,9 @@ import {
     screenDiameterPx,
     sizeOfRow,
     union,
-    area,
     within,
 } from "../helpers/style-novel";
+import { SKYBOX_PNG } from "../session/history/fixtures";
 
 const env = import.meta.env as Record<string, string | undefined>;
 const SHARD = env.VITE_STYLE_SHARD;
@@ -195,7 +195,7 @@ async function mount(row: Row, asReference = false): Promise<Mounted> {
     element.setAttribute("render-path", r.renderPath === "objects" ? "objects" : "batched");
     element.setAttribute("antialias", r.antialias);
     document.body.appendChild(element);
-    element.pixelRatio = Number(r.dpr) as never;
+    element.pixelRatio = Number(r.dpr);
     element.renderOnDemand = r.renderOnDemand === "true";
     if (r.renderPath === "batched-past-objectRows") {
         element.limits = { objectRows: 2 };
@@ -329,8 +329,8 @@ async function applyGraph(m: Mounted, row: Row): Promise<void> {
     element.colorScheme = g.colorScheme;
     element.lighting = g.lighting as never;
     element.directed = g.directed;
-    element.selectionStyle = g.selectionStyle as never;
-    element.layoutBehavior = { node: { ...(g.sizeSpace === undefined ? {} : { sizeSpace: g.sizeSpace }) } } as never;
+    element.selectionStyle = g.selectionStyle;
+    element.layoutBehavior = { node: { ...(g.sizeSpace === undefined ? {} : { sizeSpace: g.sizeSpace }) } };
     element.labelDeclutter = g.labelDeclutter;
     if (m.bAt !== row.overlap) {
         m.bAt = row.overlap;
@@ -341,7 +341,7 @@ async function applyGraph(m: Mounted, row: Row): Promise<void> {
     if (wantFanned && m.fanned === null) {
         await element.session.data.addEdges([{ source: "a", target: "c" }]);
         const edges = element.session.data.edges();
-        m.fanned = String(edges[edges.length - 1].id);
+        m.fanned = edges[edges.length - 1].id;
     } else if (!wantFanned && m.fanned !== null) {
         await element.session.data.removeEdges([m.fanned]);
         m.fanned = null;
@@ -370,7 +370,7 @@ async function setView(m: Mounted, view: string): Promise<void> {
 async function aim(m: Mounted, row: Row): Promise<void> {
     const { width, height } = canvasOf(row);
     // the camera for the view now shown (a dimension switch draws the row's camera in the other view first)
-    await m.element.setCameraState(cameraOfRow({ ...row, view: m.view }, width / height) as never, { animate: false });
+    await m.element.setCameraState(cameraOfRow({ ...row, view: m.view }, width / height), { animate: false });
     await settle(m);
 }
 
@@ -468,24 +468,6 @@ function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
 }
 
 /**
- * The mean of a mesh's world vertices, as the frame draws them (its bounding box can disagree: node a's halo field
- * was seen with a box round node a and vertices round node c).
- * @param mesh - The mesh.
- * @returns The point.
- */
-function vertexCenter(mesh: AbstractMesh): Vector3 {
-    mesh.computeWorldMatrix(true);
-    const source = (mesh as InstancedMesh).sourceMesh ?? mesh;
-    const positions = source.getVerticesData("position") ?? [];
-    const world = mesh.getWorldMatrix();
-    const sum = Vector3.Zero();
-    for (let i = 0; i < positions.length; i += 3) {
-        sum.addInPlace(Vector3.TransformCoordinates(new Vector3(positions[i], positions[i + 1], positions[i + 2]), world));
-    }
-    return positions.length === 0 ? mesh.getAbsolutePosition() : sum.scale(3 / positions.length);
-}
-
-/**
  * Every mesh a node's fields hold, by part.
  * @param m - The element.
  * @param id - The node.
@@ -568,7 +550,7 @@ function hullOf(m: Mounted, mesh: AbstractMesh): P2[] {
     const pts = projected(m, mesh)
         .filter(([, , z]) => z > 0 && z < 1)
         .map(([x, y]): P2 => [x, y]);
-    return pts.length < 3 ? [] : (convexHull(pts as [number, number][]) as P2[]);
+    return pts.length < 3 ? [] : (convexHull(pts));
 }
 
 /**
@@ -592,6 +574,12 @@ function partMasks(m: Mounted, id: string, frame: Frame): Map<string, Mask> {
 function maskOf(m: Mounted, meshes: readonly AbstractMesh[], frame: Frame): Mask {
     const mask = emptyMask(frame.width, frame.height);
     for (const mesh of meshes) {
+        // a mesh reaching behind the camera or past the near plane is drawn clipped where no hull of its vertices
+        // in front can say: it may cover any pixel
+        if (projected(m, mesh).some(([, , z]) => !(z > 0 && z < 1))) {
+            mask.data.fill(1);
+            return mask;
+        }
         fillConvex(mask, hullOf(m, mesh));
     }
     return mask;
@@ -765,7 +753,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     // the view and the lifecycle that leads to the final state
     const other = row.view === "2d" ? "3d" : "2d";
     trace("setView(m, row.dimSwitch === \"2d-3d\" ? (row.view =");
-    await setView(m, row.dimSwitch === "2d-3d" ? (row.view === "3d" ? "2d" : "3d") : row.view);
+    await setView(m, row.dimSwitch === "2d-3d" ? other : row.view);
     if (row.dimSwitch !== "none") {
         trace("setLayers(m, layers);");
         await setLayers(m, layers);
@@ -814,7 +802,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
             await setLayers(m, layersOf(otherLook(row), ASSETS, c.extra).map((l) => l.spec));
         }
         trace("m.element.graph.setLayout(\"ngraph\", { seed: 10370 ");
-        await m.element.graph.setLayout("ngraph", { seed: 10370 } as never);
+        await m.element.graph.setLayout("ngraph", { seed: 10370 });
         if (row.motion === "restyle-during-layout") {
             trace("setLayers(m, layers, moving);");
             await setLayers(m, layers, true);
@@ -907,6 +895,9 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     if (row.state === "hovered") {
         states.add("hovered");
     }
+    // a shader with a clock (and the edge patterns it drives) draws differently in every frame: frames are compared
+    // only without one
+    const still = row.shaders === "none";
     // the fresh draw of the same final state: every layer removed and added again
     if (lifecycleOf(row)) {
         stale?.dispose();
@@ -917,7 +908,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         const again = await draw(m);
         const diff = inventoryDiff(inv, inventory(m), 1e-4);
         checks.push(within("fresh-redraw-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
-        const differ = framesDiffer(full.data, again.data);
+        const differ = still ? framesDiffer(full.data, again.data) : Number.NaN;
         checks.push(within("fresh-redraw-frame", "frame", differ, 0, 0, differ > 0 ? `differ in ${diffBox(full, again)}` : undefined));
         if (differ > 0 && SHARD !== undefined) {
             await writePng(again, `${OUT}/png/${c.id}-fresh.png`);
@@ -926,7 +917,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     if (before !== null) {
         const diff = inventoryDiff(before.inv, inventory(m), 1e-4);
         checks.push(within("state-left-clean-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
-        checks.push(within("state-left-clean-frame", "frame", framesDiffer(before.frame.data, full.data), 0, 0));
+        checks.push(within("state-left-clean-frame", "frame", still ? framesDiffer(before.frame.data, full.data) : Number.NaN, 0, 0));
     }
     trace("addOnTop(m, hideLayers(\"edges\"));");
     const hideEdges = await addOnTop(m, hideLayers("edges"));
@@ -976,20 +967,25 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         if (breaks.paintBlock === true) {
             paintBlock(top, top.width / 2, top.height / 2);
         }
-        checks.push(within("on-demand-presents", "frame", framesDiffer(top.data, full.data), 0, 0));
+        checks.push(within("on-demand-presents", "frame", still ? framesDiffer(top.data, full.data) : Number.NaN, 0, 0));
     }
     if (row.visible === "false") {
-        const left = [...partsOf(m, "a").entries()].filter(([part]) => part !== "label").length;
-        checks.push(within("hidden-node-meshes", "a", left + (breaks.expectMore?.["hidden-node-meshes"] ?? 0), 0, 0));
+        const left = [...fieldPartsOf(m, "a").entries()].filter(([part]) => part !== "label");
+        const count = left.reduce((n, [, meshes]) => n + meshes.length, 0);
+        checks.push(
+            within("hidden-node-meshes", "a", count + (breaks.expectMore?.["hidden-node-meshes"] ?? 0), 0, 0, left.map(([part, meshes]) => `${part} x${String(meshes.length)}`).join(" ")),
+        );
     }
     if (row.size === "0") {
         let px = 0;
+        const seen: string[] = [];
         for (const [part, mask] of masks.a) {
-            if (part !== "label") {
+            if (part !== "label" && area(mask) > 0) {
                 px += area(mask);
+                seen.push(`${part} ${String(area(mask))}`);
             }
         }
-        checks.push(within("size-zero-draws-nothing", "a", px, 0, 1, "projected hull area of a's meshes, device px"));
+        checks.push(within("size-zero-draws-nothing", "a", px, 0, 1, `device px of a's mesh hulls: ${seen.join(", ")}`));
     }
     if (row.renderPath === "objects" && !onWebGpu(m)) {
         checks.push(...culledChecks(m, full));
@@ -1036,7 +1032,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
         checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));
         if (c.extra.kind !== "model") {
-            checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty, breaks));
+            checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty));
         }
         checks.push(...ringChecks(m, row, nodesFrame, empty, breaks));
         const ss = screenSizeCheck(m, row, breaks);
@@ -1044,7 +1040,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
             checks.push(ss);
         }
     } else {
-        checks.push(...(await parityChecks(c, nodesFrame, empty, breaks)));
+        checks.push(...(await parityChecks(c, nodesFrame, empty)));
     }
     const result: CaseResult = {
         id: c.id,
@@ -1128,15 +1124,15 @@ function glowReachPx(m: Mounted): number {
  */
 function finiteChecks(m: Mounted): NovelCheck[] {
     const { scene } = m.element.graph;
-    let bad = 0;
+    const bad: string[] = [];
     for (const mesh of scene.meshes) {
         if (mesh.isEnabled() && !mesh.getWorldMatrix().m.every(Number.isFinite)) {
-            bad++;
+            bad.push(mesh.name);
         }
     }
     const view = scene.activeCamera?.getViewMatrix().m ?? [];
     return [
-        within("finite-mesh-matrices", "scene", bad, 0, 0),
+        within("finite-mesh-matrices", "scene", bad.length, 0, 0, bad.slice(0, 4).join(" ")),
         within("finite-view-matrix", "camera", [...view].every(Number.isFinite) ? 0 : 1, 0, 0),
     ];
 }
@@ -1153,7 +1149,8 @@ function culledChecks(m: Mounted, frame: Frame): NovelCheck[] {
     const names: string[] = [];
     for (const id of ["a", "b", "c"]) {
         for (const [part, meshes] of partsOf(m, id)) {
-            if (part === "label") {
+            // a label is placed by the label pass, a model's sub-meshes by the model loader: neither is the frustum's
+            if (part === "label" || part === "model") {
                 continue;
             }
             for (const mesh of meshes) {
@@ -1174,12 +1171,11 @@ function culledChecks(m: Mounted, frame: Frame): NovelCheck[] {
 }
 
 /**
- * Record, over `frames` drawn frames while a layout runs, how far each of node a's ring meshes' centers is from its
- * body's: the rings are built round the body, so in every frame the offset is 0.
+ * Record, over `frames` drawn frames while a layout runs, where node a's ring and plate meshes sit relative to its
+ * body in each frame (compared later with where they sit at rest).
  * @param m - The element.
  * @param frames - How many frames.
- * @param breaks - What the self-check breaks.
- * @returns The largest offset per frame, world units.
+ * @returns Each frame's offsets by part, world units.
  */
 async function recordOffsets(m: Mounted, frames: number): Promise<Map<string, Vector3>[]> {
     const { scene } = m.element.graph;
@@ -1231,7 +1227,6 @@ function ringOffsets(m: Mounted): Map<string, Vector3> {
  * @param states - The states node a is in.
  * @param frame - The nodes frame (edges hidden).
  * @param empty - The empty frame.
- * @param breaks - What the self-check breaks.
  * @returns The checks.
  */
 function colorChecks(
@@ -1242,7 +1237,6 @@ function colorChecks(
     states: ReadonlySet<string>,
     frame: Frame,
     empty: Frame,
-    breaks: Breaks,
 ): NovelCheck[] {
     const unlit = row.material === "unlit";
     const plain = ["solid", "equal-bg", "equal-border"].includes(row.fillPaint) && row.face === "none" && row.shaders !== "node-shader";
@@ -1499,7 +1493,8 @@ function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Br
                 : within(`ring-${part}-within-band`, "a", outside, 0, 0, `band ${lo.toFixed(1)}..${hi.toFixed(1)} px; seen ${seen.slice(0, 4).map(([a, b]) => `${a.toFixed(1)}..${b.toFixed(1)}`).join(" ")}`),
         );
         // the outer edge of the outermost ring this circle draws reaches its band's outer edge (nothing covers it)
-        const outermost = part === (bands.outer !== undefined && row.outer !== "negative" ? "outer" : bands.border !== undefined ? "border" : "fill");
+        const top = bands.border === undefined ? "fill" : "border";
+        const outermost = part === (bands.outer !== undefined && row.outer !== "negative" ? "outer" : top);
         if (outermost && seen.length >= 8 && !effectsOf(row).outline) {
             const edges = seen.map(([, b]) => b).sort((x, y) => x - y);
             const median = edges[Math.floor(edges.length / 2)];
@@ -1548,10 +1543,9 @@ function screenSizeCheck(m: Mounted, row: Row, breaks: Breaks): NovelCheck | nul
  * @param c - The case.
  * @param frame - The variant's nodes frame.
  * @param empty - The variant's empty frame.
- * @param breaks - What the self-check breaks.
  * @returns The checks.
  */
-async function parityChecks(c: NovelCase, frame: Frame, empty: Frame, breaks: Breaks): Promise<NovelCheck[]> {
+async function parityChecks(c: NovelCase, frame: Frame, empty: Frame): Promise<NovelCheck[]> {
     const { row } = c;
     if (lifecycleOf(row) || row.state !== "none" || row.material !== "unlit") {
         return [

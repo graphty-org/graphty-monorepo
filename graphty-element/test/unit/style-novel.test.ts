@@ -404,7 +404,8 @@ describe("the novel sweep's measures", () => {
         for (let y = 0; y < w; y++) {
             for (let x = 0; x < w; x++) {
                 const r = Math.hypot(x + 0.5 - 10.5, y + 0.5 - 10.5);
-                classes[y * w + x] = x === 18 ? 9 : r >= 4 && r < 6 ? 3 : 0;
+                const ring = r >= 4 && r < 6 ? 3 : 0;
+                classes[y * w + x] = x === 18 ? 9 : ring;
             }
         }
         const radii = bandRadii(classes, w, w, [10.5, 10.5], 3, 10, 4, new Set([9]));

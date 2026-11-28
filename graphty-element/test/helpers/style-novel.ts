@@ -799,7 +799,7 @@ export function novelCases(): NovelCase[] {
                             ...base(view),
                             shape: "sphere",
                             border: deco.includes("border") ? "outside" : "none",
-                            effects: deco === "outline" ? "outline" : deco.includes("halo") ? "halo" : "none",
+                            effects: { outline: "outline", halo: "halo", "border+halo": "halo" }[deco] ?? "none",
                         },
                         extra: { kind: "model", value: model, setup: variant },
                     });
@@ -1028,7 +1028,7 @@ export interface Assets {
  * @returns The size.
  */
 export function sizeOfRow(row: Readonly<Row>): number {
-    const base = row.size === "0.05" ? 0.05 : row.size === "0" ? 0 : 1;
+    const base = ({ "0.05": 0.05, "0": 0 } as Record<string, number>)[row.size] ?? 1;
     const screen = row.sizeSpace === "screen" || row.sizeSpace === "graph-default-screen";
     return screen ? base * NOVEL_AMOUNTS.screenSizeFactor : base;
 }
@@ -1195,8 +1195,7 @@ export function nodeSet(
         Object.assign(set, {
             "node.outerBorderWidth": A.outerWidth,
             "node.outerBorderColor": hexOf(palette.outer),
-            "node.outerBorderOffset":
-                row.outer === "abut" ? 0 : row.outer === "negative" ? A.negativeOffset : A.outerGap,
+            "node.outerBorderOffset": outerOffsetOf(row.outer),
         });
         if (row.outer === "count3") {
             set["node.outerBorderCount"] = 3;
@@ -1298,6 +1297,15 @@ export function effectsOf(row: Readonly<Row>): { halo: boolean; outline: boolean
         outline: e === "all" || e.split("+").includes("outline"),
         glow: e === "all" || e.split("+").includes("glow"),
     };
+}
+
+/**
+ * How far an outer ring starts past the border, in border units.
+ * @param outer - The outer setting.
+ * @returns The offset.
+ */
+function outerOffsetOf(outer: string): number {
+    return ({ abut: 0, negative: NOVEL_AMOUNTS.negativeOffset } as Record<string, number>)[outer] ?? NOVEL_AMOUNTS.outerGap;
 }
 
 /**
@@ -1609,18 +1617,17 @@ export interface GraphSettings {
  */
 export function graphSettingsOf(row: Readonly<Row>, assets: Assets): GraphSettings {
     const bg = backgroundOf(row);
-    const background: Record<string, unknown> =
-        row.background === "skybox"
-            ? { backgroundType: "skybox", data: assets.skybox }
-            : row.background === "dark-scheme"
-              ? { backgroundType: "color", color: "#ffffff", darkColor: hexOf(BACKGROUNDS["dark-scheme"]) }
-              : { backgroundType: "color", color: hexOf(bg ?? [255, 255, 255]) };
-    const selectionStyle: Record<string, unknown> =
-        row.selectionStyle === "scale3-opacity0.5"
-            ? { color: "#0077BB", scale: 3, opacity: 0.5, edgeColor: "#0077BB", edgeScale: 1.5, edgeOpacity: 1 }
-            : row.selectionStyle === "edge"
-              ? { color: "#0077BB", scale: 1.45, opacity: 1, edgeColor: hexOf(PALETTE_EDGE.selectionSet), edgeScale: 2, edgeOpacity: 0.5 }
-              : { color: "#0077BB", scale: 1.45, opacity: 1 };
+    const color = hexOf(bg ?? [255, 255, 255]);
+    const backgrounds: Record<string, Record<string, unknown>> = {
+        skybox: { backgroundType: "skybox", data: assets.skybox },
+        "dark-scheme": { backgroundType: "color", color: "#ffffff", darkColor: hexOf(BACKGROUNDS["dark-scheme"]) },
+    };
+    const background = backgrounds[row.background] ?? { backgroundType: "color", color };
+    const selections: Record<string, Record<string, unknown>> = {
+        "scale3-opacity0.5": { color: "#0077BB", scale: 3, opacity: 0.5, edgeColor: "#0077BB", edgeScale: 1.5, edgeOpacity: 1 },
+        edge: { color: "#0077BB", scale: 1.45, opacity: 1, edgeColor: hexOf(PALETTE_EDGE.selectionSet), edgeScale: 2, edgeOpacity: 0.5 },
+    };
+    const selectionStyle = selections[row.selectionStyle] ?? { color: "#0077BB", scale: 1.45, opacity: 1 };
     return {
         background,
         colorScheme: row.background === "dark-scheme" ? "dark" : "light",
@@ -1891,7 +1898,7 @@ export function dilate(mask: Mask, radius: number): Mask {
                     break;
                 }
             }
-            out.data[y * width + x] = grow ? (hit ? 1 : 0) : hit ? 0 : 1;
+            out.data[y * width + x] = grow === hit ? 1 : 0;
         }
     }
     return out;
@@ -2008,7 +2015,7 @@ export function rgbOfHex(value: unknown): Rgb | null {
     if (typeof value !== "string" || !value.startsWith("#")) {
         return null;
     }
-    const h = value.length === 4 ? [...value.slice(1)].map((c) => c + c).join("") : value.slice(1, 7);
+    const h = value.length === 4 ? value.slice(1).replace(/./g, (c) => c + c) : value.slice(1, 7);
     const n = Number.parseInt(h, 16);
     return Number.isNaN(n) ? null : [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -2029,7 +2036,9 @@ export function circleBands(row: Readonly<Row>, size: number): Partial<Record<"f
     const solid = ["outside", "inside", "center"].includes(row.border);
     const pos = solid ? row.border : "outside";
     const hasBorder = row.border !== "none" && row.border !== "screen";
-    const outerEdge = !hasBorder ? R : pos === "outside" ? R + w : pos === "center" ? R + w / 2 : R;
+    // the border's outer edge past the outline: all of its width outside, half centered, none inside
+    const past = ({ outside: w, center: w / 2 } as Record<string, number>)[pos] ?? 0;
+    const outerEdge = hasBorder ? R + past : R;
     const inner = outerEdge - (hasBorder ? w : 0);
     const out: Partial<Record<"fill" | "border" | "outer", [number, number][]>> = {
         fill: [[0, hasBorder ? inner : R]],
@@ -2038,7 +2047,7 @@ export function circleBands(row: Readonly<Row>, size: number): Partial<Record<"f
         out.border = [[inner, outerEdge]];
     }
     if (row.outer !== "none") {
-        const offset = (row.outer === "abut" ? 0 : row.outer === "negative" ? A.negativeOffset : A.outerGap) * PER_SIZE * size;
+        const offset = outerOffsetOf(row.outer) * PER_SIZE * size;
         const width = A.outerWidth * PER_SIZE * size;
         const count = row.outer === "count3" ? 3 : 1;
         out.outer = Array.from({ length: count }, (_, k): [number, number] => {

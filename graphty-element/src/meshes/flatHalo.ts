@@ -4,6 +4,9 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 
+import type { GraphSelectionStyleConfig } from "../config/GraphStyle";
+import type { NodeStyleConfig } from "../config/NodeStyle";
+
 /**
  * How far in front of the plane the edges lie on a 2D halo is drawn, in scene units, at most
  * (issue #7453): half a `drawOrder` step (`NodeMesh`), about five times the depth buffer's
@@ -74,8 +77,48 @@ export function applyFlatHalo(source: Mesh, shape: Mesh): number {
  * @returns The lift, in scene units.
  */
 export function flatHaloLift(halo: AbstractMesh, depthScale: number): number {
-    const front = halo instanceof InstancedMesh ? haloFrontOf(halo.sourceMesh) : undefined;
+    return halo instanceof InstancedMesh ? sourceHaloLift(halo.sourceMesh, depthScale) : 0;
+}
+
+/**
+ * {@link flatHaloLift} for a halo drawn from its source mesh by a batch.
+ * @param source - The halo's source mesh.
+ * @param depthScale - The node's scaling along the view.
+ * @returns The lift, in scene units.
+ */
+export function sourceHaloLift(source: Mesh, depthScale: number): number {
+    const front = haloFrontOf(source);
     return front !== undefined && front < 0 ? Math.min(FLAT_HALO_LIFT, (-front * Math.abs(depthScale)) / 2) : 0;
+}
+
+/**
+ * The look a node's halo is drawn in, or null when it draws none.
+ *
+ * ONE HALO, TWO SOURCES. The selection draws one on a selected node, in the configured selection style; a layer
+ * draws one on any node through the `node.halo*` channels. A node with both shows one halo: each value the layer
+ * set wins and the selection style gives the rest, and a layer's `node.halo: false` takes the halo off even a
+ * selected node.
+ * @param layer - The halo the layers painted, if any.
+ * @param base - The selection style.
+ * @param selectionDraws - Whether the selection itself draws a halo on the node.
+ * @returns The color, scale and opacity, or null.
+ */
+export function haloLookOf(
+    layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined,
+    base: GraphSelectionStyleConfig,
+    selectionDraws: boolean,
+): GraphSelectionStyleConfig | null {
+    const color = layer?.color;
+    const scale = layer?.scale !== undefined && layer.scale > 0 ? layer.scale : undefined;
+    const opacity = layer?.opacity;
+    const lookSet = color !== undefined || scale !== undefined || opacity !== undefined;
+    if (!(layer?.enabled ?? (lookSet || selectionDraws))) {
+        return null;
+    }
+
+    return lookSet
+        ? { ...base, color: color ?? base.color, scale: scale ?? base.scale, opacity: opacity ?? base.opacity }
+        : base;
 }
 
 /**
@@ -94,8 +137,9 @@ function haloFrontOf(source: Mesh): number | undefined {
  * own half-extent, so an oval 2 to 1 got a band twice as wide at the sides as at the top and bottom
  * (issue #10116). Here the band is `scale - 1` times the smallest half-extent across the face, and
  * each axis grows by that one band: a sphere's halo is unchanged, a box's sides are offset evenly,
- * and an oval's band matches at its four extremes. A depth too thin to measure (a flat shape) keeps
- * the plain multiplier. A border drawn past the outline is stepped over first, so the band shows
+ * and an oval's band matches at its four extremes. A depth too thin to measure (a flat shape, a star
+ * or a slab) keeps the node's own depth: grown, its side walls reached through the border's front
+ * face and drew halo-colored lines across the band (issue #10494). A border drawn past the outline is stepped over first, so the band shows
  * beyond it rather than under it: on a node with a wide border the whole band was hidden.
  * @param extent - The halo geometry's half-extents, in its own units.
  * @param extent.x - Across.
@@ -116,6 +160,5 @@ export function haloAxisScale(
     }
     const band = (scale - 1) * face + border;
     const grow = (half: number): number => 1 + band / half;
-    // ponytail: one band taken across x and y; a solid seen edge-on from the side keeps per-axis growth on z only.
-    return { x: grow(extent.x), y: grow(extent.y), z: extent.z > face / 4 ? grow(extent.z) : scale };
+    return { x: grow(extent.x), y: grow(extent.y), z: extent.z > face / 4 ? grow(extent.z) : 1 };
 }

@@ -1,5 +1,17 @@
 [
     {
+        "file": "test/browser/view-masks.test.ts",
+        "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
+    },
+    {
+        "file": "test/browser/view-masks-changed-rows.test.ts",
+        "reason": "Counts the mask pass's row writes on Node and Edge objects, so it names renderPath objects by hand"
+    },
+    {
+        "file": "test/browser/new-engine-places-every-node.test.ts",
+        "reason": "Counts the node walk's Node.update calls, so it names renderPath objects by hand"
+    },
+    {
         "file": "test/interactions/hover-leaves-graph-root-alone.test.ts",
         "reason": "Counts the objects path's world-matrix recomputes, set by hand"
     },

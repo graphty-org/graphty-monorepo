@@ -1,13 +1,12 @@
 import { PopoutManager, TargetTooltip } from "@graphty/compact-mantine";
 import type { GraphSession, LoadedSource, NodeId, Run } from "@graphty/graphty-element/session";
-import { ActionIcon, Anchor, ColorSwatch, Group, Menu, Stack, Tabs, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Anchor, ColorSwatch, Group, Menu, Stack, Tabs, Text } from "@mantine/core";
 import React, { useEffect, useState } from "react";
 
 import { wordsFor } from "../analyze/words";
 import type { InspectedKind } from "../commands/registry";
 import { useAttributeActions } from "../data-place/attributeActions";
 import { AttributeMenuItems } from "../data-place/MenuItems";
-import { resultItems } from "../data-place/resultItems";
 import { useSourceActions } from "../data-place/sourceActions";
 import { KIND_ICONS } from "../data-place/sourceKindIcons";
 import { SourceValues } from "../data-place/SourceValues";
@@ -33,11 +32,10 @@ import { LayerRowPanel } from "../graph-place/StyleTree";
 import { NoteList } from "../notes/NotesPlace";
 import { notesAbout } from "../notes/words";
 import { runName } from "../runWords";
-import { type SelectionMenuItem, SelectionMenuItems } from "../selection/SelectionMenu";
 import { INSPECTOR_EVENTS, useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import { useNumberFormats } from "../settings/numberFormat";
 import { NodeJoinButton } from "../source-steps/JoinButton";
-import { type InspectorTab, type ReportPin, tabFor, type WorkspaceState } from "../state/store";
+import { type InspectorTab, tabFor, type WorkspaceState } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { FolderPanel } from "../style/FolderPanel";
 import { MultiRowPanel } from "../style/MultiRowPanel";
@@ -330,39 +328,13 @@ function dataActionsOf(
 }
 
 /**
- * A node's header carries Pin and Copy id, which then sit before its "..." as Select what it
- * paints does on a style tree row.
+ * A node's header carries Pin and Copy id, which then sit before its "...".
  * @param resolved - what is inspected.
- * @param selectsPaints - whether it is a style tree row.
  * @returns the node, if one is inspected, and whether header buttons sit before the "...".
  */
-function nodeHeaderOf(
-    resolved: Resolved,
-    selectsPaints: boolean,
-): { nodeId: NodeId | undefined; buttonsLead: boolean } {
+function nodeHeaderOf(resolved: Resolved): { nodeId: NodeId | undefined; buttonsLead: boolean } {
     const nodeId = resolved.kind === "node" ? resolved.node : undefined;
-    return { nodeId, buttonsLead: selectsPaints || nodeId !== undefined };
-}
-
-/**
- * A result's Run again, Pin to report and Copy items, the same as its Data place row's.
- * @param session - the session.
- * @param store - the workspace store.
- * @param run - the inspected run, if any.
- * @param resolved - what is inspected.
- * @param pins - the results pinned to the report now.
- * @returns the items, none unless a result (not one of its groups) is inspected.
- */
-function resultActionsOf(
-    session: GraphSession,
-    store: Workspace["store"],
-    run: Run | undefined,
-    resolved: Resolved,
-    pins: readonly ReportPin[],
-): SelectionMenuItem[] {
-    return run !== undefined && (resolved.kind === "measure-row" || resolved.kind === "run-row")
-        ? resultItems(session, store, run, pins)
-        : [];
+    return { nodeId, buttonsLead: nodeId !== undefined };
 }
 
 /**
@@ -482,14 +454,14 @@ function HeaderFrom({ from }: Readonly<{ from: Header["from"] }>): React.ReactNo
 
 /**
  * The header's actions menu: the style tree's row menu for a style tree row, else the kind's
- * commands, then a result's Run again and Copy items, then the Data place's verbs.
+ * commands, then the Data place's verbs. A result's Run again, Pin and Copy items are its Data place
+ * row's alone, and a style row's Select what it paints is its row menu's alone: one path to each.
  * @param props - Component props
  * @param props.kindWord - the kind in words.
- * @param props.selectsPaints - whether a header button (Select what it paints, Pin) sits before it.
+ * @param props.selectsPaints - whether a header button (Pin) sits before it.
  * @param props.tree - the style tree.
  * @param props.treeRow - the style tree row, if it is one.
  * @param props.menu - the kind's commands.
- * @param props.resultActions - a result's Run again and Copy items, the same as its Data place row's.
  * @param props.attributeActions - the Data place's verbs.
  * @param props.moveTo - moves a style tree row into a folder.
  * @returns the menu.
@@ -500,7 +472,6 @@ function HeaderMenu({
     tree,
     treeRow,
     menu,
-    resultActions,
     attributeActions,
     moveTo,
 }: Readonly<{
@@ -509,7 +480,6 @@ function HeaderMenu({
     tree: HeaderTree["tree"];
     treeRow: HeaderTree["treeRow"];
     menu: readonly { id: string }[];
-    resultActions: readonly SelectionMenuItem[];
     attributeActions: ReturnType<typeof dataActionsOf>;
     moveTo: (row: { id: string; name: string }, folderId: string | null) => void;
 }>): React.JSX.Element {
@@ -542,7 +512,6 @@ function HeaderMenu({
                         }}
                     />
                 )}
-                <SelectionMenuItems items={resultActions} />
                 <AttributeMenuItems actions={attributeActions} />
             </Menu.Dropdown>
         </Menu>
@@ -566,7 +535,6 @@ export function Inspector(): React.JSX.Element {
     const inspected = useWorkspaceState((state) => state.inspected);
     const projectName = useWorkspaceState((state) => state.project?.name);
     const remembered = useWorkspaceState((state) => state.tabs);
-    const pins = useWorkspaceState((state) => state.reportPins);
     const [picked, setPicked] = useState<{ identity: string; tab: InspectorTab } | null>(null);
     // A link that names the tab it opens on (a layer's look opens on Style) overrides the last pick.
     const [seen, setSeen] = useState(inspected);
@@ -643,11 +611,9 @@ export function Inspector(): React.JSX.Element {
     const body = bodyOf(session, resolved, run, runDraft, onDraft, version);
     const menu = (MENUS[kindId] ?? []).flatMap((id) => registry.built(id) ?? []);
     const attributeActions = dataActionsOf(session, resolved, attributeActionsOf, sourceActionsOf);
-    const resultActions = resultActionsOf(session, store, run, resolved, pins);
-    // A style tree row's header carries Select what it paints (Figma's Select matching layers).
+    // A style tree row's header draws the tree's own glyph and menu for the row.
     const selectsPaints = kindId === "layer-row" || kindId === "folder-row";
-    const { nodeId, buttonsLead } = nodeHeaderOf(resolved, selectsPaints);
-    // ... and draws the tree's own glyph and menu for the row.
+    const { nodeId, buttonsLead } = nodeHeaderOf(resolved);
     const { tree, treeRow } = headerTreeOf(session, resolved, selectsPaints);
     const moveTo = (row: { id: string; name: string }, folderId: string | null): void => {
         const place = placeOf(tree, { id: row.id, parentId: folderId, index: 0 });
@@ -712,31 +678,15 @@ export function Inspector(): React.JSX.Element {
                                 {count(notes.length, "note")}
                             </Anchor>
                         )}
-                        {selectsPaints && (
-                            <Tooltip label="Select what it paints">
-                                <ActionIcon
-                                    variant="subtle"
-                                    size="sm"
-                                    ml="auto"
-                                    aria-label="Select what it paints"
-                                    onClick={() => {
-                                        runCommand("row.select-paints");
-                                    }}
-                                >
-                                    <GLYPHS.selection size={14} />
-                                </ActionIcon>
-                            </Tooltip>
-                        )}
                         <NodeJoinButton id={nodeId} />
                         <NodeHeaderActions id={nodeId} />
-                        {menu.length + resultActions.length + attributeActions.length > 0 && (
+                        {menu.length + attributeActions.length > 0 && (
                             <HeaderMenu
                                 kindWord={kindWord}
                                 selectsPaints={buttonsLead}
                                 tree={tree}
                                 treeRow={treeRow}
                                 menu={menu}
-                                resultActions={resultActions}
                                 attributeActions={attributeActions}
                                 moveTo={moveTo}
                             />

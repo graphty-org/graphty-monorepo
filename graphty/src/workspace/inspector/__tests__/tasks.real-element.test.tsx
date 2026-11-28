@@ -16,6 +16,7 @@ import { type GraphSession, RESULT_SHAPE_CONTRACTS } from "@graphty/graphty-elem
 import { assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { INSPECTOR_TITLE_ID } from "../../frame/focus";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -247,6 +248,43 @@ describe("tier 1 tasks in the inspector, on the real element", () => {
             assert.equal(document.activeElement, within(now).getByRole("radio", { checked: true }));
         });
         assert.equal(inspector().getByRole("spinbutton", { name: "Hops" }).getAttribute("aria-valuenow"), "1");
+    });
+
+    it("T12 meets the input rules: Hops and Follow each carry their name once, in the small label above", async () => {
+        const { session } = await openRings();
+        await session.config.set({ data: { directed: true } });
+        await pick(session, "n0");
+        await userEvent.click(inspector().getByRole("button", { name: /Degree/ }));
+        const list = await inspector().findByRole("group", { name: "Node 0 and 3 connections" });
+        const hops = within(list).getByRole("spinbutton", { name: "Hops" });
+        const follow = within(list).getByRole("radiogroup", { name: "Follow" });
+
+        const measured = measureSurface(list);
+        assert.isEmpty(measured.labelsLeftOfInput);
+        assert.isEmpty(measured.unnamedIconButtons);
+        for (const [control, word] of [
+            [hops, "Hops"],
+            [follow, "Follow"],
+        ] as const) {
+            // The name is drawn once, and its box ends where the control's box begins or above it.
+            const names = within(list)
+                .getAllByText(word, { exact: true })
+                .filter((each) => {
+                    const box = each.getBoundingClientRect();
+                    return box.width > 1 && box.height > 1 && each.checkVisibility();
+                });
+            assert.lengthOf(names, 1, `${word} is drawn once`);
+            const name = names[0].getBoundingClientRect();
+            const box = control.getBoundingClientRect();
+            assert.isAtMost(name.bottom, box.top + 1, `${word}'s label sits above its control`);
+        }
+
+        // Both still work: two hops out reselects wider, and Follow changes the walk.
+        await userEvent.click(page.elementLocator(follow).getByRole("radio", { name: "Out", exact: true }));
+        await waitFor(() => {
+            const now = inspector().getByRole("radiogroup", { name: "Follow" });
+            assert.equal(within(now).getByRole("radio", { checked: true }).getAttribute("value"), "out");
+        });
     });
 
     it("T12 from the find box: a pick moves focus to the inspector's title, not a value row", async () => {

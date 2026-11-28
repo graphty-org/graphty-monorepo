@@ -38,7 +38,8 @@ type Graph = Graphty["graph"];
 
 /**
  * Mount a graphty-element with `size` nodes on a path, its render loop stopped, a static layout,
- * and every frame the load owes already drawn, so a counted frame starts from a graph at rest.
+ * every frame the load owes already drawn and the list of what is drawn frozen, so a counted
+ * frame starts from a graph at rest.
  * @param size - The node count.
  * @returns The element.
  */
@@ -59,7 +60,18 @@ async function mount(size: number): Promise<Graphty> {
     await graph.addNodes(ids.map((id) => ({ id })));
     await graph.addEdges(ids.slice(1).map((id, at) => ({ source: ids[at], target: id })));
     await settled(graph);
-    graph.getUpdateManager().renderFrames(3);
+    const manager = graph.getUpdateManager();
+    manager.renderFrames(3);
+    // At rest includes the frozen list of what is drawn. The first quiet frame asks Babylon to
+    // freeze it, and the freeze walks every mesh (`Scene.isReady`, `_evaluateActiveMeshes`) at
+    // once when the scene is ready, or on Babylon's next 100 ms poll when a shader is still
+    // compiling. Which of the two happened decided whether that one-time walk of the whole graph
+    // landed inside a counted frame, at one size and not the other (issue #10570).
+    while (!graph.scene._activeMeshesFrozen) {
+        manager.renderFrames(1);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
     return element;
 }
 

@@ -49,7 +49,12 @@ describe("the Samples dialog", () => {
                 .map((radio) => radio.parentElement?.textContent ?? ""),
             ["All", "Samples", "Other programs", "Network", "Generated"],
         );
-        assert.strictEqual(measureSurface(group).rows, 1);
+        const tops = new Set(
+            within(group)
+                .getAllByRole("radio", { hidden: true })
+                .map((radio) => Math.round(radio.parentElement?.getBoundingClientRect().top ?? -1)),
+        );
+        assert.strictEqual(tops.size, 1, "one line");
         assert.deepEqual(measureSurface(dialog).rawMantine, [], "no unthemed Mantine input");
     });
 

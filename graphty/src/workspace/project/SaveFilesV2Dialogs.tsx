@@ -244,6 +244,33 @@ export function FileForm({
 type Keep = "copy" | "reference";
 
 /**
+ * Copy or Reference, as grouped buttons named by the label around them.
+ * @param props - Component props
+ * @param props.value - the choice now.
+ * @param props.referable - whether Reference can be chosen.
+ * @param props.onChange - takes how the source is kept.
+ * @returns the control.
+ */
+function KeepChoice({
+    value,
+    referable,
+    onChange,
+}: Readonly<{ value: Keep; referable: boolean; onChange: (kept: SourceStorage) => void }>): React.JSX.Element {
+    return (
+        <SegmentedControl
+            value={value}
+            data={[
+                { value: "copy", label: "Copy" },
+                { value: "reference", label: "Reference", disabled: !referable },
+            ]}
+            onChange={(next) => {
+                onChange(next === "reference" ? "referenced" : "embedded");
+            }}
+        />
+    );
+}
+
+/**
  * The sources' copy or reference choice, one for all; a source graphty-element says cannot be
  * referenced stays a copy, and a lone source says why.
  * @param props - Component props
@@ -268,14 +295,10 @@ function SourcesChoice({
     const only = sources.length === 1 ? sources[0] : undefined;
     return (
         <Input.Wrapper label="Sources" description={only === undefined ? undefined : refusedWords(only)}>
-            <SegmentedControl
+            <KeepChoice
                 value={all}
-                data={[
-                    { value: "copy", label: "Copy" },
-                    { value: "reference", label: "Reference", disabled: referable.length === 0 },
-                ]}
-                onChange={(value) => {
-                    const kept: SourceStorage = value === "reference" ? "referenced" : "embedded";
+                referable={referable.length > 0}
+                onChange={(kept) => {
                     onChange({ ...storage, ...Object.fromEntries(referable.map((source) => [source.id, kept])) });
                 }}
             />
@@ -313,17 +336,11 @@ function EachSource({
                             refused === undefined ? sourceDetail(source) : `${sourceDetail(source)} . ${refused}`
                         }
                     >
-                        <SegmentedControl
+                        <KeepChoice
                             value={storage[source.id] === "referenced" ? "reference" : "copy"}
-                            data={[
-                                { value: "copy", label: "Copy" },
-                                { value: "reference", label: "Reference", disabled: !source.referable },
-                            ]}
-                            onChange={(value) => {
-                                onChange({
-                                    ...storage,
-                                    [source.id]: value === "reference" ? "referenced" : "embedded",
-                                });
+                            referable={source.referable}
+                            onChange={(kept) => {
+                                onChange({ ...storage, [source.id]: kept });
                             }}
                         />
                     </Input.Wrapper>

@@ -69,7 +69,7 @@ async function saveAs(context: Parameters<NonNullable<Story["play"]>>[0]): Promi
     store.set({ dialog: SAVE_AS_DIALOG });
     const body = within(context.canvasElement.ownerDocument.body);
     const dialog = await body.findByRole("dialog", { name: "Save Ring as" });
-    await within(dialog).findByRole("textbox", { name: "Sections" });
+    await within(dialog).findByLabelText("Sections", { exact: true });
     return dialog;
 }
 
@@ -123,7 +123,7 @@ export const SaveStyleOnly: Story = {
     ...freshStore({ project: { name: "Ring", id: 1 } }),
     play: async (context) => {
         const dialog = await saveAs(context);
-        await userEvent.click(within(dialog).getByRole("textbox", { name: "Sections" }));
+        await userEvent.click(within(dialog).getByLabelText("Sections", { exact: true }));
         const body = within(context.canvasElement.ownerDocument.body);
         await userEvent.click(await body.findByRole("option", { name: "Style only" }));
         // The list closes on a click on the title, so the File line is free to click.

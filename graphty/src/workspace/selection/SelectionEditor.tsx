@@ -1175,7 +1175,7 @@ export function SelectionEditor({
                         natural ? undefined : (
                             <SegmentedControl
                                 size="xs"
-                                className="sel-card-verb"
+                                className="sel-step-verb"
                                 data-op={step.op}
                                 label={`What ${stepName(step)} does`}
                                 value={step.op}

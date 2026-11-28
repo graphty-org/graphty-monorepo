@@ -47,7 +47,7 @@ async function start(): Promise<{ store: WorkspaceStore; session: GraphSession }
 async function saveAs(title: string): Promise<HTMLElement> {
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${title} as` });
-    await within(dialog).findByRole("textbox", { name: "Sections" });
+    await within(dialog).findByLabelText("Sections", { exact: true });
     await waitFor(() => {
         assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
     });
@@ -263,10 +263,14 @@ describe("version 2 Save as, Open and report dialogs", () => {
         await waitFor(() => {
             assert.strictEqual(checkedSegment(dialog, "Sources"), "copy");
         });
+        // A click in the dialog closes the pop-over beside it; it opens again on what the dialog set.
         await segment(dialog, "Sources", "Reference");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(each, "web.csv"), "reference");
+            assert.isNull(screen.queryByRole("dialog", { name: "Each source" }));
         });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Each source", exact: true }));
+        const again = await screen.findByRole("dialog", { name: "Each source" });
+        assert.strictEqual(checkedSegment(again, "web.csv"), "reference");
     });
 
     it("lets each run rerun or restore its saved results, and opens as chosen", async () => {
@@ -283,9 +287,8 @@ describe("version 2 Save as, Open and report dialogs", () => {
         const open = await pressOpen("runs.graphty.json", file);
         // The runs are behind "...", in a pop-over beside the dialog.
         const openRuns = async (): Promise<HTMLElement> => {
-            await userEvent.click(
-                page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
-            );
+            // Its name also says when a run is set to restore.
+            await userEvent.click(page.elementLocator(open).getByRole("button", { name: /^More for this file/ }));
             return screen.findByRole("dialog", { name: "Runs" });
         };
         let runs = await openRuns();

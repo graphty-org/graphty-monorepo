@@ -339,6 +339,13 @@
     color: var(--mantine-color-red-7);
 }
 
+/* A step's verb, Add, Keep or Except, as its own grouped-buttons line: each with its glyph. */
+.sel-verb-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
 .sel-ws-gap {
     flex: 0 0 12px;
 }

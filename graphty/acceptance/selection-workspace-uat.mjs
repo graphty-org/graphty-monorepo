@@ -268,7 +268,7 @@ class Visit {
         await this.pickFirst(at, kind.label(this));
         const index = this.cards[at].steps.length;
         if (verb !== "keep") {
-            await this.step(at, index).locator(`.sel-card-verb [data-verb="${verb}"]`).click();
+            await this.step(at, index).locator(`.sel-step-verb [data-verb="${verb}"]`).click();
         }
         return this.fillStep(at, kind, verb, params);
     }

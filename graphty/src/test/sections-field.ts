@@ -13,7 +13,7 @@ import { screen } from "./test-utils";
  * @returns the list.
  */
 export async function openSections(dialog: HTMLElement): Promise<HTMLElement> {
-    await userEvent.click(page.elementLocator(dialog).getByRole("textbox", { name: "Sections", exact: true }));
+    await userEvent.click(page.elementLocator(dialog).getByLabelText("Sections", { exact: true }));
     return screen.findByRole("listbox");
 }
 

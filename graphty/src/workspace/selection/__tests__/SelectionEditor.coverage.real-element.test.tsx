@@ -242,6 +242,27 @@ describe("a style layer's workspace", () => {
         });
     });
 
+    it("+ Condition adds a Keep step, and its own grouped buttons make it Add or Except", async () => {
+        const { session, layer } = await openLayer(oneCard());
+        const ws = await openModal();
+        const [card] = await waitFor(() => {
+            assert.lengthOf(cards(), 1);
+            return cards();
+        });
+        // One button opens the field picker; no row of verb buttons does.
+        assert.isNull(within(card).queryByRole("button", { name: "Keep" }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Condition", exact: true }));
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await userEvent.keyboard("Largest component{Enter}");
+        const verb = await within(card).findByRole("radiogroup", { name: /^What .* does$/ });
+        assert.isTrue(within(verb).getByRole("radio", { name: /Keep/ }).matches(":checked"), "Keep by default");
+        await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
+        await done(ws);
+        await waitFor(() => {
+            assert.strictEqual(unionOf(session, layer.id)?.branches[0]?.steps.at(-1)?.op, "except");
+        });
+    });
+
     it("+ Card with a value that takes no test adds the card at once", async () => {
         const { session, layer } = await openLayer(oneCard());
         const ws = await openModal();

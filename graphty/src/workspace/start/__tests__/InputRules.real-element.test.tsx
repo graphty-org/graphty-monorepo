@@ -64,12 +64,12 @@ describe("the input rules on the start page and the project dialogs", () => {
         }
         assert.strictEqual(measureSurface(head).rows, 1, "search, Field and View share one line");
         assert.isNull(within(library).queryByRole("group", { name: "Field" }), "no row of field buttons");
-        const field = within(library).getByRole<HTMLInputElement>("textbox", { name: "Field" });
+        const field = within(library).getByLabelText<HTMLInputElement>("Field", { exact: true });
         assert.isNotNull(field.closest(".mantine-Select-root"), "Field is a drop-down");
         assert.strictEqual(field.value, "Any", "it shows its default");
         assert.isBelow(box(field.labels?.[0] ?? field).bottom, box(field).top + 1, "its label is above it");
 
-        await userEvent.click(page.elementLocator(library).getByRole("textbox", { name: "Field", exact: true }));
+        await userEvent.click(page.elementLocator(library).getByLabelText("Field", { exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Sports", exact: true }));
         await waitFor(() => {
             assert.deepEqual(
@@ -131,9 +131,9 @@ describe("the input rules on the start page and the project dialogs", () => {
         const session = await openBy(store, () => pickSample("Florentine families"));
         await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
         const dialog = await screen.findByRole("dialog", { name: "Save Florentine families as" });
-        const sections = await within(dialog).findByRole("textbox", { name: "Sections" });
+        const sections = await within(dialog).findByLabelText("Sections", { exact: true });
         assert.isNotNull(sections.closest(".mantine-MultiSelect-root"), "the sections are one drop-down");
-        assert.isNull(within(dialog).queryByRole("textbox", { name: "Preset" }), "the presets are in its list");
+        assert.isNull(within(dialog).queryByLabelText("Preset", { exact: true }), "the presets are in its list");
         assertRules(dialog, "Save as");
         assert.isNotNull(within(dialog).getByRole("radiogroup", { name: "File" }));
 

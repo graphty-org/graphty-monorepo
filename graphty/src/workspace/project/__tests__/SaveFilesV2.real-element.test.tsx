@@ -42,7 +42,7 @@ async function openSample(): Promise<{ store: WorkspaceStore; session: GraphSess
 async function openSaveAs(): Promise<HTMLElement> {
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${SAMPLE} as` });
-    await within(dialog).findByRole("textbox", { name: "Sections" });
+    await within(dialog).findByLabelText("Sections", { exact: true });
     // Save waits for graphty-element to say whether the choice is the project or a copy.
     await waitFor(() => {
         assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);

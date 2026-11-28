@@ -916,9 +916,9 @@ export function StepPane({
             pending={pending}
             onKeyDown={paneKeys}
             onBlur={paneBlur}
+            verb={adds}
             valueRow={
                 <>
-                    {adds}
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <ValueField
                             session={session}
@@ -1042,6 +1042,7 @@ export function StepPane({
  * @param props.pending - it waits on a run
  * @param props.onKeyDown - the pane's keys
  * @param props.onBlur - the pane's blur
+ * @param props.verb - the step's verb line (Add, Keep, Except), when it says one
  * @param props.valueRow - the value row's controls
  * @param props.state - the state word, or ""
  * @param props.test - the test
@@ -1053,6 +1054,7 @@ function CardStep({
     pending,
     onKeyDown,
     onBlur,
+    verb,
     valueRow,
     state,
     test,
@@ -1062,6 +1064,7 @@ function CardStep({
     pending: boolean;
     onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
     onBlur: (event: React.FocusEvent<HTMLElement>) => void;
+    verb?: React.ReactNode;
     valueRow: React.ReactNode;
     state: string;
     test: React.ReactNode;
@@ -1077,6 +1080,7 @@ function CardStep({
             onBlur={onBlur}
         >
             <Stack gap={6}>
+                {verb}
                 <Group gap={4} wrap="nowrap" className="sel-card-value">
                     {valueRow}
                 </Group>

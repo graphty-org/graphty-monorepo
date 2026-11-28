@@ -153,7 +153,7 @@ describe("the start screen", () => {
         renderStart();
         const library = screen.getByRole("region", { name: "Sample library" });
 
-        await userEvent.click(page.elementLocator(library).getByRole("textbox", { name: "Field", exact: true }));
+        await userEvent.click(page.elementLocator(library).getByLabelText("Field", { exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Sports", exact: true }));
 
         const tiles = within(library).getAllByRole("button", { name: /^Open the .+ sample: / });
@@ -163,7 +163,7 @@ describe("the start screen", () => {
         );
         assert.isNotNull(within(tiles[0]).getByText("Sports"));
         assert.isNotNull(within(tiles[0]).getByText("Conferences fall out of who played whom"));
-        await userEvent.click(page.elementLocator(library).getByRole("textbox", { name: "Field", exact: true }));
+        await userEvent.click(page.elementLocator(library).getByLabelText("Field", { exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Any", exact: true }));
         assert.lengthOf(
             within(library).getAllByRole("button", { name: /^Open the .+ sample: / }),

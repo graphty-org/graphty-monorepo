@@ -409,7 +409,7 @@ describe("network data from the start page", () => {
             /samples\/network-rest\.webp$/,
             "a real picture of the graph",
         );
-        await userEvent.click(page.getByRole("textbox", { name: "Field", exact: true }));
+        await userEvent.click(page.getByLabelText("Field", { exact: true }));
         assert.isNotNull(await screen.findByRole("option", { name: "Network" }), "its field filter");
     });
 

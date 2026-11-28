@@ -930,6 +930,14 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         b: partMasks(m, "b", nodesFrame),
         c: partMasks(m, "c", nodesFrame),
     };
+    // everything any mesh in the scene may cover in this frame (a node's shader draws on a mesh of its own)
+    const sceneMask = maskOf(
+        m,
+        m.element.graph.scene.meshes.filter(
+            (mesh) => mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 && !mesh.infiniteDistance && mesh.getTotalVertices() > 0,
+        ),
+        nodesFrame,
+    );
     trace("addOnTop(m, hideLayers(\"all\").slice(0, 1));");
     const hideNodes = await addOnTop(m, hideLayers("all").slice(0, 1));
     trace("draw(m);");
@@ -976,16 +984,12 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
             within("hidden-node-meshes", "a", count + (breaks.expectMore?.["hidden-node-meshes"] ?? 0), 0, 0, left.map(([part, meshes]) => `${part} x${String(meshes.length)}`).join(" ")),
         );
     }
-    if (row.size === "0") {
-        let px = 0;
-        const seen: string[] = [];
-        for (const [part, mask] of masks.a) {
-            if (part !== "label" && area(mask) > 0) {
-                px += area(mask);
-                seen.push(`${part} ${String(area(mask))}`);
-            }
-        }
-        checks.push(within("size-zero-draws-nothing", "a", px, 0, 1, `device px of a's mesh hulls: ${seen.join(", ")}`));
+    if (row.size === "0" && row.labelBox !== "fit-inside" && row.labelBox !== "fit-bounds-square" && c.extra.kind !== "model" && !row.shape.startsWith("model")) {
+        // NodeStyle shape.size: "0 is legal and draws the smallest visible node" (MIN_NODE_SIZE, a thousandth of
+        // size 1): its body covers at most a pixel; the rings, plates and halo round it keep their own widths
+        const body = masks.a.get("fill");
+        const px = body === undefined ? 0 : area(body);
+        checks.push(within("size-zero-smallest-body", "a", px, 0, 1, "device px of a's body hull"));
     }
     if (row.renderPath === "objects" && !onWebGpu(m)) {
         checks.push(...culledChecks(m, full));
@@ -1020,14 +1024,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     // checks on the pixels
     const aa = row.antialias;
     const glowKernel = glowReachPx(m);
-    const allowed = dilate(
-        union(
-            Object.values(masks).flatMap((parts) => [...parts.values()]),
-            full.width,
-            full.height,
-        ),
-        EDGE_PX + Math.max(0, aaPx(aa)) + glowKernel,
-    );
+    const allowed = dilate(sceneMask, EDGE_PX + Math.max(0, aaPx(aa)) + glowKernel);
     if (!variantOf(row)) {
         const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
         checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));

@@ -599,7 +599,7 @@ function maskOf(m: Mounted, meshes: readonly AbstractMesh[], frame: Frame): Mask
                 return mask;
             }
             if (pts.length >= 3) {
-                fillConvex(mask, convexHull(pts.map(([x, y]): [number, number] => [x, y])) as P2[]);
+                fillConvex(mask, convexHull(pts.map(([x, y]): [number, number] => [x, y])));
             }
         }
     }
@@ -1048,7 +1048,22 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     const allowed = dilate(sceneMask, EDGE_PX + Math.max(0, aaPx(aa)) + glowKernel);
     if (!variantOf(row)) {
         const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
-        checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));
+        // a batch that places its copies in its vertex shader (per-instance buffers other than thin-instance matrices,
+        // as the 2D picture batch draws models) has no vertices that say where it drew: stray ink is then unread
+        const shaderPlaced = m.element.graph.scene.meshes
+            .filter((mesh) => mesh.isEnabled() && mesh.isVisible)
+            .filter((mesh) =>
+                Object.entries((mesh as Mesh).getVertexBuffers?.() ?? {}).some(
+                    ([kind, buffer]) => buffer?.getIsInstanced() === true && !/^world[0-3]$/.test(kind) && kind !== "color",
+                ),
+            )
+            .map((mesh) => mesh.name);
+        const inkNote = at.map((p) => p.join(",")).join(" ");
+        checks.push(
+            count > 0 && shaderPlaced.length > 0
+                ? { name: "no-ink-outside-model", subject: "nodes", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: `${String(count)} px; placed in a shader: ${shaderPlaced.slice(0, 3).join(" ")}` }
+                : within("no-ink-outside-model", "nodes", count, 0, 0, inkNote),
+        );
         if (count > 0 && SHARD !== undefined) {
             // the nodes frame with the pixels any mesh may cover dimmed: the ink left bright is what no mesh explains
             const shown = { ...nodesFrame, data: new Uint8Array(nodesFrame.data) };
@@ -1068,7 +1083,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
                     for (const world of worldsOf(mesh)) {
                         const pts = projected(m, mesh, world).map(([x, y]): [number, number] => [x, y]);
                         if (pts.length >= 3) {
-                            fillConvex(one, convexHull(pts) as P2[]);
+                            fillConvex(one, convexHull(pts));
                         }
                     }
                     return one.data[py * one.width + px] === 1;

@@ -270,6 +270,16 @@ function KeepChoice({
     );
 }
 
+/** What the sources' controls are given. */
+type SourcesProps = Readonly<{
+    /** What graphty-element said of each source. */
+    sources: readonly ProjectSourceChoice[];
+    /** Each source's choice, by record id. */
+    storage: Readonly<Record<string, SourceStorage>>;
+    /** Takes the new choices. */
+    onChange: (next: Record<string, SourceStorage>) => void;
+}>;
+
 /**
  * The sources' copy or reference choice, one for all; a source graphty-element says cannot be
  * referenced stays a copy, and a lone source says why.
@@ -279,15 +289,7 @@ function KeepChoice({
  * @param props.onChange - takes the new choices.
  * @returns the control.
  */
-function SourcesChoice({
-    sources,
-    storage,
-    onChange,
-}: Readonly<{
-    sources: readonly ProjectSourceChoice[];
-    storage: Readonly<Record<string, SourceStorage>>;
-    onChange: (next: Record<string, SourceStorage>) => void;
-}>): React.JSX.Element {
+function SourcesChoice({ sources, storage, onChange }: SourcesProps): React.JSX.Element {
     const referable = sources.filter((source) => source.referable);
     const all: Keep =
         referable.length > 0 && referable.every((source) => storage[source.id] === "referenced") ? "reference" : "copy";
@@ -315,15 +317,7 @@ function SourcesChoice({
  * @param props.onChange - takes the new choices.
  * @returns the lines.
  */
-function EachSource({
-    sources,
-    storage,
-    onChange,
-}: Readonly<{
-    sources: readonly ProjectSourceChoice[];
-    storage: Readonly<Record<string, SourceStorage>>;
-    onChange: (next: Record<string, SourceStorage>) => void;
-}>): React.JSX.Element {
+function EachSource({ sources, storage, onChange }: SourcesProps): React.JSX.Element {
     return (
         <Stack gap="sm">
             {sources.map((source) => {

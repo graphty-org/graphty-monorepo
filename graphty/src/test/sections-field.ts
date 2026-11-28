@@ -5,7 +5,28 @@
 
 import { page, userEvent } from "vitest/browser";
 
-import { screen } from "./test-utils";
+import { waitFor } from "./test-utils";
+
+/**
+ * @param dialog - the Save as or Open dialog.
+ * @returns the Sections field's input.
+ */
+function sectionsInput(dialog: HTMLElement): HTMLInputElement {
+    const input = dialog.querySelector<HTMLInputElement>(".mantine-MultiSelect-root input:not([type=hidden])");
+    if (input === null) {
+        throw new Error("the dialog has no Sections field");
+    }
+    return input;
+}
+
+/**
+ * @param dialog - the Save as or Open dialog.
+ * @returns the Sections list while it is open (the list the field controls), else null.
+ */
+function openList(dialog: HTMLElement): HTMLElement | null {
+    const id = sectionsInput(dialog).getAttribute("aria-controls");
+    return id === null ? null : document.getElementById(id);
+}
 
 /**
  * Opens the Sections list.
@@ -13,8 +34,16 @@ import { screen } from "./test-utils";
  * @returns the list.
  */
 export async function openSections(dialog: HTMLElement): Promise<HTMLElement> {
-    await userEvent.click(page.elementLocator(dialog).getByLabelText("Sections", { exact: true }));
-    return screen.findByRole("listbox");
+    if (openList(dialog) === null) {
+        await userEvent.click(page.elementLocator(dialog).getByLabelText("Sections", { exact: true }));
+    }
+    return waitFor(() => {
+        const list = openList(dialog);
+        if (list === null) {
+            throw new Error("the Sections list is not open");
+        }
+        return list;
+    });
 }
 
 /**
@@ -23,9 +52,9 @@ export async function openSections(dialog: HTMLElement): Promise<HTMLElement> {
  * @param name - the section's or preset's name, as the list says it.
  */
 export async function pickSection(dialog: HTMLElement, name: string): Promise<void> {
-    await openSections(dialog);
+    const list = await openSections(dialog);
     // A section's line also says what it holds; "Style" is never the preset "Style only".
-    await userEvent.click(page.getByRole("listbox").getByRole("option", { name: new RegExp(`^${name}(?! only)`) }));
+    await userEvent.click(page.elementLocator(list).getByRole("option", { name: new RegExp(`^${name}(?! only)`) }));
     await closeSections(dialog);
 }
 
@@ -34,7 +63,7 @@ export async function pickSection(dialog: HTMLElement, name: string): Promise<vo
  * @param dialog - the Save as or Open dialog.
  */
 export async function closeSections(dialog: HTMLElement): Promise<void> {
-    if (screen.queryByRole("listbox") !== null) {
+    if (openList(dialog) !== null) {
         await userEvent.click(page.elementLocator(dialog).getByRole("heading", { level: 2 }));
     }
 }

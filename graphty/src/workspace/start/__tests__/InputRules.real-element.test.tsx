@@ -38,7 +38,10 @@ function box(element: Element): DOMRect {
  * @param what - what it is, for the messages.
  */
 function assertRules(surface: HTMLElement, what: string): void {
-    const measured = measureSurface(surface);
+    // A dialog's or pop-over's header (its title, "..." and close) is no line.
+    const measured = measureSurface(surface, {
+        ignore: ".mantine-Modal-header, .cm-popout-close, .cm-popout-actions, .cm-popout-header",
+    });
     assert.isAtMost(measured.rows, MAX_ROWS, `${what}: at most six lines`);
     assert.deepEqual(measured.labelsLeftOfInput, [], `${what}: no label left of its input`);
     assert.deepEqual(measured.unnamedIconButtons, [], `${what}: every icon button is named`);
@@ -82,7 +85,9 @@ describe("the input rules on the start page and the project dialogs", () => {
 
         const view = within(library).getByRole("radiogroup", { name: "View" });
         assert.isNotNull(view.closest(".mantine-SegmentedControl-root") ?? view, "View is grouped buttons");
-        await userEvent.click(page.elementLocator(view).getByText("List", { exact: true }));
+        // The keys walk the grouped buttons, as a radio group's do.
+        within(view).getByRole("radio", { name: "Grid", hidden: true }).focus();
+        await userEvent.keyboard("{ArrowRight}");
         await waitFor(() => {
             assert.strictEqual(library.querySelector(".ws-land-samples")?.getAttribute("data-view"), "list");
         });

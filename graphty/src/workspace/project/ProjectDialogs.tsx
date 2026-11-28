@@ -121,7 +121,7 @@ function KeepAssetRow({
     return (
         <Input.Wrapper
             label={
-                <Group justify="space-between" wrap="nowrap" gap="xs">
+                <Group component="span" justify="space-between" wrap="nowrap" gap="xs">
                     <Text span inherit truncate>
                         {name}
                     </Text>

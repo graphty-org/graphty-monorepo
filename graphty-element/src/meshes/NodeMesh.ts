@@ -1245,8 +1245,8 @@ export class NodeMesh {
         const pad = (halo?.padding ?? 0) * perSize;
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
-        // a solid's fill drawn in by a centered or inside border is outlined at its plain size (solidOutline)
-        const reach = pad;
+        // a solid's fill drawn in by a centered or inside border is outlined at its plain size (solidOutline), so the
+        // plate grows the plain solid's outline
         const instance = cache.get(`node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}`, () => {
             const own = halo?.shape;
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
@@ -1265,7 +1265,7 @@ export class NodeMesh {
                 );
             } else {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
-                outline = plateOutline(nodeOutline, reach);
+                outline = plateOutline(nodeOutline, pad);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1283,7 +1283,7 @@ export class NodeMesh {
                 mesh.refreshBoundingInfo();
             }
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, reach)));
+                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, pad)));
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
 

@@ -7092,6 +7092,10 @@ export const NodeStyle: z.ZodObject<{
             "stacked-bar": "stacked-bar";
             cells: "cells";
         }>>;
+        place: z.ZodOptional<z.ZodEnum<{
+            replace: "replace";
+            over: "over";
+        }>>;
         values: z.ZodOptional<z.ZodString>;
         colors: z.ZodOptional<z.ZodString>;
         min: z.ZodOptional<z.ZodNumber>;

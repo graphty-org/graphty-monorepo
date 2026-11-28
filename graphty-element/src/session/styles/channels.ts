@@ -318,6 +318,9 @@ type NodeImageAutoSizeValue = NonNullable<NonNullable<NodeStyleConfig["image"]>[
 type NodeImageClipValue = NonNullable<NonNullable<NodeStyleConfig["image"]>["clip"]>;
 /** Which way a node's stripes follow one another. */
 type NodeStripeDirectionValue = NonNullable<NonNullable<NodeStyleConfig["stripes"]>["direction"]>;
+/** Whether a node's chart is drawn over its shape or in place of it (`node.chartPlace`). */
+type NodeChartPlaceValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["place"]>;
+
 /** What a node's chart draws (`node.chartKind`). */
 type NodeChartKindValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["kind"]>;
 /** How a curved edge is drawn through its bends (`edge.bendCurve`): corners rounded, or through the midpoints. */
@@ -551,6 +554,7 @@ export interface ChannelValues {
     "node.stripeSize": number;
     "node.stripeFrame": string;
     "node.chartKind": NodeChartKindValue;
+    "node.chartPlace": NodeChartPlaceValue;
     "node.chartValues": string;
     "node.chartColors": string;
     "node.chartMin": number;
@@ -1200,6 +1204,9 @@ const NODE_STRIPE_DIRECTION_VALUES: readonly NodeStripeDirectionValue[] = ["down
 /** What a node's chart draws. */
 const NODE_CHART_KIND_VALUES: readonly NodeChartKindValue[] = ["bar", "stacked-bar", "line", "box", "cells"];
 
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_VALUES: readonly NodeChartPlaceValue[] = ["over", "replace"];
+
 const NODE_GROUP_CAVEAT =
     "How a group drawn round its members (a node other nodes name as their parent, with no box of its own) is " +
     "sized, as a Cytoscape.js compound parent is: its members' box, their labels counted with " +
@@ -1223,6 +1230,13 @@ const NODE_CHART_CAVEAT =
     "`node.chartGap` between them, both shares of that side. `node.chartLineWidth` is a line's and a " +
     "whisker's width, `node.chartBorderWidth` and `node.chartBorderColor` a bar's and a box's outline, and " +
     "`node.chartBackgroundColor` at `node.chartBackgroundOpacity` fills the plot box under the chart (unset, none).";
+
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_CAVEAT =
+    '`node.chartPlace` "over" (the default) draws the chart over the node\'s shape; "replace" draws it in place ' +
+    "of the shape: the node becomes a rectangle the size of the chart's box (`node.chartSize`, `node.chartWidth`, " +
+    "`node.chartHeight` times the node's size), filled in the node's color under the chart, and its border, halo " +
+    "and edge ends follow that rectangle. `node.chartOffsetX` / `-Y` are not used, since the chart is the node.";
 
 const NODE_PIE_CAVEAT =
     "A pie chart over the node's face: `node.pieColors` are CSS colors separated by spaces, one slice " +
@@ -3667,6 +3681,19 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "chart.kind",
         renderable: true,
         caveat: NODE_CHART_CAVEAT,
+    },
+    "node.chartPlace": {
+        channel: "node.chartPlace",
+        target: "node",
+        plainName: "Node Chart Place",
+        shortName: "Chart place",
+        group: "shape",
+        default: "over",
+        accepts: "enum",
+        values: NODE_CHART_PLACE_VALUES,
+        stylePath: "chart.place",
+        renderable: true,
+        caveat: NODE_CHART_PLACE_CAVEAT,
     },
     "node.chartValues": {
         channel: "node.chartValues",

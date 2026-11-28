@@ -613,16 +613,22 @@ export interface NovelCase {
  * @param seed - The seed.
  * @returns The fill.
  */
-function filler(seed: number): (n: number) => Row {
+function filler(seed: number, still: readonly Dim[] = []): (n: number) => Row {
     const next = random(seed);
     return () => {
         const row = Object.fromEntries(DIM_NAMES.map((d) => [d, DIMS[d][Math.floor(next() * DIMS[d].length)]])) as Row;
-        for (const d of MOUNT_DIMS) {
+        for (const d of [...MOUNT_DIMS, ...still]) {
             row[d] = DIMS[d][0];
         }
         return row;
     };
 }
+
+/**
+ * The dimensions the parity family holds at their first value outside its group: parity draws one final state on two
+ * elements, and a lifecycle (restyles, switches, a layout, input) cannot be replayed on the reference.
+ */
+const PARITY_STILL: readonly Dim[] = ["restyle", "dimSwitch", "motion", "state", "layers"];
 
 /** Every arrowHead type the element draws (EdgeArrowTypes but none), and the E1 extras. */
 export const ARROW_TYPES = [
@@ -731,7 +737,7 @@ export function novelCases(): NovelCase[] {
     });
     Object.entries(GROUPS).forEach(([g, dims], k) => {
         const index = k + 1;
-        coveringRows(dims, 3, 10370 + index, filler(20000 + index)).forEach((row, n) => {
+        coveringRows(dims, 3, 10370 + index, filler(20000 + index, g === "G7" ? PARITY_STILL : [])).forEach((row, n) => {
             cases.push({ id: `${FAMILY_NAMES[g]}-${pad(n)}`, family: FAMILY_NAMES[g], row, extra: {} });
         });
     });

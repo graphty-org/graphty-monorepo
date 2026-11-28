@@ -1618,9 +1618,9 @@ function screenSizeCheck(m: Mounted, row: Row, breaks: Breaks): NovelCheck | nul
  */
 async function parityChecks(c: NovelCase, frame: Frame, empty: Frame): Promise<NovelCheck[]> {
     const { row } = c;
-    if (lifecycleOf(row) || row.state !== "none" || row.material !== "unlit") {
+    if (lifecycleOf(row) || row.state !== "none") {
         return [
-            { name: "path-parity", subject: "frame", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: "a lifecycle, state or lit case is not drawn on the reference" },
+            { name: "path-parity", subject: "frame", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note: "a lifecycle or state case is not replayed on the reference" },
         ];
     }
     const variant = current;

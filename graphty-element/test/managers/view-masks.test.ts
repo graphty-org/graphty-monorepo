@@ -63,6 +63,48 @@ function fakeNode(index: number): FakeNode {
     return node;
 }
 
+/** An edge as the mask pass sees it, on the same terms. */
+interface FakeEdge {
+    index: number;
+    visible: boolean;
+    selected: boolean;
+    visibleWrites: number;
+    isRenderVisible(): boolean;
+    setRenderVisible(next: boolean): boolean;
+    setSelected(next: boolean): boolean;
+}
+
+/**
+ * Build an edge that behaves like the real one.
+ * @param index - The dense edge index.
+ * @returns The fake.
+ */
+function fakeEdge(index: number): FakeEdge {
+    const edge: FakeEdge = {
+        index,
+        visible: true,
+        selected: false,
+        visibleWrites: 0,
+        isRenderVisible: () => edge.visible,
+        setRenderVisible: (next) => {
+            if (edge.visible === next) {
+                return false;
+            }
+
+            edge.visible = next;
+            edge.visibleWrites += 1;
+            return true;
+        },
+        setSelected: (next) => {
+            const changed = edge.selected !== next;
+            edge.selected = next;
+            return changed;
+        },
+    };
+
+    return edge;
+}
+
 /**
  * A mask over the ids given, with everything in the set.
  * @param ids - The ids, in row order.
@@ -77,13 +119,13 @@ function fullMask<TId>(ids: readonly TId[]): ElementMask<TId> {
 }
 
 /**
- * An UpdateManager over fake nodes and no edges. The mask pass reaches the data manager and the
+ * An UpdateManager over fake nodes and edges. The mask pass reaches the data manager and the
  * scene's observables, and nothing else.
  * @param nodes - The nodes, by id.
+ * @param edges - The edges, by id.
  * @returns The manager.
  */
-function managerOver(nodes: Map<string, FakeNode>): UpdateManager {
-    const edges = new Map();
+function managerOver(nodes: Map<string, FakeNode>, edges: Map<string, FakeEdge>): UpdateManager {
     const dataManager = {
         nodes,
         edges,
@@ -104,13 +146,18 @@ function managerOver(nodes: Map<string, FakeNode>): UpdateManager {
 }
 
 /**
- * Masks over a node mask, with an empty edge mask.
+ * Masks over a node mask and an edge mask.
  * @param nodeMask - The node mask.
- * @param bind - Which of the two the mask is bound as.
+ * @param edgeMask - The edge mask.
+ * @param bind - Which of the two the masks are bound as.
  * @returns The masks.
  */
-function masksOf(nodeMask: ElementMask<NodeId>, bind: readonly ("selection" | "visibility")[]): ViewMasks {
-    const source = { nodes: () => nodeMask, edges: () => fullMask<EdgeId>([]) };
+function masksOf(
+    nodeMask: ElementMask<NodeId>,
+    edgeMask: ElementMask<EdgeId>,
+    bind: readonly ("selection" | "visibility")[],
+): ViewMasks {
+    const source = { nodes: () => nodeMask, edges: () => edgeMask };
     return Object.fromEntries(bind.map((name) => [name, source]));
 }
 
@@ -122,11 +169,11 @@ describe("UpdateManager view-mask guards no element reaches", () => {
             ["c", fakeNode(2)],
             ["orphan", fakeNode(INVALID_INDEX)],
         ]);
-        const manager = managerOver(nodes);
+        const manager = managerOver(nodes, new Map());
         const nodeMask = fullMask<NodeId>(["a", "b", "c"]);
         nodeMask.clear();
 
-        manager.bindViewMasks(masksOf(nodeMask, ["selection", "visibility"]));
+        manager.bindViewMasks(masksOf(nodeMask, fullMask<EdgeId>([]), ["selection", "visibility"]));
         manager.syncViewMasks();
 
         assert.equal(nodes.get("orphan")?.state, "visible");
@@ -139,21 +186,28 @@ describe("UpdateManager view-mask guards no element reaches", () => {
             ["a", fakeNode(0)],
             ["b", fakeNode(1)],
         ]);
-        const manager = managerOver(nodes);
+        const edges = new Map([["a:b", fakeEdge(0)]]);
+        const manager = managerOver(nodes, edges);
         const nodeMask = fullMask<NodeId>(["a", "b"]);
+        const edgeMask = fullMask<EdgeId>(["a:b"]);
         nodeMask.delete(0);
+        edgeMask.delete(0);
 
-        manager.bindViewMasks(masksOf(nodeMask, ["visibility"]));
+        manager.bindViewMasks(masksOf(nodeMask, edgeMask, ["visibility"]));
         manager.syncViewMasks();
         assert.equal(nodes.get("a")?.state, "hidden");
+        assert.isFalse(edges.get("a:b")?.visible);
 
         // New render objects, which start drawn, under masks whose versions did not move.
         nodes.set("a", fakeNode(0));
+        edges.set("a:b", fakeEdge(0));
         manager.invalidateViewMasks();
         manager.syncViewMasks();
 
         assert.equal(nodes.get("a")?.state, "hidden");
         assert.equal(nodes.get("a")?.stateWrites, 1);
+        assert.isFalse(edges.get("a:b")?.visible);
+        assert.equal(edges.get("a:b")?.visibleWrites, 1);
     });
 
     it("unbinding draws the whole graph again", () => {
@@ -161,13 +215,23 @@ describe("UpdateManager view-mask guards no element reaches", () => {
             ["a", fakeNode(0)],
             ["b", fakeNode(1)],
         ]);
-        const manager = managerOver(nodes);
+        const edges = new Map([["a:b", fakeEdge(0)]]);
+        const manager = managerOver(nodes, edges);
         const nodeMask = fullMask<NodeId>(["a", "b"]);
+        const edgeMask = fullMask<EdgeId>(["a:b"]);
         nodeMask.clear();
+        edgeMask.clear();
 
-        manager.bindViewMasks(masksOf(nodeMask, ["selection", "visibility"]));
+        // Selected: everything, in masks of their own, so unbinding has a highlight to take away.
+        manager.bindViewMasks({
+            ...masksOf(nodeMask, edgeMask, ["visibility"]),
+            ...masksOf(fullMask<NodeId>(["a", "b"]), fullMask<EdgeId>(["a:b"]), ["selection"]),
+        });
         manager.syncViewMasks();
         assert.equal(nodes.get("a")?.state, "hidden");
+        assert.isFalse(edges.get("a:b")?.visible);
+        assert.isTrue(nodes.get("a")?.selected);
+        assert.isTrue(edges.get("a:b")?.selected);
 
         manager.bindViewMasks(null);
         manager.syncViewMasks();
@@ -177,6 +241,11 @@ describe("UpdateManager view-mask guards no element reaches", () => {
         for (const node of nodes.values()) {
             assert.equal(node.state, "visible");
             assert.isFalse(node.selected);
+        }
+
+        for (const edge of edges.values()) {
+            assert.isTrue(edge.visible);
+            assert.isFalse(edge.selected);
         }
     });
 });

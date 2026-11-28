@@ -247,6 +247,20 @@ describe("the renderer follows the view masks", () => {
         assert.strictEqual(nodeOf(element, "b").getRenderState(), "visible");
     });
 
+    it("draws a node added under a filter that leaves it out as hidden, though the mask's members did not move", async () => {
+        const element = await pathElement();
+        await element.session.visibility.set({ kind: "member", of: { nodes: ["a", "b", "c"] } });
+        await drawn(element);
+
+        // A new render object starts drawn; the mask only grows by a row outside its set (issue #2953).
+        await element.session.data.addNodes([{ id: "d" }]);
+        await drawn(element);
+
+        assert.isFalse(element.session.visibility.isVisible("d"));
+        assert.strictEqual(nodeOf(element, "d").getRenderState(), "hidden");
+        assert.strictEqual(nodeOf(element, "a").getRenderState(), "visible");
+    });
+
     it("draws the whole graph again once the filter and the selection are cleared", async () => {
         const element = await pathElement();
         await element.session.visibility.set({ kind: "member", of: { nodes: [] } });

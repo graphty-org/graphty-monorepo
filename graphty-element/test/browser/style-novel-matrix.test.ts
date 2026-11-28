@@ -1822,7 +1822,15 @@ if (SHARD === undefined) {
     if (env.VITE_STYLE_PILOT !== undefined) {
         cases = pilotOf(cases, Number(env.VITE_STYLE_PILOT));
     }
-    if (env.VITE_STYLE_CASES === undefined) {
+    if (env.VITE_STYLE_ROWS !== undefined) {
+        // a reduction: cases made from a named case's row with some values set, each `{ id, base, set }`
+        const rows = JSON.parse(env.VITE_STYLE_ROWS) as { id: string; base: string; set: Partial<Row> }[];
+        cases = rows.map((r) => {
+            const from = novelCases().find((k) => k.id === r.base);
+            assert.isDefined(from, `case ${r.base}`);
+            return { id: r.id, family: from.family, row: { ...from.row, ...r.set }, extra: from.extra };
+        });
+    } else if (env.VITE_STYLE_CASES === undefined) {
         cases = cases.filter((_, i) => i % SHARDS === index);
     } else {
         const wanted = new Set(env.VITE_STYLE_CASES.split(","));

@@ -1068,7 +1068,7 @@ function colorChecks(
             for (let p = 0; p < region.data.length; p++) {
                 region.data[p] = core.data[p] === 1 && (fillAlpha === 1 || behindCount(p) <= 1) ? 1 : 0;
             }
-            const areas = `fill ${String(area(fill))} core ${String(area(core))} blocked ${String(area(blocked))}`;
+            const areas = `fill ${String(area(fill))} core ${String(area(core))} blocked ${String(area(blocked))}; ${(["a", "b", "c"] as const).map((o) => [...masks[o].entries()].map(([k, v]) => `${o}.${k}:${String(area(maskOf(m, v, frame)))}`).join(" ")).join(" ")}`;
             checks.push(
                 regionCheck(`fill-color`, id, frame, empty, region, areas, (p) => {
                     const stack: Paint[] = [];

@@ -408,6 +408,11 @@ export interface WorkspaceState {
      */
     readonly labelsAvoid: boolean;
     /**
+     * Graph settings, Canvas, Marks: keep a node's chart, picture and pie the same way up on screen as
+     * the 3D camera orbits (graphty-element's `layoutBehavior.node.upright`). On by default.
+     */
+    readonly keepUpright: boolean;
+    /**
      * Graph settings, Labels: how node labels draw their words (graphty-element's `labels.labelText`):
      * "canvas", each label on its own canvas, or "glyphs", plain labels from one shared atlas. Null is
      * unset: the element's own default.
@@ -662,6 +667,7 @@ export const ON_RELOAD = {
     textNext: "fresh: request: a one-time request the Style tab clears",
     shaderNext: "fresh: request: a one-time request the Style tab clears",
     labelsAvoid: "kept",
+    keepUpright: "kept",
     labelText: "kept",
     labelSampleCell: "kept",
     layoutShownOnly: "kept",
@@ -835,6 +841,7 @@ const INITIAL: WorkspaceState = {
     textNext: null,
     shaderNext: null,
     labelsAvoid: false,
+    keepUpright: true,
     labelText: null,
     labelSampleCell: null,
     layoutShownOnly: true,

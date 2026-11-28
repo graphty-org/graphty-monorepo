@@ -145,7 +145,6 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
     );
 }
 
-
 /**
  * The paint a row past `limits.objectRows` is drawn with: its own, less everything no batch draws
  * (a border, an outline, a model, a picture, a label or tooltip), so a batch draws it as a plain body.

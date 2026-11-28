@@ -284,6 +284,7 @@ export function GraphSettingsV2(): React.JSX.Element | null {
     useProjectVersion(session);
     const allLabelsShown = useWorkspaceState((state) => state.allLabelsShown);
     const labelsAvoid = useWorkspaceState((state) => state.labelsAvoid);
+    const keepUpright = useWorkspaceState((state) => state.keepUpright);
     const labelText = useWorkspaceState((state) => state.labelText);
     const labelSampleCell = useWorkspaceState((state) => state.labelSampleCell);
     const lighting = useWorkspaceState((state) => state.lighting);
@@ -472,6 +473,20 @@ export function GraphSettingsV2(): React.JSX.Element | null {
                                     />,
                                     false,
                                 )}
+                            {line(
+                                "node.upright",
+                                null,
+                                "R7",
+                                <Checkbox
+                                    size="xs"
+                                    label="Keep pictures upright"
+                                    checked={keepUpright}
+                                    onChange={(event) => {
+                                        store.set({ keepUpright: event.currentTarget.checked });
+                                    }}
+                                />,
+                                false,
+                            )}
                             {line(
                                 "minMarkSize",
                                 "Smallest",

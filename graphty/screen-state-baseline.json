@@ -223,16 +223,8 @@
             "unused",
             "url"
         ],
-        "src/workspace/style/PicturePopover.tsx": ["busy", "focused", "model", "problem", "url"],
-        "src/workspace/style/PropertyRow.tsx": [
-            "TextInput.defaultValue",
-            "draft",
-            "open",
-            "open",
-            "pendingVary",
-            "varyOpen"
-        ],
-        "src/workspace/style/Section.tsx": ["element", "gallery", "hidden", "waiting"],
+        "src/workspace/style/PropertyRow.tsx": ["draft", "open", "open", "pendingVary", "varyOpen"],
+        "src/workspace/style/Section.tsx": ["element", "hidden", "waiting"],
         "src/workspace/style/ShaderCodeEditor.tsx": ["extensions", "view"],
         "src/workspace/style/ShaderGallery.tsx": ["query", "stop"],
         "src/workspace/style/ShaderParamRows.tsx": ["open", "typed", "typed"],

@@ -1483,6 +1483,7 @@ export class Node implements ModelUser {
      * channels' drawnWhen), so in 3D both are left empty.
      * @param key - The mesh cache key of this style and zoom step.
      * @param style - The resolved style.
+     * @param border - The border, whose inset a solid's fill is drawn in by.
      */
     private syncPlates(key: string, style: NodeStyleConfig, border: NodeStyleConfig["border"]): void {
         for (const kind of ["underlay", "overlay"] as const) {
@@ -2399,7 +2400,6 @@ export class Node implements ModelUser {
         this.#source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
         return mesh;
     }
-
 
     /**
      * Move a node's place, state and parts from one scene node to another.

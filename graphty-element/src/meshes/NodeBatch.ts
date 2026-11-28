@@ -12,13 +12,7 @@ import isEqual from "lodash/isEqual.js";
 import type { Rgba } from "../catalog/types";
 import { drawnText } from "../config/RichTextStyle";
 import { RowMap } from "../data/RowMap";
-import {
-    batchableOf,
-    type BatchView,
-    isPlainPaint,
-    type NodePaint,
-    shaderPartOf,
-} from "../managers/StylePainter";
+import { batchableOf, type BatchView, isPlainPaint, type NodePaint, shaderPartOf } from "../managers/StylePainter";
 import type { Node } from "../Node";
 import type { RowMeasure } from "../render/RowTable";
 import { batchUploadFrames } from "./FrameRoster";
@@ -1293,11 +1287,6 @@ export class NodeBatches {
             this.draw(node, null);
         }
     }
-
-
-
-
-
 
     /**
      * The view scaled a node (`Node.wholeScale`): its batched row's matrix follows.

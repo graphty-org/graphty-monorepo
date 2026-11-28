@@ -14,7 +14,6 @@ import { GraphtyLogger, type Logger } from "../logging";
 import { DEFAULT_GLOW_COLOR } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { readColor } from "./readColor";
-import { convexHull, offsetOutline, type Point2, signedArea } from "./shapeOutlines";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "effects"]);
 
@@ -147,116 +146,6 @@ export class NodeGlowLayer extends HighlightLayer {
 
         return pass;
     }
-}
-
-/**
- * The edges of a flat shape's face at one depth that only one of its triangles has, by their ends' (x, y).
- * @param positions - The mesh's vertex positions.
- * @param indices - Its triangles.
- * @param z - The face's depth.
- * @returns Each end's neighbors along those edges, and each end's point.
- */
-function loneEdges(
-    positions: ArrayLike<number>,
-    indices: ArrayLike<number>,
-    z: number,
-): { next: Map<string, string[]>; at: Map<string, Point2> } {
-    const at = new Map<string, Point2>();
-    const edges = new Map<string, [string, string]>();
-    const keyOf = (i: number): string => `${positions[3 * i].toFixed(5)},${positions[3 * i + 1].toFixed(5)}`;
-    for (let t = 0; t + 2 < indices.length; t += 3) {
-        const corners = [indices[t], indices[t + 1], indices[t + 2]];
-        if (corners.some((i) => Math.abs(positions[3 * i + 2] - z) > 1e-5)) {
-            continue;
-        }
-        const keys = corners.map((i) => keyOf(i));
-        corners.forEach((i, k) => at.set(keys[k], [positions[3 * i], positions[3 * i + 1]]));
-        keys.forEach((a, k) => {
-            const b = keys[(k + 1) % 3];
-            const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-            if (a !== b && !edges.delete(key)) {
-                edges.set(key, [a, b]);
-            }
-        });
-    }
-    const next = new Map<string, string[]>();
-    for (const [a, b] of edges.values()) {
-        next.set(a, [...(next.get(a) ?? []), b]);
-        next.set(b, [...(next.get(b) ?? []), a]);
-    }
-    return { next, at };
-}
-
-/**
- * The outline of a flat shape's face at one depth, notches and all: the edges of the face's triangles that only one
- * of them has, joined end to end. A star's or a vee's convex hull bridged its notches, and the outline ring built
- * round it left background between the node and its ring there.
- * @param positions - The mesh's vertex positions.
- * @param indices - Its triangles.
- * @param z - The face's depth.
- * @returns The outline, counter-clockwise; null when the face is not one closed loop (a solid, a shape with a hole).
- */
-function frontOutline(positions: ArrayLike<number>, indices: ArrayLike<number>, z: number): Point2[] | null {
-    const loops = faceLoops(positions, indices, z);
-    return loops?.length === 1 ? loops[0] : null;
-}
-
-/**
- * The closed loops the edges of a flat face at one depth that only one of its triangles has make: one for a plain
- * face, the outer and the inner edge for a band (a flat shape's border).
- * @param positions - The mesh's vertex positions.
- * @param indices - Its triangles.
- * @param z - The face's depth.
- * @returns The loops, each counter-clockwise; null when the edges do not make closed loops.
- */
-function faceLoops(positions: ArrayLike<number>, indices: ArrayLike<number>, z: number): Point2[][] | null {
-    const { next, at } = loneEdges(positions, indices, z);
-    if (next.size < 3 || [...next.values()].some((n) => n.length !== 2)) {
-        return null;
-    }
-    const left = new Set(next.keys());
-    const loops: Point2[][] = [];
-    for (const start of next.keys()) {
-        if (!left.has(start)) {
-            continue;
-        }
-        const loop = [start];
-        left.delete(start);
-        let [previous, current] = [start, (next.get(start) ?? [])[0]];
-        while (current !== start && left.has(current)) {
-            loop.push(current);
-            left.delete(current);
-            const [a, b] = next.get(current) ?? [];
-            [previous, current] = [current, a === previous ? b : a];
-        }
-        if (current !== start || loop.length < 3) {
-            return null;
-        }
-        const outline = loop.map((k): Point2 => at.get(k) ?? [0, 0]);
-        if (signedArea(outline) < 0) {
-            outline.reverse();
-        }
-        loops.push(outline);
-    }
-    return loops;
-}
-
-/**
- * Whether a closed outline encloses a point.
- * @param outline - A closed outline.
- * @param x - The point, x.
- * @param y - The point, y.
- * @returns Whether the point lies inside it (even-odd).
- */
-function encloses(outline: readonly Point2[], x: number, y: number): boolean {
-    let inside = false;
-    outline.forEach(([ax, ay], i) => {
-        const [bx, by] = outline[(i + 1) % outline.length];
-        if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) {
-            inside = !inside;
-        }
-    });
-    return inside;
 }
 
 /**

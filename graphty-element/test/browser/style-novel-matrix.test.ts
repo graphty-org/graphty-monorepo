@@ -523,14 +523,14 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
  * @param mesh - The mesh.
  * @returns x, y and z of each vertex.
  */
-function projected(m: Mounted, mesh: AbstractMesh): [number, number, number][] {
+function projected(m: Mounted, mesh: AbstractMesh, at?: Matrix): [number, number, number][] {
     const { scene, engine } = m.element.graph;
     const transform = scene.getTransformMatrix();
     const viewport = { x: 0, y: 0, width: engine.getRenderWidth(), height: engine.getRenderHeight() };
     mesh.computeWorldMatrix(true);
     const source = (mesh as InstancedMesh).sourceMesh ?? mesh;
     const positions = source.getVerticesData("position") ?? [];
-    const world = mesh.getWorldMatrix();
+    const world = at ?? mesh.getWorldMatrix();
     const out: [number, number, number][] = [];
     for (let i = 0; i < positions.length; i += 3) {
         const p = Vector3.TransformCoordinates(new Vector3(positions[i], positions[i + 1], positions[i + 2]), world);
@@ -538,6 +538,22 @@ function projected(m: Mounted, mesh: AbstractMesh): [number, number, number][] {
         out.push([s.x, s.y, s.z]);
     }
     return out;
+}
+
+/**
+ * Each world matrix a mesh is drawn with: its own, or one per thin instance (a model drawn on many nodes is one mesh
+ * with an instance per node).
+ * @param mesh - The mesh.
+ * @returns The matrices.
+ */
+function worldsOf(mesh: AbstractMesh): Matrix[] {
+    mesh.computeWorldMatrix(true);
+    const world = mesh.getWorldMatrix();
+    const thin = mesh as Mesh;
+    if (typeof thin.thinInstanceCount === "number" && thin.thinInstanceCount > 0) {
+        return thin.thinInstanceGetWorldMatrices().map((t) => t.multiply(world));
+    }
+    return [world];
 }
 
 /**
@@ -574,13 +590,18 @@ function partMasks(m: Mounted, id: string, frame: Frame): Map<string, Mask> {
 function maskOf(m: Mounted, meshes: readonly AbstractMesh[], frame: Frame): Mask {
     const mask = emptyMask(frame.width, frame.height);
     for (const mesh of meshes) {
-        // a mesh reaching behind the camera or past the near plane is drawn clipped where no hull of its vertices
-        // in front can say: it may cover any pixel
-        if (projected(m, mesh).some(([, , z]) => !(z > 0 && z < 1))) {
-            mask.data.fill(1);
-            return mask;
+        for (const world of worldsOf(mesh)) {
+            const pts = projected(m, mesh, world);
+            // a mesh reaching behind the camera or past the near plane is drawn clipped where no hull of its vertices
+            // in front can say: it may cover any pixel
+            if (pts.some(([, , z]) => !(z > 0 && z < 1))) {
+                mask.data.fill(1);
+                return mask;
+            }
+            if (pts.length >= 3) {
+                fillConvex(mask, convexHull(pts.map(([x, y]): [number, number] => [x, y])) as P2[]);
+            }
         }
-        fillConvex(mask, hullOf(m, mesh));
     }
     return mask;
 }

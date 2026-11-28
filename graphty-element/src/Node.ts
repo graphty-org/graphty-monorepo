@@ -6,7 +6,7 @@ import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
-import { type Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -357,6 +357,47 @@ let ownAnchor: (node: Node) => TransformNode;
 
 /** A decoration on a solid in 3D turns about the node's center to look at the camera's position. */
 const FACE_THE_CAMERA = TransformNode.BILLBOARDMODE_ALL | TransformNode.BILLBOARDMODE_USE_POSITION;
+
+/** Scratch for {@link rollToCameraUp}. */
+const uprightRoll = new Matrix();
+const uprightWorld = new Matrix();
+
+/**
+ * Roll a camera-facing decoration about the line it faces the camera along, so its up is the
+ * camera's up (`layoutBehavior.node.upright`). Babylon's position billboard turns the card by yaw
+ * and pitch alone, keeping its up on the world's Y axis; the element's trackball camera rolls
+ * against that axis as it orbits, so the card turned on screen. Called right after Babylon
+ * computes the card's world matrix, which for a billboard is every frame it is drawn.
+ * @param mesh - The decoration, its world matrix just computed.
+ */
+function rollToCameraUp(mesh: AbstractMesh): void {
+    const camera = mesh.getScene().activeCamera;
+    if (!camera) {
+        return;
+    }
+    const w = mesh.getWorldMatrix();
+    const { m } = w;
+    // The camera's up in the world is the second column of its view matrix's rotation.
+    const v = camera.getViewMatrix().m;
+    const ux = v[1];
+    const uy = v[5];
+    const uz = v[9];
+    const xLength = Math.hypot(m[0], m[1], m[2]);
+    const yLength = Math.hypot(m[4], m[5], m[6]);
+    if (xLength === 0 || yLength === 0) {
+        return;
+    }
+    const alongX = (ux * m[0] + uy * m[1] + uz * m[2]) / xLength;
+    const alongY = (ux * m[4] + uy * m[5] + uz * m[6]) / yLength;
+    // Turning the card by `angle` about its own z moves its y row to -sin(angle) x + cos(angle) y.
+    const angle = Math.atan2(-alongX, alongY);
+    if (angle === 0) {
+        return;
+    }
+    Matrix.RotationZToRef(angle, uprightRoll);
+    uprightRoll.multiplyToRef(w, uprightWorld);
+    w.copyFrom(uprightWorld);
+}
 
 /** Keeps a node's mesh through a 2D/3D switch; see {@link keepNodeMeshForDimension}. */
 let keepForDimension: (node: Node) => InstancedMesh | null;
@@ -1597,6 +1638,16 @@ export class Node implements ModelUser {
             mesh.parent = this.#anchor;
             mesh.position.setAll(0);
             mesh.billboardMode = facesCamera ? FACE_THE_CAMERA : TransformNode.BILLBOARDMODE_NONE;
+            if (facesCamera) {
+                // Read each time, so a change reaches cards already drawn. ponytail: one roll per
+                // decorated node per drawn frame, as Babylon's own billboard already costs; a vertex
+                // shader billboard is the upgrade if it shows in the frame budget.
+                mesh.onAfterWorldMatrixUpdateObservable.add(() => {
+                    if (this.context.getStyles().config.behavior.node.upright) {
+                        rollToCameraUp(mesh);
+                    }
+                });
+            }
         }
     }
 

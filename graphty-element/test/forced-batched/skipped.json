@@ -5,6 +5,10 @@
     },
     { "file": "test/interactions/pick-parity.test.ts", "reason": "Sets each case's render path by hand" },
     { "file": "test/browser/drawn-invariants.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/decorations-upright.test.ts",
+        "reason": "Reads the decoration meshes of a charted and a pictured solid, which only the objects path draws"
+    },
     { "file": "test/browser/edges-follow-running-layout.test.ts", "reason": "Sets each case's render path by hand" },
     {
         "file": "test/browser/edges-follow-through-a-transition.test.ts",

@@ -35,8 +35,8 @@ const PEOPLE = "id,name,team\na,Ann,red\nb,Bo,blue\nc,Cy,red\n";
 const TIES = "source,target,weight\na,b,2\nb,c,5\n";
 /** A second file for the join: one key differs only in case, one is not in the graph. */
 const EXTRA = "id,score\na,1\nB,2\nq,3\n";
-/** People with an age that is not a number on one row: one data issue. */
-const AGES = "id,age\na,31\nb,x\nc,47\n";
+/** People with an age that is not a number on one row of five: one data issue. */
+const AGES = "id,age\np1,31\np2,47\np3,x\np4,52\np5,60\n";
 
 /** The Popout header controls and a grid's own cells are no line of settings. */
 const IGNORE = ".cm-popout-close, .cm-popout-actions, [role='grid'], .dp-tables";
@@ -133,7 +133,7 @@ describe("the input rules on the data loading surfaces", () => {
         within(options).getByRole("radiogroup", { name: "Higher means" });
         await userEvent.click(page.elementLocator(options).getByText("Undirected", { exact: true }));
         await waitFor(() => {
-            assert.include(screen.getByTestId("model-strip").textContent, "undirected");
+            assert.include(screen.getByTestId("model-strip").textContent, "each edge goes both ways");
         });
         await userEvent.click(page.getByRole("button", { name: "Close Load options", exact: true }));
 

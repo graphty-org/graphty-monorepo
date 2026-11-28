@@ -622,7 +622,8 @@ describe("every kind of joining, from the sample files", () => {
         assert.strictEqual(valueOf(join, "Rows are"), "Edge values");
         assert.strictEqual(valueOf(join, "Match graph value"), "Source");
         assert.strictEqual(valueOf(join, "Match 2 graph value"), "Target");
-        assert.deepEqual(chips(join).slice(0, 3), ["140 matched", "3 not in graph", "10 no value"]);
+        // Only the rows not in the graph narrow the tables here: the Show choice, then the counts.
+        assert.deepEqual(chips(join).slice(0, 3), ["3 not in graph", "140 matched", "10 no value"]);
         await pressJoin(join);
         await waitFor(() => {
             const valued = session.data.edges().filter((edge) => "contract_value" in edge);

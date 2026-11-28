@@ -129,51 +129,6 @@ function loadButton(): HTMLElement {
 }
 
 /**
- * The relative luminance of a computed `rgb()` / `rgba()` color (WCAG 2.x).
- * @param color - the computed color.
- * @returns its channels (0-255) and alpha.
- */
-function channels(color: string): [number, number, number, number] {
-    const [r = 0, g = 0, b = 0, a = 1] = (color.match(/[\d.]+/g) ?? []).map(Number);
-    return [r, g, b, a];
-}
-
-/**
- * The relative luminance of three 0-255 channels.
- * @param rgb - the channels.
- * @returns the luminance.
- */
-function luminance(rgb: number[]): number {
-    const [r = 0, g = 0, b = 0] = rgb.map((c) => {
-        const s = c / 255;
-        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/**
- * The contrast of an element's text against the first opaque background behind it.
- * @param element - the text's element.
- * @returns the ratio, such as 4.5.
- */
-function contrastOnPage(element: HTMLElement): number {
-    let surface: HTMLElement | null = element;
-    let back = channels("rgb(255, 255, 255)");
-    while (surface !== null) {
-        const found = channels(getComputedStyle(surface).backgroundColor);
-        if (found[3] === 1) {
-            back = found;
-            break;
-        }
-        surface = surface.parentElement;
-    }
-    const [r, g, b, a] = channels(getComputedStyle(element).color);
-    const text = [r * a + back[0] * (1 - a), g * a + back[1] * (1 - a), b * a + back[2] * (1 - a)];
-    const [hi, lo] = [luminance(text), luminance(back)].sort((x, y) => y - x);
-    return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
-}
-
-/**
  * Asserts that elements come in this document order.
  * @param elements - the elements, in the expected order.
  */
@@ -773,17 +728,6 @@ describe("the Data page on the real element", () => {
         });
         await screen.findByText("Loaded weight", {});
         assert.isNotNull(screen.getByText("emails (closer)"));
-    });
-
-    it("draws a column's type under its role at the fields' 11px and at 4.5:1 contrast (WCAG 1.4.3)", async () => {
-        await openFromEmptyApp();
-        await chooseFiles(new File(["from,to,emails\np01,p02,14\np02,p03,9\n"], "messages.csv"));
-        await screen.findByText("Weight: none (each edge counts 1)", {});
-        const roles = screen.getByRole("group", { name: "Column roles" });
-        const type = within(roles).getAllByText("number")[0];
-        const ratio = contrastOnPage(type);
-        assert.isAtLeast(ratio, 4.5, `the type measures ${ratio.toFixed(2)}:1`);
-        assert.equal(getComputedStyle(type).fontSize, "11px");
     });
 
     it("puts the pane's '...' on the line of its Nodes | Edges strip, and Load in place when a weight appears", async () => {

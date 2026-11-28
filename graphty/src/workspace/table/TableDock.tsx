@@ -8,7 +8,7 @@ import {
     UiGlyph,
 } from "@graphty/compact-mantine";
 import type { DataIssue, GraphSession, IssueId, ScopeInput, SummaryGroup } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Chip, Menu, Pill, Tabs, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Chip, Menu, Pill, Select, Tabs, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -26,7 +26,6 @@ import {
     countOf,
     headerIconsLabel,
     headerWidth,
-    ignoreAll,
     issuePlace,
     keyColumnOf,
     type RecordKind,
@@ -38,6 +37,9 @@ import { HeaderIcons, HeaderWarning, RenamePopover } from "./HeaderCell";
 import { HeaderMenu, type HeaderMenuActions } from "./HeaderMenu";
 import { MaximizedPanel } from "./MaximizedPanel";
 import { RecordTable } from "./RecordTable";
+
+/** The most tabs the strip draws: from this many, the group runs are one drop-down. */
+const MAX_TABS = 6;
 
 /** The smallest table drawn, while the dock is being measured. */
 const MIN_TABLE_HEIGHT = 32;
@@ -326,39 +328,6 @@ function MembersChip({ members, onRemove }: Readonly<{ members: Members; onRemov
 }
 
 /**
- * The dock's options menu, holding Export....
- * @param props - Component props
- * @param props.kind - The records showing
- * @param props.store - The workspace store
- * @returns The menu
- */
-function TableOptions({ kind, store }: Readonly<{ kind: RecordKind; store: WorkspaceStore }>): React.JSX.Element {
-    return (
-        <Menu position="bottom-end">
-            <Menu.Target>
-                <ActionIcon variant="subtle" aria-label="Table options">
-                    <UiGlyph name="more" />
-                </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-                <Menu.Item
-                    onClick={() => {
-                        // The dialog starts on the table that is showing; it picks the columns and records.
-                        store.set({
-                            dialog: "export",
-                            exportOn: kind === "edge" ? "edges" : "nodes",
-                            exportSource: null,
-                        });
-                    }}
-                >
-                    Export...
-                </Menu.Item>
-            </Menu.Dropdown>
-        </Menu>
-    );
-}
-
-/**
  * The record table's key: a new table, scrolled to the top, for each kind, each group shown, and
  * each change of what a filter shows.
  * @param kind - nodes or edges.
@@ -413,8 +382,6 @@ interface HeaderCellProps {
     readonly kind: RecordKind;
     /** The issues whose warning this header carries, ignored ones left out. */
     readonly issues: readonly DataIssue[];
-    /** The table's hidden columns, for Unhide. */
-    readonly hidden: readonly TableColumnChoice[];
     /** Whether the column's name is being edited. */
     readonly renaming: boolean;
     /** Takes the new name, or null to stop renaming. */
@@ -436,18 +403,11 @@ type HeaderParts = Pick<
  * @returns the header's parts of the table column
  */
 function headerCell(props: HeaderCellProps): HeaderParts {
-    const { column, kind, issues, hidden, renaming, onRenamed, actions } = props;
+    const { column, kind, issues, renaming, onRenamed, actions } = props;
     const end =
         issues.length === 0 && !renaming ? undefined : (
             <>
-                {issues.length === 0 ? null : (
-                    <HeaderWarning
-                        header={column.header}
-                        issues={issues}
-                        onShowRows={actions.showRows}
-                        onIgnoreAll={actions.ignoreAll}
-                    />
-                )}
+                {issues.length === 0 ? null : <HeaderWarning header={column.header} issues={issues} />}
                 {renaming ? <RenamePopover name={column.header} onDone={onRenamed} /> : null}
             </>
         );
@@ -458,7 +418,7 @@ function headerCell(props: HeaderCellProps): HeaderParts {
         iconLabel: headerIconsLabel(column),
         ...(column.descriptor === undefined ? {} : { headerTooltip: columnSummary(column.descriptor) }),
         ...(end === undefined ? {} : { headerEnd: end }),
-        menu: <HeaderMenu column={column} kind={kind} issues={issues} hidden={hidden} actions={actions} />,
+        menu: <HeaderMenu column={column} kind={kind} issues={issues} actions={actions} />,
     };
 }
 
@@ -649,18 +609,21 @@ function StripFilters({
                 />
             ) : null}
             {filtered && groupRun === undefined && shownRows === null && (kind === "edge" || shownMembers === null) ? (
-                <SegmentedControl
-                    size="xs"
-                    aria-label="Records"
-                    value={all ? "all" : "shown"}
-                    data={[
-                        { value: "shown", label: "Shown" },
-                        { value: "all", label: "All" },
-                    ]}
-                    onChange={(value) => {
-                        arrange({ all: value === "all" });
-                    }}
-                />
+                // The strip is one line: its name is the tooltip, not a label above.
+                <Tooltip label="Records: the ones the filters show, or all">
+                    <SegmentedControl
+                        size="xs"
+                        aria-label="Records"
+                        value={all ? "all" : "shown"}
+                        data={[
+                            { value: "shown", label: "Shown" },
+                            { value: "all", label: "All" },
+                        ]}
+                        onChange={(value) => {
+                            arrange({ all: value === "all" });
+                        }}
+                    />
+                </Tooltip>
             ) : null}
             {groupRun === undefined && (withIssues > 0 || issue !== null) ? (
                 <Chip
@@ -702,6 +665,69 @@ function leaveGrid(event: React.KeyboardEvent): void {
 function tabValuesOf(hasEdges: boolean, groups: readonly { readonly id: string }[]): string[] {
     const edges = hasEdges ? ["edges"] : [];
     return ["nodes", ...edges, ...groups.map((run) => `g:${run.id}`)];
+}
+
+/**
+ * The dock's tabs: Nodes, Edges when there are edges, and one per group run. Six or more are too
+ * many for a strip, so then the group runs are one drop-down after Nodes and Edges.
+ * @param props - Component props
+ * @param props.hasEdges - whether the graph has edges
+ * @param props.groups - the group runs
+ * @param props.active - the tab showing
+ * @param props.nodesTab - the Nodes tab
+ * @param props.edgesTab - the Edges tab
+ * @param props.onPick - shows another tab
+ * @returns the tabs
+ */
+function DockTabs({
+    hasEdges,
+    groups,
+    active,
+    nodesTab,
+    edgesTab,
+    onPick,
+}: Readonly<{
+    hasEdges: boolean;
+    groups: readonly { readonly id: string; readonly label: string }[];
+    active: string;
+    nodesTab: React.RefObject<HTMLButtonElement | null>;
+    edgesTab: React.RefObject<HTMLButtonElement | null>;
+    onPick: (value: string | null) => void;
+}>): React.JSX.Element {
+    const asList = tabValuesOf(hasEdges, groups).length >= MAX_TABS;
+    return (
+        <>
+            <Tabs.List className="ws-table-tabs">
+                <Tabs.Tab ref={nodesTab} value="nodes">
+                    Nodes
+                </Tabs.Tab>
+                {hasEdges ? (
+                    <Tabs.Tab ref={edgesTab} value="edges">
+                        Edges
+                    </Tabs.Tab>
+                ) : null}
+                {asList
+                    ? null
+                    : groups.map((run) => (
+                          <Tabs.Tab key={run.id} value={`g:${run.id}`}>
+                              {run.label}
+                          </Tabs.Tab>
+                      ))}
+            </Tabs.List>
+            {asList ? (
+                <Select
+                    size="xs"
+                    w={160}
+                    aria-label="Groups"
+                    placeholder="Groups"
+                    data={groups.map((run) => ({ value: `g:${run.id}`, label: run.label }))}
+                    value={active.startsWith("g:") ? active : null}
+                    allowDeselect={false}
+                    onChange={onPick}
+                />
+            ) : null}
+        </>
+    );
 }
 
 /**
@@ -881,7 +907,6 @@ export function TableDock(): React.JSX.Element {
     const issueColumns = new Map([...issues].map(([column, list]) => [column, list.map((issue) => issue.id)]));
     // "With issues": how many rows an open issue is on, or the ones the filter shows.
     const withIssues = recordTotal(session, kind, scope, view.issue ?? "any");
-    const hiddenChoices = choices.filter(isHidden);
 
     const setView = (change: Partial<View>): void => {
         setArrangement((now) => ({ ...now, views: { ...now.views, [kind]: { ...now.views[kind], ...change } } }));
@@ -905,23 +930,8 @@ export function TableDock(): React.JSX.Element {
         rename: () => {
             setRenaming(column.id);
         },
-        hide: () => {
-            hide([column], true);
-        },
-        hideOthers: () => {
-            hide(
-                choices.filter((choice) => choice.id !== column.id && !isHidden(choice)),
-                true,
-            );
-        },
-        unhide: (columns) => {
-            hide(columns, false);
-        },
         showRows: (issue) => {
             setView({ issue: issue.id });
-        },
-        ignoreAll: () => {
-            ignoreAll(session, store, issues.get(column.id) ?? []);
         },
     });
     const header = (column: TableColumnChoice): HeaderParts =>
@@ -929,7 +939,6 @@ export function TableDock(): React.JSX.Element {
             column,
             kind,
             issues: issues.get(column.id) ?? [],
-            hidden: hiddenChoices,
             renaming: renaming === column.id,
             onRenamed: (name) => {
                 setRenaming(null);
@@ -954,21 +963,14 @@ export function TableDock(): React.JSX.Element {
         }
     };
     const tabList = (
-        <Tabs.List className="ws-table-tabs">
-            <Tabs.Tab ref={nodesTab} value="nodes">
-                Nodes
-            </Tabs.Tab>
-            {hasEdges ? (
-                <Tabs.Tab ref={edgesTab} value="edges">
-                    Edges
-                </Tabs.Tab>
-            ) : null}
-            {groups.map((run) => (
-                <Tabs.Tab key={run.id} value={`g:${run.id}`}>
-                    {run.label}
-                </Tabs.Tab>
-            ))}
-        </Tabs.List>
+        <DockTabs
+            hasEdges={hasEdges}
+            groups={groups}
+            active={active}
+            nodesTab={nodesTab}
+            edgesTab={edgesTab}
+            onPick={pickTab}
+        />
     );
     const table = (
         <Tabs className="ws-table-main" value={active} onChange={pickTab}>
@@ -1006,7 +1008,6 @@ export function TableDock(): React.JSX.Element {
                         }}
                     />
                 ) : null}
-                <TableOptions kind={kind} store={store} />
                 <MaximizeButton store={store} maximized={maximized} />
                 {close}
             </div>

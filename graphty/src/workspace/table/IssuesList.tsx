@@ -1,6 +1,6 @@
-import { ControlSection, EntityChip } from "@graphty/compact-mantine";
+import { ControlSection, EntityChip, SegmentedControl } from "@graphty/compact-mantine";
 import type { DataIssue, FixCode, GraphSession, SourceKey } from "@graphty/graphty-element/session";
-import { Button, Text } from "@mantine/core";
+import { ActionIcon, Button, Text, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -58,9 +58,9 @@ function setIgnored(session: GraphSession, store: WorkspaceStore, issue: DataIss
 }
 
 /**
- * One issue's buttons: the fix the data already shows, pressed (a click keeps it and settles the
- * issue); each other fix the element offers; then Ignore (Restore for an ignored one). A fixed
- * issue shows the fix that settled it, pressed, and nothing to click.
+ * One issue's controls: its fixes as one choice, the fix the data already shows chosen (a press on
+ * it keeps it and settles the issue); then Ignore (Restore for an ignored one). A fixed issue shows
+ * the fix that settled it, pressed, and nothing to click.
  * @param props - Component props
  * @param props.issue - the issue
  * @returns the buttons
@@ -99,45 +99,49 @@ function IssueActions({ issue }: Readonly<{ issue: DataIssue }>): React.JSX.Elem
         );
     }
     const { current } = issue;
+    const fixes = [...(current === undefined ? [] : [current]), ...issue.fixes];
     return (
         <>
-            {current === undefined ? null : (
-                <Button
-                    size="compact-xs"
-                    variant="filled"
-                    aria-pressed
-                    aria-label={`${fixLabel(current)}: ${label}`}
-                    onClick={() => {
-                        applyFix(session, store, issue, current);
-                    }}
-                >
-                    {fixLabel(current)}
-                </Button>
-            )}
-            {issue.fixes.map((fix) => (
-                <Button
-                    key={fix}
-                    size="compact-xs"
-                    variant="default"
-                    aria-pressed={false}
-                    aria-label={`${fixLabel(fix)}: ${label}`}
-                    onClick={() => {
+            <SegmentedControl
+                size="xs"
+                aria-label={`Fix: ${label}`}
+                value={current ?? ""}
+                data={fixes.map((fix) => ({
+                    value: fix,
+                    label:
+                        fix === current ? (
+                            // The fix the data already shows: a press keeps it and settles the issue.
+                            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the radio around it takes the key; the header menu's radio item keeps it from the keyboard
+                            <span
+                                onClick={() => {
+                                    applyFix(session, store, issue, fix);
+                                }}
+                            >
+                                {fixLabel(fix)}
+                            </span>
+                        ) : (
+                            fixLabel(fix)
+                        ),
+                }))}
+                onChange={(value) => {
+                    const fix = fixes.find((each) => each === value);
+                    if (fix !== undefined && fix !== current) {
                         applyFix(session, store, issue, fix);
+                    }
+                }}
+            />
+            <Tooltip label="Ignore">
+                <ActionIcon
+                    size="sm"
+                    variant="subtle"
+                    aria-label={`Ignore ${label}`}
+                    onClick={() => {
+                        setIgnored(session, store, issue, true);
                     }}
                 >
-                    {fixLabel(fix)}
-                </Button>
-            ))}
-            <Button
-                size="compact-xs"
-                variant="subtle"
-                aria-label={`Ignore ${label}`}
-                onClick={() => {
-                    setIgnored(session, store, issue, true);
-                }}
-            >
-                Ignore
-            </Button>
+                    <GLYPHS.hide size={14} aria-hidden />
+                </ActionIcon>
+            </Tooltip>
         </>
     );
 }
@@ -176,16 +180,18 @@ export function IssueRow({
             <span className="ws-issue-actions">
                 <IssueActions issue={issue} />
                 {onShowRows === undefined || issue.ignored || issue.status === "fixed" ? null : (
-                    <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        aria-label={`Show rows: ${issueLabel(issue)}`}
-                        onClick={() => {
-                            onShowRows(issue);
-                        }}
-                    >
-                        Show rows
-                    </Button>
+                    <Tooltip label="Show rows">
+                        <ActionIcon
+                            size="sm"
+                            variant="subtle"
+                            aria-label={`Show rows: ${issueLabel(issue)}`}
+                            onClick={() => {
+                                onShowRows(issue);
+                            }}
+                        >
+                            <GLYPHS.show size={14} aria-hidden />
+                        </ActionIcon>
+                    </Tooltip>
                 )}
             </span>
         </li>

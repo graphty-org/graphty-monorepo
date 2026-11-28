@@ -117,36 +117,84 @@ async function joinScreenFor(name: string): Promise<HTMLElement> {
 }
 
 /**
- * The chips' words, one per chip.
+ * The counts' words: each count the Show choice narrows to, then each other chip, then the name
+ * of each choice a count asks for ("Rows not in graph", "1 repeated key").
  * @param join - the join screen.
  * @returns the words.
  */
 function chips(join: HTMLElement): string[] {
     const list = within(join).getByRole("list", { name: "Matches" });
-    return [...list.querySelectorAll(":scope > li")].map((li) =>
-        (li.textContent ?? "").replace(/^(Node|Edge) /, "").trim(),
+    return [...list.querySelectorAll(":scope > li")].flatMap((li) => {
+        const group = li.querySelector('[role="radiogroup"]');
+        if (group === null) {
+            return [(li.textContent ?? "").replace(/^(Node|Edge) /, "").trim()];
+        }
+        const label = li.querySelector(".mantine-InputWrapper-label")?.textContent ?? "";
+        const options = [...group.querySelectorAll("label")].map((each) => each.textContent ?? "");
+        return label === "Show" ? options.filter((each) => each !== "All") : [label];
+    });
+}
+
+/**
+ * The option a grouped-buttons choice holds now.
+ * @param join - the join screen.
+ * @param name - the choice's name.
+ * @returns the option's words.
+ */
+function chosen(join: HTMLElement, name: string): string | undefined {
+    return (
+        within(within(join).getByRole("radiogroup", { name }))
+            .getAllByRole<HTMLInputElement>("radio")
+            .find((radio) => radio.checked)?.labels?.[0]?.textContent ?? undefined
     );
 }
 
 /**
- * Clicks a count chip as a reader does: on its label (a Chip's checkbox is hidden).
+ * Picks an option of a grouped-buttons choice as a reader does, on its words.
  * @param join - the join screen.
- * @param name - the chip's name.
+ * @param name - the choice's name.
+ * @param option - the option's words.
  */
-async function toggle(join: HTMLElement, name: string): Promise<void> {
-    const label = within(join).getByRole<HTMLInputElement>("checkbox", { name }).labels?.[0];
-    assert.isDefined(label, `${name} has a label`);
-    await userEvent.click(label);
+async function choose(join: HTMLElement, name: string, option: string): Promise<void> {
+    await userEvent.click(
+        page.elementLocator(within(join).getByRole("radiogroup", { name })).getByText(option, { exact: true }),
+    );
 }
 
 /**
- * What a Match row dropdown shows.
+ * Narrows the tables to one count with the Show choice, or back to all.
  * @param join - the join screen.
- * @param label - the dropdown's name.
+ * @param name - the count's words, or "All".
+ */
+async function toggle(join: HTMLElement, name: string): Promise<void> {
+    await choose(join, "Show", name);
+}
+
+/**
+ * Opens the Match row's "..." pop-over, unless it is open.
+ * @returns the pop-over.
+ */
+async function matchOptions(): Promise<HTMLElement> {
+    const open = screen.queryByRole("dialog", { name: "Match options" });
+    if (open !== null) {
+        return open;
+    }
+    await userEvent.click(page.getByRole("button", { name: "Match options", exact: true }));
+    return screen.findByRole("dialog", { name: "Match options" });
+}
+
+/**
+ * What a Match row dropdown or choice shows.
+ * @param join - the join screen.
+ * @param label - the dropdown's or choice's name.
  * @returns its text.
  */
 function valueOf(join: HTMLElement, label: string): string {
-    return within(join).getByLabelText<HTMLInputElement>(label).value;
+    const field = within(join).getByLabelText(label);
+    if (field.getAttribute("role") === "radiogroup") {
+        return chosen(join, label) ?? "";
+    }
+    return (field as HTMLInputElement).value;
 }
 
 describe("the join screen on the real element", () => {
@@ -162,34 +210,33 @@ describe("the join screen on the real element", () => {
         assert.deepEqual(chips(join), [
             "52 matched",
             "10 not in graph",
-            "Leave those rows out",
             "8 no value",
+            "Rows not in graph",
             "1 repeated key",
         ]);
+        assert.strictEqual(chosen(join, "Rows not in graph"), "Leave out");
         // The Match row's boxes count the matches they would add, in sentence case.
-        within(join).getByRole("checkbox", { name: "Ignore spaces +1" });
+        within(await matchOptions()).getByRole("checkbox", { name: "Ignore spaces +1" });
+        await userEvent.click(page.getByRole("button", { name: "Close Match options", exact: true }));
         // The section and its button have different names, and the screen is described by its counts.
         assert.lengthOf(within(join).getAllByRole("button", { name: "Join" }), 1);
         const described = join.getAttribute("aria-describedby") ?? "";
         assert.strictEqual(document.getElementById(described), within(join).getByRole("list", { name: "Matches" }));
 
-        // The "not in graph" chip narrows the incoming table to the rows that match nothing, and
-        // takes it back; Enter on it does the same.
-        const notInGraph = within(join).getByRole("checkbox", { name: "10 not in graph" });
+        // Show "not in graph" narrows the incoming table to the rows that match nothing, and All
+        // takes it back.
         await toggle(join, "10 not in graph");
         const incoming = within(join).getByRole("grid", { name: "tumor-expression.tsv" });
         await waitFor(() => {
             assert.strictEqual(incoming.querySelectorAll('[role="row"]').length, 17 + 1);
         });
-        assert.isTrue(notInGraph.matches(":checked"));
-        // Space on the focused chip takes it back, as on the table's "With issues" chip.
-        notInGraph.focus();
-        await userEvent.keyboard(" ");
+        assert.strictEqual(chosen(join, "Show"), "10 not in graph");
+        await toggle(join, "All");
         await waitFor(() => {
             assert.isAbove(incoming.querySelectorAll('[role="row"]').length, 17 + 1);
         });
 
-        // The "no value" chip narrows the graph table to its 8 nodes; the "matched" chip takes over.
+        // Show "no value" narrows the graph table to its 8 nodes; "matched" takes over.
         const graphGrid = within(within(join).getByLabelText("Graph")).getByRole("grid");
         await toggle(join, "8 no value");
         await waitFor(() => {
@@ -197,17 +244,21 @@ describe("the join screen on the real element", () => {
         });
         await toggle(join, "52 matched");
         await waitFor(() => {
-            assert.isFalse(within(join).getByRole("checkbox", { name: "8 no value" }).matches(":checked"));
+            assert.strictEqual(chosen(join, "Show"), "52 matched");
             assert.strictEqual(graphGrid.getAttribute("aria-rowcount"), String(52 + 1));
             assert.strictEqual(incoming.getAttribute("aria-rowcount"), String(70 - 17 + 1));
         });
-        await toggle(join, "52 matched");
+        await toggle(join, "All");
 
-        await userEvent.click(page.elementLocator(join).getByRole("checkbox", { name: "Ignore case +6", exact: true }));
+        const options = await matchOptions();
+        await userEvent.click(
+            page.elementLocator(options).getByRole("checkbox", { name: "Ignore case +6", exact: true }),
+        );
         await waitFor(() => {
             assert.include(chips(join), "58 matched");
         });
-        assert.isTrue(within(join).getByRole("checkbox", { name: "Ignore case" }).matches(":checked"));
+        assert.isTrue(within(options).getByRole("checkbox", { name: "Ignore case" }).matches(":checked"));
+        await userEvent.click(page.getByRole("button", { name: "Close Match options", exact: true }));
 
         // Leave tissue out: only log2fc and padj are joined.
         await userEvent.click(page.elementLocator(join).getByRole("checkbox", { name: "Include tissue", exact: true }));
@@ -258,7 +309,10 @@ describe("the join screen on the real element", () => {
         join = await screen.findByRole("region", { name: "Join tumor-expression.tsv" });
         assert.include(chips(join), "52 matched");
         assert.isNull(within(join).queryByRole("button", { name: "Join choices" }), "an edit only joins");
-        await userEvent.click(page.elementLocator(join).getByRole("checkbox", { name: "Ignore case +6", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await matchOptions()).getByRole("checkbox", { name: "Ignore case +6", exact: true }),
+        );
+        await userEvent.click(page.getByRole("button", { name: "Close Match options", exact: true }));
         await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Join", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.data.joins()[0]?.matched, 58);
@@ -298,22 +352,22 @@ describe("the join screen on the real element", () => {
         });
     });
 
-    it("keeps Ignore on the repeated key in the join, and Include in the header menu", async () => {
+    it("keeps Ignore on the repeated key in the join, and Include on the header's box alone", async () => {
         const { session } = await projectWith("tp53-interactions.tsv", 60);
         const join = await joinScreenFor("tumor-expression.tsv");
-        await userEvent.click(page.elementLocator(join).getByRole("button", { name: "1 repeated key", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Ignore", exact: true }));
+        await choose(join, "1 repeated key", "Ignore");
         await waitFor(() => {
             assert.notInclude(chips(join), "1 repeated key");
         });
 
-        // The header menu's Include is the include box, from the keyboard.
+        // The header's menu holds no second Include: the box is the one way.
         const tissue = within(join).getByRole("button", { name: /^tissue/ });
         tissue.focus();
         await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-        const include = await screen.findByRole("menuitem", { name: "Include" });
-        assert.strictEqual(include.getAttribute("aria-checked"), "true");
-        await userEvent.click(page.getByRole("menuitem", { name: "Include", exact: true }));
+        await screen.findByRole("menuitem", { name: "Match on this" });
+        assert.isNull(screen.queryByRole("menuitem", { name: "Include" }));
+        await userEvent.keyboard("{Escape}");
+        await userEvent.click(page.elementLocator(join).getByRole("checkbox", { name: "Include tissue", exact: true }));
         await waitFor(() => {
             assert.isFalse(within(join).getByRole<HTMLInputElement>("checkbox", { name: "Include tissue" }).checked);
         });
@@ -347,24 +401,24 @@ describe("the join screen on the real element", () => {
         });
         assert.strictEqual(valueOf(join, "Match column"), "symbol");
 
+        const options = await matchOptions();
         await userEvent.click(
-            page.elementLocator(join).getByRole("checkbox", { name: "Ignore spaces +1", exact: true }),
+            page.elementLocator(options).getByRole("checkbox", { name: "Ignore spaces +1", exact: true }),
         );
         await waitFor(() => {
-            assert.isTrue(within(join).getByRole("checkbox", { name: "Ignore spaces" }).matches(":checked"));
+            assert.isTrue(within(options).getByRole("checkbox", { name: "Ignore spaces" }).matches(":checked"));
         });
+        await userEvent.click(page.getByRole("button", { name: "Close Match options", exact: true }));
 
         // Edges take a Source and a Target pair, and no + for another pair.
-        await userEvent.click(page.elementLocator(join).getByRole("combobox", { name: "Rows are", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "Edges", exact: true }));
+        await choose(join, "Rows are", "Edges");
         await waitFor(() => {
             assert.isDefined(within(join).getByLabelText("Source column"));
         });
         assert.isDefined(within(join).getByLabelText("Target column"));
         assert.isNull(within(join).queryByRole("button", { name: "Add key pair" }));
 
-        await userEvent.click(page.elementLocator(join).getByRole("combobox", { name: "Rows are", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "Node values", exact: true }));
+        await choose(join, "Rows are", "Node values");
         await waitFor(() => {
             assert.isDefined(within(join).getByLabelText("Match column"));
         });
@@ -389,11 +443,11 @@ describe("the join screen on the real element", () => {
         const join = await joinScreenFor("ships-to-2024-09.csv");
         assert.strictEqual(valueOf(join, "Rows are"), "Edges");
         assert.include(chips(join), "150 edges added");
-        // Replace data names the source it replaces, picked from the Join button's menu.
-        await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Join choices", exact: true }));
-        assert.isDefined(await screen.findByRole("menuitem", { name: "Replace suppliers.csv" }));
-        await userEvent.keyboard("{Escape}");
-        assert.isNotNull(screen.queryByRole("region", { name: /^Join / }), "Esc in the menu closes only the menu");
+        // Replace names the source it replaces on its button; only Join shows the Match row.
+        await userEvent.click(page.elementLocator(join).getByRole("tab", { name: "Replace", exact: true }));
+        await within(join).findByRole("button", { name: "Replace suppliers.csv" });
+        assert.isNull(within(join).queryByRole("group", { name: "Match" }));
+        await userEvent.click(page.elementLocator(join).getByRole("tab", { name: "Join", exact: true }));
         await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Join", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.data.edges().length, 150);
@@ -499,22 +553,17 @@ describe("the join screen on the real element", () => {
         await waitFor(() => {
             assert.deepEqual(tags(), ["Edge G09 - G12, new node"]);
         });
-        await toggle(join, "1 new node");
+        await toggle(join, "All");
         await toggle(join, "14 edges added");
         await waitFor(() => {
             assert.lengthOf(tags(), 14);
             assert.notInclude(tags(), "Repeat, not added");
         });
-        await toggle(join, "14 edges added");
+        await toggle(join, "All");
 
         // Keep both: the repeated row is joined too.
-        await userEvent.click(page.elementLocator(join).getByRole("button", { name: "1 repeated key", exact: true }));
-        await screen.findByRole("menuitem", { name: "Keep both" });
-        assert.strictEqual(
-            (await screen.findByRole("menuitem", { name: "Keep first" })).getAttribute("aria-checked"),
-            "true",
-        );
-        await userEvent.click(page.getByRole("menuitem", { name: "Keep both", exact: true }));
+        assert.strictEqual(chosen(join, "1 repeated key"), "Keep first");
+        await choose(join, "1 repeated key", "Keep both");
         await waitFor(() => {
             assert.strictEqual(tags()[10], "Edge G03 - G04");
         });
@@ -523,16 +572,14 @@ describe("the join screen on the real element", () => {
         });
 
         // The unknown end is decided here: leave its row out.
-        await userEvent.click(page.elementLocator(join).getByRole("button", { name: "1 unknown end", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Leave those rows out", exact: true }));
+        await choose(join, "1 unknown end", "Leave out");
         await waitFor(() => {
             assert.strictEqual(tags()[11], "Left out");
             assert.notInclude(chips(join), "1 new node");
         });
 
-        // "Join", chosen from the Join choices menu, joins.
-        await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Join choices", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Join", exact: true }));
+        // The one button does the act in effect: Join.
+        await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Join", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.data.edges().length, 14);
         });
@@ -588,10 +635,7 @@ describe("every kind of joining, from the sample files", () => {
         const { session } = await projectWith("suppliers.csv", 40);
         const join = await joinScreenFor("suppliers-erp.csv");
         assert.strictEqual(valueOf(join, "Rows are"), "Node values");
-        await userEvent.click(
-            page.elementLocator(join).getByRole("button", { name: "Leave those rows out", exact: true }),
-        );
-        await userEvent.click(page.getByRole("menuitem", { name: "Add as new nodes", exact: true }));
+        await choose(join, "Rows not in graph", "Add as new nodes");
         await pressJoin(join);
         await waitFor(() => {
             assert.strictEqual(session.data.nodes().length, 43);
@@ -657,8 +701,8 @@ describe("every kind of joining, from the sample files", () => {
         const { session } = await projectWith("ships-to-2024-09.csv", 40);
         const october = await joinScreenFor("ships-to-2024-10.csv");
         within(october).getByRole("button", { name: "Replace ships-to-2024-09.csv" });
-        await userEvent.click(page.elementLocator(october).getByRole("button", { name: "Join choices", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Add as rows", exact: true }));
+        await userEvent.click(page.elementLocator(october).getByRole("tab", { name: "Add rows", exact: true }));
+        await userEvent.click(page.elementLocator(october).getByRole("button", { name: "Add as rows", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.data.edges().length, 309);
         });

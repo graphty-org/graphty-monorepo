@@ -108,7 +108,7 @@ function CountFacts({
  * The join screen's live counts (spec section 3.6), every number from graphty-element's join
  * report. The counts the tables can narrow to are one Show choice (All, then each count that is
  * not zero); a count that names no rows is a chip. What becomes of rows not in the graph, of
- * repeated keys and of unknown ends is each a labelled choice, drawn while its count is not zero.
+ * repeated keys and of unknown ends is each a labeled choice, drawn while its count is not zero.
  * The matches Ignore case and Ignore spaces would add are counted on their boxes under the Match
  * row's "...".
  * @param props - Component props

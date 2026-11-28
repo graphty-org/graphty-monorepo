@@ -188,7 +188,7 @@ describe("the input rules on the data loading surfaces", () => {
         });
         assert.isNotNull(screen.queryByRole("region", { name: "Join extra.csv" }), "the join screen stays");
 
-        // Rows not in the graph is a labelled choice, not a button that opens a menu.
+        // Rows not in the graph is a labeled choice, not a button that opens a menu.
         within(join).getByRole("radiogroup", { name: "Rows not in graph" });
         await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Join", exact: true }));
         await waitFor(() => {

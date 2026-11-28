@@ -11,7 +11,7 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { assert, beforeAll, describe, it } from "vitest";
+import { assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
@@ -100,6 +100,10 @@ const fields = (): HTMLElement => {
 describe("the Data place's inputs follow the input rules", () => {
     beforeAll(async () => {
         await page.viewport(1440, 900);
+    });
+    // What an earlier file's workspace kept in this tab (an open dialog, the place) must not reopen here.
+    beforeEach(() => {
+        sessionStorage.clear();
     });
 
     it("draws an edges table's Fields with labels above, grouped buttons and defaults shown", async () => {

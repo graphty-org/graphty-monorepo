@@ -4,7 +4,8 @@
  * does is drawn on a real element in test/browser/view-masks.test.ts.
  *
  * Why stand-ins here (issue #264): a node with no store row exists only for a moment inside a load,
- * which no consumer can hold still; and every element path that builds new render objects also
+ * which no consumer can hold still; the element binds its masks once and never unbinds them; and
+ * every element path that builds new render objects also
  * moves a mask or puts the new object in line itself, so the rewrite that `invalidateViewMasks`
  * forces is never the only thing that draws the right state.
  */
@@ -153,5 +154,29 @@ describe("UpdateManager view-mask guards no element reaches", () => {
 
         assert.equal(nodes.get("a")?.state, "hidden");
         assert.equal(nodes.get("a")?.stateWrites, 1);
+    });
+
+    it("unbinding draws the whole graph again", () => {
+        const nodes = new Map([
+            ["a", fakeNode(0)],
+            ["b", fakeNode(1)],
+        ]);
+        const manager = managerOver(nodes);
+        const nodeMask = fullMask<NodeId>(["a", "b"]);
+        nodeMask.clear();
+
+        manager.bindViewMasks(masksOf(nodeMask, ["selection", "visibility"]));
+        manager.syncViewMasks();
+        assert.equal(nodes.get("a")?.state, "hidden");
+
+        manager.bindViewMasks(null);
+        manager.syncViewMasks();
+
+        // Nothing says anything about the masks any more, so nothing is hidden and nothing is
+        // highlighted -- not "whatever the last filter said, for ever".
+        for (const node of nodes.values()) {
+            assert.equal(node.state, "visible");
+            assert.isFalse(node.selected);
+        }
     });
 });

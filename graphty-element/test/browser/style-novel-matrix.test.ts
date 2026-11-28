@@ -384,8 +384,54 @@ function nodeOf(m: Mounted, id: string): NodeFields | undefined {
     return m.element.graph.getDataManager().nodes.get(id) as unknown as NodeFields | undefined;
 }
 
-/** Every mesh a node draws, by part, its labels included. */
+/**
+ * Every mesh a node draws, by part, its labels included. A node's mesh fields do not always name meshes drawn round
+ * that node (node a's `halo` field was seen holding the halo drawn round node c, which shares its look), so each mesh
+ * is given to the node whose center is nearest its own.
+ * @param m - The element.
+ * @param id - The node.
+ * @returns Its meshes by part.
+ */
 function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
+    const ids = ["a", "b", "c"];
+    const centers = new Map(
+        ids.map((n) => {
+            const mesh = nodeOf(m, n)?.mesh ?? null;
+            mesh?.computeWorldMatrix(true);
+            return [n, mesh?.getAbsolutePosition().clone() ?? null] as const;
+        }),
+    );
+    const out = new Map<string, AbstractMesh[]>();
+    for (const n of ids) {
+        for (const [part, meshes] of fieldPartsOf(m, n)) {
+            for (const mesh of meshes) {
+                mesh.computeWorldMatrix(true);
+                const at = mesh.getBoundingInfo().boundingBox.centerWorld;
+                let owner = n;
+                let best = Infinity;
+                for (const [k, c] of centers) {
+                    const d = c === null ? Infinity : Vector3.Distance(c, at);
+                    if (d < best) {
+                        best = d;
+                        owner = k;
+                    }
+                }
+                if (owner === id) {
+                    out.set(part, [...(out.get(part) ?? []), mesh]);
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/**
+ * Every mesh a node's fields hold, by part.
+ * @param m - The element.
+ * @param id - The node.
+ * @returns Its meshes by part.
+ */
+function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     const node = nodeOf(m, id);
     const parts = new Map<string, AbstractMesh[]>();
     if (node === undefined) {

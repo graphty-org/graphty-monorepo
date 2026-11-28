@@ -336,25 +336,34 @@ describe.skipIf(ADAPTER === "")(`WebGPU frame pacing (${ADAPTER})`, () => {
         loadEveryFrame(graph);
         const engine = graph.engine as WebGPUEngine;
         const { queue } = engine._device;
-        // Asked at the end of each frame drawn, after the loop's own fence: unanswered, that frame is
-        // still on the queue. A tick the loop skips ends a frame too, with nothing submitted.
+        // Asked at the end of each frame drawn, once Babylon has submitted it: unanswered, that frame
+        // is still on the queue. A tick the loop skips ends a frame too, with nothing submitted. Asked
+        // BEFORE the loop's own fence (this observer goes first), because the queue answers in the
+        // order it was asked: the loop then never hears a frame is done before this count does. Asked
+        // after it, an answer to this count that came a task after the loop's let the loop draw its
+        // next frame in between, with the finished frame still counted, and the count read 4 with the
+        // loop holding three (issue #10546). A frame the loop really lets past three is still counted.
         const { ticks } = renderManagerOf(graph);
         let counted = ticks.drawn;
         let queued = 0;
         let deepest = 0;
-        const probe = engine.onEndFrameObservable.add(() => {
-            if (ticks.drawn === counted) {
-                return;
-            }
+        const probe = engine.onEndFrameObservable.add(
+            () => {
+                if (ticks.drawn === counted) {
+                    return;
+                }
 
-            counted = ticks.drawn;
-            queued++;
-            deepest = Math.max(deepest, queued);
-            const done = (): void => {
-                queued--;
-            };
-            queue.onSubmittedWorkDone().then(done, done);
-        });
+                counted = ticks.drawn;
+                queued++;
+                deepest = Math.max(deepest, queued);
+                const done = (): void => {
+                    queued--;
+                };
+                queue.onSubmittedWorkDone().then(done, done);
+            },
+            undefined,
+            true,
+        );
         // A readback would wait behind every frame queued: the objects path's hover makes none.
         let maps = 0;
         const realMap = GPUBuffer.prototype.mapAsync;

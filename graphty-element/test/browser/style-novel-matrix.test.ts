@@ -20,7 +20,7 @@
 import "../../src/graphty-element";
 
 import { type AbstractMesh, type InstancedMesh, Matrix, type Mesh, Vector3 } from "@babylonjs/core";
-import { afterAll, assert, beforeAll, describe, it } from "vitest";
+import { afterEach, assert, describe, it } from "vitest";
 import { commands } from "vitest/browser";
 
 import type { Graphty } from "../../index.js";
@@ -1383,14 +1383,20 @@ async function writePng(frame: Frame, path: string): Promise<void> {
 // The two modes
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Take both elements off the page: the test setup fails a test that leaves an engine alive, and clears every canvas
+ * after each test, so an element lives for one test.
+ */
+function release(): void {
+    current?.element.remove();
+    reference?.element.remove();
+    current = null;
+    reference = null;
+}
+
 if (SHARD === undefined) {
     describe("novel style sweep: the checks can be trusted", () => {
-        afterAll(() => {
-            current?.element.remove();
-            reference?.element.remove();
-            current = null;
-            reference = null;
-        });
+        afterEach(release);
 
         const plain = (over: Partial<Row>): NovelCase => ({ id: "self", family: "self", row: { ...DEFAULT_ROW, ...over }, extra: {} });
         const failed = (r: CaseResult): string[] =>
@@ -1477,7 +1483,7 @@ if (SHARD === undefined) {
                 const { result } = await runCase(proof.c);
                 assert.deepEqual(failed(result), []);
                 for (const name of proof.reads) {
-                    assert.isDefined(passes(result, name), `${name} is read`);
+                    assert.isDefined(passes(result, name), `${name} is read: ${JSON.stringify(result.checks)}`);
                 }
             });
             for (const [broken, mustFail] of proof.broken) {
@@ -1513,40 +1519,50 @@ if (SHARD === undefined) {
         );
     };
 
+    // one test per element: the cases that share a mount key run on one element, which lives for that test
+    const groups: NovelCase[][] = [];
+    for (const c of cases) {
+        const last = groups.at(-1);
+        if (last !== undefined && mountKey(last[0].row) === mountKey(c.row)) {
+            last.push(c);
+        } else {
+            groups.push([c]);
+        }
+    }
+
     describe(`novel style sweep, shard ${String(index)} of ${String(SHARDS)} (${String(cases.length)} cases)`, () => {
-        beforeAll(() => undefined);
-        afterAll(async () => {
+        afterEach(async () => {
+            release();
             await save();
-            current?.element.remove();
-            reference?.element.remove();
         });
 
-        it.each(cases.map((c) => [c.id, c] as const))("%s", async (_, c) => {
-            const started = performance.now();
-            try {
-                const { result, frame } = await runCase(c);
-                if (!result.pass) {
-                    await writePng(frame, `${OUT}/png/${c.id}.png`);
-                    result.png = `${PNG_DIR}/png/${c.id}.png`;
+        it.each(groups.map((g) => [`${g[0].id} and ${String(g.length - 1)} more`, g] as const))("%s", async (_, group) => {
+            for (const c of group) {
+                const started = performance.now();
+                try {
+                    const { result, frame } = await runCase(c);
+                    if (!result.pass) {
+                        await writePng(frame, `${OUT}/png/${c.id}.png`);
+                        result.png = `${PNG_DIR}/png/${c.id}.png`;
+                    }
+                    results.push(result);
+                } catch (error) {
+                    results.push({
+                        id: c.id,
+                        family: c.family,
+                        row: c.row,
+                        extra: c.extra,
+                        checks: [],
+                        pass: false,
+                        ms: Math.round(performance.now() - started),
+                        error: String(error instanceof Error ? (error.stack ?? error.message) : error),
+                    });
+                    // a failed case may leave the element in any state: start the next on a new one
+                    release();
                 }
-                results.push(result);
-            } catch (error) {
-                results.push({
-                    id: c.id,
-                    family: c.family,
-                    row: c.row,
-                    extra: c.extra,
-                    checks: [],
-                    pass: false,
-                    ms: Math.round(performance.now() - started),
-                    error: String(error instanceof Error ? (error.stack ?? error.message) : error),
-                });
-                // a failed case may leave the element in any state: start the next on a new one
-                current?.element.remove();
-                current = null;
-            }
-            if (results.length % 10 === 0) {
-                await save();
+                if (results.length % 10 === 0) {
+                    await save();
+                }
             }
         });
     });

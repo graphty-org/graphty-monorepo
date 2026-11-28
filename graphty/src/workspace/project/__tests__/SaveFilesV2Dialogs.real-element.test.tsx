@@ -15,6 +15,7 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
+import { chosenSections, pickSection } from "../../../test/sections-field";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -46,7 +47,7 @@ async function start(): Promise<{ store: WorkspaceStore; session: GraphSession }
 async function saveAs(title: string): Promise<HTMLElement> {
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${title} as` });
-    await within(dialog).findByRole("checkbox", { name: /^Data/ });
+    await within(dialog).findByRole("textbox", { name: "Sections" });
     await waitFor(() => {
         assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
     });
@@ -110,28 +111,26 @@ describe("version 2 Save as, Open and report dialogs", () => {
     it("Save as: a custom choice, a full file again, nothing chosen, no name, and Cancel", async () => {
         await start();
         const dialog = await saveAs(SAMPLE);
-        const preset = within(dialog).getByLabelText<HTMLInputElement>("Preset");
-
-        // Leaving one section out matches no preset.
-        await userEvent.click(page.elementLocator(dialog).getByRole("checkbox", { name: /^Notes/ }));
+        // Leaving one section out.
+        await pickSection(dialog, "Notes");
         await waitFor(() => {
-            assert.strictEqual(preset.value, "");
+            assert.notInclude(chosenSections(dialog), "Notes");
         });
 
         // Style only as a section file, then back to a full file: the copy's name follows.
-        await userEvent.click(page.elementLocator(dialog).getByLabelText("Preset", { exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "Style only", exact: true }));
+        await pickSection(dialog, "Style only");
+        assert.deepEqual(chosenSections(dialog), ["Style"], "a preset picks its sections");
         await userEvent.click(page.elementLocator(dialog).getByText("Section file", { exact: true }));
         await within(dialog).findByText(`${SAMPLE}.graphty-style.json`);
         await userEvent.click(page.elementLocator(dialog).getByText("Full file", { exact: true }));
         await within(dialog).findByText(`${SAMPLE}.graphty.json`);
 
         // Nothing chosen: nothing to save.
-        await userEvent.click(page.elementLocator(dialog).getByRole("checkbox", { name: /^Style/ }));
+        await pickSection(dialog, "Style");
         assert.isTrue(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
 
         // No name: nothing to save either.
-        await userEvent.click(page.elementLocator(dialog).getByRole("checkbox", { name: /^Style/ }));
+        await pickSection(dialog, "Style");
         await userEvent.clear(page.elementLocator(dialog).getByRole("textbox", { name: "Name", exact: true }));
         assert.isTrue(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
 
@@ -207,8 +206,13 @@ describe("version 2 Save as, Open and report dialogs", () => {
         saved.origin.url = "https://example.invalid/web.csv";
 
         const open = await pressOpen("web.graphty.json", file);
-        assert.isNotNull(within(open).getByText("https://example.invalid/web.csv"));
-        assert.isNull(within(open).queryByRole("button", { name: "Locate web.csv" }), "nothing to locate");
+        // The referenced sources are behind "...", in a pop-over beside the dialog.
+        await userEvent.click(
+            page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
+        );
+        const sources = await screen.findByRole("dialog", { name: "Referenced sources" });
+        assert.isNotNull(within(sources).getByText("https://example.invalid/web.csv"));
+        assert.isNull(within(sources).queryByRole("button", { name: "Locate..." }), "nothing to locate");
         const fetchSwitch = within(open).getByRole<HTMLInputElement>("switch", { name: "Fetch referenced sources" });
         await userEvent.click(
             page.elementLocator(open).getByRole("switch", { name: "Fetch referenced sources", exact: true }),
@@ -244,22 +248,24 @@ describe("version 2 Save as, Open and report dialogs", () => {
         await waitFor(() => {
             assert.strictEqual(checkedSegment(dialog, "Sources"), "copy");
         });
+        // Each source's own choice is behind "...", in a pop-over beside the dialog.
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Each source", exact: true }));
-        assert.isNotNull(await within(dialog).findByText("Your changes"));
-        assert.isNotNull(within(dialog).getByText(/Always copied$/));
-        assert.strictEqual(checkedSegment(dialog, "Keep web.csv"), "copy");
-        await segment(dialog, "Keep web.csv", "Reference");
+        const each = await screen.findByRole("dialog", { name: "Each source" });
+        assert.isNotNull(within(each).getByText("Your changes"));
+        assert.isNotNull(within(each).getByText(/Always copied$/));
+        assert.strictEqual(checkedSegment(each, "web.csv"), "copy");
+        await segment(each, "web.csv", "Reference");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(dialog, "Keep web.csv"), "reference");
+            assert.strictEqual(checkedSegment(each, "web.csv"), "reference");
             assert.strictEqual(checkedSegment(dialog, "Sources"), "reference");
         });
-        await segment(dialog, "Keep web.csv", "Copy");
+        await segment(each, "web.csv", "Copy");
         await waitFor(() => {
             assert.strictEqual(checkedSegment(dialog, "Sources"), "copy");
         });
         await segment(dialog, "Sources", "Reference");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(dialog, "Keep web.csv"), "reference");
+            assert.strictEqual(checkedSegment(each, "web.csv"), "reference");
         });
     });
 
@@ -275,25 +281,35 @@ describe("version 2 Save as, Open and report dialogs", () => {
         saved.frozen = saved.pagerank;
 
         const open = await pressOpen("runs.graphty.json", file);
-        assert.isNotNull(within(open).getByText("Restores saved results"));
-        assert.strictEqual(checkedSegment(open, "On open, pagerank"), "rerun");
-        await segment(open, "On open, pagerank", "Restore");
+        // The runs are behind "...", in a pop-over beside the dialog.
+        const openRuns = async (): Promise<HTMLElement> => {
+            await userEvent.click(
+                page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
+            );
+            return screen.findByRole("dialog", { name: "Runs" });
+        };
+        let runs = await openRuns();
+        assert.isNotNull(within(runs).getByText("Restores saved results"));
+        assert.strictEqual(checkedSegment(runs, "pagerank"), "rerun");
+        await segment(runs, "pagerank", "Restore");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(open, "On open, pagerank"), "restore");
+            assert.strictEqual(checkedSegment(runs, "pagerank"), "restore");
         });
-        await segment(open, "On open, pagerank", "Rerun");
+        await segment(runs, "pagerank", "Rerun");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(open, "On open, pagerank"), "rerun");
+            assert.strictEqual(checkedSegment(runs, "pagerank"), "rerun");
         });
-        await segment(open, "On open, pagerank", "Restore");
+        await segment(runs, "pagerank", "Restore");
 
         // Without the results section there is nothing to restore.
-        await userEvent.click(page.elementLocator(open).getByRole("checkbox", { name: /^Results/ }));
-        assert.isNotNull(await within(open).findByText("Not run: no saved results"));
-        assert.strictEqual(checkedSegment(open, "On open, pagerank"), "rerun");
-        await userEvent.click(page.elementLocator(open).getByRole("checkbox", { name: /^Results/ }));
+        await pickSection(open, "Results");
+        runs = await openRuns();
+        assert.isNotNull(await within(runs).findByText("Not run: no saved results"));
+        assert.strictEqual(checkedSegment(runs, "pagerank"), "rerun");
+        await pickSection(open, "Results");
+        runs = await openRuns();
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(open, "On open, pagerank"), "restore");
+            assert.strictEqual(checkedSegment(runs, "pagerank"), "restore");
         });
 
         await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
@@ -315,7 +331,7 @@ describe("version 2 Save as, Open and report dialogs", () => {
         file.sections.view.bindsTo = { data: "0".repeat(32) };
 
         const open = await pressOpen("bound.graphty.json", file);
-        assert.isNotNull(await within(open).findByText("Written on other data"));
+        assert.isNotNull(await within(open).findByText(/^Written on other data/));
         const bind = within(open).getByRole<HTMLInputElement>("switch", { name: "Bind to this data by key" });
         await userEvent.click(
             page.elementLocator(open).getByRole("switch", { name: "Bind to this data by key", exact: true }),

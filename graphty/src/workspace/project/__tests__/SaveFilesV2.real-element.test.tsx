@@ -16,6 +16,7 @@ import { commands, type Locator, page, userEvent } from "vitest/browser";
 import { watchDownloads } from "../../../test/downloads";
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
+import { chosenSections, closeSections, openSections, pickSection } from "../../../test/sections-field";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -41,7 +42,7 @@ async function openSample(): Promise<{ store: WorkspaceStore; session: GraphSess
 async function openSaveAs(): Promise<HTMLElement> {
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${SAMPLE} as` });
-    await within(dialog).findByRole("checkbox", { name: /^Data/ });
+    await within(dialog).findByRole("textbox", { name: "Sections" });
     // Save waits for graphty-element to say whether the choice is the project or a copy.
     await waitFor(() => {
         assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
@@ -55,8 +56,7 @@ async function openSaveAs(): Promise<HTMLElement> {
  * @param preset - the preset's name.
  */
 async function choosePreset(dialog: HTMLElement, preset: string): Promise<void> {
-    await userEvent.click(page.elementLocator(dialog).getByLabelText("Preset", { exact: true }));
-    await userEvent.click(page.getByRole("option", { name: preset, exact: true }));
+    await pickSection(dialog, preset);
 }
 
 /**
@@ -96,12 +96,13 @@ describe("version 2 save files", () => {
         const downloads = watchDownloads();
         const { store, session } = await openSample();
         let dialog = await openSaveAs();
-        // What each section holds, from the element's counts.
-        assert.isNotNull(within(dialog).getByText(/15 nodes/));
+        // What each section holds, from the element's counts, in the Sections list.
+        assert.isNotNull(within(await openSections(dialog)).getByText(/15 nodes/));
+        await closeSections(dialog);
 
         // Everything: the whole project, kept in this browser as a version 1 file, which keeps all
         // of it (version 2 files do not hold everything yet).
-        assert.strictEqual(within(dialog).getByLabelText<HTMLInputElement>("Preset").value, "Everything");
+        assert.deepEqual(chosenSections(dialog), ["Data", "Style", "Recipe", "Settings", "Results", "Notes", "View"]);
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().notice?.message, `Saved ${SAMPLE} in this browser.`);
@@ -242,13 +243,11 @@ describe("version 2 save files", () => {
 
         const open = await openFile("held.graphty.json", JSON.stringify(file));
         assert.isNotNull(within(open).getByText("Style: Version 99, newer than this release"));
-        assert.isNotNull(within(open).getByText("Held"));
-        assert.isFalse(
-            within(open).getByRole<HTMLInputElement>("checkbox", { name: /^Style/ }).checked,
-            "a held section starts unticked",
-        );
-        assert.isTrue(within(open).getByRole<HTMLInputElement>("checkbox", { name: /^Data/ }).checked);
-        await userEvent.click(page.elementLocator(open).getByRole("checkbox", { name: /^Style/ }));
+        assert.notInclude(chosenSections(open), "Style", "a held section starts unchosen");
+        assert.include(chosenSections(open), "Data");
+        assert.isNotNull(within(await openSections(open)).getByText("Held"));
+        await closeSections(open);
+        await pickSection(open, "Style");
         await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
 
         const report = await screen.findByRole("dialog", { name: /^Opened / });
@@ -277,10 +276,14 @@ describe("version 2 save files", () => {
 
         const open = await openFile("friends.graphty.json", text);
         await commands.chooseNextFile("friends-new.csv", "text/csv", "source,target\nAva,Ben\nBen,Cara\n");
+        // The referenced sources are behind "...", in a pop-over beside the dialog; each local one
+        // has its file picker.
         await userEvent.click(
-            page.elementLocator(open).getByRole("button", { name: "Locate friends.csv", exact: true }),
+            page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
         );
-        await within(open).findByText("friends-new.csv");
+        const sources = await screen.findByRole("dialog", { name: "Referenced sources" });
+        await userEvent.click(page.elementLocator(sources).getByRole("button", { name: "Locate...", exact: true }));
+        await within(sources).findByText("friends-new.csv");
         await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
         const discard = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
         await userEvent.click(page.elementLocator(discard).getByRole("button", { name: "Discard", exact: true }));

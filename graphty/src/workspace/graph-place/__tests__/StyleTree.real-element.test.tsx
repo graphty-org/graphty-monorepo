@@ -286,20 +286,25 @@ describe("the style tree on the real element", () => {
         });
     });
 
-    it("+ > Analyze... opens the toolbar's Analyze, and Escape gives focus back to +", async () => {
+    it("+ only adds rows (Layer, Folder); Analyze is the toolbar's button, showing Shift+A", async () => {
         await openTree();
-        const plus = screen.getByRole("button", { name: "Add a layer or a folder" });
         await userEvent.click(page.getByRole("button", { name: "Add a layer or a folder", exact: true }));
-        const item = await screen.findByRole("menuitem", { name: /^Analyze\.\.\./ });
-        assert.equal(item.getAttribute("aria-keyshortcuts"), "Shift+A");
-        await userEvent.click(page.getByRole("menuitem", { name: /^Analyze\.\.\./ }));
-        const popover = await screen.findByRole("dialog", { name: "Analyze" });
-        assert.isNotNull(popover);
+        const menu = await screen.findByRole("menu");
+        assert.deepEqual(
+            within(menu)
+                .getAllByRole("menuitem")
+                .map((item) => item.textContent.trim()),
+            ["Layer", "Folder"],
+        );
         await userEvent.keyboard("{Escape}");
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Analyze" }));
-            assert.equal(document.activeElement, plus);
+        const analyze = within(screen.getByRole("toolbar", { name: "Canvas tools" })).getByRole("button", {
+            name: "Analyze",
         });
+        assert.equal(analyze.getAttribute("aria-keyshortcuts"), "Shift+A");
+        await userEvent.click(
+            page.getByRole("toolbar", { name: "Canvas tools" }).getByRole("button", { name: "Analyze", exact: true }),
+        );
+        assert.isNotNull(await screen.findByRole("dialog", { name: "Analyze" }));
     });
 
     it("tells a layer's kind by its glyph's tooltip and in the row's name, never where it came from", async () => {

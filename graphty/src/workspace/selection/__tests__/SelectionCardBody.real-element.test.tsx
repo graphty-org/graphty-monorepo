@@ -133,7 +133,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         assert.isNotNull(within(card).queryByRole("button", { name: "Value" }), "one value picker");
         assert.isNotNull(within(card).queryByRole("button", { name: "Delete A" }), "an x on the header");
         assert.isNotNull(within(card).queryByRole("button", { name: "More for A" }), "a ... on the header");
-        assert.isNull(within(card).queryByRole("button", { name: "Keep" }), "no Keep before a value");
+        assert.isNull(within(card).queryByRole("button", { name: "Condition" }), "no condition before a value");
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));

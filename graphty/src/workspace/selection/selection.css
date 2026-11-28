@@ -376,20 +376,8 @@
     min-width: 0;
 }
 
-/* A card's named rows: their labels in one column, so the boxes start at one x. */
+/* A card's named rows: the name is the small label above its box. */
 .sel-card-ref {
-    min-width: 0;
-}
-
-.sel-card-ref-name {
-    flex: 0 0 72px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sel-card-ref > .sel-test-box {
-    flex: 1 1 0;
     min-width: 0;
 }
 

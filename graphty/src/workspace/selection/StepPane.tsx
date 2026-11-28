@@ -6,7 +6,7 @@
  * graphty-element; every edit goes to the host as a new rule.
  */
 
-import { FieldCaret, SegmentedControl } from "@graphty/compact-mantine";
+import { FieldCaret, SegmentedControl, Slider } from "@graphty/compact-mantine";
 import type {
     GraphSession,
     RuleTree,
@@ -20,6 +20,7 @@ import {
     Button,
     Checkbox,
     Group,
+    Input,
     InputBase,
     NumberInput,
     Select,
@@ -110,7 +111,7 @@ function RelativeBody({
     onRule: (rule: RuleTree) => void;
 }>): React.JSX.Element {
     return (
-        <Group gap={4} wrap="nowrap" align="flex-end">
+        <Stack gap={4}>
             <ReferencePicker
                 session={session}
                 host={host}
@@ -121,29 +122,50 @@ function RelativeBody({
                 }}
             />
             {rule.kind === "hops" && rule.max !== undefined && rule.max > 0 && rule.direction === undefined && (
-                <Tooltip label="Hops">
-                    <NumberInput
-                        w={72}
-                        min={1}
-                        max={9}
-                        aria-label="Hops"
-                        rightSection={
-                            <Text size="sm" c="dimmed" span aria-hidden>
-                                hops
-                            </Text>
-                        }
-                        rightSectionWidth={32}
-                        hideControls
-                        value={rule.max}
-                        onChange={(next) => {
-                            if (typeof next === "number" && Number.isInteger(next) && next >= 1) {
-                                onRule({ ...rule, max: next });
-                            }
-                        }}
-                    />
-                </Tooltip>
+                <HopsField
+                    hops={rule.max}
+                    onHops={(max) => {
+                        onRule({ ...rule, max });
+                    }}
+                />
             )}
-        </Group>
+        </Stack>
+    );
+}
+
+/** The most hops a Relative to step reaches, and so the end of its slider. */
+const MAX_HOPS = 9;
+
+/**
+ * How many hops a Relative to step reaches: a slider over 1 to 9 and its number, under the small
+ * label "Hops".
+ * @param props - Component props
+ * @param props.hops - the hops now
+ * @param props.onHops - takes a new count
+ * @returns The field
+ */
+function HopsField({ hops, onHops }: Readonly<{ hops: number; onHops: (hops: number) => void }>): React.JSX.Element {
+    const write = (next: number | string): void => {
+        if (typeof next === "number" && Number.isInteger(next) && next >= 1 && next <= MAX_HOPS && next !== hops) {
+            onHops(next);
+        }
+    };
+    return (
+        <Input.Wrapper label="Hops" labelElement="div">
+            <Group gap="xs" wrap="nowrap">
+                <Slider
+                    style={{ flex: 1 }}
+                    min={1}
+                    max={MAX_HOPS}
+                    step={1}
+                    value={hops}
+                    label={null}
+                    thumbLabel="Hops"
+                    onChange={write}
+                />
+                <NumberInput w={56} min={1} max={MAX_HOPS} aria-label="Hops" value={hops} onChange={write} />
+            </Group>
+        </Input.Wrapper>
     );
 }
 
@@ -969,10 +991,12 @@ export function StepPane({
                         references.map((option) => (
                             // A node an algorithm reads (Shortest path's From and To) is chosen on
                             // the card, by search or on the canvas, never from a list of every node.
-                            <Group key={option.name} gap={6} wrap="nowrap" className="sel-card-ref">
-                                <Text size="sm" className="sel-card-ref-name">
-                                    {REFERENCE_WORDS[option.name] ?? option.plainName}
-                                </Text>
+                            <Input.Wrapper
+                                key={option.name}
+                                className="sel-card-ref"
+                                label={REFERENCE_WORDS[option.name] ?? option.plainName}
+                                labelElement="div"
+                            >
                                 <ReferencePicker
                                     session={session}
                                     host={host}
@@ -988,16 +1012,13 @@ export function StepPane({
                                         });
                                     }}
                                 />
-                            </Group>
+                            </Input.Wrapper>
                         ))}
                     {card?.type === "yes-no" ? (
-                        // A yes-or-no output is named as the From and To rows are.
-                        <Group gap={6} wrap="nowrap" className="sel-card-ref">
-                            <Text size="sm" className="sel-card-ref-name">
-                                {outputName}
-                            </Text>
+                        // A yes-or-no output is named as the From and To rows are: the small label above.
+                        <Input.Wrapper className="sel-card-ref" label={outputName} labelElement="div">
                             {testBody}
-                        </Group>
+                        </Input.Wrapper>
                     ) : (
                         testBody
                     )}

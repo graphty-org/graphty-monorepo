@@ -205,8 +205,13 @@ describe("a style layer's workspace", () => {
             return found;
         });
         assert.notInclude(card.textContent, "Passes none");
-        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "All nodes", exact: true }));
-        await within(card).findByRole("button", { name: "No nodes" });
+        // Start with is a grouped-buttons line under its small label.
+        const start = within(card).getByRole("radiogroup", { name: "Start with" });
+        assert.isTrue(within(start).getByRole("radio", { name: "All nodes" }).matches(":checked"));
+        await userEvent.click(page.elementLocator(start).getByText("No nodes", { exact: true }));
+        await waitFor(() => {
+            assert.isTrue(within(start).getByRole("radio", { name: "No nodes" }).matches(":checked"));
+        });
         await waitFor(() => {
             assert.include(card.textContent, "Passes none", "Keep from nothing keeps nothing");
         });

@@ -426,6 +426,54 @@ export const nodeInternals = {} as {
 };
 
 /**
+ * Comparisons of two shared styles, kept for the pair. Nodes share their styles: every node built
+ * before its first pass draws the one bootstrap style, and the painter hands one style per look, so the
+ * first pass over a load compares the same two objects once per node: a deep comparison of the whole
+ * style each time, a third of a second at 50,000 nodes (issue #10556). A style is never written after
+ * it is built (see {@link Node.compareDrawn}), so the pair's answer stands.
+ */
+const STYLE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, StyleComparison>>();
+
+/** How a style compares with the one a mesh was drawn from; see {@link compareStyles}. */
+interface StyleComparison {
+    readonly equal: boolean;
+    readonly equalButFill: boolean;
+}
+
+/**
+ * How a style compares with the one a mesh was drawn from: deep-equal, and deep-equal but for its fill.
+ * @param drawn - The style the mesh was drawn from, or null when nothing is drawn yet.
+ * @param o - The resolved style.
+ * @returns Both answers; both false when nothing is drawn yet.
+ */
+function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): StyleComparison {
+    // The painter shares one style per look, so an unchanged node is handed the style it drew.
+    if (drawn === o) {
+        return { equal: true, equalButFill: true };
+    }
+
+    if (drawn === null) {
+        return { equal: false, equalButFill: false };
+    }
+
+    let byStyle = STYLE_COMPARISONS.get(drawn);
+    const known = byStyle?.get(o);
+    if (known !== undefined) {
+        return known;
+    }
+
+    const equalButFill = isEqual(withoutFill(o), withoutFill(drawn));
+    const answer = { equal: equalButFill && isEqual(o.texture, drawn.texture), equalButFill };
+    if (byStyle === undefined) {
+        byStyle = new WeakMap();
+        STYLE_COMPARISONS.set(drawn, byStyle);
+    }
+
+    byStyle.set(o, answer);
+    return answer;
+}
+
+/**
  * Whether {@link Node.applySessionPaint} with this paint would dispose the node's mesh and build
  * a new one, rather than only write to the mesh it has. A repaint of many nodes asks first, so it
  * can hand every mesh about to go to the bulk teardown before any of them is disposed (#2749).
@@ -3547,11 +3595,7 @@ export class Node implements ModelUser {
             return kept;
         }
 
-        // The painter shares one style per look, so an unchanged node is handed the style it drew.
-        const same = drawn === o;
-        const equalButFill = same || (drawn !== null && isEqual(withoutFill(o), withoutFill(drawn)));
-        const equal = same || (equalButFill && isEqual(o.texture, drawn?.texture));
-        this.comparedDrawn = { style: o, drawn, equal, equalButFill };
+        this.comparedDrawn = { style: o, drawn, ...compareStyles(drawn, o) };
         return this.comparedDrawn;
     }
 

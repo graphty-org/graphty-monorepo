@@ -1475,6 +1475,9 @@ class Builder {
         for (const [step, byCount] of this.drill) {
             to.drill.set(step, new Map([...byCount].map(([k, units]) => [k, [...units]])));
         }
+        for (const [step, ids] of this.dropped) {
+            to.dropped.set(step, new Set(ids));
+        }
         for (const [k, r] of this.reads) {
             to.reads.set(k, { ...r, read: new Set(r.read) });
         }

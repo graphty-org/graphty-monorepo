@@ -1114,7 +1114,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         if (c.extra.kind !== "model") {
             checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty));
         }
-        checks.push(...ringChecks(m, row, nodesFrame, empty, breaks));
+        checks.push(...ringChecks(m, c, nodesFrame, empty, breaks));
         const ss = screenSizeCheck(m, row, breaks);
         if (ss !== null) {
             checks.push(ss);
@@ -1495,13 +1495,19 @@ function regionCheck(
  * outermost ring reaches its band's outer edge. Read only for an opaque, unlit, solid-paint circle seen in 2D, with
  * no overlay (which covers the rings) and nothing turning its outline.
  * @param m - The element.
- * @param row - The row.
+ * @param c - The case.
  * @param frame - The nodes frame.
  * @param empty - The empty frame.
  * @param breaks - What the self-check breaks.
  * @returns The checks.
  */
-function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Breaks): NovelCheck[] {
+function ringChecks(m: Mounted, c: NovelCase, frame: Frame, empty: Frame, breaks: Breaks): NovelCheck[] {
+    const { row } = c;
+    // a patterned border (E4) leaves gaps, so its outer edge is not read; a wave swings past the band, so neither is
+    const pattern = c.extra.kind === "border" ? (c.extra.value ?? "") : "";
+    if (pattern === "zigzag" || pattern === "sinewave") {
+        return [];
+    }
     const flatSolid =
         row.shape === "circle" &&
         row.view === "2d" &&
@@ -1575,7 +1581,7 @@ function ringChecks(m: Mounted, row: Row, frame: Frame, empty: Frame, breaks: Br
         // the outer edge of the outermost ring this circle draws reaches its band's outer edge (nothing covers it)
         const top = bands.border === undefined ? "fill" : "border";
         const outermost = part === (bands.outer !== undefined && row.outer !== "negative" ? "outer" : top);
-        if (outermost && seen.length >= 8 && !effectsOf(row).outline) {
+        if (outermost && seen.length >= 8 && !effectsOf(row).outline && !(part === "border" && pattern !== "")) {
             const edges = seen.map(([, b]) => b).sort((x, y) => x - y);
             const median = edges[Math.floor(edges.length / 2)];
             const expected = hi + (breaks.expectMore?.["ring-outer-edge"] ?? 0);

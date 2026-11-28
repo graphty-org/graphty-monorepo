@@ -48,6 +48,14 @@ const COSMOGRAPH_LIMITS = {
  */
 export const AT_REST_ABOVE_EDGES = 100_000;
 
+/**
+ * Above this many nodes the element draws on renderPath "batched", one draw per look, instead of a
+ * mesh per node. On "objects" a 50,000-node graph costs 200-300 ms a frame while its layout runs,
+ * so every input waits that long; on "batched" the same graph draws in 17 ms (issue #10557). The
+ * switch is one way: a graph that shrinks again stays batched, which draws the same picture.
+ */
+export const BATCHED_ABOVE_NODES = 10_000;
+
 /** How fast Camera > Auto-rotate turns the 3D view, in radians per second: the start page's turn. */
 const AUTO_ROTATE_SPEED = 0.15;
 
@@ -64,6 +72,8 @@ interface ElementHostProps {
     loadElement?: () => Promise<void>;
     /** See {@link AT_REST_ABOVE_EDGES}; a test hands in a smaller one. */
     atRestAboveEdges?: number;
+    /** See {@link BATCHED_ABOVE_NODES}; a test hands in a smaller one. */
+    batchedAboveNodes?: number;
 }
 
 /**
@@ -74,6 +84,7 @@ interface ElementHostProps {
  * @param props.autosave - Whether the element autosaves
  * @param props.loadElement - Loads graphty-element's code (the app's loader by default)
  * @param props.atRestAboveEdges - The edge count above which the element smooths only at rest
+ * @param props.batchedAboveNodes - The node count above which the element draws batched
  * @returns The element, filling its region
  */
 export function ElementHost({
@@ -81,6 +92,7 @@ export function ElementHost({
     autosave = false,
     loadElement,
     atRestAboveEdges = AT_REST_ABOVE_EDGES,
+    batchedAboveNodes = BATCHED_ABOVE_NODES,
 }: Readonly<ElementHostProps>): React.JSX.Element {
     const ref = useRef<GraphtyElement>(null);
     // Every label a style asks for is drawn, overlapping or not, unless the reader turns on Graph
@@ -143,8 +155,9 @@ export function ElementHost({
         return undefined;
     }, [hosted]);
 
-    // A large graph is smoothed only once the view is still: the app reads the element's edge count
-    // and chooses the threshold, the element does the switching. A view setting: it records no step.
+    // A large graph is smoothed only once the view is still, and drawn batched: the app reads the
+    // element's counts and chooses the thresholds, the element does the switching. View settings:
+    // they record no step.
     useEffect(() => {
         const element = ref.current;
         if (element === null || hosted === null) {
@@ -152,11 +165,15 @@ export function ElementHost({
         }
 
         const apply = (): void => {
-            element.antialias = hosted.status.counts.edges > atRestAboveEdges ? "at-rest" : true;
+            const { nodes, edges } = hosted.status.counts;
+            element.antialias = edges > atRestAboveEdges ? "at-rest" : true;
+            if (nodes > batchedAboveNodes && element.renderPath !== "batched") {
+                element.renderPath = "batched";
+            }
         };
         apply();
         return hosted.on("data:changed", apply);
-    }, [hosted, atRestAboveEdges]);
+    }, [hosted, atRestAboveEdges, batchedAboveNodes]);
 
     // React 19 writes a prop onto a custom element as a property only when the tag is defined at
     // commit time; before that it writes `String(value)` as an attribute, or drops a `false`, and

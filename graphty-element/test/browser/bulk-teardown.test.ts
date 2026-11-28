@@ -17,7 +17,6 @@ import { type AbstractActionManager, AbstractMesh, type Scene, type TransformNod
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
-import { LABEL_ATLAS_NAME } from "../../src/meshes/LabelAtlas";
 import { assertScalesLinearly } from "../helpers/cost";
 
 const NODES = 300;
@@ -108,13 +107,13 @@ function batchMeshes(): Set<AbstractMesh> {
 }
 
 /**
- * How many meshes the scene holds, leaving out its one label draw (LabelAtlas): made with the first label, it
- * belongs to the scene, not to any node, and stays when they go.
+ * How many meshes the scene holds. The label atlas's one draw goes with its last label (LabelAtlas), so a clear
+ * leaves none of the graph's meshes behind.
  * @param scene - The scene.
  * @returns The count.
  */
 function sceneMeshCount(scene: Scene): number {
-    return scene.meshes.filter((mesh) => mesh.name !== LABEL_ATLAS_NAME).length;
+    return scene.meshes.length;
 }
 
 /**

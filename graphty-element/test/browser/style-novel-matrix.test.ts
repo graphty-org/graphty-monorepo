@@ -21,7 +21,7 @@ import "../../src/graphty-element";
 
 import { type AbstractMesh, type InstancedMesh, Matrix, type Mesh, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
-import { commands } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 
 import type { Graphty } from "../../index.js";
 import type { LayerSpec } from "../../src/catalog/types";
@@ -182,6 +182,8 @@ let reference: Mounted | null = null;
 async function mount(row: Row, asReference = false): Promise<Mounted> {
     const r: Row = asReference ? { ...row, engine: "webgl", renderPath: "objects", antialias: "true" } : row;
     const { width, height } = canvasOf(r);
+    // the page holds the widest canvas whole, so real input reaches any point of it
+    await page.viewport(1700, 1000);
     const element = document.createElement("graphty-element");
     element.style.display = "block";
     element.style.width = `${String(width)}px`;

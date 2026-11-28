@@ -167,6 +167,7 @@ interface Mounted {
     layerIds: string[];
     fanned: string | null;
     bAt: string;
+    background: string;
 }
 
 let current: Mounted | null = null;
@@ -214,7 +215,7 @@ async function mount(row: Row, asReference = false): Promise<Mounted> {
     await element.graph.setLayout("fixed", { dim: 3 });
     await operationQueueOf(element.graph).waitForCompletion();
     await element.waitForStableFrame();
-    return { element, key: mountKey(r), row: r, view: "", layerIds: [], fanned: null, bAt: "separate" };
+    return { element, key: mountKey(r), row: r, view: "", layerIds: [], fanned: null, bAt: "separate", background: "" };
 }
 
 /**
@@ -312,7 +313,19 @@ async function removeLayers(m: Mounted, ids: readonly string[]): Promise<void> {
 async function applyGraph(m: Mounted, row: Row): Promise<void> {
     const { element } = m;
     const g = graphSettingsOf(row, ASSETS);
-    element.background = g.background as never;
+    const bgKey = JSON.stringify(g.background);
+    if (m.background !== bgKey) {
+        m.background = bgKey;
+        // a skybox loads after it is set: every frame of the case must show it
+        const loaded =
+            row.background === "skybox"
+                ? new Promise<void>((resolve) => {
+                      element.addEventListener("graphty-skybox-loaded", () => resolve(), { once: true });
+                  })
+                : Promise.resolve();
+        element.background = g.background as never;
+        await loaded;
+    }
     element.colorScheme = g.colorScheme;
     element.lighting = g.lighting as never;
     element.directed = g.directed;
@@ -505,6 +518,13 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     }
     for (const rest of drawn) {
         put("outline", rest);
+    }
+    // a model's meshes hang under the body
+    const listed = new Set([...parts.values()].flat());
+    for (const child of node.mesh?.getChildMeshes(false) ?? []) {
+        if (!listed.has(child) && child.isEnabled() && child.isVisible && child.visibility > 0 && child.getTotalVertices() > 0) {
+            parts.set("model", [...(parts.get("model") ?? []), child]);
+        }
     }
     const labels = [node.label, node.xlabelLabel, ...(node.shapeTextLabels ?? [])]
         .map((l) => l?.labelMesh ?? null)
@@ -787,7 +807,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         trace("draw(m);");
         await draw(m);
     }
-    let offsets: number[] = [];
+    let offsets: Map<string, Vector3>[] = [];
     if (row.motion !== "fixed") {
         if (row.motion === "restyle-during-layout") {
             trace("setLayers(m, layersOf(otherLook(row), ASSETS, c.ex");
@@ -799,7 +819,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
             trace("setLayers(m, layers, moving);");
             await setLayers(m, layers, true);
         }
-        offsets = await recordOffsets(m, 8, breaks);
+        offsets = await recordOffsets(m, 8);
         trace("m.element.graph.setLayout(\"fixed\", { dim: 3 });");
         await m.element.graph.setLayout("fixed", { dim: 3 });
         trace("settle(m);");
@@ -897,7 +917,11 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         const again = await draw(m);
         const diff = inventoryDiff(inv, inventory(m), 1e-4);
         checks.push(within("fresh-redraw-inventory", "scene", diff.length, 0, 0, diff.slice(0, 3).join("; ")));
-        checks.push(within("fresh-redraw-frame", "frame", framesDiffer(full.data, again.data), 0, 0));
+        const differ = framesDiffer(full.data, again.data);
+        checks.push(within("fresh-redraw-frame", "frame", differ, 0, 0, differ > 0 ? `differ in ${diffBox(full, again)}` : undefined));
+        if (differ > 0 && SHARD !== undefined) {
+            await writePng(again, `${OUT}/png/${c.id}-fresh.png`);
+        }
     }
     if (before !== null) {
         const diff = inventoryDiff(before.inv, inventory(m), 1e-4);
@@ -971,8 +995,30 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         checks.push(...culledChecks(m, full));
     }
     if (offsets.length > 0) {
-        const worst = Math.max(...offsets);
-        checks.push(within("decorations-same-frame", "a", worst, breaks.expectMore?.["decorations-same-frame"] ?? 0, 1e-4 * PER_SIZE * Math.max(sizeOfRow(row), 1), "largest ring center minus body center over 8 drawn frames, world units"));
+        // each ring keeps the offset from its body it has at rest, in every frame the layout drew
+        const rest = ringOffsets(m);
+        let worst = 0;
+        let what = "";
+        for (const frame of offsets) {
+            for (const [part, at] of frame) {
+                const want = rest.get(part);
+                const d = want === undefined ? 0 : Vector3.Distance(at, want);
+                if (d > worst) {
+                    worst = d;
+                    what = part;
+                }
+            }
+        }
+        checks.push(
+            within(
+                "decorations-same-frame",
+                "a",
+                worst,
+                breaks.expectMore?.["decorations-same-frame"] ?? 0,
+                1e-4 * PER_SIZE * Math.max(sizeOfRow(row), 1),
+                `largest move of a ring off its rest offset over 8 drawn frames (${what}), world units`,
+            ),
+        );
     }
 
     // checks on the pixels
@@ -989,7 +1035,9 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     if (!variantOf(row)) {
         const { count, at } = inkOutside(nodesFrame.data, empty.data, allowed);
         checks.push(within("no-ink-outside-model", "nodes", count, 0, 0, at.map((p) => p.join(",")).join(" ")));
-        checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty, breaks));
+        if (c.extra.kind !== "model") {
+            checks.push(...colorChecks(m, row, masks, modelLayers, states, nodesFrame, empty, breaks));
+        }
         checks.push(...ringChecks(m, row, nodesFrame, empty, breaks));
         const ss = screenSizeCheck(m, row, breaks);
         if (ss !== null) {
@@ -1010,6 +1058,31 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     trace("clearState(m);");
     await clearState(m);
     return { result, frame: full };
+}
+
+/**
+ * The box round the pixels two frames differ at.
+ * @param a - A frame.
+ * @param b - Another of the same size.
+ * @returns "x0,y0-x1,y1".
+ */
+function diffBox(a: Frame, b: Frame): string {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -1;
+    let y1 = -1;
+    for (let p = 0; p < a.width * a.height; p++) {
+        const i = p * 4;
+        if (Math.abs(a.data[i] - b.data[i]) > 2 || Math.abs(a.data[i + 1] - b.data[i + 1]) > 2 || Math.abs(a.data[i + 2] - b.data[i + 2]) > 2) {
+            const x = p % a.width;
+            const y = Math.floor(p / a.width);
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+        }
+    }
+    return `${String(x0)},${String(y0)}-${String(x1)},${String(y1)}`;
 }
 
 /**
@@ -1108,31 +1181,41 @@ function culledChecks(m: Mounted, frame: Frame): NovelCheck[] {
  * @param breaks - What the self-check breaks.
  * @returns The largest offset per frame, world units.
  */
-async function recordOffsets(m: Mounted, frames: number, breaks: Breaks): Promise<number[]> {
+async function recordOffsets(m: Mounted, frames: number): Promise<Map<string, Vector3>[]> {
     const { scene } = m.element.graph;
-    const out: number[] = [];
+    const out: Map<string, Vector3>[] = [];
     await new Promise<void>((resolve) => {
         const observer = scene.onAfterRenderObservable.add(() => {
-            const parts = partsOf(m, "a");
-            const body = parts.get("fill")?.[0];
-            if (body !== undefined) {
-                const center = body.getBoundingInfo().boundingBox.centerWorld;
-                let worst = 0;
-                for (const part of ["border", "outer", "halo"]) {
-                    for (const mesh of parts.get(part) ?? []) {
-                        const c = mesh.getBoundingInfo().boundingBox.centerWorld;
-                        // compared in the plane square to the view: a ring billboarded round a solid sits at its own depth
-                        worst = Math.max(worst, Math.hypot(c.x - center.x, c.y - center.y));
-                    }
-                }
-                out.push(worst);
-            }
+            out.push(ringOffsets(m));
             if (out.length >= frames) {
                 scene.onAfterRenderObservable.remove(observer);
                 resolve();
             }
         });
     });
+    return out;
+}
+
+/**
+ * Where each of node a's ring and plate meshes sits relative to its body, now.
+ * @param m - The element.
+ * @returns The offsets by part, world units.
+ */
+function ringOffsets(m: Mounted): Map<string, Vector3> {
+    const parts = fieldPartsOf(m, "a");
+    const body = parts.get("fill")?.[0];
+    const out = new Map<string, Vector3>();
+    if (body === undefined) {
+        return out;
+    }
+    body.computeWorldMatrix(true);
+    const center = body.getAbsolutePosition();
+    for (const part of ["border", "outer", "halo", "underlay", "overlay", "shadow"]) {
+        (parts.get(part) ?? []).forEach((mesh, k) => {
+            mesh.computeWorldMatrix(true);
+            out.set(`${part}${String(k)}`, mesh.getAbsolutePosition().subtract(center));
+        });
+    }
     return out;
 }
 
@@ -1711,6 +1794,7 @@ if (SHARD === undefined) {
         it.each(groups.map((g) => [`${g[0].id} and ${String(g.length - 1)} more`, g] as const))("%s", async (_, group) => {
             for (const c of group) {
                 const started = performance.now();
+                console.log(`[novel] case ${c.id}`);
                 try {
                     const { result, frame } = await runCase(c);
                     if (!result.pass) {

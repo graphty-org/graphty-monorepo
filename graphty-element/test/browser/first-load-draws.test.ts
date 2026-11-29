@@ -41,4 +41,36 @@ describe("the first load into an empty element", () => {
             assert.isAbove(visible(), empty, "a node is drawn");
         });
     });
+
+    it("draws a large draft's first nodes before the rest are read in", async () => {
+        const element = document.createElement("graphty-element");
+        element.style.display = "block";
+        element.style.width = "400px";
+        element.style.height = "300px";
+        document.body.appendChild(element);
+        mounted.push(element);
+        await element.updateComplete;
+        const { session } = element;
+        const total = 8000;
+        const rows = ["id"];
+        for (let id = 0; id < total; id++) {
+            rows.push(`n${String(id)}`);
+        }
+        const file = new File([rows.join("\n")], "nodes.csv", { type: "text/csv" });
+        const draft = await session.data.prepare({ config: { file }, name: file.name });
+        // The node count on the first frame that shows nodes: fewer than the file holds.
+        const atFirstFrame = new Promise<number>((resolve) => {
+            element.addEventListener(
+                "graph-first-frame",
+                () => {
+                    resolve(element.graph.getDataManager().nodes.size);
+                },
+                { once: true },
+            );
+        });
+        await draft.load({ styles: "none", mapping: { rowsAre: "nodes" } });
+
+        assert.strictEqual(session.data.statistics().nodeCount, total);
+        assert.isBelow(await atFirstFrame, total, "the first frame came before the last chunk");
+    });
 });

@@ -1822,7 +1822,9 @@ export class Node implements ModelUser {
         // A model's edges stop at its fitted bounding sphere (design section 3.8).
         if (this.drawnModel !== null) {
             const { scaling } = this.#anchor;
-            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), Math.abs(scaling.z));
+            // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+            const deep = this.context.is2D() ? 0 : Math.abs(scaling.z);
+            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), deep);
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
@@ -1857,7 +1859,9 @@ export class Node implements ModelUser {
 
         const { scaling } = this.#anchor;
 
-        if (Math.abs(scaling.x - scaling.y) > 1e-6 || Math.abs(scaling.x - scaling.z) > 1e-6) {
+        // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+        const depthDiffers = !this.context.is2D() && Math.abs(scaling.x - scaling.z) > 1e-6;
+        if (Math.abs(scaling.x - scaling.y) > 1e-6 || depthDiffers) {
             return null;
         }
 
@@ -2693,6 +2697,18 @@ export class Node implements ModelUser {
     }
 
     /**
+     * The view's scale on the node's depth: its {@link Node.wholeScale} in 3D, and 1 in 2D, where
+     * the camera looks along z and a depth is only a draw order. A `drawOrder` or `zIndex` is
+     * baked into the mesh's depth in scene units; scaled with the view, "screen" pushed it past
+     * the camera's near plane when zoomed far out (#10679).
+     * @returns The scale.
+     * @internal
+     */
+    get wholeDepthScale(): number {
+        return this.context.is2D() ? 1 : this.#wholeScale;
+    }
+
+    /**
      * Draw the node shrunk, part of the way through a particle transition.
      * @param scale - The scale to draw it at.
      * @param whole - Its scale when it is not shrunk.
@@ -2714,6 +2730,11 @@ export class Node implements ModelUser {
             this.#anchor.scaling.setAll(scale);
         } else {
             built.scaleToRef(scale, this.#anchor.scaling);
+        }
+
+        if (whole !== 0 && this.context.is2D()) {
+            // the shrink alone on the depth: the view's scale stays out of it (wholeDepthScale)
+            this.#anchor.scaling.z /= whole;
         }
 
         if (this.halo?.isEnabled() === true && !this.halo.isDisposed()) {

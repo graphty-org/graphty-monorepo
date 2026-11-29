@@ -74,6 +74,10 @@
         "reason": "Starts each check on the objects path by hand"
     },
     { "file": "test/browser/label-texture-uploads-once.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/label-drawing-released.test.ts",
+        "reason": "Reads each Node object's own label texture, so it names renderPath objects by hand"
+    },
     { "file": "test/browser/layout-edge-positions.test.ts", "reason": "Sets each case's render path by hand" },
     {
         "file": "test/performance/edge-performance.test.ts",
@@ -99,5 +103,9 @@
     {
         "file": "test/browser/style-combination-matrix.test.ts",
         "reason": "Measures each node's own mesh geometry (fill, border, plates, halo, outline) against what its style promises, so it inspects mesh structure on purpose"
+    },
+    {
+        "file": "test/browser/node-chart-replaces-shape.test.ts",
+        "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     }
 ]

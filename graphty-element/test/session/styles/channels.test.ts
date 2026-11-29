@@ -180,6 +180,7 @@ const DECLARED = [
     "node.stripeSize",
     "node.stripeFrame",
     "node.chartKind",
+    "node.chartPlace",
     "node.chartValues",
     "node.chartColors",
     "node.chartMin",
@@ -480,8 +481,8 @@ describe("the channel set", () => {
         }
     });
 
-    it("splits into two hundred and thirty-one node channels and one hundred and ninety-four edge channels", () => {
-        assert.strictEqual(channelsFor("node").length, 231);
+    it("splits into two hundred and thirty-two node channels and one hundred and ninety-four edge channels", () => {
+        assert.strictEqual(channelsFor("node").length, 232);
         assert.strictEqual(channelsFor("edge").length, 194);
         assert.deepEqual(
             channelsFor("edge").map((descriptor) => descriptor.channel),

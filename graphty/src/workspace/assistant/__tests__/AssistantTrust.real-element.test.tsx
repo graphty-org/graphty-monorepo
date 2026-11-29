@@ -599,14 +599,14 @@ describe("checking what the Assistant says", () => {
         assert.isNull(screen.queryByRole("region", { name: "Waiting for you" }));
     });
 
-    it("answers a question with its radios and Answer", async () => {
+    it("answers a question with its grouped buttons and Answer", async () => {
         await openOn(3);
         model.turns = [
             calling("ask_reader", { question: "Which group?", choices: ["even", "odd"] }),
             { text: "Odd it is.", toolCalls: [] },
         ];
         await say("Pick one");
-        await userEvent.click(page.getByRole("radio", { name: "odd", exact: true }));
+        await userEvent.click(page.getByRole("radiogroup", { name: "Which group?" }).getByText("odd", { exact: true }));
         await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));
         await screen.findByText(/Odd it is\./);
     });
@@ -618,7 +618,7 @@ describe("checking what the Assistant says", () => {
             { text: "Odd it is.", toolCalls: [] },
         ];
         await say("Pick one");
-        await userEvent.click(page.getByRole("radio", { name: "odd", exact: true }));
+        await userEvent.click(page.getByRole("radiogroup", { name: "Which group?" }).getByText("odd", { exact: true }));
         await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));
         await within(log()).findByText(/Which group\?/);
         await within(log()).findByText(/Odd it is\./);
@@ -1302,7 +1302,7 @@ describe("usage counts of the Assistant", () => {
             { text: "Odd it is.", toolCalls: [] },
         ];
         await say("Pick one");
-        await userEvent.click(page.getByRole("radio", { name: "odd", exact: true }));
+        await userEvent.click(page.getByRole("radiogroup", { name: "Which group?" }).getByText("odd", { exact: true }));
         await waitFor(() => {
             assert.lengthOf(counted("assistant_used"), 1);
         });

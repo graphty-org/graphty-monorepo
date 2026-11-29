@@ -21,8 +21,6 @@
         "src/workspace/assistant-door/AssistantPlace.tsx": ["Panel"],
         "src/workspace/assistant-door/provider.ts": ["text"],
         "src/workspace/assistant/AiProviderSection.tsx": [
-            "confirming",
-            "effort",
             "key",
             "keySaved",
             "model",

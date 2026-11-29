@@ -350,7 +350,11 @@ describe("usage counts when a project opens", () => {
         const answeredAt = posthog.length;
         assert.isAbove(answeredAt, 0);
 
-        await userEvent.click(page.elementLocator(card).getByRole("radio", { name: USE_CASE_CHOICES[2], exact: true }));
+        // Six choices are a drop-down (the input rules).
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "What are you trying to do?", exact: true }),
+        );
+        await userEvent.click(page.elementLocator(card).getByRole("option", { name: USE_CASE_CHOICES[2], exact: true }));
         await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Send", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("complementary", { name: "Survey" }));

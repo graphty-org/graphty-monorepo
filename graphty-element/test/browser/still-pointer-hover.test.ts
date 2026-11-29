@@ -10,7 +10,8 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import type { RenderPath } from "../../src/meshes/NodeBatch";
-import { stillHoverWork } from "../../src/NodeBehavior";
+import { hoverUnderStillPointer, stillHoverWork } from "../../src/NodeBehavior";
+import { pickNodeId } from "../../src/render/PickService";
 import { hover, nextFrame } from "../helpers/real-input";
 
 const cleanups: (() => void)[] = [];
@@ -88,6 +89,51 @@ describe("a pointer held still while a layout runs", () => {
                 now.radius,
                 "the hub is no longer under the pointer when its hover ends",
             );
+        });
+    }
+});
+
+describe("a pointer held still on a node's pickable label", () => {
+    for (const path of ["objects", "batched"] as const) {
+        it(`${path}: the still-pointer check keeps the hover a click there would give`, async () => {
+            const element = await mounted(path);
+            await element.session.styles.add({
+                name: "labelled",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.label": "a fairly long label text", "node.labelStyle": { pickable: true } },
+            });
+            await element.waitForStableFrame();
+            const { scene } = element.graph;
+            const hub = element.nodeScreenPosition("hub");
+            assert.isDefined(hub);
+            // A point a click gives to the hub, well off its shape: on its label.
+            let spot: { x: number; y: number } | undefined;
+            for (let y = 0; y < 300 && spot === undefined; y += 2) {
+                for (let x = 0; x < 360; x += 2) {
+                    if (Math.hypot(x - hub.x, y - hub.y) > 2 * hub.radius && pickNodeId(scene, x, y) === "hub") {
+                        spot = { x, y };
+                        break;
+                    }
+                }
+            }
+
+            assert.isDefined(spot, "a point on the hub's label off its shape");
+            await hover(element, spot);
+            await element.waitForStableFrame();
+            // The "objects" path hovers on a move with the pick a click makes. (The "batched" path's move reads the
+            // node ID target, which can miss a label's margin that the click's pick finds.)
+            if (path === "objects") {
+                assert.equal(element.session.selection.hovered, "hub", "the move hovered the hub by its label");
+            }
+
+            // What a running layout does each frame, the pointer never moving and nothing moving under it.
+            for (let i = 0; i < 6; i++) {
+                hoverUnderStillPointer(scene);
+            }
+
+            await nextFrame();
+            assert.equal(element.session.selection.hovered, "hub", "the still pointer hovers what a click there finds");
         });
     }
 });

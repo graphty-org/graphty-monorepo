@@ -31,7 +31,7 @@ import type { Edge } from "../Edge";
 import { drawnCurveInWorld } from "../edgeWorldCurve";
 import { convexRayHit } from "../meshes/convexHit";
 import { isCloseLabel } from "../meshes/labelClose";
-import { ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
+import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
@@ -394,25 +394,73 @@ function nearNode(node: FrozenNode, index: number): NearNode {
 
 /** What {@link rowUnderPoint} found. */
 export interface RowUnderPoint {
-    /** The row whose shape is under the point, or null for none. */
-    readonly row: number | null;
     /**
-     * Whether the walk is the answer: on the `"objects"` path it walked every node, so `id` is the node hover finds
-     * there, with no pick. On the `"batched"` path it is only a sign that the answer may have changed.
+     * What answers for the point: a row, a label plane (`-1 - its uniqueId`), or null for nothing. A hover need only
+     * change when this does.
      */
-    readonly direct: boolean;
-    /** The id of the row's node, when the walk is the answer. */
+    readonly key: number | null;
+    /** The id of the node a click there lands on, or undefined for none. */
     readonly id?: NodeIdType;
 }
 
+/** The world ray {@link labelUnderPoint} and {@link rowUnderPoint} test, and a label's own copy of it. */
+const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identity() };
+
 /**
- * The row whose own shape is under a canvas point, found by a walk over the rows' bounds alone: no Babylon pick over
- * `scene.meshes`, no frame and no GPU. On the `"batched"` path that walk reads the row table, and then the few rows
- * drawn as objects of their own, which the batches leave out of it; on the `"objects"` path, a table of the built
- * nodes made now (or the frozen scene's, while nothing moves).
+ * The label plane a click at a canvas point lands on, of the labels that take the pointer (every label but a node's own
+ * pass-through text): one drawn on top first, as {@link pickAsDrawn} ranks it, then the nearest. Reads the scene's
+ * label planes ({@link labelPlanesOf}), never `scene.meshes`.
  *
- * Only node shapes are walked. A label or another mesh drawn over a node does not cover it here, as it does for a
- * click ({@link pickAsDrawn}).
+ * ponytail: a label hit wins over a node shape hit, as it does wherever a label is drawn over its node (2D, or a label
+ * in front); a node shape nearer the camera than a label covers it for a click but not here. Pass the row hit's
+ * distance in if 3D scenes with labels behind nodes need it.
+ * @param scene - The scene.
+ * @param ray - The point's world ray.
+ * @returns The plane, or null.
+ */
+function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
+    const { origin, direction } = ray;
+    let best: AbstractMesh | null = null;
+    let bestOnTop = false;
+    let bestAlong = Infinity;
+    for (const mesh of labelPlanesOf(scene) ?? []) {
+        const onTop = mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP;
+        if ((bestOnTop && !onTop) || !drawnPickable(mesh)) {
+            continue;
+        }
+
+        const world = mesh.computeWorldMatrix();
+        const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+        const dx = centerWorld.x - origin.x;
+        const dy = centerWorld.y - origin.y;
+        const dz = centerWorld.z - origin.z;
+        const along = dx * direction.x + dy * direction.y + dz * direction.z;
+        const radius = radiusWorld * BOUND_PAD;
+        if (
+            dx * dx + dy * dy + dz * dz - along * along > radius * radius ||
+            (onTop === bestOnTop && along >= bestAlong)
+        ) {
+            continue;
+        }
+
+        world.invertToRef(pointRays.inverse);
+        Ray.TransformToRef(ray, pointRays.inverse, pointRays.local);
+        if (mesh.intersects(pointRays.local, false).hit) {
+            best = mesh;
+            bestOnTop = onTop;
+            bestAlong = along;
+        }
+    }
+
+    return best;
+}
+
+/**
+ * What a click at a canvas point lands on, found from the rows' bounds and the label planes alone: no Babylon pick over
+ * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}); then, on
+ * the `"batched"` path, the row table, and then the few rows drawn as objects of their own, which the batches leave
+ * out of it; on the `"objects"` path, a table of the built nodes near the point (or the frozen scene's, while nothing
+ * moves).
  * @param scene - The scene.
  * @param x - X in CSS pixels.
  * @param y - Y in CSS pixels.
@@ -420,25 +468,32 @@ export interface RowUnderPoint {
  */
 export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint | undefined {
     const rows = rowScans.get(scene);
-    const batched = rows?.shapeRayHit(x, y);
-    if (batched !== undefined && batched !== null) {
-        return { row: batched.row, direct: false };
+    const held = frozenRows.get(scene);
+    if (rows === undefined && held === undefined) {
+        return undefined;
     }
 
-    const held = frozenRows.get(scene);
+    scene.createPickingRayToRef(x, y, null, pointRays.world, null, false);
+    const label = labelUnderPoint(scene, pointRays.world);
+    if (label !== null) {
+        return { key: -1 - label.uniqueId, id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
+    }
+
+    const batched = rows?.shapeRayHit(x, y);
+    if (batched !== undefined && batched !== null) {
+        // The row's id with no `Node` built for it, as the node ID target names a batched row on a move.
+        return { key: batched.row, id: held?.rows.idAt(batched.row) };
+    }
+
     if (held === undefined) {
-        return rows === undefined ? undefined : { row: null, direct: false };
+        return { key: null };
     }
 
     const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
     const hit = scan.shapeRayHit(x, y)?.row ?? null;
     // A frozen scan's rows are its table's built nodes; a near-ray scan's, those nodes renumbered.
     const node = hit === null ? undefined : (scan.nodeAt(hit) as Partial<NearNode> | undefined);
-    return {
-        row: node === undefined ? null : (node.row ?? node.index ?? null),
-        direct: rows === undefined,
-        id: node?.id,
-    };
+    return node === undefined ? { key: null } : { key: node.row ?? node.index ?? null, id: node.id };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */
@@ -1204,6 +1259,8 @@ export interface FrozenRows {
     positions(): Readonly<Float32Array>;
     /** A row's built node. */
     nodeAt(row: number): FrozenNode | undefined;
+    /** The id of the node on a row, with no `Node` built for it. */
+    idAt(row: number): NodeIdType | undefined;
 }
 
 /** A built node as the table of a frozen graph's nodes reads it. */

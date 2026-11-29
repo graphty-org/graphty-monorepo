@@ -137,7 +137,7 @@ export interface NodePointerRoster {
     pointerIn: boolean;
     /** Frames since the pointer last moved or the still pointer was last checked; see {@link hoverUnderStillPointer}. */
     stillFrames: number;
-    /** The row the last check found under the still pointer, null for none, undefined when not checked since the move. */
+    /** What the last check found under the still pointer (`rowUnderPoint`'s `key`), undefined when not checked since the move. */
     stillRow: number | null | undefined;
 }
 
@@ -316,23 +316,19 @@ function pickHover(scene: Scene, roster: NodePointerRoster): void {
 /** How many frames apart a still pointer is checked while a layout moves the nodes. */
 const STILL_POINTER_FRAMES = 3;
 
-/**
- * The work {@link hoverUnderStillPointer} did: `checks` walks of the rows' bounds, `picks` hover picks they asked for
- * (on the `"batched"` path; on the `"objects"` path the walk is the answer).
- */
-export const stillHoverWork = { checks: 0, picks: 0 };
+/** The work {@link hoverUnderStillPointer} did: `checks` walks for what is under the still pointer. */
+export const stillHoverWork = { checks: 0 };
 
 /**
  * Hover what a running layout moved under a pointer held still (issue #10553).
  *
  * Hover is picked on a pointer move, so a node that drifted under a pointer at rest was never hovered, nor left when
- * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it walks
- * the rows' bounds for the row under the pointer ({@link rowUnderPoint}: no Babylon pick over every mesh). Only when
- * that row changed, or at the first check after a move, does hover change: on the `"objects"` path the walk visited
- * every node and is the answer; on the `"batched"` path it asks the pick a click makes. A pointer outside the canvas
- * or a press or drag in progress checks nothing.
+ * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it finds
+ * what a click there would land on from the rows' bounds and the label planes ({@link rowUnderPoint}: no Babylon pick
+ * over every mesh, no read of the node ID target), and hovers it when that changed, or at the first check after a
+ * move. A pointer outside the canvas or a press or drag in progress checks nothing.
  * @param scene - The scene.
- * @returns Whether the hover was picked again.
+ * @returns Whether the hover was delivered again.
  */
 export function hoverUnderStillPointer(scene: Scene): boolean {
     const roster = nodePointerRosters.get(scene);
@@ -352,17 +348,12 @@ export function hoverUnderStillPointer(scene: Scene): boolean {
     stillHoverWork.checks++;
     const under = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
     // The first check after a move answers too: the layout may have moved the nodes since the move's own pick.
-    if (under === undefined || under.row === roster.stillRow) {
+    if (under === undefined || under.key === roster.stillRow) {
         return false;
     }
 
-    roster.stillRow = under.row;
-    // On the "objects" path the walk visited every node and is the answer. On the "batched" path the answer is the
-    // pick a click makes, which there walks the same row table: a read of the node ID target would redraw the target
-    // and, on WebGL, wait for the GPU, 4 to 7 ms at 50,000 to 100,000 nodes.
-    const id = under.direct ? under.id : pickNodeId(scene, scene.pointerX, scene.pointerY);
-    stillHoverWork.picks += under.direct ? 0 : 1;
-    hearHover(roster, ++roster.moves, { id });
+    roster.stillRow = under.key;
+    hearHover(roster, ++roster.moves, { id: under.id });
     return true;
 }
 

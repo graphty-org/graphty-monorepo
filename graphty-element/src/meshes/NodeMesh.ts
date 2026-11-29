@@ -38,9 +38,11 @@ import {
 } from "./NodeShapeGeometry";
 import { ON_TOP_RENDERING_GROUP } from "./RichTextLabel";
 import {
+    bandRing,
     borderRing,
     drawnAgainstBox,
     flatShapeOutline,
+    insetOutline,
     inUnitBox,
     isFlatShape,
     mitredEdges,
@@ -767,7 +769,8 @@ export class NodeMesh {
     /**
      * A ring's cache key: its kind, the node's style and view, and for a model node its first group, so a node of
      * one style drawn as its shape while its model loads, then as the model, gets a ring round each rather than the
-     * shape's round the model, and a solid in a 3D view its own (`ownRingSuffix`).
+     * shape's round the model.
+     * A solid in a 3D view also gets a ring of its own per node ({@link ownRingSuffix}).
      * @param kind - The ring's kind ("node-border", "node-outer-border").
      * @param options - The node's mesh options.
      * @param shape - The node's shape block.
@@ -826,11 +829,13 @@ export class NodeMesh {
         if (isFlatShape(createOptions.shape.type)) {
             const size = Math.max(createOptions.shape.size ?? options.size, MIN_NODE_SIZE);
             const extents = this.extentsOf(createOptions.shape, size);
+            const { inset } = this.borderFit(createOptions.shape, createOptions.border, extents);
 
             return this.createFlatShape(
                 createOptions.shape,
-                this.fillExtents(extents, this.borderFit(createOptions.shape, createOptions.border, extents).inset),
+                this.fillExtents(extents, inset),
                 scene,
+                this.fillOutline(createOptions.shape, extents, inset),
             );
         }
 
@@ -927,7 +932,9 @@ export class NodeMesh {
 
     /**
      * A wave border's swing and period in world units (`border.waveAmplitude`, `border.wavePeriod`), or undefined
-     * when it has no swing of its own and is drawn within its ring.
+     * when it has no swing of its own and is drawn within its ring, or is no wave at all: a file's style carries its
+     * program's wave settings on every border, and a solid ring that took them for a wave was drawn round the shape
+     * scaled to its fill's box rather than as the band out to its own outline (#10535).
      * @param border - The node's border block.
      * @param perSize - World units per unit of border width.
      * @returns The wave, or undefined.
@@ -935,7 +942,7 @@ export class NodeMesh {
      */
     static waveOf(border: NodeStyleConfig["border"], perSize: number): WaveShape | undefined {
         const amplitude = border?.waveAmplitude;
-        if (amplitude === undefined) {
+        if (amplitude === undefined || (border?.style !== "zigzag" && border?.style !== "sinewave")) {
             return undefined;
         }
 
@@ -1015,17 +1022,19 @@ export class NodeMesh {
      * @param shape - The node's shape block; its type is a flat shape.
      * @param extents - The node's extents.
      * @param scene - The scene.
+     * @param outline - The outline it is drawn with; by default the shape's own at its extents.
      * @returns The mesh.
      */
     private static createFlatShape(
         shape: NonNullable<NodeStyleConfig["shape"]>,
         extents: NodeExtents,
         scene?: Scene,
+        outline = this.flatOutline(shape, extents),
     ): Mesh {
         const type = shape.type ?? "";
 
         const build = type === "none" ? bodilessSlab : outlineSlab;
-        const mesh = build(type, this.flatOutline(shape, extents), extents.z ?? extents.across, scene);
+        const mesh = build(type, outline, extents.z ?? extents.across, scene);
         // a rounded polygon's label is placed against its sharp twin's box, the node's own width and height, as
         // Cytoscape.js places it: its rounded apex is lower than the box's top (json-cyjs-synth-nodes round-triangle)
         // the twins named in shapeOutlines' ROUNDED are node shapes too
@@ -1087,11 +1096,34 @@ export class NodeMesh {
         const flat = isFlatShape(shape.type);
         const instance = cache.get(this.ringKey("node-border", options, shape, fill), () => {
             const extents = this.fillExtents(sized, inset);
-            const outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
             const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
             const wave = NodeMesh.waveOf(border, this.extentPerSize(shape));
+            const style = border?.style ?? "solid";
+            // a ring round a drawn-in fill is the band out to the shape's own outline (or half the width past it,
+            // centered), point for point ({@link bandRing})
+            const full = flat && inset > 0 ? this.flatOutline(shape, sized) : null;
+            // where the shape comes apart drawn in (a figure's head off its neck), the drawn-in edge has a point more
+            // than the outline on each side of the cut, paired with the outline's point there
+            const drawnIn = full === null || wave !== undefined ? null : insetOutline(full, inset);
+            const outer = full !== null && width > inset ? offsetOutline(full, width - inset) : full;
+            const band =
+                drawnIn === null || outer === null
+                    ? null
+                    : bandRing(
+                          drawnIn.points,
+                          drawnIn.from.map((i) => outer[i]),
+                          style,
+                          width,
+                          options.dashUnit,
+                      );
+            // ponytail: a stroke or a wave inside the size is still drawn round the shape scaled to the fill's box,
+            // off the outline on a pointed shape; along the band's middle if one shows
+            let outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
+            if (band !== null) {
+                outline = this.fillOutline(shape, sized, inset);
+            }
             const piecesOf = (round: Point2[]): RingPiece[] =>
-                borderRing(round, width, border?.style ?? "solid", wave, options.dashUnit);
+                band ?? borderRing(round, width, style, wave, options.dashUnit);
             const color = border?.color ?? "#000000";
 
             const ring = { outline, depth, piecesOf, flat, color, opacity };
@@ -1144,15 +1176,22 @@ export class NodeMesh {
         const flat = isFlatShape(shape.type);
         const instance = cache.get(this.ringKey("node-outer-border", options, shape, fill), () => {
             const extents = this.fillExtents(sized, inset);
-            const outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
+            // a flat shape's ring is offset from its own outline, not from the drawn-in fill's: insetting a star by
+            // more than half an arm folds the fill's outline over itself, and the ring offset from it crossed the middle
+            const outline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
+            const drawnIn = flat ? inset : 0;
             const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
             // each further ring (`count`, Graphviz's peripheries) starts the offset beyond the one before
             const step = width + Math.max(0, (outerBorder?.offset ?? 0) * perSize);
             const piecesOf = (round: Point2[]): RingPiece[] =>
                 Array.from({ length: Math.floor(outerBorder?.count ?? 1) }, (_, i) => {
-                    const at = gap + i * step;
+                    // out from the fill's edge, which is `drawnIn` inside the outline
+                    const at = Math.max(gap + i * step, 0) - drawnIn;
                     // offset as the main ring's edges are, its sharp corners cut square, so it starts on the ring's outer edge
-                    const base = at > 0 ? mitredEdges(round, [at])[0] : round;
+                    let base = at < 0 ? insetOutline(round, -at).points : round;
+                    if (at > 0) {
+                        base = mitredEdges(round, [at])[0];
+                    }
                     return borderRing(base, width, outerBorder?.style ?? "solid", undefined, options.dashUnit);
                 }).flat();
             const color = outerBorder?.color ?? "#000000";
@@ -1203,9 +1242,11 @@ export class NodeMesh {
         const pad = (halo?.padding ?? 0) * perSize;
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
-        // a solid's fill, fitted or at its own proportions, is drawn in by a centered or inside border
-        // (createMeshWithoutCache); grow its outline back out to the box first
-        const reach = flat ? pad : pad + this.borderFit(shape, border, sized).inset;
+        // a solid's fill is drawn in by a centered or inside border (createMeshWithoutCache), by scaling it, so a slanted
+        // or short side comes in by less than the inset: the plate grows the plain solid's outline, scaled back out
+        const plain = flat
+            ? undefined
+            : this.plainScaling(shape, sized, this.borderFit(shape, border, sized).inset, fill);
         const ownRing =
             halo?.shape !== undefined && isFlatShape(halo.shape) ? "" : ownRingSuffix(shape, options.is2D, fill);
         const instance = cache.get(`node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRing}`, () => {
@@ -1225,8 +1266,8 @@ export class NodeMesh {
                     corner,
                 );
             } else {
-                const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
-                outline = plateOutline(nodeOutline, reach);
+                const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill, plain);
+                outline = plateOutline(nodeOutline, pad);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1244,7 +1285,7 @@ export class NodeMesh {
                 mesh.refreshBoundingInfo();
             }
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, reach)));
+                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, pad)), undefined, plain);
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
 
@@ -1269,7 +1310,7 @@ export class NodeMesh {
      * style key, as its underlay is.
      * @param cache - The mesh cache the node's own mesh came from.
      * @param options - The node's mesh options.
-     * @param shape - The node's shape block.
+     * @param createOptions - The node's shape, and its border, whose inset a solid's fill is drawn in by.
      * @param shadow - The shadow.
      * @param fill - The node's own mesh, whose outline and depth it follows.
      * @param scene - The scene.
@@ -1278,11 +1319,12 @@ export class NodeMesh {
     static createShadow(
         cache: MeshCache,
         options: NodeMeshOptions,
-        shape: NodeStyleConfig["shape"],
+        createOptions: Pick<NodeMeshCreateOptions, "shape" | "border">,
         shadow: NodeStyleConfig["shadow"],
         fill: AbstractMesh,
         scene?: Scene,
     ): InstancedMesh[] {
+        const { shape, border } = createOptions;
         const opacity = shadow?.opacity ?? 0;
         if (shape?.type === undefined || opacity <= 0) {
             return [];
@@ -1293,6 +1335,9 @@ export class NodeMesh {
         const [dx, dy] = [(shadow?.offsetX ?? 0) * perSize, -(shadow?.offsetY ?? 0) * perSize];
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
+        // a solid's fill is drawn in by a centered or inside border, fitted or not (createMeshWithoutCache); grow its
+        // outline back out to the box first
+        const inset = flat ? 0 : this.borderFit(shape, border, sized).inset;
         const count = blur > 0 ? SHADOW_LAYERS : 1;
         // a layer drawn alone at `share` and `count` of them over one another make `opacity`
         const share = 1 - (1 - opacity) ** (1 / count);
@@ -1306,7 +1351,7 @@ export class NodeMesh {
             const instance = cache.get(key, () => {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
                 const piecesOf = (round: Point2[]): RingPiece[] => {
-                    const outline = plateOutline(round, pad).map(([x, y]): Point2 => [x + dx, y + dy]);
+                    const outline = plateOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
                 };
                 fill.computeWorldMatrix(true);
@@ -1467,7 +1512,8 @@ export class NodeMesh {
             isFlatShape(type) &&
             !BOX_OR_ELLIPSE.has(type) &&
             !(type === "polygon" && drawnAgainstBox(shape?.points));
-        return outlined ? inUnitBox(this.faceOf(createOptions, size, fill).outline) : null;
+        // the shape's own outline, wherever its border puts the fill: an edge stops on the node, not on its fill
+        return outlined ? inUnitBox(this.faceOf({ shape }, size, fill).outline) : null;
     }
 
     /**
@@ -1486,17 +1532,42 @@ export class NodeMesh {
     ): { outline: Point2[]; width: number; height: number } {
         const shape = createOptions.shape ?? {};
         const sized = this.extentsOf(shape, Math.max(shape.size ?? size, MIN_NODE_SIZE));
-        const extents = this.fillExtents(sized, this.borderFit(shape, createOptions.border, sized).inset);
+        const { inset } = this.borderFit(shape, createOptions.border, sized);
+        const extents = this.fillExtents(sized, inset);
         const width = extents.x ?? extents.across;
         const height = extents.y ?? extents.across;
         // a node with no body has its box for a face
         const flat = shape.type !== undefined && isFlatShape(shape.type);
-        let outline = flat ? this.flatOutline(shape, extents) : this.solidOutline(fill);
+        let outline = flat ? this.fillOutline(shape, sized, inset) : this.solidOutline(fill);
         if (shape.type === "none") {
             outline = flatShapeOutline("rectangle", width, height);
         }
 
         return { outline, width, height };
+    }
+
+    /**
+     * A flat shape's fill outline: its own outline at its size, drawn in by a border's inset on every side.
+     * @param shape - The node's shape block; its type is a flat shape.
+     * @param sized - The node's extents at its size.
+     * @param inset - How far the fill is drawn in ({@link borderFit}).
+     * @returns The outline, counter-clockwise, with no point twice: the corners a rounded arc closed up into are one
+     *   point, so it can be cut into triangles.
+     */
+    private static fillOutline(
+        shape: NonNullable<NodeStyleConfig["shape"]>,
+        sized: NodeExtents,
+        inset: number,
+    ): Point2[] {
+        const outline = this.flatOutline(shape, sized);
+
+        if (inset <= 0 || outline.length < 3) {
+            return outline;
+        }
+
+        const drawn = insetOutline(outline, inset).fill;
+        const same = (a: Point2, b: Point2): boolean => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
+        return drawn.filter((p, i) => !same(p, drawn[(i + 1) % drawn.length]));
     }
 
     private static flatOutline(shape: NonNullable<NodeStyleConfig["shape"]>, extents: NodeExtents): Point2[] {
@@ -1626,6 +1697,7 @@ export class NodeMesh {
      * @param depth - How deep the ring is along z.
      * @param piecesOf - The ring's pieces round an outline of the solid.
      * @param unit - A model's scale (see borderSlab): the ring is built at it and scaled back.
+     * @param plain - Scales the drawn-in solid back out to the plain one ({@link plainScaling}), whose outline is used.
      */
     private static followView(
         mesh: Mesh,
@@ -1633,6 +1705,7 @@ export class NodeMesh {
         depth: number,
         piecesOf: (outline: Point2[]) => RingPiece[],
         unit?: readonly [number, number, number],
+        plain?: Matrix,
     ): void {
         const scene = mesh.getScene();
         const source = fill instanceof Mesh ? fill : (fill as InstancedMesh).sourceMesh;
@@ -1683,9 +1756,11 @@ export class NodeMesh {
                 // looking into the ring, its inner wall is seen down to the face away from the camera, drawn smaller
                 // than the node's middle by as much: that face's inner edge is put on the solid's outline
                 const back = (at.z + backZ) / at.z;
-                outline = this.solidOutline(fill, alongLine, at, groups).map(([x, y]): Point2 => [x * back, y * back]);
+                outline = this.solidOutline(fill, plain?.multiply(alongLine) ?? alongLine, at, groups).map(
+                    ([x, y]): Point2 => [x * back, y * back],
+                );
             } else {
-                outline = this.solidOutline(fill, toView, undefined, groups);
+                outline = this.solidOutline(fill, plain?.multiply(toView) ?? toView, undefined, groups);
             }
             const same =
                 outline.length === drawn.length &&
@@ -1731,6 +1806,42 @@ export class NodeMesh {
         mat.freeze();
 
         return mat;
+    }
+
+    /**
+     * The scaling that takes a solid's fill, drawn in by a border's inset (createMeshWithoutCache), back out to the
+     * plain solid: uniform for a solid at its own proportions (insetOutline), axis by axis for a fitted one.
+     * @param shape - The node's shape block.
+     * @param sized - The node's extents at its size.
+     * @param inset - How far the fill was drawn in ({@link borderFit}).
+     * @param fill - The node's mesh.
+     * @returns The scaling, or undefined when the fill is the plain solid (no inset, or a model, never drawn in).
+     */
+    private static plainScaling(
+        shape: NodeStyleConfig["shape"],
+        sized: NodeExtents,
+        inset: number,
+        fill: AbstractMesh,
+    ): Matrix | undefined {
+        if (inset <= 0 || this.modelGroups(fill) !== null) {
+            return undefined;
+        }
+
+        if (!this.isFitted(shape)) {
+            const source = fill instanceof Mesh ? fill : (fill as InstancedMesh).sourceMesh;
+            const { extendSize } = source.getBoundingInfo().boundingBox;
+            const across = 2 * Math.max(extendSize.x, extendSize.y);
+            const grow = across > 0 ? (across + 2 * inset) / across : 1;
+
+            return Matrix.Scaling(grow, grow, grow);
+        }
+
+        const drawn = this.fillExtents(sized, inset);
+        const uniform = sized.across / drawn.across;
+        const ratio = (whole: number | undefined, part: number | undefined): number =>
+            whole === undefined || part === undefined ? uniform : whole / part;
+
+        return Matrix.Scaling(ratio(sized.x, drawn.x), ratio(sized.y, drawn.y), ratio(sized.z, drawn.z));
     }
 
     /**

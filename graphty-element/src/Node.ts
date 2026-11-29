@@ -6,7 +6,7 @@ import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color4 } from "@babylonjs/core/Maths/math.color.js";
-import { type Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -44,16 +44,18 @@ import {
     type NodePaint,
     type NodeSizeSpace,
     shaderPartOf,
+    withoutHalo,
 } from "./managers/StylePainter";
 import { convexRayHit } from "./meshes/convexHit";
 import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
-import { applyFlatHalo, flatHaloLift, haloAxisScale } from "./meshes/flatHalo";
+import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, sourceHaloLift } from "./meshes/flatHalo";
 import { disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
 import { unfreezeFor } from "./meshes/LabelBatch";
 import { imageAspectExtent, labelFitExtent, tableShrink } from "./meshes/labelFit";
 import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline } from "./meshes/labelTable";
+import type { MeshCache } from "./meshes/MeshCache";
 import { moveInstance } from "./meshes/moveInstance";
 import type { PieceBox } from "./meshes/nodeDecoration";
 import {
@@ -82,6 +84,7 @@ import {
     isPatternedBorder,
     PATTERN_UNIT_FLOOR_PX,
     type Point2,
+    rayReach,
     shapeTexts,
 } from "./meshes/shapeOutlines";
 import type { TemplateAnimation } from "./models/animateTemplate";
@@ -98,7 +101,7 @@ import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
 import { NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { rowScanOf } from "./render/PickService";
+import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
@@ -135,23 +138,6 @@ export const SELECTION_HALO_MESH = "graphty-selection-halo";
 
 /** Each scene's hidden halo instances no node draws, by their source's cache key; see `Node.takeSpareHalo`. */
 const spareHalos = new WeakMap<Scene, Map<string, AbstractMesh[]>>();
-
-/**
- * A style less its halo. A built `Node` draws its halo as an overlay of its own, hung from its anchor, whatever
- * draws its body -- as it does for a selection drawn without the starting rows -- so a halo keeps its body on
- * the batch. Counted as unbatchable, one selected node put every row of its look back on an instance mesh,
- * and each such row needed a `Node` built for it (issue #9164).
- * @param style - The style.
- * @returns It, without `effect.halo`.
- */
-function withoutHalo(style: NodeStyleConfig): NodeStyleConfig {
-    if (style.effect?.halo === undefined) {
-        return style;
-    }
-
-    const { halo: _halo, ...effect } = style.effect;
-    return { ...style, effect };
-}
 
 /** The cached source mesh every context point is an instance of. */
 const CONTEXT_POINT_MESH = "graphty-context-point";
@@ -781,6 +767,7 @@ export class Node implements ModelUser {
     set mesh(value: AbstractMesh) {
         this.#mesh = value;
         this.#anchor = value;
+        nodeMeshMoves.count++;
     }
 
     /** The shared mesh a batch draws this node from, or null while it has its own. */
@@ -1026,6 +1013,8 @@ export class Node implements ModelUser {
         style: NodeStyleConfig | null;
         fit: { width: number; height: number } | null;
         value: readonly Point2[] | null;
+        /** The shape's own outline and its drawn-in fill's, in the mesh's units, for {@link Node.borderReachAlong}. */
+        drawn: { outline: readonly Point2[]; fill: readonly Point2[] } | null;
     } | null = null;
 
     /**
@@ -1289,6 +1278,20 @@ export class Node implements ModelUser {
         const inset = outline === null ? 0 : this.fillInset();
         if (outline === null || inset <= 0) {
             return reach;
+        }
+
+        // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
+        // runs from where it leaves that fill to where it crosses the shape's own outline
+        const drawn = this.reachOutlineBuilt?.drawn ?? null;
+        const own = this.#anchor.scaling;
+        const [x, y] = [dir.x / Math.abs(own.x), dir.y / Math.abs(own.y)];
+        const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
+        if (drawn !== null && fromFill > 0) {
+            const box = this.outlineHalfExtents;
+            // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
+            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, outline);
+            const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
+            return Math.max(0, Math.min(shrunk + reach - fromFill, past));
         }
 
         const toOutline =
@@ -1620,7 +1623,7 @@ export class Node implements ModelUser {
         this.shadow = NodeMesh.createShadow(
             this.context.getMeshCache(),
             { styleId: key, is2D: this.context.is2D(), size: this.size },
-            style.shape,
+            { shape: style.shape, border },
             style.shadow,
             this.#anchor as AbstractMesh,
             this.context.getScene(),
@@ -2052,7 +2055,12 @@ export class Node implements ModelUser {
      */
     setMeshPosition(x: number, y: number, z: number): void {
         notePlaced(this, true);
-        this.#anchor.position.set(x, y, z);
+        const at = this.#anchor.position;
+        if (at.x !== x || at.y !== y || at.z !== z) {
+            nodeMeshMoves.count++;
+        }
+
+        at.set(x, y, z);
         const table = this.batchTable;
         const held = table?.isHeld(this.row);
         this.rowTable?.place(this.row, x, y, z);
@@ -4202,22 +4210,8 @@ export class Node implements ModelUser {
      * @returns The color, scale and opacity, or null.
      */
     private haloLook(): GraphSelectionStyleConfig | null {
-        const layer = this.drawnStyle?.effect?.halo;
-        const color = layer?.color;
-        const scale = layer?.scale !== undefined && layer.scale > 0 ? layer.scale : undefined;
-        const opacity = layer?.opacity;
-        const lookSet = color !== undefined || scale !== undefined || opacity !== undefined;
         const selectionDraws = this.selected && this.context.getStyles().config.graph.startingRows !== true;
-
-        if (!(layer?.enabled ?? (lookSet || selectionDraws))) {
-            return null;
-        }
-
-        const base = this.selectionStyle();
-
-        return lookSet
-            ? { ...base, color: color ?? base.color, scale: scale ?? base.scale, opacity: opacity ?? base.opacity }
-            : base;
+        return haloLookOf(this.drawnStyle?.effect?.halo, this.selectionStyle(), selectionDraws);
     }
 
     /**
@@ -4433,7 +4427,9 @@ export class Node implements ModelUser {
         const grow = haloAxisScale(
             halo.getBoundingInfo().boundingBox.extendSize,
             this.haloScale,
-            own.x === 0 ? 0 : this.borderReach / Math.abs(own.x),
+            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it
+            // was counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
+            this.borderReach,
         );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);
@@ -4765,12 +4761,19 @@ export class Node implements ModelUser {
 
         const style = this.drawnStyle;
         const shape = style?.shape;
-        const value = NodeMesh.reachOutlineOf(
-            { shape: this.fittedExtent === null ? shape : { ...shape, ...this.fittedExtent }, border: style?.border },
-            this.size,
-            source,
-        );
-        this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value };
+        const options = {
+            shape: this.fittedExtent === null ? shape : { ...shape, ...this.fittedExtent },
+            border: style?.border,
+        };
+        const value = NodeMesh.reachOutlineOf(options, this.size, source);
+        const drawn =
+            value === null
+                ? null
+                : {
+                      outline: NodeMesh.faceOf({ shape: options.shape }, this.size, source).outline,
+                      fill: NodeMesh.faceOf(options, this.size, source).outline,
+                  };
+        this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value, drawn };
         return value;
     }
 
@@ -4800,7 +4803,24 @@ export class Node implements ModelUser {
         const half = this.drawnHalfExtents;
         // every mesh, fitted or kept at its own proportions, is drawn in by the border's inset (#10403)
         const inset = this.fillInset();
-        return inset === 0 ? half : { x: half.x + inset, y: half.y + inset, z: half.z };
+        if (inset === 0) {
+            return half;
+        }
+        // a polygon's fill is its outline drawn in by the inset on every side, not its box shrunk by it: a triangle's
+        // drawn-in fill is a smaller triangle whose box is more than the inset inside the outline's, so the outline is
+        // out from the fill by what its box is out from the fill's
+        const drawn = this.reachOutline === null ? null : this.reachOutlineBuilt?.drawn;
+        if (drawn) {
+            const own = this.#anchor.scaling;
+            const span = (points: readonly Point2[], axis: 0 | 1): number =>
+                Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
+            return {
+                x: half.x + ((span(drawn.outline, 0) - span(drawn.fill, 0)) / 2) * Math.abs(own.x),
+                y: half.y + ((span(drawn.outline, 1) - span(drawn.fill, 1)) / 2) * Math.abs(own.y),
+                z: half.z,
+            };
+        }
+        return { x: half.x + inset, y: half.y + inset, z: half.z };
     }
 
     /**
@@ -4954,13 +4974,88 @@ export class Node implements ModelUser {
      * @returns The key.
      */
     private haloSourceKey(look: GraphSelectionStyleConfig): string {
-        const key = `${SELECTION_HALO_MESH}:${this.#anchor.name}${this.context.is2D() ? ":2d" : ""}`;
-        const selection = this.selectionStyle();
+        return Node.haloSourceName(this.#anchor.name, look, this.selectionStyle(), this.context.is2D());
+    }
+
+    /**
+     * The cache key of the halo source around a node source in a look ({@link Node.haloSourceKey}).
+     * @param shapeName - The node source's name, which its instances and anchors carry too.
+     * @param look - The halo's look.
+     * @param selection - The selection style.
+     * @param is2D - Whether the view is 2D.
+     * @returns The key.
+     */
+    private static haloSourceName(
+        shapeName: string,
+        look: GraphSelectionStyleConfig,
+        selection: GraphSelectionStyleConfig,
+        is2D: boolean,
+    ): string {
+        const key = `${SELECTION_HALO_MESH}:${shapeName}${is2D ? ":2d" : ""}`;
         // ponytail: one cached source per halo color and opacity ever drawn; evict unused
         // ones if a continuous halo color encoding ever shows up in a profile.
         return look.color === selection.color && look.opacity === selection.opacity
             ? key
             : `${key}:${look.color}:${String(look.opacity)}`;
+    }
+
+    /**
+     * The source mesh every halo of a look around a node source is drawn from, painted in that look: the one a
+     * `Node`'s halo is an instance of, and that a node batch draws the halos of its rows with no `Node` from.
+     * @param cache - The mesh cache.
+     * @param shape - The node source mesh.
+     * @param look - The halo's look.
+     * @param selection - The selection style.
+     * @param is2D - Whether the view is 2D.
+     * @returns The halo source.
+     * @internal
+     */
+    static haloSource(
+        cache: MeshCache,
+        shape: Mesh,
+        look: GraphSelectionStyleConfig,
+        selection: GraphSelectionStyleConfig,
+        is2D: boolean,
+    ): Mesh {
+        const name = Node.haloSourceName(shape.name, look, selection, is2D);
+        const source = cache.sourceFor(name, () =>
+            Node.createOverlaySource(name, look.color, look.opacity, shape.getScene(), shape, is2D),
+        );
+        Node.paintHalo(source, look);
+        return source;
+    }
+
+    /**
+     * The halo a row drawn with no `Node` carries, as a `Node` painted the same would draw it ({@link Node.showOverlay}):
+     * its source, and its matrix against the row's place -- the shape stretched to an even band, and a 2D halo
+     * lifted in front of the edges. Such a row has no border, sits at its source's own size, and is never selected
+     * itself: the selection draws on it only through a layer.
+     * @param cache - The mesh cache.
+     * @param shape - The row's source mesh.
+     * @param layer - The halo its paint carries.
+     * @param selection - The selection style.
+     * @param is2D - Whether the view is 2D.
+     * @returns The two, or null when the row draws no halo.
+     * @internal
+     */
+    static rowHalo(
+        cache: MeshCache,
+        shape: Mesh,
+        layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined,
+        selection: GraphSelectionStyleConfig,
+        is2D: boolean,
+    ): { source: Mesh; matrix: ArrayLike<number> } | null {
+        const look = haloLookOf(layer, selection, false);
+        if (look === null || look.opacity === 0) {
+            return null;
+        }
+
+        const source = Node.haloSource(cache, shape, look, selection, is2D);
+        const grow = haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale);
+        const matrix = Matrix.Scaling(grow.x, grow.y, grow.z);
+        // the 2D camera looks along +z, so toward it is down z (`syncOverlayPositions`)
+        matrix.setTranslationFromFloats(0, 0, -sourceHaloLift(source, 1));
+        return { source, matrix: matrix.m };
     }
 
     /**

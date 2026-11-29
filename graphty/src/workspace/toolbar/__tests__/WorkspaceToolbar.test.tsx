@@ -127,18 +127,20 @@ describe("the canvas toolbar", () => {
         });
         assert.equal(legend.getAttribute("aria-pressed"), "true", "pressed over nothing once the reader asked");
 
-        const menu = await screen.findByRole("menu", { name: /^Mode/ });
+        const menu = await screen.findByRole("dialog", { name: /^Mode/ });
         assert.notInclude(menu.textContent, "Legend");
         assert.notInclude(menu.textContent, "Table");
     });
 
-    it("shows the Switch between 2D and 3D key on the Mode menu row it would switch to", async () => {
+    it("names the Switch between 2D and 3D key on the Mode button it would switch to", async () => {
         const { unmount } = render(<Workspace store={createWorkspaceStore({ ...OPEN, dialog: "view" })} />);
-        const menu = await screen.findByRole("menu", { name: /^Mode/ });
-        // With no element the canvas reads 3D, so the key sits on 2D.
-        const twoD = within(menu).getByRole("menuitemradio", { name: /^2D/ });
+        const menu = await screen.findByRole("dialog", { name: /^Mode/ });
+        // With no element the canvas reads 3D, so the key sits on 2D, said by its tooltip.
+        const twoD = within(menu).getByText("2D", { exact: true });
         assert.equal(twoD.getAttribute("aria-keyshortcuts"), "5");
-        assert.isNull(within(menu).getByRole("menuitemradio", { name: /^3D/ }).getAttribute("aria-keyshortcuts"));
+        assert.isNull(within(menu).getByText("3D", { exact: true }).getAttribute("aria-keyshortcuts"));
+        await userEvent.hover(page.getByRole("dialog", { name: /^Mode/ }).getByText("2D", { exact: true }));
+        await screen.findByText(/^2D \(5\)/);
         unmount();
 
         // The row reads the command's binding, so a rebinding moves the shown key with it.
@@ -149,10 +151,11 @@ describe("the canvas toolbar", () => {
             ),
         }));
         render(<Workspace store={createWorkspaceStore({ ...OPEN, dialog: "view" })} registrations={rebound} />);
-        const reboundMenu = await screen.findByRole("menu", { name: /^Mode/ });
-        const reboundRow = within(reboundMenu).getByRole("menuitemradio", { name: /^2D/ });
+        const reboundMenu = await screen.findByRole("dialog", { name: /^Mode/ });
+        const reboundRow = within(reboundMenu).getByText("2D", { exact: true });
         assert.equal(reboundRow.getAttribute("aria-keyshortcuts"), "Shift+5");
-        assert.include(reboundRow.textContent, "Shift+5");
+        await userEvent.hover(page.getByRole("dialog", { name: /^Mode/ }).getByText("2D", { exact: true }));
+        await screen.findByText(/^2D \(Shift\+5\)/);
     });
 
     it("opens Quick actions with Ctrl+K, listing built commands by their homes", async () => {

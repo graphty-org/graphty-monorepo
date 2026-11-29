@@ -228,8 +228,10 @@ describe("Export > Data on the real element: preview, settings and refusals", ()
         const gear = settings.getBoundingClientRect();
         assert.isAtLeast(gear.left, format.right, "at the end of the Format row");
         assert.isAtMost(gear.top, format.bottom, "on the Format row");
+        // "..." lists the settings' groups; the format's own are under File.
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Format settings/ }));
-        const panel = await screen.findByRole("dialog", { name: "Format settings" });
+        await userEvent.click(page.getByRole("menuitem", { name: "File", exact: true }));
+        const panel = await screen.findByRole("dialog", { name: "File" });
         const separator = within(panel).getByLabelText("Column separator");
         assert.equal((separator as HTMLInputElement).placeholder, ",");
         await userEvent.type(page.elementLocator(panel).getByLabelText("Column separator", { exact: true }), ";");

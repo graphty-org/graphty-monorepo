@@ -25,6 +25,7 @@ import {
     NumberInput,
     PasswordInput,
     Stack,
+    Tabs,
     Text,
     Textarea,
     Tooltip,
@@ -682,7 +683,8 @@ function signedIn(form: ServerFormState): boolean {
 }
 
 /**
- * The Start line, grouped buttons Query / Everything / Seed nodes, for a source with a Start.
+ * The Start line, a tab strip Query / Everything / Seed nodes, for a source with a Start: each Start
+ * draws its own settings under it, so its alternatives are tabs, not grouped buttons (input rules).
  * @param props - Component props
  * @param props.modes - the source's Start values.
  * @param props.value - the Start picked.
@@ -701,17 +703,24 @@ function StartLine({
     if (modes.length === 0) {
         return null;
     }
+    const picked = typeof value === "string" ? value : (modes[0]?.value ?? "");
     return (
-        <Input.Wrapper label="Start" size="xs" w={PANEL_GRID.BODY}>
-            <SegmentedControl
-                size="xs"
-                aria-label="Start"
-                fullWidth
-                data={modes.map((each) => ({ value: each.value, label: START_WORDS[each.value] ?? each.label }))}
-                value={typeof value === "string" ? value : (modes[0]?.value ?? "")}
-                onChange={onChange}
-            />
-        </Input.Wrapper>
+        <Tabs
+            value={picked}
+            onChange={(next) => {
+                if (next !== null && next !== picked) {
+                    onChange(next);
+                }
+            }}
+        >
+            <Tabs.List aria-label="Start" grow>
+                {modes.map((each) => (
+                    <Tabs.Tab key={each.value} value={each.value}>
+                        {START_WORDS[each.value] ?? each.label}
+                    </Tabs.Tab>
+                ))}
+            </Tabs.List>
+        </Tabs>
     );
 }
 

@@ -488,7 +488,7 @@ interface GradientColor {
 export class NodeMesh {
     // Shared with every other copy of graphty-element on the page, so a shape registered through
     // one reaches them all; each copy still builds its own built-ins with its own Babylon.js.
-    /** A solid's drawn width, height and depth at size 1 when it keeps its own proportions, by shape type. */
+    /** A solid's drawn width, height and depth at size 1 when it keeps its own proportions, by shape type and detail. */
     private static readonly ownExtents = new Map<string, { x: number; y: number; z: number }>();
 
     private static readonly shapeCreators = new SharedImplementationMap<ShapeCreator>("shape");
@@ -1026,7 +1026,9 @@ export class NodeMesh {
             return shape;
         }
 
-        let own = this.ownExtents.get(type);
+        // keyed by detail too: a low-detail sphere is an icosahedron, 0.85 of its diameter tall (#10732)
+        const cacheKey = `${type}|${String(shape.detail ?? "")}`;
+        let own = this.ownExtents.get(cacheKey);
         if (own === undefined) {
             const creator = this.shapeCreators.get(type);
             if (!creator) {
@@ -1038,7 +1040,7 @@ export class NodeMesh {
             const { extendSize } = mesh.getBoundingInfo().boundingBox;
             own = { x: 2 * extendSize.x, y: 2 * extendSize.y, z: 2 * extendSize.z };
             mesh.dispose();
-            this.ownExtents.set(type, own);
+            this.ownExtents.set(cacheKey, own);
         }
 
         const k = Math.max(shape.size ?? 0, MIN_NODE_SIZE) / NODE_EXTENT_PER_SIZE;
@@ -2366,7 +2368,7 @@ export class NodeMesh {
      */
     static registerShapeCreator(type: string, creator: ShapeCreator): void {
         this.shapeCreators.set(type, creator);
-        this.ownExtents.delete(type);
+        this.ownExtents.clear();
     }
 
     private static createBox(size: number, scene?: Scene): Mesh {

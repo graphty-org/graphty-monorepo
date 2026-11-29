@@ -6488,7 +6488,7 @@ export class Graph implements GraphContext {
                 () => this.builtEdges(),
                 x,
                 y,
-                (point) => this.worldToScreen(point),
+                this.pickProjection(),
                 this.rowLinePicks(),
             );
             if (edgeId instanceof Promise) {
@@ -6739,7 +6739,7 @@ export class Graph implements GraphContext {
             () => this.builtEdges(),
             x,
             y,
-            (point) => this.worldToScreen(point),
+            this.pickProjection(),
             this.rowLinePicks(),
         );
         if (edgeId instanceof Promise) {
@@ -8116,6 +8116,25 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * {@link worldToScreen} for one pick's walk over the edges: the camera's matrices are read
+     * once, on the walk's first point, not once per point. A curved edge has dozens of points, and
+     * reading them per point cost about 440 ms per pointer move at 10,000 curved edges (issue #10728).
+     * @returns The projection, valid until the camera moves.
+     */
+    private pickProjection(): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+        let project: ((point: { x: number; y: number; z: number }) => { x: number; y: number }) | undefined;
+        return (point) => {
+            const camera = this.scene.activeCamera;
+            if (!camera?.viewport) {
+                return { x: 0, y: 0 };
+            }
+
+            project ??= screenProjector(this.scene, camera);
+            return project(point);
+        };
+    }
+
+    /**
      * Where a node is drawn on screen, in the same pixels {@link worldToScreen} returns.
      * @remarks
      * Read off the node's mesh, which a frame places: before the first frame after a node is
@@ -8510,14 +8529,7 @@ export class Graph implements GraphContext {
     }
 
     private pickEdgeId(x: number, y: number): EdgeId | undefined {
-        return pressEdgeAt(
-            this.scene,
-            () => this.builtEdges(),
-            x,
-            y,
-            (point) => this.worldToScreen(point),
-            this.rowLinePicks(),
-        );
+        return pressEdgeAt(this.scene, () => this.builtEdges(), x, y, this.pickProjection(), this.rowLinePicks());
     }
 
     /**

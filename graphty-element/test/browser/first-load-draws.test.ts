@@ -18,15 +18,24 @@ afterEach(() => {
     }
 });
 
+/**
+ * An empty element on the page, removed after the test.
+ * @returns It, once it is up.
+ */
+async function mount(): Promise<HTMLElementTagNameMap["graphty-element"]> {
+    const element = document.createElement("graphty-element");
+    element.style.display = "block";
+    element.style.width = "400px";
+    element.style.height = "300px";
+    document.body.appendChild(element);
+    mounted.push(element);
+    await element.updateComplete;
+    return element;
+}
+
 describe("the first load into an empty element", () => {
     it("draws the nodes of a table loaded through a draft", async () => {
-        const element = document.createElement("graphty-element");
-        element.style.display = "block";
-        element.style.width = "400px";
-        element.style.height = "300px";
-        document.body.appendChild(element);
-        mounted.push(element);
-        await element.updateComplete;
+        const element = await mount();
         const { session } = element;
         const visible = (): number =>
             element.graph.scene.meshes.filter((mesh) => mesh.isEnabled() && mesh.isVisible).length;
@@ -40,5 +49,31 @@ describe("the first load into an empty element", () => {
         await vi.waitFor(() => {
             assert.isAbove(visible(), empty, "a node is drawn");
         });
+    });
+
+    it("draws a large draft's first nodes before the rest are read in", async () => {
+        const element = await mount();
+        const { session } = element;
+        const total = 8000;
+        const rows = ["id"];
+        for (let id = 0; id < total; id++) {
+            rows.push(`n${String(id)}`);
+        }
+        const file = new File([rows.join("\n")], "nodes.csv", { type: "text/csv" });
+        const draft = await session.data.prepare({ config: { file }, name: file.name });
+        // The node count on the first frame that shows nodes: fewer than the file holds.
+        const atFirstFrame = new Promise<number>((resolve) => {
+            element.addEventListener(
+                "graph-first-frame",
+                () => {
+                    resolve(element.graph.getDataManager().nodes.size);
+                },
+                { once: true },
+            );
+        });
+        await draft.load({ styles: "none", mapping: { rowsAre: "nodes" } });
+
+        assert.strictEqual(session.data.statistics().nodeCount, total);
+        assert.isBelow(await atFirstFrame, total, "the first frame came before the last chunk");
     });
 });

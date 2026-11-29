@@ -1714,9 +1714,16 @@ export class Node implements ModelUser {
             },
         );
         this.decorations = [pieces, image, glyph].filter((m): m is InstancedMesh => m !== null);
+        // A node with no body is what it draws over its face, so a point on its picture picks it (issue #10680), as
+        // a text-only node's words do (Node.textIsNode).
+        const bodiless = style.shape?.type === "none";
         for (const mesh of this.decorations) {
             mesh.parent = this.#anchor;
             mesh.position.setAll(0);
+            if (bodiless) {
+                mesh.isPickable = true;
+                mesh.metadata = { nodeId: this.id };
+            }
         }
     }
 

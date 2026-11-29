@@ -338,16 +338,21 @@ export class LabelAtlas {
     }
 
     /**
-     * How many labels are drawn from the array, how many instances the last frame drew, and how many instances have
-     * been written in all.
+     * How many labels are drawn from the array, how many instances the last frame drew, how many instances have
+     * been written in all, and how many layers deep the array is.
      * @param scene - The scene.
      * @returns The counts; zero where there is no array.
      */
-    static countsOf(scene: Scene): { labels: number; drawn: number; written: number } {
+    static countsOf(scene: Scene): { labels: number; drawn: number; written: number; layers: number } {
         const atlas = LabelAtlas.perScene.get(scene);
         return atlas
-            ? { labels: atlas.entries.size, drawn: atlas.mesh.thinInstanceCount, written: atlas.written }
-            : { labels: 0, drawn: 0, written: 0 };
+            ? {
+                  labels: atlas.entries.size,
+                  drawn: atlas.mesh.thinInstanceCount,
+                  written: atlas.written,
+                  layers: atlas.packer.layers,
+              }
+            : { labels: 0, drawn: 0, written: 0, layers: 0 };
     }
 
     private constructor(

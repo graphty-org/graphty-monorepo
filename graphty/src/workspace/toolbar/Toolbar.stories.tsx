@@ -221,7 +221,7 @@ export const CameraMenuOwnCameras: Story = {
     },
 };
 
-/** The Camera menu in 2D with cameras saved in 3D: the 3D-only cameras say "3D only", the reader's "Saved in 3D" */
+/** The Camera menu in 2D with cameras saved in 3D: the 3D-only cameras, the reader's saved in 3D and Auto-rotate are not listed */
 export const CameraMenu2DDisabledRows: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {
@@ -249,7 +249,7 @@ export const TourPlayingCameraIsStop: Story = {
     },
 };
 
-/** The Mode menu in 2D: the square face, 2D checked, 3D with key 5, VR and AR a row each, Not available. */
+/** The Mode pop-over: one line of grouped buttons, 2D, 3D, VR and AR, the current mode checked, VR and AR disabled. */
 export const ModeMenu: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {

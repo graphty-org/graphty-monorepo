@@ -434,7 +434,7 @@ export function framingBox(
  * a render loop decide in ONE integer comparison that nothing has moved. An id list would cost a
  * hash lookup per element per frame and would have to be rebuilt every time the set changed.
  */
-export interface ViewMaskSource {
+interface ViewMaskSource {
     /**
      * The nodes in the set.
      * @returns The live mask.
@@ -943,6 +943,7 @@ export class UpdateManager implements Manager {
         // The new scene's switch starts off, so the next pass must write it if a window is in force.
         this.rangedUploads = false;
         this.readyAt = null;
+        this.passReadyAt = null;
         this.watchFrames();
     }
 
@@ -3595,7 +3596,10 @@ export class UpdateManager implements Manager {
      * The scene as {@link UpdateManager.drawnMeshesAreReady} last found every drawn mesh ready -- the content
      * counter, the mesh count and the effect layers -- or null.
      */
-    private readyAt: { content: number; meshes: number; layers: number } | null = null;
+    private readyAt: ReadyKey | null = null;
+
+    /** The same, for a yes read in a pass; it answers only later passes, never a draw. */
+    private passReadyAt: ReadyKey | null = null;
 
     /**
      * Whether every drawn mesh has its shader ({@link UpdateManager.everyDrawnMeshIsReady}), asked again only once
@@ -3604,25 +3608,33 @@ export class UpdateManager implements Manager {
      * nodes. A mesh built moves the count before its announcement moves the counter; anything that changes a
      * material, an outline, an effect or what is shown moves the counter (a repaint, a load, a shown mesh).
      *
-     * Only a yes read as a frame's draw starts is kept: a shader ready when a pass asks can still be missing when the
-     * frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call that
-     * frame final although it skipped the mesh (issue #4237).
-     * @param atDraw - Whether this is asked as a frame's draw starts, so a yes may be kept.
+     * Only a yes read as a frame's draw starts answers a draw: a shader ready when a pass asks can still be missing
+     * when the frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call
+     * that frame final although it skipped the mesh (issue #4237). A pass's yes answers the passes after it: while
+     * label textures are still being fitted after a selection, no draw asks, and each pass walked every mesh twice
+     * (issue #10295). A no from either clears both.
+     * @param atDraw - Whether this is asked as a frame's draw starts.
      * @returns True when no drawn mesh and no drawn effect is waiting for a shader.
      */
     private drawnMeshesAreReady(atDraw = false): boolean {
         const scene = this.graphContext.getScene();
-        const at = this.readyAt;
-        const content = this.pending.contentEpoch;
-        if (at?.content === content && at.meshes === scene.meshes.length && at.layers === scene.effectLayers.length) {
+        const now: ReadyKey = {
+            content: this.pending.contentEpoch,
+            meshes: scene.meshes.length,
+            layers: scene.effectLayers.length,
+        };
+        if (sameReadyKey(this.readyAt, now) || (!atDraw && sameReadyKey(this.passReadyAt, now))) {
             return true;
         }
 
         const ready = this.everyDrawnMeshIsReady();
         if (!ready) {
             this.readyAt = null;
+            this.passReadyAt = null;
         } else if (atDraw) {
-            this.readyAt = { content, meshes: scene.meshes.length, layers: scene.effectLayers.length };
+            this.readyAt = now;
+        } else {
+            this.passReadyAt = now;
         }
         return ready;
     }
@@ -4925,8 +4937,11 @@ export class UpdateManager implements Manager {
     /** The source meshes whose instances' matrices a landed freeze froze; see `freezeInstanceSources`. */
     private readonly frozenSources = new Set<Mesh>();
 
-    /** The camera's view and projection stamps at the last frame, or null before the first. */
-    private lastCameraState: readonly number[] | null = null;
+    /** The camera read at the last frame, or null before the first (see {@link cameraMoved}). */
+    private lastCamera: Camera | null = null;
+
+    /** The camera's view then projection matrix values at the last frame (see {@link cameraMoved}). */
+    private readonly lastCameraValues = new Float64Array(32);
 
     /** How many meshes the scene held last frame, so one appearing or going unfreezes it. */
     private lastMeshCount = -1;
@@ -6229,37 +6244,26 @@ export class UpdateManager implements Manager {
             // opaque node, a doubled blend on a translucent one. Babylon bumps the id the same way
             // before it evaluates the scene outside a render (`Scene._checkIsReady`).
             scene.incrementRenderId();
-            this.activeMeshesFrozen = true;
+            this.freezeRequest++;
 
-            // A FREEZE CAN LAND LATER THAN IT WAS ASKED FOR. Babylon freezes inside
-            // `executeWhenReady`, which waits for its next 100 ms poll whenever the scene is not
-            // ready -- a shader still compiling, or another caller's poll already pending -- and
-            // `unfreezeActiveMeshes` does not cancel a freeze that is still waiting. So a change
-            // made in between unfroze nothing, the poll then froze the list as it stood, and this
-            // manager, believing the scene unfrozen, never unfroze it: the next mesh the scene
-            // built was missing from the list and was not drawn. A layer taken off an edge lost
-            // the edge's rebuilt line that way (test/browser/a-late-freeze-does-not-hide-a-rebuilt-mesh.test.ts).
-            // A freeze that lands after a change withdrew it is undone at once.
-            //
-            // AND ITS WALK IS RETIRED WITH IT. The freeze asked for after the change waits on the
-            // same poll and walks the scene right after the withdrawn one, under the same render
-            // id -- into the list the withdrawn walk just filled -- so the frozen frames after it
-            // drew instances twice (test/browser/frozen-frame-draws-each-instance-once.test.ts).
-            // A new render id gives the next walk a list of its own.
+            // FROZEN HERE AND NOW, NOT WHEN BABYLON CALLS THE SCENE READY. Babylon's own
+            // `freezeActiveMeshes` waits in `executeWhenReady`, whose readiness question asks every
+            // mesh's material about every sub-mesh: 64 to 83 ms at 10,000 labeled nodes and 88 to 120 ms
+            // at 100,000, paid on the first still frame after every hover, click, drag and camera move,
+            // often just where the next input lands (issue #10300). Nothing about a freeze needs the
+            // answer: a mesh whose shader is still compiling stays in the list, and a frozen mesh asks
+            // its material again on every frame until it is ready (`Mesh.render`), exactly as an
+            // unfrozen one does. Freezing at once also means a freeze can no longer land late, after a
+            // change it should have seen (test/browser/a-late-freeze-does-not-hide-a-rebuilt-mesh.test.ts).
             //
             // AND NO WORLD MATRIX IS RECOMPUTED WHILE FROZEN (`skipEvaluateActiveMeshes`). Babylon otherwise still
             // recomputes every listed mesh's world matrix each frame, about 15 ms a frame at 99,000 nodes, for a list
             // that is only frozen while nothing moves: whatever moves thaws it first (issue #10116).
-            const request = ++this.freezeRequest;
-            scene.freezeActiveMeshes(true, () => {
-                if (request !== this.freezeRequest) {
-                    scene.unfreezeActiveMeshes();
-                    scene.incrementRenderId();
-                } else {
-                    this.freezeInstanceSources(scene);
-                    this.freezeLanded = true;
-                }
-            });
+            if (freezeActiveMeshesNow(scene)) {
+                this.activeMeshesFrozen = true;
+                this.freezeInstanceSources(scene);
+                this.freezeLanded = true;
+            }
         }
     }
 
@@ -6339,15 +6343,27 @@ export class UpdateManager implements Manager {
         // target, a universal camera has a position and a rotation -- and the element uses more
         // than one. Reading the wrong fields does not fail loudly: it reports a still camera
         // while the reader is orbiting, and a frozen scene then draws the list it cached. Babylon
-        // stamps every matrix with an `updateFlag` that increments whenever it is rebuilt, so two
-        // integers answer for every camera there is, and for a zoom as well as a turn.
-        const view = camera.getViewMatrix().updateFlag;
-        const projection = camera.getProjectionMatrix().updateFlag;
-        const before = this.lastCameraState;
+        // rebuilds both matrices whenever the camera changes, so their 32 values answer for every
+        // camera there is, and for a zoom as well as a turn.
+        //
+        // THE VALUES, NOT THE MATRICES' `updateFlag`. A matrix rebuilt to the same values bumps its
+        // flag: reading the camera through `getCameraState()` recomputes its world matrix and does
+        // exactly that, so a consumer polling the camera thawed a still scene, about 110 ms on the
+        // next input at 10,000 labeled nodes (issue #10300).
+        const view = camera.getViewMatrix().m;
+        const projection = camera.getProjectionMatrix().m;
+        const last = this.lastCameraValues;
+        let moved = this.lastCamera !== camera;
+        for (let i = 0; i < 16; i++) {
+            if (last[i] !== view[i] || last[16 + i] !== projection[i]) {
+                moved = true;
+                last[i] = view[i];
+                last[16 + i] = projection[i];
+            }
+        }
 
-        this.lastCameraState = [view, projection];
-
-        return before?.[0] !== view || before[1] !== projection;
+        this.lastCamera = camera;
+        return moved;
     }
 
     /**
@@ -6686,6 +6702,23 @@ export class UpdateManager implements Manager {
  * @param nodes - The selected nodes, at least one.
  * @returns Their center, in world space.
  */
+/** What a "every drawn mesh is ready" answer holds for; see `UpdateManager.drawnMeshesAreReady`. */
+interface ReadyKey {
+    content: number;
+    meshes: number;
+    layers: number;
+}
+
+/**
+ * Whether a kept readiness answer holds for the scene as it is now.
+ * @param kept - The kept answer's key, or null.
+ * @param now - The scene now.
+ * @returns True when both name the same content, mesh count and effect layers.
+ */
+function sameReadyKey(kept: ReadyKey | null, now: ReadyKey): boolean {
+    return kept !== null && kept.content === now.content && kept.meshes === now.meshes && kept.layers === now.layers;
+}
+
 /**
  * A checksum of which of the scene's meshes are shown (enabled and visible): it changes when any one
  * mesh is shown or hidden. Each shown mesh adds its `uniqueId` scrambled by a multiplicative hash,
@@ -6723,6 +6756,44 @@ function shownMesh(mesh: AbstractMesh): boolean {
  */
 function meshWeight(mesh: AbstractMesh): number {
     return Math.imul(mesh.uniqueId, 0x9e3779b1) >>> 0;
+}
+
+/** The parts of Babylon's scene that {@link freezeActiveMeshesNow} sets as `Scene.freezeActiveMeshes` does. */
+interface FreezeInternals {
+    _frustumPlanes: Plane[] | undefined;
+    _activeMeshesFrozen: boolean;
+    _activeMeshesFrozenButKeepClipping: boolean;
+    _skipEvaluateActiveMeshesCompletely: boolean;
+    _evaluateActiveMeshes(): void;
+}
+
+/**
+ * Freeze the list of what is drawn as `scene.freezeActiveMeshes(true)` does, at once rather than inside
+ * `executeWhenReady`: the same evaluation, flags and per-mesh freeze as Babylon 9's own, without its readiness walk
+ * over every mesh (see `settleActiveMeshFreeze`).
+ * @param scene - The scene.
+ * @returns False, freezing nothing, when there is no camera to freeze for or a frame graph draws the scene.
+ */
+function freezeActiveMeshesNow(scene: Scene): boolean {
+    if (!scene.activeCamera || scene.frameGraph) {
+        return false;
+    }
+
+    const internals = scene as unknown as FreezeInternals;
+    if (!internals._frustumPlanes) {
+        scene.updateTransformMatrix();
+    }
+
+    internals._evaluateActiveMeshes();
+    internals._activeMeshesFrozen = true;
+    internals._activeMeshesFrozenButKeepClipping = false;
+    internals._skipEvaluateActiveMeshesCompletely = true;
+    const active = scene.getActiveMeshes();
+    for (let i = 0; i < active.length; i++) {
+        active.data[i]._freeze();
+    }
+
+    return true;
 }
 
 /** The parts of Babylon's evaluation of what is drawn that {@link drawHalosIntoFrozenList} repeats for a few meshes. */

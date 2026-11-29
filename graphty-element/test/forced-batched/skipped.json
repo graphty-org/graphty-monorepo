@@ -1,5 +1,17 @@
 [
     {
+        "file": "test/browser/view-masks.test.ts",
+        "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
+    },
+    {
+        "file": "test/browser/view-masks-changed-rows.test.ts",
+        "reason": "Counts the mask pass's row writes on Node and Edge objects, so it names renderPath objects by hand"
+    },
+    {
+        "file": "test/browser/new-engine-places-every-node.test.ts",
+        "reason": "Counts the node walk's Node.update calls, so it names renderPath objects by hand"
+    },
+    {
         "file": "test/interactions/hover-leaves-graph-root-alone.test.ts",
         "reason": "Counts the objects path's world-matrix recomputes, set by hand"
     },
@@ -37,6 +49,10 @@
     },
     { "file": "test/browser/node-batch.test.ts", "reason": "Starts each check on the objects path by hand" },
     {
+        "file": "test/browser/halo-border-size-space.test.ts",
+        "reason": "Its node has a border, which no batch draws (a node batch has no border), so it is an object on either path"
+    },
+    {
         "file": "test/browser/render-budget.test.ts",
         "reason": "Its baseline is the objects path: the row tables add two textures"
     },
@@ -71,6 +87,7 @@
         "file": "test/browser/node-label-table-unfitted.test.ts",
         "reason": "Its one node has a table label, which no batch draws (shape.labelTable is not a batchable key), so it is an object on either path"
     },
+    { "file": "test/browser/edge-pick-objects-index.test.ts", "reason": "Sets each case's render path by hand" },
     {
         "file": "test/browser/labels-on-spreads-over-frames.test.ts",
         "reason": "Sets the objects path by hand: it counts labels built by the objects path's per-frame batch"
@@ -78,5 +95,9 @@
     {
         "file": "test/browser/node-border-keeps-shape-3d-zoom.test.ts",
         "reason": "Its nodes have a border, which no batch draws (a node batch has no border), so they are objects on either path"
+    },
+    {
+        "file": "test/browser/style-combination-matrix.test.ts",
+        "reason": "Measures each node's own mesh geometry (fill, border, plates, halo, outline) against what its style promises, so it inspects mesh structure on purpose"
     }
 ]

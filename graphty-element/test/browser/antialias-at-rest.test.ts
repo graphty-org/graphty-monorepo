@@ -237,6 +237,13 @@ describe('antialias "at-rest"', () => {
         assert.isAbove(loopOf(element).ticks.smooth, 0, "the multisampled frame was drawn");
     });
 
+    it("resolves waitForStableFrame while the camera turns by itself, with no multisampled frame to wait for", async () => {
+        const { element } = await loaded("at-rest");
+        element.autoRotate = 1;
+        await element.waitForStableFrame();
+        assert.strictEqual(element.autoRotate, 1);
+    });
+
     it("draws 2D straight lines with the lean program under antialias false: 6 vertices an edge", async () => {
         const { element } = await loaded(false, "webgl", "2d");
         const batches = [...element.graph.getMeshCache().pulledBatchMap.entries()];

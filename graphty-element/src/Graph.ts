@@ -3882,6 +3882,9 @@ export class Graph implements GraphContext {
         this.renderManager.requestFrame();
         // `node.upright` rolls cards as their world matrices are computed, which a frozen scene does not do.
         if (this.styles.config.behavior.node.upright !== uprightBefore) {
+            for (const node of dataManagerInternals.builtNodes(this.dataManager)) {
+                node.syncUpright();
+            }
             this.updateManager.thawActiveMeshes();
         }
         // `layout.visibleOnly` switched lays the graph out again over what it now covers.

@@ -400,6 +400,34 @@ function rollToCameraUp(mesh: AbstractMesh): void {
     w.copyFrom(uprightWorld);
 }
 
+/** The flat nodes' meshes given the screen-facing roll of {@link faceTheScreen}, each once. */
+const screenFacing = new WeakSet<AbstractMesh>();
+
+/**
+ * Turn a flat node's mesh to lie in the screen's plane, its up the camera's up, keeping its place and size
+ * (`layoutBehavior.node.upright` in 3D). A flat shape is otherwise a slab fixed in the world, so a chart, picture
+ * or pie on it turned on screen as the camera orbited. Its decorations, border and plates are its children and
+ * turn with it. Called right after Babylon computes the mesh's world matrix.
+ * @param mesh - The node's mesh, its world matrix just computed.
+ */
+function faceTheScreen(mesh: AbstractMesh): void {
+    const camera = mesh.getScene().activeCamera;
+    if (!camera) {
+        return;
+    }
+    const w = mesh.getWorldMatrix();
+    const { m } = w;
+    const v = camera.getViewMatrix().m;
+    const sx = Math.hypot(m[0], m[1], m[2]);
+    const sy = Math.hypot(m[4], m[5], m[6]);
+    const sz = Math.hypot(m[8], m[9], m[10]);
+    // The view matrix's rotation columns are the camera's right, up and forward in the world. The flat
+    // shape's front faces -z, as the 2D camera sees it, so its z goes along the camera's forward.
+    w.setRowFromFloats(0, v[0] * sx, v[4] * sx, v[8] * sx, 0);
+    w.setRowFromFloats(1, v[1] * sy, v[5] * sy, v[9] * sy, 0);
+    w.setRowFromFloats(2, v[2] * sz, v[6] * sz, v[10] * sz, 0);
+}
+
 /** Keeps a node's mesh through a 2D/3D switch; see {@link keepNodeMeshForDimension}. */
 let keepForDimension: (node: Node) => InstancedMesh | null;
 
@@ -882,6 +910,9 @@ export class Node implements ModelUser {
 
     /** The style and the instance color the current mesh was built from; see `paintFrom`. */
     #drawnStyle: NodeStyleConfig | null = null;
+
+    /** Whether the decorations were last built on a flat shape; see {@link Node.syncUpright}. */
+    #flatFace = false;
 
     /**
      * The style the current mesh was built from.
@@ -1720,6 +1751,37 @@ export class Node implements ModelUser {
                     }
                 });
             }
+        }
+        this.#flatFace = isFlatShape(style.shape?.type ?? "");
+        this.syncUpright();
+    }
+
+    /**
+     * Turn a flat node that draws a chart, picture or pie in the 3D view to face the screen while
+     * `layoutBehavior.node.upright` is on, and back to its fixed place in the world when it is off.
+     * A solid's decorations face the camera on their own (`rollToCameraUp`).
+     * @internal
+     */
+    syncUpright(): void {
+        const mesh = this.#mesh;
+        if (mesh === null || mesh.isDisposed()) {
+            return;
+        }
+        const flat = this.#flatFace;
+        const on =
+            this.context.getStyles().config.behavior.node.upright === true &&
+            !this.context.is2D() &&
+            flat &&
+            this.decorations.length > 0;
+        // A billboard has its world matrix computed every frame, which the roll needs as the camera moves.
+        mesh.billboardMode = on ? TransformNode.BILLBOARDMODE_ALL : TransformNode.BILLBOARDMODE_NONE;
+        if (on && !screenFacing.has(mesh)) {
+            screenFacing.add(mesh);
+            mesh.onAfterWorldMatrixUpdateObservable.add(() => {
+                if (mesh.billboardMode !== TransformNode.BILLBOARDMODE_NONE) {
+                    faceTheScreen(mesh);
+                }
+            });
         }
     }
 

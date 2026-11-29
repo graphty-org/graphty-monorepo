@@ -68,7 +68,8 @@ export function refreshSharedBounds(mesh: Mesh): void {
     mesh.refreshBoundingInfo();
     const { minimum, maximum } = mesh.getBoundingInfo();
     for (const instance of mesh.instances) {
-        instance.buildBoundingInfo(minimum, maximum);
+        // placed by its own world matrix, or Babylon boxes it at the origin until it next moves (as moveInstance)
+        instance.buildBoundingInfo(minimum, maximum, instance.worldMatrixFromCache);
     }
     (mesh.getScene().metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
 }

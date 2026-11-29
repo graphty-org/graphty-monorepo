@@ -8,7 +8,7 @@
 
 import "../../src/graphty-element";
 
-import { type AbstractMesh, type InstancedMesh, Matrix, Vector3, VertexBuffer } from "@babylonjs/core";
+import { type AbstractMesh, BoundingBox, type InstancedMesh, Matrix, Vector3, VertexBuffer } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
@@ -70,9 +70,13 @@ function staleBoxes(element: Graphty): string[] {
         }
         const own = mesh.getBoundingInfo();
         const source = (mesh as InstancedMesh).sourceMesh.getBoundingInfo();
+        // where Babylon culls and picks it: the source's box placed by the instance's own world matrix
+        const placed = new BoundingBox(source.minimum, source.maximum, mesh.worldMatrixFromCache);
         const gap = Math.max(
             Vector3.Distance(own.minimum, source.minimum),
             Vector3.Distance(own.maximum, source.maximum),
+            Vector3.Distance(own.boundingBox.minimumWorld, placed.minimumWorld),
+            Vector3.Distance(own.boundingBox.maximumWorld, placed.maximumWorld),
         );
         if (gap > 1e-6) {
             stale.push(

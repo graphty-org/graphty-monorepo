@@ -1489,7 +1489,6 @@ export class EdgeLineBatch {
         next: Vector3,
         along: { readonly distance: number; readonly spacing: number; readonly total: number },
     ): void {
-        const { distance, spacing, total } = along;
         this.forget(index);
         const was = this.isCurve(index);
         const at = index * this.stride;
@@ -1498,17 +1497,9 @@ export class EdgeLineBatch {
         a.toArray(s, at + 3);
         b.toArray(s, at + 6);
         next.toArray(s, at + 9);
-        s[at + 12] = distance;
-        s[at + 13] = spacing;
         prev.toArray(s, at + 14);
         next.toArray(s, at + 17);
-        if (this.statics !== null) {
-            s[at + 20] = total;
-        }
-
-        this.recount(index, was);
-        this.writeMatrix(index);
-        this.slotRuns.mark(index, this.uploads.on, this.highWater);
+        this.endPiece(index, along, was);
     }
 
     /**
@@ -1533,7 +1524,6 @@ export class EdgeLineBatch {
         pieces: number,
         along: { readonly distance: number; readonly spacing: number; readonly total: number },
     ): void {
-        const { distance, spacing, total } = along;
         const prev = piece === 0 ? piece : piece - 1;
         const prev2 = piece < 2 ? prev : piece - 2;
         const next = piece === pieces - 1 ? piece + 1 : piece + 2;
@@ -1551,10 +1541,30 @@ export class EdgeLineBatch {
             s[at + 17 + k] = flat[next2 * 3 + k];
         }
 
-        s[at + 12] = distance;
-        s[at + 13] = spacing;
+        this.endPiece(index, along, was);
+    }
+
+    /**
+     * Finish writing one piece of a run ({@link EdgeLineBatch.writeFlat} and its sibling): where it is along the edge,
+     * the curve count, its matrix and its upload mark.
+     * @param index - The slot.
+     * @param along - Where the piece is along the edge.
+     * @param along.distance - How far along the edge the piece starts.
+     * @param along.spacing - The pattern's spacing.
+     * @param along.total - The whole edge's length along its pieces.
+     * @param was - Whether the slot drew a whole curve before the write.
+     */
+    private endPiece(
+        index: number,
+        along: { readonly distance: number; readonly spacing: number; readonly total: number },
+        was: boolean,
+    ): void {
+        const at = index * this.stride;
+        const s = this.slots;
+        s[at + 12] = along.distance;
+        s[at + 13] = along.spacing;
         if (this.statics !== null) {
-            s[at + 20] = total;
+            s[at + 20] = along.total;
         }
 
         this.recount(index, was);

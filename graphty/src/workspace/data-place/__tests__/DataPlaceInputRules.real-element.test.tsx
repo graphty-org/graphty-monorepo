@@ -43,9 +43,9 @@ async function openDataPlace(): Promise<GraphSession> {
     if (session === undefined) {
         throw new Error("the element never came up");
     }
-    // The Data place's own button: the sidebar a reader's earlier choices kept may show another place.
-    await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
-    await screen.findByRole("region", { name: "Data place" });
+    // The Sources tab: the Data place keeps the tab a reader chose per project, and another file's
+    // project 1 may have left Calculated chosen.
+    await userEvent.click(page.getByRole("tab", { name: "Sources", exact: true }));
     return session;
 }
 

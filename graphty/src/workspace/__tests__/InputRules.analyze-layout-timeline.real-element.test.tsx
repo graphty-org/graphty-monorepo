@@ -39,7 +39,7 @@ async function openRing(): Promise<{ session: GraphSession; store: WorkspaceStor
     await session.data.addNodes(IDS.map((id) => ({ id })));
     await session.data.addEdges(EDGES);
     for (const name of ["Analyze", "Layout"]) {
-        const tool = screen.getByRole("button", { name, exact: true });
+        const tool = screen.getByRole("button", { name });
         await waitFor(() => {
             assert.isFalse(tool.hasAttribute("aria-disabled"));
         });
@@ -106,7 +106,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         await openRing();
         await userEvent.click(page.getByRole("button", { name: "Analyze", exact: true }));
         const analyze = await screen.findByRole("dialog", { name: "Analyze" });
-        const row = within(analyze).getByRole("option", { name: "Shortest path", exact: true });
+        const row = within(analyze).getByRole("option", { name: "Shortest path" });
         assert.match(row.getAttribute("aria-description") ?? "", /./u);
         const rowAt = page.elementLocator(analyze).getByRole("option", { name: "Shortest path", exact: true });
         await userEvent.hover(rowAt);

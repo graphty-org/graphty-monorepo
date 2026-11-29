@@ -1277,7 +1277,7 @@ export class NodeMesh {
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
             const depth = THIN_DEPTH_RATIO * Math.max(sized.across, MIN_NODE_SIZE);
-            const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene);
+            const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene, false);
             // just behind the node's back, or just before its front (2D looks along +z)
             const gap = depth * 0.01;
             const at = kind === "underlay" ? box.maximum.z + gap + depth / 2 : box.minimum.z - gap - depth / 2;
@@ -1372,7 +1372,7 @@ export class NodeMesh {
                 fill.computeWorldMatrix(true);
                 const box = fill.getBoundingInfo().boundingBox;
                 const depth = THIN_DEPTH_RATIO * Math.max(sized.across, MIN_NODE_SIZE);
-                const mesh = ringSlab("node-shadow", piecesOf(nodeOutline), depth, scene);
+                const mesh = ringSlab("node-shadow", piecesOf(nodeOutline), depth, scene, false);
                 // behind the node's back and its underlay (2D looks along +z), the outermost layer furthest
                 const gap = depth * 0.01;
                 const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
@@ -1798,7 +1798,7 @@ export class NodeMesh {
             // kept at the depth it was placed at (behind the node, by z-index)
             const [ux, uy, uz] = unit ?? [1, 1, 1];
             const shift = box.minimum.z + depth / uz / 2;
-            const data = ringVertexData(piecesOf(outline.map(([x, y]): Point2 => [x * ux, y * uy])), depth);
+            const data = ringVertexData(piecesOf(outline.map(([x, y]): Point2 => [x * ux, y * uy])), depth, !plate);
             const positions = data.positions ?? [];
             for (let i = 0; i + 2 < positions.length; i += 3) {
                 positions[i] *= back / ux;

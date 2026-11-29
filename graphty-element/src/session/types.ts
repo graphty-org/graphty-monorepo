@@ -7678,9 +7678,9 @@ export interface SessionConfig extends ProjectConfig {
         readonly minNodes: number;
     };
     /**
-     * Whether a graph setting changes the drawing in the view as it is now: lighting and same size
-     * at any depth do nothing in the 2D view, which is drawn flat and without depth, and the view's
-     * rotation does nothing in the 3D view. A settings panel shows only the settings in effect,
+     * Whether a graph setting changes the drawing in the view as it is now: lighting, same size
+     * at any depth and keeping pictures upright do nothing in the 2D view, which is drawn flat and
+     * without depth, and the view's rotation does nothing in the 3D view. A settings panel shows only the settings in effect,
      * without knowing which view ignores what.
      *
      * ```ts
@@ -7696,12 +7696,18 @@ export interface SessionConfig extends ProjectConfig {
 
 /**
  * A graph setting {@link SessionConfig.inEffect} answers for: the project's background, the
- * element's `lighting` and `layoutBehavior` settings by their path, and the project's
- * `viewRotation` (since 3.72.0).
+ * element's `lighting` and `layoutBehavior` settings by their path (`node.upright` since 3.73.0),
+ * and the project's `viewRotation` (since 3.72.0).
  * @since 3.26.0
  */
 export type GraphSettingKey =
-    "background" | "lighting" | "node.sizeSpace" | "labels.declutter" | "labels.avoidNodesAndEdges" | "viewRotation";
+    | "background"
+    | "lighting"
+    | "node.sizeSpace"
+    | "node.upright"
+    | "labels.declutter"
+    | "labels.avoidNodesAndEdges"
+    | "viewRotation";
 
 /**
  * Why a graph setting is or is not in effect. `params.setting` names the setting.

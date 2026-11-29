@@ -2572,8 +2572,11 @@ function configOf(
     });
 }
 
-/** The graph settings the 2D view ignores: it is drawn flat, and without depth. */
-const IGNORED_IN_2D: ReadonlySet<GraphSettingKey> = new Set(["lighting", "node.sizeSpace"]);
+/**
+ * The graph settings the 2D view ignores: it is drawn flat, and without depth, and a flat node already faces the
+ * camera, so keeping its picture upright (`node.upright`, applied only in 3D) changes nothing.
+ */
+const IGNORED_IN_2D: ReadonlySet<GraphSettingKey> = new Set(["lighting", "node.sizeSpace", "node.upright"]);
 
 /** The graph settings the 3D view ignores: only the 2D view is turned on screen. */
 const IGNORED_IN_3D: ReadonlySet<GraphSettingKey> = new Set(["viewRotation"]);
@@ -2583,6 +2586,7 @@ const GRAPH_SETTINGS: ReadonlySet<string> = new Set<GraphSettingKey>([
     "background",
     "lighting",
     "node.sizeSpace",
+    "node.upright",
     "labels.declutter",
     "labels.avoidNodesAndEdges",
     "viewRotation",

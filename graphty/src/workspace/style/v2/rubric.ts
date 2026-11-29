@@ -68,6 +68,8 @@ export interface LineSpec {
     readonly zeroAt?: "right";
     /** An advanced setting: drawn only in its pop-over, never as a line under the row, even when set. */
     readonly advanced?: true;
+    /** Its name above and its control across the line: grouped buttons too many for the name column (a route's four). */
+    readonly wide?: true;
 }
 
 /** One choice of a line's value list over several channels. */
@@ -193,6 +195,19 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
         arc: { name: "Arc", glyph: "routeArc" },
     },
     "edge.visible": { true: { name: "Shown", glyph: "show" }, false: { name: "Hidden", glyph: "hide" } },
+    "edge.route": {
+        straight: { name: "Straight", glyph: "routeStraight" },
+        arc: { name: "Arc", glyph: "routeArc" },
+        "great-circle": { name: "Great circle", glyph: "routeGreatCircle" },
+        bundled: { name: "Bundled", glyph: "routeBundled" },
+    },
+    // Short words so four fit the pop-over's line; the last one's tooltip says it in full.
+    "edge.outlineStyle": {
+        solid: { name: "Solid" },
+        dash: { name: "Dash" },
+        dot: { name: "Dot" },
+        "dash-dot": { name: "Mixed", tip: "Dash and dot" },
+    },
     ...Object.fromEntries(
         (["arrowHead", "arrowTail", "arrowMiddleHead", "arrowMiddleTail"] as const).map((end) => [
             `edge.${end}Side`,
@@ -777,7 +792,8 @@ export const EDGE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
         ],
         main: [
             { channel: "edge.outlineOpacity", name: "Opacity" },
-            { channel: "edge.outlineStyle", name: "Style", rule: "R10" },
+            // Four patterns: grouped buttons, not a drop-down (owner's input rules: fewer than six).
+            { channel: "edge.outlineStyle", name: "Style", rule: "R8f" },
         ],
     },
     "outline:edge.overlayColor": {
@@ -790,9 +806,10 @@ export const EDGE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
     "arrow:edge.arrowTail": edgeEnd("arrowTail"),
     "arrow:edge.arrowMiddleHead": edgeEnd("arrowMiddleHead"),
     "arrow:edge.arrowMiddleTail": edgeEnd("arrowMiddleTail"),
-    // The route is a value list like Shape's and Pattern's, each route with its icon, and Curve its line (ia-design 2).
+    // The route's four values are grouped buttons across the line under its name, each its icon (owner's input rules:
+    // fewer than six options are grouped buttons, not a drop-down), and Curve its line (ia-design 2).
     route: {
-        row: { channel: "edge.route", name: "Route", rule: "R10" },
+        row: { channel: "edge.route", name: "Route", rule: "R8", wide: true },
         // Not tabs: Arc and Great circle draw the same lines (owner, 2026-11-24: tabs only where each choice shows
         // different settings). Each line appears for the routes that draw it.
         common: [{ channel: "edge.curvature", name: "Curve" }],

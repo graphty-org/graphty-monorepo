@@ -4,7 +4,9 @@ import type { ChannelValue, LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef, useState } from "react";
 
+import { stylePanelV2On } from "../features";
 import { BindingPopover } from "./BindingPopover";
+import { useChangeSource } from "./changeSource";
 import {
     type DataBinding,
     type DataChoice,
@@ -157,13 +159,22 @@ export function BulkBinding({
         setHeldState(next);
         apply(next, false);
     };
+    const change = (choice: DataChoice): void => {
+        if (held !== null) {
+            setHeld(heldFor(choice) ?? held);
+        }
+    };
+    // v2: Change source is the dialog's header button, its list beside the dialog.
+    const changeSource = useChangeSource({
+        descriptor,
+        inUse: held?.kind === "data" ? [held.binding.by] : [],
+        onSource: change,
+    });
+    const v2 = stylePanelV2On(session);
     if (held === null || ids.length === 0) {
         return null;
     }
     const source = held.kind === "layers" ? undefined : (sourceName(session, held.binding) ?? held.binding.by);
-    const change = (choice: DataChoice): void => {
-        setHeld(heldFor(choice) ?? held);
-    };
     return (
         <Popout
             opened={open}
@@ -187,8 +198,10 @@ export function BulkBinding({
                 anchorY={anchor}
                 header={{ variant: "title", title: bindingTitle(channel, source) }}
                 closeLabel={`Close ${bindingTitle(channel, source)}`}
+                actions={v2 ? [changeSource.action] : undefined}
             >
                 <Popout.Content>
+                    {v2 ? changeSource.picker : null}
                     {held.kind === "layers" ? (
                         <BindingPopover
                             descriptor={descriptor}

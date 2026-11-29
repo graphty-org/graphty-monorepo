@@ -85,10 +85,11 @@ const KNOWN_IN_PLACE: readonly string[] = [];
 
 /**
  * Link dialogs more than 6 components tall, counted as the owner's wording reads, the histogram and its value range
- * apart. A number's dialog is 7 (8 with Clamp outliers on), a color ramp's 7. Known until the ramp preview (its
- * value range at the histogram's ends, on the tile and ramp preview branch) is accepted and one more line moves.
+ * apart. A number's dialog still passes 6 in a state its walk sets (Clamp outliers on, One value, Fit to the data).
+ * Known until the ramp preview (its value range at the histogram's ends, on the tile and ramp preview branch) is
+ * accepted and one more line moves.
  */
-const KNOWN_LINK_TALL: readonly string[] = ["node.borderWidth:bound", "node.fill:bound"];
+const KNOWN_LINK_TALL: readonly string[] = ["node.borderWidth:bound"];
 
 /** Pop-overs whose "..." is not the icon button named "More settings" in their header. */
 const KNOWN_MORE_NOT_ICON: readonly string[] = [];
@@ -1386,6 +1387,34 @@ function moreNotIcon(pop: HTMLElement): string[] {
 }
 
 /**
+ * Opens a group from a pop-over's "..." menu as `openGroup` does, or closes the menu again when it no longer offers
+ * the group.
+ * @param pop - the pop-over.
+ * @param name - the group's name.
+ * @returns the group pop-over's content, or null when the menu does not offer it.
+ */
+async function openOffered(pop: HTMLElement, name: string): Promise<HTMLElement | null> {
+    const button = moreButton(pop);
+    if (button === null || button.getAttribute("aria-haspopup") === "dialog") {
+        return openGroup(pop, name);
+    }
+    await userEvent.click(button);
+    const items = await screen.findAllByRole("menuitem");
+    if (items.some((item) => entryName(item) === name)) {
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.lengthOf(screen.queryAllByRole("menuitem"), 0, "the menu closed");
+        });
+        return openGroup(pop, name);
+    }
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+        assert.lengthOf(screen.queryAllByRole("menuitem"), 0, "the menu closed");
+    });
+    return null;
+}
+
+/**
  * Opens every group of a pop-over's "..." menu beside it, as a reader does, each in turn, the one before still open,
  * and checks each: one group pop-over open at a time, its mark in the menu when set, at most 6 lines tall, beside its
  * pop-over and not over it, its lines' names, minus, link slot, hover and values, its tabs, and what it opens.
@@ -1407,9 +1436,15 @@ async function walkGroups(
     found.groupTall = [];
     found.unmarked = [];
     found.twoOpen = [];
-    for (const entry of entries) {
+    for (const [walked, entry] of entries.entries()) {
         let surface = pop.isConnected ? pop : await reopen();
-        const group = await openGroup(surface, entry.name);
+        // A group whose lines all wait on a setting leaves the menu while that setting is off (no group opens empty):
+        // the grouped buttons an earlier group's walk clicked may have turned it off (Fit to label's Off takes Fit image
+        // away), so a later entry is walked only while the menu still offers it.
+        const group = walked === 0 ? await openGroup(surface, entry.name) : await openOffered(surface, entry.name);
+        if (group === null) {
+            continue;
+        }
         const panel = group.closest<HTMLElement>("[data-popout-id]");
         assert.isNotNull(panel, `${entry.name}'s pop-over`);
         const open = document.querySelectorAll("[data-group-pop]").length;
@@ -1985,7 +2020,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 KNOWN_TWO_PATHS,
             ),
         ].filter((each) => each.fixed.length > 0 || each.added.length > 0);
-        assert.deepEqual(results, []);
+        assert.deepEqual(results, [], JSON.stringify(results));
         // The picker check saw lines of each kind, so passing it means something.
         assert.isAbove(PICKERS_SEEN.angle, 0, "an angle line was checked");
         assert.isAbove(PICKERS_SEEN.font, 0, "a font line was checked");

@@ -32,7 +32,8 @@ export function popoverLines(
             ? lines
             : [head, ...lines];
     // A line another setting of the row rules out appears once it applies (design "Input rules", "Tabs"). A line drawn
-    // only in the other view is hidden, set or not, and a group of only such lines leaves the "..." menu.
+    // only in the other view is hidden, set or not. A group with no line shown leaves the "..." menu, so no group
+    // pop-over opens empty (Fit image, until Fit to label is on).
     const own = [...rubricChannels(rubric), ...(head === undefined ? [] : [head.channel])];
     const shown = (line: LineSpec): boolean =>
         !channelHidden(ctx.session, line.channel) &&
@@ -43,9 +44,7 @@ export function popoverLines(
             own.filter((channel) => !lineChannels(line).includes(channel)),
         ) ||
             lineChannels(line).some((channel) => setOn(ctx, channel)));
-    const groups = (rubric.groups ?? []).filter((group) =>
-        group.lines.some((line) => !channelHidden(ctx.session, line.channel)),
-    );
+    const groups = (rubric.groups ?? []).filter((group) => group.lines.some((line) => shown(line)));
     return { mainLines, shown, groups };
 }
 

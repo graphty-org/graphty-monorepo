@@ -59,7 +59,8 @@ const LINES = RUBRICS.flatMap(([thing, rubric]) => [
  * @returns the width.
  */
 function widthAt(line: LineSpec, place: "panel" | "popover"): number {
-    const full = line.name === null || line.rule === "R8f";
+    // A line drawn wide (its name above) has the whole line, as one with no name does.
+    const full = line.name === null || line.rule === "R8f" || line.wide === true;
     if (place === "panel") {
         return full ? LINE_WIDTHS.panelFull : LINE_WIDTHS.panelNamed;
     }

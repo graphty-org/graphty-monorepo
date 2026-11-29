@@ -223,13 +223,16 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
 
     return (
         <Stack gap={8} role="group" aria-label={`${name} binding`}>
-            <SourceHeader
-                descriptor={descriptor}
-                source={parts.source}
-                byLayer={parts.noun === "layers"}
-                inUse={parts.inUse}
-                onSource={onSource}
-            />
+            {/* v2: Change source is the dialog's header button (useChangeSource), and the title names the source. */}
+            {v2 ? null : (
+                <SourceHeader
+                    descriptor={descriptor}
+                    source={parts.source}
+                    byLayer={parts.noun === "layers"}
+                    inUse={parts.inUse}
+                    onSource={onSource}
+                />
+            )}
             {/* v2: what the number does with the value underneath, first (owner, 2026-11-23). */}
             {numberParts && v2 ? (
                 <Beside other={parts.rampScale}>
@@ -938,6 +941,40 @@ function numericScales(session: GraphSession): { value: string; label: string }[
 }
 
 /**
+ * Whether a color read from a number may take one color per value: a number with few distinct values (College
+ * football's conference codes), read through the ordinal scale and a categorical palette, extended past its colors.
+ * @param session - the element's session.
+ * @param binding - the binding.
+ * @param descriptor - the bound property.
+ * @returns whether it may.
+ */
+function perValueOf(session: GraphSession, binding: DataBinding, descriptor: ChannelDescriptor): boolean {
+    const readable = readableOf(session, binding, descriptor.target);
+    return (
+        descriptor.accepts === "color" &&
+        readable?.kind === "number" &&
+        readable.valueCount !== undefined &&
+        readable.valueCount > 1 &&
+        readable.valueCount <= PER_VALUE_MOST
+    );
+}
+
+/** What One color per value writes: the ordinal scale, its palette extended, and nothing of the ramp's. */
+const PER_VALUE: Partial<DataBinding> = {
+    scale: "ordinal",
+    overflow: "extend",
+    palette: undefined,
+    reverse: undefined,
+    domain: undefined,
+    clamp: undefined,
+    midpoint: undefined,
+    bins: undefined,
+};
+
+/** The Scale select's value for One color per value, which is no numeric scale of the element's. */
+const PER_VALUE_SCALE = "ordinal";
+
+/**
  * A stepped scale's Steps field. An element, not a component, so a `FieldRow` reads its caption from it.
  * @param binding - the binding.
  * @param preview - the element's preview of it.
@@ -1029,16 +1066,21 @@ function percentileFields(
 
 /**
  * v2: a ramp's Scale, and for a stepped scale its Steps beside it, on one line (a number's is beside its Operation).
- * Its reset clears both.
+ * Its reset clears both. A color from a number of few values also offers One color per value here.
  * @param props - Component props
  * @param props.session - the element's session
+ * @param props.descriptor - the bound property
  * @param props.binding - the binding
  * @param props.preview - the element's preview of it
  * @param props.patch - writes a change
  * @returns The line
  */
-function RampScale({ session, binding, preview, patch }: Readonly<PartProps>): React.JSX.Element {
+function RampScale({ session, descriptor, binding, preview, patch }: Readonly<PartProps>): React.JSX.Element {
     const scale = binding.scale ?? preview.scale;
+    // One color per value is one more way to read the number, so it is a choice here (the dialog stays 6 lines tall).
+    const scales = perValueOf(session, binding, descriptor)
+        ? [...numericScales(session), { value: PER_VALUE_SCALE, label: "One color per value" }]
+        : numericScales(session);
     const stepped = scale === "bins" || scale === "quantile";
     return (
         <PanelLabelsProvider showLabels>
@@ -1059,10 +1101,10 @@ function RampScale({ session, binding, preview, patch }: Readonly<PartProps>): R
                     kind="select"
                     width="fill"
                     // Unset, it shows the scale in force.
-                    data={numericScales(session)}
+                    data={scales}
                     value={scale}
                     onChange={(next) => {
-                        patch({ scale: String(next), palette: binding.palette });
+                        patch(next === PER_VALUE_SCALE ? PER_VALUE : { scale: String(next), palette: binding.palette });
                     }}
                 />
                 {stepped ? stepsField(binding, preview, patch) : null}
@@ -1156,15 +1198,8 @@ function Ramp({
         isColor || block?.range === undefined ? undefined : [block.range.min, block.range.max];
     const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
     const stepped = preview.steps.length > 0;
-    // A number with few distinct values (College football's conference codes) can take one color
-    // each, through the ordinal scale and a categorical palette, extended past its colors.
-    const readable = readableOf(session, binding, descriptor.target);
-    const perValue =
-        isColor &&
-        readable?.kind === "number" &&
-        readable.valueCount !== undefined &&
-        readable.valueCount > 1 &&
-        readable.valueCount <= PER_VALUE_MOST;
+    // v2: One color per value is a choice of the Scale (RampScale), not a line of its own.
+    const perValue = !v2 && perValueOf(session, binding, descriptor);
     // Steps from the element's cut points: the first runs from below, the last to above.
     const steps = stepped
         ? preview.stepCounts.map((count, at) => ({
@@ -1254,16 +1289,7 @@ function Ramp({
             {perValue ? (
                 <QuietButton
                     onClick={() => {
-                        patch({
-                            scale: "ordinal",
-                            overflow: "extend",
-                            palette: undefined,
-                            reverse: undefined,
-                            domain: undefined,
-                            clamp: undefined,
-                            midpoint: undefined,
-                            bins: undefined,
-                        });
+                        patch(PER_VALUE);
                     }}
                 >
                     One color per value

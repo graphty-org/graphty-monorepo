@@ -7,7 +7,7 @@ import type { Lighting } from "@graphty/graphty-element/schema";
 import type { GraphSession, GraphSettingKey } from "@graphty/graphty-element/session";
 import { useEffect, useState } from "react";
 
-import { settingsNotInEffect } from "./settingsInEffect";
+import { settingsNotInEffect, SHOWN_SETTINGS } from "./settingsInEffect";
 
 /** Lighting's options, in the app's words. */
 export const LIGHTING_WORDS: Readonly<Record<Lighting, string>> = {
@@ -24,26 +24,34 @@ export const LIGHTING_WORDS: Readonly<Record<Lighting, string>> = {
  * state had not changed still recorded the new keys, so the focus keeper's effect never ran for
  * them and focus fell to the panel's last row.
  * @param session - the element's session, or null.
+ * @param shown - the settings the panel draws, by key.
  * @returns the hidden settings' keys.
  */
-export function useNotInEffect(session: GraphSession | null): readonly GraphSettingKey[] {
+export function useNotInEffect(
+    session: GraphSession | null,
+    shown: Readonly<Partial<Record<GraphSettingKey, string>>> = SHOWN_SETTINGS,
+): readonly GraphSettingKey[] {
     // on reload: fresh: read: read again from graphty-element at start
-    const [hidden, setHidden] = useState(() => notInEffectKey(session));
+    const [hidden, setHidden] = useState(() => notInEffectKey(session, shown));
     useEffect(() => {
         const update = (): void => {
-            setHidden(notInEffectKey(session));
+            setHidden(notInEffectKey(session, shown));
         };
         update();
         return session?.on("project:changed", update);
-    }, [session]);
+    }, [session, shown]);
     return hidden === "" ? [] : (hidden.split(",") as GraphSettingKey[]);
 }
 
 /**
  * The hidden settings as one string, so an unchanged answer is an unchanged state.
  * @param session - the element's session, or null.
+ * @param shown - the settings the panel draws, by key.
  * @returns the keys, comma-separated.
  */
-function notInEffectKey(session: GraphSession | null): string {
-    return session === null ? "" : settingsNotInEffect(session).join(",");
+function notInEffectKey(
+    session: GraphSession | null,
+    shown: Readonly<Partial<Record<GraphSettingKey, string>>>,
+): string {
+    return session === null ? "" : settingsNotInEffect(session, shown).join(",");
 }

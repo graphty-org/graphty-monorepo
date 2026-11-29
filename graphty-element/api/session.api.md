@@ -1969,7 +1969,7 @@ export interface GraphSession {
 }
 
 // @public
-export type GraphSettingKey = "background" | "lighting" | "node.sizeSpace" | "labels.declutter" | "labels.avoidNodesAndEdges" | "viewRotation";
+export type GraphSettingKey = "background" | "lighting" | "node.sizeSpace" | "node.upright" | "labels.declutter" | "labels.avoidNodesAndEdges" | "viewRotation";
 
 export { GraphSource }
 

@@ -209,15 +209,15 @@ export function AngleLine({
 }
 
 /**
- * Whether a line draws its name above and its control across the line: two inputs (a pair not joined as one
- * number), or a slider with its number.
+ * Whether a line draws its name above and its control across the line: one the rubric marks wide, two inputs (a pair
+ * not joined as one number), or a slider with its number.
  * @param line - the line.
  * @param descriptor - its channel.
  * @param split - whether its sides are split.
  * @returns whether it does.
  */
 function wideLine(line: LineSpec, descriptor: ChannelDescriptor, split: boolean): boolean {
-    return (line.pair !== undefined && (line.sides !== true || split)) || rangeOf(descriptor);
+    return line.wide === true || (line.pair !== undefined && (line.sides !== true || split)) || rangeOf(descriptor);
 }
 
 /**

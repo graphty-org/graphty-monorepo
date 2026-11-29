@@ -7,12 +7,16 @@
  *
  * Counted: the meshes the label group draws, at two graph sizes. Read from the canvas: the same labels drawn by the
  * atlas and by their own planes (the atlas turned off), within one level in every channel.
+ *
+ * The atlas keeps no label's canvas (issue #10552): each shrunk copy holds no pixels once the atlas has them, and an
+ * atlas that grows copies its layers on the GPU, so the labels it held are drawn as before.
  */
 
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { LabelAtlas, labelAtlasEnabled } from "../../src/meshes/LabelAtlas";
+import { LabelTexture } from "../../src/meshes/LabelTexture";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
 import { assertSameFrame, type CanvasFrame, readCanvas } from "../helpers/whole-canvas";
 
@@ -30,6 +34,9 @@ interface Drawn {
     /** Instances the atlas wrote over ten frames of the still, frozen scene. */
     writtenWhileStill: number;
     frame: CanvasFrame;
+    /** Pixels the shrunk labels' copies hold, in all, and how many shrunk labels there are. */
+    copyPixels: number;
+    shrunk: number;
 }
 
 /**
@@ -37,9 +44,10 @@ interface Drawn {
  * @param count - Nodes.
  * @param spacing - Grid spacing: smaller draws smaller labels on screen.
  * @param atlas - Whether the atlas is on.
+ * @param grow - Grow the atlas by a layer once every label is in it, before the frame is read.
  * @returns What was drawn.
  */
-async function labelGrid(count: number, spacing: number, atlas: boolean): Promise<Drawn> {
+async function labelGrid(count: number, spacing: number, atlas: boolean, grow = false): Promise<Drawn> {
     labelAtlasEnabled.value = atlas;
     renderPathDefault.value = "objects";
     const container = document.createElement("div");
@@ -76,11 +84,23 @@ async function labelGrid(count: number, spacing: number, atlas: boolean): Promis
             },
             set: { "node.labelStyle": { location: "top", background: "#203a80", color: "#ffffff", padding: 4 } },
         });
+        if (grow) {
+            await readCanvas(graph);
+            const held = LabelAtlas.of(graph.scene) as unknown as { grow(layers: number): void };
+            held.grow(2);
+        }
         const frame = await readCanvas(graph);
+        const shrunkTextures = graph.scene.textures.filter(
+            (texture): texture is LabelTexture => texture instanceof LabelTexture && texture.shrunk,
+        );
+        const copyPixels = shrunkTextures.reduce((sum, texture) => {
+            const shown = (texture as unknown as { _canvas: { width: number; height: number } })._canvas;
+            return sum + shown.width * shown.height;
+        }, 0);
         const labelDraws = graph.scene.getActiveMeshes().data.filter((mesh) => mesh.renderingGroupId === 1).length;
         const atlasCounts = LabelAtlas.countsOf(graph.scene);
         const writtenWhileStill = await writtenOverStillFrames(graph);
-        return { labelDraws, atlas: atlasCounts, frame, writtenWhileStill };
+        return { labelDraws, atlas: atlasCounts, frame, writtenWhileStill, copyPixels, shrunk: shrunkTextures.length };
     } finally {
         graph.dispose();
         container.remove();
@@ -132,6 +152,16 @@ describe("the label atlas", () => {
         const off = await labelGrid(400, 3, false);
         assert.strictEqual(off.atlas.labels, 0);
         assert.strictEqual(off.labelDraws, 400, "without the atlas each label is a draw of its own");
+    });
+
+    it("keeps no label's pixels on the CPU, and draws the same labels after it grows", async () => {
+        const grown = await labelGrid(200, 3, true, true);
+        const own = await labelGrid(200, 3, false);
+        assert.strictEqual(grown.shrunk, 200, "every label is shrunk");
+        assert.strictEqual(grown.copyPixels, 0, "no shrunk copy holds pixels once the atlas has them");
+        assert.isAbove(own.copyPixels, 0, "a label drawn on its own plane keeps the copy its texture reads");
+        assert.strictEqual(grown.atlas.labels, 200);
+        assertSameFrame(grown.frame, own.frame, "the grown atlas draws the labels it held");
     });
 
     for (const [name, count, spacing] of [

@@ -4247,10 +4247,18 @@ export class UpdateManager implements Manager {
         // A repaint is spread over at most REPAINT_FRAMES frames, so the hold ends. A pass still on
         // its way holds too: stepped then, a layout owing its pre-steps moves nothing, and with
         // `minDelta` set that zero move read as settled and stopped it for good.
+        // NOR WHILE A REPAINT IS SPREAD OVER FRAMES, whatever the layout. A frame that steps moves every node, so it
+        // places every edge, and a repaint of nodes or edges left for the next frame owed that walk again on each of its
+        // frames: showing a hidden layer on 50,000 nodes with the layout running placed every edge on each of the show's
+        // frames (issue #10730). Held, those frames place only the edges they paint, and the layout steps on once the
+        // paint is drawn, as a `nodeGap` layout's does.
+        // ponytail: a repaint bigger than a frame queued again on every frame would hold the layout for as long; a cap
+        // of held frames in a row if anything ever does.
         const painter = this.graphContext.getStylePainter?.();
         if (
-            this.layoutManager.layoutEngine?.spacesBySize === true &&
-            (painter?.isPainting === true || painter?.hasPendingNodes === true)
+            painter?.hasPendingNodes === true ||
+            painter?.hasPendingEdges === true ||
+            (this.layoutManager.layoutEngine?.spacesBySize === true && painter?.isPainting === true)
         ) {
             return;
         }

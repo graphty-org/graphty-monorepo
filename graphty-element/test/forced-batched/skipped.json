@@ -115,5 +115,9 @@
     {
         "file": "test/browser/node-chart-replaces-shape.test.ts",
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
+    },
+    {
+        "file": "test/browser/show-layer-running-layout-counted.test.ts",
+        "reason": "Counts Edge.update and Edge placements while a running layout waits for a repaint, so it names renderPath objects by hand"
     }
 ]

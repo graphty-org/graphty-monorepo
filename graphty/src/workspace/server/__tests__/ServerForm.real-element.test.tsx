@@ -25,6 +25,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { openGroup } from "./openGroup";
 
 // A second file by address opens the join screen only with sources and steps off: on, it is staged.
 withoutFeatures(["source-steps"]);
@@ -378,8 +379,13 @@ describe("editing a network source", () => {
         const form = await screen.findByRole("form", { name: "Network data" });
         const query = within(form).getByRole<HTMLTextAreaElement>("textbox", { name: "Query" });
         assert.strictEqual(query.value, "a,b");
-        assert.strictEqual(within(form).getByRole<HTMLInputElement>("textbox", { name: "Database" }).value, "people");
-        assert.strictEqual(within(form).getByLabelText<HTMLInputElement>("Password").value, "");
+        // Database and the sign-in are in the Connection group, which the load marks as set.
+        const connection = await openGroup(form, "Connection");
+        assert.strictEqual(
+            within(connection).getByRole<HTMLInputElement>("textbox", { name: "Database" }).value,
+            "people",
+        );
+        assert.strictEqual(within(connection).getByLabelText<HTMLInputElement>("Password").value, "");
         assert.isTrue(within(form).getByRole<HTMLInputElement>("combobox", { name: "Kind" }).disabled);
 
         await userEvent.clear(page.elementLocator(form).getByRole("textbox", { name: "Query", exact: true }));
@@ -407,10 +413,15 @@ describe("editing a network source", () => {
         within(panel).getByText("package");
         await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "Edit source", exact: true }));
         const form = await screen.findByRole("form", { name: "Network data" });
-        const field = within(form).getByRole<HTMLInputElement>("textbox", { name: "package" });
+        // The template values are the load's own reading settings, in the Reading group.
+        const reading = await openGroup(form, "Reading");
+        const field = within(reading).getByRole<HTMLInputElement>("textbox", { name: "package" });
         assert.strictEqual(field.value, "webpack");
-        await userEvent.clear(page.elementLocator(form).getByRole("textbox", { name: "package", exact: true }));
-        await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "package", exact: true }), "vite");
+        await userEvent.clear(page.elementLocator(reading).getByRole("textbox", { name: "package", exact: true }));
+        await userEvent.type(
+            page.elementLocator(reading).getByRole("textbox", { name: "package", exact: true }),
+            "vite",
+        );
         await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.data.node("vite"));
@@ -488,9 +499,13 @@ describe("server sources on the real element", () => {
         const form = await openForm();
         await pick(form, "Kind", "People server");
         // A server with a Start shows it; Query is its first, with the query box.
-        assert.isNotNull(within(form).getByRole("radio", { name: "Query" }));
+        assert.isNotNull(within(form).getByRole("tab", { name: "Query" }));
         assert.isNotNull(within(form).getByRole("textbox", { name: "Query" }));
-        assert.isNotNull(within(form).getByRole("checkbox", { name: "Expand on double-click" }));
+        const expandGroup = await openGroup(form, "Expand on double-click");
+        assert.isNotNull(within(expandGroup).getByRole("checkbox", { name: "Expand on double-click" }));
+        await userEvent.click(
+            page.elementLocator(expandGroup).getByRole("button", { name: "Close Expand on double-click", exact: true }),
+        );
         const limit = (): Locator => page.elementLocator(form).getByRole("spinbutton", { name: "Limit", exact: true });
         await userEvent.clear(limit());
         // A number field commits on Tab, Enter or blur.
@@ -573,8 +588,9 @@ describe("server sources on the real element", () => {
         const { element, session } = await openDataPlace();
         const form = await openForm();
         await pick(form, "Kind", "Keyed server");
-        assert.isNull(within(form).queryByLabelText("Password"), "a key, not a sign-in");
-        await userEvent.type(page.elementLocator(form).getByLabelText("API key", { exact: true }), "sekret-key");
+        const connection = await openGroup(form, "Connection");
+        assert.isNull(within(connection).queryByLabelText("Password"), "a key, not a sign-in");
+        await userEvent.type(page.elementLocator(connection).getByLabelText("API key", { exact: true }), "sekret-key");
         await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.data.nodes(), 2);
@@ -609,14 +625,22 @@ describe("server sources on the real element", () => {
         await openDataPlace();
         const form = await openForm();
         await pick(form, "Kind", "OpenAlex");
-        assert.isNull(within(form).queryByRole("radio", { name: "Query" }), "OpenAlex has no Start");
-        assert.isNull(within(form).queryByLabelText("Password"));
-        assert.isNotNull(within(form).getByLabelText("API key"), "OpenAlex takes an optional API key");
+        assert.isNull(within(form).queryByRole("tab", { name: "Query" }), "OpenAlex has no Start");
+        const keyed = await openGroup(form, "Connection");
+        assert.isNull(within(keyed).queryByLabelText("Password"));
+        assert.isNotNull(within(keyed).getByLabelText("API key"), "OpenAlex takes an optional API key");
+        await userEvent.click(
+            page.elementLocator(keyed).getByRole("button", { name: "Close Connection", exact: true }),
+        );
         assert.isNotNull(within(form).getByRole("textbox", { name: "Work" }));
 
         await pick(form, "Kind", "Neo4j");
         assert.isNull(within(form).queryByRole("combobox", { name: "Example" }), "samples are never in the form");
-        assert.isNotNull(within(form).getByRole("textbox", { name: "User" }));
+        const signIn = await openGroup(form, "Connection");
+        assert.isNotNull(within(signIn).getByRole("textbox", { name: "User" }));
+        await userEvent.click(
+            page.elementLocator(signIn).getByRole("button", { name: "Close Connection", exact: true }),
+        );
         await userEvent.click(page.elementLocator(form).getByText("Seed nodes", { exact: true }));
         assert.isNotNull(within(form).getByRole("textbox", { name: "Seed ids" }));
         assert.isNull(within(form).queryByRole("textbox", { name: "Query" }));
@@ -642,11 +666,11 @@ describe("server sources on the real element", () => {
         assert.isFalse(testButton.disabled);
         assert.isFalse(loadButton.disabled);
 
-        // Rarely used rows are drawn in the form too: nothing folds or opens from it.
-        assert.isNotNull(within(form).queryByRole("textbox", { name: "Database" }));
-        assert.isNull(within(form).queryByRole("button", { name: /Advanced/ }));
-        assert.isNull(within(form).queryByRole("button", { name: "Expand settings" }));
-        assert.isNotNull(within(form).getByLabelText("Expand limit"));
+        // Rarely used rows are in groups behind the form's "...", each beside the form.
+        assert.isNull(within(form).queryByRole("textbox", { name: "Database" }));
+        assert.isNotNull(within(await openGroup(form, "Connection")).getByRole("textbox", { name: "Database" }));
+        assert.isNotNull(within(await openGroup(form, "Expand on double-click")).getByLabelText("Expand limit"));
+        assert.isNull(screen.queryByRole("dialog", { name: "Connection" }), "one group open at a time");
     });
 
     it("names the server that answered on the failure chip", async () => {
@@ -786,20 +810,21 @@ describe("server sources on the real element", () => {
             page.elementLocator(form).getByRole("textbox", { name: "Retries", exact: true }),
             "3{Tab}",
         );
-        await pick(form, "Format", "XML");
+        // A choice of fewer than six is grouped buttons; the reader clicks a button's label.
+        await userEvent.click(page.elementLocator(form).getByText("XML", { exact: true }));
         await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "Region", exact: true }), "eu");
-        const depth = (): Locator => page.elementLocator(form).getByRole("spinbutton", { name: "Depth", exact: true });
-        await userEvent.clear(depth());
-        await userEvent.type(depth(), "2{Tab}");
-        // A segmented control's radio is drawn by its label; the reader clicks the label.
-        const direction = within(form).getByRole<HTMLInputElement>("radio", { name: "In" });
+        const group = await openGroup(form, "Expand on double-click");
+        // Depth is a slider: one step right of 1 by the keyboard.
+        await userEvent.click(page.elementLocator(group).getByRole("slider", { name: "Depth" }));
+        await userEvent.keyboard("{Home}{ArrowRight}");
+        const direction = within(group).getByRole<HTMLInputElement>("radio", { name: "In" });
         await userEvent.click(direction.labels?.[0] ?? direction);
         await userEvent.type(
-            page.elementLocator(form).getByRole("textbox", { name: "Edge types", exact: true }),
+            page.elementLocator(group).getByRole("textbox", { name: "Edge types", exact: true }),
             "knows",
         );
         const expandLimit = (): Locator =>
-            page.elementLocator(form).getByRole("spinbutton", { name: "Expand limit", exact: true });
+            page.elementLocator(group).getByRole("spinbutton", { name: "Expand limit", exact: true });
         await userEvent.clear(expandLimit());
         await userEvent.type(expandLimit(), "4{Tab}");
 

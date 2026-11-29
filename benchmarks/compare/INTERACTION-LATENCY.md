@@ -270,7 +270,8 @@ The runner alone, for one cell or a hand-picked set: `node interaction-latency.m
 with `--only <regex>` (input ids), `--sizes 100,1k,10k,50k,100k`, `--paths`, `--dims`,
 `--modes plain,default,styled,heavy`, `--dpr2-sizes`, `--graphs`, `--features`, `--app-dims` and `--reps`;
 `node interaction-latency.mjs tier quick|full <results.jsonl> [--page ...]` runs a tier's pages without recording;
-`node interaction-latency.mjs report <results.jsonl>` prints the tables. The yEd Live file is
+`node interaction-latency.mjs report <results.jsonl>` prints the tables. With `LAT_CPU_PROFILE=<dir>`, each timed input also
+writes a CPU profile of the page, from the input to its result, as `<dir>/<input id>-<rep>-<time>.cpuprofile`. The yEd Live file is
 `graphty/public/samples/programs/yed-live.graphml` (`LAT_YED_LIVE` points elsewhere); staff-50k.graphml is in
 `design/ui/studio/tool/files` (`python3 big-50k.py` there writes it again).
 

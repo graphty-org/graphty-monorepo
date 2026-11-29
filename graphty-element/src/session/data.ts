@@ -174,7 +174,7 @@ import type { SessionCommand } from "./planning";
 import type { Dispatcher } from "./project/Dispatcher";
 import { frozenRecord } from "./project/draft";
 import { columnsEligible, failedEnd, HELD_KINDS, Ingest, progressSource } from "./project/ingest";
-import { recordsSource, rowsView } from "./project/recordMap";
+import { RecordMap, recordsSource, rowsView } from "./project/recordMap";
 import type { GraphRecord, GraphSlice, RunEntry, VisibilityState } from "./project/state";
 import type { SearchAnswer, SearchRequest } from "./query";
 import { readableValues } from "./readable";
@@ -10242,7 +10242,12 @@ export function sliceRecords(
         nodeAttributes: (index, id) => slice().nodes.get(id) ?? fallback?.nodeAttributes(index, id),
         edgeAttributes: (index) => {
             const column = snapshot().edges.value(EDGE_ID_COLUMN, index);
-            const record = typeof column === "number" ? slice().edges.get(edgeIdOf(column)) : undefined;
+            const { edges } = slice();
+            // By counter where the map can, so a pass over every edge prints and parses no id (issue #10556).
+            let record: GraphRecord | undefined;
+            if (typeof column === "number") {
+                record = edges instanceof RecordMap ? edges.atCounter(column) : edges.get(edgeIdOf(column));
+            }
             return record === undefined ? fallback?.edgeAttributes(index) : withoutEndpointKeys(record, lastImport());
         },
         column: (kind, key) => {

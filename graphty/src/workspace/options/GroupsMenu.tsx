@@ -45,7 +45,9 @@ export function GroupsMenu({
     const [open, setOpen] = useState<string | null>(null);
     const anchor = useRef<HTMLButtonElement>(null);
     const button = (
-        <TargetTooltip label={label}>
+        // Off while a group is open: picking one hands the focus back to "..." for a moment, which
+        // opened the tooltip against the pop-over's corner as it appeared.
+        <TargetTooltip label={label} disabled={open !== null}>
             <ActionIcon ref={anchor} variant="subtle" size="sm" aria-label={label}>
                 <GLYPHS.more size={14} aria-hidden />
             </ActionIcon>

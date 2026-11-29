@@ -2302,6 +2302,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnCentre: READ,
             drawnCaps: READ,
             drawnHeadPosition: READ,
+            drawnInBatch: READ,
             // Draws a pulled edge again when a style hid or showed one of its ends.
             redrawPulledOffEnds: RENDER,
             arrowHeadStackCaps: READ,
@@ -3716,6 +3717,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             pick: DRAFT_ACT,
             use: DRAFT_ACT,
             editStep: DRAFT_ACT,
+            renameJoin: DRAFT_ACT,
             removeStep: DRAFT_ACT,
             moveStep: DRAFT_ACT,
             replaceStep: DRAFT_ACT,

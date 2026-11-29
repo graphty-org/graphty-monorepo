@@ -174,3 +174,33 @@ describe.each(RENDERERS)("the objects path's line batches on %s", (renderer) => 
         assert.isFalse(flags.some(Boolean), "no line batch of center arcs draws whole curves");
     });
 });
+
+describe.each(RENDERERS)("a line batch whose last curve left on %s", (renderer) => {
+    // Once its first lone curve was placed, a batch drew every slot from the curve's template of `CURVE_STRIDE` copies
+    // and kept it after the last curve left: a straight line ran 64 copies of the join template, 63 drawing nothing
+    // (#10423). A batch holding curves keeps the template, so curves and straight lines of one width still draw in
+    // row order in one draw (#9201, #10083).
+    it("goes back to one join template a slot", async () => {
+        const element = await curved(renderer, "objects");
+        const [batch] = element.graph.scene.meshes.filter((mesh) => mesh.name.startsWith("edge-line")) as Mesh[];
+        assert.isDefined(batch, "the curves are drawn from a line batch");
+        const slots = batch.forcedInstanceCount;
+        assert.strictEqual(vertexWork(element, batch).vertices, slots * CURVE_STRIDE * JOIN_TEMPLATE_VERTICES);
+
+        await element.session.styles.add({
+            name: "straight",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.curvature": false },
+        } as never);
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+
+        assert.isFalse(batch.isDisposed(), "the straight lines are drawn from the same batch");
+        const straight = batch.forcedInstanceCount;
+        assert.isAtLeast(straight, EDGES.length, "every edge has a slot");
+        const { vertices, draws } = vertexWork(element, batch);
+        assert.strictEqual(draws, 1, "the batch draws once a frame");
+        assert.strictEqual(vertices, straight * JOIN_TEMPLATE_VERTICES, "one join template a slot");
+    });
+});

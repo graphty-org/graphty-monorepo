@@ -129,6 +129,8 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
                         // rather than reading every attribute column once per chunk.
                         const progress = load;
                         setReading((was) => ({ ...was, load: progress }));
+                        // What is shown is no longer the last full read, so the read at the end sets it again.
+                        last = "";
                         return;
                     }
                     read();

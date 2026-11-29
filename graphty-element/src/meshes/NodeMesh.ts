@@ -905,7 +905,9 @@ export class NodeMesh {
 
     /**
      * A wave border's swing and period in world units (`border.waveAmplitude`, `border.wavePeriod`), or undefined
-     * when it has no swing of its own and is drawn within its ring.
+     * when it has no swing of its own and is drawn within its ring, or is no wave at all: a file's style carries its
+     * program's wave settings on every border, and a solid ring that took them for a wave was drawn round the shape
+     * scaled to its fill's box rather than as the band out to its own outline (#10535).
      * @param border - The node's border block.
      * @param perSize - World units per unit of border width.
      * @returns The wave, or undefined.
@@ -913,7 +915,7 @@ export class NodeMesh {
      */
     static waveOf(border: NodeStyleConfig["border"], perSize: number): WaveShape | undefined {
         const amplitude = border?.waveAmplitude;
-        if (amplitude === undefined) {
+        if (amplitude === undefined || (border?.style !== "zigzag" && border?.style !== "sinewave")) {
             return undefined;
         }
 

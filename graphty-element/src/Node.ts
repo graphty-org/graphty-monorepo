@@ -101,7 +101,7 @@ import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
 import { NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { rowScanOf } from "./render/PickService";
+import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
@@ -767,6 +767,7 @@ export class Node implements ModelUser {
     set mesh(value: AbstractMesh) {
         this.#mesh = value;
         this.#anchor = value;
+        nodeMeshMoves.count++;
     }
 
     /** The shared mesh a batch draws this node from, or null while it has its own. */
@@ -2054,7 +2055,12 @@ export class Node implements ModelUser {
      */
     setMeshPosition(x: number, y: number, z: number): void {
         notePlaced(this, true);
-        this.#anchor.position.set(x, y, z);
+        const at = this.#anchor.position;
+        if (at.x !== x || at.y !== y || at.z !== z) {
+            nodeMeshMoves.count++;
+        }
+
+        at.set(x, y, z);
         const table = this.batchTable;
         const held = table?.isHeld(this.row);
         this.rowTable?.place(this.row, x, y, z);
@@ -4421,8 +4427,10 @@ export class Node implements ModelUser {
         const grow = haloAxisScale(
             halo.getBoundingInfo().boundingBox.extendSize,
             this.haloScale,
-            // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it (#10435)
-            own.x === 0 ? 0 : (this.borderReach - this.fillInset()) / Math.abs(own.x),
+            // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it (#10435);
+            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it was
+            // counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
+            this.borderReach - this.fillInset(),
         );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);

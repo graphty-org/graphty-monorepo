@@ -1,0 +1,139 @@
+/**
+ * How data opens, the cases no other test reaches, on the REAL graphty-element: a tab reloaded
+ * before its project's first write opens one of the app's own samples again; a dataset the element
+ * cannot download, added from Samples..., leaves the graph as it was with a notice; and a file the
+ * element refuses, opened into a project that holds data, says why and adds nothing.
+ */
+
+// Registers the real <graphty-element>, as main.tsx does.
+import "@graphty/graphty-element";
+
+import { DATASET_DESCRIPTORS, type DatasetMeta, GENERATOR_DESCRIPTORS } from "@graphty/graphty-element/catalog";
+import type { GraphSession } from "@graphty/graphty-element/session";
+import { afterEach, assert, beforeEach, describe, it } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
+
+import { START_SAMPLES } from "../../../data/sampleManifest";
+import { withoutFeatures } from "../../../test/features";
+import { openBy } from "../../../test/open";
+import { forgetAutosave } from "../../../test/reload";
+import { render, screen, waitFor } from "../../../test/test-utils";
+import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
+import { Workspace } from "../../Workspace";
+import { setSampleCatalogForTests } from "../sampleLibrary";
+
+// A second source joins or is refused only with sources and steps off: on, it is staged.
+withoutFeatures(["source-steps"]);
+
+/** Where a tab keeps its place across a reload (store.ts). */
+const PLACE_ITEM = "app.graphty.workspace.place";
+
+/** A small edge list. */
+const FRIENDS_CSV = "source,target,weight\nann,bob,1\nbob,cy,2\n";
+
+/** A dataset in the catalog that no copy holds, so its download is refused. */
+const MISSING_DATASET: DatasetMeta = {
+    name: "open-coverage-missing",
+    title: "Missing test network",
+    description: "A dataset that exists only in this test.",
+    citation: "Nobody 2026",
+    source: "https://example.org/missing",
+    license: "CC0",
+    nodes: 4,
+    edges: 3,
+    directed: false,
+    weighted: false,
+    attributes: {},
+    groundTruth: null,
+    showcases: [],
+    hosting: "remote",
+    bytes: 100,
+    sha256: "0".repeat(64),
+};
+
+/**
+ * Renders the workspace and opens friends.csv with Control+O, as a reader does.
+ * @returns the store and the project's session.
+ */
+async function projectWithFriends(): Promise<{ store: WorkspaceStore; session: GraphSession }> {
+    const store = createWorkspaceStore();
+    render(<Workspace store={store} />);
+    await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+    const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+    return { store, session };
+}
+
+/**
+ * Opens Samples... from the Sources "+" of the Data place.
+ * @returns when the dialog shows.
+ */
+async function openSamples(): Promise<void> {
+    // Exact, so "Data place" (the region) does not also match.
+    await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
+    await screen.findByRole("region", { name: "Data place" });
+    await userEvent.click(page.getByRole("button", { name: "Add source", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Samples...", exact: true }));
+    await screen.findByRole("dialog", { name: "Samples" });
+}
+
+beforeEach(async () => {
+    await forgetAutosave();
+    sessionStorage.clear();
+});
+
+afterEach(async () => {
+    setSampleCatalogForTests();
+    sessionStorage.clear();
+    await forgetAutosave();
+});
+
+describe("a tab reloaded before its project's first write", () => {
+    it("opens one of the app's own samples again", async () => {
+        const karate = START_SAMPLES.find((sample) => sample.id === "karate");
+        assert.isDefined(karate);
+        sessionStorage.setItem(PLACE_ITEM, JSON.stringify({ opened: { kind: "sample", sample: karate } }));
+        const store = createWorkspaceStore({ autosave: true });
+        render(<Workspace store={store} />);
+        await waitFor(() => {
+            assert.isNotNull(store.get().opened, "the reload started an open");
+        });
+        await store.get().opened;
+        const session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
+            "graphty-element:not([data-start-page])",
+        )?.session;
+        assert.isDefined(session);
+        assert.equal(store.get().project?.name, "Zachary's karate club");
+        assert.equal(session.data.statistics().nodeCount, 34);
+    });
+});
+
+describe("Samples... in a project that holds a file", () => {
+    it("leaves the graph as it was, with a notice, when a dataset cannot be downloaded", async () => {
+        setSampleCatalogForTests({
+            datasets: [...DATASET_DESCRIPTORS, MISSING_DATASET],
+            generators: GENERATOR_DESCRIPTORS,
+        });
+        const { session } = await projectWithFriends();
+        await openSamples();
+        await userEvent.click(
+            page
+                .getByRole("dialog", { name: "Samples" })
+                .getByRole("button", { name: new RegExp(`^${MISSING_DATASET.title}`) }),
+        );
+        await screen.findByText(`${MISSING_DATASET.title} could not be fetched.`);
+        assert.lengthOf(session.data.sources(), 1, "the refused dataset added no source");
+        assert.equal(session.data.statistics().nodeCount, 3);
+    });
+});
+
+describe("a file opened into a project that holds data", () => {
+    it("says why the element refused it and adds nothing", async () => {
+        const { store, session } = await projectWithFriends();
+        // Cut off mid-way, so the element cannot parse it.
+        await commands.chooseNextFile("broken.json", "application/json", '{"nodes": [{"id": "a"');
+        await userEvent.keyboard("{Control>}o{/Control}");
+        await screen.findByText(/^broken\.json could not be read as /);
+        assert.equal(store.get().project?.name, "friends", "the project stays open");
+        assert.lengthOf(session.data.sources(), 1);
+    });
+});

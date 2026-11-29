@@ -35,6 +35,8 @@ class StillLayout extends SimpleLayoutEngine {
 export interface BoundDataManager {
     readonly session: ElementSession;
     readonly dataManager: DataManager;
+    /** The layout manager beside it; `drivesLayout` lets the session's layout ops reach it. */
+    readonly layoutManager: LayoutManager;
     readonly eventManager: EventManager;
     /** How many nodes and edges the passes built and tore down, from `reconcile`'s answers. */
     readonly passes: { added: number; removed: number }[];
@@ -48,6 +50,11 @@ export interface BoundDataManagerOptions {
     readonly batched?: boolean;
     /** Store each edge with no `Edge`, building one only when the edge maps are read. */
     readonly unbuiltEdges?: boolean;
+    /**
+     * Let the session's layout ops (`session.layout.set`, `play`, `pause`) reach the layout
+     * manager, as a drawn graph wires its `layout` hook, instead of leaving a layout that never moves.
+     */
+    readonly drivesLayout?: boolean;
 }
 
 const teardown: (() => void)[] = [];
@@ -105,6 +112,24 @@ export function sessionBoundDataManager(options: BoundDataManagerOptions = {}): 
         problems.push(...dataManager.sliceProblems(target.graph));
         return Promise.resolve();
     });
+    if (options.drivesLayout === true) {
+        dispatcher.services.layout = {
+            apply: (choice, signal, explicitScope) =>
+                layoutManagerInternals.apply(layoutManager, choice, { restoring: false, signal, explicitScope }),
+            transport: (action) => {
+                layoutManager.running = action === "play";
+            },
+            immersive: () => Promise.resolve(),
+            answered: () => layoutManager.answered(),
+        };
+        lane.register("layout", async (_rendered, target) => {
+            if (target.layout !== undefined && target.layout !== null && !layoutManager.isCurrent(target.layout)) {
+                await layoutManagerInternals.apply(layoutManager, target.layout, {
+                    restoring: lane.cause !== "command",
+                });
+            }
+        });
+    }
     teardown.push(() => {
         session.dispose();
         layoutManager.dispose();
@@ -113,7 +138,7 @@ export function sessionBoundDataManager(options: BoundDataManagerOptions = {}): 
         engine.dispose();
         assert.deepStrictEqual(problems, [], "every pass drew exactly what its slice holds");
     });
-    return { session, dataManager, eventManager, passes, problems };
+    return { session, dataManager, layoutManager, eventManager, passes, problems };
 }
 
 /**

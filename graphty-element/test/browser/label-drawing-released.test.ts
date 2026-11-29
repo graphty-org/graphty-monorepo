@@ -74,7 +74,7 @@ describe("a label shown smaller than its drawing", () => {
                 name: "labels",
                 target: "node",
                 selector: { match: "everything" },
-                set: { "node.label": "XRCC2", "node.labelStyle": { location: "center", fontSize: 96 } },
+                set: { "node.label": "XRCC2", "node.labelStyle": { location: "center" } },
             });
             await graph.waitForStableFrame();
 

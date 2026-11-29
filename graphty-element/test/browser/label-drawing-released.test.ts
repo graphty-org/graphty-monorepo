@@ -15,6 +15,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { LabelTexture } from "../../src/meshes/LabelTexture";
+import { renderPathDefault } from "../../src/meshes/NodeBatch";
 
 const COUNT = 40;
 
@@ -22,6 +23,7 @@ const { update } = LabelTexture.prototype;
 
 afterEach(() => {
     LabelTexture.prototype.update = update;
+    renderPathDefault.value = "objects";
 });
 
 /**
@@ -55,6 +57,8 @@ describe("a label shown smaller than its drawing", () => {
             update.apply(this, args);
         };
 
+        // Each Node object's own label texture is what is counted, so the objects path is named by hand.
+        renderPathDefault.value = "objects";
         const container = document.createElement("div");
         container.style.width = "640px";
         container.style.height = "480px";

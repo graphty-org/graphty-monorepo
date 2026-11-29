@@ -57,8 +57,9 @@ draws no change. The suite gives the Hovered layer a magenta node color (untimed
 page except the plain look, so hover, leaving a node and hover bursts are timed to pixels. The element pages also
 set the app's Pinned look, so letting go of a dragged node (which pins it) is timed to the halo it draws.
 
-A repetition that times out (30 s; 3 or 5 s for running-layout cells, 10 s for bursts) counts at its cap: it raises
-the median and the 95th percentile, and a cell whose every repetition timed out reads as its cap, over every bar.
+A repetition that hits the time limit (30 s; 3 or 5 s for running-layout cells, 10 s for bursts) measured nothing:
+it is counted in `timeouts` and left out of the median and the 95th percentile, and a cell whose every repetition hit
+the limit, or whose every repetition failed in set-up, is not measured (`notMeasured` says which), never a time.
 
 Where an action ends in an animation or a computation, a **settled** time is kept too: `waitForStableFrame()` after
 the first changed frame (fitting the graph, switching 2D and 3D, applying a layout). The app's Focus selected glide
@@ -269,7 +270,8 @@ The runner alone, for one cell or a hand-picked set: `node interaction-latency.m
 with `--only <regex>` (input ids), `--sizes 100,1k,10k,50k,100k`, `--paths`, `--dims`,
 `--modes plain,default,styled,heavy`, `--dpr2-sizes`, `--graphs`, `--features`, `--app-dims` and `--reps`;
 `node interaction-latency.mjs tier quick|full <results.jsonl> [--page ...]` runs a tier's pages without recording;
-`node interaction-latency.mjs report <results.jsonl>` prints the tables. The yEd Live file is
+`node interaction-latency.mjs report <results.jsonl>` prints the tables. With `LAT_CPU_PROFILE=<dir>`, each timed input also
+writes a CPU profile of the page, from the input to its result, as `<dir>/<input id>-<rep>-<time>.cpuprofile`. The yEd Live file is
 `graphty/public/samples/programs/yed-live.graphml` (`LAT_YED_LIVE` points elsewhere); staff-50k.graphml is in
 `design/ui/studio/tool/files` (`python3 big-50k.py` there writes it again).
 
@@ -277,24 +279,24 @@ with `--only <regex>` (input ids), `--sizes 100,1k,10k,50k,100k`, `--paths`, `--
 
 Each cell in the history records:
 
-| field               | meaning                                                                                                           |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `medianMs`, `p95Ms` | drawn latency: input event to the presented frame whose pixels show the result; a timed-out repetition at its cap |
-| `endsOn`            | `pixels`; `state` when the drawn time is a state or DOM time (a DOM result, or a change never seen); `mixed`      |
-| `noVisible`         | repetitions whose canvas change was never seen, so their state time stands in                                     |
-| `stateMs`           | input event to the moment the public API or the accessibility tree reports the result                             |
-| `settledMs`         | for an animation or a computation: input to the frame where it finished; its length, never held to the bars       |
-| `dropped`           | for a burst: frames dropped from the first input to the frame showing the last one, against 60 Hz                 |
-| `receivedHz`        | for a burst: the input rate the page received                                                                     |
-| `timeouts`          | repetitions that timed out                                                                                        |
-| `clickWindowMissed` | timed presses released more than 300 ms after the press, which graphty-element does not count as clicks           |
-| `notDrawn`          | repetitions of a case that must draw whose result no frame showed: a visibility failure, no latency               |
-| `missed`            | for a running-layout cell: presses that landed on another node or on none, skipped                                |
-| `queued_median_ms`  | for a burst: how long the last input waited in the page's queue before its handler ran                            |
-| `handoff_median_ms` | for touch and the single pinch: DevTools' hand-off before the event reached the page, outside the latency         |
-| `pageState`         | the page the cell first ran on: style layers, attribute columns, selection, layout and panels open                |
-| `layoutStill`       | for a running-layout cell: repetitions whose layout had settled by their end                                      |
-| `notMeasured`       | the case could not run here (no edge clear of nodes, no timeline column), with the reason                         |
+| field               | meaning                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `medianMs`, `p95Ms` | drawn latency: input event to the presented frame whose pixels show the result; timed-out repetitions left out |
+| `endsOn`            | `pixels`; `state` when the drawn time is a state or DOM time (a DOM result, or a change never seen); `mixed`   |
+| `noVisible`         | repetitions whose canvas change was never seen, so their state time stands in                                  |
+| `stateMs`           | input event to the moment the public API or the accessibility tree reports the result                          |
+| `settledMs`         | for an animation or a computation: input to the frame where it finished; its length, never held to the bars    |
+| `dropped`           | for a burst: frames dropped from the first input to the frame showing the last one, against 60 Hz              |
+| `receivedHz`        | for a burst: the input rate the page received                                                                  |
+| `timeouts`          | repetitions that timed out                                                                                     |
+| `clickWindowMissed` | timed presses released more than 300 ms after the press, which graphty-element does not count as clicks        |
+| `notDrawn`          | repetitions of a case that must draw whose result no frame showed: a visibility failure, no latency            |
+| `missed`            | for a running-layout cell: presses that landed on another node or on none, skipped                             |
+| `queued_median_ms`  | for a burst: how long the last input waited in the page's queue before its handler ran                         |
+| `handoff_median_ms` | for touch and the single pinch: DevTools' hand-off before the event reached the page, outside the latency      |
+| `pageState`         | the page the cell first ran on: style layers, attribute columns, selection, layout and panels open             |
+| `layoutStill`       | for a running-layout cell: repetitions whose layout had settled by their end                                   |
+| `notMeasured`       | the case could not run here (no edge clear of nodes, no timeline column), with the reason                      |
 
 Each run's lines also carry the commit, the tier, and the machine: CPU, Chromium version, GPU renderer and NVIDIA
 driver. A change of any of those starts a new series, so a new browser or driver is never read as a code change. They also

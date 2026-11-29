@@ -26,13 +26,14 @@
  * The history is benchmarks/results/interaction-latency-history.jsonl: one line per cell per run. A cell's time is
  * its drawn latency (input to the first presented frame whose pixels show the result; the state time when the canvas
  * was never seen to change, marked by noVisible and endsOn), as a median and a 95th percentile over the run's
- * repetitions; a repetition that timed out counts at its cap. The machine is the CPU, the browser version, the GPU
+ * repetitions; a repetition that hit the time limit is left out (counted in timeouts). The machine is the CPU, the browser version, the GPU
  * renderer and the NVIDIA driver: a change of any starts a new series.
  *
  * A cell fails the comparison when it is: slower (median AND 95th percentile both past THRESHOLD times the previous
  * run's and FLOOR_MS more), tail (the 95th percentile alone past that, and over 150 ms), creep (median and 95th
  * percentile past THRESHOLD times the oldest of the CREEP_RUNS runs before it), fails (moved over 300 ms), lost
- * (measured before, nothing measured now) or missing (in the previous run, absent now).
+ * (measured before, nothing measured now), timeouts (more repetitions hit the time limit than before) or missing
+ * (in the previous run, absent now).
  *
  * Accepting a slowdown is the owner's, as for load time (tools/load-time.mjs): an entry in
  * benchmarks/interaction-latency-accepted.json, `{ "row": "<cell>", "commit": "<sha>", "ratio": 1.3, "reason": "...",
@@ -167,13 +168,15 @@ const tailPast = (now, b, k) => now.p95Ms > k * b.p95Ms && now.p95Ms - b.p95Ms >
  * @param before - the older line, if any
  * @param accepted - the owner's applying acceptance for the cell, if any
  * @param reference - the cell in the oldest run of the creep window, if any
- * @returns "new", "unmeasured", "lost", "missing", "ok", "faster", "slower", "tail", "creep", "fails" or
- *   "accepted"; every one from "lost" to "fails" fails the comparison
+ * @returns "new", "unmeasured", "lost", "missing", "ok", "faster", "timeouts", "slower", "tail", "creep", "fails"
+ *   or "accepted"; every one from "lost" to "fails" fails the comparison
  */
 export function cellStatus(now, before, accepted, reference) {
     if (!now) return measured(before) ? "missing" : "ok";
     if (!measured(now)) return measured(before) ? "lost" : "unmeasured";
     if (!measured(before)) return "new";
+    // Timed-out repetitions are left out of the times, so a cell that starts hanging is caught by its count.
+    if ((now.timeouts ?? 0) > (before.timeouts ?? 0)) return "timeouts";
     const slow = slowdown(now, before, reference);
     if (slow) return excused(slow, now, before, reference, accepted) ? "accepted" : slow;
     const faster = before.medianMs > THRESHOLD * now.medianMs && before.medianMs - now.medianMs > FLOOR_MS;
@@ -212,7 +215,7 @@ function excused(kind, now, before, reference, accepted) {
     return now.p95Ms <= before.p95Ms * accepted.ratio;
 }
 
-export const FAILING = new Set(["lost", "missing", "slower", "tail", "creep", "fails"]);
+export const FAILING = new Set(["lost", "missing", "timeouts", "slower", "tail", "creep", "fails"]);
 
 /**
  * Every cell of the newer run against the older, and every cell of the older run the newer one lacks.
@@ -264,7 +267,8 @@ export const MATRIX_FILE = join(REPO, "benchmarks/results/interaction-latency/la
 
 /**
  * The guard: every cell the baseline matrix measured at or under FAIL_MS (median) must stay there. A covered cell
- * whose median is now over FAIL_MS, that died, or that the new run measured nothing for, fails; a cell already over
+ * whose median is now over FAIL_MS, that died, that hit the time limit in more repetitions than before, or that the
+ * new run measured nothing for, fails; a cell already over
  * FAIL_MS in the baseline is a known defect (its own issue) and is listed, never failed, so it fails the guard
  * only once it has been fixed and then goes back over.
  * @param baseline - the baseline runner rows
@@ -278,7 +282,9 @@ export function guardCells(baseline, rows) {
     const failing = [];
     const known = [];
     for (const [cell, b] of cells(baseline)) {
-        if (typeof b.median_ms !== "number" || b.died) continue;
+        // A baseline cell whose every repetition hit the time limit measured nothing (older runs wrote the limit
+        // as its median).
+        if (typeof b.median_ms !== "number" || b.died || (b.timeouts && b.timeouts >= b.samples)) continue;
         const r = now.get(cell);
         if (b.median_ms > FAIL_MS) {
             if (r) known.push({ cell, before: b.median_ms, now: r.median_ms ?? null });
@@ -289,6 +295,8 @@ export function guardCells(baseline, rows) {
             failing.push({ cell, before: b.median_ms, now: null, why: r.died ?? "nothing measured" });
         else if (r.median_ms > FAIL_MS)
             failing.push({ cell, before: b.median_ms, now: r.median_ms, why: "over 300 ms" });
+        else if (r.timeouts > (b.timeouts ?? 0))
+            failing.push({ cell, before: b.median_ms, now: r.median_ms, why: `${r.timeouts} hit the time limit` });
     }
     return { failing, known };
 }
@@ -426,6 +434,7 @@ const WHY = {
     creep: `median and p95 both above x${THRESHOLD} the oldest of the last ${CREEP_RUNS} runs'`,
     fails: `moved over ${FAIL_MS} ms`,
     lost: "measured before, nothing measured now (every repetition failed)",
+    timeouts: "more repetitions hit the time limit than in the previous run",
     missing: "in the previous run, absent now (its page failed or the input was dropped)",
 };
 

@@ -147,7 +147,7 @@ async function openViewsPlace(): Promise<HTMLElement> {
 }
 
 describe("the Camera menu", () => {
-    it("holds exactly the cameras with their keys, Fit, Fit selection and the two switches; in 2D zoom too", async () => {
+    it("holds exactly the cameras with their keys, Fit, Fit selection and the two switches; in 2D zoom, and no 3D-only row", async () => {
         const { session } = await openRing();
         await session.views.save([{ name: "Hub cluster", key: "2" }]);
 
@@ -171,18 +171,13 @@ describe("the Camera menu", () => {
             assert.equal(session.layout.dimension, "2d");
         });
         menu = await openCamera();
+        // In 2D what works only in 3D is not listed: the 3D-only cameras, one saved in 3D, Auto-rotate.
         assert.deepEqual(rowsOf(menu), [
             { text: "Top7", disabled: false },
-            { text: "Bottom3D only", disabled: true },
-            { text: "Front3D only1", disabled: true },
-            { text: "Side3D only3", disabled: true },
-            { text: "Isometric3D only", disabled: true },
-            { text: "Hub clusterSaved in 3D2", disabled: true },
             { text: "Fit0", disabled: false },
             { text: "Fit selectionSelect something firstF", disabled: true },
             { text: "Zoom in", disabled: false },
             { text: "Zoom out", disabled: false },
-            { text: "Auto-rotateOnly in 3D9", disabled: true },
             { text: "Focus selected", disabled: false },
         ]);
     });

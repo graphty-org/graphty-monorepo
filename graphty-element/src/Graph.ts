@@ -1414,7 +1414,7 @@ export class Graph implements GraphContext {
      * `"at-rest"`. Asked each frame, so a change takes effect on the next one.
      * @returns True under `"at-rest"`.
      */
-    readonly #antialiasAtRest = (): boolean => this.#antialias === "at-rest";
+    readonly #antialiasAtRest = (): boolean => this.antialias === "at-rest";
     /**
      * Whether the picture the model describes is on screen and final, and no headset is showing
      * it -- a VR or AR view moves with the reader's head, which the loop cannot see. Asked only
@@ -1496,7 +1496,32 @@ export class Graph implements GraphContext {
      * @experimental cosmograph
      */
     get antialias(): Antialias {
-        return this.#antialias;
+        const above = this.#atRestAboveEdges;
+        return this.#antialias === true && above !== undefined && this.dataManager.edges.size > above
+            ? "at-rest"
+            : this.#antialias;
+    }
+
+    /** See {@link Graph.atRestAboveEdges}. */
+    #atRestAboveEdges: number | undefined;
+
+    /**
+     * The edge count above which an `antialias` of `true` draws as `"at-rest"`, or undefined for never.
+     * @returns The threshold.
+     */
+    get atRestAboveEdges(): number | undefined {
+        return this.#atRestAboveEdges;
+    }
+
+    /**
+     * Set the edge count above which an `antialias` of `true` draws as `"at-rest"`. Read each frame,
+     * so it follows the edge count however the edges arrive.
+     * @param value - The threshold, or undefined for never.
+     * @throws An Error when it is not a number of at least 0.
+     */
+    setAtRestAboveEdges(value: number | undefined): void {
+        this.#atRestAboveEdges = sizeThreshold(value);
+        this.renderManager.requestFrame();
     }
 
     /**
@@ -1640,6 +1665,9 @@ export class Graph implements GraphContext {
         // Initialize DataManager
         this.dataManager = new DataManager(this.eventManager, this.styles);
         this.dataManager.renderLimits = {
+            nodesComing: (total) => {
+                this.#batchIfAbove(total);
+            },
             ceilings: () => this.#limits.overrides,
             batched: this.#batchesDraw,
             objectRows: () => this.#limits.effective.objectRows,
@@ -5830,6 +5858,40 @@ export class Graph implements GraphContext {
 
         if (this.#renderPathOpen) {
             this.#applyRenderPath();
+        }
+    }
+
+    /** See {@link Graph.batchedAboveNodes}. */
+    #batchedAboveNodes: number | undefined;
+
+    /**
+     * The node count above which the graph moves itself to `"batched"`, or undefined for never.
+     * @returns The threshold.
+     */
+    get batchedAboveNodes(): number | undefined {
+        return this.#batchedAboveNodes;
+    }
+
+    /**
+     * Set the node count above which the graph moves itself to `"batched"`, once and one way. It is
+     * checked before each write that adds nodes stores any of them, against the total it brings,
+     * so nodes arriving over many writes switch on the write that crosses it.
+     * @param value - The threshold, or undefined for never.
+     * @throws An Error when it is not a number of at least 0.
+     */
+    setBatchedAboveNodes(value: number | undefined): void {
+        this.#batchedAboveNodes = sizeThreshold(value);
+        this.#batchIfAbove(this.dataManager.nodes.size);
+    }
+
+    /**
+     * Move to `"batched"` when `nodes` is past {@link Graph.batchedAboveNodes}.
+     * @param nodes - The node count the graph holds, or is about to.
+     */
+    #batchIfAbove(nodes: number): void {
+        const above = this.#batchedAboveNodes;
+        if (above !== undefined && nodes > above && this.#renderPath === "objects") {
+            this.setRenderPath("batched");
         }
     }
 
@@ -13010,4 +13072,18 @@ function tourRefusal(problem: CodedFact): GraphtyError {
         source: "view",
         details: { ...problem.params },
     });
+}
+
+/**
+ * A size threshold as given, checked.
+ * @param value - A count, or undefined for none.
+ * @returns The value.
+ * @throws An Error when it is not a number of at least 0.
+ */
+function sizeThreshold(value: number | undefined): number | undefined {
+    if (value !== undefined && (typeof value !== "number" || Number.isNaN(value) || value < 0)) {
+        throw new Error(`a size threshold is a number of at least 0, not ${String(value)}`);
+    }
+
+    return value;
 }

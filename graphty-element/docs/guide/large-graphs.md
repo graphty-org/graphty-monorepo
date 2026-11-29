@@ -34,6 +34,32 @@ at once, and a settled graph is drawn every frame unless `render-on-demand` is o
 code sets on something already in the Babylon.js scene (through `graph.scene`) is drawn at the
 layout's next landing; use `"objects"` if it must show at once.
 
+## Switching by graph size
+
+If you do not know how large the graph will be, let the element choose. `batched-above-nodes`
+moves it to the batched path once the graph holds more nodes than you give, and
+`at-rest-above-edges` smooths only the frame the view rests on (`antialias` `"at-rest"`) while it
+holds more edges than you give:
+
+```html
+<graphty-element batched-above-nodes="10000" at-rest-above-edges="100000"></graphty-element>
+<script type="module">
+    import "@graphty/graphty-element";
+    const graph = document.querySelector("graphty-element");
+    const nodes = Array.from({ length: 20_000 }, (_, id) => ({ id }));
+    await graph.session.data.addNodes(nodes.slice(0, 10_000));
+    console.log(graph.renderPath); // "objects": not past 10,000 yet
+    await graph.session.data.addNodes(nodes.slice(10_000));
+    console.log(graph.renderPath); // "batched"
+</script>
+```
+
+The switch to batched happens before the nodes that cross the threshold are stored, whether they
+arrive in one call or many, and it is one way: a graph that shrinks again stays batched, which
+draws the same picture. The antialias switch follows the edge count both ways, and only when
+`antialias` is `true` (the default). Neither is set by default, so nothing switches unless you ask.
+As properties they are `batchedAboveNodes` and `atRestAboveEdges`.
+
 ## What it covers
 
 `rowCounts` tells you how each node and edge is being drawn: `batchedNodes` and `pulledEdges`

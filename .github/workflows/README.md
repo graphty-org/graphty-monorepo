@@ -190,8 +190,8 @@ of them (31 jobs, the short shards grouped into `small-node` and `small-browser`
 nx.json's `sharedGlobals` affects every package; a `pnpm-lock.yaml` change affects only the packages whose
 resolved dependencies changed. `graphty-element-lifecycle`, `graphty-element-fidelity-1` to `-4` (the style
 fidelity gate over every oracle, in four slices), `graphty-element-batched-webgpu-1` and `-2` (the tests that need a GPU,
-on the batched render path on WebGPU) and `graphty-element-render-parity-webgl`, `-webgpu` and `-webkit` (every
-captured story drawn on both render paths and compared pixel for pixel) run whole only in the full run; a pull
+on the batched render path on WebGPU) and `graphty-element-render-parity-webgl`, `-webgpu-1` to `-3` and `-webkit` (every
+captured story drawn on both render paths and compared pixel for pixel; WebGPU in three parts) run whole only in the full run; a pull
 request that adds or changes a graphty-element story draws just those stories on all three render-parity engines,
 in one job. `graphty-element-forced-batched-1` to `-12` (the browser and interaction tests on the batched render
 path) run on a pull request exactly as the browser shards do: the selected files, or every file when graphty-element

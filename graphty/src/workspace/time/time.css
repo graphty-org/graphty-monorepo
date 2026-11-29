@@ -119,9 +119,17 @@
 .tl-phone .mantine-ActionIcon-root,
 .tl-sheet .mantine-ActionIcon-root,
 .tl-sheet .mantine-Button-root,
+.tl-sheet .mantine-SegmentedControl-label,
 .tl-sheet-close {
     min-width: 44px;
     min-height: 44px;
+}
+
+/* A speed's grouped button keeps its words centered in its 44px. */
+.tl-sheet .mantine-SegmentedControl-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 /* The row's room goes to the readout, cut off rather than pushing the transport out. */

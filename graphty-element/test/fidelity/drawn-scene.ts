@@ -779,6 +779,12 @@ export interface DrawnNode {
     insetPx: number;
     /** {@link DrawnNode.insetPx} up the screen, when it differs from across (a polygon's fill drawn in from its outline). */
     insetYPx?: number;
+    /**
+     * The border's inset itself, in screen pixels, when it differs from {@link DrawnNode.insetPx}: a polygon's outline
+     * is out from its drawn-in fill's box by more than the inset, and its size less the inset is what the oracle's
+     * outline is judged against, as for every other shape.
+     */
+    drawnInPx?: number;
     /** The border ring drawn outside the fill, or null when the node has none. */
     border: DrawnBorder | null;
     /**
@@ -1522,9 +1528,9 @@ function meshBox(mesh: AbstractMesh, p: Projector): ScreenBox | null {
  * it, the ring for one inside it, half the ring for one inside it at opacity 0.
  * @param node - the node
  * @param p - the projector
- * @returns the inset on each side, across and up
+ * @returns the inset on each side, across and up, and the border's inset itself
  */
-function readInset(node: Node, p: Projector): { x: number; y: number } {
+function readInset(node: Node, p: Projector): { x: number; y: number; drawnIn: number } {
     const { drawnStyle } = nodeInternals.drawn(node);
     const border = drawnStyle?.border;
     const shape = drawnStyle?.shape;
@@ -1534,7 +1540,7 @@ function readInset(node: Node, p: Projector): { x: number; y: number } {
         NodeMesh.extentsOf(shape ?? {}, Math.max(shape?.size ?? node.size, 1e-3)),
     );
     if (inset <= 0) {
-        return { x: 0, y: 0 };
+        return { x: 0, y: 0, drawnIn: 0 };
     }
     // a polygon's fill is its outline drawn in by the inset on every side, whose box is further in than the inset (a
     // triangle's drawn-in fill is a smaller triangle): its box is out from the fill's by what its outline's box is
@@ -1547,7 +1553,12 @@ function readInset(node: Node, p: Projector): { x: number; y: number } {
     const o = p.point(at);
     const x = p.point(at.add(new Vector3(across.x, 0, 0)));
     const y = p.point(at.add(new Vector3(0, across.y, 0)));
-    return { x: Math.hypot(x.x - o.x, x.y - o.y), y: Math.hypot(y.x - o.x, y.y - o.y) };
+    const own = p.point(at.add(new Vector3(inset, 0, 0)));
+    return {
+        x: Math.hypot(x.x - o.x, x.y - o.y),
+        y: Math.hypot(y.x - o.x, y.y - o.y),
+        drawnIn: Math.hypot(own.x - o.x, own.y - o.y),
+    };
 }
 
 /**
@@ -1716,6 +1727,7 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
         ring: ring ?? null,
         insetPx: inset.x,
         insetYPx: inset.y,
+        ...(inset.drawnIn === inset.x ? {} : { drawnInPx: inset.drawnIn }),
         border,
         tableOutline,
         innerBorder: outer === null ? null : own,

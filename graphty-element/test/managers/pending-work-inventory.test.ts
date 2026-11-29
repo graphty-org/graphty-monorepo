@@ -258,6 +258,13 @@ const INVENTORY: Record<string, Covered> = {
         kind: "shader",
         reason: "the edge shader renderer module, loaded inside the token a resolving edge shader holds",
     },
+    "src/managers/loadFrames.ts": {
+        count: 1,
+        kind: "load",
+        reason:
+            "the pause between a load's chunks waits for the next frame; it runs inside the load, which holds " +
+            "its place in the load line, and draws nothing itself",
+    },
     "src/managers/RenderManager.ts": {
         count: 3,
         kind: "shader",

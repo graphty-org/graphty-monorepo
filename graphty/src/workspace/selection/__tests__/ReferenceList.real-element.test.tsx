@@ -15,6 +15,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
+import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
@@ -108,7 +109,7 @@ describe("the reference picker's list", () => {
         }
 
         // Nothing typed: the live references, the sets and the Nodes heading with no rows.
-        await userEvent.click(page.elementLocator(card).getByRole("button", { name: /^Reference/ }));
+        await userEvent.click(cardLocator(card).getByRole("button", { name: /^Reference/ }));
         await screen.findByRole("listbox", { name: "References" });
         const live = optionNames();
         assert.includeMembers(live, ["Hovered or selected", "Selected (0)", "So far", "Friends"]);
@@ -125,9 +126,7 @@ describe("the reference picker's list", () => {
         await within(card).findByRole("button", { name: "Reference: Friends" });
 
         // Typed: what matches nothing says Nodes 0, and a name finds its node.
-        await userEvent.click(
-            page.elementLocator(card).getByRole("button", { name: "Reference: Friends", exact: true }),
-        );
+        await userEvent.click(cardLocator(card).getByRole("button", { name: "Reference: Friends", exact: true }));
         await screen.findByRole("listbox", { name: "References" });
         assert.strictEqual(
             screen.getByRole("option", { name: "Friends" }).getAttribute("data-combobox-active"),

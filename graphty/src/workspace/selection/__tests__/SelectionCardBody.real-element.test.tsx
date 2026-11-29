@@ -2,8 +2,8 @@
  * The workspace's cards as the approved prototype draws them, on the REAL graphty-element and Les
  * Miserables, driven by real clicks and keys: a new selection opens as one empty card ("0 of 77")
  * whose value picker waits shut; a card's header holds its All / No nodes start, count, "..." and x;
- * a picked algorithm shows its output select and settings inline, and its checklist; Add, Keep and
- * Except sit on the card's bottom once it has a value; "+ Card" lists one entry per algorithm; a
+ * a picked algorithm shows its output select and settings inline, and its checklist; one Condition
+ * sits on the card's bottom once it has a value; "+ Card" lists one entry per algorithm; a
  * card counts at once with its control untouched (the owner's path: No nodes, then a Betweenness
  * card, and the same for Degree); Escape cancels; a single card's table rows are tinted; and a
  * filter card is renamed in the workspace's title bar, one undo step.
@@ -147,7 +147,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         );
     });
 
-    it("draws an algorithm's output and settings inline, its checklist, then Add, Keep and Except", async () => {
+    it("draws an algorithm's output and settings inline, its checklist, then Condition", async () => {
         await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Louvain");
@@ -166,9 +166,8 @@ describe("the workspace's cards, as the approved prototype", () => {
         await waitFor(() => {
             assert.isAbove(headCount(modal), 0, "a ticked group counts");
         });
-        for (const verb of ["Add", "Keep", "Except"]) {
-            assert.isNotNull(within(card).queryByRole("button", { name: verb }), `${verb} on the card's bottom`);
-        }
+        // One Condition on the card's bottom; the new condition's own grouped buttons say Add, Keep or Except.
+        assert.isNotNull(within(card).queryByRole("button", { name: "Condition" }), "Condition on the card's bottom");
         // A single card's table rows take its color.
         const table = within(modal).getByRole("region", { name: "Matches" });
         await waitFor(() => {
@@ -222,8 +221,10 @@ describe("the workspace's cards, as the approved prototype", () => {
     it("counts a Betweenness card at once from a No nodes start, its brush untouched (the owner's path)", async () => {
         await openLayer();
         const modal = await openWorkspace();
-        const start = within(cards()[0]).getByRole("button", { name: "No nodes" });
-        assert.strictEqual(start.dataset.start, "none");
+        assert.isTrue(
+            within(cards()[0]).getByRole("radio", { name: "No nodes" }).matches(":checked"),
+            "the card starts with No nodes",
+        );
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Betweenness");
         await waitFor(() => {
             assert.strictEqual(headCount(modal), 77, "every node has a betweenness, and the slider shows them all");
@@ -260,9 +261,9 @@ describe("the workspace's cards, as the approved prototype", () => {
         const { session, layer } = await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Degree");
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "No nodes", exact: true }));
+        await userEvent.click(page.elementLocator(cards()[0]).getByText("All nodes", { exact: true }));
         await waitFor(() => {
-            assert.isNotNull(within(cards()[0]).queryByRole("button", { name: "All nodes" }));
+            assert.isTrue(within(cards()[0]).getByRole("radio", { name: "All nodes" }).matches(":checked"));
             assert.strictEqual(unionOf(session, layer.id)?.branches[0]?.start, "all");
         });
         assert.strictEqual(headCount(modal), 77);

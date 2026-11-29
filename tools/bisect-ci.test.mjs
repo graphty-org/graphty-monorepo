@@ -543,9 +543,12 @@ describe("runPoint", () => {
         );
         assert.equal(flag, "--command");
         assert.equal(shard, "graphty-element-render-parity-webgpu-2");
+        assert.match(command, /VITE_PARITY_RENDERER=webgpu .*vitest run --project=render-parity /);
+        // a named story is drawn whatever part it falls in at the point: the parts move as story files come and go
+        assert.doesNotMatch(command, /VITE_PARITY_PART/);
         assert.match(
-            command,
-            /VITE_PARITY_RENDERER=webgpu VITE_PARITY_PART=2\/3 .*vitest run --project=render-parity /,
+            (await runArgs("graphty-element-render-parity-webgpu-2", [])).join(" "),
+            /VITE_PARITY_PART=2\/3|^graphty-element-render-parity-webgpu-2$/,
         );
         assert.ok(command.endsWith(String.raw` -t '(?:\.\./\.\./stories/NodeStyles\.stories\.ts Opacity$)'`), command);
         // no names: the file whole, as before

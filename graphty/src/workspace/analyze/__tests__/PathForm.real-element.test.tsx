@@ -277,7 +277,7 @@ describe("the Path popover, on the real element", () => {
     });
 
     it("fills From from one selected node and focuses To; two fill both and focus Find path", async () => {
-        const { session, store } = await openFriends();
+        const { session } = await openFriends();
         await session.selection.apply({ nodes: ["Ben"] });
         await pressP();
         let form = await pathForm();
@@ -285,9 +285,10 @@ describe("the Path popover, on the real element", () => {
         await waitFor(() => {
             assert.equal(document.activeElement, within(form).getByRole("combobox", { name: "To node" }));
         });
+        // Escape closes the path's pop-over; the Analyze list beside it stays, and pressP shuts it.
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
-            assert.isNull(store.get().dialog);
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
         });
 
         await session.selection.apply({ nodes: ["Ben", "Dev"] });

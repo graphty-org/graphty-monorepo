@@ -1,4 +1,4 @@
-import { detCos, detSin, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
+import { detCos, detPow, detSin, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
 import ngraphCreateLayout, { Body, Layout as NGraphLayout } from "ngraph.forcelayout";
 import createGraph, { Graph as NGraph, Link as NGraphLink, Node as NGraphNode } from "ngraph.graph";
 import random from "ngraph.random";
@@ -18,6 +18,7 @@ import {
     readBodyCommunities,
     sameCommunities,
 } from "./clusterForce";
+import { COOLING_FLOOR, coolingIterationsOption } from "./coolingOption";
 import type { D3RowSource, RowExtent } from "./D3GraphLayoutEngine";
 import {
     edgeEndsFollowNodes,
@@ -97,6 +98,7 @@ const ngraphLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
+    coolingIterations: coolingIterationsOption,
     nodeGap: nodeGapOption,
     nodeGapFront: nodeGapFrontOption,
     seed: {
@@ -225,6 +227,10 @@ export class NGraphEngine extends LayoutEngine {
     _lastMoves: number[] = [];
     /** The configured time step, which {@link NGraphEngine.coolWhenStalled} shortens and a restart restores. */
     private readonly timeStep: number;
+    /** The time step as {@link NGraphEngine.coolWhenStalled} left it, before `coolingIterations` scales it. */
+    private stalledStep: number;
+    /** `coolingIterations`, or null for none. */
+    private readonly coolingIterations: number | null;
     /** The least mean movement since the stall window began, the most ever, and the steps since it fell. */
     private leastMovement = Infinity;
     private mostMovement = 0;
@@ -336,6 +342,9 @@ export class NGraphEngine extends LayoutEngine {
         this.nodeGapFront = typedConfig.nodeGapFront === true;
 
         this.timeStep = typedConfig.timeStep as number;
+        this.stalledStep = this.timeStep;
+        this.coolingIterations =
+            typeof typedConfig.coolingIterations === "number" ? typedConfig.coolingIterations : null;
         this.ngraphLayout = ngraphCreateLayout(this.ngraph, ngraphConfig);
         if (typeof typedConfig.clusterBy === "string") {
             this.clusterBy = typedConfig.clusterBy;
@@ -362,6 +371,12 @@ export class NGraphEngine extends LayoutEngine {
     step(): void {
         if (this.clustersStale && this.clusterBy !== null) {
             this.readClusters();
+        }
+
+        if (this.coolingIterations !== null) {
+            // A restart cools again from the start: see unsettle().
+            const cooled = Math.min(this._stepCount, this.coolingIterations) / this.coolingIterations;
+            this.ngraphLayout.simulator.settings.timeStep = this.stalledStep * detPow(COOLING_FLOOR, cooled);
         }
 
         const ngraphSettled = this.ngraphLayout.step();
@@ -1052,6 +1067,7 @@ export class NGraphEngine extends LayoutEngine {
         this._settled = false;
         this._stepCount = 0;
         this._lastMoves = [];
+        this.stalledStep = this.timeStep;
         this.ngraphLayout.simulator.settings.timeStep = this.timeStep;
         this.leastMovement = Infinity;
         this.mostMovement = 0;
@@ -1113,7 +1129,8 @@ export class NGraphEngine extends LayoutEngine {
         }
 
         if (this.traveledInShape() < this.stallPath * STALL_WANDER) {
-            settings.timeStep *= STALL_COOLING;
+            this.stalledStep *= STALL_COOLING;
+            settings.timeStep = this.stalledStep;
         }
 
         this.restartStallWindow(avgMovement);

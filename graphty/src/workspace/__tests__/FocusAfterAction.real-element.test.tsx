@@ -4,7 +4,7 @@
  * (the inspector's heading). Samples on the start page goes to the library's heading; removing a
  * style line goes to its own section's "+"; Discard goes to the opened graph's heading; Filter
  * to... goes to the new card's value; the Graph place's title goes to the inspector's heading;
- * Enter on an unticked condition value ticks it; Escape on Back to analyses steps back; and Open
+ * Enter on an unticked condition value ticks it; Escape in the Shortest path pop-over leaves focus in the list; and Open
  * layer from Why this look lands on the line it names first.
  */
 
@@ -267,24 +267,26 @@ describe("focus after a command that moves the reader", () => {
         assert.strictEqual(document.activeElement, first, focused());
     });
 
-    it("Escape on Back to analyses steps back to the list", async () => {
+    it("Escape in the Shortest path pop-over closes it and leaves focus in the list beside it", async () => {
         await openScene(createWorkspaceStore({ project: { name: "Untitled", id: 1 } }));
         await userEvent.click(page.getByRole("button", { name: /^Analyze/ }));
         const filter = await screen.findByRole("combobox", { name: "Filter analyses" });
         await waitFor(() => {
             assert.strictEqual(document.activeElement, filter, focused());
         });
-        // Shortest path is the analysis with its own form, and so the one with a Back.
+        // Shortest path is the analysis with its own form, which opens beside the list.
         await userEvent.keyboard("Shortest{Enter}");
-        const back = await screen.findByRole("button", { name: "Back to analyses" });
-        for (let press = 0; press < 12 && document.activeElement !== back; press++) {
-            await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-        }
-        assert.strictEqual(document.activeElement, back, focused());
-        await userEvent.keyboard("{Escape}");
-        const list = await screen.findByRole("combobox", { name: "Filter analyses" });
+        const form = await screen.findByRole("form", { name: "Shortest path" });
         await waitFor(() => {
-            assert.strictEqual(document.activeElement, list, focused());
+            assert.isTrue(form.contains(document.activeElement), focused());
+        });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
+        });
+        const analyze = await screen.findByRole("dialog", { name: "Analyze" });
+        await waitFor(() => {
+            assert.isTrue(analyze.contains(document.activeElement), focused());
         });
     });
 

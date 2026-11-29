@@ -865,7 +865,9 @@ describe("the inspector", () => {
             );
         });
 
-        await userEvent.click(page.getByRole("button", { name: "Select what it paints", exact: true }));
+        // Select what it paints is the row menu's, the one path to it in the header.
+        await userEvent.click(page.getByRole("button", { name: "Layer actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select what it paints", exact: true }));
         await waitFor(() => {
             assert.deepEqual([...on.selection.nodes], ["n0"]);
         });

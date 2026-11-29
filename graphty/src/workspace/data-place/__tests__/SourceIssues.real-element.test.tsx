@@ -75,7 +75,10 @@ describe("a Sources row's issues", () => {
         within(dialog).getByRole("button", { name: "Ignore in all columns" });
 
         await userEvent.click(
-            page.elementLocator(dialog).getByRole("button", { name: "Trim: 1 value with padded spaces", exact: true }),
+            page
+                .elementLocator(dialog)
+                .getByRole("radiogroup", { name: "Fix: 1 value with padded spaces", exact: true })
+                .getByText("Trim", { exact: true }),
         );
         await waitFor(() => {
             assert.lengthOf(session.data.issues(), 0);

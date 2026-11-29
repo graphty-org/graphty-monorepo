@@ -1399,6 +1399,9 @@ const BOOTSTRAP_MESH_KEY = "graphty-bootstrap";
 /** The one node paint every unpainted node is drawn from, built on first use. */
 let bootstrapNode: NodePaint | null = null;
 
+/** The same at low detail, for a node arriving in a graph whose nodes pass the triangle budget; built on first use. */
+let bootstrapLowNode: NodePaint | null = null;
+
 /** The one edge paint every unpainted edge is drawn from, built on first use. */
 let bootstrapEdge: { readonly directed: EdgePaint; readonly undirected: EdgePaint } | null = null;
 
@@ -1418,9 +1421,22 @@ export function shaderPartOf(meshKey: string): string {
  * Built on first use rather than at module load, because `defaultNodeStyle` is a mutable exported
  * object: a constant built when this module was first imported would freeze whatever it happened
  * to say then, which is the same reason the session builds its base layers per session.
- * @returns The element's own default node paint. The same object every call.
+ * @param low - Whether the node arrives in a graph drawn at low detail (`Limits.fullDetailTriangleBudget`): its
+ *     first pass paints it `"low"` ({@link coarsened}), and a node built at full detail would be rebuilt by it.
+ * @returns The element's own default node paint. The same object every call with the same `low`.
  */
-export function bootstrapNodePaint(): NodePaint {
+export function bootstrapNodePaint(low = false): NodePaint {
+    if (low) {
+        if (bootstrapLowNode === null) {
+            const full = bootstrapNodePaint();
+            const style = cloneDeep(full.style);
+            setAtPath(style, "shape.detail", "low");
+            bootstrapLowNode = { meshKey: `${BOOTSTRAP_MESH_KEY}|low`, style, color: full.color };
+        }
+
+        return bootstrapLowNode;
+    }
+
     if (bootstrapNode === null) {
         const style = cloneDeep(NODE_BASE);
         const painted = toColorValue(typeof style.texture?.color === "string" ? style.texture.color : undefined);

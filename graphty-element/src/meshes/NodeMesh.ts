@@ -1580,7 +1580,20 @@ export class NodeMesh {
 
         const drawn = insetOutline(outline, inset).fill;
         const same = (a: Point2, b: Point2): boolean => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
-        return drawn.filter((p, i) => !same(p, drawn[(i + 1) % drawn.length]));
+        const fill = drawn.filter((p, i) => !same(p, drawn[(i + 1) % drawn.length]));
+        if (fill.length >= 3) {
+            return fill;
+        }
+
+        // drawn in past the shape's inscribed radius there is no fill left, but a mesh with no vertices has no
+        // sub-meshes and an inside-out box, which placing, readiness, framing and labels all trip on: the fill is
+        // the outline shrunk to a point-sized node about its box's center instead (issue #10674)
+        const xs = outline.map(([x]) => x);
+        const ys = outline.map(([, y]) => y);
+        const [cx, cy] = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2];
+        const k = MIN_NODE_SIZE / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-9);
+
+        return outline.map(([x, y]): Point2 => [cx + (x - cx) * k, cy + (y - cy) * k]);
     }
 
     private static flatOutline(shape: NonNullable<NodeStyleConfig["shape"]>, extents: NodeExtents): Point2[] {

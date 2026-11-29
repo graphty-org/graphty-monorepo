@@ -2,13 +2,15 @@ import {
     ControlSection,
     DataRow,
     DataRowHeader,
+    FieldRow,
     PANEL_GRID,
     PanelField,
+    PanelLabelsProvider,
     SegmentedControl,
     UiGlyph,
 } from "@graphty/compact-mantine";
 import type { GraphSession, NodeId, SelectionDirection, SelectionStatistics } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { writeCondition } from "../data-place/filterCards";
@@ -49,7 +51,7 @@ const ATTRIBUTES_SHOWN = 6;
 let returnToDegree = false;
 
 /**
- * Set by a Hops or Follow change to that control's label id. The change reselects, which closes
+ * Set by a Hops or Follow change to that control's row id. The change reselects, which closes
  * the list and opens it again; the list that opens puts focus back on that control's choice
  * instead of on Hops, as a list opened for a new center does.
  */
@@ -378,11 +380,7 @@ export function NeighborList({
         const label = CSS.escape(refocusControl ?? hopsLabel);
         refocusControl = null;
         if (!region.contains(document.activeElement)) {
-            region
-                .querySelector<HTMLElement>(
-                    `input[aria-labelledby="${label}"], [aria-labelledby="${label}"] input:checked`,
-                )
-                ?.focus();
+            region.querySelector<HTMLElement>(`#${label} input:not([type="radio"]), #${label} input:checked`)?.focus();
         }
     }, [center, session, hopsLabel]);
     if (session === null) {
@@ -481,50 +479,46 @@ export function NeighborList({
             {/* The heading is a section title, as Summary is on the node, never smaller than its rows. */}
             <ControlSection label={words} collapsible={false} wrapLabel>
                 <Stack gap={4} px="md" py={6}>
-                    <Group gap={8} wrap="nowrap">
-                        <Text size="sm" id={hopsLabel} w={44}>
-                            Hops
-                        </Text>
-                        {/* A number field, so any reach can be asked for: the walk stops on its own once
-                            it has reached everything connected. Arrow keys step it, as typing does. */}
-                        <PanelField
-                            label="Hops"
-                            aria-labelledby={hopsLabel}
-                            kind="number"
-                            width="fill"
-                            value={reach}
-                            min={1}
-                            step={1}
-                            decimalScale={0}
-                            onChange={(picked) => {
-                                const next = Number(picked);
-                                if (next === reach || !Number.isInteger(next) || next < 1) {
-                                    return;
-                                }
-                                refocusControl = hopsLabel;
-                                void showNeighborhood(session, store, center, next, follow);
-                            }}
-                        />
-                    </Group>
-                    {directed && (
-                        <Group gap={8} wrap="nowrap">
-                            <Text size="sm" id={followLabel} w={44}>
-                                Follow
-                            </Text>
-                            <SegmentedControl
-                                aria-labelledby={followLabel}
-                                fullWidth
-                                style={{ flex: 1 }}
-                                value={follow}
-                                data={[...FOLLOW]}
+                    {/* Each name is the small label above its control (the input rules), drawn once. */}
+                    <PanelLabelsProvider showLabels>
+                        <FieldRow id={hopsLabel}>
+                            {/* A number field, so any reach can be asked for: the walk stops on its own once
+                                it has reached everything connected. Arrow keys step it, as typing does. */}
+                            <PanelField
+                                label="Hops"
+                                kind="number"
+                                width="fill"
+                                value={reach}
+                                min={1}
+                                step={1}
+                                decimalScale={0}
                                 onChange={(picked) => {
-                                    const next = FOLLOW.find((choice) => choice.value === picked)?.value ?? "all";
-                                    refocusControl = followLabel;
-                                    void showNeighborhood(session, store, center, reach, next);
+                                    const next = Number(picked);
+                                    if (next === reach || !Number.isInteger(next) || next < 1) {
+                                        return;
+                                    }
+                                    refocusControl = hopsLabel;
+                                    void showNeighborhood(session, store, center, next, follow);
                                 }}
                             />
-                        </Group>
-                    )}
+                        </FieldRow>
+                        {directed && (
+                            <FieldRow id={followLabel}>
+                                <SegmentedControl
+                                    label="Follow"
+                                    fullWidth
+                                    size="xs"
+                                    value={follow}
+                                    data={[...FOLLOW]}
+                                    onChange={(picked) => {
+                                        const next = FOLLOW.find((choice) => choice.value === picked)?.value ?? "all";
+                                        refocusControl = followLabel;
+                                        void showNeighborhood(session, store, center, reach, next);
+                                    }}
+                                />
+                            </FieldRow>
+                        )}
+                    </PanelLabelsProvider>
                     {follow === "all" && (
                         // Beside the button (the theme flips it left at the window's edge): below, it would cover
                         // the first neighbor's name, part of the answer.

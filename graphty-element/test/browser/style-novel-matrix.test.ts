@@ -816,8 +816,9 @@ function otherLook(row: Row): Row {
  * Drive the states a row names with real input (hover, click) and the pin API.
  * @param m - The element.
  * @param state - The state.
+ * @returns An unread check when the click meant to select node a selected anything else, else null.
  */
-async function enterState(m: Mounted, state: string): Promise<void> {
+async function enterState(m: Mounted, state: string): Promise<NovelCheck | null> {
     const { element } = m;
     if (state.includes("hovered")) {
         await hover(element, nodePoint(element, "a"));
@@ -829,6 +830,12 @@ async function enterState(m: Mounted, state: string): Promise<void> {
         element.pin("a");
     }
     await settle(m);
+    const { nodes, edges } = element.session.selection;
+    if (!state.includes("selected") || (nodes.length === 1 && nodes[0] === "a" && edges.length === 0)) {
+        return null;
+    }
+    const note = `the click on a selected nodes [${nodes.join(",")}] edges [${edges.join(",")}]`;
+    return { name: "state-entered", subject: "a", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note };
 }
 
 /** A point on the canvas no node covers: the top-left corner. */
@@ -841,9 +848,8 @@ const EMPTY_POINT = { x: 1, y: 1 };
 async function clearState(m: Mounted): Promise<void> {
     const { element } = m;
     await hover(element, EMPTY_POINT);
-    if (nodeOf(m, "a")?.isSelected() === true) {
-        element.deselectNode();
-    }
+    // every node and edge, not only a: a click meant for a can select an edge, and it must not reach the next case
+    element.session.selection.clear();
     element.unpin("a");
     await settle(m);
 }
@@ -1035,8 +1041,11 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     let before: { frame: Frame; inv: InventoryRow[] } | null = null;
     if (row.state === "unhovered" || row.state === "unselected") {
         before = { frame: await draw(m), inv: inventory(m) };
-        trace('enterState(m, row.state === "unhovered" ? "hovered');
-        await enterState(m, row.state === "unhovered" ? "hovered" : "selected");
+        trace("enterState(m, row.state === \"unhovered\" ? \"hovered");
+        const entered = await enterState(m, row.state === "unhovered" ? "hovered" : "selected");
+        if (entered !== null) {
+            checks.push(entered);
+        }
         trace("draw(m);");
         await draw(m);
         if (row.state === "unhovered") {
@@ -1050,7 +1059,10 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
         await settle(m);
     } else if (row.state !== "none") {
         trace("enterState(m, row.state);");
-        await enterState(m, row.state);
+        const entered = await enterState(m, row.state);
+        if (entered !== null) {
+            checks.push(entered);
+        }
     }
 
     if (breaks.fillColor !== undefined) {
@@ -2150,6 +2162,22 @@ if (SHARD === undefined) {
                 });
             }
         }
+
+        it("an edge one case leaves selected is not drawn in the next case on the same element", async () => {
+            const c = plain({ zoom: "mid" });
+            const { frame: clean } = await runCase(c);
+            assert.isNotNull(current);
+            const { element } = current;
+            // a real click on the middle of edge a-c, the way a click meant for a hidden or covered a lands
+            const a = nodePoint(element, "a");
+            const far = nodePoint(element, "c");
+            await click(element, { x: (a.x + far.x) / 2, y: (a.y + far.y) / 2 });
+            await settle(current);
+            assert.lengthOf(element.session.selection.edges, 1, "the click selected the edge");
+            const { result, frame } = await runCase(c);
+            assert.deepEqual(failed(result), []);
+            assert.strictEqual(diffBox(clean, frame), "Infinity,Infinity--1,-1", "the frame differs from the clean one");
+        });
     });
 } else {
     const index = Number(SHARD);

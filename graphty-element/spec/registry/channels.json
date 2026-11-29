@@ -1257,6 +1257,13 @@
             "experimental": "file-styles"
         },
         {
+            "channel": "node.chartPlace",
+            "target": "node",
+            "accepts": "enum",
+            "values": ["over", "replace"],
+            "experimental": "file-styles"
+        },
+        {
             "channel": "node.chartValues",
             "target": "node",
             "accepts": "text",

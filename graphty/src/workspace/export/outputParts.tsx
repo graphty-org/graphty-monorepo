@@ -138,6 +138,7 @@ export function ImageLookFields({
  * @param props.status - the footer's status
  * @param props.preview - the preview's URL, or null
  * @param props.previewError - why the preview failed, or null
+ * @param props.waiting - what graph work the preview is waiting behind, or null
  * @param props.transparent - whether the image has a transparent background
  * @param props.name - the file name
  * @param props.blocked - whether Copy and Export are disabled
@@ -151,6 +152,7 @@ export function ImageBody({
     status,
     preview,
     previewError,
+    waiting = null,
     transparent,
     name,
     blocked,
@@ -162,6 +164,7 @@ export function ImageBody({
     status: CaptureStatus;
     preview: string | null;
     previewError: string | null;
+    waiting?: string | null;
     transparent: boolean;
     name: string;
     blocked: boolean;
@@ -202,7 +205,7 @@ export function ImageBody({
                     {preview === null ? (
                         <Text size="sm" c="dimmed">
                             {previewError === null
-                                ? "Drawing the preview..."
+                                ? (waiting ?? "Drawing the preview...")
                                 : `The preview could not be made. ${previewError}`}
                         </Text>
                     ) : (

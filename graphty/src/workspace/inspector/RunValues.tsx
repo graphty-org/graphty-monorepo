@@ -12,6 +12,7 @@ import React, { useEffect } from "react";
 
 import { isPathFollow, ranOptionWords, weightRead, wordsFor } from "../analyze/words";
 import { focusInspectorTitle } from "../frame/focus";
+import { GLYPHS } from "../glyphs";
 import { drawnYet } from "../options/notYetDrawn";
 import { OptionsForm } from "../options/OptionsForm";
 import { SettingsPopout } from "../options/SettingsPopout";
@@ -238,6 +239,7 @@ function MadeWith({
                         // Named for the panel, so it is never taken for a popover's own settings.
                         <SettingsPopout
                             label="Advanced run settings"
+                            icon={<GLYPHS.more size={14} aria-hidden />}
                             changed={advanced.some((o) => settings[o.name] !== undefined)}
                         >
                             <Stack gap={8}>{form(advanced)}</Stack>

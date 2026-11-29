@@ -97,9 +97,9 @@ async function openData(): Promise<HTMLElement> {
             .getByText("Data", { exact: true }),
     );
     await waitFor(() => {
-        assert.notInclude(
-            within(dialog).getByLabelText("Preview of the exported data").textContent,
-            "Writing the preview",
+        assert.notMatch(
+            within(dialog).getByLabelText("Preview of the exported data").textContent ?? "",
+            /^(Writing the preview|Waiting on)/,
         );
     });
     return dialog;

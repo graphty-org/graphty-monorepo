@@ -66,13 +66,13 @@ after(() => {
 });
 
 /**
- * Issue facts: number -> labels. Unlisted issues read as effort:medium.
+ * Issue facts: number -> labels. Unlisted issues read as effort:low.
  * @param spec `{ [n]: [label...] }`
  * @returns a Map of `{ labels }`
  */
 const factsOf = (spec = {}) => {
     const m = new Map();
-    for (let n = 1; n <= 40; n++) m.set(n, { labels: ["effort:medium"] });
+    for (let n = 1; n <= 40; n++) m.set(n, { labels: ["effort:low"] });
     for (const [n, labels] of Object.entries(spec)) m.set(Number(n), { labels });
     return m;
 };
@@ -110,7 +110,7 @@ describe("create and the caps", () => {
     });
 
     it("counts a T1 fold as no points but as an issue, and never counts a tracker", () => {
-        const heavy = factsOf({ 1: ["effort:high"], 2: ["effort:high"], 3: ["effort:high"] });
+        const heavy = factsOf({ 1: ["effort:low"], 2: ["effort:high"], 3: ["effort:high"] });
         const g = make(
             fresh(),
             1,
@@ -120,9 +120,9 @@ describe("create and the caps", () => {
             ],
             heavy,
         );
-        assert.deepEqual(size(g), { issues: 3, points: 6 });
+        assert.deepEqual(size(g), { issues: 3, points: 4 });
         g.members.push({ n: 9, test: "X7-tracker", points: 0 });
-        assert.deepEqual(size(g), { issues: 3, points: 6 });
+        assert.deepEqual(size(g), { issues: 3, points: 4 });
     });
 
     it("refuses owner-only and tracker issues, unknown tests and an issue already grouped", () => {
@@ -203,25 +203,23 @@ describe("risk classes, any member and each member's reason", () => {
 
     it("lets an issue hold against any member, and records which", () => {
         const l = fresh();
-        const f = factsOf({ 1: ["effort:low"], 2: ["effort:low"], 3: ["effort:low"], 4: ["effort:low"] });
+        const f = factsOf();
         make(l, 1, [{ n: 2, test: "T3", why: "#2 also edits parse()" }], f);
-        addMember(l, "g1", { n: 3, test: "T4", with: 2, why: "same oracle rows as #2", now: NOW, facts: f });
-        assert.throws(() => addMember(l, "g1", { n: 4, test: "T3", with: 9, now: NOW, facts: f }), /not a member/);
+        assert.throws(() => addMember(l, "g1", { n: 3, test: "T3", with: 9, now: NOW, facts: f }), /not a member/);
         assert.match(
-            route(l, { n: 4, to: "g1", test: "T3", with: 3, now: NOW, facts: f }),
-            /added to g1 \(T3 with #3\)/,
+            route(l, { n: 3, to: "g1", test: "T4", with: 2, now: NOW, facts: f }),
+            /added to g1 \(T4 with #2\)/,
         );
         assert.deepEqual(
             l.groups[0].members.map((m) => [m.n, m.test, m.with, m.why]),
             [
                 [1, "lead", null, null],
                 [2, "T3", 1, "#2 also edits parse()"],
-                [3, "T4", 2, "same oracle rows as #2"],
-                [4, "T3", 3, null],
+                [3, "T4", 2, null],
             ],
         );
-        const r = ledgerJobs(l, q([1, "high"], [2, "high"], [3, "high"], [4, "high"]), NOW);
-        assert.deepEqual(r.jobs[0].tests, ["lead", "T3", "T4@2", "T3@3"]);
+        const r = ledgerJobs(l, q([1, "high"], [2, "high"], [3, "high"]), NOW);
+        assert.deepEqual(r.jobs[0].tests, ["lead", "T3", "T4@2"]);
         assert.throws(() => make(fresh(), 1, [{ n: 2, test: "T3", with: 3 }]), /not an earlier member/);
     });
 
@@ -278,16 +276,18 @@ describe("the lifecycle", () => {
 
     it("lets a ready branch take two joins, each making it started again", () => {
         const l = fresh();
-        const f = factsOf({ 1: ["effort:low"], 2: ["effort:low"], 3: ["effort:low"], 4: ["effort:low"] });
-        make(l, 1, [], f);
+        const f = factsOf();
+        // A tests-class group, so the third join is refused for its count and not for the source cap.
+        createGroup(l, { lead: 1, why: "T3 same block", files: ["a.test.ts"], cls: "tests", now: NOW, facts: f });
+        const join = (n) => addMember(l, "g1", { n, test: "T3", cls: "tests", now: NOW, facts: f });
         start(l, "g1", "fix/1", NOW);
         ready(l, "g1", "s1", NOW);
-        assert.equal(addMember(l, "g1", { n: 2, test: "T3", now: NOW, facts: f }).joined, true);
+        assert.equal(join(2).joined, true);
         assert.equal(l.groups[0].state, "started");
         ready(l, "g1", "s2", NOW);
-        addMember(l, "g1", { n: 3, test: "T3", now: NOW, facts: f });
+        join(3);
         ready(l, "g1", "s3", NOW);
-        assert.throws(() => addMember(l, "g1", { n: 4, test: "T3", now: NOW, facts: f }), /2 joins/);
+        assert.throws(() => join(4), /2 joins/);
         assert.equal(l.groups[0].readySince, new Date(NOW).toISOString());
     });
 
@@ -347,11 +347,11 @@ describe("route", () => {
 
     it("adds to a proposed group, joins a ready one, and starts its own when the target is full", () => {
         const l = fresh();
-        // #1 and #2 (high) and low fillers leave g1 one point short of the cap, so #4 (medium) overflows it.
-        const fillers = Array.from({ length: MAX_POINTS - 7 }, (_, k) => k + 10);
+        // #1 (high), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
+        const fillers = Array.from({ length: MAX_POINTS - 4 }, (_, k) => k + 10);
         const f = factsOf({
             1: ["effort:high"],
-            2: ["effort:high"],
+            2: ["effort:low"],
             3: ["effort:low"],
             ...Object.fromEntries(fillers.map((n) => [n, ["effort:low"]])),
         });
@@ -411,8 +411,8 @@ describe("route", () => {
         const f = factsOf({ 30: ["needs-decision"] });
         make(l, 1);
         freeze(l, "g1", 900, NOW);
-        // Issues of effort medium (2 points each) until the follow-up group is full.
-        const fit = Math.min(MAX_ISSUES, Math.floor(MAX_POINTS / 2));
+        // Issues of effort low (1 point each) until the follow-up group is full.
+        const fit = Math.min(MAX_ISSUES, MAX_POINTS);
         for (let n = 2; n <= fit + 1; n++) route(l, { n, to: "g1", test: "T3", now: NOW, facts: f });
         assert.throws(() => route(l, { n: fit + 2, to: "g1", test: "T3", now: NOW, facts: f }), /follow-up full/);
         assert.throws(() => route(l, { n: 30, now: NOW, facts: f }), /owner-only/);
@@ -909,7 +909,7 @@ describe("markers and drift", () => {
         const found = drift(l, { issues, prs: new Map(), diffs: new Map([["docs/1-a", ["layout/src/a.ts"]]]) }, NOW);
         assert.deepEqual(
             found.map((d) => [d.kind, d.detail]),
-            [["over-cap", "5 issues, 10 points (source, read from the diff of docs/1-a)"]],
+            [["over-cap", "5 issues, 5 points (source, read from the diff of docs/1-a)"]],
         );
     });
 
@@ -1239,10 +1239,10 @@ describe("combine-plan", () => {
         ready_(l, 1, [], "docs/1-a", ["visual-review/README.md"], low);
         ready_(l, 2, [], "docs/2-b", ["visual-review/notes.md"], low);
         ready_(l, 3, [], "docs/3-c", ["visual-review/x.md"], low);
-        ready_(l, 10, [{ n: 11, test: "T3" }], "fix/10-a", ["layout/src/a.ts"], low);
-        ready_(l, 12, [{ n: 13, test: "T3" }], "fix/12-b", ["layout/src/a.ts"], low);
+        ready_(l, 10, [], "fix/10-a", ["layout/src/a.ts"], low);
+        ready_(l, 12, [], "fix/12-b", ["layout/src/a.ts"], low);
         // fix/14-c carries enough issues to put a family of all three source branches one over the cap.
-        const cExtra = Array.from({ length: MAX_ISSUES - 4 }, (_, k) => ({ n: k + 15, test: "T3" }));
+        const cExtra = Array.from({ length: MAX_ISSUES - 2 }, (_, k) => ({ n: k + 15, test: "T3" }));
         ready_(l, 14, cExtra, "fix/14-c", ["layout/src/a.ts"], low);
         ready_(l, 20, [], "fix/20-d", ["algorithms/src/z.ts"], low);
         const diffs = Object.fromEntries(l.groups.map((g) => [g.branch, g.files]));

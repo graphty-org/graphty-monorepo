@@ -7,12 +7,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 
 import { GraphtyError } from "../errors/GraphtyError";
 import { DirtyRuns } from "./DirtyRuns";
-import {
-    JOIN_TEMPLATE_INDICES,
-    JOIN_TEMPLATE_VERTICES,
-    LEAN_TEMPLATE_INDICES,
-    LEAN_TEMPLATE_OF,
-} from "./edgeJoinShader";
+import { LEAN_TEMPLATE_INDICES, LEAN_TEMPLATE_OF } from "./edgeJoinShader";
 import { type EdgeLineMeta, markEdgeLineBatchMesh, patternSpacing } from "./EdgeLineBatch";
 import { batchUploadFrames } from "./FrameRoster";
 import { takePoolReserve } from "./poolReserve";
@@ -158,10 +153,11 @@ export function tableShape(texels: number, most: number, entries = texels): { wi
 const TEXELS_PER_PIECE = 2;
 const TEXELS_PER_CURVE_PIECE = 4;
 
-/** The join template, drawn once per piece: its corners (which the shader turns into vertices) and its vertices. */
-const JOIN_TEMPLATE = { indices: JOIN_TEMPLATE_INDICES, vertices: JOIN_TEMPLATE_VERTICES };
-
-/** The lean program's rectangle, drawn once per piece of a mesh made with `pulledLean: true`. */
+/**
+ * The join template's rectangle, drawn once per straight piece by either program: its corners (which the shader turns
+ * into vertices) and its vertices. A straight pulled piece has no neighbor, so the join's eight triangles have no area
+ * and the rectangle is all it draws: 6 vertex shader runs a piece, not the join template's 30 (#10057).
+ */
 export const LEAN_TEMPLATE = { indices: LEAN_TEMPLATE_INDICES, vertices: LEAN_TEMPLATE_OF.length };
 
 /** The lean program's define, which a batch that switches program adds to and takes from its material. */
@@ -436,9 +432,9 @@ export class PulledLineBatch {
      * @param rowPositions - The `rowPosition` texture, asked each frame: the row table replaces it
      *     when it grows.
      * @param curve - Whether its pieces are curves' (a mesh made with `pulledCurve: true`).
-     * @param template - What a piece draws: the join template, the lean program's rectangle
-     *     (`LEAN_TEMPLATE`, for a mesh made with `pulledLean: true`: 6 corners, not the join
-     *     template's 30), or another mesh's own (`pulledAnimatedLine.ts`). Its shader names a
+     * @param template - What a piece draws: the join template's rectangle (`LEAN_TEMPLATE`, 6
+     *     corners, which both straight programs draw), or another mesh's own
+     *     (`pulledAnimatedLine.ts`). Its shader names a
      *     corner's vertex itself: the batch draws `indices.length` vertices a piece, unindexed.
      * @param template.indices - Its corners: the vertex each draws, which its shader holds too.
      * @param template.vertices - Its vertices.
@@ -453,7 +449,7 @@ export class PulledLineBatch {
         private readonly scene: Scene,
         private readonly rowPositions: () => BaseTexture,
         private readonly curve = false,
-        private readonly template: { readonly indices: readonly number[]; readonly vertices: number } = JOIN_TEMPLATE,
+        private readonly template: { readonly indices: readonly number[]; readonly vertices: number } = LEAN_TEMPLATE,
         switches = false,
         private readonly rowShapes: PulledRowShapes | null = null,
     ) {

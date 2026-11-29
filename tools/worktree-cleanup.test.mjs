@@ -67,6 +67,18 @@ function mergedTree(name) {
     return d;
 }
 
+/**
+ * A worktree on a new branch pushed to origin with no commits of its own, as tools/worktree-new.sh leaves it.
+ * @param name the branch and directory name
+ * @returns the worktree
+ */
+function fresh(name) {
+    const d = dir(name);
+    git(root, "worktree", "add", "-q", "-b", name, d, "master");
+    git(d, "push", "-q", "-u", "origin", name);
+    return d;
+}
+
 const noClosed = () => new Map();
 const pass = (o = {}) =>
     cleanup({ root, apply: true, max: 50, recentHours: 0, home, log: () => {}, closedPulls: noClosed, ...o });
@@ -105,18 +117,55 @@ describe("worktree-cleanup", () => {
         assert.deepEqual(pass().removed, [d]);
     });
 
-    it("leaves alone a branch that is neither merged nor gone, and a fresh branch with no commits", () => {
+    it("leaves alone a branch that is neither merged nor gone", () => {
         const open = dir("open");
         git(root, "worktree", "add", "-q", "-b", "open", open, "master");
         put(join(open, "x.txt"), "x\n");
         git(open, "add", "-A");
         git(open, "commit", "-q", "-m", "feat: open");
         git(open, "push", "-q", "origin", "open");
-        git(root, "worktree", "add", "-q", "-b", "fresh", dir("fresh"), "master");
         const r = pass();
         assert.deepEqual(r.removed, []);
         assert.deepEqual(r.kept, {});
-        assert.match(r.text, /2 not finished/);
+        assert.match(r.text, /1 not finished/);
+    });
+
+    // 2026-11-29: 175 worktrees made by worktree-new.sh, pushed and never committed to were kept forever.
+    it("removes a clean worktree with no commits of its own, pushed and never committed to", () => {
+        const d = fresh("fresh");
+        put(join(d, "node_modules/x.js"), "ignored output\n");
+        const r = pass();
+        assert.deepEqual(r.removed, [d]);
+        assert.equal(git(root, "branch", "--list", "fresh"), "");
+    });
+
+    it("keeps a worktree with no commits of its own and an untracked file", () => {
+        const d = fresh("fresh");
+        put(join(d, "notes.txt"), "mine\n");
+        assert.deepEqual(pass().kept, { [KEEP.dirty]: 1 });
+        assert.equal(existsSync(join(d, "notes.txt")), true);
+    });
+
+    // 2026-11-29: 28 taken markers of dead sessions held about 89 GB.
+    it("a dead session's taken marker no longer keeps a finished worktree; a live one's still does", () => {
+        const dead = fresh("dead");
+        const live = mergedTree("live");
+        const start = readFileSync("/proc/self/stat", "utf8").split(") ")[1].split(" ")[19];
+        const session = { sessionId: "s-live", pid: process.pid, procStart: start };
+        put(join(home, ".claude/sessions/1.json"), JSON.stringify(session));
+        put(
+            join(home, ".claude/sessions/2.json"),
+            JSON.stringify({ sessionId: "s-dead", pid: process.pid, procStart: "1" }),
+        );
+        const marker = (s, b) => `pipeline-round: taken by session ${s}, branch ${b}, worktree .worktrees/${b} -- why`;
+        put(
+            join(root, "tmp/issue-round/state.json"),
+            JSON.stringify({ m: [marker("s-dead", "dead"), marker("s-live", "live")] }),
+        );
+        const r = pass();
+        assert.deepEqual(r.removed, [dead]);
+        assert.deepEqual(r.kept, { [KEEP.held]: 1 });
+        assert.equal(existsSync(live), true);
     });
 
     it("keeps a merged worktree with untracked files", () => {
@@ -157,7 +206,12 @@ describe("worktree-cleanup", () => {
         put(join(home, ".servherd/pm2/pids/servherd-up-3.pid"), String(process.pid));
         const servers = [{ cwd: join(served, "pkg"), pm2Name: "servherd-up" }];
         put(join(home, ".servherd/registry.json"), JSON.stringify({ servers }));
-        put(join(root, "tmp/pipeline-round/state.json"), '{"m":"taken branch taken, session x"}');
+        const start = readFileSync("/proc/self/stat", "utf8").split(") ")[1].split(" ")[19];
+        put(
+            join(home, ".claude/sessions/1.json"),
+            JSON.stringify({ sessionId: "x", pid: process.pid, procStart: start }),
+        );
+        put(join(root, "tmp/pipeline-round/state.json"), '{"m":"taken by session x, branch taken, worktree w"}');
         const r = pass();
         assert.deepEqual(r.removed, []);
         assert.deepEqual(r.kept, { [KEEP.tool]: 2, [KEEP.locked]: 1, [KEEP.held]: 1 });

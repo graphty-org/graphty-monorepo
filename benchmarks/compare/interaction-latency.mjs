@@ -760,9 +760,10 @@ function whereIs(page, id) {
 function emptyPoint(page, nodesOnly = false) {
     return page.evaluate((nodesOnly) => {
         const el = document.querySelector("graphty-element");
-        const { free, rect: r } = globalThis.__lat.cover({ edges: !nodesOnly });
+        // Nodes only: any point outside every node's drawn disk, however close (a zoomed-in layout leaves little else).
+        const { free, rect: r } = globalThis.__lat.cover(nodesOnly ? { pad: 0 } : { edges: true });
         let picks = 0;
-        for (const p of free(6, 40)) {
+        for (const p of nodesOnly ? free(1, 30) : free(6, 40)) {
             if (++picks > 40) break;
             if (el.elementAt(p) !== null || el.groupOutlineAt?.(p)) continue;
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);

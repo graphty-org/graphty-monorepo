@@ -982,19 +982,23 @@ function WeightLine({ page, draft, table }: PartProps & { draft: LoadDraft; tabl
 }
 
 /**
- * The edge table whose weight Higher means describes: the one the reader can change that has a
- * weight column.
+ * The edge table whose weight Higher means describes: the table on screen when it is an edge table
+ * the reader can change with a weight column, else the first such table (the node table on screen
+ * leaves its edge table's meaning reachable).
  * @param page - The page state
  * @param draft - The draft
  * @returns The table, or undefined
  */
 function weightTable(page: LoadDraftState, draft: LoadDraft | null): DraftTable | undefined {
-    return draft?.tables.find(
-        (table) =>
-            !table.fixed &&
-            rowsAreOf(draft, table, page.choices) === "edges" &&
-            weightHolder(draft, table, page.choices) !== undefined,
-    );
+    if (draft === null) {
+        return undefined;
+    }
+    const weighted = (table: DraftTable): boolean =>
+        !table.fixed &&
+        rowsAreOf(draft, table, page.choices) === "edges" &&
+        weightHolder(draft, table, page.choices) !== undefined;
+    const shown = draft.tables.find((each) => each.id === page.tableId) ?? draft.tables.at(0);
+    return shown !== undefined && weighted(shown) ? shown : draft.tables.find((table) => weighted(table));
 }
 
 /**

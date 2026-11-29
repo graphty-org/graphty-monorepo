@@ -310,6 +310,9 @@ const config: KnipConfig = {
                 "test/**/*.test.ts",
                 "test/**/*.ts",
                 "stories/**/*.stories.ts",
+                // the shader lab Storybook (.storybook-shader-lab/), whose stories end in .story.ts
+                "stories/shader-lab/**/*.story.ts",
+                ".storybook-shader-lab/*.ts",
                 "scripts/**/*.{ts,js}",
                 ".storybook/*.js",
             ],

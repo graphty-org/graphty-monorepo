@@ -20,6 +20,6 @@
             "@graphty/graphty-element/*": ["./*.ts"]
         }
     },
-    "include": ["**/*.ts", ".storybook/**/*.ts"],
+    "include": ["**/*.ts", ".storybook/**/*.ts", ".storybook-shader-lab/**/*.ts"],
     "exclude": ["tmp/**/*", "dist/**/*", "vitest.config.ts", "vite.config.ts"]
 }

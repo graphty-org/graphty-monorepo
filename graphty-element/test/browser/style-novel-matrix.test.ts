@@ -126,6 +126,9 @@ type NodeFields = DrawnNode<AbstractMesh> & {
     shapeTextLabels?: { labelMesh: Mesh | null }[];
     isSelected(): boolean;
     isPinned(): boolean;
+    /** Whether a batch draws the node: reading its `mesh` then gives it a mesh of its own from then on. */
+    drawnInBatch: boolean;
+    drawnWorldPosition: Vector3;
 };
 
 const ASSETS: Assets = {
@@ -456,6 +459,18 @@ function nodeOf(m: Mounted, id: string): NodeFields | undefined {
 }
 
 /**
+ * A node's own mesh, without making one: reading `Node.mesh` on a row a batch draws gives that node a mesh of its own
+ * from then on, outside any frame, and the next draw is no longer the one that was measured (issue #10684).
+ * @param m - The element.
+ * @param id - The node.
+ * @returns Its mesh, or null when it has none or a batch draws it.
+ */
+function ownMeshOf(m: Mounted, id: string): AbstractMesh | null {
+    const node = nodeOf(m, id);
+    return node === undefined || node.drawnInBatch ? null : node.mesh;
+}
+
+/**
  * Every mesh a node draws, by part, its labels included. A node's mesh fields do not always name meshes drawn round
  * that node (node a's `halo` field was seen holding the halo drawn round node c, which shares its look), so each mesh
  * is given to the node whose center is nearest its own.
@@ -469,7 +484,7 @@ function partsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     // frame it was not asked about yet)
     const centers = new Map(
         ids.map((n) => {
-            const body = nodeOf(m, n)?.mesh ?? null;
+            const body = ownMeshOf(m, n);
             // a hidden node's disabled body is drawn nowhere: it must not win the meshes of a node drawn at its place
             const hull = body === null || !body.isEnabled() ? [] : hullOf(m, body);
             return [
@@ -515,14 +530,15 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     if (node === undefined) {
         return parts;
     }
-    const drawn = new Set(drawnMeshes(node));
+    // a row a batch draws has no meshes of its own; its labels are still its own
+    const drawn = new Set(node.drawnInBatch ? [] : drawnMeshes(node));
     const put = (part: string, mesh: AbstractMesh | null | undefined): void => {
         if (mesh !== null && mesh !== undefined && drawn.has(mesh)) {
             parts.set(part, [...(parts.get(part) ?? []), mesh]);
             drawn.delete(mesh);
         }
     };
-    put("fill", node.mesh);
+    put("fill", ownMeshOf(m, id));
     put("border", node.border);
     put("outer", node.outerBorder);
     put("underlay", node.underlay);
@@ -539,7 +555,7 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     }
     // a model's meshes hang under the body
     const listed = new Set([...parts.values()].flat());
-    for (const child of node.mesh?.getChildMeshes(false) ?? []) {
+    for (const child of ownMeshOf(m, id)?.getChildMeshes(false) ?? []) {
         if (
             !listed.has(child) &&
             child.isEnabled() &&
@@ -1172,7 +1188,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     // checks on the element itself
     checks.push(...finiteChecks(m));
     // the scene is the one the case asks for: node b where its overlap puts it (a suite check, not an element one)
-    const bMesh = nodeOf(m, "b")?.mesh ?? null;
+    const bMesh = ownMeshOf(m, "b");
     if (bMesh !== null && row.motion === "fixed" && row.view === "3d") {
         const want = placeOfB(row);
         const got = bMesh.getAbsolutePosition();
@@ -1641,7 +1657,7 @@ function borderWidthPx(m: Mounted, row: Row, id: string): number {
     }
     const amplitude = row.border === "zigzag" || row.border === "sinewave" ? 2 : 1;
     return (
-        0.3 * PER_SIZE * sizeOfRow(row) * pixelsPerWorld(m, nodeOf(m, id)?.mesh?.getAbsolutePosition()) * amplitude + 1
+        0.3 * PER_SIZE * sizeOfRow(row) * pixelsPerWorld(m, nodeOf(m, id)?.drawnWorldPosition) * amplitude + 1
     );
 }
 

@@ -18,6 +18,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
+import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
@@ -205,7 +206,7 @@ describe("a style layer's workspace", () => {
             return found;
         });
         assert.notInclude(card.textContent, "Passes none");
-        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "All nodes", exact: true }));
+        await userEvent.click(cardLocator(card).getByRole("button", { name: "All nodes", exact: true }));
         await within(card).findByRole("button", { name: "No nodes" });
         await waitFor(() => {
             assert.include(card.textContent, "Passes none", "Keep from nothing keeps nothing");

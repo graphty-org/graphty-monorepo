@@ -127,8 +127,7 @@ export const MembersOfRow: Story = {
     play: async ({ canvasElement }) => {
         await loadAndRun(canvasElement);
         await press(canvasElement, "tab", "Louvain");
-        await press(canvasElement, "button", "Group 1 options");
-        await userEvent.click(await body().findByRole("menuitem", { name: "Show members in table" }));
+        await press(canvasElement, "button", "Show members of Group 1 in table");
         const table = await dock(canvasElement);
         await expect(await table.findByText("Louvain: Group 1", {})).toBeVisible();
         await expect(await table.findByText("6 nodes", {})).toBeVisible();
@@ -144,16 +143,6 @@ export const Columns: Story = {
         const table = await dock(canvasElement);
         await expect(table.getByRole("button", { name: /^Columns: (\d+) of \1$/ })).toBeVisible();
         await expect(await body().findByRole("menuitemcheckbox", { name: "PageRank" })).toBeVisible();
-    },
-};
-
-/** The options menu open, with Export... (`#/table-dock/table-options`). */
-export const TableOptions: Story = {
-    args: { initialState: OPEN },
-    play: async ({ canvasElement }) => {
-        await loadAndRun(canvasElement);
-        await press(canvasElement, "button", "Table options");
-        await expect(await body().findByRole("menuitem", { name: "Export..." })).toBeVisible();
     },
 };
 

@@ -721,6 +721,23 @@ function edgeTarget(page, skip = 0) {
 // ------------------------------------------------------------------ the interactions
 
 /**
+ * Moves a node target to where the node is drawn now. While a layout still runs (the graphty app's force layout on a
+ * 50,000-node file runs on for minutes after the file opens) a node drifts about a pixel a second, and a node drawn
+ * a fraction of a pixel across is gone from a place read seconds before (issue #10553).
+ * @param {import("playwright").Page} page - The page.
+ * @param {{x: number, y: number, id: string}} t - The node, updated in place.
+ */
+async function retarget(page, t) {
+    const now = await page.evaluate((id) => {
+        const el = document.querySelector("graphty-element");
+        const p = el.nodeScreenPosition(id);
+        const r = el.getBoundingClientRect();
+        return p?.visible ? { x: r.left + p.x, y: r.top + p.y } : null;
+    }, t.id);
+    if (now) Object.assign(t, now);
+}
+
+/**
  * Moves onto a point, untimed, until the element says the pointer is over `id`.
  * @param {import("playwright").Page} page - The page.
  * @param {{x: number, y: number, id: string}} t - The node.
@@ -728,6 +745,7 @@ function edgeTarget(page, skip = 0) {
 // The untimed set-up steps throw when they did not reach their state, so a case whose set-up failed (a click the
 // element dropped on a slow frame) reads as a set-up error, not as a slow or timed-out input.
 async function hoverUntimed(page, t) {
+    await retarget(page, t);
     await page.mouse.move(t.x, t.y);
     if (!(await until(page, "String(el.session.selection.hovered) === p.id", { id: t.id }, 600)))
         throw new Error(`set-up: the pointer on node ${t.id} did not hover it`);
@@ -1141,6 +1159,7 @@ const ELEMENT = [
             await page.mouse.move(ctx.empty.x, ctx.empty.y);
             await until(page, "el.session.selection.hovered === null");
             await frames(page, 2);
+            await retarget(page, t);
             return timed(
                 page,
                 {

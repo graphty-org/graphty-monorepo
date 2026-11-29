@@ -682,6 +682,8 @@ describe("the novel sweep's measures, as the sweep's triage corrected them", () 
         assert.isTrue(screenSizeApplies({ ...base, view: "3d", meshDetail: "full", roll: "1.5708" }));
         assert.isFalse(screenSizeApplies({ ...base, view: "2d", meshDetail: "3", angle: "2" }));
         assert.isTrue(screenSizeApplies({ ...base, view: "2d", meshDetail: "3", angle: "8" }));
+        // low detail is an icosahedron: no vertex on the vertical, 0.85 of the diameter tall however it is turned
+        assert.isFalse(screenSizeApplies({ ...base, view: "3d", meshDetail: "low", roll: "0" }));
     });
 
     it("models the 2D halo's lift toward the camera from the drawn body's front and depth scale", () => {

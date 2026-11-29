@@ -2240,7 +2240,8 @@ export function sizeZeroBodyApplies(row: Readonly<Row>, extra: Readonly<Extra>):
  * (image-shape-none draws a fitted flat square instead), whose poles lie on the screen's vertical. A sphere of few
  * segments (meshDetail other than full) has rings every 180 / (segments + 2) degrees, so rolled off the vertical its
  * extent there is r x sin(k x 180 / (segments + 2)), not the diameter: it is read only unrolled (3D roll 0 or pi; 2D
- * angle 0 or 8, cameraOfRow's rolls 0 and pi).
+ * angle 0 or 8, cameraOfRow's rolls 0 and pi). meshDetail low draws an icosahedron (NodeMesh.createSphere), which has no
+ * vertex on the vertical: its vertices reach phi / sqrt(1 + phi^2) = 0.85 of the radius there, so it is not read.
  * @param row - The row.
  * @returns Whether to read it.
  */
@@ -2256,6 +2257,7 @@ export function screenSizeApplies(row: Readonly<Row>): boolean {
         row.offCanvas === "centered" &&
         ["1", "0.05"].includes(row.size) &&
         row.planar !== "true" &&
+        row.meshDetail !== "low" &&
         (row.meshDetail === "full" || unrolled)
     );
 }

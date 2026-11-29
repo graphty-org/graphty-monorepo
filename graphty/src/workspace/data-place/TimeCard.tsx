@@ -78,21 +78,28 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                 <ControlSection label="Time" collapsible={false} headingLevel={3}>
                     <Stack gap={4}>
                         {/* The time field is set in one place, Data > Fields, with its unit: this opens it there. */}
-                        <Input.Wrapper size="xs" label="Time field" labelElement="div" labelProps={{ id: fieldName }}>
-                            <Button
-                                size="compact-xs"
-                                variant="default"
-                                fullWidth
-                                justify="flex-start"
-                                aria-labelledby={fieldName}
-                                aria-description={designated?.start ?? "None"}
-                                onClick={() => {
-                                    store.set({ page: "panels", place: "data", fieldsEntry: `${side}:time` });
-                                }}
+                        <FieldRow>
+                            <Input.Wrapper
+                                size="xs"
+                                label="Time field"
+                                labelElement="div"
+                                labelProps={{ id: fieldName }}
                             >
-                                {designated?.start ?? "None"}
-                            </Button>
-                        </Input.Wrapper>
+                                <Button
+                                    size="compact-xs"
+                                    variant="default"
+                                    fullWidth
+                                    justify="flex-start"
+                                    aria-labelledby={fieldName}
+                                    aria-description={designated?.start ?? "None"}
+                                    onClick={() => {
+                                        store.set({ page: "panels", place: "data", fieldsEntry: `${side}:time` });
+                                    }}
+                                >
+                                    {designated?.start ?? "None"}
+                                </Button>
+                            </Input.Wrapper>
+                        </FieldRow>
                         <FieldRow>
                             <PanelField
                                 label="Step"

@@ -294,10 +294,8 @@ const RADIUS_SLICES = 128;
 
 /** What {@link nearRayScan} keeps between checks of one scene. */
 interface NearRayState {
-    /** The nodes whose radius is being measured, a slice a check. */
-    nodes: FrozenNode[];
-    /** The next of them to measure. */
-    next: number;
+    /** The pass over the nodes measuring their radius, a slice a check; null between passes. */
+    pass: Iterator<FrozenNode> | null;
     /** The largest radius of the last whole pass over the nodes. */
     widest: number;
     /** The largest radius of this pass so far. */
@@ -326,20 +324,22 @@ const nearRayStates = new WeakMap<Scene, NearRayState>();
 function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
     let state = nearRayStates.get(scene);
     if (state === undefined) {
-        state = { nodes: [], next: 0, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        state = { pass: null, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
         nearRayStates.set(scene, state);
     }
 
-    if (state.next >= state.nodes.length) {
-        state.widest = state.widestSoFar;
-        state.widestSoFar = 0;
-        state.nodes = [...rows.nodes()];
-        state.next = 0;
-    }
+    const positions = rows.positions();
+    state.pass ??= rows.nodes()[Symbol.iterator]();
+    for (let left = Math.ceil(positions.length / 3 / RADIUS_SLICES); left > 0; left--) {
+        const next = state.pass.next();
+        if (next.done === true) {
+            state.widest = state.widestSoFar;
+            state.widestSoFar = 0;
+            state.pass = null;
+            break;
+        }
 
-    const end = Math.min(state.nodes.length, state.next + Math.ceil(state.nodes.length / RADIUS_SLICES));
-    for (; state.next < end; state.next++) {
-        state.widestSoFar = Math.max(state.widestSoFar, state.nodes[state.next]?.drawnBoundingRadius ?? 0);
+        state.widestSoFar = Math.max(state.widestSoFar, next.value.drawnBoundingRadius);
     }
 
     const reach = Math.max(state.widest, state.widestSoFar) * BOUND_PAD;
@@ -349,7 +349,6 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     const { origin, direction } = state.ray;
     const o = Vector3.TransformCoordinates(origin, state.inverse);
     const d = Vector3.TransformNormal(direction, state.inverse).normalize();
-    const positions = rows.positions();
     const near: NearNode[] = [];
     for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
         const cx = (positions[at] ?? 0) - o.x;

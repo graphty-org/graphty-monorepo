@@ -761,7 +761,7 @@ function emptyPoint(page) {
         const el = document.querySelector("graphty-element");
         const { free, rect: r } = globalThis.__lat.cover({ edges: true });
         let picks = 0;
-        for (const p of free(6, 20)) {
+        for (const p of free(6, 40)) {
             if (++picks > 40) break;
             if (el.elementAt(p) !== null || el.groupOutlineAt?.(p)) continue;
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
@@ -777,8 +777,8 @@ function emptyPoint(page) {
  * chord) for the points farthest from any drawn node; the clearest are confirmed by a pick, up to 60 picks. A dense
  * drawing has no edge middle clear of nodes, but most have some stretch of an edge that is.
  */
-function edgeTargets(page, k = 2) {
-    return page.evaluate((k) => {
+async function edgeTargets(page, k = 2) {
+    const r = await page.evaluate((k) => {
         const el = document.querySelector("graphty-element");
         const { clear, at, rect: r } = globalThis.__lat.cover();
         const inside = (p) => p.x >= 20 && p.y >= 20 && p.x <= r.width - 20 && p.y <= r.height - 20;
@@ -806,16 +806,59 @@ function edgeTargets(page, k = 2) {
         }
         cands.sort((x, y) => y.c - x.c);
         const out = [];
-        let picks = 0;
-        for (const p of cands) {
-            if (out.length >= k || ++picks > 60) break;
+        const missed = [];
+        const apart = (p) => out.every((o) => Math.hypot(o.x - r.left - p.x, o.y - r.top - p.y) >= 20);
+        const picked = (p) => {
             const hit = el.elementAt({ x: p.x, y: p.y });
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
-            if (hit?.kind === "edge" && String(hit.id) === p.id && (top === el || el.contains(top)))
-                out.push({ id: p.id, x: r.left + p.x, y: r.top + p.y });
+            if (hit?.kind === "edge" && String(hit.id) === p.id && (top === el || el.contains(top))) return true;
+            missed.push(hit?.kind ?? "nothing");
+            return false;
+        };
+        const tried = cands.slice(0, 60);
+        for (const p of tried) {
+            if (out.length >= k) break;
+            if (apart(p) && picked(p)) out.push({ id: p.id, x: r.left + p.x, y: r.top + p.y });
         }
-        return out;
+        const picks = missed.length + out.length;
+        // Why a search came up short, for the run's log: how many edges had a clear stretch, and what the picks hit.
+        const rest = cands.slice(0, 200).map((p) => ({ x: r.left + p.x, y: r.top + p.y }));
+        return { out, rest, why: { found: out.length, clear: cands.length, picks, missed } };
     }, k);
+    const out = await hoverEdges(page, r.out, r.rest, k);
+    if (out.length < k) console.log("edge search came up short", JSON.stringify(r.why));
+    return out;
+}
+
+/**
+ * Adds to `out` up to `k` edges found by hovering the clearest edge points `rest` (up to 8 tries).
+ * A pick may not name an edge the pointer does hover (on the batched path a pick before the edge ID target has read
+ * the point walks only built edges): these points are tried as a reader finds an edge, by moving the pointer there
+ * and taking the edge the element says it hovers.
+ */
+async function hoverEdges(page, out, rest, k) {
+    // Two targets a few px apart would be the same place to a press: each new one at least 20 px from the others.
+    const apart = (p) => out.every((o) => Math.hypot(o.x - p.x, o.y - p.y) >= 20);
+    let tries = 0;
+    for (const p of rest) {
+        if (out.length >= k || tries >= 8) break;
+        if (!apart(p)) continue;
+        tries++;
+        await page.evaluate(() => {
+            globalThis.__edgeHover = null;
+            document
+                .querySelector("graphty-element")
+                .addEventListener("graphty-edge-hover", (e) => (globalThis.__edgeHover ??= e.detail?.edgeId), {
+                    once: true,
+                });
+        });
+        await page.mouse.move(p.x, p.y);
+        await until(page, "globalThis.__edgeHover !== null", {}, 10);
+        const id = await page.evaluate(() => globalThis.__edgeHover);
+        if (id !== null && id !== undefined && !out.some((o) => o.id === String(id)))
+            out.push({ id: String(id), ...p });
+    }
+    return out;
 }
 
 // ------------------------------------------------------------------ the interactions

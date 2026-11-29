@@ -946,6 +946,7 @@ export type Channel =
     | "node.stripeSize"
     | "node.stripeFrame"
     | "node.chartKind"
+    | "node.chartPlace"
     | "node.chartValues"
     | "node.chartColors"
     | "node.chartMin"

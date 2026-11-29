@@ -155,6 +155,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     name: "Chart",
                     main: ["node.chartKind", "node.chartValues", "node.chartColors"],
                     tail: [
+                        "node.chartPlace",
                         "node.chartMin",
                         "node.chartMax",
                         "node.chartHorizontal",

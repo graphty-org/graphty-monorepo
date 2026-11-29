@@ -4,7 +4,7 @@
  */
 
 /** How long a load reads chunks before it lets a frame be drawn. */
-export const LOAD_SLICE_MS = 50;
+const LOAD_SLICE_MS = 50;
 
 /**
  * Whether a frame is coming: a render loop runs in a window that shows.

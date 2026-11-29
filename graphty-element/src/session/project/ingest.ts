@@ -2568,6 +2568,16 @@ export class Ingest<K extends KnownEdge> {
             // Nothing is written once the load has been canceled: its writes are being
             // taken back, and a chunk written after that would outlive them.
             signal?.throwIfAborted();
+            // A frame between chunks, so the first chunk's nodes are drawn before the rest are
+            // written. Taken before the next chunk rather than after each one: after the last there
+            // is nothing left to draw ahead of, and the load ends at once.
+            if (progress.chunks > start.chunks) {
+                const pause = this.host.betweenChunks?.(progress.chunks);
+                if (pause !== undefined) {
+                    await pause;
+                    signal?.throwIfAborted();
+                }
+            }
             // BEFORE this chunk's edges, every time: the builder accepts a direction only
             // while it holds none. Read per chunk rather than once before the loop because
             // a source parses nothing until its first chunk is pulled, so before the loop
@@ -2594,11 +2604,6 @@ export class Ingest<K extends KnownEdge> {
             load.onChunk(progress);
             this.host.loadProgress(progress);
             this.host.progress?.(loadProgressChange(progress, "progress"));
-            // A frame between chunks: the first chunk's nodes are drawn before the rest are read.
-            const pause = this.host.betweenChunks?.(progress.chunks);
-            if (pause !== undefined) {
-                await pause;
-            }
         }
     }
 

@@ -130,14 +130,21 @@ describe("the Data place's inputs follow the input rules", () => {
         // Higher means: grouped buttons showing the element's default (not stated) until one is picked.
         const meaning = within(fields()).getByRole("radiogroup", { name: "Higher means, edge weight" });
         assert.isTrue(within(meaning).getByRole<HTMLInputElement>("radio", { name: "None" }).checked);
-        await userEvent.click(page.elementLocator(meaning).getByText("farther", { exact: true }));
+        await userEvent.click(
+            page.getByRole("radiogroup", { name: "Higher means, edge weight", exact: true }).getByText("farther", {
+                exact: true,
+            }),
+        );
         await waitFor(() => {
             assert.strictEqual(session.config.data.knownFields.edgeWeightMeaning, "distance");
         });
 
         // Direction: grouped buttons, writing the graph's direction.
         const direction = within(fields()).getByRole("radiogroup", { name: "Direction" });
-        await userEvent.click(page.elementLocator(direction).getByText("Directed", { exact: true }));
+        assert.isTrue(within(direction).getByRole<HTMLInputElement>("radio", { name: "Auto" }).checked);
+        await userEvent.click(
+            page.getByRole("radiogroup", { name: "Direction", exact: true }).getByText("Directed", { exact: true }),
+        );
         await waitFor(() => {
             assert.strictEqual(session.config.data.directed, true);
         });

@@ -154,9 +154,8 @@ const chosen = (section: Within, name: string): string | undefined =>
  * @param option - the choice's words.
  */
 async function chooseButton(section: Within, name: string, option: string): Promise<void> {
-    await userEvent.click(
-        page.elementLocator(section.getByRole("radiogroup", { name })).getByText(option, { exact: true }),
-    );
+    section.getByRole("radiogroup", { name });
+    await userEvent.click(page.getByRole("radiogroup", { name, exact: true }).getByText(option, { exact: true }));
 }
 
 /**

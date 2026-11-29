@@ -22,7 +22,7 @@ import type { Xyz } from "./edgeRoute";
 import { batchUploadFrames, type EdgeAgeState, type RangedUploads } from "./FrameRoster";
 import { ParkedSlots } from "./ParkedSlots";
 import { discreteMeshCount } from "./PatternedLineMesh";
-import { curveShape, type CurveSpan } from "./pulledCurve";
+import { curveShape, type CurveSpan, MAX_PIECES } from "./pulledCurve";
 
 /** Floats in one 4x4 world matrix, which is what a thin-instance slot holds. */
 const FLOATS_PER_MATRIX = 16;
@@ -35,6 +35,9 @@ const FLOATS_PER_SLOT = JOIN_FLOATS_PER_PIECE;
  * a pattern's above 0.
  */
 const CURVE_MARK = -1;
+
+/** A curve run's template copies are a multiple of this, so a curve's piece count moving by one rarely rebuilds it. */
+const COPY_STEP = 8;
 
 /** Slots a new batch starts with, before the first doubling. */
 const INITIAL_SLOTS = 32;
@@ -224,14 +227,15 @@ export class EdgeLineBatch {
     /** Whether a slot here may draw a whole lone curve ({@link EdgeLineBatch.placeCurve}). */
     readonly drawsCurves: boolean;
 
-    /** Whether the mesh has the curve run's template yet: given it when the first curve is placed. */
-    private curveTemplate = false;
+    /** The copies of the join template the mesh draws each slot with (`CustomLineRenderer.setCurveTemplate`). */
+    private copies = 1;
 
     /**
-     * Slots drawing a whole curve ({@link EdgeLineBatch.isCurve}): at 0 the next upload gives the mesh back its one-piece
-     * template, so the batch's other slots stop running the curve's copies once its last curve leaves (#10423).
+     * Slots drawing a whole curve ({@link EdgeLineBatch.isCurve}), by the pieces each draws: each upload fits the
+     * template to the longest ({@link EdgeLineBatch.fitCurveTemplate}), so every slot of a batch, straight or a
+     * curve's piece, runs as many copies as its longest curve needs, not {@link MAX_PIECES} (#10423).
      */
-    private curves = 0;
+    private readonly curvePieces = new Uint32Array(MAX_PIECES + 1);
 
     /** Every slot, live or free, packed end to end, {@link EdgeLineBatch.stride} floats each. */
     private slots: Float32Array;
@@ -575,12 +579,9 @@ export class EdgeLineBatch {
         // A slot the visibility mask parked stays parked, holding the placement it will be shown at.
         const { stride } = this;
         const parked = from.isParked(index);
-        const was = this.isCurve(slot);
+        const was = this.piecesOf(slot);
         this.slots.set(from.placementOf(index), slot * stride);
         this.recount(slot, was);
-        if (from.isCurve(index)) {
-            this.takeCurveTemplate();
-        }
         if (this.statics !== null && from.statics !== null) {
             this.writeStatic(slot, from.statics.subarray(index * EDGE_STATIC_FLOATS, (index + 1) * EDGE_STATIC_FLOATS));
         }
@@ -836,9 +837,8 @@ export class EdgeLineBatch {
             return;
         }
 
-        this.takeCurveTemplate();
         this.forget(index);
-        const was = this.isCurve(index);
+        const was = this.piecesOf(index);
         const [shape0, shape1, shape2] = curveShape(span);
         const at = index * this.stride;
         const s = this.slots;
@@ -863,15 +863,29 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Keep {@link EdgeLineBatch.curves} after a write to one slot.
+     * Keep {@link EdgeLineBatch.curvePieces} after a write to one slot.
      * @param index - The slot written.
-     * @param was - Whether it drew a whole curve before the write.
+     * @param was - The pieces its whole curve drew before the write ({@link EdgeLineBatch.piecesOf}).
      */
-    private recount(index: number, was: boolean): void {
-        const now = this.isCurve(index);
+    private recount(index: number, was: number): void {
+        const now = this.piecesOf(index);
         if (now !== was) {
-            this.curves += now ? 1 : -1;
+            if (was > 0) {
+                this.curvePieces[was]--;
+            }
+            if (now > 0) {
+                this.curvePieces[now]++;
+            }
         }
+    }
+
+    /**
+     * The pieces a slot's whole curve draws ({@link EdgeLineBatch.placeCurve}).
+     * @param index - The slot.
+     * @returns Its pieces, or 0 for a slot that draws no whole curve.
+     */
+    private piecesOf(index: number): number {
+        return this.isCurve(index) ? Math.min(MAX_PIECES, this.slots[index * this.stride + 8]) : 0;
     }
 
     /**
@@ -884,21 +898,20 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Give the mesh back its one-piece template once no slot draws a curve ({@link EdgeLineBatch.curves}). Checked at
-     * each upload, not at each write: a curve placed again is released and placed in one frame.
+     * Give the mesh as many copies of the join template as its longest whole curve draws, rounded up to
+     * {@link COPY_STEP}, and one when it holds none ({@link EdgeLineBatch.curvePieces}). Checked at each upload, with
+     * the slots it draws, not at each write: a curve placed again is released and placed in one frame.
      */
-    private dropCurveTemplate(): void {
-        if (this.curveTemplate && this.curves === 0) {
-            this.curveTemplate = false;
-            CustomLineRenderer.setCurveTemplate(this.mesh, 1);
+    private fitCurveTemplate(): void {
+        let longest = MAX_PIECES;
+        while (longest > 0 && this.curvePieces[longest] === 0) {
+            longest--;
         }
-    }
 
-    /** Give the mesh the curve run's template (`CustomLineRenderer.setCurveTemplate`) unless it has it. */
-    private takeCurveTemplate(): void {
-        if (!this.curveTemplate) {
-            this.curveTemplate = true;
-            CustomLineRenderer.setCurveTemplate(this.mesh);
+        const copies = longest === 0 ? 1 : Math.min(MAX_PIECES, Math.ceil(longest / COPY_STEP) * COPY_STEP);
+        if (copies !== this.copies) {
+            this.copies = copies;
+            CustomLineRenderer.setCurveTemplate(this.mesh, copies);
         }
     }
 
@@ -1108,7 +1121,7 @@ export class EdgeLineBatch {
             return;
         }
 
-        this.dropCurveTemplate();
+        this.fitCurveTemplate();
         this.followAges();
         const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
@@ -1490,7 +1503,7 @@ export class EdgeLineBatch {
         along: { readonly distance: number; readonly spacing: number; readonly total: number },
     ): void {
         this.forget(index);
-        const was = this.isCurve(index);
+        const was = this.piecesOf(index);
         const at = index * this.stride;
         const s = this.slots;
         prev.toArray(s, at);
@@ -1529,7 +1542,7 @@ export class EdgeLineBatch {
         const next = piece === pieces - 1 ? piece + 1 : piece + 2;
         const next2 = piece >= pieces - 2 ? next : piece + 3;
         this.forget(index);
-        const was = this.isCurve(index);
+        const was = this.piecesOf(index);
         const at = index * this.stride;
         const s = this.slots;
         for (let k = 0; k < 3; k++) {
@@ -1552,12 +1565,12 @@ export class EdgeLineBatch {
      * @param along.distance - How far along the edge the piece starts.
      * @param along.spacing - The pattern's spacing.
      * @param along.total - The whole edge's length along its pieces.
-     * @param was - Whether the slot drew a whole curve before the write.
+     * @param was - The pieces the slot's whole curve drew before the write ({@link EdgeLineBatch.piecesOf}).
      */
     private endPiece(
         index: number,
         along: { readonly distance: number; readonly spacing: number; readonly total: number },
-        was: boolean,
+        was: number,
     ): void {
         const at = index * this.stride;
         const s = this.slots;
@@ -1606,7 +1619,7 @@ export class EdgeLineBatch {
      * @param index - The slot.
      */
     private collapse(index: number): void {
-        const was = this.isCurve(index);
+        const was = this.piecesOf(index);
         this.slots.fill(0, index * this.stride, (index + 1) * this.stride);
         this.recount(index, was);
         this.matrices?.fill(0, index * FLOATS_PER_MATRIX, (index + 1) * FLOATS_PER_MATRIX);

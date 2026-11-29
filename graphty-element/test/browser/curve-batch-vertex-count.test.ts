@@ -118,6 +118,21 @@ function vertexWork(element: Graphty, batch: Mesh): { vertices: number; draws: n
     return { vertices, draws };
 }
 
+/**
+ * The copies of the join template a line batch draws each slot with: the most pieces any of its edges' curves draws,
+ * rounded up to a multiple of 8 (`EdgeLineBatch.fitCurveTemplate`, #10423).
+ * @param element - The element, every edge drawn in one batch.
+ * @returns The copies.
+ */
+function templateCopies(element: Graphty): number {
+    let longest = 0;
+    for (const edge of element.graph.getDataManager().edges.values()) {
+        longest = Math.max(longest, (edge.drawnCurve ?? []).length - 1);
+    }
+
+    return Math.ceil(longest / 8) * 8;
+}
+
 describe.each(RENDERERS)("a curve batch's vertex work on %s", (renderer) => {
     it("runs the join template's vertices once a piece, not its corners", async () => {
         const element = await curved(renderer);
@@ -185,7 +200,9 @@ describe.each(RENDERERS)("a line batch whose last curve left on %s", (renderer) 
         const [batch] = element.graph.scene.meshes.filter((mesh) => mesh.name.startsWith("edge-line")) as Mesh[];
         assert.isDefined(batch, "the curves are drawn from a line batch");
         const slots = batch.forcedInstanceCount;
-        assert.strictEqual(vertexWork(element, batch).vertices, slots * CURVE_STRIDE * JOIN_TEMPLATE_VERTICES);
+        const copies = templateCopies(element);
+        assert.isBelow(copies, CURVE_STRIDE, "no curve of the ring is cut into the most pieces");
+        assert.strictEqual(vertexWork(element, batch).vertices, slots * copies * JOIN_TEMPLATE_VERTICES);
 
         await element.session.styles.add({
             name: "straight",
@@ -202,5 +219,32 @@ describe.each(RENDERERS)("a line batch whose last curve left on %s", (renderer) 
         const { vertices, draws } = vertexWork(element, batch);
         assert.strictEqual(draws, 1, "the batch draws once a frame");
         assert.strictEqual(vertices, straight * JOIN_TEMPLATE_VERTICES, "one join template a slot");
+    });
+});
+
+describe.each(RENDERERS)("a straight line batch holding one self-loop on %s", (renderer) => {
+    // A self-loop is a lone curve drawn from one slot whatever its style, so a batch of straight lines took the curve's
+    // template the moment one loop joined it: every straight line ran 64 copies of the join template, 63 drawing
+    // nothing (#10423). The template now holds a copy a piece of the batch's longest curve, the loop's.
+    it("runs each slot as many copies as the loop has pieces, not 64", async () => {
+        const element = await curved(renderer, "objects", { "edge.curvature": false });
+        await element.session.data.addEdges([{ src: 0, dst: 0 }]);
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+
+        const batches = element.graph.scene.meshes.filter((mesh) => mesh.name.startsWith("edge-line")) as Mesh[];
+        assert.lengthOf(batches, 1, "the straight lines and the loop share one batch");
+        const [batch] = batches as [Mesh];
+        const loop = [...element.graph.getDataManager().edges.values()].find((edge) => edge.srcId === edge.dstId);
+        const pieces = (loop?.drawnCurve ?? []).length - 1;
+        assert.isAtLeast(pieces, 2, "the loop is drawn as a curve");
+
+        const slots = batch.forcedInstanceCount;
+        assert.isAtLeast(slots, EDGES.length + 1, "every edge has a slot");
+        const copies = Math.ceil(pieces / 8) * 8;
+        assert.isBelow(copies, CURVE_STRIDE, "a loop is cut into fewer than the most pieces");
+        const { vertices, draws } = vertexWork(element, batch);
+        assert.strictEqual(draws, 1, "the batch draws once a frame");
+        assert.strictEqual(vertices, slots * copies * JOIN_TEMPLATE_VERTICES, "a copy a piece of the loop, a slot");
     });
 });

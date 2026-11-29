@@ -713,8 +713,9 @@ export class EdgeMesh {
 
     /**
      * Whether a plain 3D line's batch lets a slot draw a whole curve (`curveRun`, `EdgeLineBatch.placeCurve`, #10046).
-     * Once one slot of a batch draws a curve, the batch draws every slot from the curve's template of `MAX_PIECES`
-     * copies, so a slot laid as a run of a slot a piece costs 64 times its piece. Not for a style whose curves are
+     * Once one slot of a batch draws a curve, the batch draws every slot from the curve's template, a copy a piece of
+     * its longest curve (up to `MAX_PIECES`), so a slot laid as a run of a slot a piece costs up to 64 times its piece.
+     * Not for a style whose curves are
      * routed (`routed`): a center arc (`line.arcRadius`) or a line through bends is laid a slot a piece, and a batch of
      * them that took the template for its few lone curves drew some fifty times the vertices it needs.
      * @param style - The resolved style.

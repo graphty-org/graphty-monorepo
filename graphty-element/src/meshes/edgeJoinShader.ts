@@ -110,8 +110,9 @@ export const CURVE_RUN_SLOT_NAMES = ["slotPrev", "slotA", "slotB", "slotNext", "
 
 /**
  * A CURVE RUN (`EDGE_CURVE_RUN`, issue #10046): a curve drawn from ONE slot of a plain line batch, not a slot per
- * piece. The batch's template is then `MAX_PIECES` (64) copies of the join template, each vertex carrying its copy's
- * number (`curvePiece`), and the vertex shader draws piece `curvePiece` of the slot's curve: its six points are points
+ * piece. The batch's template is then copies of the join template, as many as its longest curve's pieces (up to
+ * `MAX_PIECES`, 64), each vertex carrying its copy's number (`curvePiece`), and the vertex shader draws piece
+ * `curvePiece` of the slot's curve: its six points are points
  * of the curve's cut path, from the slot's two centers and its span, by the very `pulledCurvePoint` a pulled curve
  * batch runs (`meshes/pulledCurve.ts`), so both render paths draw the same float32 points. A curve slot is marked by
  * a run spacing of -1 (a solid line's is 0): (source center, target center, (samples, first, pieces), (startAt,

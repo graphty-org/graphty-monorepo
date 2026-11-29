@@ -508,8 +508,24 @@ async function timed(page, spec, act) {
     await page.evaluate((a) => globalThis.__lat.arm(a), { capMs: CAP_MS, ...s });
     // A case that compares with the camera's step before the input needs two frames of it first.
     if (s.camTrack) await frames(page, 2);
+    const prof = process.env.LAT_CPU_PROFILE ? await page.context().newCDPSession(page) : null;
+    if (prof) {
+        await prof.send("Profiler.enable");
+        await prof.send("Profiler.setSamplingInterval", { interval: 200 });
+        await prof.send("Profiler.start");
+    }
     await act();
-    return page.evaluate(() => globalThis.__lat.result());
+    const r = await page.evaluate(() => globalThis.__lat.result());
+    if (prof) {
+        const { profile } = await prof.send("Profiler.stop");
+        mkdirSync(process.env.LAT_CPU_PROFILE, { recursive: true });
+        writeFileSync(
+            join(process.env.LAT_CPU_PROFILE, `${globalThis.__latCase ?? spec.type}-${Date.now()}.cpuprofile`),
+            JSON.stringify(profile),
+        );
+        await prof.detach();
+    }
+    return r;
 }
 const STATE_ONLY = new WeakSet();
 // A drag's moves after the first, which only crosses the drag threshold; a first move that timed out is kept, so a
@@ -2911,6 +2927,7 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
             return;
         }
         const t0 = Date.now();
+        globalThis.__latCase = `${inter.id}-${rep}`;
         const r = await inter.run(page, ctx, rep, cdp);
         if (ctx.moving) await markStill(page, r);
         recordRep(g, r);

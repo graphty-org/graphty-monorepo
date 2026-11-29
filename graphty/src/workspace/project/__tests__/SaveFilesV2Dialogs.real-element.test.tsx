@@ -45,6 +45,11 @@ async function start(): Promise<{ store: WorkspaceStore; session: GraphSession }
  * @returns the dialog.
  */
 async function saveAs(title: string): Promise<HTMLElement> {
+    // A Save as the test closed through the store leaves the page a moment later, and while it is
+    // there it keeps the command keys: wait until it is gone, so the dialog found is the key's.
+    await waitFor(() => {
+        assert.isNull(screen.queryByRole("dialog", { name: `Save ${title} as` }));
+    });
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${title} as` });
     await within(dialog).findByLabelText("Sections", { exact: true });
@@ -345,10 +350,11 @@ describe("version 2 Save as, Open and report dialogs", () => {
 
         const open = await pressOpen("bound.graphty.json", file);
         assert.isNotNull(await within(open).findByText(/^Written on other data/));
-        const bind = within(open).getByRole<HTMLInputElement>("switch", { name: "Bind to this data by key" });
-        await userEvent.click(
-            page.elementLocator(open).getByRole("switch", { name: "Bind to this data by key", exact: true }),
-        );
+        // The switch says which sections under its label, and Mantine's Switch reads that line as
+        // part of its name.
+        const name = /^Bind to this data by key Written on other data: View$/;
+        const bind = within(open).getByRole<HTMLInputElement>("switch", { name });
+        await userEvent.click(page.elementLocator(open).getByRole("switch", { name }));
         assert.isTrue(bind.checked);
 
         await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Cancel", exact: true }));

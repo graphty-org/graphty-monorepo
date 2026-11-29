@@ -6,7 +6,7 @@
  */
 
 import { AdvancedButton, Popout, PopoutManager } from "@graphty/compact-mantine";
-import { Menu, Modal, type ModalProps } from "@mantine/core";
+import { Menu, Modal, type ModalProps, useMantineTheme } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -108,6 +108,11 @@ export function AdvancedModal({
     };
     const more = <GLYPHS.more size={14} aria-hidden />;
     const single = advanced.length === 1 ? advanced[0] : undefined;
+    // Modal.Root reads the theme's ModalRoot defaults, not Modal's, so it would fade in and out
+    // over a dark backdrop where every other dialog appears at once over a clear one: hand it the
+    // theme's Modal defaults. A dialog still fading out also kept the page's command keys.
+    const themed = useMantineTheme().components.Modal as { defaultProps?: Partial<ModalProps> } | undefined;
+    const modal = themed?.defaultProps;
     return (
         <Modal.Root
             opened={opened}
@@ -116,8 +121,9 @@ export function AdvancedModal({
             centered={centered}
             // Esc closes the pop-over beside first; only a second Esc closes the dialog.
             closeOnEscape={!shown}
+            transitionProps={modal?.transitionProps}
         >
-            <Modal.Overlay />
+            <Modal.Overlay {...modal?.overlayProps} />
             <Modal.Content ref={dialog}>
                 <PopoutManager>
                     <Modal.Header>

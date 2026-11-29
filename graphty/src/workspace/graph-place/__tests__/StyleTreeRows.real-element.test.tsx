@@ -327,7 +327,7 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
             await page.viewport(width, height);
             const size = `${String(width)}x${String(height)}`;
             const menu = await rowMenu("Connections");
-            await within(menu).findByRole("menuitem", { name: /^Hide/ });
+            await within(menu).findByRole("menuitem", { name: "Rename" });
             await page.screenshot({ path: `${SHOTS}/tree-row-menu-${size}.png` });
             await userEvent.keyboard("{Escape}");
 

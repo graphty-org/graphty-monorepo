@@ -346,11 +346,6 @@ describe("web addresses in the Style tab, with node models", () => {
         const keep = await screen.findByRole("dialog", { name: "Save files from the web" });
         await userEvent.click(page.elementLocator(keep).getByText("Use URL", { exact: true }));
 
-        // The question took Save as's place: Save as is gone once its closing transition ends, so a
-        // Save as found after the keys below is one they opened.
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Save Models as" }));
-        });
         // A modal dialog keeps every command key: Save as does not reach the page behind it.
         await userEvent.keyboard("{Control>}{Shift>}s{/Shift}{/Control}");
         assert.isTrue(keep.isConnected, "the question is still asking");

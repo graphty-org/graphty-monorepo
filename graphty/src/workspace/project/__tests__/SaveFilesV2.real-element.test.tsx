@@ -40,6 +40,11 @@ async function openSample(): Promise<{ store: WorkspaceStore; session: GraphSess
  * @returns the dialog.
  */
 async function openSaveAs(): Promise<HTMLElement> {
+    // A Save as the test closed through the store leaves the page a moment later, and while it is
+    // there it keeps the command keys: wait until it is gone, so the dialog found is the key's.
+    await waitFor(() => {
+        assert.isNull(screen.queryByRole("dialog", { name: `Save ${SAMPLE} as` }));
+    });
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${SAMPLE} as` });
     await within(dialog).findByLabelText("Sections", { exact: true });
@@ -150,6 +155,9 @@ describe("version 2 save files", () => {
         assert.strictEqual((JSON.parse(style) as { kind: string }).kind, "graphty-style");
         assert.isFalse(session.project.dirty, "a copy changes nothing saved");
         store.set({ dialog: null });
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog"), "Save as is gone, so Open's key reaches the page");
+        });
 
         // The style file is added through its preview: what it is and what it adds.
         const layers = session.styles.list().length;
@@ -282,10 +290,11 @@ describe("version 2 save files", () => {
         const open = await openFile("friends.graphty.json", text);
         await commands.chooseNextFile("friends-new.csv", "text/csv", "source,target\nAva,Ben\nBen,Cara\n");
         // The referenced sources are behind "...", in a pop-over beside the dialog; each local one
-        // has its file picker.
+        // has its file picker. The sample's file also holds runs, so "..." opens a menu of the two.
         await userEvent.click(
             page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
         );
+        await userEvent.click(page.getByRole("menuitem", { name: "Referenced sources", exact: true }));
         const sources = await screen.findByRole("dialog", { name: "Referenced sources" });
         await userEvent.click(page.elementLocator(sources).getByRole("button", { name: "Locate...", exact: true }));
         await within(sources).findByText("friends-new.csv");

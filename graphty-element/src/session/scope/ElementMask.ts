@@ -135,7 +135,8 @@ export class ElementMask<TId> {
 
     /**
      * The rows of each rewrite since `movesFrom`, one entry per version, oldest first, or null when
-     * no rewrite has come since the last other write. Only a time window's slide rewrites.
+     * no rewrite has come since the last other write. A time window's slide, a load over the
+     * same rows and a fill log their rows here.
      */
     private moves: MaskRows[] | null = null;
 

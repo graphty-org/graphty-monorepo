@@ -1309,8 +1309,11 @@ export class UpdateManager implements Manager {
             return;
         }
 
-        // A time window's slide says which rows it moved, so a step costs those rows and not the
-        // graph. Anything else that moved a mask answers null here and walks, as below.
+        // An undo or redo of a filter step (`ElementMask.load`) and a fill with no filter
+        // (`ElementMask.fillAll`) say which rows they moved, so they cost those rows and not the
+        // graph. Anything else that moved a mask answers null here and walks, as below. A time
+        // window's slide never reaches this: it moves the in-window masks, and the element binds
+        // the drawn masks, since what lies outside a window is hidden or ghosted by style (#10578).
         const sameLook = this.appliedAnything && showContext === this.appliedShowContext && ghost === this.appliedGhost;
         const nodeRows = sameLook ? inRowOrder(nodeVisibility?.changedSince(this.appliedNodeVisibility) ?? null) : null;
         const edgeRows = sameLook ? inRowOrder(edgeVisibility?.changedSince(this.appliedEdgeVisibility) ?? null) : null;

@@ -508,8 +508,24 @@ async function timed(page, spec, act) {
     await page.evaluate((a) => globalThis.__lat.arm(a), { capMs: CAP_MS, ...s });
     // A case that compares with the camera's step before the input needs two frames of it first.
     if (s.camTrack) await frames(page, 2);
+    const prof = process.env.LAT_CPU_PROFILE ? await page.context().newCDPSession(page) : null;
+    if (prof) {
+        await prof.send("Profiler.enable");
+        await prof.send("Profiler.setSamplingInterval", { interval: 200 });
+        await prof.send("Profiler.start");
+    }
     await act();
-    return page.evaluate(() => globalThis.__lat.result());
+    const r = await page.evaluate(() => globalThis.__lat.result());
+    if (prof) {
+        const { profile } = await prof.send("Profiler.stop");
+        mkdirSync(process.env.LAT_CPU_PROFILE, { recursive: true });
+        writeFileSync(
+            join(process.env.LAT_CPU_PROFILE, `${globalThis.__latCase ?? spec.type}-${Date.now()}.cpuprofile`),
+            JSON.stringify(profile),
+        );
+        await prof.detach();
+    }
+    return r;
 }
 const STATE_ONLY = new WeakSet();
 // A drag's moves after the first, which only crosses the drag threshold; a first move that timed out is kept, so a
@@ -705,6 +721,23 @@ function edgeTarget(page, skip = 0) {
 // ------------------------------------------------------------------ the interactions
 
 /**
+ * Moves a node target to where the node is drawn now. While a layout still runs (the graphty app's force layout on a
+ * 50,000-node file runs on for minutes after the file opens) a node drifts about a pixel a second, and a node drawn
+ * a fraction of a pixel across is gone from a place read seconds before (issue #10553).
+ * @param {import("playwright").Page} page - The page.
+ * @param {{x: number, y: number, id: string}} t - The node, updated in place.
+ */
+async function retarget(page, t) {
+    const now = await page.evaluate((id) => {
+        const el = document.querySelector("graphty-element");
+        const p = el.nodeScreenPosition(id);
+        const r = el.getBoundingClientRect();
+        return p?.visible ? { x: r.left + p.x, y: r.top + p.y } : null;
+    }, t.id);
+    if (now) Object.assign(t, now);
+}
+
+/**
  * Moves onto a point, untimed, until the element says the pointer is over `id`.
  * @param {import("playwright").Page} page - The page.
  * @param {{x: number, y: number, id: string}} t - The node.
@@ -712,6 +745,7 @@ function edgeTarget(page, skip = 0) {
 // The untimed set-up steps throw when they did not reach their state, so a case whose set-up failed (a click the
 // element dropped on a slow frame) reads as a set-up error, not as a slow or timed-out input.
 async function hoverUntimed(page, t) {
+    await retarget(page, t);
     await page.mouse.move(t.x, t.y);
     if (!(await until(page, "String(el.session.selection.hovered) === p.id", { id: t.id }, 600)))
         throw new Error(`set-up: the pointer on node ${t.id} did not hover it`);
@@ -1125,6 +1159,7 @@ const ELEMENT = [
             await page.mouse.move(ctx.empty.x, ctx.empty.y);
             await until(page, "el.session.selection.hovered === null");
             await frames(page, 2);
+            await retarget(page, t);
             return timed(
                 page,
                 {
@@ -2587,8 +2622,11 @@ async function aimAt(page, id) {
     );
     return { id: hovered, x: u.x, y: u.y };
 }
+// Zoomed in on a moving graph, no point of the canvas may be clear of nodes and edges (ctx.empty is null): the pointer
+// then leaves the nodes by leaving the element, onto the page's margin or the page's top-left corner.
+const offNode = (ctx) => ctx.empty ?? ctx.outside ?? { x: 1, y: 1 };
 const awayFromNodes = async (page, ctx) => {
-    await page.mouse.move(ctx.empty.x, ctx.empty.y);
+    await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
     await until(page, "el.session.selection.hovered === null", {}, 60);
 };
 
@@ -2633,7 +2671,7 @@ const RUNNING = [
                     look: ctx.hoverRgb && { id: t.id, rgb: ctx.hoverRgb, absent: true },
                     capMs: 3000,
                 },
-                () => page.mouse.move(ctx.empty.x, ctx.empty.y),
+                () => page.mouse.move(offNode(ctx).x, offNode(ctx).y),
             );
         },
     },
@@ -2676,7 +2714,7 @@ const RUNNING = [
             const id = await page.evaluate(() =>
                 String(document.querySelector("graphty-element").session.selection.nodes[0]),
             );
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
             await frames(page, 2);
             return timed(
                 page,
@@ -2760,10 +2798,12 @@ function stats(xs) {
 
 function row(base, inter, samples, reps, extra = {}) {
     const flat = samples.flat().filter(Boolean);
-    // A repetition that timed out counts at its cap, so it raises the median and the 95th percentile instead of
-    // leaving them; a cell whose every repetition timed out reads as its cap, over every bar.
-    const ms = flat.map((r) => (r.timeout ? (r.capMs ?? CAP_MS) : r.ms));
+    // A repetition that hit the time limit measured nothing: it is counted in `timeouts`, never as a time, and a
+    // cell whose every repetition hit it is not measured. The cap is a time limit, not a latency (issue #10324).
+    const timedOut = flat.filter((r) => r.timeout);
+    const ms = flat.filter((r) => !r.timeout).map((r) => r.ms);
     const st = stats(ms);
+    const limit = Math.max(...timedOut.map((r) => r.capMs ?? CAP_MS));
     const med = (k) => stats(flat.map((r) => r[k]))?.median ?? null;
     const ends = new Set(flat.filter((r) => !r.timeout).map((r) => (r.noVisible ? "state" : (r.endsOn ?? "state"))));
     return {
@@ -2809,6 +2849,9 @@ function row(base, inter, samples, reps, extra = {}) {
         perceivable: st ? st.p95 > PERCEIVED_MS : null,
         raw: ms,
         rawState: flat.map((r) => r.stateMs ?? null),
+        ...(timedOut.length && !ms.length
+            ? { notMeasured: `every repetition hit the ${Math.round(limit / 1000)} s time limit` }
+            : {}),
         ...extra,
     };
 }
@@ -2822,7 +2865,7 @@ async function keepMoving(page, ctx) {
     await ctx.restartLayout?.();
     await frames(page, 3);
     if (!(await layoutMoving(page))) return false;
-    Object.assign(ctx, await pageContext(page, ctx));
+    await zoomUntilTargets(page, ctx);
     return true;
 }
 
@@ -2884,7 +2927,7 @@ function recordRep(g, r) {
     if ([r].flat().some((x) => x?.preTrue))
         g.errors.push("the result held before the input: the case's setup did not leave the state it needs");
     else if (r?.skip) g.skip = r.skip;
-    // A press that missed a moving node: a skipped sample, never a timeout at the cap.
+    // A press that missed a moving node: a skipped sample, never a time-limit stop.
     else if (r?.missed) g.missed++;
     else {
         g.samples.push(r);
@@ -2903,6 +2946,7 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
             return;
         }
         const t0 = Date.now();
+        globalThis.__latCase = `${inter.id}-${rep}`;
         const r = await inter.run(page, ctx, rep, cdp);
         if (ctx.moving) await markStill(page, r);
         recordRep(g, r);
@@ -2936,6 +2980,8 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
 function cellExtras(g) {
     const x = {};
     if (g.skip && !g.samples.length) x.notMeasured = g.skip;
+    // Every repetition failed before it measured anything (a set-up failure): no time, and the cell says why.
+    else if (!g.samples.length && g.errors.length) x.notMeasured = "set-up failed: " + g.errors[0];
     if (g.errors.length) x.errors = g.errors;
     if (g.missed) x.missed = g.missed;
     if (g.state) x.pageState = g.state;
@@ -3248,11 +3294,27 @@ async function runningPhase(page, ctx, list, reps, base, out, cdp) {
         }, ctx.layoutSeed++);
     await ctx.restartLayout();
     await frames(page, 3);
+    // Framed to fit, a 10k-100k graph draws every node under MOVING_MIN_R, so no case found a target and the cells
+    // measured nothing. A reader zooms in: stop the element's own framing (a consumer option) and wheel in on the
+    // middle, untimed, until some node is drawn that big.
+    await page.evaluate(() => (document.querySelector("graphty-element").autoFrame = false));
+    await zoomUntilTargets(page, ctx);
     ctx.moving = true;
     STATE_ONLY.add(page);
     await roundRobin(page, ctx, list, reps, base, out, cdp);
     ctx.moving = false;
     STATE_ONLY.delete(page);
+    await page.evaluate(() => (document.querySelector("graphty-element").autoFrame = true));
+}
+
+/** Untimed: wheels in on the canvas middle, up to 40 ticks, until a node in view is drawn twice MOVING_MIN_R or larger. */
+async function zoomUntilTargets(page, ctx) {
+    for (let i = 0; i < 40 && !(await nodeTargets(page, 1, 7, 2 * MOVING_MIN_R)).length; i++) {
+        await page.mouse.move(ctx.center.x, ctx.center.y);
+        await page.mouse.wheel(0, -240);
+        await frames(page, 3);
+    }
+    Object.assign(ctx, await pageContext(page, ctx));
 }
 
 /**
@@ -5232,7 +5294,7 @@ function report(file) {
             r.died ? "DIED: " + r.died : "",
             r.notMeasured,
             r.noVisible ? `${r.noVisible} of ${r.samples} never drawn a change (state time shown)` : "",
-            r.timeouts ? r.timeouts + " timeouts (counted at the cap)" : "",
+            r.timeouts ? r.timeouts + " hit the time limit (not counted as a time)" : "",
             r.clickWindowMissed ? `${r.clickWindowMissed} presses released over 300 ms later (no click)` : "",
             r.layoutStill ? `${r.layoutStill} with the layout settled by the end` : "",
             r.notDrawn ? `${r.notDrawn} never drawn (a visibility failure, no latency)` : "",

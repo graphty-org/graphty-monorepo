@@ -1684,6 +1684,9 @@ export class RichTextLabel {
         const texture = new LabelTexture(`richTextTexture_${this.id}`, canvas, this.scene);
         this.texture = texture;
         texture.sink = (shown) => this.drawInAtlas(texture, shown);
+        texture.painter = (ctx, width, height) => {
+            this.paint(ctx, width, height);
+        };
 
         // Nothing uses the texture yet; see LabelBatch (issue #2762).
         giveAlphaQuietly(this.scene, texture);
@@ -1718,8 +1721,11 @@ export class RichTextLabel {
         const atlas = drawable ? LabelAtlas.of(this.scene) : null;
         if (mesh !== null && atlas?.put(mesh, shown) === true) {
             // The plane places, declutters and picks the label, and draws nothing: the atlas does.
-            mesh.layerMask = 0;
-            this.inAtlas = true;
+            if (!this.inAtlas) {
+                mesh.layerMask = 0;
+                this.inAtlas = true;
+                this.thawDrawList();
+            }
             return true;
         }
         this.leaveAtlas();
@@ -1735,7 +1741,16 @@ export class RichTextLabel {
         if (this.mesh !== null) {
             LabelAtlas.remove(this.scene, this.mesh);
             this.mesh.layerMask = DEFAULT_LAYER_MASK;
+            this.thawDrawList();
         }
+    }
+
+    /**
+     * A frozen list of what is drawn was chosen with the plane's old layer mask: a plane that left the atlas (for a
+     * capture) is not in it and would draw nothing, and one that joined it would still be drawn.
+     */
+    private thawDrawList(): void {
+        (this.scene.metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
     }
 
     /**
@@ -1807,9 +1822,12 @@ export class RichTextLabel {
             return;
         }
 
-        const ctx = this.texture.getContext() as unknown as CanvasRenderingContext2D;
-        const { width } = this.texture.getSize();
-        const { height } = this.texture.getSize();
+        // Painted whole here, so a drawing whose pixels were let go is not painted again first (LabelTexture).
+        const { texture } = this;
+        const ctx = (texture instanceof LabelTexture
+            ? texture.blankContext()
+            : texture.getContext()) as unknown as CanvasRenderingContext2D;
+        const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
         if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);

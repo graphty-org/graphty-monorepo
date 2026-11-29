@@ -229,7 +229,8 @@ export const ROW_COMMANDS: readonly RowCommand[] = [
                     }
                 }),
             );
-            // The header button that ran it goes as the inspector turns to the selection: focus
+            // The menu that ran it from the inspector's header goes as the inspector turns to the
+            // selection (Inspector.tsx keys it by the inspected item): focus
             // goes to the inspector's title, which names what was selected.
             requestAnimationFrame(() => {
                 if (focusIsLost()) {

@@ -207,6 +207,12 @@ describe("a style layer's workspace", () => {
         assert.notInclude(card.textContent, "Passes none");
         // Start with is a grouped-buttons line under its small label.
         const start = within(card).getByRole("radiogroup", { name: "Start with" });
+        const label = within(card).getByText("Start with", { selector: "label" });
+        assert.isAtMost(
+            label.getBoundingClientRect().bottom,
+            start.getBoundingClientRect().top + 1,
+            "the small label sits above its grouped buttons, not left of them",
+        );
         assert.isTrue(within(start).getByRole("radio", { name: "All nodes" }).matches(":checked"));
         await userEvent.click(page.elementLocator(start).getByText("No nodes", { exact: true }));
         await waitFor(() => {

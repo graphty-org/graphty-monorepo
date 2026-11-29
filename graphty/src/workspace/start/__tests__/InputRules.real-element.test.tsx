@@ -99,6 +99,8 @@ describe("the input rules on the start page and the project dialogs", () => {
         await userEvent.click(page.getByRole("button", { name: "Generate a graph: LFR benchmark", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "LFR benchmark" });
         assertRules(dialog, "the generator dialog");
+        // Its header close button is named too, for a reader of a screen reader.
+        assert.isNotNull(within(dialog).queryByRole("button", { name: "Close" }), "the close button is named");
 
         // A range is a slider with its number; a smallest and largest share one line.
         assert.isNotNull(within(dialog).getByRole("slider", { name: "Mixing" }));

@@ -157,7 +157,7 @@ export function AdvancedModal({
                                     </Popout.Panel>
                                 </Popout>
                             ))}
-                            <Modal.CloseButton style={{ marginInlineStart: 0 }} />
+                            <Modal.CloseButton aria-label="Close" style={{ marginInlineStart: 0 }} />
                         </span>
                     </Modal.Header>
                     <Modal.Body>{children}</Modal.Body>

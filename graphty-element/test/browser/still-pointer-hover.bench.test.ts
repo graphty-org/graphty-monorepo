@@ -4,8 +4,8 @@
  *
  * The pointer rests on the middle of the canvas while the layout runs, and the next frames are timed: the element's
  * re-pick under the still pointer (`UpdateManager.hoverUnderStillPointer`, absent before it existed), `Graph.update`
- * and the scene's draw, with how many checks asked the hover pick and how many times the hovered node changed
- * though the pointer never moved.
+ * and the scene's draw, each per frame, and the re-pick also per frame that ran a check, with how many checks asked a
+ * pick and how many times the hovered node changed though the pointer never moved.
  *
  * Numbers go to the console as `[still-pointer-hover]` lines; nothing about speed is asserted. It runs only with
  * `GRAPHTY_BROWSER_GPU` set, since software rendering at these sizes measures the rasterizer:
@@ -126,9 +126,16 @@ describe.skipIf(!GPU)("a still pointer over a running force layout", () => {
             const picksFrom = picks();
             let hoverChanges = 0;
             let was = element.session.selection.hovered;
+            // The frames in which a check walked the rows, whose cost is the check's.
+            const checked: number[] = [];
             for (let i = 0; i < TIMED_FRAMES; i++) {
                 repick.frame = update.frame = draw.frame = i;
+                const checksBefore = work?.checks ?? 0;
                 await nextFrame();
+                if ((work?.checks ?? 0) !== checksBefore) {
+                    checked.push(i);
+                }
+
                 const now = element.session.selection.hovered;
                 if (now !== was) {
                     hoverChanges++;
@@ -141,8 +148,9 @@ describe.skipIf(!GPU)("a still pointer over a running force layout", () => {
             const { running } = graph.getLayoutManager();
             console.log(
                 `[still-pointer-hover] ${path} ${String(count)}: layout running at end ${String(running)}; ` +
-                    `re-pick ${hooked ? spread(frames(repick)) : "absent"} (${String(repick.calls)} calls, ` +
-                    `${String(picks() - picksFrom)} full picks); update ${spread(frames(update))}; ` +
+                    `re-pick per frame ${hooked ? spread(frames(repick)) : "absent"}, per check ` +
+                    `${spread(checked.map((i) => repick.perFrame[i] ?? 0))} (${String(checked.length)} checks, ` +
+                    `${String(picks() - picksFrom)} picks); update ${spread(frames(update))}; ` +
                     `render ${spread(frames(draw))}; hovered changed ${String(hoverChanges)} times under a still pointer`,
             );
         });

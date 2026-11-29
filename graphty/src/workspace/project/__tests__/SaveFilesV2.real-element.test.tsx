@@ -10,7 +10,7 @@
 import "@graphty/graphty-element";
 
 import { browserProjects, type GraphSession } from "@graphty/graphty-element/session";
-import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { commands, type Locator, page, userEvent } from "vitest/browser";
 
 import { watchDownloads } from "../../../test/downloads";
@@ -89,6 +89,11 @@ beforeEach(async () => {
 
 afterEach(() => {
     vi.restoreAllMocks();
+});
+
+beforeAll(async () => {
+    // A desktop window: the dialogs' "..." pop-overs open beside them, which needs the room.
+    await page.viewport(1440, 900);
 });
 
 describe("version 2 save files", () => {

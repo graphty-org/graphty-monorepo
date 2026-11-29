@@ -10,7 +10,7 @@
 import "@graphty/graphty-element";
 
 import { browserProjects, type GraphSession } from "@graphty/graphty-element/session";
-import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import { openBy } from "../../../test/open";
@@ -105,6 +105,11 @@ beforeEach(async () => {
 
 afterEach(() => {
     vi.restoreAllMocks();
+});
+
+beforeAll(async () => {
+    // A desktop window: the dialogs' "..." pop-overs open beside them, which needs the room.
+    await page.viewport(1440, 900);
 });
 
 describe("version 2 Save as, Open and report dialogs", () => {
@@ -206,10 +211,12 @@ describe("version 2 Save as, Open and report dialogs", () => {
         saved.origin.url = "https://example.invalid/web.csv";
 
         const open = await pressOpen("web.graphty.json", file);
-        // The referenced sources are behind "...", in a pop-over beside the dialog.
+        // The referenced sources are behind "...", in a pop-over beside the dialog; this file also
+        // holds runs, so "..." opens a menu of the two groups.
         await userEvent.click(
             page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
         );
+        await userEvent.click(page.getByRole("menuitem", { name: "Referenced sources", exact: true }));
         const sources = await screen.findByRole("dialog", { name: "Referenced sources" });
         assert.isNotNull(within(sources).getByText("https://example.invalid/web.csv"));
         assert.isNull(within(sources).queryByRole("button", { name: "Locate..." }), "nothing to locate");
@@ -287,8 +294,11 @@ describe("version 2 Save as, Open and report dialogs", () => {
         const open = await pressOpen("runs.graphty.json", file);
         // The runs are behind "...", in a pop-over beside the dialog.
         const openRuns = async (): Promise<HTMLElement> => {
-            // Its name also says when a run is set to restore.
-            await userEvent.click(page.elementLocator(open).getByRole("button", { name: /^More for this file/ }));
+            // "..." toggles its pop-over, so it is pressed only while the pop-over is shut. Its name
+            // also says when a run is set to restore.
+            if (screen.queryByRole("dialog", { name: "Runs" }) === null) {
+                await userEvent.click(page.elementLocator(open).getByRole("button", { name: /^More for this file/ }));
+            }
             return screen.findByRole("dialog", { name: "Runs" });
         };
         let runs = await openRuns();

@@ -1175,6 +1175,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -7092,6 +7094,10 @@ export const NodeStyle: z.ZodObject<{
             "stacked-bar": "stacked-bar";
             cells: "cells";
         }>>;
+        place: z.ZodOptional<z.ZodEnum<{
+            replace: "replace";
+            over: "over";
+        }>>;
         values: z.ZodOptional<z.ZodString>;
         colors: z.ZodOptional<z.ZodString>;
         min: z.ZodOptional<z.ZodNumber>;
@@ -9664,6 +9670,8 @@ export class UpdateManager implements Manager {
     fitAnnotations: (() => void) | null;
     forceEdgeWalk(): void;
     get frameIsStable(): boolean;
+    // @internal
+    framesNextPass(): boolean;
     // @internal
     framing: GraphFraming | undefined;
     // @internal

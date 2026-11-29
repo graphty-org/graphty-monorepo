@@ -1274,24 +1274,30 @@ export class Node implements ModelUser {
      */
     borderReachAlong(dir: Xyz): number {
         const reach = this.borderReach;
-        const outline = reach > 0 ? this.reachOutline : null;
-        const inset = outline === null ? 0 : this.fillInset();
-        if (outline === null || inset <= 0) {
+        const inset = reach > 0 ? this.fillInset() : 0;
+        if (inset <= 0) {
             return reach;
         }
+        const { value: outline, drawn } = this.builtReachOutline();
 
         // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
-        // runs from where it leaves that fill to where it crosses the shape's own outline
-        const drawn = this.reachOutlineBuilt?.drawn ?? null;
+        // runs from where it leaves that fill to where it crosses the shape's own outline. An ellipse's too: drawn in,
+        // it is not the ellipse in the shrunk box but further in toward the ends of a flat one, and a line run the
+        // border's width from where it left the fill stopped short of where it stops on the ellipse in the shrunk box
+        // (cx-radiation-bibliography 359 -> 110, issue #10648)
         const own = this.#anchor.scaling;
         const [x, y] = [dir.x / Math.abs(own.x), dir.y / Math.abs(own.y)];
         const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
         if (drawn !== null && fromFill > 0) {
             const box = this.outlineHalfExtents;
             // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
-            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, outline);
+            const flat = outline ?? this.shapeType === "ellipse";
+            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, flat);
             const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
             return Math.max(0, Math.min(shrunk + reach - fromFill, past));
+        }
+        if (outline === null) {
+            return reach;
         }
 
         const toOutline =
@@ -4753,10 +4759,19 @@ export class Node implements ModelUser {
      * @internal
      */
     get reachOutline(): readonly (readonly [x: number, y: number])[] | null {
+        return this.builtReachOutline().value;
+    }
+
+    /**
+     * {@link Node.reachOutline}, and the shape's own outline and its drawn-in fill's, built once per mesh, style and
+     * label fit.
+     * @returns What was built.
+     */
+    private builtReachOutline(): NonNullable<Node["reachOutlineBuilt"]> {
         const built = this.reachOutlineBuilt;
         const source = this.drawnSourceMesh;
         if (built?.mesh === source && built.style === this.drawnStyle && built.fit === this.fittedExtent) {
-            return built.value;
+            return built;
         }
 
         const style = this.drawnStyle;
@@ -4766,15 +4781,17 @@ export class Node implements ModelUser {
             border: style?.border,
         };
         const value = NodeMesh.reachOutlineOf(options, this.size, source);
+        // an ellipse's or a round rectangle's fill drawn in from its outline too, for {@link Node.borderReachAlong}
+        const drawnIn = shape?.type !== undefined && isFlatShape(shape.type) && this.fillInset() > 0;
         const drawn =
-            value === null
+            value === null && !drawnIn
                 ? null
                 : {
                       outline: NodeMesh.faceOf({ shape: options.shape }, this.size, source).outline,
                       fill: NodeMesh.faceOf(options, this.size, source).outline,
                   };
         this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value, drawn };
-        return value;
+        return this.reachOutlineBuilt;
     }
 
     /**
@@ -4808,8 +4825,9 @@ export class Node implements ModelUser {
         }
         // a polygon's fill is its outline drawn in by the inset on every side, not its box shrunk by it: a triangle's
         // drawn-in fill is a smaller triangle whose box is more than the inset inside the outline's, so the outline is
-        // out from the fill by what its box is out from the fill's
-        const drawn = this.reachOutline === null ? null : this.reachOutlineBuilt?.drawn;
+        // out from the fill by what its box is out from the fill's. An ellipse's too: drawn in past where the ends of a
+        // flat one close up, its fill is shorter than its box less the inset (issue #10648)
+        const { drawn } = this.builtReachOutline();
         if (drawn) {
             const own = this.#anchor.scaling;
             const span = (points: readonly Point2[], axis: 0 | 1): number =>

@@ -943,6 +943,7 @@ export class UpdateManager implements Manager {
         // The new scene's switch starts off, so the next pass must write it if a window is in force.
         this.rangedUploads = false;
         this.readyAt = null;
+        this.passReadyAt = null;
         this.watchFrames();
     }
 
@@ -3595,7 +3596,10 @@ export class UpdateManager implements Manager {
      * The scene as {@link UpdateManager.drawnMeshesAreReady} last found every drawn mesh ready -- the content
      * counter, the mesh count and the effect layers -- or null.
      */
-    private readyAt: { content: number; meshes: number; layers: number } | null = null;
+    private readyAt: ReadyKey | null = null;
+
+    /** The same, for a yes read in a pass; it answers only later passes, never a draw. */
+    private passReadyAt: ReadyKey | null = null;
 
     /**
      * Whether every drawn mesh has its shader ({@link UpdateManager.everyDrawnMeshIsReady}), asked again only once
@@ -3604,25 +3608,33 @@ export class UpdateManager implements Manager {
      * nodes. A mesh built moves the count before its announcement moves the counter; anything that changes a
      * material, an outline, an effect or what is shown moves the counter (a repaint, a load, a shown mesh).
      *
-     * Only a yes read as a frame's draw starts is kept: a shader ready when a pass asks can still be missing when the
-     * frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call that
-     * frame final although it skipped the mesh (issue #4237).
-     * @param atDraw - Whether this is asked as a frame's draw starts, so a yes may be kept.
+     * Only a yes read as a frame's draw starts answers a draw: a shader ready when a pass asks can still be missing
+     * when the frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call
+     * that frame final although it skipped the mesh (issue #4237). A pass's yes answers the passes after it: while
+     * label textures are still being fitted after a selection, no draw asks, and each pass walked every mesh twice
+     * (issue #10295). A no from either clears both.
+     * @param atDraw - Whether this is asked as a frame's draw starts.
      * @returns True when no drawn mesh and no drawn effect is waiting for a shader.
      */
     private drawnMeshesAreReady(atDraw = false): boolean {
         const scene = this.graphContext.getScene();
-        const at = this.readyAt;
-        const content = this.pending.contentEpoch;
-        if (at?.content === content && at.meshes === scene.meshes.length && at.layers === scene.effectLayers.length) {
+        const now: ReadyKey = {
+            content: this.pending.contentEpoch,
+            meshes: scene.meshes.length,
+            layers: scene.effectLayers.length,
+        };
+        if (sameReadyKey(this.readyAt, now) || (!atDraw && sameReadyKey(this.passReadyAt, now))) {
             return true;
         }
 
         const ready = this.everyDrawnMeshIsReady();
         if (!ready) {
             this.readyAt = null;
+            this.passReadyAt = null;
         } else if (atDraw) {
-            this.readyAt = { content, meshes: scene.meshes.length, layers: scene.effectLayers.length };
+            this.readyAt = now;
+        } else {
+            this.passReadyAt = now;
         }
         return ready;
     }
@@ -6125,6 +6137,17 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Whether the next pass frames the camera on the graph whatever else it finds: a framing was asked for
+     * ({@link UpdateManager.enableZoomToFit}) and no paint holds it back. A framing taken before that pass is
+     * replaced by it before any frame shows it.
+     * @returns True when the next pass frames.
+     * @internal
+     */
+    framesNextPass(): boolean {
+        return this.forceZoomToFit && !this.paintIsOutstanding();
+    }
+
+    /**
      * Whether the touched halos explain the whole change in the scene's meshes since the last frame: as many were
      * built (halo instances and the sources built with them) as meshes came, and those shown and hidden moved
      * {@link shownMeshesChecksum} by what it moved.
@@ -6690,6 +6713,23 @@ export class UpdateManager implements Manager {
  * @param nodes - The selected nodes, at least one.
  * @returns Their center, in world space.
  */
+/** What a "every drawn mesh is ready" answer holds for; see `UpdateManager.drawnMeshesAreReady`. */
+interface ReadyKey {
+    content: number;
+    meshes: number;
+    layers: number;
+}
+
+/**
+ * Whether a kept readiness answer holds for the scene as it is now.
+ * @param kept - The kept answer's key, or null.
+ * @param now - The scene now.
+ * @returns True when both name the same content, mesh count and effect layers.
+ */
+function sameReadyKey(kept: ReadyKey | null, now: ReadyKey): boolean {
+    return kept !== null && kept.content === now.content && kept.meshes === now.meshes && kept.layers === now.layers;
+}
+
 /**
  * A checksum of which of the scene's meshes are shown (enabled and visible): it changes when any one
  * mesh is shown or hidden. Each shown mesh adds its `uniqueId` scrambled by a multiplicative hash,

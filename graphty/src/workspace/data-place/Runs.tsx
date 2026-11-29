@@ -9,7 +9,7 @@
  * something uses asks first, naming them, and the selections then wait for Run (design: algo-options cardruns.md, rules 3 to 5).
  */
 
-import { ContextMenu, MenuShortcut, ModalFooter } from "@graphty/compact-mantine";
+import { ContextMenu, MenuShortcut, ModalFooter, TargetTooltip } from "@graphty/compact-mantine";
 import type { GraphSession, Run, RunReader } from "@graphty/graphty-element/session";
 import { ActionIcon, Badge, Button, Group, Menu, Modal, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useState } from "react";
@@ -236,14 +236,16 @@ function ResultRow({
                         </UnstyledButton>
                         <Menu position="bottom-end" withinPortal>
                             <Menu.Target>
-                                <ActionIcon
-                                    variant="subtle"
-                                    size="sm"
-                                    className="dp-run-more"
-                                    aria-label={`More for ${name}`}
-                                >
-                                    <GLYPHS.more size={14} aria-hidden />
-                                </ActionIcon>
+                                <TargetTooltip label={`More for ${name}`}>
+                                    <ActionIcon
+                                        variant="subtle"
+                                        size="sm"
+                                        className="dp-run-more"
+                                        aria-label={`More for ${name}`}
+                                    >
+                                        <GLYPHS.more size={14} aria-hidden />
+                                    </ActionIcon>
+                                </TargetTooltip>
                             </Menu.Target>
                             <Menu.Dropdown>{menu}</Menu.Dropdown>
                         </Menu>

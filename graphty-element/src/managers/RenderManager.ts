@@ -824,9 +824,13 @@ class ShaderScene {
  * Manages Babylon.js scene, engine, and render loop
  */
 export class RenderManager implements Manager {
+    /** The Babylon.js engine that draws the canvas; it draws nothing when the browser gives the page no WebGL. */
     engine: Engine | WebGPUEngine;
+    /** The Babylon.js scene the graph is drawn in. */
     scene: Scene;
+    /** The cameras the graph is viewed through, and which one is active. */
     camera: CameraManager;
+    /** The scene node every node and edge mesh of the graph hangs from. */
     graphRoot: TransformNode;
 
     private renderLoopActive = false;
@@ -898,9 +902,13 @@ export class RenderManager implements Manager {
      * resize (`drawNow`) counts as drawn.
      */
     readonly ticks = {
+        /** Ticks that drew a frame. */
         drawn: 0,
+        /** Ticks that drew nothing because the picture already shown was final. */
         rested: 0,
+        /** Ticks that drew nothing so the GPU could catch up with the frames already sent to it. */
         gpuBehind: 0,
+        /** Frames drawn smoothed (antialiased) because the graph was at rest; counted in `drawn` too. */
         smooth: 0,
         /** Ticks that drew nothing because a running GPU layout had landed no new positions since the last frame. */
         awaitedLanding: 0,
@@ -2483,7 +2491,9 @@ export class RenderManager implements Manager {
      * @returns Current FPS and active mesh count
      */
     getRenderStats(): {
+        /** Frames drawn per second, averaged by Babylon.js over the last frames. */
         fps: number;
+        /** How many meshes the last frame drew. */
         activeMeshes: number;
     } {
         return {

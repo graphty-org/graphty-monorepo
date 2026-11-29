@@ -580,6 +580,42 @@ const PROBE = () => {
             };
             return { clear: g.clear, free, at, rect: r };
         },
+        // Untimed: points on edges clear of every drawn node, for an edge target (see edgeTargets).
+        edgePoints() {
+            const { clear, at, rect: r } = globalThis.__lat.cover();
+            const inside = (p) => p.x >= 20 && p.y >= 20 && p.x <= r.width - 20 && p.y <= r.height - 20;
+            // The point of edge a-b farthest from every drawn node, if 6 px or more: on its line (`bow` 0), or, for a
+            // curved edge, beside its middle, where a curve bows farthest from its chord (`bow` 1).
+            const STEPS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((t) => [t, 0]);
+            const BOWS = [0.3, 0.4, 0.5, 0.6, 0.7].flatMap((t) => [10, -10, 20, -20, 35, -35].map((o) => [t, o]));
+            const clearestOn = (a, b, len, bow) => {
+                const nx = -(b.y - a.y) / len,
+                    ny = (b.x - a.x) / len;
+                const pts = (bow ? BOWS : STEPS).map(([t, off]) => {
+                    const p = { x: a.x + (b.x - a.x) * t + nx * off, y: a.y + (b.y - a.y) * t + ny * off };
+                    return { ...p, c: inside(p) ? clear(p.x, p.y) : 0 };
+                });
+                const best = pts.reduce((m, p) => (p.c > m.c ? p : m));
+                return best.c >= 6 ? best : null;
+            };
+            // Points on the line and points beside it, taken in turn: a point beside a straight edge is clearer of
+            // nodes but on no edge, and a point on a curved edge's chord is on none either. Past 16 px clear, a point
+            // is as good as any (a cap, so the farthest points do not all come from the few longest edges).
+            const lists = [[], []];
+            for (const e of el().session.data.edges().slice(0, 200000)) {
+                const a = at.get(String(e.source)),
+                    b = at.get(String(e.target));
+                const len = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+                for (const bow of len >= 12 ? [0, 1] : []) {
+                    const best = clearestOn(a, b, len, bow);
+                    if (best) lists[bow].push({ id: String(e.id), ...best, c: Math.min(best.c, 16) });
+                }
+            }
+            for (const l of lists) l.sort((x, y) => y.c - x.c);
+            const cands = lists[0].flatMap((p, i) => [p, lists[1][i]]).filter(Boolean);
+            cands.push(...lists[1].slice(lists[0].length));
+            return { cands, rect: r };
+        },
     };
 };
 
@@ -782,31 +818,7 @@ function emptyPoint(page, nodesOnly = false) {
 async function edgeTargets(page, k = 2) {
     const r = await page.evaluate((k) => {
         const el = document.querySelector("graphty-element");
-        const { clear, at, rect: r } = globalThis.__lat.cover();
-        const inside = (p) => p.x >= 20 && p.y >= 20 && p.x <= r.width - 20 && p.y <= r.height - 20;
-        // The point of edge a-b (on it, or beside its middle, where a curve bows farthest from its chord) farthest
-        // from every drawn node, if 6 px or more.
-        const clearestOn = (a, b, len) => {
-            const nx = -(b.y - a.y) / len,
-                ny = (b.x - a.x) / len;
-            let best = null;
-            for (let t = 0.1; t <= 0.9; t += 0.1)
-                for (const off of Math.abs(t - 0.5) > 0.25 ? [0] : [0, 10, -10, 20, -20, 35, -35]) {
-                    const p = { x: a.x + (b.x - a.x) * t + nx * off, y: a.y + (b.y - a.y) * t + ny * off };
-                    const c = inside(p) ? clear(p.x, p.y) : 0;
-                    if (c >= 6 && (!best || c > best.c)) best = { ...p, c };
-                }
-            return best;
-        };
-        const cands = [];
-        for (const e of el.session.data.edges().slice(0, 200000)) {
-            const a = at.get(String(e.source)),
-                b = at.get(String(e.target));
-            const len = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
-            const best = len >= 12 ? clearestOn(a, b, len) : null;
-            if (best) cands.push({ id: String(e.id), ...best });
-        }
-        cands.sort((x, y) => y.c - x.c);
+        const { cands, rect: r } = globalThis.__lat.edgePoints();
         const out = [];
         const missed = [];
         const apart = (p) => out.every((o) => Math.hypot(o.x - r.left - p.x, o.y - r.top - p.y) >= 20);

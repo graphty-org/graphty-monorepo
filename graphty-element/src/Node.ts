@@ -2721,6 +2721,11 @@ export class Node implements ModelUser {
             this.syncOverlayPositions();
         }
 
+        // a label undoes its node's scale only when it is placed: placed before a size space rescaled the node, it was
+        // drawn at the node's scale until a halo placed it again (#10690)
+        this.label?.reattach();
+        this.xlabelLabel?.reattach();
+
         this.measureRow();
         if (this.#wholeScale !== whole) {
             this.#wholeScale = whole;

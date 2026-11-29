@@ -99,6 +99,21 @@ const capturing = new WeakSet<Scene>();
 /** The labels drawn in each scene, for {@link RichTextLabel.setCaptureScale} and the texture sweep. */
 const sceneLabels = new WeakMap<Scene, Set<RichTextLabel>>();
 
+/**
+ * Each plane of a scene's labels that the frame does not draw itself (a layer mask of 0: the label atlas or the glyph
+ * draw draws it), for the node ID target, which must still see the plane a click's pick hits.
+ * @param scene - The scene.
+ * @yields Each such plane.
+ */
+export function* undrawnLabelPlanes(scene: Scene): Generator<Mesh> {
+    for (const label of sceneLabels.get(scene) ?? []) {
+        const plane = label.labelMesh;
+        if (plane?.layerMask === 0) {
+            yield plane;
+        }
+    }
+}
+
 export type BadgeType =
     | "notification"
     | "label"

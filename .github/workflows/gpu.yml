@@ -163,9 +163,11 @@ jobs:
         # legacy release runs): the newest green full run is 40249477268 (2026-10-26), from before the story
         # screenshots were added. Slice budgets are about 1.5 times the worst slice measured (at least a minute);
         # full budgets are 1.2 to 1.6 times that one full run, so its three long test steps have the least room.
-        # The timeout picks the full limit by the same test as FULL in "Pick this run's T4 test files": 50 minutes
-        # for a slice, 75 for a full run. Each step that can hang keeps its own, tighter limit.
-        timeout-minutes: ${{ (inputs.full || inputs.bisect_point != '' || github.event.inputs.mode == 'shadow' || github.event.inputs.mode == 'legacy') && 75 || 50 }}
+        # One limit, the full budget plus a little: a release-train run also becomes a full run when the rotation
+        # plans one (no record, no earlier full run, or a T4 path such as gpu.yml or pnpm-lock.yaml changed since;
+        # tools/test-rotation.mjs planSelection), which the workflow inputs cannot see. Each step that can hang
+        # keeps its own, tighter limit.
+        timeout-minutes: 75
         env:
             GRAPHTY_GPU_REQUIRE: nvidia # a software adapter fails the job
             GRAPHTY_BROWSER_GPU: nvidia # --enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --disable-vulkan-surface

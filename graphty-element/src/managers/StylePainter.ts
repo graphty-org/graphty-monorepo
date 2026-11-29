@@ -20,6 +20,7 @@ import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
 import { drawnText, type RichTextStyleType } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
+import { isPatternedBorder } from "../meshes/shapeOutlines";
 import type { ModelDefaults } from "../session/assets/AssetsApi";
 import {
     asColorValue,
@@ -143,6 +144,24 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
         set(style.effect).every((key) => BATCHABLE_EFFECT_KEYS.has(key)) &&
         set(style.texture).every((key) => key === "color" || key === "image")
     );
+}
+
+/**
+ * A style less the ring a node batch draws for it (`node.outerBorder*`, the Selected starting row's mark): a
+ * solid ring is drawn by a ring batch of its own over the row's place (`NodeBatches.syncRing`), as a `Node`'s is an
+ * instance beside its body. A patterned ring, whose pattern is measured at the zoom it is drawn at, stays with a
+ * `Node`. Counted as unbatchable, a select-all built a `Node` for every selected row (issue #10622).
+ * @param style - The style.
+ * @returns It, without its outer border when a batch draws that.
+ */
+export function withoutBatchedRing(style: NodeStyleConfig): NodeStyleConfig {
+    const ring = style.outerBorder;
+    if (ring === undefined || isPatternedBorder(ring.style)) {
+        return style;
+    }
+
+    const { outerBorder: _ring, ...rest } = style;
+    return rest;
 }
 
 /**

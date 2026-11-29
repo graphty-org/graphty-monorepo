@@ -11,6 +11,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import type { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
@@ -165,14 +166,75 @@ const SHADOW_LAYERS = 4;
 const Z_INDEX_STEP = 0.05;
 
 /**
- * The nearest node in front of the camera that draws an instance of a ring.
+ * The rows a node batch draws a ring for with no instance of it (`NodeBatches.syncRing`): {@link NodeMesh}'s
+ * `followView` counts them as drawings beside the ring's instances, and turns and sizes each of them as
+ * `faceEachNode` turns an instance, once a view change.
+ * @internal
+ */
+export interface RingRows {
+    /** Changes whenever a row joins, leaves or moves, or the world the rows are drawn under changes. */
+    readonly version: string;
+    /**
+     * Visit each row drawn.
+     * @param visit - Called with the row, its middle in world space (reused between calls) and its scale.
+     */
+    forEach(visit: (row: number, middle: Vector3, scale: number) => void): void;
+    /**
+     * The world matrix every row is drawn under, which a `Node`'s anchor's world stands for.
+     * @returns The matrix.
+     */
+    world(): Matrix;
+    /**
+     * Draw a row's ring turned and grown as a billboarded instance of it would be.
+     * @param row - The row.
+     * @param view - The camera's view matrix.
+     * @param turn - The turn in the camera's view, or null for none.
+     * @param growth - How much larger than the ring it is drawn.
+     */
+    face(row: number, view: Matrix, turn: Quaternion | null, growth: number): void;
+    /** Every row was faced: send them. */
+    faced(): void;
+    /**
+     * The ring's geometry was built again round a new outline.
+     * @param data - The new geometry.
+     */
+    rebuilt(data: VertexData): void;
+}
+
+/** The rows a node batch draws for each ring source ({@link RingRows}). */
+const RING_ROWS = new WeakMap<Mesh, RingRows>();
+
+/**
+ * Have the view's pass over a ring source count a ring batch's rows as drawings, once per source.
+ * @param ring - The ring's source mesh.
+ * @param rows - The rows, made only when the source has none yet.
+ * @internal
+ */
+export function watchRingRows(ring: Mesh, rows: () => RingRows): void {
+    if (!RING_ROWS.has(ring)) {
+        RING_ROWS.set(ring, rows());
+    }
+}
+
+/** The nearest thing drawing a ring: a node's anchor, or a row of a ring batch. */
+interface NearestDrawing {
+    /** Says which, and for a row the rows' version. */
+    readonly id: string;
+    /** Its world matrix, whose turn and scale the outline is seen through. */
+    readonly world: Matrix;
+    /** Its scale. */
+    readonly scale: number;
+}
+
+/**
+ * The nearest node or ring-batch row in front of the camera that draws a ring.
  * @param ring - The ring's source mesh.
  * @param view - The camera's view matrix.
  * @param ahead - 1 where the camera looks along +z in its view, -1 where along -z.
  * @param at - Set to that node's middle in the camera's view.
- * @returns The node, or null when none is in front of the camera.
+ * @returns The drawing, or null when none is in front of the camera.
  */
-function nearestDrawing(ring: Mesh, view: Matrix, ahead: number, at: Vector3): TransformNode | null {
+function nearestDrawing(ring: Mesh, view: Matrix, ahead: number, at: Vector3): NearestDrawing | null {
     let nearest: TransformNode | null = null;
     let distance = Infinity;
     forEachDrawn(ring, view, (_instance, node, middle) => {
@@ -182,7 +244,67 @@ function nearestDrawing(ring: Mesh, view: Matrix, ahead: number, at: Vector3): T
         }
     });
 
-    return nearest;
+    const rows = RING_ROWS.get(ring);
+    let nearestRow = -1;
+    let rowScale = 1;
+    const middle = new Vector3();
+    rows?.forEach((row, place, scale) => {
+        Vector3.TransformCoordinatesToRef(place, view, middle);
+        if (middle.z * ahead > 0 && middle.z * ahead < distance) {
+            [nearestRow, rowScale, distance] = [row, scale, middle.z * ahead];
+            at.copyFrom(middle);
+        }
+    });
+    if (rows !== undefined && nearestRow >= 0) {
+        return { id: `row${String(nearestRow)}|${rows.version}`, world: rows.world(), scale: rowScale };
+    }
+
+    const node = nearest as TransformNode | null;
+    return node === null
+        ? null
+        : { id: String(node.uniqueId), world: node.getWorldMatrix(), scale: node.absoluteScaling.x };
+}
+
+/**
+ * Turn and size every row of a ring batch as {@link faceEachNode} turns and sizes an instance: in a 3D perspective
+ * view to face the line to the row's middle and grown for its distance, otherwise only billboarded.
+ * @param rows - The rows.
+ * @param view - The camera's view matrix.
+ * @param ahead - 1 where the camera looks along +z in its view, -1 where along -z.
+ * @param size - The solid's radius and the ring's back, or null outside a perspective view.
+ * @param size.radius - Its radius.
+ * @param size.back - How far the ring's far face is behind the node's middle along the view.
+ * @param nearest - The nearest drawing's middle in the camera's view.
+ * @param nearestScale - Its scale.
+ */
+function faceEachRow(
+    rows: RingRows,
+    view: Matrix,
+    ahead: number,
+    size: { radius: number; back: number } | null,
+    nearest: Vector3,
+    nearestScale: number,
+): void {
+    const forward = new Vector3(0, 0, ahead);
+    const turn = new Quaternion();
+    const middle = new Vector3();
+    const unit = size === null ? 1 : seenGrowth(nearest.length(), size.radius * nearestScale, size.back * nearestScale);
+    rows.forEach((row, place, scale) => {
+        if (size === null) {
+            rows.face(row, view, null, 1);
+            return;
+        }
+
+        Vector3.TransformCoordinatesToRef(place, view, middle);
+        const distance = middle.length();
+        if (middle.z * ahead <= 0) {
+            return;
+        }
+
+        Quaternion.FromUnitVectorsToRef(forward, middle.scaleInPlace(1 / distance), turn);
+        rows.face(row, view, turn, seenGrowth(distance, size.radius * scale, size.back * scale) / unit);
+    });
+    rows.faced();
 }
 
 /**
@@ -1702,6 +1824,7 @@ export class NodeMesh {
         const [scale, at] = [new Vector3(), new Vector3()];
         const [quaternion, facing] = [new Quaternion(), new Quaternion()];
         let seen = "";
+        let rowsSeen = "";
         let drawn: Point2[] = [];
         const observer = scene.onBeforeRenderObservable.add(() => {
             const camera = scene.activeCamera;
@@ -1716,15 +1839,22 @@ export class NodeMesh {
                 return;
             }
 
-            const world = nearest.getWorldMatrix();
+            const { world } = nearest;
             const box = mesh.getBoundingInfo().boundingBox;
             const perspective = camera.mode === Camera.PERSPECTIVE_CAMERA;
             const backZ = ahead > 0 ? box.maximum.z : box.minimum.z;
+            const size = { radius: source.getBoundingInfo().boundingSphere.radius, back: backZ * ahead };
             if (perspective) {
-                const { radius } = source.getBoundingInfo().boundingSphere;
-                faceEachNode(mesh, view, ahead, { radius, back: backZ * ahead }, at, nearest.absoluteScaling.x, facing);
+                faceEachNode(mesh, view, ahead, size, at, nearest.scale, facing);
             }
-            const key = `${String(view.updateFlag)}|${String(nearest.uniqueId)}|${String(world.updateFlag)}`;
+            const key = `${String(view.updateFlag)}|${nearest.id}|${String(world.updateFlag)}`;
+            // a ring batch's rows are turned once a view change, not every frame as the instances are
+            const rows = RING_ROWS.get(mesh);
+            const rowsKey = `${key}|${rows?.version ?? ""}|${String(perspective)}`;
+            if (rows !== undefined && rowsKey !== rowsSeen) {
+                rowsSeen = rowsKey;
+                faceEachRow(rows, view, ahead, perspective ? size : null, at, nearest.scale);
+            }
             if (key === seen) {
                 return;
             }
@@ -1769,6 +1899,7 @@ export class NodeMesh {
             }
             data.applyToMesh(mesh, true);
             mesh.refreshBoundingInfo();
+            RING_ROWS.get(mesh)?.rebuilt(data);
             // A new submesh: a frozen list of what is drawn holds the old one, whose counts overrun these buffers.
             (scene.metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
         });

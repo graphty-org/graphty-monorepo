@@ -178,14 +178,17 @@ describe("the Data place's inputs follow the input rules", () => {
         const rowsAre = within(panel).getByRole("radiogroup", { name: "Rows are" });
         assert.isTrue(within(rowsAre).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
 
-        // Swapping the ends reads the load again: the edges turn round.
-        await userEvent.click(page.elementLocator(panel).getByRole("combobox", { name: "Source" }));
-        await userEvent.click(page.getByRole("option", { name: "target", exact: true }));
+        // Another column for Target reads the load again: each edge now ends at its weight.
         await userEvent.click(page.elementLocator(panel).getByRole("combobox", { name: "Target" }));
-        await userEvent.click(page.getByRole("option", { name: "source", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "weight", exact: true }));
         await waitFor(() => {
-            const first = session.data.edges().find((edge) => edge.src === "b" && edge.dst === "a");
-            assert.isDefined(first);
+            assert.isDefined(
+                session.data.edges().find((edge) => String(edge.source) === "a" && String(edge.target) === "1"),
+            );
+            assert.strictEqual(
+                within(panel).getByRole<HTMLInputElement>("combobox", { name: "Target" }).value,
+                "weight",
+            );
         });
     });
 

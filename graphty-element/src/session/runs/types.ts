@@ -863,6 +863,32 @@ export interface RunRecord {
     readonly caveats: Caveats;
     /** The bounded form of the result, once there is one. */
     readonly summary?: ResultSummary;
+    /**
+     * What to start to compute this result again, identically:
+     * `runs.start(repeat.algorithm, repeat.params, repeat.options)`. The options carry the seed the
+     * run used -- the one it was given, or the one it drew when it was given none -- so a
+     * randomized method repeats its answer. Over the same data (`scope.dataDigest`) and the same
+     * versions (`engine`), the repeat gives the same values.
+     */
+    readonly repeat: RunRepeat;
+}
+
+/** What {@link RunRecord.repeat} holds: the arguments `runs.start()` takes to compute a run again. */
+export interface RunRepeat {
+    /** Which algorithm ran. */
+    readonly algorithm: AlgorithmKey;
+    /** The parameters it ran with, canonicalized. */
+    readonly params: Readonly<Record<string, unknown>>;
+    /** The scope as it was asked for, and the seed, exactness and sample size it ran with, when any. */
+    readonly options: Pick<StartOptions, "scope" | "seed" | "exact" | "sample">;
+}
+
+/** One earlier result of a run, which a re-run replaced: what {@link RunsApi.earlier} lists. */
+export interface EarlierResult {
+    /** The run's record as that execution left it. */
+    readonly record: RunRecord;
+    /** The result that execution published. */
+    readonly result: RunResult;
 }
 
 /**
@@ -1227,6 +1253,13 @@ export interface RunsApi {
      * @returns The runs, in the order they were started.
      */
     list(): readonly Run[];
+    /**
+     * The results a run had before its re-runs replaced them, oldest first, with the record of each.
+     * They are kept until the run is removed.
+     * @param id - The run id.
+     * @returns The earlier results; empty for a run never re-run, or one this session does not hold.
+     */
+    earlier(id: RunId): readonly EarlierResult[];
     /**
      * Remove a run and every style layer reading it.
      *

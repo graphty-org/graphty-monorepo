@@ -1214,6 +1214,7 @@ export const READ_ONLY: readonly string[] = [
     "RunResult.toTsv",
     "RunsApi.answered",
     "RunsApi.bindings",
+    "RunsApi.earlier",
     "RunsApi.get",
     "RunsApi.layers",
     "RunsApi.list",

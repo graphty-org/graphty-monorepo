@@ -126,7 +126,7 @@ export class SpectralClusteringAlgorithm extends DeclaredAlgorithm<SpectralClust
         // Undirected: the Laplacian is symmetric. No accelerator implements spectral clustering.
         const { snapshot } = input.derived();
         const { clusters, laplacian, maxIterations } = this.schemaOptions;
-        const seed = this.schemaOptions.seed ?? drawSeed();
+        const seed = this.schemaOptions.seed ?? context.seed ?? drawSeed();
 
         context.report({ phase: "embedding-nodes", total: null });
         const value = spectralClustering(snapshot, { k: clusters, laplacianType: laplacian, maxIterations, seed });

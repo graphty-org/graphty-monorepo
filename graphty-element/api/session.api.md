@@ -1192,6 +1192,12 @@ export interface DrawnValue {
 }
 
 // @public
+export interface EarlierResult {
+    readonly record: RunRecord;
+    readonly result: RunResult;
+}
+
+// @public
 export type EasingName = "linear" | "easeIn" | "easeOut" | "easeInOut";
 
 // @public
@@ -6165,6 +6171,7 @@ export interface RunRecord {
     readonly name: string | null;
     readonly params: Readonly<Record<string, unknown>>;
     readonly partial: boolean;
+    readonly repeat: RunRepeat;
     readonly scope: RunScopeRecord;
     readonly seed: number | null;
     readonly shape: ResultShape;
@@ -6184,6 +6191,13 @@ export interface RunRemoval {
     readonly removedLayers: number;
     // @beta
     readonly selections: readonly RunReader[];
+}
+
+// @public
+export interface RunRepeat {
+    readonly algorithm: AlgorithmKey;
+    readonly options: Pick<StartOptions, "scope" | "seed" | "exact" | "sample">;
+    readonly params: Readonly<Record<string, unknown>>;
 }
 
 // @public
@@ -6224,6 +6238,7 @@ export interface RunsApi {
         readonly label?: string;
     }): Run<BatchResult>;
     bindings(id: RunId): readonly LayerId[];
+    earlier(id: RunId): readonly EarlierResult[];
     get(id: RunId): Run | undefined;
     layers(id: RunId): RunLayers | undefined;
     list(): readonly Run[];

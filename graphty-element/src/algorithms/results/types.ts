@@ -148,6 +148,12 @@ export interface RunControls {
     /** Aborted when the run is canceled. Throw from it; never swallow it. */
     readonly signal: AbortSignal;
     /**
+     * The seed the run was started with (`runs.start(..., { seed })`), or null or absent when it
+     * was given none. A randomized algorithm uses it when its own seed option is empty, and reports
+     * the seed it used in `caveats.seed`, so the run's record can repeat it.
+     */
+    readonly seed?: number | null;
+    /**
      * Say how far along the work is.
      * @param progress - What changed.
      */

@@ -46,6 +46,7 @@ import {
     type RunDistinction,
     type RunPhase,
     type RunRecord,
+    type RunRepeat,
     type RunScopeFacts,
     type RunScopeRecord,
     type RunStatus,
@@ -913,9 +914,31 @@ export class ManagedRun<T = RunResult> implements Run<T> {
             shape: this.shape,
             caveats: this.savedCaveats,
             ...(summary === undefined ? {} : { summary }),
+            repeat: this.repeatOf(scope.spec),
         };
 
         return Object.freeze(record);
+    }
+
+    /**
+     * What `runs.start()` takes to compute this run again identically: the seed is the one the
+     * work reported using (drawn when none was given), else the one it was given.
+     * @param scope - The scope as it was asked for.
+     * @returns The repeat.
+     */
+    private repeatOf(scope: RunScopeRecord["spec"]): RunRepeat {
+        const seed = this.savedCaveats.seed ?? this.seed;
+        const { exact, sample } = this.definition;
+        return Object.freeze({
+            algorithm: this.algorithm,
+            params: this.params,
+            options: Object.freeze({
+                scope,
+                ...(seed === null || seed === undefined ? {} : { seed }),
+                ...(exact === null ? {} : { exact }),
+                ...(sample === null ? {} : { sample }),
+            }),
+        });
     }
 
     // -- the promise --------------------------------------------------------------------------

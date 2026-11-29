@@ -1521,6 +1521,20 @@ class Result implements RunResult {
     }
 
     /**
+     * One element's value for one field, read straight from its column: what `node(id)?.[field]`
+     * answers, without building the element's whole record.
+     * @param half - Nodes or edges.
+     * @param id - The element's id.
+     * @param field - The field.
+     * @returns The value, or undefined when the element carries none.
+     */
+    fieldValue(half: "node" | "edge", id: NodeId, field: string): unknown {
+        const table = half === "node" ? this.#nodes : this.#edges;
+        const position = heldPositionOf(table, id);
+        return position === undefined ? undefined : valueAt(table, field, position);
+    }
+
+    /**
      * The id indexes this result reads through, for whoever charges for them.
      * @returns One per half that holds elements.
      */
@@ -1703,6 +1717,23 @@ export function retentionOf(result: RunResult): { readonly bytes: number; readon
  */
 export function elementIdsOf(result: RunResult, half: "node" | "edge"): readonly NodeId[] {
     return result instanceof Result ? result.elementIds(half) : [];
+}
+
+/**
+ * One element's value for one field of a result, without building the element's record (a style
+ * layer reads one field per element, and a record per read cost about 300 ms over 10,000 nodes).
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param id - The element's id.
+ * @param field - The field.
+ * @returns The value, or undefined when the element carries none.
+ */
+export function resultFieldOf(result: RunResult, half: "node" | "edge", id: NodeId, field: string): unknown {
+    if (result instanceof Result) {
+        return result.fieldValue(half, id, field);
+    }
+
+    return (half === "node" ? result.node(id) : result.edge(String(id)))?.[field];
 }
 
 /** Caveat facts added to a result. */

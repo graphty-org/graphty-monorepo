@@ -15,6 +15,7 @@ import type { GraphSnapshot } from "@graphty/graph-format";
 
 import type { EdgeId, OptionDescriptor } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
+import { resultFieldOf } from "../../session/results/RunResult";
 import type { GraphSession } from "../../session/types";
 
 /** Which elements a column is over. */
@@ -150,7 +151,7 @@ export function sessionColumns(
                     graph,
                     kind,
                     edgeIdAt,
-                    (id) => result.node(id)?.[field],
+                    (id) => resultFieldOf(result, "node", id, field),
                     (id) => result.edge(id)?.[field],
                 );
             }

@@ -55,7 +55,7 @@ import {
 import type { Draft } from "../project/draft";
 import type { RunEntry } from "../project/state";
 import { compareResults, type ResultComparison } from "../results/compare";
-import { elementIdsOf } from "../results/RunResult";
+import { elementIdsOf, resultFieldOf } from "../results/RunResult";
 import { RESULT_ROOT, type RunResult } from "../results/types";
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact } from "../shared";
@@ -2341,7 +2341,7 @@ class Runs implements SessionRunsApi {
                 const read =
                     (result: RunResult) =>
                     (id: NodeId): unknown =>
-                        (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
+                        resultFieldOf(result, half, half === "edge" ? String(id) : id, field);
                 const match = matchGroups<NodeId>(
                     new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
                     read(before),
@@ -2392,7 +2392,7 @@ class Runs implements SessionRunsApi {
             const read =
                 (result: RunResult) =>
                 (id: NodeId): unknown =>
-                    (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
+                    resultFieldOf(result, half, half === "edge" ? String(id) : id, field);
             const match = matchGroups<NodeId>(
                 new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
                 read(before),
@@ -2490,7 +2490,7 @@ class Runs implements SessionRunsApi {
 
         this.groupStyles.set(result.runId, style);
         const field = binding.by.slice(`${RESULT_ROOT}.${result.runId}.`.length);
-        const column = elementIdsOf(result, "node").map((id) => result.node(id)?.[field]);
+        const column = elementIdsOf(result, "node").map((id) => resultFieldOf(result, "node", id, field));
         // Every group has a layer of its own, so none is folded into an "other" gray: the groups
         // past the palette's colors take colors of their own.
         const preview = groupsPreview(

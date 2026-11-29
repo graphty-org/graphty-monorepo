@@ -15,7 +15,7 @@ export interface SettingsGroup {
 }
 
 /** A command under "...", below the groups: a menu row that runs at once. */
-export interface SettingsAction {
+interface SettingsAction {
     readonly label: string;
     readonly disabled?: boolean;
     readonly onRun: () => void;

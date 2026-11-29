@@ -225,6 +225,18 @@ describe('antialias "at-rest"', () => {
         assert.strictEqual(differing(atRest, smooth), 0);
     });
 
+    // Issue #10687: the wait settled on the fast frame that first drew the finished picture, a tick
+    // or two before the multisampled one.
+    it("resolves waitForStableFrame on the multisampled frame", async () => {
+        const smoothLoaded = await loaded(true);
+        const smooth = shown(smoothLoaded.element);
+        smoothLoaded.element.remove();
+
+        const { element } = await loaded("at-rest");
+        assert.strictEqual(differing(shown(element), smooth), 0, "the picture antialias true draws");
+        assert.isAbove(loopOf(element).ticks.smooth, 0, "the multisampled frame was drawn");
+    });
+
     it("draws 2D straight lines with the lean program under antialias false: 6 vertices an edge", async () => {
         const { element } = await loaded(false, "webgl", "2d");
         const batches = [...element.graph.getMeshCache().pulledBatchMap.entries()];

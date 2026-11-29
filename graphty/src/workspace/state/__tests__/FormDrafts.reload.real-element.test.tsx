@@ -264,16 +264,25 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             });
             drop("depts.csv", DEPTS);
             const join = await screen.findByRole("region", { name: "Join depts.csv" });
-            const ignore = within(join).getByRole<HTMLInputElement>("checkbox", { name: /^Ignore case/ });
+            // Ignore case is under the Match row's "...".
+            await userEvent.click(
+                page.elementLocator(join).getByRole("button", { name: "Match options", exact: true }),
+            );
+            const options = await screen.findByRole("dialog", { name: "Match options" });
+            const ignore = within(options).getByRole<HTMLInputElement>("checkbox", { name: /^Ignore case/ });
             assert.isFalse(ignore.checked);
-            await userEvent.click(page.elementLocator(join).getByRole("checkbox", { name: /^Ignore case/ }));
+            await userEvent.click(page.elementLocator(options).getByRole("checkbox", { name: /^Ignore case/ }));
             await waitFor(() => {
                 assert.isTrue(ignore.checked);
             });
 
             const after = await reload({ store, view }, { lostSession });
             const back = await screen.findByRole("region", { name: "Join depts.csv" });
-            assert.isTrue(within(back).getByRole<HTMLInputElement>("checkbox", { name: /^Ignore case/ }).checked);
+            await userEvent.click(
+                page.elementLocator(back).getByRole("button", { name: "Match options", exact: true }),
+            );
+            const reopened = await screen.findByRole("dialog", { name: "Match options" });
+            assert.isTrue(within(reopened).getByRole<HTMLInputElement>("checkbox", { name: /^Ignore case/ }).checked);
             after.view.unmount();
         });
 

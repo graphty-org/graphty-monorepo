@@ -247,6 +247,11 @@ describe("a grouping run's Values on the real element", () => {
             store.set({ inspected: { kind: "run-row", id }, tabs: { "run-row": "values" } });
         });
         const madeWith = await inspector().findByRole("group", { name: "Made with" });
+        const advanced = within(madeWith).getByRole("button", { name: /^Advanced run settings/ });
+        // The advanced button is the "..." glyph, never a gear (the input rules).
+        const glyph = advanced.querySelector("svg")?.getAttribute("class") ?? "";
+        assert.match(glyph, /lucide-(ellipsis|more-horizontal)\b/u);
+        assert.notMatch(glyph, /lucide-settings/u);
         await userEvent.click(page.elementLocator(madeWith).getByRole("button", { name: /^Advanced run settings/ }));
         const dialog = await screen.findByRole("dialog");
         assert.isNotEmpty(within(dialog).queryAllByRole("spinbutton").concat(within(dialog).queryAllByRole("textbox")));

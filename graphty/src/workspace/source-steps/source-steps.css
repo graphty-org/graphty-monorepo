@@ -23,26 +23,36 @@
     text-decoration: underline dotted;
 }
 
-/* The join workspace (issue #9796): the selection workspace's frame, sized for iPad and phones. Its key
-   sits in the header after the title and gives way before Cancel and Done do. */
+/* The join workspace (issue #9796): the selection workspace's frame, sized for iPad and phones. */
 .jw-modal .sel-ws-head {
     overflow-x: auto;
 }
 
-/* The title and the open join's name keep their room: the key gives way first. */
-.jw-modal .sel-ws-head > .sel-ws-title {
-    flex-shrink: 0;
-    max-width: 40%;
+/* The key sits in a strip right under the drawing, at its left: the canvas is drawn above the modal, so
+   nothing of the modal can lie over it. The strip is one line high, so the drawing keeps its size (and the
+   reader's camera its view) as counts come and go, and takes a second line only when its counts do not fit
+   on one: a count cut off at the edge would be unreadable. */
+.jw-modal {
+    --jw-key-height: 28px;
+}
+
+.jw-modal .sel-ws-center {
+    grid-template-rows: minmax(0, 1fr) minmax(var(--jw-key-height), auto);
+}
+
+.jw-modal .sel-ws-center[data-strip] {
+    grid-template-rows: minmax(0, 1fr) minmax(var(--jw-key-height), auto) 40%;
 }
 
 .jw-key {
     display: flex;
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 0 12px;
     align-items: center;
+    align-content: center;
     min-width: 0;
-    overflow: hidden;
+    min-height: var(--jw-key-height);
+    padding: 2px 8px;
     white-space: nowrap;
 }
 
@@ -70,7 +80,7 @@
     }
 
     .jw-modal .sel-ws-center[data-strip] {
-        grid-template-rows: minmax(0, 1fr) 35%;
+        grid-template-rows: minmax(0, 1fr) minmax(var(--jw-key-height), auto) 35%;
     }
 }
 
@@ -202,6 +212,12 @@ dialog.jw-modal {
 
 .jw-row-controls > .mantine-Select-root,
 .jw-row-controls > .mantine-MultiSelect-root {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* A choice fills its row, as a field does. */
+.jw-row-controls > .mantine-SegmentedControl-root {
     flex: 1 1 0;
     min-width: 0;
 }

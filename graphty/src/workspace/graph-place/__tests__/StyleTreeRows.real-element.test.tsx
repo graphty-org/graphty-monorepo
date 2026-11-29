@@ -368,13 +368,13 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
         });
     });
 
-    it("selects what a row paints from the panel header", async () => {
+    it("selects what a row paints from the panel header's row menu, its one path there", async () => {
         const { session } = await openScene();
         await userEvent.click(await row("Key people"));
         const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(
-            page.elementLocator(inspector).getByRole("button", { name: "Select what it paints", exact: true }),
-        );
+        assert.isNull(within(inspector).queryByRole("button", { name: "Select what it paints" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("button", { name: /actions$/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select what it paints", exact: true }));
         await waitFor(() => {
             assert.sameMembers([...session.selection.nodes].map(String), ["1", "2"]);
         });

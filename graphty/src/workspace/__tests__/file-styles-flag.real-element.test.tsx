@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../test/features";
 import { render, screen, waitFor, within } from "../../test/test-utils";
+import { openGroup } from "../data-page/__tests__/pageGroups";
 import { openDataPage } from "../data-page/request";
 import { createWorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
@@ -117,7 +118,7 @@ async function settingsSwitch(): Promise<boolean> {
 
 /**
  * Whether the Data page, opened from the empty app as New from data... does, offers the
- * import-styles checkbox for a styled GEXF.
+ * import-styles checkbox in Load options for a styled GEXF.
  * @returns true when it does.
  */
 async function dataPageCheckbox(): Promise<boolean> {
@@ -134,7 +135,9 @@ async function dataPageCheckbox(): Promise<boolean> {
         region.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
     }
     await screen.findByTestId("model-strip", {});
-    return screen.queryByRole("checkbox", { name: "Import styles from the file" }) !== null;
+    // The checkbox is a load option, under the table pane's "...".
+    const options = await openGroup("Load options");
+    return within(options).queryByRole("checkbox", { name: "Import styles from the file" }) !== null;
 }
 
 /**

@@ -1,20 +1,20 @@
 /**
- * The timeline's settings, in a popover from the timeline dock's settings button: the time
- * field, its unit, the step, zone, untimed rule and algorithm-results setting, then an Animation
- * section with how a play moves the window. Every value is graphty-element's (`session.time`),
+ * The timeline's settings, in a popover from the timeline dock's settings button: the time field
+ * (a door to its one home, Data > Fields, where its unit is set too), the step, zone, untimed rule
+ * and algorithm-results setting, then an Animation section with how a play moves the window. Every value is graphty-element's (`session.time`),
  * which keeps the settings with the field (`time.settings`), so turning the window off leaves
  * them as they are. The window itself moves in the timeline dock under the canvas.
  */
 
 import { ControlSection, FieldRow, PanelField, PanelLabelsProvider, SegmentedControl } from "@graphty/compact-mantine";
-import type { GraphSession, TimeField, TimeResultsPolicy, TimeStep, TimeUnit } from "@graphty/graphty-element/session";
-import { Stack } from "@mantine/core";
-import React from "react";
+import type { GraphSession, TimeResultsPolicy, TimeStep, TimeUnit } from "@graphty/graphty-element/session";
+import { Button, Input, Stack, Tooltip } from "@mantine/core";
+import React, { useId } from "react";
 
 import { TIME_FIELD_EVENTS, useSessionEvents } from "../sessionEvents";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace } from "../state/WorkspaceContext";
-import { designate, reportTimeError, unitOf } from "../time/timeActions";
+import { reportTimeError, unitOf } from "../time/timeActions";
 import {
     autoLabel,
     CALENDAR_STEPS,
@@ -25,13 +25,13 @@ import {
     RESULTS_LABEL,
     RESULTS_NOTE,
     stepLabel,
-    UNIT_CHOICES,
     UNTIMED_CHOICES,
     zoneChoices,
 } from "../time/timeWords";
 
-/** The Field menu's value for "no time field". */
-const NONE = "none";
+/** The words on each "When window moves" button; the full words are its tooltip. */
+const RESULTS_SHORT: Readonly<Record<TimeResultsPolicy, string>> = { stale: "Flag", keep: "Keep", rerun: "Rerun" };
+
 /** The Step menu's value for the automatic step. */
 const AUTO = "auto";
 
@@ -50,23 +50,7 @@ function retune(
 }
 
 /**
- * The field a menu value names.
- * @param picked - `"edge:sent"`, or the None value.
- * @param unit - a unit to read numbers in, or none to keep the column's.
- * @returns the field, or null.
- */
-function sourceOf(picked: string, unit?: TimeUnit): TimeField | null {
-    const at = picked.indexOf(":");
-    if (at < 0) {
-        return null;
-    }
-    const start = picked.slice(at + 1);
-    const source = unit === undefined ? { start } : { start, unit };
-    return picked.startsWith("edge:") ? { edges: source } : { nodes: source };
-}
-
-/**
- * The time card: Time field (and its unit for a number column), Step, Zone, Untimed and what results do
+ * The time card: the Time field's door to Data > Fields, Step, Zone, Untimed and what results do
  * when the window moves; then Animation, with Mode.
  * Drawn only inside the timeline dock, which is there only while a time field is designated.
  * @param props - Component props
@@ -76,14 +60,11 @@ function sourceOf(picked: string, unit?: TimeUnit): TimeField | null {
 export function TimeCard({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     const { store } = useWorkspace();
     useSessionEvents(session, TIME_FIELD_EVENTS);
+    const fieldName = useId();
     const { time } = session;
-    const attributes = session.data.attributes().filter((a) => a.origin !== "result");
     const { field, settings } = time;
     const designated = field?.edges ?? field?.nodes;
-    const kind = field?.edges === undefined ? "node" : "edge";
-    const value = designated === undefined ? NONE : `${kind}:${designated.start}`;
-    const column = attributes.find((a) => `${a.kind}:${a.name}` === value);
-    const numeric = column?.type === "number" || column?.type === "integer";
+    const side = field?.edges === undefined ? "nodes" : "edges";
     const unit: TimeUnit = unitOf(session);
     const extent = time.extent();
     const untimed =
@@ -91,60 +72,27 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
             ? 0
             : extent.nodes.untimed + extent.nodes.unparsed + extent.edges.untimed + extent.edges.unparsed;
     const steps: readonly TimeStep[] = unit === "ordinal" ? ORDINAL_STEPS : CALENDAR_STEPS;
-    // The columns that read as time come first, from the element; then every other column.
-    const candidates = time.candidates();
-    const timed = new Set(candidates.map((c) => `${c.kind}:${c.column}`));
-    const others = (["node", "edge"] as const).flatMap((on) => {
-        const items = attributes
-            .filter((a) => a.kind === on && !timed.has(`${a.kind}:${a.name}`))
-            .map((a) => ({ value: `${a.kind}:${a.name}`, label: a.name }));
-        return items.length === 0 ? [] : [{ group: on === "node" ? "Nodes" : "Edges", items }];
-    });
-    const groups = [
-        ...(candidates.length === 0
-            ? []
-            : [
-                  {
-                      group: "Times",
-                      items: candidates.map((c) => ({ value: `${c.kind}:${c.column}`, label: c.column })),
-                  },
-              ]),
-        ...others,
-    ];
-
     return (
         <div data-testid="time-card">
             <PanelLabelsProvider showLabels>
                 <ControlSection label="Time" collapsible={false} headingLevel={3}>
                     <Stack gap={4}>
-                        <FieldRow>
-                            <PanelField
-                                label="Time field"
-                                kind="select"
-                                width="fill"
-                                data={[{ value: NONE, label: "None" }, ...groups]}
-                                value={value}
-                                onChange={(picked) => {
-                                    if (String(picked) !== value) {
-                                        designate(session, store, sourceOf(String(picked)));
-                                    }
+                        {/* The time field is set in one place, Data > Fields, with its unit: this opens it there. */}
+                        <Input.Wrapper size="xs" label="Time field" labelElement="div" labelProps={{ id: fieldName }}>
+                            <Button
+                                size="compact-xs"
+                                variant="default"
+                                fullWidth
+                                justify="flex-start"
+                                aria-labelledby={fieldName}
+                                aria-description={designated?.start ?? "None"}
+                                onClick={() => {
+                                    store.set({ page: "panels", place: "data", fieldsEntry: `${side}:time` });
                                 }}
-                            />
-                        </FieldRow>
-                        {numeric ? (
-                            <FieldRow>
-                                <SegmentedControl
-                                    label="Unit"
-                                    fullWidth
-                                    size="xs"
-                                    value={unit}
-                                    data={UNIT_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
-                                    onChange={(picked) => {
-                                        designate(session, store, sourceOf(value, picked as TimeUnit));
-                                    }}
-                                />
-                            </FieldRow>
-                        ) : null}
+                            >
+                                {designated?.start ?? "None"}
+                            </Button>
+                        </Input.Wrapper>
                         <FieldRow>
                             <PanelField
                                 label="Step"
@@ -217,12 +165,19 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                 </ControlSection>
                 <ControlSection label="Algorithm results" collapsible={false} headingLevel={3} info={RESULTS_NOTE}>
                     <FieldRow>
-                        <PanelField
+                        <SegmentedControl
                             label={RESULTS_LABEL}
-                            kind="select"
-                            width="fill"
-                            data={RESULTS_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+                            fullWidth
+                            size="xs"
                             value={settings.results}
+                            data={RESULTS_CHOICES.map((c) => ({
+                                value: c.value,
+                                label: (
+                                    <Tooltip label={c.label}>
+                                        <span>{RESULTS_SHORT[c.value]}</span>
+                                    </Tooltip>
+                                ),
+                            }))}
                             onChange={(picked) => {
                                 retune(session, store, { results: picked as TimeResultsPolicy });
                             }}

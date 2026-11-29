@@ -1,11 +1,9 @@
 import { AdvancedButton, Popout } from "@graphty/compact-mantine";
 import { Tooltip } from "@mantine/core";
-import React, { createContext, useContext } from "react";
+import React, { useContext } from "react";
 
 import { GLYPHS } from "../glyphs";
-
-/** Whether this part of the tree is already inside a settings popover. */
-const InSettings = createContext(false);
+import { type MoreGroup, SettingsDepth, useMoreOptions } from "./MoreOptions";
 
 /** Props for SettingsPopout. */
 interface SettingsPopoutProps {
@@ -29,6 +27,8 @@ interface SettingsPopoutProps {
     boundaryTop?: number;
     /** The button's glyph; the settings gear by default. */
     icon?: React.ReactNode;
+    /** More settings behind the header's "...", each group opening its own pop-over beside this one. */
+    more?: readonly MoreGroup[];
     /** The settings. */
     children: React.ReactNode;
 }
@@ -36,9 +36,10 @@ interface SettingsPopoutProps {
 /**
  * A row's settings, the one way every panel shows them: a row draws its key values inline, and all
  * its other settings go in this one light popover, opened by the 24px settings button in the row's
- * trailing slot and anchored to it. A popover may open a child to pick a value (a color, a column),
- * never for more settings, so one of these inside another throws while developing. A form that is
- * itself a popover (Analyze, Layout) draws all its settings flat and needs none of this.
+ * trailing slot and anchored to it. Its less common settings go behind the "..." in its header
+ * (`more`), which opens a second-level pop-over beside it. Pop-overs nest at most two levels deep
+ * (design/ui/input-rules.md), so one of these opened from a second-level pop-over throws while
+ * developing; a child that picks a value (a color, a column) is a dedicated picker and no level.
  * @param props - Component props
  * @param props.label - Names the button, and the panel unless `title` is set
  * @param props.title - The panel's heading
@@ -50,6 +51,7 @@ interface SettingsPopoutProps {
  * @param props.placement - The side of the button it opens on
  * @param props.boundaryTop - The highest the panel's top may sit
  * @param props.icon - The button's glyph
+ * @param props.more - More settings behind the header's "..."
  * @param props.children - The settings
  * @returns The button and its popover
  */
@@ -64,11 +66,14 @@ export function SettingsPopout({
     placement = "left",
     boundaryTop,
     icon = <GLYPHS.settings size={14} aria-hidden />,
+    more = [],
     children,
 }: Readonly<SettingsPopoutProps>): React.JSX.Element {
-    if (useContext(InSettings) && import.meta.env.DEV) {
-        throw new Error(`The ${label} popover is inside another settings popover: draw its settings flat there.`);
+    const depth = useContext(SettingsDepth);
+    if (depth >= 2 && import.meta.env.DEV) {
+        throw new Error(`The ${label} popover would open a third level of pop-overs: draw its settings flat there.`);
     }
+    const { action, panels } = useMoreOptions(more);
     return (
         <Popout opened={opened} onOpenChange={onOpenChange}>
             <Popout.Trigger>
@@ -83,9 +88,13 @@ export function SettingsPopout({
                 boundaryTop={boundaryTop}
                 header={{ variant: "title", title }}
                 closeLabel={`Close ${title}`}
+                actions={action === undefined ? undefined : [action]}
             >
                 <Popout.Content>
-                    <InSettings.Provider value>{children}</InSettings.Provider>
+                    <SettingsDepth.Provider value={depth + 1}>
+                        {children}
+                        {panels}
+                    </SettingsDepth.Provider>
                 </Popout.Content>
             </Popout.Panel>
         </Popout>

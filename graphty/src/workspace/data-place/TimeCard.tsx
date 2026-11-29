@@ -50,8 +50,8 @@ function retune(
 }
 
 /**
- * The time card: the Time field's door to Data > Fields, Step, Zone, Untimed and what results do
- * when the window moves; then Animation, with Mode.
+ * The time card: the Time field's door to Data > Fields, Step, Zone and Untimed; then Animation, with
+ * Mode and what algorithm results do when the window moves.
  * Drawn only inside the timeline dock, which is there only while a time field is designated.
  * @param props - Component props
  * @param props.session - the element's session.
@@ -154,7 +154,13 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                         ) : null}
                     </Stack>
                 </ControlSection>
-                <ControlSection label="Animation" collapsible={false} headingLevel={3} info={MODE_NOTE}>
+                {/* One section, so one info line: a second header's info would be a seventh line (input rules). */}
+                <ControlSection
+                    label="Animation"
+                    collapsible={false}
+                    headingLevel={3}
+                    info={`${MODE_NOTE} ${RESULTS_NOTE}`}
+                >
                     <FieldRow>
                         <SegmentedControl
                             label="Mode"
@@ -169,8 +175,6 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                             }}
                         />
                     </FieldRow>
-                </ControlSection>
-                <ControlSection label="Algorithm results" collapsible={false} headingLevel={3} info={RESULTS_NOTE}>
                     <FieldRow>
                         <SegmentedControl
                             label={RESULTS_LABEL}

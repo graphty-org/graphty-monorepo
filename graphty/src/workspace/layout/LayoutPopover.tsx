@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { isPanelEscape } from "../keys/keys";
+import { usePopoverAnchor } from "../options/MoreOptions";
 import { SettingsPopout } from "../options/SettingsPopout";
 import { LayoutForm } from "./LayoutForm";
 import { LAYOUT_SECTIONS, type LayoutChoice, layoutChoices, sectionOf, useLayouts } from "./methods";
@@ -109,6 +110,7 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
     const listRef = useRef<HTMLDivElement>(null);
     // The form's pop-over opens beside the whole list.
     const bodyRef = useRef<HTMLDivElement>(null);
+    const popover = usePopoverAnchor(bodyRef);
     const [focusKey, setFocusKey] = useState<string | undefined>(undefined);
     // The list's one Tab stop: the row last focused, else the checked row, else the first that can run.
     const stop =
@@ -263,7 +265,7 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
                     key={open.key}
                     session={session}
                     descriptor={open.descriptor}
-                    anchor={bodyRef}
+                    anchor={popover}
                     focusButton
                     onApplied={onClose}
                     onKeyDown={onKeyDown}

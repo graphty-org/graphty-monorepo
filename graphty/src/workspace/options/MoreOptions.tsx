@@ -9,7 +9,7 @@
 import { Popout } from "@graphty/compact-mantine";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import { Menu } from "@mantine/core";
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useMemo, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { drawnYet } from "./notYetDrawn";
@@ -80,6 +80,23 @@ export function groupName(count: number, at: number): string {
 }
 
 /**
+ * What a form opened from a toolbar pop-over's list opens beside: the whole pop-over, so the form sits clear of its
+ * edge, never over its padding.
+ * @param body - an element inside the pop-over.
+ * @returns a ref to the pop-over around it, or to the element itself outside one.
+ */
+export function usePopoverAnchor(body: React.RefObject<HTMLElement | null>): React.RefObject<HTMLElement | null> {
+    return useMemo(
+        () => ({
+            get current() {
+                return body.current?.closest<HTMLElement>(".mantine-Popover-dropdown") ?? body.current;
+            },
+        }),
+        [body],
+    );
+}
+
+/**
  * The "..." of a pop-over: the header button to hand to its `Popout.Panel` `actions`, and the group pop-overs (and
  * the menu of them) to draw inside that panel, so they open beside it.
  * @param groups - the groups of more settings, in menu order; none draws no "...".
@@ -121,7 +138,15 @@ export function useMoreOptions(groups: readonly MoreGroup[]): {
                         {/* The menu opens under the header's "...", which compact-mantine draws itself. */}
                         <span
                             aria-hidden
-                            style={{ position: "absolute", top: 0, insetInlineEnd: 32, width: 24, height: 32 }}
+                            style={{
+                                position: "absolute",
+                                top: 0,
+                                insetInlineEnd: 32,
+                                width: 24,
+                                height: 32,
+                                // Only where the menu opens: a press goes to the "..." under it.
+                                pointerEvents: "none",
+                            }}
                         />
                     </Menu.Target>
                     <Menu.Dropdown aria-label={MORE_NAME}>

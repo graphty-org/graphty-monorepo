@@ -310,8 +310,14 @@ describe("the Path popover, on the real element", () => {
             await userEvent.tab();
             assert.isTrue(dropdown.contains(document.activeElement), `Tab ${String(i + 1)} left the popover`);
         }
-        // Esc in an empty field closes the popover (a filled one clears first).
+        // Esc in an empty field closes the path's pop-over (a filled one clears first), back to the
+        // Analyze list's filter; a second Esc there closes the list.
         within(form).getByRole("combobox", { name: "From node" }).focus();
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
+            assert.equal(document.activeElement, screen.getByRole("combobox", { name: "Filter analyses" }));
+        });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(store.get().dialog);
@@ -342,19 +348,28 @@ describe("the Path popover, on the real element", () => {
             page.elementLocator(form).getByRole("button", { name: "Pick To on the canvas", exact: true }),
         );
 
-        // Aim at Lee only once the picture is final: until the layout converges and the camera
-        // has framed it, Lee moves tens of pixels a frame, and a click aimed where Lee was a
-        // frame ago lands on nothing (#4423).
+        // Aim at a node only once the picture is final: until the layout converges and the camera
+        // has framed it, a node moves tens of pixels a frame, and a click aimed where it was a
+        // frame ago lands on nothing (#4423). The Analyze list and the path's pop-over beside it
+        // cover part of the canvas, so the click goes to a node the reader can see uncovered.
         await element.waitForStableFrame();
+        const box = element.getBoundingClientRect();
+        let target = "";
         let at = element.nodeScreenPosition("Lee");
         await waitFor(() => {
-            at = element.nodeScreenPosition("Lee");
-            assert.isTrue(at?.visible);
+            for (const node of ["Lee", "Ben", "Dev", "Zed", "Zoe"]) {
+                at = element.nodeScreenPosition(node);
+                if (at?.visible && document.elementFromPoint(box.left + at.x, box.top + at.y) === element) {
+                    target = node;
+                    return;
+                }
+            }
+            assert.fail("no node shows uncovered on the canvas");
         });
         await userEvent.click(element, { position: { x: at?.x ?? 0, y: at?.y ?? 0 } });
 
         await waitFor(() => {
-            assert.equal(within(form).getByRole<HTMLInputElement>("combobox", { name: "To node" }).value, "Lee");
+            assert.equal(within(form).getByRole<HTMLInputElement>("combobox", { name: "To node" }).value, target);
         });
         // The click was the pick's alone: the popover is open and the selection unchanged.
         assert.isNotNull(screen.queryByRole("form", { name: "Shortest path" }));

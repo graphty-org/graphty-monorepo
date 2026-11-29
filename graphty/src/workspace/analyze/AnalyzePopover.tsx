@@ -6,7 +6,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 
 import { GLYPHS } from "../glyphs";
 import { formatKey, isPanelEscape } from "../keys/keys";
-import { cutOptions, groupName, MAX_ROWS } from "../options/MoreOptions";
+import { cutOptions, groupName, MAX_ROWS, usePopoverAnchor } from "../options/MoreOptions";
 import { SettingsPopout } from "../options/SettingsPopout";
 import { AlgorithmOptions } from "./AlgorithmOptions";
 import { PATH_ALGORITHM, PathForm } from "./PathForm";
@@ -128,6 +128,7 @@ export function AnalyzePopover({
     const listRef = useRef<HTMLDivElement>(null);
     // The Shortest path pop-over opens beside the whole popover's body.
     const bodyRef = useRef<HTMLDivElement>(null);
+    const popover = usePopoverAnchor(bodyRef);
     // The list's height as it opened: a filter that shortens it never shortens the popover, which
     // opens upward from the toolbar, so the filter box stays where the reader is typing.
     const floor = useRef<number | undefined>(undefined);
@@ -169,7 +170,7 @@ export function AnalyzePopover({
             <PathForm
                 session={session}
                 descriptor={picked}
-                anchor={bodyRef}
+                anchor={popover}
                 onBack={() => {
                     pick(undefined);
                     listRef.current?.closest(".ws-analyze")?.querySelector<HTMLElement>("input")?.focus();

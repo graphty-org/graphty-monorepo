@@ -10,7 +10,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
-import { type Locator, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
@@ -104,10 +104,13 @@ describe("the layout form's Transition", () => {
         // Its settings are drawn under the row, in Layout settings: the easing, written with it.
         assert.isNull(within(settings).queryByRole("button", { name: "Glide settings" }));
         assert.isNotNull(within(settings).getByRole("textbox", { name: /^Seconds/ }));
-        const easing = (): Locator =>
-            page.elementLocator(settings).getByRole("combobox", { name: "Easing", exact: true });
-        await userEvent.click(easing());
-        await userEvent.click(page.getByRole("option", { name: "Linear", exact: true }));
+        // Three easings are grouped buttons (input rules: fewer than six choices).
+        await userEvent.click(
+            page
+                .elementLocator(settings)
+                .getByRole("radiogroup", { name: "Easing", exact: true })
+                .getByText("Linear", { exact: true }),
+        );
         await waitFor(() => {
             assert.deepEqual(session.config.layoutTransition, { transition: "glide", params: { easing: "linear" } });
         });

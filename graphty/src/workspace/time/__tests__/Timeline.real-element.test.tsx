@@ -924,12 +924,14 @@ describe("the Overview and the import of time", () => {
         });
         const card = await timeCard();
         card.getByRole("radiogroup", { name: "Zone" });
-        // How a play moves the window has a section of its own, and says what each mode does.
-        const animation = card.getByRole("group", { name: "Animation", description: /^Slide moves .* Grow keeps/ });
+        // How a play moves the window, and what a move does to algorithm results, have a section of
+        // their own, which says what each mode and each results choice does.
+        const animation = card.getByRole("group", {
+            name: "Animation",
+            description: /^Slide moves .* Grow keeps.* When window moves: /,
+        });
         const settings = card.getByRole("group", { name: "Time" });
-        // So does what a window move does to algorithm results.
-        const results = card.getByRole("group", { name: "Algorithm results", description: /^When window moves: / });
-        within(results).getByRole("radiogroup", { name: "When window moves" });
+        within(animation).getByRole("radiogroup", { name: "When window moves" });
         assert.isNull(within(settings).queryByRole("radiogroup", { name: "Mode" }), "Mode is not a Time setting");
         within(animation).getByRole("button", { name: "About Animation" });
         await userEvent.click(

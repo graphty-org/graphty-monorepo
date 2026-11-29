@@ -235,23 +235,45 @@ describe("the Layout popover", () => {
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ForceAtlas2/ }));
         const form = within(popover).getByRole("form", { name: /ForceAtlas2/ });
-        const cap = within(form).getByRole<HTMLInputElement>("textbox", { name: "Max iterations" });
-        assert.strictEqual(cap.value, "", "no cap of the reader's: the element scales one to the graph");
-        assert.strictEqual(cap.placeholder, "Automatic");
 
-        await userEvent.fill(page.elementLocator(form).getByRole("spinbutton", { name: "Gravity", exact: true }), "3");
+        await userEvent.fill(
+            page.elementLocator(form).getByRole("spinbutton", { name: "Cluster strength", exact: true }),
+            "3",
+        );
         await userEvent.keyboard("{Enter}");
         await waitFor(() => {
             assert.strictEqual(session.layout.engine, "forceatlas2");
-            assert.deepInclude(session.layout.options, { gravity: 3 });
+            assert.deepInclude(session.layout.options, { clusterStrength: 3 });
         });
         assert.isTrue(form.isConnected, "the form is still open");
 
-        await userEvent.fill(page.elementLocator(form).getByRole("spinbutton", { name: /^Scaling ratio$/i }), "5");
+        await userEvent.fill(
+            page.elementLocator(form).getByRole("spinbutton", { name: "Scaling factor", exact: true }),
+            "5",
+        );
         await userEvent.keyboard("{Enter}");
         await waitFor(() => {
-            assert.deepInclude(session.layout.options, { gravity: 3, scalingRatio: 5 });
+            assert.deepInclude(session.layout.options, { clusterStrength: 3, scalingFactor: 5 });
         });
         assert.isTrue(form.isConnected, "and still open");
+
+        // Max iterations sits behind the form's "...": no cap of the reader's, the element scales one to the graph.
+        const panel = screen.getByRole("dialog", { name: "ForceAtlas2" });
+        await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "More settings", exact: true }));
+        const groups = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+        let cap: HTMLInputElement | null = null;
+        for (const name of groups) {
+            if (screen.queryByRole("menuitem", { name }) === null) {
+                await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "More settings" }));
+            }
+            await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
+            const group = await screen.findByRole("dialog", { name });
+            cap = within(group).queryByRole<HTMLInputElement>("textbox", { name: "Max iterations" });
+            if (cap !== null) {
+                break;
+            }
+        }
+        assert.strictEqual(cap?.value, "", "no cap of the reader's: the element scales one to the graph");
+        assert.strictEqual(cap?.placeholder, "Automatic");
     });
 });

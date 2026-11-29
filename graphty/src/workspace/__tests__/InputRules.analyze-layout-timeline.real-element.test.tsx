@@ -175,11 +175,12 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         const results = within(settings).getByRole("radiogroup", { name: "When window moves" });
         assert.lengthOf(within(results).getAllByRole("radio"), 3);
         assert.isNull(within(settings).queryByRole("textbox", { name: "Time field" }), "no second time field");
-        // The time field's one home is Data > Fields: the line opens it there.
+        // The time field's one home is Data > Fields: the line opens it there, focused on the time
+        // entry (the request is spent once Fields takes it, so the focus is what shows it arrived).
         await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Time field" }));
         await waitFor(() => {
             assert.strictEqual(store.get().place, "data");
-            assert.strictEqual(store.get().fieldsEntry, "edges:time");
+            assert.isNotNull(document.activeElement?.closest('[data-entry="time"]'), "the time entry has focus");
         });
     });
 });

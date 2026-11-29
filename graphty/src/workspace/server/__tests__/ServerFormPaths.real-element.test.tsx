@@ -18,6 +18,7 @@ import { commands, type Locator, page, userEvent } from "vitest/browser";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { openGroup } from "./openGroup";
 
 /** The element, as the tag map names it. */
 type ElementTag = HTMLElementTagNameMap["graphty-element"];
@@ -193,19 +194,15 @@ describe("the network data form's other rows", () => {
         // A Start the app has no word for keeps the source's own.
         assert.isNotNull(within(form).getByRole("radio", { name: "A sample" }));
         assert.isNotNull(within(form).getByRole("radio", { name: "Everything" }));
-        // An enum with no values offers only Default.
-        await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: "Order", exact: true }));
-        const listbox = await screen.findByRole("listbox");
-        assert.deepEqual(
-            within(listbox)
-                .getAllByRole("option")
-                .map((each) => each.textContent),
-            ["Default"],
-        );
-        await userEvent.keyboard("{Escape}");
+        // An enum with no values offers only its automatic choice, picked.
+        const order = within(form).getByRole("radiogroup", { name: "Order" });
+        assert.lengthOf(within(order).getAllByRole("radio"), 1);
+        assert.isTrue(within(order).getByRole<HTMLInputElement>("radio", { name: "Auto" }).checked);
 
-        await pick(form, "Format", "XML");
-        await pick(form, "Format", "Default");
+        // Fewer than six choices are grouped buttons; picking Auto again leaves the param unset.
+        const format = within(form).getByRole("radiogroup", { name: "Format" });
+        await userEvent.click(page.elementLocator(format).getByText("XML", { exact: true }));
+        await userEvent.click(page.elementLocator(format).getByText("Auto", { exact: true }));
         await userEvent.type(
             page.elementLocator(form).getByRole("textbox", { name: "Weight", exact: true }),
             "2.5{Tab}",
@@ -228,10 +225,13 @@ describe("the network data form's other rows", () => {
         await userEvent.type(page.elementLocator(form).getByLabelText("Limit", { exact: true }), "0{Tab}");
         assert.strictEqual(limit.value, "");
         // Expand on double-click off takes the expansion rows away.
+        const expand = await openGroup(form, "Expand on double-click");
         await userEvent.click(
-            page.elementLocator(form).getByRole("checkbox", { name: "Expand on double-click", exact: true }),
+            page.elementLocator(expand).getByRole("checkbox", { name: "Expand on double-click", exact: true }),
         );
-        assert.isNull(within(form).queryByLabelText("Depth"));
+        await waitFor(() => {
+            assert.isNull(within(expand).queryByRole("slider", { name: "Depth" }));
+        });
 
         await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await formClosed();

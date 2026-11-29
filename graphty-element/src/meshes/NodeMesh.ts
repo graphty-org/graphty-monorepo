@@ -376,6 +376,40 @@ function placeByDrawOrder(mesh: Mesh, drawOrder: number | undefined): void {
 }
 
 /**
+ * Makes a plate (an underlay, overlay or shadow layer) unpickable, and turns it to face the camera when it is drawn flat
+ * in a 3D scene.
+ * @param instance - The plate's instance
+ * @param faceCamera - Whether the plate turns to face the camera
+ * @returns The same instance
+ */
+function settlePlate(instance: InstancedMesh, faceCamera: boolean): InstancedMesh {
+    instance.sourceMesh.isPickable = false;
+    instance.isPickable = false;
+    if (faceCamera) {
+        instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
+    }
+
+    return instance;
+}
+
+/**
+ * Moves every vertex of a plate mesh along z, so it sits just before or behind its node.
+ * @param mesh - The plate mesh, built centered on z = 0
+ * @param at - How far to move it along z
+ */
+function shiftAlongZ(mesh: Mesh, at: number): void {
+    const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+    if (positions === null) {
+        return;
+    }
+    for (let z = 2; z < positions.length; z += 3) {
+        positions[z] += at;
+    }
+    mesh.setVerticesData(VertexBuffer.PositionKind, positions);
+    mesh.refreshBoundingInfo();
+}
+
+/**
  * An outline grown by a distance for a plate filled from its middle (an underlay, overlay or shadow layer). A corner too
  * sharp to mitre in full is cut square, as a ring's is ({@link mitredEdges}): pulling its mitre in along the bisector
  * drew both sides meeting there in toward the node, so a vee's plate came within 0.51 of it where 0.6 was promised. An
@@ -1205,13 +1239,7 @@ export class NodeMesh {
             return this.borderSlab("node-outer-border", ring, shape, options, fill, scene);
         });
 
-        instance.sourceMesh.isPickable = false;
-        instance.isPickable = false;
-        if (!flat && !options.is2D) {
-            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-        }
-
-        return instance;
+        return settlePlate(instance, !flat && !options.is2D);
     }
 
     /**
@@ -1281,14 +1309,7 @@ export class NodeMesh {
             // just behind the node's back, or just before its front (2D looks along +z)
             const gap = depth * 0.01;
             const at = kind === "underlay" ? box.maximum.z + gap + depth / 2 : box.minimum.z - gap - depth / 2;
-            const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-            if (positions !== null) {
-                for (let z = 2; z < positions.length; z += 3) {
-                    positions[z] += at;
-                }
-                mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-                mesh.refreshBoundingInfo();
-            }
+            shiftAlongZ(mesh, at);
             if (!ownOutline && !flat && !options.is2D) {
                 this.followView(
                     mesh,
@@ -1307,13 +1328,7 @@ export class NodeMesh {
             return mesh;
         });
 
-        instance.sourceMesh.isPickable = false;
-        instance.isPickable = false;
-        if (!flat && !options.is2D) {
-            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-        }
-
-        return instance;
+        return settlePlate(instance, !flat && !options.is2D);
     }
 
     /**
@@ -1376,14 +1391,7 @@ export class NodeMesh {
                 // behind the node's back and its underlay (2D looks along +z), the outermost layer furthest
                 const gap = depth * 0.01;
                 const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
-                const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-                if (positions !== null) {
-                    for (let z = 2; z < positions.length; z += 3) {
-                        positions[z] += at;
-                    }
-                    mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-                    mesh.refreshBoundingInfo();
-                }
+                shiftAlongZ(mesh, at);
                 if (!flat && !options.is2D) {
                     this.followView(mesh, fill, depth, piecesOf, undefined, true);
                 }
@@ -1392,12 +1400,7 @@ export class NodeMesh {
 
                 return mesh;
             });
-            instance.sourceMesh.isPickable = false;
-            instance.isPickable = false;
-            if (!flat && !options.is2D) {
-                instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-            }
-            instances.push(instance);
+            instances.push(settlePlate(instance, !flat && !options.is2D));
         }
 
         return instances;

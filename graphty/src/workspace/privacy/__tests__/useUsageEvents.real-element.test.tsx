@@ -323,8 +323,8 @@ describe("usage counts from the real element", () => {
                 .getByRole("toolbar", { name: "Canvas tools", exact: true })
                 .getByRole("button", { name: "Mode, 3D", exact: true }),
         );
-        const menu = await screen.findByRole("menu", { name: /^Mode/ });
-        await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: /^2D/ }));
+        const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+        await userEvent.click(page.elementLocator(picker).getByText("2D", { exact: true }));
         assert.deepEqual({ ...(await switched) }, { mode: "2d" });
         assert.deepEqual(sent("view_mode").counted, [{ mode: "2d" }]);
         assert.lengthOf(actionOps(), actionsBefore, "no graph_action for the switch");
@@ -477,9 +477,9 @@ describe("usage counts from the real element", () => {
         const switched = next("view_mode");
         const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
         await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 3D", exact: true }));
-        await userEvent.click(page.getByRole("menu", { name: /^Mode/ }).getByRole("menuitemradio", { name: /^3D/ }));
-        await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 3D", exact: true }));
-        await userEvent.click(page.getByRole("menu", { name: /^Mode/ }).getByRole("menuitemradio", { name: /^2D/ }));
+        // 3D is the mode already: picking it keeps the pop-over open, where 2D is picked next.
+        await userEvent.click(page.getByRole("dialog", { name: /^Mode/ }).getByText("3D", { exact: true }));
+        await userEvent.click(page.getByRole("dialog", { name: /^Mode/ }).getByText("2D", { exact: true }));
         assert.deepEqual({ ...(await switched) }, { mode: "2d" });
         sendsNone("SECRET_TURN", "SECRET_AUTHOR");
     });

@@ -248,9 +248,13 @@ describe("a result row's Pin to report", () => {
                 .getByRole("grid", { name: "What to export", exact: true })
                 .getByText("Report", { exact: true }),
         );
-        const sections = await within(dialog).findByRole("group", { name: "Sections" });
-        assert.isNotNull(within(sections).getByRole("checkbox", { name: "Pinned items (1)" }));
-        const pinned = within(dialog).getByRole("group", { name: "Pinned items" });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Sections, \d+ of \d+$/ }));
+        const sections = await screen.findByRole("menu", { name: /^Sections/ });
+        assert.isNotNull(within(sections).getByRole("menuitemcheckbox", { name: "Pinned items (1)" }));
+        // The notes are under the report's "...", in its Pinned items pop-over.
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Report settings/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pinned items", exact: true }));
+        const pinned = await screen.findByRole("dialog", { name: "Pinned items" });
         await userEvent.type(
             page.elementLocator(pinned).getByRole("textbox", { name: "PageRank", exact: true }),
             "Valjean leads",
@@ -276,8 +280,17 @@ describe("a result row's Pin to report", () => {
                 .getByRole("grid", { name: "What to export", exact: true })
                 .getByText("Report", { exact: true }),
         );
-        await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Unpin PageRank", exact: true }));
-        await within(again).findByRole("checkbox", { name: "Pinned items (0)" });
-        assert.isNull(within(again).queryByRole("group", { name: "Pinned items" }));
+        await userEvent.click(page.elementLocator(again).getByRole("button", { name: /^Report settings/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pinned items", exact: true }));
+        const notes = await screen.findByRole("dialog", { name: "Pinned items" });
+        await userEvent.click(page.elementLocator(notes).getByRole("button", { name: "Unpin PageRank", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Pinned items" }));
+        });
+        await userEvent.click(page.elementLocator(again).getByRole("button", { name: /^Sections, \d+ of \d+$/ }));
+        const left = await screen.findByRole("menu", { name: /^Sections/ });
+        assert.isNotNull(within(left).getByRole("menuitemcheckbox", { name: "Pinned items (0)" }));
+        await userEvent.click(page.elementLocator(again).getByRole("button", { name: /^Report settings/ }));
+        assert.isNull(screen.queryByRole("menuitem", { name: "Pinned items" }), "nothing pinned, no entry");
     });
 });

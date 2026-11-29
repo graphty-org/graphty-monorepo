@@ -14,8 +14,8 @@ import { screen, waitFor } from "./test-utils";
 export async function modeTo2d(session: GraphSession): Promise<void> {
     const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
     await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode/ }));
-    const menu = await screen.findByRole("menu", { name: /^Mode/ });
-    await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: /^2D/ }));
+    const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+    await userEvent.click(page.elementLocator(picker).getByText("2D", { exact: true }));
     await waitFor(() => {
         assert.equal(session.layout.dimension, "2d");
     });

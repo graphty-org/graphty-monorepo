@@ -154,6 +154,18 @@ async function pickIn(menu: string, option: string | RegExp): Promise<void> {
 }
 
 /**
+ * Picks what a window move does to algorithm results, by its grouped button in the time card.
+ * @param word - the button's word (Flag, Keep or Rerun).
+ */
+async function pickResults(word: string): Promise<void> {
+    await userEvent.click(
+        page
+            .elementLocator((await timeCard()).getByRole("radiogroup", { name: "When window moves" }))
+            .getByText(word, { exact: true }),
+    );
+}
+
+/**
  * The dock's readout text.
  * @param dock - the dock.
  * @returns the text.
@@ -334,7 +346,7 @@ describe("the timeline on the real element", () => {
     it("keeps the results rule, Mode and Step through Show all time", async () => {
         const { session } = await open();
         const dock = await designateSent(session);
-        await pickIn("When window moves", "Keep");
+        await pickResults("Keep");
         await userEvent.click(
             page
                 .elementLocator((await timeCard()).getByRole("radiogroup", { name: "Mode" }))
@@ -352,7 +364,8 @@ describe("the timeline on the real element", () => {
         });
         assert.deepInclude(session.time.settings, { results: "keep", mode: "cumulative", step: "week" });
         const card = await timeCard();
-        assert.equal(card.getByRole("combobox", { name: "When window moves" }).getAttribute("value"), "Keep");
+        const results = card.getByRole("radiogroup", { name: "When window moves" });
+        assert.isTrue(within(results).getByRole<HTMLInputElement>("radio", { name: "Keep" }).checked);
         assert.equal(card.getByRole("combobox", { name: "Step" }).getAttribute("value"), "Week");
     });
 
@@ -445,10 +458,10 @@ describe("the timeline on the real element", () => {
         await designateSent(session);
         const place = await timeCard();
         const rights = [
-            place.getByRole("combobox", { name: "Time field" }),
+            place.getByRole("button", { name: "Time field" }),
             place.getByRole("combobox", { name: "Step" }),
             place.getByRole("radiogroup", { name: "Mode" }),
-            place.getByRole("combobox", { name: "When window moves" }),
+            place.getByRole("radiogroup", { name: "When window moves" }),
         ].map((control) => control.getBoundingClientRect().right);
         // One edge, to the subpixel a segmented track's border rounds to.
         assert.isBelow(Math.max(...rights) - Math.min(...rights), 1.5, `right edges ${rights.join(", ")}`);
@@ -663,23 +676,28 @@ describe("the Overview and the import of time", () => {
         });
     });
 
-    it("picks the time field in the time card, and None takes the timeline away", async () => {
+    it("opens Data > Fields on the time entry from the time card's Time field, its one place", async () => {
         const { session, store } = await open();
         await designateSent(session);
-        // A node column with no times is refused, and the field stays as it was.
-        await pickIn("Time field", "team");
+        const card = await timeCard();
+        // The time card names the field and is no second place to pick it.
+        assert.isNull(card.queryByRole("combobox", { name: "Time field" }));
+        const door = card.getByRole("button", { name: "Time field" });
+        assert.include(door.textContent, "sent");
+        await userEvent.click(page.getByRole("button", { name: "Time field", exact: true }));
         await waitFor(() => {
-            assert.equal(store.get().notice?.message, "team has no times");
+            assert.strictEqual(store.get().place, "data");
         });
-        assert.deepEqual(session.time.field, { edges: { start: "sent" } });
-        await pickIn("Time field", "None");
+        // There the field is picked, and its None takes the timeline away.
+        await userEvent.click(await dataPlace().findByRole("combobox", { name: "Edge time" }));
+        await userEvent.click(page.getByRole("option", { name: "None", exact: true }));
         await waitFor(() => {
             assert.isNull(session.time.field);
             assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
         });
     });
 
-    it("sets a number column's unit, the step, Untimed and Mode from the time card, both ways", async () => {
+    it("sets a number column's unit in Fields, and the step, Untimed and Mode from the time card, both ways", async () => {
         const store = createWorkspaceStore({ project: { name: "Numbers", id: 1 }, place: "data" });
         render(<Workspace store={store} registrations={REGISTRATIONS} />);
         const session = await waitFor(() => {
@@ -700,11 +718,19 @@ describe("the Overview and the import of time", () => {
             );
         };
 
-        await radio("Unit", "Epoch s");
+        // The unit is set in one place, the time entry in Data > Fields.
+        const unit = async (label: string): Promise<void> => {
+            await userEvent.click(
+                page
+                    .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Edge time unit" }))
+                    .getByText(label, { exact: true }),
+            );
+        };
+        await unit("Epoch s");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "t", unit: "s" } });
         });
-        await radio("Unit", "Number");
+        await unit("Number");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "t", unit: "ordinal" } });
         });
@@ -903,7 +929,7 @@ describe("the Overview and the import of time", () => {
         const settings = card.getByRole("group", { name: "Time" });
         // So does what a window move does to algorithm results.
         const results = card.getByRole("group", { name: "Algorithm results", description: /^When window moves: / });
-        within(results).getByRole("combobox", { name: "When window moves" });
+        within(results).getByRole("radiogroup", { name: "When window moves" });
         assert.isNull(within(settings).queryByRole("radiogroup", { name: "Mode" }), "Mode is not a Time setting");
         within(animation).getByRole("button", { name: "About Animation" });
         await userEvent.click(

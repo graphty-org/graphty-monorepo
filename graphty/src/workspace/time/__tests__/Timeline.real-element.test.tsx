@@ -688,9 +688,9 @@ describe("the Overview and the import of time", () => {
         await waitFor(() => {
             assert.strictEqual(store.get().place, "data");
         });
-        // There the field is picked, and its None takes the timeline away.
-        await userEvent.click(await dataPlace().findByRole("combobox", { name: "Edge time" }));
-        await userEvent.click(page.getByRole("option", { name: "None", exact: true }));
+        // There the field is picked, and its minus takes the timeline away.
+        await dataPlace().findByRole("combobox", { name: "Edge time" });
+        await userEvent.click(page.getByRole("button", { name: "Remove edge time", exact: true }));
         await waitFor(() => {
             assert.isNull(session.time.field);
             assert.isNull(screen.queryByRole("region", { name: "Timeline" }));

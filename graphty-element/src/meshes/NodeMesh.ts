@@ -1315,16 +1315,11 @@ export class NodeMesh {
                 mesh.refreshBoundingInfo();
             }
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(
-                    mesh,
-                    fill,
-                    depth,
-                    (round) => piecesOf(plateOutline(round, pad)),
-                    undefined,
-                    true,
+                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, pad)), undefined, {
+                    plate: true,
                     plain,
-                    kind,
-                );
+                    halo: kind,
+                });
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
 
@@ -1400,6 +1395,7 @@ export class NodeMesh {
                 // behind the node's back and its underlay (2D looks along +z), the outermost layer furthest
                 const gap = depth * 0.01;
                 const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
+                const underlay = box.maximum.z + gap + depth / 2;
                 const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
                 if (positions !== null) {
                     for (let z = 2; z < positions.length; z += 3) {
@@ -1409,7 +1405,14 @@ export class NodeMesh {
                     mesh.refreshBoundingInfo();
                 }
                 if (!flat && !options.is2D) {
-                    this.followView(mesh, fill, depth, piecesOf, undefined, true);
+                    // behind the solid's farthest point from wherever it is seen, as its underlay is, and as far
+                    // behind that as it was placed: a thin solid seen off axis reaches back past a fixed depth and
+                    // one end of the shadow was drawn over its fill (issue #10700)
+                    this.followView(mesh, fill, depth, piecesOf, undefined, {
+                        plate: true,
+                        halo: "underlay",
+                        behind: at - underlay,
+                    });
                 }
                 mesh.material = this.createBorderMaterial(shadow?.color ?? "#000000", share, scene);
 
@@ -1738,10 +1741,13 @@ export class NodeMesh {
      * @param depth - How deep the ring is along z.
      * @param piecesOf - The ring's pieces round an outline of the solid.
      * @param unit - A model's scale (see borderSlab): the ring is built at it and scaled back.
-     * @param plate - A plate filled from its middle (an underlay, overlay or shadow), whose outer edge shows at its face
-     * toward the camera, so that face is put on the outline; a ring's inner edge shows at its face away from it.
-     * @param plain - Scales the drawn-in solid back out to the plain one ({@link plainScaling}), whose outline is used.
-     * @param halo - An overlay (in front of the solid) or underlay (behind it); omitted, the ring keeps its depth.
+     * @param place - How the ring sits on the solid.
+     * @param place.plate - A plate filled from its middle (an underlay, overlay or shadow), whose outer edge shows at
+     * its face toward the camera, so that face is put on the outline; a ring's inner edge shows at its face away from it.
+     * @param place.plain - Scales the drawn-in solid back out to the plain one ({@link plainScaling}), whose outline is
+     * used.
+     * @param place.halo - An overlay (in front of the solid) or underlay (behind it); omitted, the ring keeps its depth.
+     * @param place.behind - How much further from the camera than an underlay a halo is put (a shadow's layers).
      */
     private static followView(
         mesh: Mesh,
@@ -1749,10 +1755,11 @@ export class NodeMesh {
         depth: number,
         piecesOf: (outline: Point2[]) => RingPiece[],
         unit?: readonly [number, number, number],
-        plate = false,
-        plain?: Matrix,
-        halo?: "underlay" | "overlay",
+        place: { plate?: boolean; plain?: Matrix; halo?: "underlay" | "overlay"; behind?: number } = {},
     ): void {
+        const { plain, halo, behind = 0 } = place;
+        // the face put on the outline: a plate's toward the camera, a ring's away from it
+        const face = place.plate === true ? -1 : 1;
         const scene = mesh.getScene();
         const source = fill instanceof Mesh ? fill : (fill as InstancedMesh).sourceMesh;
         // a model's parts, found once: the node they were found under may go while others still draw the ring
@@ -1804,7 +1811,9 @@ export class NodeMesh {
             // kept at the depth it was placed at (behind the node, by z-index), or a halo moved off the solid
             const [ux, uy, uz] = unit ?? [1, 1, 1];
             const shift =
-                halo === undefined ? box.minimum.z + depth / uz / 2 : haloDepth(source, seenBy, ahead, depth, halo);
+                halo === undefined
+                    ? box.minimum.z + depth / uz / 2
+                    : haloDepth(source, seenBy, ahead, depth, halo) + ahead * behind;
             let outline: Point2[];
             let back = 1;
             if (perspective) {
@@ -1814,7 +1823,7 @@ export class NodeMesh {
                 // outer edge shows at its face toward the camera, which is put there instead). The whole ring is drawn
                 // smaller with it, its width, padding and offset too, so they read true in the node's middle, where the
                 // outline was seen (issue #10505: a plate's padding read off by the ratio of the depths)
-                back = (at.z + shift + ((plate ? -1 : 1) * ahead * depth) / uz / 2) / at.z;
+                back = (at.z + shift + (face * ahead * depth) / uz / 2) / at.z;
                 outline = this.solidOutline(fill, plain?.multiply(alongLine) ?? alongLine, at, groups);
             } else {
                 outline = this.solidOutline(fill, plain?.multiply(toView) ?? toView, undefined, groups);

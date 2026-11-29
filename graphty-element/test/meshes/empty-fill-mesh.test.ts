@@ -29,9 +29,21 @@ type Border = NonNullable<NodeStyleConfig["border"]>;
 
 // each turned 30 degrees: unturned, the drawn-in outline of the same shape can keep a speck of fill
 const cases: [string, Shape, Border][] = [
-    ["a polygon with an inside border", { type: "polygon", size: 0.3, rotation: 30 }, { width: 0.3, position: "inside" }],
-    ["a rectangle with a centered border", { type: "rectangle", size: 0.3, rotation: 30 }, { width: 0.3, position: "center" }],
-    ["shape none with an inside border", { type: "none", size: 0.05, rotation: 30 }, { width: 0.05, position: "inside" }],
+    [
+        "a polygon with an inside border",
+        { type: "polygon", size: 0.3, rotation: 30 },
+        { width: 0.3, position: "inside" },
+    ],
+    [
+        "a rectangle with a centered border",
+        { type: "rectangle", size: 0.3, rotation: 30 },
+        { width: 0.3, position: "center" },
+    ],
+    [
+        "shape none with an inside border",
+        { type: "none", size: 0.05, rotation: 30 },
+        { width: 0.05, position: "inside" },
+    ],
 ];
 
 for (const [name, base, border] of cases) {

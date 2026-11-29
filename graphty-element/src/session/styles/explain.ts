@@ -559,14 +559,19 @@ export type SelectorMatches = (test: ElementPredicate, index: number) => boolean
  */
 export function createSelectorMatches(): SelectorMatches {
     const masks = new WeakMap<ElementPredicate, Uint8Array>();
+    // The last test's mask: a walk asks one test of every element in a run (`groupByApplies`).
+    let lastTest: ElementPredicate | null = null;
+    let lastMask: Uint8Array | undefined;
     return (test, index) => {
-        let mask = masks.get(test);
+        let mask = test === lastTest ? lastMask : masks.get(test);
         if (mask === undefined || index >= mask.length) {
             const grown = new Uint8Array(Math.max(index + 1, (mask?.length ?? 0) * 2, 64));
             grown.set(mask ?? []);
             mask = grown;
             masks.set(test, mask);
         }
+        lastTest = test;
+        lastMask = mask;
         if (mask[index] === 0) {
             mask[index] = testSelector(test, index) ? 2 : 1;
         }
@@ -1051,12 +1056,7 @@ export function styleAgreement(
             return;
         }
 
-        const groups = new Map<string, { index: number; weight: number }>();
-        for (const index of indices) {
-            countInGroup(groups, appliesKey(stack, { target, index }, sources.matches), index);
-        }
-
-        for (const { index, weight } of groups.values()) {
+        for (const { index, weight } of groupByApplies(stack, target, [...indices], sources.matches, null).values()) {
             one(target, columns, index, weight);
         }
     };
@@ -1521,6 +1521,8 @@ function edgeDirectedOf(sources: ExplainSources): (edge: number) => boolean {
 export const countCounters = {
     /** Walks of the stack over one element. */
     walks: 0,
+    /** Tests of the counted layer's own selector on one element. */
+    ownTests: 0,
 };
 
 /**
@@ -1544,7 +1546,11 @@ function readsNoData(stack: readonly StackEntry[], own: readonly PreparedBinding
  * @param key - The element's key ({@link appliesKey}).
  * @param index - The element.
  */
-function countInGroup(groups: Map<string, { index: number; weight: number }>, key: string, index: number): void {
+function countInGroup(
+    groups: Map<number | string, { index: number; weight: number }>,
+    key: number | string,
+    index: number,
+): void {
     const group = groups.get(key);
     if (group === undefined) {
         groups.set(key, { index, weight: 1 });
@@ -1570,6 +1576,71 @@ function appliesKey(stack: readonly StackEntry[], at: Located, matches?: Selecto
     }
 
     return key;
+}
+
+/** Above this many layers of a kind (plus the edge direction), an element's key is a string, not bits. */
+const MOST_KEY_BITS = 30;
+
+/**
+ * The elements grouped by which layers apply to them ({@link appliesKey}), each group standing at
+ * its first element, in the order the first elements come.
+ *
+ * LAYER BY LAYER, NOT ELEMENT BY ELEMENT. Each layer's selector is asked of every element in one
+ * run, and an element's key is a number of one bit a layer: on 50,000 nodes a key spelled as a
+ * string per element, one character a layer, took most of a style panel's 150 ms count (issue
+ * #10557). Past {@link MOST_KEY_BITS} layers the string keys stand.
+ * @param stack - The stack.
+ * @param target - Nodes or edges.
+ * @param indices - The elements.
+ * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
+ * @param extra - One more fact that keeps elements apart (an edge's direction), or null.
+ * @returns The groups.
+ */
+function groupByApplies(
+    stack: readonly StackEntry[],
+    target: SelectorTarget,
+    indices: readonly number[],
+    matches: SelectorMatches | undefined,
+    extra: ((index: number) => boolean) | null,
+): Map<number | string, { index: number; weight: number }> {
+    const groups = new Map<number | string, { index: number; weight: number }>();
+    const own = stack.filter(({ entry }) => entry.layer.target === target);
+    if (own.length + 1 > MOST_KEY_BITS) {
+        for (const index of indices) {
+            countInGroup(
+                groups,
+                appliesKey(stack, { target, index }, matches) + (extra?.(index) === true ? "d" : ""),
+                index,
+            );
+        }
+        return groups;
+    }
+
+    const keys = new Int32Array(indices.length);
+    const test = matches ?? testSelector;
+    own.forEach(({ entry: { layer, selector } }, at) => {
+        const bit = 1 << at;
+        if (!layer.enabled) {
+            return;
+        }
+        for (let i = 0; i < indices.length; i++) {
+            if (selector.test === null || test(selector.test, indices[i] ?? 0)) {
+                keys[i] = (keys[i] ?? 0) | bit;
+            }
+        }
+    });
+    if (extra !== null) {
+        const bit = 1 << own.length;
+        for (let i = 0; i < indices.length; i++) {
+            if (extra(indices[i] ?? 0)) {
+                keys[i] = (keys[i] ?? 0) | bit;
+            }
+        }
+    }
+    for (let i = 0; i < indices.length; i++) {
+        countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
+    }
+    return groups;
 }
 
 /**
@@ -1650,26 +1721,32 @@ export function styleCounts(
     // 450 ms a read). Groups are counted in the order their first element came, which keeps every
     // tally's order the per-element walk gave.
     // A disabled layer walks nothing, so it has nothing to group.
-    const groups =
-        layer.enabled && readsNoData(stack, own) ? new Map<string, { index: number; weight: number }>() : null;
-    for (const index of indices) {
-        if (selector.test !== null && !selector.test(index)) {
-            continue;
+    const grouped = layer.enabled && readsNoData(stack, own);
+    // A selector that lists its rows (a state's) is walked over those, not tested on every element.
+    const members = selector.members?.() ?? null;
+    const inScope = members === null ? null : new Set(members);
+    const walked = inScope === null ? indices : indices.filter((at) => inScope.has(at));
+    const selected: number[] = [];
+    for (const index of walked) {
+        if (inScope === null && selector.test !== null) {
+            countCounters.ownTests++;
+            if (!selector.test(index)) {
+                continue;
+            }
         }
 
-        if (groups === null) {
+        if (grouped) {
+            selected.push(index);
+        } else {
             count(index, 1);
-            continue;
         }
-
-        // An edge's own direction decides the head no layer chose, so edges of differing direction
-        // never stand for each other.
-        const key =
-            appliesKey(stack, { target: layer.target, index }, sources.matches) +
-            (layer.target === "edge" && edgeDirected(index) ? "d" : "");
-        countInGroup(groups, key, index);
     }
 
+    // An edge's own direction decides the head no layer chose, so edges of differing direction
+    // never stand for each other.
+    const groups = grouped
+        ? groupByApplies(stack, layer.target, selected, sources.matches, layer.target === "edge" ? edgeDirected : null)
+        : null;
     for (const { index, weight } of groups?.values() ?? []) {
         count(index, weight);
     }

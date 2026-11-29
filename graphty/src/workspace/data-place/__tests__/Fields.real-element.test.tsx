@@ -139,6 +139,42 @@ const shown = (section: Within, name: string): string =>
     section.getByRole<HTMLInputElement>("combobox", { name }).value;
 
 /**
+ * The choice a Fields grouped-buttons row shows.
+ * @param section - the Fields section.
+ * @param name - the group's name.
+ * @returns the chosen value.
+ */
+const chosen = (section: Within, name: string): string | undefined =>
+    section.getByRole("radiogroup", { name }).querySelector<HTMLInputElement>("input:checked")?.value;
+
+/**
+ * Picks a choice of a grouped-buttons row by clicking its button.
+ * @param section - the Fields section.
+ * @param name - the group's name.
+ * @param option - the choice's words.
+ */
+async function chooseButton(section: Within, name: string, option: string): Promise<void> {
+    section.getByRole("radiogroup", { name });
+    await userEvent.click(page.getByRole("radiogroup", { name, exact: true }).getByText(option, { exact: true }));
+}
+
+/**
+ * Opens the open entry's Read as pop-over from its "...", as a reader does.
+ * @returns queries inside the pop-over.
+ */
+async function readAs(): Promise<Within> {
+    const entry = document.querySelector<HTMLElement>(".dp-source-entry");
+    const name = entry?.getAttribute("aria-label") ?? "";
+    if (entry === null) {
+        throw new Error("no source entry");
+    }
+    await userEvent.hover(page.getByRole("listitem", { name, exact: true }));
+    await userEvent.click(page.elementLocator(entry).getByRole("button", { name: `${name} menu`, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Read as...", exact: true }));
+    return within(await screen.findByRole("dialog", { name: `Read ${name} as` }));
+}
+
+/**
  * Drops files as the browser does, on the window. A synthetic DragEvent, the one exception to
  * real input here: a page cannot start a drag of a file from the operating system.
  * @param file - the file.
@@ -541,18 +577,18 @@ describe("Data > Fields' settings rows on the real element", () => {
         const session = await dropCsv(SPELLS);
         const section = await fields();
         await waitFor(() => {
-            assert.equal(shown(section, "Direction"), "Auto");
+            assert.equal(chosen(section, "Direction"), "auto");
         });
-        await choose(section, "Direction", "Directed");
+        await chooseButton(section, "Direction", "Directed");
         await waitFor(() => {
             assert.isTrue(session.config.data.directed);
-            assert.equal(shown(section, "Direction"), "Directed");
+            assert.equal(chosen(section, "Direction"), "true");
         });
-        await choose(section, "Direction", "Undirected");
+        await chooseButton(section, "Direction", "Undirected");
         await waitFor(() => {
             assert.isFalse(session.config.data.directed);
         });
-        await choose(section, "Direction", "Auto");
+        await chooseButton(section, "Direction", "Auto");
         await waitFor(() => {
             assert.equal(session.config.data.directed, "auto");
         });
@@ -568,10 +604,10 @@ describe("Data > Fields' settings rows on the real element", () => {
             assert.equal(shown(section, "Edge time"), "year");
         });
 
-        await choose(section, "Edge time unit", "Year");
+        await chooseButton(section, "Edge time unit", "Year");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "year", unit: "year" } });
-            assert.equal(shown(section, "Edge time unit"), "Year");
+            assert.equal(chosen(section, "Edge time unit"), "year");
         });
         await choose(section, "Edge time end", "until");
         await waitFor(() => {
@@ -607,11 +643,13 @@ describe("Data > Fields' settings rows on the real element", () => {
             assert.strictEqual(document.activeElement, section.getByRole("button", { name: "Add to edge attributes" }));
         });
 
-        assert.equal(shown(section, "Target"), "target");
-        await choose(section, "Target", "group");
-        // Fields shows the load's mapping, so Target names group once the load is read again.
+        // How the rows are read is in the entry's Read as pop-over.
+        const panel = await readAs();
+        assert.equal(shown(panel, "Target"), "target");
+        await choose(panel, "Target", "group");
+        // Read as shows the load's mapping, so Target names group once the load is read again.
         await waitFor(() => {
-            assert.equal(shown(section, "Target"), "group");
+            assert.equal(shown(panel, "Target"), "group");
         });
         // a, b and c, then the groups x and y as the edges' other ends.
         assert.equal(session.data.statistics().nodeCount, 5);
@@ -628,14 +666,15 @@ describe("Data > Fields' settings rows on the real element", () => {
             },
         });
         await draft.load();
-        const section = await fields();
+        await fields();
+        const panel = await readAs();
         await waitFor(() => {
-            assert.equal(shown(section, "Target"), "to");
+            assert.equal(shown(panel, "Target"), "to");
         });
 
-        await choose(section, "Target", "group");
+        await choose(panel, "Target", "group");
         await waitFor(() => {
-            assert.equal(shown(section, "Target"), "group");
+            assert.equal(shown(panel, "Target"), "group");
         });
         // a, b and c from the node file, then the groups x and y as the edges' other ends.
         assert.equal(session.data.statistics().nodeCount, 5);

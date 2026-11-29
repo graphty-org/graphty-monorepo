@@ -66,17 +66,15 @@ export const NewProject: Story = {
     },
 };
 
-/** A 2D project: Bottom, Front, Side and Isometric dimmed with "3D only"; Top works. */
+/** A 2D project: Bottom, Front, Side and Isometric, which work only in 3D, are not listed; Top works. */
 export const TwoD: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {
         await loadRings(canvasElement, "2d");
         const views = await place(canvasElement);
+        await within(views).findByRole("button", { name: "Go to Top" });
         await waitFor(async () => {
-            await expect(within(views).getByRole("button", { name: "Go to Side" })).toHaveAttribute(
-                "aria-description",
-                "3D only",
-            );
+            await expect(within(views).queryByRole("button", { name: "Go to Side" })).toBeNull();
         });
     },
 };

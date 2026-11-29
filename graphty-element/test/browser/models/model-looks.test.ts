@@ -791,6 +791,33 @@ describe("marks on model nodes", () => {
         assert.strictEqual(glowing.right, 0, "node b, the same model, does not");
     });
 
+    it("draws two overlapping marks the same whichever mark was made first (#10733)", async () => {
+        const element = await mount(600, 300);
+        await drawModel(element, "glb", [
+            { id: "a", x: -0.35 },
+            { id: "b", x: 0.35 },
+        ]);
+        element.graph.zoomToFit();
+        const glow = (id: string, color: string): Parameters<typeof element.session.styles.add>[0] => ({
+            name: `glow ${id}`,
+            target: "node",
+            selector: { match: "ids", nodes: [id] },
+            set: { "node.glow": color },
+        });
+        const a = await element.session.styles.add(glow("a", "#ff00ff"));
+        const alone = count(await readFrame(element), MAGENTA);
+        await element.session.styles.add(glow("b", "#00ff00"));
+        const both = await readFrame(element);
+        assert.isBelow(count(both, MAGENTA), alone, "b's band covers part of a's: the bands overlap");
+
+        // a's mark made again, after b's: the state drawn is the same, and so is the overlap
+        await element.session.styles.remove(a.id);
+        await element.session.styles.add(glow("a", "#ff00ff"));
+        const again = await readFrame(element);
+        assert.strictEqual(count(again, MAGENTA), count(both, MAGENTA), "a's band");
+        assert.strictEqual(count(again, GREEN), count(both, GREEN), "b's band");
+    });
+
     it("draws marks of a dozen colors with at most eight outline layers, every node still marked", async () => {
         const element = await mount(600, 300);
         const ids = Array.from({ length: 12 }, (_, i) => `n${String(i)}`);

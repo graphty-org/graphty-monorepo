@@ -7,7 +7,9 @@
  * an empty card's Value opens its picker and a press on the open field keeps it open; and Done
  * after deleting the last card keeps All. In a filter card: switching a new card's side by its arrow keeps
  * focus on the side with the picker shut; the workspace's title keeps a name typed again unchanged and
- * goes back to its cards' name when emptied; and a card whose on box is off says so while edited.
+ * goes back to its cards' name when emptied; a card whose on box is off says so while edited; Escape
+ * on a new card's open value picker, and Cancel on a new card with a value ticked, take the card back;
+ * and the title's menu renames the card. The title's menu also shows and hides the matches table.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -278,6 +280,31 @@ describe("a style layer's workspace", () => {
         assert.lengthOf(cards(), 1, "the empty card stays");
     });
 
+    it("the title's menu hides the matches table and shows it again", async () => {
+        await openLayer(oneCard());
+        const ws = await openModal();
+        const search = (): HTMLElement | null => within(ws).queryByLabelText("Search matches");
+        const toggle = async (): Promise<string> => {
+            await userEvent.click(page.getByCss(".sel-ws-head").getByRole("button", { name: /^More for / }));
+            const item = await screen.findByRole("menuitem", { name: /^(Show|Hide) table/ });
+            const label = item.textContent ?? "";
+            await userEvent.click(page.getByRole("menuitem", { name: /^(Show|Hide) table/ }));
+            return label;
+        };
+        // The table is shown under the preview as the workspace opens.
+        await waitFor(() => {
+            assert.isNotNull(search(), "the matches table is shown");
+        });
+        assert.match(await toggle(), /^Hide table/);
+        await waitFor(() => {
+            assert.isNull(search(), "the table is hidden");
+        });
+        assert.match(await toggle(), /^Show table/);
+        await waitFor(() => {
+            assert.isNotNull(search(), "the table is back");
+        });
+    });
+
     it("Done after deleting the only card keeps All", async () => {
         const { session, layer } = await openLayer(oneCard());
         const ws = await openModal();
@@ -409,6 +436,52 @@ describe("a filter card's workspace", () => {
         await waitFor(() => {
             const title = document.querySelector<HTMLElement>('.sel-outline [data-row="title"]');
             assert.match(title?.getAttribute("aria-label") ?? "", /, being edited, off$/);
+        });
+    });
+
+    it("Escape on a new card's open value picker takes the card back", async () => {
+        const session = await openPeople();
+        await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+        const field = await within(await modal()).findByRole("button", { name: "Value" });
+        await waitFor(() => {
+            assert.strictEqual(document.activeElement, field, "the new card's Value has focus");
+        });
+        await userEvent.keyboard("{Enter}");
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");
+        });
+        assert.lengthOf(session.visibility.conditions, 0, "no filter was added");
+        assert.isNull(document.querySelector(".dp-filter-name"), "the Filters list holds no card");
+    });
+
+    it("Cancel on a new card with a value ticked takes the card back", async () => {
+        const session = await openPeople();
+        const ws = await boardCard();
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: /^Cancel/ }));
+        await waitFor(() => {
+            assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");
+        });
+        assert.lengthOf(session.visibility.conditions, 0, "no filter was added");
+        assert.isNull(document.querySelector(".dp-filter-name"), "the Filters list holds no card");
+    });
+
+    it("the title's menu renames the card", async () => {
+        const session = await openPeople();
+        const ws = await boardCard();
+        await userEvent.click(page.getByCss(".sel-ws-head").getByRole("button", { name: /^More for / }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
+        await waitFor(() => {
+            const box = ws.querySelector(".sel-ws-head input");
+            assert.isNotNull(box, "the title is a box");
+            assert.strictEqual(document.activeElement, box);
+        });
+        await userEvent.keyboard("{Control>}a{/Control}Board{Enter}");
+        await within(ws).findByRole("button", { name: "Board, rename" });
+        await done(ws);
+        await waitFor(() => {
+            assert.strictEqual(session.visibility.conditions[0]?.name, "Board");
         });
     });
 });

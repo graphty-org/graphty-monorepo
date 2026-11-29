@@ -49,7 +49,10 @@ describe("a label shown by a zoom", () => {
         const dy = position.y - target.y;
         const dz = position.z - target.z;
         const k = distance / Math.hypot(dx, dy, dz);
-        await graph.setCameraState({ position: { x: target.x + dx * k, y: target.y + dy * k, z: target.z + dz * k }, target });
+        await graph.setCameraState({
+            position: { x: target.x + dx * k, y: target.y + dy * k, z: target.z + dz * k },
+            target,
+        });
         await graph.waitForStableFrame();
     }
 

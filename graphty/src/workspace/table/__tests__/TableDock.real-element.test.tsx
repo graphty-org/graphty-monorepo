@@ -214,7 +214,7 @@ describe("the table dock", () => {
         // deadline of its own, so the test's timeout is the only backstop (#3021).
         const preview = within(dialog).getByLabelText("Preview of the exported data");
         await waitFor(() => {
-            assert.notEqual(preview.textContent, "Writing the preview...");
+            assert.notMatch(preview.textContent ?? "", /^(Writing the preview|Waiting on)/);
         });
         assert.include(preview.textContent, "n0");
 

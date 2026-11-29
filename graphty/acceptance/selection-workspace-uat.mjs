@@ -1435,6 +1435,12 @@ const exportBackdrop = async (page) => {
     await dialog.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: /CSV/ }).first().click();
     await dialog.getByRole("button", { name: /^Format settings/ }).click();
+    // CSV's settings come in groups: "..." lists them, and a group opens its own pop-over.
+    await page
+        .getByRole("menu", { name: /^Format settings/ })
+        .getByRole("menuitem")
+        .first()
+        .click();
     const panel = page.locator("[data-popout-id]");
     await panel.first().waitFor();
     await page.mouse.click(8, 450);

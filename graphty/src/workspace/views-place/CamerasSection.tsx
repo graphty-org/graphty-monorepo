@@ -18,7 +18,7 @@ import { ariaKey, formatKey } from "../keys/keys";
 import { RowMore, type SelectionMenuItem } from "../selection/SelectionMenu";
 import type { WorkspaceStore } from "../state/store";
 import { type CommandDoor, useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { goToSavedView } from "../toolbar/commands";
+import { goToSavedView, refusedInThisMode } from "../toolbar/commands";
 import { nothingDrawn } from "../toolbar/disabledReasons";
 import { cameraViewPhrase, modeListWords } from "../toolbar/viewWords";
 import { CAMERA_KEYS, cameraReason, copyName } from "./commands";
@@ -180,8 +180,13 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
             store.set((state) => (state.lastView === from ? { lastView: to } : {}));
         },
     );
-    // Reordered by the grip alone: a drag is one move, Alt+Up and Alt+Down one move each.
-    const drag = useDragOrder(names, (name, to) => orRefusal(store, `move ${name}`, session.views.move(name, to)));
+    // A camera the drawing mode refuses (3D only in 2D) is not drawn in this mode; it is back in the other.
+    const shown = names.filter((name) => !refusedInThisMode(element, name));
+    // Reordered by the grip alone: a drag is one move, Alt+Up and Alt+Down one move each. A move
+    // among the cards shown lands next to the same neighbor in the whole list.
+    const drag = useDragOrder(shown, (name, to) =>
+        orRefusal(store, `move ${name}`, session.views.move(name, wholeIndex(names, shown, name, to))),
+    );
     // Save camera (V, or the section's +) asks for its new card unfolded with its name open.
     useEffect(() => {
         if (asked !== null && session.views.has(asked)) {
@@ -332,7 +337,7 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
                 }}
                 actions={save === null ? null : <SaveCameraButton save={save} />}
             >
-                {names.length === 0 ? (
+                {shown.length === 0 ? (
                     <ActionRow state="No cameras" />
                 ) : (
                     <div onPointerDownCapture={drag.onPointerDownCapture}>
@@ -347,6 +352,25 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
             </ControlSection>
         </div>
     );
+}
+
+/**
+ * Where a card moved among the cards shown goes in the whole list: just before the shown card it
+ * now precedes, or just after the last shown one.
+ * @param names - every camera, in order.
+ * @param shown - the cameras shown, in order.
+ * @param name - the camera moved.
+ * @param to - its new index among the shown cards.
+ * @returns its new index in the whole list.
+ */
+function wholeIndex(names: readonly string[], shown: readonly string[], name: string, to: number): number {
+    const rest = names.filter((each) => each !== name);
+    const shownRest = shown.filter((each) => each !== name);
+    if (to < shownRest.length) {
+        return rest.indexOf(shownRest[to]);
+    }
+    const last = shownRest.at(-1);
+    return last === undefined ? 0 : rest.indexOf(last) + 1;
 }
 
 /**

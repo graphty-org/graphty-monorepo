@@ -1,6 +1,6 @@
 import { ModalFooter, SegmentedControl } from "@graphty/compact-mantine";
 import { SCREENSHOT_PRESET_DESCRIPTORS } from "@graphty/graphty-element/catalog";
-import { Alert, Button, Input, Loader, Select, Text } from "@mantine/core";
+import { Alert, Button, Input, Loader, Text } from "@mantine/core";
 import React from "react";
 
 import {
@@ -18,11 +18,11 @@ import { type CaptureStatus, SIZES } from "./outputHooks";
 type ImageBackground = CameraImageChoices["background"];
 
 /**
- * The Preset select: the element's screenshot presets, or Custom.
+ * The Preset line: the element's screenshot presets, or Custom, as grouped buttons.
  * @param props - Component props
  * @param props.preset - the picked preset's id, or null for Custom
  * @param props.onPick - called with the preset and its choices (only the preset, null, for Custom)
- * @returns the select
+ * @returns the line
  */
 export function PresetSelect({
     preset,
@@ -32,16 +32,20 @@ export function PresetSelect({
     onPick: (pick: Partial<CameraImageChoices>) => void;
 }>): React.JSX.Element {
     return (
-        <Select
-            label="Preset"
-            data={[...SCREENSHOT_PRESET_DESCRIPTORS.map(({ id }) => ({ value: id, label: PRESET_LABELS[id] })), CUSTOM]}
-            value={preset ?? CUSTOM}
-            allowDeselect={false}
-            onChange={(id) => {
-                const chosen = SCREENSHOT_PRESET_DESCRIPTORS.find((entry) => entry.id === id);
-                onPick(chosen === undefined ? { preset: null } : { preset: chosen.id, ...presetChoices(chosen) });
-            }}
-        />
+        <Input.Wrapper className="ws-export-wide" size="xs" label="Preset">
+            <SegmentedControl
+                fullWidth
+                value={preset ?? CUSTOM}
+                data={[
+                    ...SCREENSHOT_PRESET_DESCRIPTORS.map(({ id }) => ({ value: id, label: PRESET_LABELS[id] })),
+                    CUSTOM,
+                ]}
+                onChange={(id) => {
+                    const chosen = SCREENSHOT_PRESET_DESCRIPTORS.find((entry) => entry.id === id);
+                    onPick(chosen === undefined ? { preset: null } : { preset: chosen.id, ...presetChoices(chosen) });
+                }}
+            />
+        </Input.Wrapper>
     );
 }
 

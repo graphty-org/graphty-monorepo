@@ -45,14 +45,13 @@ const KNOWN_BROKEN_LINKS = [];
  * type the public API names. A run below prints the lower number; lower the ceiling to it in the
  * same change, so the debt paid off cannot come back.
  */
-// undocumented: 202 is the measured 192 plus a margin of 10, so pull requests merging at the same time
-// as one that lowers it do not turn master red (#9157). The value members of zod enums are not counted:
+// undocumented: 122 is the measured 122 (#8299). The value members of zod enums are not counted:
 // scripts/typedoc-zod-enum-plugin.mjs marks them intentionally undocumented, since no doc comment can
 // reach them and the enum's own declaration carries the documentation (#8299).
 // unexported: 139 is the measured 139. The count includes DataStepsSetCommand, the
 // source-steps experiment's command in SessionCommand, whose edit and copies types stay internal until
 // the experiment graduates.
-const DEBT_CEILING = { undocumented: 143, unexported: 139, misplacedTags: 4 };
+const DEBT_CEILING = { undocumented: 122, unexported: 139, misplacedTags: 4 };
 
 /** Warning text that means a documentation link does not resolve to a page. */
 const LINK_PATTERNS = [/Failed to resolve link to /, /links to ".*" which was resolved but is not included/];

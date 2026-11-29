@@ -115,5 +115,9 @@
     {
         "file": "test/browser/node-chart-replaces-shape.test.ts",
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
+    },
+    {
+        "file": "test/browser/camera/screen-size-projection.test.ts",
+        "reason": "Reads a node object's drawn scale, its mesh path's screen-size pass"
     }
 ]

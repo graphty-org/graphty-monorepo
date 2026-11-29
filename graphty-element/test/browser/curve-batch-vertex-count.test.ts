@@ -15,7 +15,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
-import { JOIN_TEMPLATE_VERTICES } from "../../src/meshes/edgeJoinShader";
+import { JOIN_TEMPLATE_VERTICES, LEAN_TEMPLATE_OF } from "../../src/meshes/edgeJoinShader";
 import { CURVE_STRIDE } from "../../src/meshes/pulledCurve";
 
 const ADAPTER = (import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "";
@@ -201,6 +201,7 @@ describe.each(RENDERERS)("a line batch whose last curve left on %s", (renderer) 
         assert.isAtLeast(straight, EDGES.length, "every edge has a slot");
         const { vertices, draws } = vertexWork(element, batch);
         assert.strictEqual(draws, 1, "the batch draws once a frame");
-        assert.strictEqual(vertices, straight * JOIN_TEMPLATE_VERTICES, "one join template a slot");
+        // straight lines meet no neighbor, so each slot draws the template's rectangle alone (#10725)
+        assert.strictEqual(vertices, straight * LEAN_TEMPLATE_OF.length, "one join template's rectangle a slot");
     });
 });

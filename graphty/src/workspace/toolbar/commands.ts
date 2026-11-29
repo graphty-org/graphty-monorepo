@@ -147,6 +147,19 @@ export function savedViewReason(ctx: CommandContext, name: string): string | nul
 }
 
 /**
+ * Whether graphty-element refuses a saved camera only because of the drawing mode (a 3D camera in
+ * 2D): its `viewProblem` is `E_UNSUPPORTED` with reason "mode". Such a camera is not listed in this
+ * mode (design/ui/input-rules.md: options for one view only are hidden in the other).
+ * @param element - the element, or null.
+ * @param name - the saved camera.
+ * @returns true when the mode alone refuses it.
+ */
+export function refusedInThisMode(element: CommandContext["element"], name: string): boolean {
+    const problem = element?.viewProblem(name, { saved: true }) ?? null;
+    return problem?.code === "E_UNSUPPORTED" && problem.params.reason === "mode";
+}
+
+/**
  * Flies to a saved camera and remembers it as the last one applied (the Views place marks its card).
  * @param ctx - the command context.
  * @param name - the saved view's name.
@@ -197,7 +210,7 @@ function tourRows(ctx: CommandContext): PaletteRow[] {
 }
 
 /**
- * The Toolbar package's commands (tier1-design.md 2.3): the Camera and Mode menus and what they
+ * The Toolbar package's commands (tier1-design.md 2.3): the Camera menu, the Mode pop-over and what they
  * hold, the legend switch, Quick actions, and Neighborhood for the selection.
  *
  * The camera moves (Fit, Fit selection, zoom) are view state, so they go

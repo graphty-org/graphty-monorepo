@@ -1,6 +1,6 @@
-import { FieldRow, ModalFooter, PanelField } from "@graphty/compact-mantine";
+import { FieldRow, ModalFooter, PanelField, PanelLabelsProvider } from "@graphty/compact-mantine";
 import type { GraphSession, ScoreTerm } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Modal, Stack } from "@mantine/core";
+import { ActionIcon, Button, Modal, Stack, Tooltip } from "@mantine/core";
 import type React from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -90,69 +90,74 @@ export function ScoreDialog(): React.JSX.Element | null {
 
     return (
         <Modal opened={opened} onClose={close} title="Custom score" size="sm">
-            <Stack gap={0} data-score-dialog="">
-                <FieldRow>
-                    <PanelField
-                        label="Name"
-                        value={name}
-                        onChange={(next) => {
-                            setName(String(next));
-                        }}
-                    />
-                </FieldRow>
-                {terms.map((term, at) => (
-                    <FieldRow
-                        key={`${term.path}:${String(at)}`}
-                        groupLabel={`Metric ${String(at + 1)}`}
-                        trailing={
-                            terms.length > 1 ? (
-                                <ActionIcon
-                                    variant="subtle"
-                                    size="sm"
-                                    aria-label={`Remove metric ${String(at + 1)}`}
-                                    onClick={() => {
-                                        setTerms((all) => all.filter((_, index) => index !== at));
-                                    }}
-                                >
-                                    <GLYPHS.remove size={14} aria-hidden />
-                                </ActionIcon>
-                            ) : undefined
-                        }
-                    >
+            {/* Each field's small label above it. */}
+            <PanelLabelsProvider showLabels>
+                <Stack gap={0} data-score-dialog="">
+                    <FieldRow>
                         <PanelField
-                            label={`Metric ${String(at + 1)}`}
-                            kind="select"
-                            data={options}
-                            value={term.path}
-                            onChange={(path) => {
-                                setTerm(at, { ...term, path: String(path) });
-                            }}
-                        />
-                        <PanelField
-                            label={`Weight ${String(at + 1)}`}
-                            kind="number"
-                            value={term.weight ?? 1}
-                            onChange={(weight) => {
-                                setTerm(at, { ...term, weight: typeof weight === "number" ? weight : 1 });
+                            label="Name"
+                            value={name}
+                            onChange={(next) => {
+                                setName(String(next));
                             }}
                         />
                     </FieldRow>
-                ))}
-                <Button
-                    variant="subtle"
-                    size="xs"
-                    justify="flex-start"
-                    leftSection={<GLYPHS.add size={14} aria-hidden />}
-                    disabled={unused === undefined}
-                    onClick={() => {
-                        if (unused !== undefined) {
-                            setTerms((all) => [...all, { path: unused.value, weight: 1 }]);
-                        }
-                    }}
-                >
-                    Add metric
-                </Button>
-            </Stack>
+                    {terms.map((term, at) => (
+                        <FieldRow
+                            key={`${term.path}:${String(at)}`}
+                            groupLabel={`Metric ${String(at + 1)}`}
+                            trailing={
+                                terms.length > 1 ? (
+                                    <Tooltip label={`Remove metric ${String(at + 1)}`}>
+                                        <ActionIcon
+                                            variant="subtle"
+                                            size="sm"
+                                            aria-label={`Remove metric ${String(at + 1)}`}
+                                            onClick={() => {
+                                                setTerms((all) => all.filter((_, index) => index !== at));
+                                            }}
+                                        >
+                                            <GLYPHS.remove size={14} aria-hidden />
+                                        </ActionIcon>
+                                    </Tooltip>
+                                ) : undefined
+                            }
+                        >
+                            <PanelField
+                                label={`Metric ${String(at + 1)}`}
+                                kind="select"
+                                data={options}
+                                value={term.path}
+                                onChange={(path) => {
+                                    setTerm(at, { ...term, path: String(path) });
+                                }}
+                            />
+                            <PanelField
+                                label={`Weight ${String(at + 1)}`}
+                                kind="number"
+                                value={term.weight ?? 1}
+                                onChange={(weight) => {
+                                    setTerm(at, { ...term, weight: typeof weight === "number" ? weight : 1 });
+                                }}
+                            />
+                        </FieldRow>
+                    ))}
+                    <Button
+                        variant="subtle"
+                        size="xs"
+                        justify="flex-start"
+                        leftSection={<GLYPHS.add size={14} aria-hidden />}
+                        disabled={unused === undefined}
+                        onClick={() => {
+                            if (unused !== undefined) {
+                                setTerms((all) => [...all, { path: unused.value, weight: 1 }]);
+                            }
+                        }}
+                    >
+                        Add metric
+                    </Button>
+                </Stack>
+            </PanelLabelsProvider>
             <ModalFooter mt="md">
                 <Button variant="default" onClick={close}>
                     Cancel

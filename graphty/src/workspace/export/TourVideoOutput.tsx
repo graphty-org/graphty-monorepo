@@ -1,7 +1,6 @@
-import { SegmentedControl } from "@graphty/compact-mantine";
 import type { AnimationProgressEvent, CaptureEstimate, TourPlan } from "@graphty/graphty-element";
 import { isGraphtyError } from "@graphty/graphty-element/session";
-import { Alert, Input, Progress, Select, Text, Tooltip } from "@mantine/core";
+import { Alert, Input, Progress, Select, Tabs, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
@@ -324,22 +323,33 @@ export function TourVideoOutput({
     return (
         <>
             <section className="ws-export-main" aria-label="Video">
+                {/* Motion: a tour, or a still view held, each with its own fields; a tab strip at the top. */}
+                <Tabs
+                    value={camera}
+                    keepMounted={false}
+                    onChange={(next) => {
+                        if (next !== null) {
+                            set({ camera: next === "tour" ? "tour" : "still" });
+                        }
+                    }}
+                >
+                    <Tabs.List aria-label="Motion" grow>
+                        <Tabs.Tab value="tour" disabled={recording || tour === null}>
+                            Tour
+                        </Tabs.Tab>
+                        <Tabs.Tab value="still" disabled={recording}>
+                            Still
+                        </Tabs.Tab>
+                    </Tabs.List>
+                    {(["tour", "still"] as const).map((motion) => (
+                        <Tabs.Panel key={motion} value={motion} pt="sm">
+                            <div className="ws-export-fields">
+                                <CameraFields target={target} choices={choices} recording={recording} set={set} />
+                            </div>
+                        </Tabs.Panel>
+                    ))}
+                </Tabs>
                 <div className="ws-export-fields">
-                    <Input.Wrapper size="xs" label="Motion">
-                        <SegmentedControl
-                            fullWidth
-                            value={camera}
-                            disabled={recording}
-                            data={[
-                                { value: "tour", label: "Tour", disabled: tour === null },
-                                { value: "still", label: "Still" },
-                            ]}
-                            onChange={(next) => {
-                                set({ camera: next === "tour" ? "tour" : "still" });
-                            }}
-                        />
-                    </Input.Wrapper>
-                    <CameraFields target={target} choices={choices} recording={recording} set={set} />
                     <FrameRateField
                         fps={choices.fps}
                         disabled={recording}

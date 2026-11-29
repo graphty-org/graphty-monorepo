@@ -75,6 +75,7 @@ import type { Styles } from "../Styles";
 import type { EventManager } from "./EventManager";
 import type { GraphContext } from "./GraphContext";
 import type { Manager } from "./interfaces";
+import { loadSlicer } from "./loadFrames";
 import { RowRenumbering } from "./RowRenumbering";
 import { bootstrapEdgePaint, bootstrapNodePaint, type EdgePaint, type NodePaint } from "./StylePainter";
 
@@ -1255,6 +1256,9 @@ export class DataManager implements Manager {
     // GraphContext for creating nodes and edges
     private graphContext: GraphContext | null = null;
 
+    /** The pause a load takes between chunks, so its first nodes are drawn before it ends. */
+    private readonly loadPause = loadSlicer();
+
     // State management flags
     private shouldStartLayout = false;
     private shouldZoomToFit = false;
@@ -2408,6 +2412,15 @@ export class DataManager implements Manager {
                 }
             },
             progress: (change) => this.dispatcher?.services.progress?.(change),
+            betweenChunks: (chunks) => {
+                const engine = this.graphContext?.getScene().getEngine();
+                const lane = this.dispatcher?.lane;
+                return this.loadPause(chunks, {
+                    rendering: (engine?.activeRenderLoops.length ?? 0) > 0,
+                    ...(lane === undefined ? {} : { painted: () => lane.settled() }),
+                    held: () => this.drawHeld,
+                });
+            },
             loadFailed: (format, error, progress) => {
                 if (this.graphContext) {
                     const { loadId } = this;

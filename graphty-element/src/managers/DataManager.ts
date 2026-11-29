@@ -52,6 +52,7 @@ import {
     replaceNodesCommand,
 } from "../session/commands/data";
 import type { FreezeFollower, LaneStore } from "../session/GraphSession";
+import { fullDetailOverBudget } from "../session/limits";
 import { loadLineOf, supersededError } from "../session/loadLine";
 import type { SessionCommand } from "../session/planning";
 import type { Dispatcher, UndoableContext } from "../session/project/Dispatcher";
@@ -1289,7 +1290,15 @@ export class DataManager implements Manager {
         objectEdges?(): number;
         /** Rows past a budget are drawn plain: `wanted` rows asked for an object, `cap` were given one. */
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
+        fullDetailTriangleBudget?(): number;
     } | null = null;
+
+    /**
+     * How many nodes the graph holds once the batch being stored is in, while one is; 0 otherwise. A node of that
+     * batch is built at the detail the pass after it paints the whole graph at, or that pass rebuilds every one.
+     */
+    private nodesOnceArrived = 0;
 
     /**
      * The graph primitives every write goes through. A data manager on its own has nothing to
@@ -2342,9 +2351,13 @@ export class DataManager implements Manager {
                     armPoolReserve(this.graphContext.getScene(), count, ["caps"]);
                 }
             },
+            nodesArriving: (count) => {
+                this.nodesOnceArrived = this.nodes.size + count;
+            },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
             nodesArrived: (count) => {
+                this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();
 
                 // Request layout start and zoom to fit
@@ -3054,7 +3067,7 @@ export class DataManager implements Manager {
         const n = new Node(
             this.graphContext,
             nodeId,
-            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(),
+            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(this.arrivesAtLowDetail()),
             node as AdHocData,
             {
                 pinOnDrag: this.graphContext.getConfig().pinOnDrag,
@@ -3090,6 +3103,16 @@ export class DataManager implements Manager {
         }
 
         return n;
+    }
+
+    /**
+     * Whether a node built now is drawn at low detail by the pass that first paints it: the graph's nodes, the batch
+     * being stored included, pass `limits.fullDetailTriangleBudget` (`StylePainter`'s `coarsened`).
+     * @returns True to build it from the low-detail bootstrap paint.
+     */
+    private arrivesAtLowDetail(): boolean {
+        const budget = this.renderLimits?.fullDetailTriangleBudget?.();
+        return budget !== undefined && fullDetailOverBudget(Math.max(this.nodes.size, this.nodesOnceArrived), budget);
     }
 
     /**

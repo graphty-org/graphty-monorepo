@@ -683,3 +683,42 @@ describe("an edge leaving a polygon whose border is drawn inside its outline (#7
         assert.approximately(srcPoint.x, outline + past, 0.02);
     });
 });
+
+// Issue #10648: an ellipse's fill drawn in from its outline is not the ellipse in the shrunk box: toward the ends of a
+// flat one it is further in, and drawn in past where they close up its box is shorter than the outline's less the
+// inset. A line still stops where it stops on the ellipse in the shrunk box, the border's width past it, and the
+// node's outline is the ellipse its size gives.
+describe("an edge leaving a flat ellipse whose border is drawn inside its outline (#10648)", () => {
+    it("ends the border's width past the ellipse in the shrunk box", async () => {
+        const width = 0.2;
+        const element = await mounted(
+            "2d",
+            [
+                { id: "a", position: { x: 0, y: 0, z: 0 } },
+                { id: "b", position: { x: 8, y: 1.6, z: 0 } },
+            ],
+            [{ src: "a", dst: "b" }],
+            [
+                layerFor(["a"], {
+                    "node.shape": "ellipse",
+                    "node.width": 4,
+                    "node.height": 1,
+                    "node.borderWidth": width,
+                    "node.borderPosition": "inside",
+                    "node.borderColor": "#0000ff",
+                }),
+            ],
+        );
+        const node = element.graph.getDataManager().nodes.get("a");
+        assert.isDefined(node);
+        const { x: a, y: b } = node.outlineHalfExtents;
+        assert.approximately(a, 4 * b, 1e-6, `the outline's half width ${String(a)} is four times its half height`);
+        const { srcPoint } = edgeOf(element, "a", "b").getInterceptPoints();
+        assert.isNotNull(srcPoint);
+        const reach = Math.hypot(srcPoint.x, srcPoint.y);
+        const [ux, uy] = [srcPoint.x / reach, srcPoint.y / reach];
+        const inset = width * NODE_EXTENT_PER_SIZE;
+        const shrunk = 1 / Math.hypot(ux / (a - inset), uy / (b - inset));
+        assert.approximately(reach, shrunk + inset, 0.01);
+    });
+});

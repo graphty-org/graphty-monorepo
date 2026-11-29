@@ -2760,10 +2760,12 @@ function stats(xs) {
 
 function row(base, inter, samples, reps, extra = {}) {
     const flat = samples.flat().filter(Boolean);
-    // A repetition that timed out counts at its cap, so it raises the median and the 95th percentile instead of
-    // leaving them; a cell whose every repetition timed out reads as its cap, over every bar.
-    const ms = flat.map((r) => (r.timeout ? (r.capMs ?? CAP_MS) : r.ms));
+    // A repetition that hit the time limit measured nothing: it is counted in `timeouts`, never as a time, and a
+    // cell whose every repetition hit it is not measured. The cap is a time limit, not a latency (issue #10324).
+    const timedOut = flat.filter((r) => r.timeout);
+    const ms = flat.filter((r) => !r.timeout).map((r) => r.ms);
     const st = stats(ms);
+    const limit = Math.max(...timedOut.map((r) => r.capMs ?? CAP_MS));
     const med = (k) => stats(flat.map((r) => r[k]))?.median ?? null;
     const ends = new Set(flat.filter((r) => !r.timeout).map((r) => (r.noVisible ? "state" : (r.endsOn ?? "state"))));
     return {
@@ -2809,6 +2811,9 @@ function row(base, inter, samples, reps, extra = {}) {
         perceivable: st ? st.p95 > PERCEIVED_MS : null,
         raw: ms,
         rawState: flat.map((r) => r.stateMs ?? null),
+        ...(timedOut.length && !ms.length
+            ? { notMeasured: `every repetition hit the ${Math.round(limit / 1000)} s time limit` }
+            : {}),
         ...extra,
     };
 }
@@ -2884,7 +2889,7 @@ function recordRep(g, r) {
     if ([r].flat().some((x) => x?.preTrue))
         g.errors.push("the result held before the input: the case's setup did not leave the state it needs");
     else if (r?.skip) g.skip = r.skip;
-    // A press that missed a moving node: a skipped sample, never a timeout at the cap.
+    // A press that missed a moving node: a skipped sample, never a time-limit stop.
     else if (r?.missed) g.missed++;
     else {
         g.samples.push(r);
@@ -2936,6 +2941,8 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
 function cellExtras(g) {
     const x = {};
     if (g.skip && !g.samples.length) x.notMeasured = g.skip;
+    // Every repetition failed before it measured anything (a set-up failure): no time, and the cell says why.
+    else if (!g.samples.length && g.errors.length) x.notMeasured = "set-up failed: " + g.errors[0];
     if (g.errors.length) x.errors = g.errors;
     if (g.missed) x.missed = g.missed;
     if (g.state) x.pageState = g.state;
@@ -5232,7 +5239,7 @@ function report(file) {
             r.died ? "DIED: " + r.died : "",
             r.notMeasured,
             r.noVisible ? `${r.noVisible} of ${r.samples} never drawn a change (state time shown)` : "",
-            r.timeouts ? r.timeouts + " timeouts (counted at the cap)" : "",
+            r.timeouts ? r.timeouts + " hit the time limit (not counted as a time)" : "",
             r.clickWindowMissed ? `${r.clickWindowMissed} presses released over 300 ms later (no click)` : "",
             r.layoutStill ? `${r.layoutStill} with the layout settled by the end` : "",
             r.notDrawn ? `${r.notDrawn} never drawn (a visibility failure, no latency)` : "",

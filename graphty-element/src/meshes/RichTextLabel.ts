@@ -1467,12 +1467,16 @@ export class RichTextLabel {
     public fitTextureToScreen(camera: Camera): boolean {
         const { mesh, texture } = this;
         const shown = mesh?.isEnabled() === true && mesh.isVisible && mesh.visibility > 0;
-        if (!(texture instanceof LabelTexture) || !shown) {
+        if (!(texture instanceof LabelTexture)) {
             return false;
         }
 
-        const target = this.screenFit(camera, texture);
-        if (target === undefined || (target === this.screenTexelsPerEm && !this.uploadOwed)) {
+        const target = shown ? this.screenFit(camera, texture) : undefined;
+        if (target === undefined) {
+            return this.payOwedUpload();
+        }
+
+        if (target === this.screenTexelsPerEm && !this.uploadOwed) {
             return false;
         }
 
@@ -1510,6 +1514,22 @@ export class RichTextLabel {
         const step = Math.ceil(Math.log2(Math.max(onScreen, MIN_TEXELS_PER_EM)) * TEXEL_STEPS_PER_DOUBLING);
         const wanted = 2 ** (step / TEXEL_STEPS_PER_DOUBLING);
         return wanted >= own ? null : wanted;
+    }
+
+    /**
+     * Give a label still owed its first upload that upload, once the camera has framed the graph, when the sweep
+     * cannot fit it: it is hidden, or has no plane in front of the camera. Babylon's scene is ready only when every
+     * mesh's texture is, hidden ones included, so a label left owed kept the picture from ever being final.
+     * @returns True when it was uploaded.
+     */
+    private payOwedUpload(): boolean {
+        if (!this.uploadOwed || (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true) {
+            return false;
+        }
+
+        this.uploadOwed = false;
+        this.firstUpload();
+        return true;
     }
 
     /**

@@ -35,6 +35,21 @@ async function pick(dialog: HTMLElement, label: string, option: string | RegExp)
 }
 
 /**
+ * Picks a choice from one of the dialog's grouped buttons, as Table's few choices are drawn.
+ * @param dialog - the Export dialog.
+ * @param label - the group's label.
+ * @param option - the choice's name.
+ */
+async function choose(dialog: HTMLElement, label: string, option: string): Promise<void> {
+    await userEvent.click(
+        page
+            .elementLocator(dialog)
+            .getByRole("radiogroup", { name: label, exact: true })
+            .getByText(option, { exact: true }),
+    );
+}
+
+/**
  * The warning lines shown once the preview of these options is in, checked against the
  * messages the element itself reports for the same export.
  * @param dialog - the Export dialog.
@@ -103,7 +118,7 @@ describe("Export > Data: what a format cannot hold, in the app's words", () => {
         );
 
         await pick(dialog, "Format", "CSV");
-        await pick(dialog, "Table", "Edges");
+        await choose(dialog, "Table", "Edges");
         const edges = await warningsFor(dialog, element, "csv", { table: "edges" });
         // CSV holds no styles, so it offers no Include styles and says the layers are not
         // written. The data prototype's compact rows: a few words, the columns and counts as chips.
@@ -116,7 +131,7 @@ describe("Export > Data: what a format cannot hold, in the app's words", () => {
         // Node colors and edge colors say the same thing in words: one line, not two.
         assert.equal(new Set(edges).size, edges.length);
 
-        await pick(dialog, "Table", "Adjacency List");
+        await choose(dialog, "Table", "Adjacency List");
         // The adjacency table has no header row: the preview starts with a node, not "source".
         await waitFor(() =>
             assert.notInclude(within(dialog).getByLabelText("Preview of the exported data").textContent, "source"),
@@ -135,7 +150,7 @@ describe("Export > Data: what a format cannot hold, in the app's words", () => {
             session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } }),
         );
         await pick(dialog, "Format", "CSV");
-        await pick(dialog, "Table", "Edges");
+        await choose(dialog, "Table", "Edges");
         const { losses } = await element.exportGraph("csv", { table: "edges" });
         assert.isNotEmpty(losses);
         assert.isTrue(
@@ -238,7 +253,7 @@ describe("Export > Data on the real element: preview, settings and refusals", ()
     it("previews the file's first six lines", async () => {
         const { dialog } = await openData(lesMis);
         await pick(dialog, "Format", "Gephi CSV");
-        await pick(dialog, "Table", "Edges");
+        await choose(dialog, "Table", "Edges");
         const lines = await previewLines(dialog);
         assert.lengthOf(lines, 6, lines.join(" | "));
         assert.match(lines[0] ?? "", /^Source,Target,Type\b/);
@@ -247,7 +262,7 @@ describe("Export > Data on the real element: preview, settings and refusals", ()
     it("keeps the advanced options behind the Format row's settings and previews with what the reader sets", async () => {
         const { dialog } = await openData(lesMis);
         await pick(dialog, "Format", "Gephi CSV");
-        await pick(dialog, "Table", "Edges");
+        await choose(dialog, "Table", "Edges");
         assert.match((await previewLines(dialog))[0] ?? "", /^Source,Target,Type\b/);
 
         assert.isNull(within(dialog).queryByLabelText("Column separator"));

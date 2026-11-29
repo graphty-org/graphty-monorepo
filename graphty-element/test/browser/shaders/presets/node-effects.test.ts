@@ -159,8 +159,6 @@ function onSelected(id: string): LayerSpec {
 describe("the reticle", () => {
     it("snaps in on the first real click on a fresh graph", async () => {
         const element = await mounted([onSelected("lock-on-reticle")]);
-        // The snap plays for 0.55 s of the clock: stand it still, so a slow frame cannot end it unseen.
-        stillClock();
         await clickNode(element, "b");
         await until(element, "the reticle is drawn on the clicked node", () => batchesHolding(element, 1) === 1);
         assert.strictEqual(statsOf(element)?.entrances.get(presetId("lock-on-reticle")), 1, "the snap plays");

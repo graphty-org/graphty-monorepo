@@ -35,7 +35,8 @@ function openList(dialog: HTMLElement): HTMLElement | null {
  */
 export async function openSections(dialog: HTMLElement): Promise<HTMLElement> {
     if (openList(dialog) === null) {
-        await userEvent.click(page.elementLocator(dialog).getByLabelText("Sections", { exact: true }));
+        // A click on its small label opens it: the field's pills may cover the inline input.
+        await userEvent.click(page.elementLocator(dialog).getByText("Sections", { exact: true }));
     }
     return waitFor(() => {
         const list = openList(dialog);

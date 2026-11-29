@@ -9,7 +9,7 @@
 import "@graphty/graphty-element";
 
 import { browserProjects } from "@graphty/graphty-element/session";
-import { assert, beforeEach, describe, it } from "vitest";
+import { assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { measureSurface } from "../../../test/input-rules";
@@ -48,6 +48,11 @@ function assertRules(surface: HTMLElement, what: string): void {
     assert.deepEqual(measured.emptyInputs, [], `${what}: every field shows its value`);
     assert.deepEqual(measured.rawMantine, [], `${what}: only themed components`);
 }
+
+beforeAll(async () => {
+    // A desktop window: the library's head shares one line and a pop-over has room beside a dialog.
+    await page.viewport(1440, 900);
+});
 
 beforeEach(async () => {
     await clearRecent();

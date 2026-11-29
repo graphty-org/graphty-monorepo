@@ -5970,6 +5970,15 @@ export class Graph implements GraphContext {
                     edgeEndsChanged: (row) => {
                         this.updateManager.placeEdgesOfRow(row);
                     },
+                    // as `Node.syncBorder` builds a node's ring, round the row's own source
+                    ringOf: ({ paint: { meshKey, style }, paintedSourceMesh }) =>
+                        NodeMesh.createOuterBorder(
+                            this.dataManager.meshCache,
+                            { styleId: meshKey, is2D: this.getViewMode() === "2d", size: style.shape?.size ?? 0 },
+                            { shape: style.shape, border: style.border, outerBorder: style.outerBorder },
+                            paintedSourceMesh,
+                            this.scene,
+                        ),
                 },
                 this.scene,
             );

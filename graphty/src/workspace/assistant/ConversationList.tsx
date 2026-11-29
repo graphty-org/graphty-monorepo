@@ -109,6 +109,8 @@ function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowPr
                     className="ws-chat-open"
                     data-chat-open={row.id}
                     aria-current={current ? "true" : undefined}
+                    // The pop-over gives its first focus to this mark, after the list's own focus ran.
+                    data-autofocus={current ? true : undefined}
                     aria-description={date ?? undefined}
                     leftSection={
                         current ? (

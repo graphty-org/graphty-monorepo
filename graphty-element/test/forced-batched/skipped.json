@@ -103,5 +103,9 @@
     {
         "file": "test/browser/style-combination-matrix.test.ts",
         "reason": "Measures each node's own mesh geometry (fill, border, plates, halo, outline) against what its style promises, so it inspects mesh structure on purpose"
+    },
+    {
+        "file": "test/browser/node-chart-replaces-shape.test.ts",
+        "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     }
 ]

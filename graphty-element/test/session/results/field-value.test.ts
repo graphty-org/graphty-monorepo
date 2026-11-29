@@ -34,7 +34,7 @@ function degree(): { result: ReturnType<typeof createRunResult>; ids: number[] }
         directed: false,
     });
     const ids = Array.from({ length: COUNT }, (_, row) => snapshot.ids.idOf(row) as number);
-    const value = ids.map((_, row) => (row % 3 === 0 ? null : row % 7));
+    const value = Float64Array.from(ids, (_, row) => (row % 3 === 0 ? Number.NaN : row % 7));
     const result = createRunResult({
         runId: "degree",
         shape: "node-metric",

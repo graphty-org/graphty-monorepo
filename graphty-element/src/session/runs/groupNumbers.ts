@@ -13,7 +13,7 @@ import type { NodeId } from "../../catalog/types";
 import { elementIdsOf, isBuiltResult, renumberResult, resultFieldOf } from "../results/RunResult";
 import type { RunResult } from "../results/types";
 import type { CodedFact } from "../shared";
-import { matchGroups } from "../styles/values";
+import { type GroupMatch, matchGroups } from "../styles/values";
 import { caveat, type CaveatCode } from "./caveatFacts";
 import type { Caveats } from "./types";
 
@@ -57,6 +57,35 @@ function mostlyFrom(ids: readonly NodeId[], read: (id: NodeId) => unknown): unkn
         }
     }
     return best;
+}
+
+/**
+ * How one field's groups in a new result match its groups in the old one, over the elements
+ * either result holds.
+ * @param before - The result being replaced.
+ * @param after - The new result.
+ * @param half - Whether the field is on nodes or edges.
+ * @param field - The field.
+ * @param byOverlap - Whether to match by shared members rather than by name.
+ * @returns The match.
+ */
+export function groupMatchOf(
+    before: RunResult,
+    after: RunResult,
+    half: "node" | "edge",
+    field: string,
+    byOverlap: boolean,
+): GroupMatch {
+    const read =
+        (result: RunResult) =>
+        (id: NodeId): unknown =>
+            resultFieldOf(result, half, half === "edge" ? String(id) : id, field);
+    return matchGroups<NodeId>(
+        new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
+        read(before),
+        read(after),
+        byOverlap,
+    );
 }
 
 /**

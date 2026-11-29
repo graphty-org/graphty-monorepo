@@ -19,11 +19,14 @@
  * published from the Node-safe `./session` entry point.
  */
 
+import type { GraphSnapshot } from "@graphty/graph-format";
+
 import type { EdgeId, FieldBand, FieldDescriptor, NodeId, ResultShape, RunId } from "../../catalog/types";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import { GraphtyError } from "../../errors/GraphtyError";
 import { retainedChanged } from "../project/retained";
 import type { Caveats } from "../runs/types";
+import { edgeSpaceOf } from "../scope/spaces";
 import type { CodedFact } from "../shared";
 import { englishReading, readingFactOf } from "./reading";
 import { nearestNames } from "./ResultsApi";
@@ -1734,6 +1737,27 @@ export function resultFieldOf(result: RunResult, half: "node" | "edge", id: Node
     }
 
     return (half === "node" ? result.node(id) : result.edge(String(id)))?.[field];
+}
+
+/**
+ * A result's values by dense index over one graph, as a predicate's reader reads them.
+ * @param result - The result.
+ * @param graph - The graph whose dense indexes the reader is given.
+ * @returns One reader for nodes and one for edges.
+ */
+export function indexedValuesOf(
+    result: RunResult,
+    graph: GraphSnapshot,
+): {
+    nodeValue: (index: number, field: string) => unknown;
+    edgeValue: (index: number, field: string) => unknown;
+} {
+    const space = edgeSpaceOf(graph);
+
+    return {
+        nodeValue: (index, field) => resultFieldOf(result, "node", graph.ids.idOf(index), field),
+        edgeValue: (index, field) => result.edge(space.idOf(index))?.[field],
+    };
 }
 
 /** Caveat facts added to a result. */

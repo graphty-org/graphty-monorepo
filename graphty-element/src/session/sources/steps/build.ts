@@ -3524,11 +3524,13 @@ interface Checkpoint {
 }
 
 // ponytail: the last few builds only, the one last built or gone on from first; each holds a copy of its graph,
-// and the first two up to SPARES[at] spare copies (a pick builds twice from one: the source it adds, then its
-// join). A larger graph might want fewer.
+// and the first two up to SPARES[at] spare copies (a pick builds once from one for each source it adds, then its
+// join: three for a card joining two sources not yet added). Five held keep the draft's first add, which every
+// recount of the overlap questions builds again, from falling out behind two picks' checkpoints (issue #10205).
+// A larger graph might want fewer.
 const held: Checkpoint[] = [];
-const HELD = 4;
-const SPARES = [2, 1];
+const HELD = 5;
+const SPARES = [3, 1];
 /** Checkpoints to make while the page is idle. */
 const later: (() => void)[] = [];
 

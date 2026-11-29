@@ -186,6 +186,13 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
             // A new card's pick adds its source and its join after the steps there were.
             assert.isAbove(draft.steps().length, before);
             assert.sameMembers([...new Set(from(before + 1))], [before], "a pick at the end builds only its own steps");
+            // Nor builds any value of the draft from its first step: the overlap questions its adds ask again
+            // (the third card adds two sources, so asks of the first source's add too) go on from what was kept.
+            assert.deepEqual(
+                from(1).filter((place) => place === undefined),
+                [],
+                "no build starts from nothing",
+            );
         }
 
         const picked = (index: number): void => {

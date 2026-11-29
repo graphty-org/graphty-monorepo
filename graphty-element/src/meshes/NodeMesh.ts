@@ -794,7 +794,7 @@ export class NodeMesh {
                 createOptions.shape,
                 this.fillExtents(extents, inset),
                 scene,
-                this.fillOutline(createOptions.shape, extents, inset),
+                inset > 0 ? this.fillOutline(createOptions.shape, extents, inset) : undefined,
             );
         }
 
@@ -981,19 +981,20 @@ export class NodeMesh {
      * @param shape - The node's shape block; its type is a flat shape.
      * @param extents - The node's extents.
      * @param scene - The scene.
-     * @param outline - The outline it is drawn with; by default the shape's own at its extents.
+     * @param outline - The fill's outline drawn in from the shape's own by a border's inset, or undefined for the
+     *   shape's own at its extents.
      * @returns The mesh.
      */
     private static createFlatShape(
         shape: NonNullable<NodeStyleConfig["shape"]>,
         extents: NodeExtents,
         scene?: Scene,
-        outline = this.flatOutline(shape, extents),
+        outline?: Point2[],
     ): Mesh {
         const type = shape.type ?? "";
 
         const build = type === "none" ? bodilessSlab : outlineSlab;
-        const mesh = build(type, outline, extents.z ?? extents.across, scene);
+        const mesh = build(type, outline ?? this.flatOutline(shape, extents), extents.z ?? extents.across, scene);
         // a rounded polygon's label is placed against its sharp twin's box, the node's own width and height, as
         // Cytoscape.js places it: its rounded apex is lower than the box's top (json-cyjs-synth-nodes round-triangle)
         // the twins named in shapeOutlines' ROUNDED are node shapes too
@@ -1011,6 +1012,10 @@ export class NodeMesh {
                 mesh,
                 this.unturnedFlatOutline(sharp === undefined ? shape : { ...shape, type: sharp }, extents),
             );
+        } else if (outline !== undefined) {
+            // a fill drawn in from the outline on every side is off center in its own box (a triangle's sits low, round
+            // its incenter): its label is placed against the shape's box at the fill's extents, centered on the node
+            setLabelBox(mesh, this.flatOutline(shape, extents));
         }
 
         return mesh;

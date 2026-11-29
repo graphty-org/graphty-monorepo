@@ -799,6 +799,10 @@ function inventory(m: Mounted): InventoryRow[] {
             x.isVisible &&
             x.visibility > 0,
     );
+    const nearCamera = scene.activeCameras !== null && scene.activeCameras.length > 1 ? null : scene.activeCamera;
+    const ahead = scene.useRightHandedSystem ? -1 : 1;
+    const behindNear = (p: Vector3, camera: NonNullable<typeof nearCamera>): boolean =>
+        Vector3.TransformCoordinates(p, camera.getViewMatrix()).z * ahead < camera.minZ;
     for (const mesh of scene.meshes) {
         if (mesh.name === "labelAtlas" && !atlasDraws) {
             continue;
@@ -815,6 +819,11 @@ function inventory(m: Mounted): InventoryRow[] {
         }
         mesh.computeWorldMatrix(true);
         const box = mesh.getBoundingInfo().boundingBox;
+        // A mesh wholly behind the near plane draws nothing, and the element does not keep a turned-to-the-camera
+        // plate of a node there up to date: its geometry is whatever the last view that saw it left (issue #10370).
+        if (nearCamera !== null && box.vectorsWorld.every((p) => behindNear(p, nearCamera))) {
+            continue;
+        }
         const material = mesh.material as {
             emissiveColor?: { toHexString(): string };
             diffuseColor?: { toHexString(): string };

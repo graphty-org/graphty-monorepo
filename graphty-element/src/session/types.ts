@@ -7981,6 +7981,18 @@ export interface SessionEventMap {
      */
     "style:changed": StyleChange;
     /**
+     * What `styles.list()` returns has changed: fires synchronously as soon as the stack moves --
+     * an edit, an undo, a redo, a restore or a rollback -- before the repaint it starts, so a
+     * consumer that shows the list redraws it the moment `list()` reads differently.
+     * `style:changed` follows once that repaint has run; a write that leaves the list as it was
+     * publishes nothing here.
+     * @since 3.62.0
+     */
+    "style:list-changed": {
+        /** What moved the stack. */
+        readonly cause: HistoryCause;
+    };
+    /**
      * A layer was refused for what it says about shaders: published as well as rejected, for a
      * `styles.add()` nobody awaits, whose refusal otherwise leaves no trace.
      * @since 3.46.0

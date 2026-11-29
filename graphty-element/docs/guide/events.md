@@ -454,6 +454,16 @@ session.on("style:batch-changed", ({ edits, layers }) => {
 });
 ```
 
+`styles.list()` shows an edit as soon as it is made, while `style:changed` waits for the repaint
+the edit starts. A layer list that redraws on `style:changed` would show the old layers for that
+repaint. It listens to `style:list-changed` instead, with `{ cause }`: it fires as soon as what
+`list()` returns has changed (an edit, an undo, a redo, a restore), before the repaint, and not
+for a write that leaves the list as it was:
+
+```typescript
+session.on("style:list-changed", () => drawLayerList(session.styles.list()));
+```
+
 A layer refused for what it says about shaders rejects its run, and a run nobody awaits leaves no
 trace of that. The session also publishes `style:refused` with `{ problems }`, each a
 `{ code, params }` your application words, such as `shader.uses-not-a-list` for a `node.shaders`

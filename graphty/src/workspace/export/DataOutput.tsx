@@ -1,4 +1,4 @@
-import { EntityChip, MenuCheckItem, ModalFooter, PopoutManager } from "@graphty/compact-mantine";
+import { EntityChip, MenuCheckItem, ModalFooter } from "@graphty/compact-mantine";
 import type { ExportLoss } from "@graphty/graphty-element";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import { type GraphSession, isGraphtyError, projectFileName } from "@graphty/graphty-element/session";
@@ -11,7 +11,6 @@ import { fileStylesOn } from "../features";
 import { useAsyncValue } from "../inspector/hooks";
 import { formatNumber } from "../inspector/words";
 import { OptionsForm } from "../options/OptionsForm";
-import { SettingsPopout } from "../options/SettingsPopout";
 import { splitOptions } from "../options/splitOptions";
 import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
@@ -25,6 +24,7 @@ import {
     previewOf,
     writesNoStyles,
 } from "./choices";
+import { GroupedSettings, type SettingsGroup } from "./GroupedSettings";
 import { isStyleLoss, layersBackWords, listedStyleLosses, type LossRow, lossRows, lossSummary } from "./lossWords";
 
 /** Why a file was not written: the export's refusals (its E_ losses) as rows, else a label from its error code. */
@@ -423,6 +423,29 @@ function FailureAlert({ failure }: Readonly<{ failure: Failure }>): React.JSX.El
     );
 }
 
+/** The writer options about ids and edge directions, in the format's settings' second group. */
+const IDS_AND_DIRECTIONS = new Set(["sanitizeIds", "sanitizeKeys", "onMixedDirection"]);
+
+/** The writer options that add the session's own data to the file, in the third group. */
+const INCLUDED = new Set(["notes", "groupRanks", "styles"]);
+
+/**
+ * A format's rarer settings in the groups its "..." lists: the format's own (File), what to do
+ * with ids and directions the format cannot hold, and what else to include. Empty groups go.
+ * @param options - the advanced options, in catalog order.
+ * @returns the groups.
+ */
+function settingsGroups(
+    options: readonly OptionDescriptor[],
+): { id: string; title: string; options: OptionDescriptor[] }[] {
+    const of = (test: (name: string) => boolean): OptionDescriptor[] => options.filter((o) => test(o.name));
+    return [
+        { id: "file", title: "File", options: of((name) => !IDS_AND_DIRECTIONS.has(name) && !INCLUDED.has(name)) },
+        { id: "ids", title: "Ids and directions", options: of((name) => IDS_AND_DIRECTIONS.has(name)) },
+        { id: "include", title: "Include", options: of((name) => INCLUDED.has(name)) },
+    ].filter((group) => group.options.length > 0);
+}
+
 /**
  * A field's row with a control at its end, as a Select's `inputContainer`.
  * @param trailing - the control, if any.
@@ -618,16 +641,19 @@ export function DataOutput({
                         // The format's rarer settings: the settings button at the end of its row.
                         inputContainer={withTrailing(
                             advanced.length === 0 ? null : (
-                                // Its own floating layer: the page's is under this modal.
-                                <PopoutManager key={row?.id}>
-                                    <SettingsPopout
-                                        label="Format settings"
-                                        changed={advanced.some((o) => keyed[o.name] !== undefined)}
-                                        onOpenChange={onSettingsOpen}
-                                    >
-                                        <Stack gap={8}>{optionsOf(advanced)}</Stack>
-                                    </SettingsPopout>
-                                </PopoutManager>
+                                <GroupedSettings
+                                    key={row?.id}
+                                    label="Format settings"
+                                    groups={settingsGroups(advanced).map(
+                                        ({ id, title, options: shown }): SettingsGroup => ({
+                                            id,
+                                            title,
+                                            changed: shown.some((o) => keyed[o.name] !== undefined),
+                                            content: <Stack gap={8}>{optionsOf(shown)}</Stack>,
+                                        }),
+                                    )}
+                                    onOpenChange={onSettingsOpen}
+                                />
                             ),
                         )}
                         onChange={(id) => {

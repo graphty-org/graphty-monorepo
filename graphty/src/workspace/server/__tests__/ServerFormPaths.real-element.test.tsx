@@ -192,8 +192,8 @@ describe("the network data form's other rows", () => {
         // A key the source requires asks for a key, not an optional one.
         assert.strictEqual(within(form).getByLabelText("API key").getAttribute("placeholder"), "key");
         // A Start the app has no word for keeps the source's own.
-        assert.isNotNull(within(form).getByRole("radio", { name: "A sample" }));
-        assert.isNotNull(within(form).getByRole("radio", { name: "Everything" }));
+        assert.isNotNull(within(form).getByRole("tab", { name: "A sample" }));
+        assert.isNotNull(within(form).getByRole("tab", { name: "Everything" }));
         // An enum with no values offers only its automatic choice, picked.
         const order = within(form).getByRole("radiogroup", { name: "Order" });
         assert.lengthOf(within(order).getAllByRole("radio"), 1);

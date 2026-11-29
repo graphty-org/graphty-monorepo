@@ -130,7 +130,7 @@ describe("Export video", () => {
         await openWithTours([["Walk", 1000]]);
         const dialog = await exportVideo("Walk");
 
-        await userEvent.click(page.elementLocator(dialog).getByText("Still", { exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("tab", { name: "Still", exact: true }));
         const camera = await within(dialog).findByRole<HTMLInputElement>("combobox", { name: "Camera" });
         assert.isNull(within(dialog).queryByRole("combobox", { name: "Tour" }), "a still has no tour");
         assert.isNull(within(dialog).queryByTestId("video-length"));
@@ -158,10 +158,10 @@ describe("Export video", () => {
     it("goes back from Still to the tour it was on", async () => {
         await openWithTours([["Walk", 2000]]);
         const dialog = await exportVideo("Walk");
-        await userEvent.click(page.elementLocator(dialog).getByText("Still", { exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("tab", { name: "Still", exact: true }));
         await within(dialog).findByRole("combobox", { name: "Camera" });
 
-        await userEvent.click(page.elementLocator(dialog).getByText("Tour", { exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("tab", { name: "Tour", exact: true }));
         const tour = await within(dialog).findByRole<HTMLInputElement>("combobox", { name: "Tour" });
         assert.equal(tour.value, "Walk");
         assert.equal(within(dialog).getByTestId("video-length").textContent, "0:02");

@@ -434,7 +434,7 @@ export function framingBox(
  * a render loop decide in ONE integer comparison that nothing has moved. An id list would cost a
  * hash lookup per element per frame and would have to be rebuilt every time the set changed.
  */
-export interface ViewMaskSource {
+interface ViewMaskSource {
     /**
      * The nodes in the set.
      * @returns The live mask.

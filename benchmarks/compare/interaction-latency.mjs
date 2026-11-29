@@ -238,6 +238,60 @@ const PROBE = () => {
         s.lastCam = cam();
         s.lastCamT = s.frameT;
     };
+    // A 4 px grid over a w x h px element: cells marked covered (`disk`, `line`), then `spread` gives every cell its
+    // distance to the nearest covered one (breadth first over 8 neighbors), and `clear` reads it in px.
+    const coverGrid = (w, h) => {
+        const C = 4;
+        const W = Math.ceil(w / C),
+            H = Math.ceil(h / C);
+        const d = new Float32Array(W * H).fill(Infinity);
+        const q = [];
+        const mark = (cx, cy) => {
+            const i = cy * W + cx;
+            if (cx >= 0 && cy >= 0 && cx < W && cy < H && d[i] !== 0) {
+                d[i] = 0;
+                q.push(i);
+            }
+        };
+        const disk = (x, y, rad) => {
+            const k = Math.ceil(rad / C);
+            const gx = Math.floor(x / C),
+                gy = Math.floor(y / C);
+            for (let dy = -k; dy <= k; dy++)
+                for (let dx = -k; dx <= k; dx++) if (dx * dx + dy * dy <= k * k) mark(gx + dx, gy + dy);
+        };
+        const line = (a, b) => {
+            const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / C));
+            for (let s = 0; s <= steps; s++)
+                mark(
+                    Math.floor((a.x + ((b.x - a.x) * s) / steps) / C),
+                    Math.floor((a.y + ((b.y - a.y) * s) / steps) / C),
+                );
+        };
+        const relax = (i, x, y) => {
+            const j = y * W + x;
+            if (x >= 0 && y >= 0 && x < W && y < H && d[j] > d[i] + 1) {
+                d[j] = d[i] + 1;
+                q.push(j);
+            }
+        };
+        const spread = () => {
+            for (let h0 = 0; h0 < q.length; h0++) {
+                const i = q[h0],
+                    cx = i % W,
+                    cy = (i - cx) / W;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) relax(i, cx + dx, cy + dy);
+            }
+        };
+        const clear = (x, y) => {
+            const cx = Math.floor(x / C),
+                cy = Math.floor(y / C);
+            if (cx < 0 || cy < 0 || cx >= W || cy >= H) return 0;
+            const v = d[cy * W + cx];
+            return v === Infinity ? 1e9 : v * C;
+        };
+        return { C, disk, line, spread, clear };
+    };
     let armed = null;
     globalThis.__lat = {
         grab,
@@ -491,6 +545,41 @@ const PROBE = () => {
         frames: async (k) => {
             for (let i = 0; i < k; i++) await raf();
         },
+        // Untimed: how far each point of the element is from the nearest drawn node (and, with `edges`, edge), in
+        // element px, from drawn positions alone (no picking: a pick costs up to hundreds of ms on a heavy page, and
+        // the old search spent minutes per target hunt picking covered points). A 4 px grid: `clear(x, y)` is the
+        // distance at an element point, `free` the points from the clearest down. A pick confirms the point chosen.
+        cover({ edges = false, pad = 2 } = {}) {
+            const e = el();
+            const r = e.getBoundingClientRect();
+            const g = coverGrid(r.width, r.height);
+            const at = new Map();
+            for (const n of e.session.data.nodes()) {
+                const p = e.nodeScreenPosition(n.id);
+                if (!p?.visible) continue;
+                at.set(String(n.id), p);
+                g.disk(p.x, p.y, (p.radius ?? 5) + pad);
+            }
+            if (edges)
+                for (const ed of e.session.data.edges()) {
+                    const a = at.get(String(ed.source)),
+                        b = at.get(String(ed.target));
+                    if (a && b) g.line(a, b);
+                }
+            g.spread();
+            // Every grid point at least `margin` px inside the element and `min` px clear, clearest first.
+            const free = (min = 4, margin = 20) => {
+                const out = [];
+                for (let y = g.C / 2; y < r.height; y += g.C)
+                    for (let x = g.C / 2; x < r.width; x += g.C) {
+                        const c = g.clear(x, y);
+                        const inside = x >= margin && y >= margin && x <= r.width - margin && y <= r.height - margin;
+                        if (inside && c >= min) out.push({ x, y, c });
+                    }
+                return out.sort((p, q) => q.c - p.c);
+            };
+            return { clear: g.clear, free, at, rect: r };
+        },
     };
 };
 
@@ -663,15 +752,17 @@ function whereIs(page, id) {
     }, id);
 }
 
-/** A point no node, edge or outline covers, as the element picks, not under the app's own UI. */
+/**
+ * A point no node, edge or outline covers, as the element picks, not under the app's own UI: the clearest points of
+ * the drawing (from drawn positions, see the probe's `cover`), confirmed by a pick, up to 40 picks.
+ */
 function emptyPoint(page) {
     return page.evaluate(() => {
         const el = document.querySelector("graphty-element");
-        const r = el.getBoundingClientRect();
-        const cands = [];
-        for (let fy = 0.05; fy < 0.97; fy += 0.04) for (const fx of [0.03, 0.97, 0.1, 0.9, 0.5]) cands.push([fx, fy]);
-        for (const [fx, fy] of cands) {
-            const p = { x: fx * r.width, y: fy * r.height };
+        const { free, rect: r } = globalThis.__lat.cover({ edges: true });
+        let picks = 0;
+        for (const p of free(6, 20)) {
+            if (++picks > 40) break;
             if (el.elementAt(p) !== null || el.groupOutlineAt?.(p)) continue;
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
             if (top === el || el.contains(top)) return { x: r.left + p.x, y: r.top + p.y };
@@ -680,42 +771,51 @@ function emptyPoint(page) {
     });
 }
 
-/** An edge whose middle the element picks as that edge, clear of nodes and of the app's UI. */
-function edgeTarget(page, skip = 0) {
-    return page.evaluate((skip) => {
+/**
+ * Up to `k` edges, each with a point the element picks as that edge, clear of nodes and of the app's UI. Every edge
+ * between drawn nodes is searched along its length (and to either side, since a curved edge bows away from its
+ * chord) for the points farthest from any drawn node; the clearest are confirmed by a pick, up to 60 picks. A dense
+ * drawing has no edge middle clear of nodes, but most have some stretch of an edge that is.
+ */
+function edgeTargets(page, k = 2) {
+    return page.evaluate((k) => {
         const el = document.querySelector("graphty-element");
-        const r = el.getBoundingClientRect();
+        const { clear, at, rect: r } = globalThis.__lat.cover();
         const inside = (p) => p.x >= 20 && p.y >= 20 && p.x <= r.width - 20 && p.y <= r.height - 20;
-        // ponytail: 400 picks at most; a dense 100k drawing rarely leaves an edge's middle clear, and a pick costs
-        // tens of ms on a software renderer
-        const budget = { picks: 400 };
-        // A point the element picks as edge e and nothing of the page covers: the straight middle, then points
-        // off it to either side, since a curved edge bows away from its chord.
-        const pointOn = (e, a, b) => {
-            const len = Math.hypot(b.x - a.x, b.y - a.y);
+        // The point of edge a-b (on it, or beside its middle, where a curve bows farthest from its chord) farthest
+        // from every drawn node, if 6 px or more.
+        const clearestOn = (a, b, len) => {
             const nx = -(b.y - a.y) / len,
                 ny = (b.x - a.x) / len;
-            for (const off of [0, 10, -10, 20, -20, 35, -35]) {
-                const mid = { x: (a.x + b.x) / 2 + nx * off, y: (a.y + b.y) / 2 + ny * off };
-                if (!inside(mid) || budget.picks-- <= 0) continue;
-                const hit = el.elementAt(mid);
-                const top = document.elementFromPoint(r.left + mid.x, r.top + mid.y);
-                if (hit?.kind === "edge" && String(hit.id) === String(e.id) && (top === el || el.contains(top)))
-                    return mid;
-            }
-            return null;
+            let best = null;
+            for (let t = 0.1; t <= 0.9; t += 0.1)
+                for (const off of Math.abs(t - 0.5) > 0.25 ? [0] : [0, 10, -10, 20, -20, 35, -35]) {
+                    const p = { x: a.x + (b.x - a.x) * t + nx * off, y: a.y + (b.y - a.y) * t + ny * off };
+                    const c = inside(p) ? clear(p.x, p.y) : 0;
+                    if (c >= 6 && (!best || c > best.c)) best = { ...p, c };
+                }
+            return best;
         };
-        let n = 0,
-            found = 0;
-        for (const e of el.session.data.edges()) {
-            if (++n > 200000 || budget.picks <= 0) break;
-            const [a, b] = [el.nodeScreenPosition(e.source), el.nodeScreenPosition(e.target)];
-            if (!a?.visible || !b?.visible || Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius + 40) continue;
-            const mid = pointOn(e, a, b);
-            if (mid && found++ >= skip) return { id: String(e.id), x: r.left + mid.x, y: r.top + mid.y };
+        const cands = [];
+        for (const e of el.session.data.edges().slice(0, 200000)) {
+            const a = at.get(String(e.source)),
+                b = at.get(String(e.target));
+            const len = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+            const best = len >= 12 ? clearestOn(a, b, len) : null;
+            if (best) cands.push({ id: String(e.id), ...best });
         }
-        return null;
-    }, skip);
+        cands.sort((x, y) => y.c - x.c);
+        const out = [];
+        let picks = 0;
+        for (const p of cands) {
+            if (out.length >= k || ++picks > 60) break;
+            const hit = el.elementAt({ x: p.x, y: p.y });
+            const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
+            if (hit?.kind === "edge" && String(hit.id) === p.id && (top === el || el.contains(top)))
+                out.push({ id: p.id, x: r.left + p.x, y: r.top + p.y });
+        }
+        return out;
+    }, k);
 }
 
 // ------------------------------------------------------------------ the interactions
@@ -756,12 +856,18 @@ async function clickEmptyUntimed(page, ctx) {
     if (ctx.cold) return;
     // Never mid-glide (the app's Focus selected): a press while the camera moves is not where it was aimed.
     await camStill(page);
-    await page.mouse.move(ctx.empty.x, ctx.empty.y);
-    await frames(page, 2);
-    await page.mouse.down();
-    await page.mouse.up();
-    if (!(await until(page, "el.session.selection.nodes.length === 0 && el.session.selection.edges.length === 0")))
-        throw new Error("set-up: a click on empty canvas did not clear the selection");
+    // While a layout runs, the point found for the case may be under a node by now: a fresh clear point each try.
+    for (let i = 0; i < (ctx.moving ? 3 : 1); i++) {
+        const p = ctx.moving ? ((await emptyPoint(page)) ?? ctx.empty) : ctx.empty;
+        if (!p) throw new Error("set-up: no point of the canvas is clear of nodes and edges");
+        await page.mouse.move(p.x, p.y);
+        await frames(page, 2);
+        await page.mouse.down();
+        await page.mouse.up();
+        if (await until(page, "el.session.selection.nodes.length === 0 && el.session.selection.edges.length === 0"))
+            return;
+    }
+    throw new Error("set-up: a click on empty canvas did not clear the selection");
 }
 
 async function selectUntimed(page, t) {
@@ -1197,7 +1303,7 @@ const ELEMENT = [
         name: "Hover an edge",
         async run(page, ctx, rep) {
             const e = ctx.edges[rep % ctx.edges.length];
-            if (!e) return { skip: "no edge whose middle is clear of nodes" };
+            if (!e) return { skip: "no point of an edge clear of nodes" };
             await page.mouse.move(ctx.empty.x, ctx.empty.y);
             await frames(page, 3);
             return timed(
@@ -1289,7 +1395,7 @@ const ELEMENT = [
         name: "Click an edge to select it",
         async run(page, ctx, rep) {
             const e = ctx.edges[rep % ctx.edges.length];
-            if (!e) return { skip: "no edge whose middle is clear of nodes" };
+            if (!e) return { skip: "no point of an edge clear of nodes" };
             await clickEmptyUntimed(page, ctx);
             await page.mouse.move(e.x, e.y);
             await frames(page, 3);
@@ -1747,7 +1853,7 @@ const ELEMENT_MORE = [
         name,
         async run(page, ctx) {
             const [a, b] = ctx.edges;
-            if (!b) return { skip: "fewer than two edges whose middles are clear of nodes" };
+            if (!b) return { skip: "fewer than two edges with a point clear of nodes" };
             await clickEmptyUntimed(page, ctx);
             // A frame or more between moving and pressing: on the batched path the pick under the pointer is read
             // back a frame later, and a press before it picks what was there before.
@@ -1790,7 +1896,7 @@ const ELEMENT_MORE = [
         name: `Right-click ${what === "edge" ? "an edge" : "empty canvas"} (the host's contextmenu event; selection kept)`,
         async run(page, ctx) {
             const p = what === "edge" ? ctx.edges[0] : ctx.empty;
-            if (!p) return { skip: "no edge whose middle is clear of nodes" };
+            if (!p) return { skip: "no point of an edge clear of nodes" };
             await page.mouse.move(p.x, p.y);
             await frames(page, 3);
             return timed(page, { type: "pointerdown", cond: "s.tEvent !== null", event: "contextmenu" }, async () => {
@@ -2245,7 +2351,7 @@ const TIPS = [
         name: "Hover an edge until its tooltip is drawn",
         async run(page, ctx, rep) {
             const e = ctx.edges[rep % ctx.edges.length];
-            if (!e) return { skip: "no edge whose middle is clear of nodes" };
+            if (!e) return { skip: "no point of an edge clear of nodes" };
             await page.mouse.move(ctx.empty.x, ctx.empty.y);
             await frames(page, 30);
             return timed(
@@ -2301,27 +2407,30 @@ const tap = (cdp, p) => {
 };
 /**
  * A center near `c` from which every finger point of a gesture (`offsets`, from the center) lands on empty canvas:
- * a finger on a node makes the gesture a node press. Null when none is found.
+ * a finger on a node makes the gesture a node press. Every point of the canvas is a candidate center, nearest `c`
+ * first; one whose fingers all miss every drawn node (the probe's `cover`) is confirmed by picks, up to five
+ * centers. Null when none is found.
  */
 const clearCenter = (page, c, offsets) =>
     page.evaluate(
         ([c, offsets]) => {
             const el = document.querySelector("graphty-element");
-            const r = el.getBoundingClientRect();
-            for (const dy of [0, -60, 60, -120, 120, -180, 180])
-                for (const dx of [0, -80, 80, -160, 160]) {
-                    const ok = offsets.every(([ox, oy]) => {
-                        const p = { x: c.x + dx + ox - r.left, y: c.y + dy + oy - r.top };
-                        return (
-                            p.x > 10 &&
-                            p.y > 10 &&
-                            p.x < r.width - 10 &&
-                            p.y < r.height - 10 &&
-                            el.elementAt(p)?.kind !== "node"
-                        );
-                    });
-                    if (ok) return { x: c.x + dx, y: c.y + dy };
-                }
+            const { clear, rect: r } = globalThis.__lat.cover();
+            const lx = c.x - r.left,
+                ly = c.y - r.top;
+            const centers = [];
+            for (let y = 10; y < r.height - 10; y += 12)
+                for (let x = 10; x < r.width - 10; x += 12) centers.push({ x, y, d: Math.hypot(x - lx, y - ly) });
+            centers.sort((a, b) => a.d - b.d);
+            const pts = (m) => offsets.map(([ox, oy]) => ({ x: m.x + ox, y: m.y + oy }));
+            const inCanvas = (p) => p.x > 10 && p.y > 10 && p.x < r.width - 10 && p.y < r.height - 10;
+            let tries = 0;
+            for (const m of centers) {
+                const ps = pts(m);
+                if (!ps.every((p) => inCanvas(p) && clear(p.x, p.y) >= 4)) continue;
+                if (++tries > 5) break;
+                if (ps.every((p) => el.elementAt(p)?.kind !== "node")) return { x: r.left + m.x, y: r.top + m.y };
+            }
             return null;
         },
         [c, offsets],
@@ -2587,10 +2696,61 @@ const LAYOUTS = [
 // While a force layout keeps moving the graph, last: it changes the drawing for good. Pixels change every frame
 // here, so these read the look's color at the node's position each frame (`look`), or end on state.
 
+/**
+ * A node of a moving graph the pointer can stay on: of up to 300 nodes drawn `minR` px or larger in the canvas's
+ * middle (sampled from `seed`), the one that moved least for its size over two frames, confirmed by a pick where it
+ * is drawn now. A node picked at random on a fast layout moves its own width between the frame it is found in and
+ * the frame the pointer reaches it, and every press missed. [] when none is found.
+ */
+function steadyTargets(page, seed, minR) {
+    return page.evaluate(
+        async ([seed, minR]) => {
+            const el = document.querySelector("graphty-element");
+            const r = el.getBoundingClientRect();
+            const raf = () => new Promise((f) => requestAnimationFrame(f));
+            const ids = el.session.data.nodes().map((n) => n.id);
+            let a = seed >>> 0;
+            const rnd = () => {
+                a = (a * 1664525 + 1013904223) >>> 0;
+                return a / 4294967296;
+            };
+            const mid = (p) =>
+                p?.visible &&
+                (p.radius ?? 0) >= minR &&
+                p.x > 0.15 * r.width &&
+                p.x < 0.85 * r.width &&
+                p.y > 0.15 * r.height &&
+                p.y < 0.85 * r.height;
+            const seen = new Map();
+            for (let t = 0; seen.size < 300 && t < 20000; t++) {
+                const id = ids[Math.floor(rnd() * ids.length)];
+                const p = el.nodeScreenPosition(id);
+                if (mid(p)) seen.set(id, p);
+            }
+            await raf();
+            await raf();
+            const ranked = [];
+            for (const [id, p] of seen) {
+                const q = el.nodeScreenPosition(id);
+                if (mid(q)) ranked.push({ id, q, k: Math.hypot(q.x - p.x, q.y - p.y) / q.radius });
+            }
+            ranked.sort((x, y) => x.k - y.k);
+            for (const { id } of ranked.slice(0, 10)) {
+                const q = el.nodeScreenPosition(id);
+                const hit = q?.visible && el.elementAt({ x: q.x, y: q.y });
+                if (hit?.kind === "node" && String(hit.id) === String(id))
+                    return [{ id: String(id), x: r.left + q.x, y: r.top + q.y }];
+            }
+            return [];
+        },
+        [seed, minR],
+    );
+}
+
 // Grabs a node of a moving graph: the pointer onto a drawn node until some node is hovered (on a moving graph the
 // node under the pointer may be another than the one aimed at), untimed.
 async function hoverMoving(page, rep, seed) {
-    const t0 = (await nodeTargets(page, 1, seed + rep, MOVING_MIN_R))[0];
+    const t0 = (await steadyTargets(page, seed + rep, MOVING_MIN_R))[0];
     if (!t0) return null;
     // A pick runs on a pointer move, not when a node slides under a still pointer: follow the node, up to 20 moves.
     for (let i = 0; i < 20; i++) {
@@ -2636,7 +2796,7 @@ const RUNNING = [
         name: "Hover a node while a force layout runs (the hover color at whichever node is hovered)",
         async run(page, ctx, rep) {
             await awayFromNodes(page, ctx);
-            const t0 = (await nodeTargets(page, 1, 300 + rep, MOVING_MIN_R))[0];
+            const t0 = (await steadyTargets(page, 300 + rep, MOVING_MIN_R))[0];
             if (!t0) return { skip: `no node in view drawn ${MOVING_MIN_R} px or larger` };
             // Where the node is drawn now: finding it took frames in which it moved.
             const t = await whereIs(page, t0.id);
@@ -2880,8 +3040,9 @@ async function refreshTargets(page, ctx) {
     if (!ctx.moving) await camStill(page);
     if (ctx.cold || !(ctx.moving || ctx.dirty || (await camOf(page)) !== ctx.cam)) return;
     Object.assign(ctx, await pageContext(page, ctx));
-    // A glide can leave the camera close on one node: fit the graph again and look once more.
-    if (ctx.nodes.length < 2 && ctx.refit) {
+    // A glide or a zoom can leave the camera close on one node, or with no canvas clear of nodes and edges: fit the
+    // graph again and look once more (never while a layout runs: its cases zoom in on purpose).
+    if ((ctx.nodes.length < 2 || !ctx.empty) && ctx.refit && !ctx.moving) {
         await ctx.refit();
         Object.assign(ctx, await pageContext(page, ctx));
     }
@@ -3381,7 +3542,7 @@ async function pageContext(page, spec) {
     const cam = await camOf(page);
     const nodes = await nodeTargets(page, 2);
     const empty = await emptyPoint(page);
-    const edges = [await edgeTarget(page, 0), await edgeTarget(page, 1)].filter(Boolean);
+    const edges = await edgeTargets(page, 2);
     const center = await page.evaluate(() => {
         const r = document.querySelector("graphty-element").getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -4167,7 +4328,7 @@ const APP_MORE = [
         name: `Right-click ${what === "edge" ? "an edge" : "empty canvas"} until its canvas menu shows (DOM)`,
         async run(page, ctx) {
             const p = what === "edge" ? ctx.edges[0] : ctx.empty;
-            if (!p) return { skip: "no edge whose middle is clear of nodes" };
+            if (!p) return { skip: "no point of an edge clear of nodes" };
             await clickEmptyUntimed(page, ctx);
             await page.mouse.move(p.x, p.y);
             await frames(page, 3);
@@ -5571,6 +5732,11 @@ function runPage(spec, out, wrap) {
                 .map((r) => r.interaction),
         );
     let last = "";
+    // A resumed run: the page's every case already has a row.
+    if (plan.every((id) => recorded().has(id))) {
+        console.log(`== page ${spec.key} is already recorded`);
+        return;
+    }
     for (let attempt = 0; ; attempt++) {
         const done = recorded();
         const s = { ...spec, attempt, skip: [...done] };
@@ -5592,6 +5758,15 @@ function runPage(spec, out, wrap) {
             `== page ${spec.key} died with ${missing.length} cases left: starting it again (attempt ${attempt + 2})`,
         );
     }
+}
+
+/** The run tag of the page keys a results file already holds (`<tag>-<page index>`), or null. */
+function resumeTag(file) {
+    for (const l of readFileSync(file, "utf8").split("\n")) {
+        const m = /"caseKey":"([0-9a-z]+)-\d+"/.exec(l);
+        if (m) return m[1];
+    }
+    return null;
 }
 
 /** The tier lists' ids that no page of their kind runs. */
@@ -5698,7 +5873,8 @@ else if (cmd === "page") {
     mkdirSync(dirname(out), { recursive: true });
     const wrap = (process.env.LAT_WRAP ?? "").split(" ").filter(Boolean);
     if (!existsSync(out)) appendFileSync(out, "");
-    const runTag = Date.now().toString(36);
+    // Resuming into a results file: the same page keys, so each page carries on past the cases it recorded.
+    const runTag = resumeTag(out) ?? Date.now().toString(36);
     specs.forEach((spec, i) => {
         spec.key = `${runTag}-${i}`;
         console.log("==", JSON.stringify(spec));

@@ -6,10 +6,13 @@
  * event to the first frame that shows its result, and writes one JSON line per cell (an input under one page's
  * conditions). This tool keeps those cells as a history and judges each run against the one before it:
  *
- *   node tools/interaction-latency.mjs run <quick|full> [--page Q1,Q2] [--smoke] [--history <file>]
+ *   node tools/interaction-latency.mjs build
+ *       build what a run times from this checkout: the app and every package under it (uncached), and the bench page
+ *   node tools/interaction-latency.mjs run <quick|full> [--page Q1,Q2] [--smoke] [--history <file>] [--resume <file>]
  *       check the bench page and graphty/dist are HEAD's builds, run the tier (under the GPU lock and the reserved
  *       cores; --smoke: SwiftShader on small graphs, no lock, never recorded in the repository's history) and
  *       record it, then print report and compare. With --page the pages are a series of their own ("full:E3").
+ *       --resume carries on a stopped run in its results file, past the pages and cases it already holds.
  *   node tools/interaction-latency.mjs record <latency.jsonl> --tier <quick|full> [--history <file>]
  *       append a runner results file to the history as one run, keyed by commit; refused when the builds the run
  *       timed are older than HEAD's sources
@@ -151,6 +154,29 @@ export function lastTwo(lines, tier) {
     const older = runs.slice(0, -1).slice(-CREEP_RUNS);
     return { now: pick(runs.at(-1)), before: pick(older.at(-1)), reference: older.length > 1 ? pick(older[0]) : [] };
 }
+
+/**
+ * When the newest run has no earlier run measured the same way: the latest earlier run of its tier and machine
+ * measured another way, for showing beside it (never judged against it).
+ * @param lines - the history
+ * @param tier - only this tier, if given
+ * @returns that run's lines (empty when there is none) and its method
+ */
+export function lastOtherMethod(lines, tier) {
+    const mine = lines.filter((l) => !tier || l.tier === tier);
+    const newest = mine.at(-1);
+    if (!newest) return { lines: [], method: null };
+    const m = (l) => l.method ?? 1;
+    const other = mine.filter((l) => l.tier === newest.tier && l.machine === newest.machine && m(l) !== m(newest));
+    const id = other.at(-1)?.run;
+    return { lines: other.filter((l) => l.run === id), method: id === undefined ? null : m(other.at(-1)) };
+}
+
+/** What each measuring method's numbers mean, for saying why two runs are not compared. */
+export const METHODS = {
+    1: "to the frame after the changed pixels, with a blocking GPU readback after every frame",
+    2: "to the changed frame itself, with no readback, and bursts timed after their last handler",
+};
 
 const measured = (l) => l && l.p95Ms !== null && l.p95Ms !== undefined && l.medianMs !== null;
 // Both the median and the 95th percentile past k times the older and one frame above it.
@@ -438,6 +464,44 @@ const WHY = {
     missing: "in the previous run, absent now (its page failed or the input was dropped)",
 };
 
+/**
+ * The newest run beside the last run measured another way, by cell name, judging nothing (a new series).
+ * @param head - the run's heading
+ * @param now - its lines
+ * @param other - lastOtherMethod's result
+ * @returns 0
+ */
+function showOtherMethod(head, now, other) {
+    if (!other.lines.length) {
+        console.log(`${head}: the first run of this tier on ${now[0].machine}; nothing to compare with`);
+        return 0;
+    }
+    const mine = now[0].method ?? 1;
+    console.log(
+        `${head}: the first run of this tier measured with method ${mine} (${METHODS[mine] ?? "unknown"}).\n` +
+            `The run before it, ${other.lines[0].run} at ${other.lines[0].commit.slice(0, 10)}, measured with ` +
+            `method ${other.method} (${METHODS[other.method] ?? "unknown"}), so its times mean something else: ` +
+            "this run starts a new series and nothing is judged. Its cells beside the older ones, by name:",
+    );
+    const old = new Map(other.lines.map((l) => [l.cell, l]));
+    console.log("\np95 now  p95 before  median now  median before  cell");
+    for (const l of now) {
+        const b = old.get(l.cell);
+        console.log(
+            [
+                fmt(l.p95Ms).padStart(7),
+                (b ? fmt(b.p95Ms) : "absent").padStart(11),
+                fmt(l.medianMs).padStart(11),
+                (b ? fmt(b.medianMs) : "absent").padStart(14),
+                l.cell,
+            ].join(" "),
+        );
+    }
+    const matched = now.filter((l) => old.has(l.cell)).length;
+    console.log(`\n${matched} of ${now.length} cells matched by name; ${old.size - matched} older cells absent now`);
+    return 0;
+}
+
 async function compare(history, tier) {
     const { now, before, reference } = lastTwo(readHistory(history), tier);
     if (!now.length) {
@@ -446,8 +510,7 @@ async function compare(history, tier) {
     }
     const head = `${now[0].tier} run ${now[0].run} at ${now[0].commit.slice(0, 10)}`;
     if (!before.length) {
-        console.log(`${head}: the first run of this tier on ${now[0].machine}; nothing to compare with`);
-        return 0;
+        return showOtherMethod(head, now, lastOtherMethod(readHistory(history), tier));
     }
     console.log(`${head} against run ${before[0].run} at ${before[0].commit.slice(0, 10)} (${now[0].machine})`);
     if (reference.length)
@@ -538,7 +601,8 @@ function gpuWrap() {
  * Before a timed run: the bench page and graphty/dist must be HEAD's builds, or hours of GPU time would be stored
  * under the wrong commit.
  */
-const BUILD_STAMP = /"?sha"?:"([0-9a-f]{40})","?dirty"?:(!0|!1|true|false),"?distBuilt"?:"([^"]+)"/;
+// Vite 8 writes the stamp's strings in backticks, older builds in double quotes; minified keys may lose their quotes.
+export const BUILD_STAMP = /"?sha"?:["`]([0-9a-f]{40})["`],"?dirty"?:(!0|!1|true|false),"?distBuilt"?:["`]([^"`]+)["`]/;
 function preflight() {
     const label = process.env.BENCH_LABEL ?? "interaction-latency";
     const assets = join(REPO, "benchmarks/compare/builds", label, "assets");
@@ -549,10 +613,9 @@ function preflight() {
               .map((f) => BUILD_STAMP.exec(readFileSync(join(assets, f), "utf8")))
               .find(Boolean)
         : null;
-    if (!bench)
-        throw new Error(`no bench page build in ${assets}: build it (benchmarks/compare/RUNBOOK.md, section 1)`);
+    if (!bench) throw new Error(`no bench page build in ${assets}: node tools/interaction-latency.mjs build`);
     const app = join(REPO, "graphty/dist/index.html");
-    if (!existsSync(app)) throw new Error("no graphty/dist: pnpm exec nx run graphty:build");
+    if (!existsSync(app)) throw new Error("no graphty/dist: node tools/interaction-latency.mjs build");
     const stale = staleBuilds([
         {
             surface: "graphty-element",
@@ -565,10 +628,46 @@ function preflight() {
     if (stale.length) throw new Error(`the builds are not HEAD's: ${stale.join("; ")}`);
 }
 
+/**
+ * Builds what a timed run measures, from this checkout: the app and every package it is built from, uncached (Nx's
+ * cache once replayed remote-logger and babylonjs-models without their dist, and the app's build then failed or
+ * used an old copy), then the bench page with its build stamp. Each step at low priority.
+ * @returns 0 (a failed step throws)
+ */
+function build() {
+    const step = (cwd, cmd, env = {}) => {
+        console.log(`== ${cmd.join(" ")} (in ${cwd})`);
+        const r = spawnSync(join(REPO, "tools/low-priority.sh"), cmd, {
+            cwd: join(REPO, cwd),
+            stdio: "inherit",
+            env: { ...process.env, ...env },
+        });
+        if (r.status !== 0) throw new Error(`${cmd.join(" ")} exited ${r.status ?? r.signal}`);
+    };
+    step(".", ["pnpm", "exec", "nx", "run", "graphty:build", "--skip-nx-cache"]);
+    // The bench page is a package of its own (its own lockfile), outside the workspace.
+    step("benchmarks/compare", ["pnpm", "install", "--frozen-lockfile"]);
+    step("benchmarks/compare", ["pnpm", "exec", "vite", "build"], {
+        BENCH_LABEL: process.env.BENCH_LABEL ?? "interaction-latency",
+        BENCH_SOURCE: REPO,
+    });
+    return 0;
+}
+
 async function run(tier, o, history) {
     if (tier !== "quick" && tier !== "full") throw new Error("run <quick|full>");
     if (!o.smoke) preflight();
-    const results = join(REPO, "benchmarks/out/interaction-latency", `${tier}-${Date.now()}.jsonl`);
+    // A run that was stopped (its time limit, a reboot) keeps every case it recorded in its results file: --resume
+    // carries on in that file, past the pages and cases it holds, and records the whole run once it completes.
+    const results = o.resume
+        ? resolve(o.resume)
+        : join(REPO, "benchmarks/out/interaction-latency", `${tier}-${Date.now()}.jsonl`);
+    if (o.resume && !existsSync(results)) throw new Error(`no results file ${results} to resume`);
+    const pages = o.page ? " --page " + o.page : "";
+    console.log(`results: ${results}`);
+    console.log(
+        `if this run is stopped, carry on with: node tools/interaction-latency.mjs run ${tier}${pages} --resume ${results}`,
+    );
     const env = { ...process.env };
     if (o.smoke) env.LAT_SMOKE = "1";
     else env.LAT_WRAP = gpuWrap();
@@ -596,6 +695,7 @@ async function main(argv) {
             reps: { type: "string" },
             smoke: { type: "boolean", default: false },
             baseline: { type: "string" },
+            resume: { type: "string" },
         },
     });
     const history = resolve(o.history ?? HISTORY_FILE);
@@ -604,12 +704,13 @@ async function main(argv) {
         record(resolve(positionals[0]), o.tier, history, o.smoke);
         return 0;
     }
-    if (cmd === "compare") return compare(history, o.tier);
-    if (cmd === "report") {
-        report(history, o.tier);
-        return 0;
-    }
-    if (cmd === "run") return run(positionals[0], o, history);
+    const simple = {
+        compare: () => compare(history, o.tier),
+        report: () => report(history, o.tier) ?? 0,
+        run: () => run(positionals[0], o, history),
+        build,
+    };
+    if (Object.hasOwn(simple, cmd)) return simple[cmd]();
     if (cmd === "guard") {
         if (!positionals[0]) throw new Error("guard <latency.jsonl> [--baseline <matrix.jsonl>]");
         const read = (f) =>
@@ -623,7 +724,9 @@ async function main(argv) {
         console.log(`${failing.length} covered cells failed, ${known.length} known over 300 ms`);
         return failing.length ? 1 : 0;
     }
-    throw new Error("usage: run | record | compare | report (see the top of tools/interaction-latency.mjs)");
+    throw new Error(
+        "usage: build | run | record | compare | report | guard (see the top of tools/interaction-latency.mjs)",
+    );
 }
 
 await runAsMain(import.meta.url, "interaction-latency", main);

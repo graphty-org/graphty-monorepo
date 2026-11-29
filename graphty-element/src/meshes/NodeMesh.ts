@@ -149,6 +149,32 @@ function lookPlace(mesh: Mesh, key: string): number {
     return place;
 }
 
+/**
+ * Where a node decoration's source draws in the blended pass: after every node body
+ * ({@link NODE_BODY_ALPHA_INDEX}), back to front by kind (shadow, underlay, outer border, border,
+ * overlay, as a flat view stacks them), and within a kind by its look's place ({@link lookPlace}).
+ * Every decoration source parks at one place, so two looks of one kind and shape tied on distance
+ * and fell to the order their sources were made: removing a style layer and adding it back
+ * changed which of two overlapping translucent borders blended over the other (issue #10740).
+ */
+const NODE_DECORATION_ALPHA_INDEX = 2e12;
+/** The span of `alphaIndex` each decoration kind takes, wider than any mesh's `uniqueId`. */
+const DECORATION_KIND_SPAN = 1e11;
+const DECORATION_KINDS = ["shadow", "underlay", "outer-border", "border", "overlay"] as const;
+
+/**
+ * Put a decoration's source in its place in the blended pass.
+ * @param mesh - The source.
+ * @param kind - What it is.
+ * @param look - Everything the look draws, as a key.
+ */
+function placeDecoration(mesh: Mesh, kind: (typeof DECORATION_KINDS)[number], look: unknown): void {
+    mesh.alphaIndex =
+        NODE_DECORATION_ALPHA_INDEX +
+        DECORATION_KINDS.indexOf(kind) * DECORATION_KIND_SPAN +
+        lookPlace(mesh, JSON.stringify([kind, look]));
+}
+
 /** How deep a node drawn flat is, as a fraction of its smaller side: thin, but never zero. */
 const THIN_DEPTH_RATIO = 0.02;
 
@@ -1136,6 +1162,7 @@ export class NodeMesh {
             return this.borderSlab("node-border", ring, shape, options, fill, scene);
         });
 
+        placeDecoration(instance.sourceMesh, "border", [options.is2D, shape, border]);
         instance.sourceMesh.isPickable = false;
         instance.isPickable = false;
 
@@ -1205,6 +1232,7 @@ export class NodeMesh {
             return this.borderSlab("node-outer-border", ring, shape, options, fill, scene);
         });
 
+        placeDecoration(instance.sourceMesh, "outer-border", [options.is2D, shape, border, outerBorder]);
         instance.sourceMesh.isPickable = false;
         instance.isPickable = false;
         if (!flat && !options.is2D) {
@@ -1305,6 +1333,7 @@ export class NodeMesh {
             return mesh;
         });
 
+        placeDecoration(instance.sourceMesh, kind, [options.is2D, shape, border, halo]);
         instance.sourceMesh.isPickable = false;
         instance.isPickable = false;
         if (!flat && !options.is2D) {
@@ -1389,6 +1418,7 @@ export class NodeMesh {
 
                 return mesh;
             });
+            placeDecoration(instance.sourceMesh, "shadow", [options.is2D, shape, border, shadow, layer]);
             instance.sourceMesh.isPickable = false;
             instance.isPickable = false;
             if (!flat && !options.is2D) {

@@ -577,6 +577,12 @@ export interface IngestHost<K extends KnownEdge> {
     /** Where the session's `progress:changed` is fed from: every chunk, and once at the end. */
     progress?(change: ProgressChange): void;
     /**
+     * After a chunk, the pause that lets a frame draw what is in; undefined, or absent, reads on at
+     * once (no view, nothing drawing).
+     * @param chunks - How many chunks are in.
+     */
+    betweenChunks?(chunks: number): Promise<void> | undefined;
+    /**
      * The ceilings a load is refused above, as plain numbers the element worked out for its render
      * path; absent, or undefined, reads `DEFAULT_LIMITS`.
      */
@@ -2573,6 +2579,11 @@ export class Ingest<K extends KnownEdge> {
             load.onChunk(progress);
             this.host.loadProgress(progress);
             this.host.progress?.(loadProgressChange(progress, "progress"));
+            // A frame between chunks: the first chunk's nodes are drawn before the rest are read.
+            const pause = this.host.betweenChunks?.(progress.chunks);
+            if (pause !== undefined) {
+                await pause;
+            }
         }
     }
 
@@ -3057,8 +3068,30 @@ function heldReader(held: HeldRows): ChunkReader {
 
             return errors;
         },
-        getData: () => [{ nodes: held.nodes, edges: held.edges } as DataSourceChunk],
+        getData: () => heldChunks(held),
     };
+}
+
+/** How many held rows go in one chunk, so a frame can draw the first ones before the rest are in. */
+const HELD_CHUNK_ROWS = 2000;
+
+/**
+ * Held rows in chunks: the nodes, then the edges, each a slice of at most {@link HELD_CHUNK_ROWS}.
+ * @param held - The rows.
+ * @yields Each chunk; one empty chunk for no rows.
+ */
+function* heldChunks(held: HeldRows): Generator<DataSourceChunk> {
+    const { nodes, edges } = held;
+    if (nodes.length + edges.length <= HELD_CHUNK_ROWS) {
+        yield { nodes, edges } as DataSourceChunk;
+        return;
+    }
+    for (let at = 0; at < nodes.length; at += HELD_CHUNK_ROWS) {
+        yield { nodes: nodes.slice(at, at + HELD_CHUNK_ROWS), edges: [] };
+    }
+    for (let at = 0; at < edges.length; at += HELD_CHUNK_ROWS) {
+        yield { nodes: [], edges: edges.slice(at, at + HELD_CHUNK_ROWS) };
+    }
 }
 
 /**

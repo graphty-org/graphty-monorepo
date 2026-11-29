@@ -124,6 +124,13 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             session.on("progress:changed", (change) => {
                 if (change.task === "load") {
                     load = change.phase === "end" ? null : change;
+                    if (change.phase !== "end" && last !== null) {
+                        // Mid-load only the progress moves; the key is read again when the load ends,
+                        // rather than reading every attribute column once per chunk.
+                        const progress = load;
+                        setReading((was) => ({ ...was, load: progress }));
+                        return;
+                    }
                     read();
                     // A load from the Data page is announced by the page, once it has named the
                     // graph and the place is showing again.

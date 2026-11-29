@@ -100,7 +100,14 @@ export const DIMS = {
     edgeDrawOrder: ["0", "50", "100"],
     edgeLabel: ["none", "center-bg", "xlabel", "arrowHeadText"],
     // layers, state, graph
-    layers: ["single", "two-full-override", "partial-border-override", "subset-selector", "removed-readded", "swapped-order"],
+    layers: [
+        "single",
+        "two-full-override",
+        "partial-border-override",
+        "subset-selector",
+        "removed-readded",
+        "swapped-order",
+    ],
     state: [
         "none",
         "hovered",
@@ -458,12 +465,7 @@ export function requiredTuples(names: readonly string[], t: number): Set<number>
  * @param fill - The values of the dimensions outside the group, for the n-th row.
  * @returns The rows.
  */
-export function coveringRows(
-    names: readonly string[],
-    t: number,
-    seed: number,
-    fill: (n: number) => Row,
-): Row[] {
+export function coveringRows(names: readonly string[], t: number, seed: number, fill: (n: number) => Row): Row[] {
     const dims = taken(names);
     const sets = choose(dims.length, t);
     const uncovered = satisfiableTuples(dims, t, DEFAULT_ROW);
@@ -557,7 +559,18 @@ export function coveringRows(
 export const GROUPS: Readonly<Record<string, readonly string[]>> = {
     G1: ["fillOpacity", "borderOpacity", "plate", "effects", "shadow", "overlap", "order", "edgeOpacity"],
     G2: ["effects", "haloVariant", "state", "selectionStyle", "layers", "border", "declutter"],
-    G3: ["arrow", "arrowSize", "border", "outer", "plate", "edgeRoute", "nodeGap", "shapeRotation", "edgeStyle", "edgeWidth"],
+    G3: [
+        "arrow",
+        "arrowSize",
+        "border",
+        "outer",
+        "plate",
+        "edgeRoute",
+        "nodeGap",
+        "shapeRotation",
+        "edgeStyle",
+        "edgeWidth",
+    ],
     G4: ["labelLocation", "labelBox", "border:5", "outer", "plate", "effects", "shadow", "shapeRotation", "sizeSpace"],
     G5: ["shape", "corner", "shapeRotation", "meshDetail", "extents", "planar", "border", "outer"],
     G6: ["view", "zoom", "angle", "fov", "roll", "canvas", "dpr", "sizeSpace", "border"],
@@ -737,9 +750,11 @@ export function novelCases(): NovelCase[] {
     });
     Object.entries(GROUPS).forEach(([g, dims], k) => {
         const index = k + 1;
-        coveringRows(dims, 3, 10370 + index, filler(20000 + index, g === "G7" ? PARITY_STILL : [])).forEach((row, n) => {
-            cases.push({ id: `${FAMILY_NAMES[g]}-${pad(n)}`, family: FAMILY_NAMES[g], row, extra: {} });
-        });
+        coveringRows(dims, 3, 10370 + index, filler(20000 + index, g === "G7" ? PARITY_STILL : [])).forEach(
+            (row, n) => {
+                cases.push({ id: `${FAMILY_NAMES[g]}-${pad(n)}`, family: FAMILY_NAMES[g], row, extra: {} });
+            },
+        );
     });
     // near: a node about 75 device px across, so its rings and its core can be read
     const base = (view: string): Row => ({ ...DEFAULT_ROW, view, shape: "circle", zoom: "near" });
@@ -750,7 +765,11 @@ export function novelCases(): NovelCase[] {
                 cases.push({
                     id: `arrow-shapes-${value}-${setup}-${view}`,
                     family: "arrow-shapes",
-                    row: { ...base(view), border: setup === "screen" ? "screen" : "outside", outer: setup === "outside+gap" ? "gap" : "none" },
+                    row: {
+                        ...base(view),
+                        border: setup === "screen" ? "screen" : "outside",
+                        outer: setup === "outside+gap" ? "gap" : "none",
+                    },
                     extra: { kind: "arrow", value, setup },
                 });
             }
@@ -1134,7 +1153,11 @@ export function nodeSet(
         if (row.fillPaint === "linear-gradient") {
             set["node.gradientDirection"] = 30;
         } else {
-            Object.assign(set, { "node.gradientCenterX": 0.5, "node.gradientCenterY": 0.5, "node.gradientRadius": 0.5 });
+            Object.assign(set, {
+                "node.gradientCenterX": 0.5,
+                "node.gradientCenterY": 0.5,
+                "node.gradientRadius": 0.5,
+            });
         }
     }
     if (row.fillOpacity !== "1") {
@@ -1192,7 +1215,10 @@ export function nodeSet(
                 set["node.borderStyle"] = style;
             }
             if (row.border === "zigzag" || row.border === "sinewave") {
-                Object.assign(set, { "node.borderWaveAmplitude": A.waveAmplitude, "node.borderWavePeriod": A.wavePeriod });
+                Object.assign(set, {
+                    "node.borderWaveAmplitude": A.waveAmplitude,
+                    "node.borderWavePeriod": A.wavePeriod,
+                });
             }
         }
         if (row.borderOpacity !== "1") {
@@ -1313,7 +1339,9 @@ export function effectsOf(row: Readonly<Row>): { halo: boolean; outline: boolean
  * @returns The offset.
  */
 function outerOffsetOf(outer: string): number {
-    return ({ abut: 0, negative: NOVEL_AMOUNTS.negativeOffset } as Record<string, number>)[outer] ?? NOVEL_AMOUNTS.outerGap;
+    return (
+        ({ abut: 0, negative: NOVEL_AMOUNTS.negativeOffset } as Record<string, number>)[outer] ?? NOVEL_AMOUNTS.outerGap
+    );
 }
 
 /**
@@ -1323,7 +1351,11 @@ function outerOffsetOf(outer: string): number {
  * @param assets - File URLs.
  * @returns The channels.
  */
-function faceSet(row: Readonly<Row>, palette: typeof PALETTE_A | typeof PALETTE_B, assets: Assets): Record<string, unknown> {
+function faceSet(
+    row: Readonly<Row>,
+    palette: typeof PALETTE_A | typeof PALETTE_B,
+    assets: Assets,
+): Record<string, unknown> {
     const three = [palette.fill2, palette.border2, palette.halo2].map(hexOf).join(",");
     switch (row.face) {
         case "image-contain":
@@ -1521,7 +1553,12 @@ function secondSet(row: Readonly<Row>, palette: typeof PALETTE_A | typeof PALETT
 export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}): PlannedLayer[] {
     const nodes: PlannedLayer = {
         role: "nodes",
-        spec: { name: "novel nodes", target: "node", selector: { match: "ids", nodes: ["a", "b", "c"] }, set: nodeSet(row, PALETTE_A, assets, extra) },
+        spec: {
+            name: "novel nodes",
+            target: "node",
+            selector: { match: "ids", nodes: ["a", "b", "c"] },
+            set: nodeSet(row, PALETTE_A, assets, extra),
+        },
     };
     const b: PlannedLayer = {
         role: "node-b",
@@ -1553,7 +1590,12 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
     if (row.visible === "false") {
         layers.push({
             role: "hidden-a",
-            spec: { name: "novel hidden a", target: "node", selector: { match: "ids", nodes: ["a"] }, set: { "node.visible": false } },
+            spec: {
+                name: "novel hidden a",
+                target: "node",
+                selector: { match: "ids", nodes: ["a"] },
+                set: { "node.visible": false },
+            },
         });
     }
     if (row.state === "selected+layer-halo-false" || row.state === "selected+own-haloColor") {
@@ -1563,7 +1605,10 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
                 name: "novel selected",
                 target: "node",
                 selector: { match: "state", state: "selected" },
-                set: row.state === "selected+layer-halo-false" ? { "node.halo": false } : { "node.haloColor": hexOf(PALETTE_A.halo2) },
+                set:
+                    row.state === "selected+layer-halo-false"
+                        ? { "node.halo": false }
+                        : { "node.haloColor": hexOf(PALETTE_A.halo2) },
             },
         });
     }
@@ -1580,7 +1625,10 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
             },
         });
     }
-    layers.push({ role: "edges", spec: { name: "novel edges", target: "edge", selector: { match: "everything" }, set: edgeSet(row, extra) } });
+    layers.push({
+        role: "edges",
+        spec: { name: "novel edges", target: "edge", selector: { match: "everything" }, set: edgeSet(row, extra) },
+    });
     return layers;
 }
 
@@ -1592,7 +1640,11 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
 function colorsOnly(set: Record<string, unknown>): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(set)) {
-        if (/Color$|^node\.color$|^node\.glow$|^node\.outline$|^node\.labelBackground$|^node\.labelBorder$|Colors$/.test(k)) {
+        if (
+            /Color$|^node\.color$|^node\.glow$|^node\.outline$|^node\.labelBackground$|^node\.labelBorder$|Colors$/.test(
+                k,
+            )
+        ) {
             out[k] = v;
         }
     }
@@ -1601,8 +1653,18 @@ function colorsOnly(set: Record<string, unknown>): Record<string, unknown> {
 
 /** The layers that hide everything, for the empty frame, or only the edges, for the nodes frame. */
 export function hideLayers(what: "all" | "edges"): LayerSpec[] {
-    const edges: LayerSpec = { name: "novel hide edges", target: "edge", selector: { match: "everything" }, set: { "edge.visible": false } };
-    const nodes: LayerSpec = { name: "novel hide nodes", target: "node", selector: { match: "everything" }, set: { "node.visible": false } };
+    const edges: LayerSpec = {
+        name: "novel hide edges",
+        target: "edge",
+        selector: { match: "everything" },
+        set: { "edge.visible": false },
+    };
+    const nodes: LayerSpec = {
+        name: "novel hide nodes",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.visible": false },
+    };
     return what === "all" ? [nodes, edges] : [edges];
 }
 
@@ -1632,8 +1694,22 @@ export function graphSettingsOf(row: Readonly<Row>, assets: Assets): GraphSettin
     };
     const background = backgrounds[row.background] ?? { backgroundType: "color", color };
     const selections: Record<string, Record<string, unknown>> = {
-        "scale3-opacity0.5": { color: "#0077BB", scale: 3, opacity: 0.5, edgeColor: "#0077BB", edgeScale: 1.5, edgeOpacity: 1 },
-        edge: { color: "#0077BB", scale: 1.45, opacity: 1, edgeColor: hexOf(PALETTE_EDGE.selectionSet), edgeScale: 2, edgeOpacity: 0.5 },
+        "scale3-opacity0.5": {
+            color: "#0077BB",
+            scale: 3,
+            opacity: 0.5,
+            edgeColor: "#0077BB",
+            edgeScale: 1.5,
+            edgeOpacity: 1,
+        },
+        edge: {
+            color: "#0077BB",
+            scale: 1.45,
+            opacity: 1,
+            edgeColor: hexOf(PALETTE_EDGE.selectionSet),
+            edgeScale: 2,
+            edgeOpacity: 0.5,
+        },
     };
     const selectionStyle = selections[row.selectionStyle] ?? { color: "#0077BB", scale: 1.45, opacity: 1 };
     return {
@@ -1741,7 +1817,11 @@ export function cameraOfRow(row: Readonly<Row>, aspect: number): Record<string, 
     const length = Math.hypot(x, y, z);
     // near-clip puts the eye that far from node a's center, not from the target
     return {
-        position: { x: target.x + (x / length) * distance, y: target.y + (y / length) * distance, z: target.z + (z / length) * distance },
+        position: {
+            x: target.x + (x / length) * distance,
+            y: target.y + (y / length) * distance,
+            z: target.z + (z / length) * distance,
+        },
         target,
         fov: Number(row.fov),
         pivotRotation: { x: 0, y: 0, z: Number(row.roll) },
@@ -1816,6 +1896,11 @@ export interface Mask {
     data: Uint8Array;
     width: number;
     height: number;
+    /**
+     * Set when the mask is the whole frame because the geometry could not be placed (a mesh past a clip plane with no
+     * triangles to clip): it may cover any pixel, so it blocks but never says where paint must be.
+     */
+    fallback?: boolean;
 }
 
 /**
@@ -1862,6 +1947,317 @@ export function fillConvex(mask: Mask, hull: readonly P2[]): void {
             mask.data[y * mask.width + x] = 1;
         }
     }
+}
+
+/**
+ * Mark every pixel whose square a convex polygon touches: the conservative raster an allowed-ink mask needs, since a
+ * multisampled edge leaves partial pixels where no pixel center is inside. A hull of one or two points (a mesh seen
+ * edge-on, or smaller than a pixel) marks the pixels it lies in.
+ * @param mask - The mask, changed.
+ * @param hull - The convex polygon, device pixels, y down, in either winding; one point or more.
+ */
+export function fillConvexConservative(mask: Mask, hull: readonly P2[]): void {
+    if (hull.length === 0) {
+        return;
+    }
+    const ys = hull.map((p) => p[1]);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    // the rows whose strip [y, y + 1) holds some of the polygon
+    const y0 = Math.max(0, Math.floor(minY));
+    const y1 = Math.min(mask.height - 1, maxY > minY ? Math.ceil(maxY) - 1 : Math.floor(maxY));
+    for (let y = y0; y <= y1; y++) {
+        // the polygon's x extent over the strip: its vertices inside the strip and where its edges cross the strip's
+        // two lines (a convex polygon's cut by a strip is convex, so these bound it)
+        const lo = Math.max(y, minY);
+        const hi = Math.min(y + 1, maxY);
+        const xs: number[] = [];
+        for (let i = 0; i < hull.length; i++) {
+            const [ax, ay] = hull[i];
+            const [bx, by] = hull[(i + 1) % hull.length];
+            if (ay >= lo && ay <= hi) {
+                xs.push(ax);
+            }
+            for (const line of [lo, hi]) {
+                if ((ay < line && by > line) || (by < line && ay > line)) {
+                    xs.push(ax + ((line - ay) / (by - ay)) * (bx - ax));
+                }
+            }
+        }
+        if (xs.length === 0) {
+            continue;
+        }
+        const left = Math.min(...xs);
+        const right = Math.max(...xs);
+        const x0 = Math.max(0, Math.floor(left));
+        const x1 = Math.min(mask.width - 1, right > left ? Math.ceil(right) - 1 : Math.floor(right));
+        for (let x = x0; x <= x1; x++) {
+            mask.data[y * mask.width + x] = 1;
+        }
+    }
+}
+
+/** A point in a camera's view space: x and y across the view, z the depth in front of the eye. */
+export type V3 = readonly [number, number, number];
+
+/**
+ * Clip a convex polygon in view space to the depths a camera draws, near <= z <= far (Sutherland-Hodgman against the
+ * two planes): what the rasterizer keeps of a triangle that reaches behind the eye or past the far plane.
+ * @param poly - The polygon, view space.
+ * @param near - The near plane's depth.
+ * @param far - The far plane's depth (Infinity for none).
+ * @returns The clipped polygon; empty when none of it is drawn.
+ */
+export function clipToDepth(poly: readonly V3[], near: number, far: number): V3[] {
+    let out: V3[] = [...poly];
+    const planes: [number, number][] = [
+        [near, 1],
+        [far, -1],
+    ];
+    for (const [depth, side] of planes) {
+        if (!Number.isFinite(depth) || out.length === 0) {
+            continue;
+        }
+        const keep = (p: V3): boolean => (p[2] - depth) * side >= 0;
+        const next: V3[] = [];
+        for (let i = 0; i < out.length; i++) {
+            const a = out[i];
+            const b = out[(i + 1) % out.length];
+            if (keep(a)) {
+                next.push(a);
+            }
+            if (keep(a) !== keep(b)) {
+                const t = (depth - a[2]) / (b[2] - a[2]);
+                next.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), depth]);
+            }
+        }
+        out = next;
+    }
+    return out;
+}
+
+/**
+ * Mark a triangle mesh's pixels triangle by triangle, each clipped to the drawn depths first: exact for a concave mesh
+ * (a convex hull fills its notches) and for one that crosses the near plane (no vertex there projects).
+ * @param mask - The mask, changed.
+ * @param view - The vertices, view space.
+ * @param indices - Three per triangle.
+ * @param near - The near plane's depth.
+ * @param far - The far plane's depth.
+ * @param project - A view-space point to device pixels, y down.
+ * @param conservative - Mark every pixel a triangle touches (fillConvexConservative) rather than pixel centers.
+ * @returns False: every triangle was placed (the mask is never a fallback).
+ */
+export function fillTriangles(
+    mask: Mask,
+    view: readonly V3[],
+    indices: ArrayLike<number>,
+    near: number,
+    far: number,
+    project: (p: V3) => P2,
+    conservative: boolean,
+): boolean {
+    for (let t = 0; t + 2 < indices.length; t += 3) {
+        const tri = [view[indices[t]], view[indices[t + 1]], view[indices[t + 2]]];
+        const inside = tri.every(([, , z]) => z >= near && z <= far);
+        const poly = inside ? tri : clipToDepth(tri, near, far);
+        if (poly.length === 0) {
+            continue;
+        }
+        const screen = poly.map(project);
+        if (conservative) {
+            fillConvexConservative(mask, screen);
+        } else {
+            fillConvex(mask, screen);
+        }
+    }
+    return false;
+}
+
+/**
+ * The mask to assert paint in: empty for a fallback mask, which only says the part may cover anything.
+ * @param mask - The part's mask.
+ * @returns It, or an empty mask of its size.
+ */
+export function readable(mask: Mask): Mask {
+    return mask.fallback === true ? emptyMask(mask.width, mask.height) : mask;
+}
+
+/**
+ * Whether any camera drawing the frame draws a mesh: Babylon draws a mesh only for a camera whose layer mask shares a
+ * bit with the mesh's (the element's edge-id pick mesh is layer mask 0, drawn only into its own target).
+ * @param meshMask - The mesh's layerMask.
+ * @param cameraMasks - The layerMask of each active camera.
+ * @returns Whether it is drawn.
+ */
+export function cameraDraws(meshMask: number, cameraMasks: readonly number[]): boolean {
+    return cameraMasks.some((c) => (c & meshMask) !== 0);
+}
+
+/**
+ * How far past its meshes a Babylon HighlightLayer (the node glow) draws, in device pixels. Its blur
+ * (GlowBlurPostProcess) takes 7 taps at -3..3 x blurWidth blur texels, so it reaches 3 x blur texels each side; a blur
+ * texel is 1 / (mainTextureRatio x blurTextureSizeRatio) device pixels; and each of its two bilinear reads (blur
+ * texture into main, main onto the frame) spreads one more texel:
+ * reach = (3 x blurHorizontalSize + 2) / (mainTextureRatio x blurTextureSizeRatio).
+ * @param blurHorizontalSize - The layer's blurHorizontalSize.
+ * @param mainTextureRatio - Its options' mainTextureRatio.
+ * @param blurTextureSizeRatio - Its options' blurTextureSizeRatio.
+ * @returns Device pixels.
+ */
+export function glowReachPx(
+    blurHorizontalSize: number,
+    mainTextureRatio: number,
+    blurTextureSizeRatio: number,
+): number {
+    return (3 * blurHorizontalSize + 2) / (mainTextureRatio * blurTextureSizeRatio);
+}
+
+/**
+ * Which node a mesh is drawn round: the node whose drawn body's center is nearest the mesh's, and on a tie (two nodes at
+ * one place) the node whose fields hold it. A node with no drawn body (hidden) has a null center and wins nothing.
+ * @param centers - Each node's body center, device pixels, or null.
+ * @param fieldOwner - The node whose fields hold the mesh.
+ * @param at - The mesh's center.
+ * @returns The node.
+ */
+export function ownerOf(centers: ReadonlyMap<string, P2 | null>, fieldOwner: string, at: P2): string {
+    const own = centers.get(fieldOwner) ?? null;
+    let owner = fieldOwner;
+    let best = own === null ? Infinity : Math.hypot(own[0] - at[0], own[1] - at[1]);
+    for (const [k, c] of centers) {
+        const d = c === null ? Infinity : Math.hypot(c[0] - at[0], c[1] - at[1]);
+        if (d < best) {
+            best = d;
+            owner = k;
+        }
+    }
+    return owner;
+}
+
+/** What recordFrames reads of a scene. */
+export interface FrameScene {
+    onAfterRenderObservable: { add(f: () => void): unknown; remove(observer: unknown): unknown };
+    render(): void;
+}
+
+/**
+ * Read something after each of `frames` drawn frames. An element drawing on demand stops drawing once nothing moves
+ * (a 3-node layout settles at once), so with `ask` each frame not yet drawn is drawn here, after `between` (the next
+ * animation frame, so a running layout steps between them).
+ * @param scene - The scene.
+ * @param frames - How many frames.
+ * @param ask - Draw the frames rather than wait for the element to.
+ * @param read - What to read after a frame.
+ * @param between - What to wait for before asking for a frame.
+ * @returns One reading a frame.
+ */
+export async function recordFrames<T>(
+    scene: FrameScene,
+    frames: number,
+    ask: boolean,
+    read: () => T,
+    between: () => Promise<void> = () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+): Promise<T[]> {
+    const out: T[] = [];
+    let resolveDone = (): void => {};
+    const done = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+    });
+    const observer = scene.onAfterRenderObservable.add(() => {
+        if (out.length < frames) {
+            out.push(read());
+        }
+        if (out.length >= frames) {
+            resolveDone();
+        }
+    });
+    if (ask) {
+        while (out.length < frames) {
+            await between();
+            if (out.length < frames) {
+                scene.render();
+            }
+        }
+    }
+    await done;
+    scene.onAfterRenderObservable.remove(observer);
+    return out;
+}
+
+/** flatHalo.ts FLAT_HALO_LIFT: the most a 2D halo is lifted toward the camera, world units. */
+export const FLAT_HALO_LIFT = 0.003;
+
+/**
+ * How far a 2D halo is drawn toward the camera (down z) from its body, as flatHalo.ts documents sourceHaloLift: half
+ * the depth the body's front reaches toward the camera at its depth scale, at most FLAT_HALO_LIFT, and nothing for a
+ * body whose front is not toward the camera (or a halo with no flat source):
+ * lift = front < 0 ? min(FLAT_HALO_LIFT, -front x |scale.z| / 2) : 0.
+ * @param front - The halo source's flatHaloFront (the body source's least z), or undefined.
+ * @param depthScale - The body's scaling.z.
+ * @returns World units.
+ */
+export function haloLiftOf(front: number | undefined, depthScale: number): number {
+    return front !== undefined && front < 0 ? Math.min(FLAT_HALO_LIFT, (-front * Math.abs(depthScale)) / 2) : 0;
+}
+
+/**
+ * The radial band a contiguous-arrow border covers, by design past its ring (shapeOutlines.ts arrowChainRing, after
+ * Cytoscape's ContiguousArrowStroke): bars 3w long and w thick laid along the tangent, with chevrons 2w to either side
+ * of the ring's middle, so it reaches in to middle - 2w and out to the bar end of a chevron's tip,
+ * hypot(middle + 2w, 1.5w).
+ * @param band - The ring's band [inner, outer] (w = outer - inner).
+ * @returns The band the border's pixels lie in.
+ */
+export function contiguousArrowBand(band: readonly [number, number]): [number, number] {
+    const w = band[1] - band[0];
+    const middle = (band[0] + band[1]) / 2;
+    return [middle - 2 * w, Math.hypot(middle + 2 * w, 1.5 * w)];
+}
+
+/**
+ * Whether the size-zero check reads a row: node a at size 0 draws "the smallest visible node" only where size sets
+ * every extent. Uniform extents are size's; relative ones multiply the floored size. Wide, deep and thin-depth set
+ * width, height or depth as drawn extents in size units (NodeStyle), which size 0 does not shrink (NodeMesh
+ * extentsOf floors only size). A label that fits the node grows it, and a model has its own extents.
+ * @param row - The row.
+ * @param extra - The case's extra.
+ * @returns Whether to read it.
+ */
+export function sizeZeroBodyApplies(row: Readonly<Row>, extra: Readonly<Extra>): boolean {
+    return (
+        row.size === "0" &&
+        (row.extents === "uniform" || row.extents === "relative") &&
+        row.labelBox !== "fit-inside" &&
+        row.labelBox !== "fit-bounds-square" &&
+        extra.kind !== "model" &&
+        !row.shape.startsWith("model")
+    );
+}
+
+/**
+ * Whether the screen-size check reads a row: a screen-sized sphere, unturned, at the view's center, drawn as a sphere
+ * (image-shape-none draws a fitted flat square instead), whose poles lie on the screen's vertical. A sphere of few
+ * segments (meshDetail other than full) has rings every 180 / (segments + 2) degrees, so rolled off the vertical its
+ * extent there is r x sin(k x 180 / (segments + 2)), not the diameter: it is read only unrolled (3D roll 0 or pi; 2D
+ * angle 0 or 8, cameraOfRow's rolls 0 and pi).
+ * @param row - The row.
+ * @returns Whether to read it.
+ */
+export function screenSizeApplies(row: Readonly<Row>): boolean {
+    const screen = row.sizeSpace === "screen" || row.sizeSpace === "graph-default-screen";
+    const unrolled =
+        row.view === "2d" ? row.angle === "0" || row.angle === "8" : row.roll === "0" || row.roll === "3.1416";
+    return (
+        screen &&
+        row.shape === "sphere" &&
+        row.face !== "image-shape-none" &&
+        row.extents === "uniform" &&
+        row.offCanvas === "centered" &&
+        ["1", "0.05"].includes(row.size) &&
+        row.planar !== "true" &&
+        (row.meshDetail === "full" || unrolled)
+    );
 }
 
 /**
@@ -2037,7 +2433,10 @@ export function rgbOfHex(value: unknown): Rgb | null {
  * @param size - The node size.
  * @returns Each part's band [inner, outer], absent when it draws none.
  */
-export function circleBands(row: Readonly<Row>, size: number): Partial<Record<"fill" | "border" | "outer", [number, number][]>> {
+export function circleBands(
+    row: Readonly<Row>,
+    size: number,
+): Partial<Record<"fill" | "border" | "outer", [number, number][]>> {
     const A = NOVEL_AMOUNTS;
     const R = (PER_SIZE * size) / 2;
     const w = A.borderWidth * PER_SIZE * size;
@@ -2105,9 +2504,25 @@ export interface NovelCheck {
  * @param note - Why, briefly.
  * @returns The check.
  */
-export function within(name: string, subject: string, measured: number, expected: number, tolerance: number, note?: string): NovelCheck {
+export function within(
+    name: string,
+    subject: string,
+    measured: number,
+    expected: number,
+    tolerance: number,
+    note?: string,
+): NovelCheck {
     if (Number.isNaN(measured)) {
-        return { name, subject, measured, expected, tolerance, pass: true, unread: true, ...(note === undefined ? {} : { note }) };
+        return {
+            name,
+            subject,
+            measured,
+            expected,
+            tolerance,
+            pass: true,
+            unread: true,
+            ...(note === undefined ? {} : { note }),
+        };
     }
     const pass = Number.isFinite(measured) && Math.abs(measured - expected) <= tolerance;
     return { name, subject, measured, expected, tolerance, pass, ...(note === undefined ? {} : { note }) };
@@ -2179,7 +2594,10 @@ export function framesDiffer(
  * @param mask - The pixels.
  * @returns The median and how many pixels it read; NaN channels when none.
  */
-export function medianColor(frame: Uint8Array | Uint8ClampedArray, mask: Mask): { color: [number, number, number]; pixels: number } {
+export function medianColor(
+    frame: Uint8Array | Uint8ClampedArray,
+    mask: Mask,
+): { color: [number, number, number]; pixels: number } {
     const ch: number[][] = [[], [], []];
     for (let p = 0; p < mask.data.length; p++) {
         if (mask.data[p] === 1) {
@@ -2252,7 +2670,10 @@ export function inventoryDiff(a: readonly InventoryRow[], b: readonly InventoryR
     const left = [...b];
     const out: string[] = [];
     for (const r of a) {
-        const i = left.findIndex((s) => key(s) === key(r) && s.bbox.every((v, k) => Math.abs(v - r.bbox[k]) <= eps));
+        // equal non-finite corners match: Infinity - Infinity is NaN, which no tolerance accepts
+        const i = left.findIndex(
+            (s) => key(s) === key(r) && s.bbox.every((v, k) => v === r.bbox[k] || Math.abs(v - r.bbox[k]) <= eps),
+        );
         if (i < 0) {
             out.push(`only before: ${key(r)} ${r.bbox.map((v) => v.toFixed(3)).join(",")}`);
         } else {

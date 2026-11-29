@@ -614,6 +614,16 @@ const EMPTY_MASKS: ViewMasks = Object.freeze({});
 type Rows = readonly number[] | Uint32Array;
 
 /**
+ * The projection input a view-sized node's scale reads: the ortho height of an orthographic
+ * camera, else the field of view.
+ * @param camera - The camera.
+ * @returns The ortho height or the field of view.
+ */
+function projectionOf(camera: Camera): number {
+    return camera.mode === Camera.ORTHOGRAPHIC_CAMERA ? (camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0) : camera.fov;
+}
+
+/**
  * A slide's rows sorted into row order. A slide lists them in the order they crossed the window,
  * which is time order and scatters them over the rows; nodes, edges and their batch slots are laid
  * out about in row order, so walking the rows in order reads memory forward rather than at random.
@@ -5802,6 +5812,9 @@ export class UpdateManager implements Manager {
     /** The view matrix the last sizing pass sized at. */
     private readonly sizedView = new Float32Array(16);
 
+    /** The projection the last sizing pass sized at: the ortho height in 2D, else the field of view. */
+    private sizedProjection = Number.NaN;
+
     /**
      * Say whether a node's own style sets a size space that follows the view (`node.sizeSpace`
      * other than "scene"), so the frame loop sizes it without visiting every node.
@@ -5855,8 +5868,15 @@ export class UpdateManager implements Manager {
             return false;
         }
 
-        const view = this.graphContext.getScene().activeCamera?.getViewMatrix().m;
-        return this.sizingChanged || (view !== undefined && this.sizedView.some((v, i) => v !== Math.fround(view[i])));
+        const camera = this.graphContext.getScene().activeCamera;
+        if (this.sizingChanged || camera === null) {
+            return this.sizingChanged;
+        }
+
+        const view = camera.getViewMatrix().m;
+        return (
+            projectionOf(camera) !== this.sizedProjection || this.sizedView.some((v, i) => v !== Math.fround(view[i]))
+        );
     }
 
     /**
@@ -5887,18 +5907,19 @@ export class UpdateManager implements Manager {
     } {
         const view = camera.getViewMatrix().m;
         this.sizedView.set(view);
+        this.sizedProjection = projectionOf(camera);
         const depthOf = (p: Vector3): number => p.x * view[2] + p.y * view[6] + p.z * view[10] + view[14];
         if (camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
             return {
                 depthOf,
-                sizeView: { orthoHeight: (camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0) },
+                sizeView: { orthoHeight: this.sizedProjection },
                 zPivot: null,
             };
         }
 
         const orbit = this.camera.getActiveController();
         const zPivot = orbit instanceof OrbitCameraController ? depthOf(orbit.pivot.getAbsolutePosition()) : null;
-        return { depthOf, sizeView: { fov: camera.fov }, zPivot };
+        return { depthOf, sizeView: { fov: this.sizedProjection }, zPivot };
     }
 
     /**

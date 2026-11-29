@@ -60,7 +60,9 @@ describe("Export opens on Data where a table is showing (R14)", () => {
         await userEvent.keyboard("{Control>}e{/Control}");
         const dialog = await screen.findByRole("dialog", { name: "Export" });
         assert.isNotNull(within(dialog).getByRole("heading", { name: "Data" }));
-        assert.strictEqual(within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Table" }).value, "Edges");
+        // Table's two choices are grouped buttons (design/ui/input-rules.md).
+        const table = within(dialog).getByRole("radiogroup", { name: "Table" });
+        assert.isTrue(within(table).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
     });
 
     it("opens a source row's Export... on Data, scoped to that source", async () => {
@@ -98,7 +100,9 @@ describe("Export: a camera exports images and a tour videos", () => {
         await userEvent.keyboard("{Control>}e{/Control}");
         const dialog = await screen.findByRole("dialog", { name: "Export" });
         assert.isNotNull(within(dialog).getByRole("heading", { name: "Data" }));
-        assert.strictEqual(within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Table" }).value, "Nodes");
+        // Table's two choices are grouped buttons (design/ui/input-rules.md).
+        const table = within(dialog).getByRole("radiogroup", { name: "Table" });
+        assert.isTrue(within(table).getByRole<HTMLInputElement>("radio", { name: "Nodes" }).checked);
         const outputs = within(dialog).getByRole("grid", { name: "What to export" });
         assert.isNotNull(within(outputs).queryByText("Image"));
         assert.isNull(within(outputs).queryByText("Video"));

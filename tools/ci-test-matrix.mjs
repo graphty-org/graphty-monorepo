@@ -526,19 +526,28 @@ const OFF_SHARDS = [
         "full-run-only": true,
         local: "never",
     },
+    // "render-parity-webgpu" is split in three (VITE_PARITY_PART, every third story file in stories.test.ts; the
+    // project's other files run in the first part): as one job it reached its 26-minute deadline with stories still
+    // to draw, stopped in whichever story was running then (Sets FilterToASet, then SelectionHighlight Scale, 5 and
+    // 3 s in; full run 46266064746, #10695), after node-batch.test.ts and more stories joined the project. Only the
+    // first part draws a pull request's changed stories ("pull-request": "stories"): a named list is drawn whole.
     ...[
         { engine: "webgl", env: "GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgl", storyMs: 2_200 },
-        { engine: "webgpu", env: "GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgpu", storyMs: 3_700 },
+        ...[1, 2, 3].map((n) => ({
+            engine: `webgpu-${n}`,
+            env: `GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgpu VITE_PARITY_PART=${n}/3`,
+            spec: n === 1 ? "" : " test/render-parity/stories.test.ts",
+            storyMs: n === 1 ? 3_700 : undefined,
+        })),
         { engine: "webkit", env: "GRAPHTY_PARITY_BROWSER=webkit", browsers: "chromium webkit", storyMs: 1_100 },
-    ].map(({ engine, env, browsers, storyMs }) => ({
+    ].map(({ engine, env, browsers, spec = "", storyMs }) => ({
         shard: `graphty-element-render-parity-${engine}`,
         package: "graphty-element",
-        "test-command": `cd graphty-element && ${env} pnpm exec vitest run --project=render-parity ${ELEMENT_REPORTERS}`,
+        "test-command": `cd graphty-element && ${env} pnpm exec vitest run --project=render-parity${spec} ${ELEMENT_REPORTERS}`,
         "needs-browser": true,
         ...(browsers ? { browsers } : {}),
         "full-run-only": true,
-        "pull-request": "stories",
-        "story-ms": storyMs,
+        ...(storyMs === undefined ? {} : { "pull-request": "stories", "story-ms": storyMs }),
         local: "never",
     })),
     // graphty-element storybook tests (5 shards). Under v8 coverage a storybook browser session slows

@@ -134,4 +134,18 @@ describe("an edge built from the placeholder paint", () => {
         edge.applySessionPaint(filePaint());
         assert.strictEqual(lines.mock.calls.length, 2, "and replaced by its paint, as it always was");
     });
+    it("disposed before any paint, takes nothing and leaves the shared placeholder batch drawing", () => {
+        const { edge: make } = harness();
+        const drawn = make();
+        const shared = drawn.mesh;
+        const unpainted = make();
+        const lines = vi.spyOn(EdgeLineBatch.prototype, "acquire");
+        const heads = vi.spyOn(ArrowCapBatch.prototype, "acquire");
+
+        unpainted.dispose();
+
+        assert.strictEqual(lines.mock.calls.length + heads.mock.calls.length, 0, "nothing built to dispose it");
+        assert.isFalse(shared.isDisposed(), "the batch the other edge draws with is still drawing");
+        assert.isFalse(drawn.mesh.isDisposed());
+    });
 });

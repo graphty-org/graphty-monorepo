@@ -4691,7 +4691,14 @@ export class Edge {
         this.disposed = true;
         edgeDrawChanges.count++;
 
-        this.releaseLine();
+        // An edge disposed before its first paint built nothing, so it has no line or cap to hand back. Reading
+        // `mesh` here would build the placeholder only to dispose the batch every edge of that look shares.
+        const built = this.placeholder === null;
+        this.placeholder = null;
+        if (built) {
+            this.releaseLine();
+        }
+
         this.releaseHalo();
         // A removed edge is kept drawn only while an effect on it plays its exit; with none, every
         // slot it held is handed back now and nothing of it is drawn in the next frame.

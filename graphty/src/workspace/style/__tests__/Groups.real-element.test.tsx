@@ -875,11 +875,9 @@ describe("naming and picking groups", () => {
         // Found by the row's name as each click lands: the row redraws after the frame that shows an
         // edit, and a locator made from the row as it was would wait for its old words.
         const actions = (named: string): Locator =>
-            page
-                .elementLocator(popover)
-                .getByRole("button", {
-                    name: new RegExp(` ${named.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")} actions$`),
-                });
+            page.elementLocator(popover).getByRole("button", {
+                name: new RegExp(` ${named.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")} actions$`),
+            });
         const menu = async (item: RegExp, named = "Bishop's circle"): Promise<void> => {
             await userEvent.click(actions(named));
             await userEvent.click(page.elementLocator(popover).getByRole("menuitem", { name: item, exact: true }));

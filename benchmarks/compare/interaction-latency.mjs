@@ -2587,8 +2587,11 @@ async function aimAt(page, id) {
     );
     return { id: hovered, x: u.x, y: u.y };
 }
+// Zoomed in on a moving graph, no point of the canvas may be clear of nodes and edges (ctx.empty is null): the pointer
+// then leaves the nodes by leaving the element, onto the page's margin or the page's top-left corner.
+const offNode = (ctx) => ctx.empty ?? ctx.outside ?? { x: 1, y: 1 };
 const awayFromNodes = async (page, ctx) => {
-    await page.mouse.move(ctx.empty.x, ctx.empty.y);
+    await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
     await until(page, "el.session.selection.hovered === null", {}, 60);
 };
 
@@ -2633,7 +2636,7 @@ const RUNNING = [
                     look: ctx.hoverRgb && { id: t.id, rgb: ctx.hoverRgb, absent: true },
                     capMs: 3000,
                 },
-                () => page.mouse.move(ctx.empty.x, ctx.empty.y),
+                () => page.mouse.move(offNode(ctx).x, offNode(ctx).y),
             );
         },
     },
@@ -2676,7 +2679,7 @@ const RUNNING = [
             const id = await page.evaluate(() =>
                 String(document.querySelector("graphty-element").session.selection.nodes[0]),
             );
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
             await frames(page, 2);
             return timed(
                 page,
@@ -2827,7 +2830,7 @@ async function keepMoving(page, ctx) {
     await ctx.restartLayout?.();
     await frames(page, 3);
     if (!(await layoutMoving(page))) return false;
-    Object.assign(ctx, await pageContext(page, ctx));
+    await zoomUntilTargets(page, ctx);
     return true;
 }
 
@@ -3255,11 +3258,27 @@ async function runningPhase(page, ctx, list, reps, base, out, cdp) {
         }, ctx.layoutSeed++);
     await ctx.restartLayout();
     await frames(page, 3);
+    // Framed to fit, a 10k-100k graph draws every node under MOVING_MIN_R, so no case found a target and the cells
+    // measured nothing. A reader zooms in: stop the element's own framing (a consumer option) and wheel in on the
+    // middle, untimed, until some node is drawn that big.
+    await page.evaluate(() => (document.querySelector("graphty-element").autoFrame = false));
+    await zoomUntilTargets(page, ctx);
     ctx.moving = true;
     STATE_ONLY.add(page);
     await roundRobin(page, ctx, list, reps, base, out, cdp);
     ctx.moving = false;
     STATE_ONLY.delete(page);
+    await page.evaluate(() => (document.querySelector("graphty-element").autoFrame = true));
+}
+
+/** Untimed: wheels in on the canvas middle, up to 40 ticks, until a node in view is drawn twice MOVING_MIN_R or larger. */
+async function zoomUntilTargets(page, ctx) {
+    for (let i = 0; i < 40 && !(await nodeTargets(page, 1, 7, 2 * MOVING_MIN_R)).length; i++) {
+        await page.mouse.move(ctx.center.x, ctx.center.y);
+        await page.mouse.wheel(0, -240);
+        await frames(page, 3);
+    }
+    Object.assign(ctx, await pageContext(page, ctx));
 }
 
 /**

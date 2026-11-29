@@ -788,31 +788,20 @@ function inventory(m: Mounted): InventoryRow[] {
     const cameras =
         scene.activeCameras !== null && scene.activeCameras.length > 0 ? scene.activeCameras : [scene.activeCamera];
     const cameraMasks = cameras.flatMap((c) => (c === null ? [] : [c.layerMask]));
-    // The label atlas draws the label planes it holds (each plane's own layer mask is then 0) and keeps a plane hidden
-    // since it was uploaded, to draw it again when it shows (LabelAtlas.update skips it): with no shown plane it draws
-    // nothing, and a fresh draw, which uploads no hidden label, has no atlas at all.
-    const atlasDraws = scene.meshes.some(
-        (x) =>
-            x.name.startsWith("richTextPlane") &&
-            x.layerMask === 0 &&
-            x.isEnabled() &&
-            x.isVisible &&
-            x.visibility > 0,
-    );
     const nearCamera = scene.activeCameras !== null && scene.activeCameras.length > 1 ? null : scene.activeCamera;
     const ahead = scene.useRightHandedSystem ? -1 : 1;
     const behindNear = (p: Vector3, camera: NonNullable<typeof nearCamera>): boolean =>
         Vector3.TransformCoordinates(p, camera.getViewMatrix()).z * ahead < camera.minZ;
     for (const mesh of scene.meshes) {
-        if (mesh.name === "labelAtlas" && !atlasDraws) {
-            continue;
-        }
         // a mesh no camera of the frame draws (the edge-id pick mesh, layer mask 0) is not in the picture
         if (
             !mesh.isEnabled() ||
             !mesh.isVisible ||
             mesh.visibility <= 0 ||
             mesh.name.startsWith("r") ||
+            // the label atlas is a way to draw label planes, which are left out (above): a label drawn from it or from
+            // its own plane is the same label, and the atlas keeps a hidden plane's upload to draw it when it shows
+            mesh.name === "labelAtlas" ||
             !cameraDraws(mesh.layerMask, cameraMasks)
         ) {
             continue;

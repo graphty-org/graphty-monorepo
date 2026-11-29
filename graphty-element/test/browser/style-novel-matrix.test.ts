@@ -19,7 +19,7 @@
 
 import "../../src/graphty-element";
 
-import { type AbstractMesh, type InstancedMesh, Matrix, type Mesh, Vector3 } from "@babylonjs/core";
+import { AbstractMesh, type InstancedMesh, Matrix, type Mesh, type TransformNode, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -126,8 +126,8 @@ type NodeFields = DrawnNode<AbstractMesh> & {
     shapeTextLabels?: { labelMesh: Mesh | null }[];
     isSelected(): boolean;
     isPinned(): boolean;
-    /** Whether a batch draws the node: reading its `mesh` then gives it a mesh of its own from then on. */
-    drawnInBatch: boolean;
+    /** What the node is placed by: its own mesh when it has one, else a bare transform node. */
+    teardownMesh: TransformNode;
     drawnWorldPosition: Vector3;
 };
 
@@ -459,15 +459,27 @@ function nodeOf(m: Mounted, id: string): NodeFields | undefined {
 }
 
 /**
- * A node's own mesh, without making one: reading `Node.mesh` on a row a batch draws gives that node a mesh of its own
- * from then on, outside any frame, and the next draw is no longer the one that was measured (issue #10684).
+ * Whether a node has a mesh of its own: reading `Node.mesh` on a row drawn without one (a batched row) builds it one
+ * and keeps it from then on, outside any frame, and the next draw is no longer the one that was measured (issue
+ * #10684).
+ * @param node - The node.
+ * @returns True when it has one.
+ */
+function hasOwnMesh(node: NodeFields): boolean {
+    const anchor = node.teardownMesh;
+    // a batched row with a label hangs it from an invisible mesh with no geometry, which is not the node's own
+    return anchor instanceof AbstractMesh && (anchor.isVisible || anchor.getTotalVertices() > 0);
+}
+
+/**
+ * A node's own mesh, without making one ({@link hasOwnMesh}).
  * @param m - The element.
  * @param id - The node.
- * @returns Its mesh, or null when it has none or a batch draws it.
+ * @returns Its mesh, or null when it has none.
  */
 function ownMeshOf(m: Mounted, id: string): AbstractMesh | null {
     const node = nodeOf(m, id);
-    return node === undefined || node.drawnInBatch ? null : node.mesh;
+    return node === undefined || !hasOwnMesh(node) ? null : node.mesh;
 }
 
 /**
@@ -531,7 +543,7 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
         return parts;
     }
     // a row a batch draws has no meshes of its own; its labels are still its own
-    const drawn = new Set(node.drawnInBatch ? [] : drawnMeshes(node));
+    const drawn = new Set(hasOwnMesh(node) ? drawnMeshes(node) : []);
     const put = (part: string, mesh: AbstractMesh | null | undefined): void => {
         if (mesh !== null && mesh !== undefined && drawn.has(mesh)) {
             parts.set(part, [...(parts.get(part) ?? []), mesh]);

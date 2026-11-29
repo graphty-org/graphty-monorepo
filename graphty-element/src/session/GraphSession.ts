@@ -5398,6 +5398,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         hovered?: number | undefined | null;
         nodes?: ReturnType<SelectionOwner["nodeMembers"]>;
         edges?: ReturnType<SelectionOwner["edgeMembers"]>;
+        snapshot?: GraphSnapshot;
     } | null = null;
     readingStates = <T>(read: () => T): T => {
         if (resolved !== null) {
@@ -5471,6 +5472,36 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
         return (target === "node" ? selectedNodes(owner) : selectedEdges(owner)).has(index);
     };
+    // The rows in a state, listed from the masks rather than tested row by row (`SelectorSource.inStateRows`).
+    const rowsOfMask = (mask: { forEachMember(visit: (index: number) => void): void }): number[] => {
+        const rows: number[] = [];
+        mask.forEachMember((index) => rows.push(index));
+        return rows.sort((a, b) => a - b);
+    };
+    const elementRowsInState = (state: ElementState, target: "node" | "edge"): readonly number[] | null => {
+        if (state === "selected") {
+            const owner = requireSelection(selection);
+            return rowsOfMask(target === "node" ? selectedNodes(owner) : selectedEdges(owner));
+        }
+
+        if (state === "hovered") {
+            if (target !== "node") {
+                return [];
+            }
+
+            const owner = requireSelection(selection);
+            const rows = owner.hoverPreview ? rowsOfMask(selectedNodes(owner)) : [];
+            const hovered = hoveredRow(owner);
+            if (typeof hovered === "number" && hovered >= 0 && !rows.includes(hovered)) {
+                rows.push(hovered);
+                rows.sort((a, b) => a - b);
+            }
+
+            return rows;
+        }
+
+        return null;
+    };
     const styles = createStylesApi({
         dispatcher,
         // Read through a call: the working graph is built below.
@@ -5481,6 +5512,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             edgeIndex,
             scope: (spec: Scope) => layerScopes.live(spec),
             inState: elementInState,
+            inStateRows: elementRowsInState,
             reading: readingStates,
             hover: hoverSource,
             focus: focusSource,
@@ -5492,7 +5524,15 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.
         directed: () => directedness(snapshot()) !== "undirected",
-        edgeDirected: (edge: number) => edgeIsDirected(snapshot(), edge),
+        // Read per edge by a count: inside a read, the snapshot is looked up once (issue #10557).
+        edgeDirected: (edge: number) => {
+            if (resolved === null) {
+                return edgeIsDirected(snapshot(), edge);
+            }
+
+            resolved.snapshot ??= snapshot();
+            return edgeIsDirected(resolved.snapshot, edge);
+        },
         // `edge.lift` rises out of a flat layout's plane: drawn only for a flat layout in 3D.
         liftDrawn: () => {
             const layout = dispatcher.state.layout ?? DEFAULT_LAYOUT;

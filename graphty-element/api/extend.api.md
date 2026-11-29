@@ -817,6 +817,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;

@@ -189,7 +189,7 @@ describe("Filter cards on the real element", () => {
         const { session } = await openWithGraph();
         await addValueCard(session);
         const rename = async (keys: string): Promise<void> => {
-            await userEvent.click(page.elementLocator(filters()).getByRole("button", { name: "More", exact: true }));
+            await userEvent.click(page.elementLocator(filters()).getByRole("button", { name: /^More for / }));
             await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
             const field = (): Locator => page.elementLocator(filters()).getByRole("textbox", { name: /^Rename / });
             await userEvent.clear(field());
@@ -216,7 +216,9 @@ describe("Filter cards on the real element", () => {
         const { session, store } = await openWithGraph();
         await addValueCard(session);
         const more = async (item: RegExp, row = 0): Promise<void> => {
-            await userEvent.click(within(filters()).getAllByRole("button", { name: "More" })[row] ?? document.body);
+            await userEvent.click(
+                within(filters()).getAllByRole("button", { name: /^More for / })[row] ?? document.body,
+            );
             await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
         };
         await more(/^Select 4/);

@@ -79,6 +79,7 @@ export const LANES = {
             GPU_PACKAGE,
             "graph-format",
             "algorithms",
+            "graph-samples",
             "layout",
             "remote-logger",
             "pnpm-lock.yaml",

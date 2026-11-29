@@ -499,7 +499,7 @@ describe("server sources on the real element", () => {
         const form = await openForm();
         await pick(form, "Kind", "People server");
         // A server with a Start shows it; Query is its first, with the query box.
-        assert.isNotNull(within(form).getByRole("radio", { name: "Query" }));
+        assert.isNotNull(within(form).getByRole("tab", { name: "Query" }));
         assert.isNotNull(within(form).getByRole("textbox", { name: "Query" }));
         const expandGroup = await openGroup(form, "Expand on double-click");
         assert.isNotNull(within(expandGroup).getByRole("checkbox", { name: "Expand on double-click" }));
@@ -625,7 +625,7 @@ describe("server sources on the real element", () => {
         await openDataPlace();
         const form = await openForm();
         await pick(form, "Kind", "OpenAlex");
-        assert.isNull(within(form).queryByRole("radio", { name: "Query" }), "OpenAlex has no Start");
+        assert.isNull(within(form).queryByRole("tab", { name: "Query" }), "OpenAlex has no Start");
         const keyed = await openGroup(form, "Connection");
         assert.isNull(within(keyed).queryByLabelText("Password"));
         assert.isNotNull(within(keyed).getByLabelText("API key"), "OpenAlex takes an optional API key");

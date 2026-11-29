@@ -197,6 +197,12 @@ class Packer {
 /**
  * Reads a label's color from its region of the array instead of from a texture of its own, as its own texture is
  * read: bilinear on its one level (Babylon's BILINEAR_SAMPLINGMODE has no mip levels), clamped to its edge.
+ *
+ * The four texels are fetched and blended here, with weights taken from the label's own texel coordinates, rather
+ * than by the sampler from the array's: the array's coordinate adds the slot's offset, which rounds away low bits
+ * of the fraction as the offset grows, and a sampler with few bits of weight (WebKit's) then blends some pixels a
+ * level or two differently in one slot than in another. Which slot a label gets follows the order labels were put,
+ * which varies between loads, so the same label drew differently from load to load (issue #10632).
  */
 class LabelAtlasPlugin extends MaterialPluginBase {
     constructor(material: StandardMaterial) {
@@ -231,8 +237,17 @@ flat varying float vLabelLayer;`,
             CUSTOM_FRAGMENT_DEFINITIONS: `flat varying vec4 vLabelBox;
 flat varying float vLabelLayer;
 vec4 labelAtlasSample(vec2 uv) {
-    vec2 at = clamp(vLabelBox.xy + uv * vLabelBox.zw, vLabelBox.xy + 0.5, vLabelBox.xy + vLabelBox.zw - 0.5);
-    return texture(diffuseSampler, vec3(at / ${SIDE.toFixed(1)}, vLabelLayer));
+    vec2 p = uv * vLabelBox.zw - 0.5;
+    vec2 f = fract(p);
+    ivec2 lo = ivec2(vLabelBox.xy);
+    ivec2 hi = lo + ivec2(vLabelBox.zw) - 1;
+    ivec2 a = lo + ivec2(floor(p));
+    int layer = int(vLabelLayer);
+    vec4 t00 = texelFetch(diffuseSampler, ivec3(clamp(a, lo, hi), layer), 0);
+    vec4 t10 = texelFetch(diffuseSampler, ivec3(clamp(a + ivec2(1, 0), lo, hi), layer), 0);
+    vec4 t01 = texelFetch(diffuseSampler, ivec3(clamp(a + ivec2(0, 1), lo, hi), layer), 0);
+    vec4 t11 = texelFetch(diffuseSampler, ivec3(clamp(a + ivec2(1, 1), lo, hi), layer), 0);
+    return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }`,
             "!baseColor=TEXRD\\(diffuseSampler,vDiffuseUV\\+uvOffset\\);":
                 "baseColor=labelAtlasSample(vDiffuseUV+uvOffset);",
@@ -325,16 +340,21 @@ export class LabelAtlas {
     }
 
     /**
-     * How many labels are drawn from the array, how many instances the last frame drew, and how many instances have
-     * been written in all.
+     * How many labels are drawn from the array, how many instances the last frame drew, how many instances have
+     * been written in all, and how many layers deep the array is.
      * @param scene - The scene.
      * @returns The counts; zero where there is no array.
      */
-    static countsOf(scene: Scene): { labels: number; drawn: number; written: number } {
+    static countsOf(scene: Scene): { labels: number; drawn: number; written: number; layers: number } {
         const atlas = LabelAtlas.perScene.get(scene);
         return atlas
-            ? { labels: atlas.entries.size, drawn: atlas.mesh.thinInstanceCount, written: atlas.written }
-            : { labels: 0, drawn: 0, written: 0 };
+            ? {
+                  labels: atlas.entries.size,
+                  drawn: atlas.mesh.thinInstanceCount,
+                  written: atlas.written,
+                  layers: atlas.packer.layers,
+              }
+            : { labels: 0, drawn: 0, written: 0, layers: 0 };
     }
 
     private constructor(

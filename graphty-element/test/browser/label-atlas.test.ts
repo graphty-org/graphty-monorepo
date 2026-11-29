@@ -6,7 +6,11 @@
  * label shrunk for its size on screen is now drawn from the scene's label atlas (meshes/LabelAtlas.ts).
  *
  * Counted: the meshes the label group draws, at two graph sizes. Read from the canvas: the same labels drawn by the
- * atlas and by their own planes (the atlas turned off), within one level in every channel.
+ * atlas and by their own planes (the atlas turned off), within one level in every channel, in one layer of the array
+ * and across several. Labels of many sizes take a page each per size, and json-cyjs-tokyo's 1,803 labels filled 16
+ * layers: read through the sampler, labels there were drawn as black boxes on CI's SwiftShader, a different set on
+ * each load as the order labels arrived in (and so their slots) changed, until the atlas read its texels itself
+ * (issue #10632) -- the graph-io-fidelity story cyjs-tokyo, two renders, two pictures (issue #10620).
  *
  * The atlas keeps no label's canvas (issue #10552): each shrunk copy holds no pixels once the atlas has them, and an
  * atlas that grows copies its layers on the GPU, so the labels it held are drawn as before.
@@ -29,8 +33,8 @@ afterEach(() => {
 interface Drawn {
     /** Meshes drawn in the label group (rendering group 1) in the last frame. */
     labelDraws: number;
-    /** Labels the atlas holds, the instances it drew, and the instances it wrote in all. */
-    atlas: { labels: number; drawn: number; written: number };
+    /** Labels the atlas holds, the instances it drew, the instances it wrote in all, and its layers. */
+    atlas: ReturnType<typeof LabelAtlas.countsOf>;
     /** Instances the atlas wrote over ten frames of the still, frozen scene. */
     writtenWhileStill: number;
     frame: CanvasFrame;
@@ -39,15 +43,25 @@ interface Drawn {
     shrunk: number;
 }
 
+/** Label words of 1 to 40 letters: many widths, so the array gives a page to each of many slot sizes. */
+const VARIED_WORDS = 40;
+
 /**
  * Label every node of a grid, some as cards, and read what the frame drew.
  * @param count - Nodes.
  * @param spacing - Grid spacing: smaller draws smaller labels on screen.
  * @param atlas - Whether the atlas is on.
+ * @param varied - Give the labels words of many lengths and several letter sizes, rather than one word.
  * @param grow - Grow the atlas by a layer once every label is in it, before the frame is read.
  * @returns What was drawn.
  */
-async function labelGrid(count: number, spacing: number, atlas: boolean, grow = false): Promise<Drawn> {
+async function labelGrid(
+    count: number,
+    spacing: number,
+    atlas: boolean,
+    varied = false,
+    grow = false,
+): Promise<Drawn> {
     labelAtlasEnabled.value = atlas;
     renderPathDefault.value = "objects";
     const container = document.createElement("div");
@@ -84,6 +98,25 @@ async function labelGrid(count: number, spacing: number, atlas: boolean, grow = 
             },
             set: { "node.labelStyle": { location: "top", background: "#203a80", color: "#ffffff", padding: 4 } },
         });
+        if (varied) {
+            for (let words = 1; words <= VARIED_WORDS; words++) {
+                await styles.add({
+                    name: `words ${String(words)}`,
+                    target: "node",
+                    selector: {
+                        match: "ids",
+                        nodes: Array.from(
+                            { length: Math.ceil((count - words + 1) / VARIED_WORDS) },
+                            (_, at) => `n${String(at * VARIED_WORDS + words - 1)}`,
+                        ),
+                    },
+                    set: {
+                        "node.label": "K".repeat(words),
+                        "node.labelStyle": { location: "top", letterSize: 0.4 + (words % 4) * 0.3 },
+                    },
+                });
+            }
+        }
         if (grow) {
             await readCanvas(graph);
             const held = LabelAtlas.of(graph.scene) as unknown as { grow(layers: number): void };
@@ -155,7 +188,7 @@ describe("the label atlas", () => {
     });
 
     it("keeps no label's pixels on the CPU, and draws the same labels after it grows", async () => {
-        const grown = await labelGrid(200, 3, true, true);
+        const grown = await labelGrid(200, 3, true, false, true);
         const own = await labelGrid(200, 3, false);
         assert.strictEqual(grown.shrunk, 200, "every label is shrunk");
         assert.strictEqual(grown.copyPixels, 0, "no shrunk copy holds pixels once the atlas has them");
@@ -176,4 +209,12 @@ describe("the label atlas", () => {
             assertSameFrame(atlas.frame, own.frame, "the atlas draws the labels' own pictures");
         });
     }
+
+    it("draws labels in every layer of the array as their own planes drew them", async () => {
+        const atlas = await labelGrid(400, 3, true, true);
+        const own = await labelGrid(400, 3, false, true);
+        assert.isAbove(atlas.atlas.layers, 1, "labels of many sizes fill more than one layer");
+        assert.strictEqual(atlas.atlas.labels, 400, "every label is in the atlas");
+        assertSameFrame(atlas.frame, own.frame, "a label in any layer draws its own picture");
+    });
 });

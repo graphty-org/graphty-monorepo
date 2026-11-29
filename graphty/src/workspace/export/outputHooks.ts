@@ -1,10 +1,10 @@
-import type { ScreenshotOptions } from "@graphty/graphty-element";
+import type { PendingWorkProgress, ScreenshotOptions } from "@graphty/graphty-element";
 import { VIDEO_FORMATS } from "@graphty/graphty-element/session";
 import { useEffect, useState } from "react";
 
 import { allowlisted, count } from "../../lib/analytics";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { failureWords, IMAGE_EXTENSIONS, type ImageSize, refusalWords } from "./choices";
+import { failureWords, IMAGE_EXTENSIONS, type ImageSize, refusalWords, waitingWords } from "./choices";
 
 /** The formats `export_done` may name: the element's video formats and the app's image formats. */
 const VIDEO_FORMAT_IDS: ReadonlySet<string> = new Set(VIDEO_FORMATS);
@@ -80,18 +80,20 @@ export type CaptureStatus =
  * @param choices - the image choices.
  * @param build - the choices' capture options.
  * @param legend - the capture's legend option; keep it stable between renders.
- * @returns the preview's URL and why it failed.
+ * @returns the preview's URL, why it failed, and what graph work it is waiting behind (null when none).
  */
 export function useImagePreview<C extends { size: ImageSize }>(
     element: Element,
     choices: C,
     build: BuildOptions<C>,
     legend: ScreenshotOptions["legend"],
-): { preview: string | null; previewError: string | null } {
+): { preview: string | null; previewError: string | null; waiting: string | null } {
     // on reload: fresh: derived: rebuilt from the element and the choices
     const [preview, setPreview] = useState<string | null>(null);
     // on reload: fresh: notice: why the preview could not be drawn
     const [previewError, setPreviewError] = useState<string | null>(null);
+    // on reload: fresh: in flight: the graph work the preview is waiting behind
+    const [waiting, setWaiting] = useState<PendingWorkProgress | null>(null);
     useEffect(() => {
         if (element === null) {
             return undefined;
@@ -101,7 +103,17 @@ export function useImagePreview<C extends { size: ImageSize }>(
         // An explicit width wins over the options' 1x multiplier.
         const options = build({ ...choices, size: "1x" }, {});
         element
-            .captureScreenshot({ ...options, width: PREVIEW_WIDTH, legend, timing: { waitForSettle: false } })
+            .captureScreenshot({
+                ...options,
+                width: PREVIEW_WIDTH,
+                legend,
+                timing: { waitForSettle: false },
+                onProgress: (fact) => {
+                    if (live) {
+                        setWaiting(fact);
+                    }
+                },
+            })
             .then((result) => {
                 if (!live) {
                     return;
@@ -122,7 +134,8 @@ export function useImagePreview<C extends { size: ImageSize }>(
             }
         };
     }, [element, choices, build, legend]);
-    return { preview, previewError };
+    // The capture counts its own turn among the operations, so only the rest are waited on.
+    return { preview, previewError, waiting: waitingWords(waiting, 1) };
 }
 
 /**

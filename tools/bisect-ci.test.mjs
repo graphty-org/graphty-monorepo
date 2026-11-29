@@ -129,6 +129,15 @@ describe("the lane rules", () => {
         assert.match(answer.noLanding, /its parent m1, not a landing, fails it too \(in 1 of 5 runs\)/);
     });
 
+    it("names no merge when the test errors at both ends: the good commit fails too (#10652)", () => {
+        const s = start({ lane: "ci", good: "g", bad: "m6", targets: [TEST] }, fakeGit(6));
+        const tested = new Set();
+        const { answer } = bisect(s, (sha) => (tested.add(sha), true));
+        assert.ok(tested.has("g"), "the last good commit is run before the first merge is blamed");
+        assert.equal(answer.culprit, null);
+        assert.match(answer.noLanding, /^cannot reproduce at good: the last good commit g fails it too here/);
+    });
+
     it("bisects an LLM failure only over merges that touched the AI code, one paid run a point", () => {
         const ai = (sha) => ["m2", "m5"].includes(sha);
         const s = start({ lane: "llm", good: "g", bad: "m8", targets: [TEST] }, fakeGit(8, ai));

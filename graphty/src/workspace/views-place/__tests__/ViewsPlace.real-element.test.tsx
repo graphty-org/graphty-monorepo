@@ -13,6 +13,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { cdp, type Locator, page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { dragTo, touchDragCanceled } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -523,15 +524,12 @@ describe("the Views place", () => {
         assert.equal(session.views.get("Top")?.key, "7", "update keeps the key");
     });
 
-    it("in 2D disables the 3D-only cameras with their reason and keeps Top", async () => {
+    it("in 2D leaves out the 3D-only cameras, keeps Top, and shows them again in 3D", async () => {
         const { session } = await openRing();
         await session.layout.setDimension("2d");
+        // Options for one view only are hidden in the other (design/ui/input-rules.md).
         await waitFor(() => {
-            for (const name of ["Bottom", "Front", "Side", "Isometric"]) {
-                const go = within(cameraCard(name)).getByRole("button", { name: `Go to ${name}` });
-                assert.equal(go.getAttribute("aria-disabled"), "true", name);
-                assert.equal(go.getAttribute("aria-description"), "3D only", name);
-            }
+            assert.deepEqual(listedCameras(), ["Top"]);
         });
         assert.isNull(
             within(cameraCard("Top")).getByRole("button", { name: "Go to Top" }).getAttribute("aria-disabled"),
@@ -545,16 +543,65 @@ describe("the Views place", () => {
         await userEvent.click(
             page.elementLocator(place()).getByRole("button", { name: "Add camera to Tour 1", exact: true }),
         );
-        for (const name of ["Bottom", "Front", "Side", "Isometric"]) {
-            const item = await screen.findByRole("menuitem", { name: new RegExp(`^${name}`) });
-            assert.equal(item.getAttribute("aria-disabled"), "true", name);
-            assert.include(item.textContent, "3D only", name);
-        }
-        const top = screen.getByRole("menuitem", { name: /^Top/ });
+        const top = await screen.findByRole("menuitem", { name: /^Top/ });
         assert.equal(top.getAttribute("aria-disabled"), "false");
-        // Playwright will not click a row it reads as disabled; force the real mouse click through.
-        await userEvent.click(page.getByRole("menuitem", { name: /^Side/ }), { force: true });
-        assert.deepEqual(stopsOf(session, "Tour 1"), [], "a disabled camera adds no stop");
+        for (const name of ["Bottom", "Front", "Side", "Isometric"]) {
+            assert.isNull(screen.queryByRole("menuitem", { name: new RegExp(`^${name}`) }), name);
+        }
+        await userEvent.keyboard("{Escape}");
+
+        await session.layout.setDimension("3d");
+        await waitFor(() => {
+            assert.deepEqual(listedCameras(), ["Top", "Bottom", "Front", "Side", "Isometric"]);
+        });
+    });
+
+    it("draws each stop and tour field with its small label above, Fly in and Stay on one line, Easing as grouped buttons", async () => {
+        const { session } = await openRing();
+        await buildWalk(session);
+        const walk = within(place()).getByRole("region", { name: "Walk" });
+        /**
+         * @param card - a card.
+         * @param word - a field's label word.
+         * @returns the label's box and its field's box.
+         */
+        const boxes = (card: HTMLElement, word: string): { label: DOMRect; field: DOMRect } => {
+            // The word drawn on screen (a field may also carry it in a visually hidden label).
+            const label = within(card)
+                .getAllByText(word, { exact: true, ignore: "option, [role=option]" })
+                .find((each) => each.getBoundingClientRect().width > 2);
+            if (label === undefined) {
+                throw new Error(`no ${word} on screen`);
+            }
+            const field = label
+                .closest(".mantine-InputWrapper-root")
+                ?.querySelector("input, [role=radiogroup], .mantine-SegmentedControl-root");
+            assert.isNotNull(field, word);
+            return { label: label.getBoundingClientRect(), field: (field as HTMLElement).getBoundingClientRect() };
+        };
+        for (const [card, words] of [
+            [stopCard(1), ["Camera", "Fly in", "Stay"]],
+            [stopCard(3), ["Wait"]],
+            [walk, ["Easing"]],
+        ] as const) {
+            for (const word of words) {
+                const { label, field } = boxes(card, word);
+                assert.isAtMost(label.bottom, field.top + 1, `${word}: its label is above its field`);
+            }
+            assert.deepEqual(measureSurface(card).labelsLeftOfInput, [], "no label left of a field");
+        }
+        // Fly in and Stay belong together: one line.
+        const fly = boxes(stopCard(1), "Fly in").field;
+        const stay = boxes(stopCard(1), "Stay").field;
+        assert.closeTo(fly.top, stay.top, 1);
+        assert.isAtMost(fly.right, stay.left);
+        // Easing's four choices are grouped buttons, and picking one saves it.
+        const easing = within(walk).getByLabelText("Easing");
+        assert.lengthOf(within(easing).getAllByRole("radio"), 4);
+        await userEvent.click(page.elementLocator(walk).getByText("Ease out", { exact: true }));
+        await waitFor(() => {
+            assert.equal(session.tours.get("Walk")?.easing, "easeOut");
+        });
     });
 
     it("makes a tour of cameras and a pause, drags its stops, edits a stay, plays it and puts the camera back", async () => {

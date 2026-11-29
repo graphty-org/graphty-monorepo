@@ -80,6 +80,36 @@ const SCALE = new Matrix();
 const WORLD = new Matrix();
 const OWN = new Matrix();
 
+/** The last few pairs {@link sameDeep} compared, and its answer for each. */
+const SAME_DEEP: { a: unknown; b: unknown; same: boolean }[] = [];
+/** How many pairs {@link SAME_DEEP} keeps: a row's paint compares its style, color, shape and border. */
+const SAME_DEEP_KEPT = 4;
+
+/**
+ * Deep equality of two parts of a paint, remembered for the last few pairs of objects. A restyle
+ * paints every row of a look from the same paint objects, so 50,000 rows ask the same few
+ * questions, and a deep compare per row was about 35 ms of a 50,000-node resize (issue #10557).
+ * A paint is not changed once made, so an answer for the same two objects stands.
+ * @param a - One part.
+ * @param b - The other.
+ * @returns True when they are deep-equal.
+ */
+function sameDeep(a: unknown, b: unknown): boolean {
+    if (a === b) {
+        return true;
+    }
+
+    const kept = SAME_DEEP.find((pair) => pair.a === a && pair.b === b);
+    if (kept !== undefined) {
+        return kept.same;
+    }
+
+    const same = isEqual(a, b);
+    SAME_DEEP.unshift({ a, b, same });
+    SAME_DEEP.length = Math.min(SAME_DEEP.length, SAME_DEEP_KEPT);
+    return same;
+}
+
 /** The rows a batch reads its places from. */
 interface RowPlaces {
     readonly positionTexture: RawTexture;
@@ -1477,8 +1507,8 @@ export class NodeBatches {
             !drawn.source.isDisposed() &&
             (drawn.paint.meshKey === paint.meshKey ||
                 (shaderPartOf(drawn.paint.meshKey) === shaderPartOf(paint.meshKey) &&
-                    isEqual(drawn.paint.style, paint.style) &&
-                    isEqual(drawn.paint.color, paint.color)))
+                    sameDeep(drawn.paint.style, paint.style) &&
+                    sameDeep(drawn.paint.color, paint.color)))
         );
     }
 
@@ -1534,8 +1564,8 @@ export class NodeBatches {
         if (
             had === undefined ||
             !sameSize(had, row) ||
-            !isEqual(had.paint.style.shape, paint.style.shape) ||
-            !isEqual(had.paint.style.border, paint.style.border)
+            !sameDeep(had.paint.style.shape, paint.style.shape) ||
+            !sameDeep(had.paint.style.border, paint.style.border)
         ) {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
             this.host.resized?.(index);

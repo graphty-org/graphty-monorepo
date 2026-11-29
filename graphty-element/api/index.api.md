@@ -8563,7 +8563,6 @@ export class RenderManager implements Manager {
     set backgroundOverride(color: string | null);
     // @internal
     bindShaderScene(sources: ShaderSceneSources): void;
-    // (undocumented)
     camera: CameraManager;
     // @internal
     get canvasInView(): boolean;
@@ -8573,7 +8572,6 @@ export class RenderManager implements Manager {
     drawHeld: (() => boolean) | null;
     // @internal
     drawNow(): void;
-    // (undocumented)
     engine: Engine | WebGPUEngine;
     // @internal
     fencedFrames(): number;
@@ -8585,7 +8583,6 @@ export class RenderManager implements Manager {
     };
     // @internal
     gpuFinishedFrame(frame: number): boolean;
-    // (undocumented)
     graphRoot: TransformNode;
     holdFrames(): () => void;
     // @internal
@@ -8597,7 +8594,6 @@ export class RenderManager implements Manager {
     requestFrame(): void;
     // @internal
     resize(): boolean;
-    // (undocumented)
     scene: Scene;
     setPixelRatio(ratio: PixelRatio): void;
     readonly shaderGuard: ShaderGuard;

@@ -4051,11 +4051,17 @@ export class LayoutManager implements Manager {
      * @returns Object containing layout statistics
      */
     getStats(): {
+        /** The engine in force, such as `"ngraph"`, or undefined before a layout is built. */
         layoutType: string | undefined;
+        /** Whether the layout is moving the nodes. */
         isRunning: boolean;
+        /** Whether the positions are final: the layout converged, or there is none. */
         isSettled: boolean;
+        /** Whether the layout was stopped before it converged, so its positions are not final. */
         isPaused: boolean;
+        /** How many nodes the layout places. */
         nodeCount: number;
+        /** How many edges the layout reads. */
         edgeCount: number;
     } {
         const nodeCount = this.layoutEngine ? Array.from(this.layoutEngine.nodes).length : 0;

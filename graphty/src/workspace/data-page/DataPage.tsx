@@ -588,7 +588,7 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                 </Text>
                 <Menu position="bottom-start">
                     <Menu.Target>
-                        {/* To the left, over empty space: below, it covers the table's "Each row is" label. */}
+                        {/* To the left, over empty space: below, it covers the top of the table pane. */}
                         <TargetTooltip label="Add a table" position="left">
                             <ActionIcon ref={addButton} variant="subtle" size="sm" aria-label="Add a table">
                                 <GLYPHS.add size={14} aria-hidden />
@@ -1259,7 +1259,7 @@ function RoleList({ page, draft, table }: PartProps & { draft: LoadDraft; table:
             })}
         </fieldset>
     );
-    // Roles that cannot change say why where they stand, as "Each row is" does above them.
+    // Roles that cannot change say why where they stand.
     return table.fixed ? (
         <Input.Wrapper labelElement="div" label="Column roles" description="Set by the file" size="sm">
             {list}

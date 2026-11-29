@@ -5,9 +5,9 @@
  * Id, From or To beside them. Maximized, the Issues list is beside the table and the left panel is
  * the Data place (Sources, Fields, Filters), each shown once, and the canvas under it is inert.
  * Every issue the element counts is in the list (with a node or edge chip) and in a header (its
- * hover, its description and its menu), each with Ignore; a fix and an Ignore change the element,
- * and a fixed issue is listed under Resolved; Hide others leaves one column and Unhide brings one
- * back, then all; a filter narrows the table to the shown records (Shown / All); Esc minimizes.
+ * tooltip, its description and its menu, with Ignore); a fix and an Ignore change the element,
+ * and a fixed issue is listed under Resolved; the Columns menu hides a column and shows it again;
+ * a filter narrows the table to the shown records (Shown / All); Esc minimizes.
  * The body holds records only. Every assertion reads what the element reports or what the page draws from it.
  */
 

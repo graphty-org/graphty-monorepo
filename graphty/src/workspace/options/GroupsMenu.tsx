@@ -1,8 +1,9 @@
-import { Popout, type PopoutPlacement, TargetTooltip } from "@graphty/compact-mantine";
-import { ActionIcon, Menu, Stack, Tooltip } from "@mantine/core";
+import { Popout, TargetTooltip } from "@graphty/compact-mantine";
+import { ActionIcon, Menu, Stack } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { SettingsPopout } from "./SettingsPopout";
 
 /** One group of less common settings under a "..." (design/ui/input-rules.md). */
 export interface OptionGroup {
@@ -38,7 +39,7 @@ export function GroupsMenu({
     groups: readonly OptionGroup[];
     label?: string;
     width?: number;
-    placement?: PopoutPlacement;
+    placement?: "left" | "right";
 }>): React.JSX.Element {
     // on reload: fresh: pointer: a pop-over opened from "..." for a look
     const [open, setOpen] = useState<string | null>(null);
@@ -65,18 +66,17 @@ export function GroupsMenu({
     );
     const [only] = groups;
     if (groups.length === 1) {
+        // One group: the app's one settings pop-over, opened from "..." at once.
         return (
-            <Popout>
-                {/* Mantine's Tooltip, which Popout.Trigger reaches through to mark the button it opens. */}
-                <Popout.Trigger>
-                    <Tooltip label={label}>
-                        <ActionIcon variant="subtle" size="sm" aria-label={label}>
-                            <GLYPHS.more size={14} aria-hidden />
-                        </ActionIcon>
-                    </Tooltip>
-                </Popout.Trigger>
-                {panel(only, false)}
-            </Popout>
+            <SettingsPopout
+                label={label}
+                title={only.title}
+                width={width}
+                placement={placement === "right" ? "right" : "left"}
+                icon={<GLYPHS.more size={14} aria-hidden />}
+            >
+                <Stack gap="xs">{only.body}</Stack>
+            </SettingsPopout>
         );
     }
     return (

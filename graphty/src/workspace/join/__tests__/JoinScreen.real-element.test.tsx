@@ -1,7 +1,7 @@
 /**
  * The join screen on the REAL graphty-element (data prototype spec section 3.6, acceptance flows 5
  * and 7): a second file opens it with the element's suggestion; the chips read the element's join
- * report; the count chips narrow the tables; Ignore case, the include boxes and Join act on it; Edit join
+ * report; the Show choice narrows the tables; Ignore case, the include boxes and Join act on it; Edit join
  * reopens it; Undo takes a join
  * back in one step.
  */

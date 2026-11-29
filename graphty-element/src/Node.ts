@@ -2722,6 +2722,8 @@ export class Node implements ModelUser {
         }
 
         this.measureRow();
+        // the shader drawing's slots hold the radius they were painted at: a view scale changes it (issue #10688)
+        this.shaderDrawing?.resized(this, this.shaderRadius());
         if (this.#wholeScale !== whole) {
             this.#wholeScale = whole;
             this.context.getNodeBatches?.()?.rescale(this);
@@ -3124,8 +3126,7 @@ export class Node implements ModelUser {
 
         const id = surface.use.shader;
         const drawing = NodeShaderDrawing.of(this.context.getScene(), this.context.getSession?.());
-        const round = ROUND_SHAPES.has(style.shape?.type ?? "");
-        const path = drawing?.surfacePath(this, id, surface.place, round) ?? null;
+        const path = drawing?.surfacePath(this, id, surface.place, this.drawnRound(style)) ?? null;
         if (path === null) {
             return { meshKey, style, path };
         }
@@ -3133,6 +3134,32 @@ export class Node implements ModelUser {
         // In place of the node, its mesh is kept only as the pick proxy: a sphere of its radius.
         const shaped = path === "replace" ? { ...style, shape: { ...style.shape, type: "sphere" as const } } : style;
         return { meshKey: `${meshKey}|shader:${path}:${id}`, style: shaped, path };
+    }
+
+    /**
+     * Whether a style draws this node as a ball the impostor can ray-cast: a round shape with the same extent on
+     * every axis. A sphere stretched by its width, height or depth, or flattened by `planar`, is an ellipsoid, so
+     * the impostor would draw a ball of the wrong shape (issue #10688).
+     * @param style - The resolved style.
+     * @returns True when it does.
+     */
+    private drawnRound(style: NodeStyleConfig): boolean {
+        const shape = style.shape ?? {};
+        if (!ROUND_SHAPES.has(shape.type ?? "")) {
+            return false;
+        }
+
+        const { across, x, y, z } = NodeMesh.extentsOf(shape, Math.max(shape.size ?? this.size, 1e-3));
+        return [x, y, z].every((extent) => extent === undefined || Math.abs(extent - across) <= across * 1e-6);
+    }
+
+    /**
+     * The radius the shader drawing draws this node at, in graph-root units: its measured round radius, which
+     * follows the mesh's scale (a view scale such as `node.sizeSpace` rescales it), else half its size at that scale.
+     * @returns The radius.
+     */
+    private shaderRadius(): number {
+        return this.roundRadius ?? (this.size / 2) * Math.abs(this.#anchor.scaling.x);
     }
 
     /**
@@ -3201,7 +3228,7 @@ export class Node implements ModelUser {
             path: this.shaderPath,
             color,
             opacity,
-            radius: this.roundRadius ?? this.size / 2,
+            radius: this.shaderRadius(),
             drawn: this.getRenderState() === "visible",
             halo:
                 halo === null || haloColor === null || halo.opacity === 0

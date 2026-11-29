@@ -1567,6 +1567,16 @@ export class Edge {
     }
 
     /**
+     * Whether this edge's line is drawn from a shared batch: {@link Edge.drawnLine} is not null. Asked without
+     * measuring the line, which `drawnLine` does: a 2D/3D switch asks it of every edge (issue #10226).
+     * @returns True when a batch draws the line.
+     * @internal
+     */
+    get drawnInBatch(): boolean {
+        return this.pulled !== null || this.lineBatch !== null;
+    }
+
+    /**
      * What this edge's line is drawn as, when it is drawn from a shared batch.
      *
      * THE ONLY READING OF A BATCHED LINE THERE IS. A line drawn as a thin instance has no mesh of

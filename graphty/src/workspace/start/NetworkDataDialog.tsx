@@ -1,4 +1,4 @@
-import { Modal, UnstyledButton, useComputedColorScheme } from "@mantine/core";
+import { Modal, Tooltip, UnstyledButton, useComputedColorScheme } from "@mantine/core";
 import type React from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -44,9 +44,11 @@ export function NetworkDataDialog(): React.JSX.Element {
                 <div className="ws-land-net" data-scheme={scheme}>
                     <header>
                         <Modal.Title component="h2">Open network data</Modal.Title>
-                        <UnstyledButton className="ws-land-net-x" aria-label="Close" onClick={close}>
-                            <GLYPHS.close aria-hidden />
-                        </UnstyledButton>
+                        <Tooltip label="Close">
+                            <UnstyledButton className="ws-land-net-x" aria-label="Close" onClick={close}>
+                                <GLYPHS.close aria-hidden />
+                            </UnstyledButton>
+                        </Tooltip>
                     </header>
                     <div className="ws-land-net-body">
                         <div className="ws-land-net-sources">

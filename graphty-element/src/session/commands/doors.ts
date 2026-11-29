@@ -4724,6 +4724,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             frameDrawn: RENDER,
             fencedFrames: READ,
             gpuFinishedFrame: READ,
+            smoothFrameOwed: READ,
             setPixelRatio: RENDER,
             resize: RENDER,
             drawHeld: RENDER,

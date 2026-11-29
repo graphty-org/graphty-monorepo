@@ -391,8 +391,25 @@ export function PathForm({ session, descriptor, anchor, onBack, onRun }: Readonl
     );
     // From, To, Follow and Find path are lines of their own; the key options fill the rest of six.
     const { shown, groups } = cutOptions(options, descriptor.key, MAX_ROWS - 3 - (directed ? 1 : 0));
+    // Find path, or Enter in a field, the form's or a group's beside it.
+    const findPath = (): void => {
+        const source = resolve(session, ends.source);
+        const target = resolve(session, ends.target);
+        const missing = (end: End): string | null =>
+            ends[end].text.trim() === "" ? "Choose a node" : `No node named ${ends[end].text.trim()}`;
+        if (source === null || target === null) {
+            setErrors({
+                source: source === null ? missing("source") : null,
+                target: target === null ? missing("target") : null,
+            });
+            return;
+        }
+        // On a directed graph the run records which way it followed, so Made with can say.
+        onRun({ ...values, source, target, ...(directed ? { direction: follow } : {}) });
+    };
     const { action, panels } = useMoreOptions(
         groups.map((group, at) => ({ name: groupName(groups.length, at), content: optionsForm(group) })),
+        findPath,
     );
 
     const field = (end: End): React.JSX.Element => (
@@ -442,21 +459,7 @@ export function PathForm({ session, descriptor, anchor, onBack, onRun }: Readonl
                         aria-label="Shortest path"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            const source = resolve(session, ends.source);
-                            const target = resolve(session, ends.target);
-                            const missing = (end: End): string | null =>
-                                ends[end].text.trim() === ""
-                                    ? "Choose a node"
-                                    : `No node named ${ends[end].text.trim()}`;
-                            if (source === null || target === null) {
-                                setErrors({
-                                    source: source === null ? missing("source") : null,
-                                    target: target === null ? missing("target") : null,
-                                });
-                                return;
-                            }
-                            // On a directed graph the run records which way it followed, so Made with can say.
-                            onRun({ ...values, source, target, ...(directed ? { direction: follow } : {}) });
+                            findPath();
                         }}
                     >
                         <Stack gap={8}>

@@ -100,9 +100,14 @@ export function usePopoverAnchor(body: React.RefObject<HTMLElement | null>): Rea
  * The "..." of a pop-over: the header button to hand to its `Popout.Panel` `actions`, and the group pop-overs (and
  * the menu of them) to draw inside that panel, so they open beside it.
  * @param groups - the groups of more settings, in menu order; none draws no "...".
+ * @param onEnter - the form's submit, for a pop-over that is a form: the group pop-overs render outside its
+ * `<form>` (in the pop-out portal), so each group is a form of its own whose submit (Enter in a field) calls this.
  * @returns the header action, or undefined with no groups, and what to draw inside the panel.
  */
-export function useMoreOptions(groups: readonly MoreGroup[]): {
+export function useMoreOptions(
+    groups: readonly MoreGroup[],
+    onEnter?: () => void,
+): {
     action: HeaderAction | undefined;
     panels: React.ReactNode;
 } {
@@ -184,7 +189,22 @@ export function useMoreOptions(groups: readonly MoreGroup[]): {
                     >
                         <Popout.Content>
                             <SettingsDepth.Provider value={depth + 1}>
-                                <div data-more-group={group.name}>{group.content}</div>
+                                <div data-more-group={group.name}>
+                                    {onEnter === undefined ? (
+                                        group.content
+                                    ) : (
+                                        <form
+                                            onSubmit={(event) => {
+                                                event.preventDefault();
+                                                onEnter();
+                                            }}
+                                        >
+                                            {group.content}
+                                            {/* What Enter in a field submits through, as in the pop-over's own form. */}
+                                            <button type="submit" hidden tabIndex={-1} aria-hidden />
+                                        </form>
+                                    )}
+                                </div>
                             </SettingsDepth.Provider>
                         </Popout.Content>
                     </Popout.Panel>

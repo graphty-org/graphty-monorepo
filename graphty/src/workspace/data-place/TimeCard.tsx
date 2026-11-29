@@ -19,11 +19,9 @@ import {
     autoLabel,
     CALENDAR_STEPS,
     MODE_CHOICES,
-    MODE_NOTE,
     ORDINAL_STEPS,
     RESULTS_CHOICES,
     RESULTS_LABEL,
-    RESULTS_NOTE,
     stepLabel,
     UNTIMED_CHOICES,
     zoneChoices,
@@ -154,20 +152,23 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                         ) : null}
                     </Stack>
                 </ControlSection>
-                {/* One section, so one info line: a second header's info would be a seventh line (input rules). */}
-                <ControlSection
-                    label="Animation"
-                    collapsible={false}
-                    headingLevel={3}
-                    info={`${MODE_NOTE} ${RESULTS_NOTE}`}
-                >
+                {/* No info button: with Zone and Untimed it would be a seventh line (input rules). Each
+                    choice says what it does in its tooltip instead. */}
+                <ControlSection label="Animation" collapsible={false} headingLevel={3}>
                     <FieldRow>
                         <SegmentedControl
                             label="Mode"
                             fullWidth
                             size="xs"
                             value={settings.mode}
-                            data={MODE_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+                            data={MODE_CHOICES.map((c) => ({
+                                value: c.value,
+                                label: (
+                                    <Tooltip label={c.note}>
+                                        <span>{c.label}</span>
+                                    </Tooltip>
+                                ),
+                            }))}
                             onChange={(picked) => {
                                 retune(session, store, {
                                     mode: picked === "cumulative" ? "cumulative" : "sliding",

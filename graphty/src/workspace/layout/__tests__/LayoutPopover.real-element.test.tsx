@@ -58,6 +58,38 @@ function deepest(session: GraphSession): number {
     return most;
 }
 
+/**
+ * Opens the group behind a layout form's "..." that holds a field, as the reader does: "...", then each
+ * group of its menu in turn (or the one group "..." opens directly) until the field shows.
+ * @param form - the form pop-over's name.
+ * @param role - the field's role.
+ * @param name - the field's name.
+ * @returns the group's pop-over.
+ */
+async function openGroupWith(form: string, role: "spinbutton" | "textbox", name: string): Promise<HTMLElement> {
+    const panel = screen.getByRole("dialog", { name: form });
+    const more = page.elementLocator(panel).getByRole("button", { name: "More settings", exact: true });
+    await userEvent.click(more);
+    const items = await waitFor(() => {
+        const found = screen.queryAllByRole("menuitem").map((item) => item.textContent);
+        assert.isTrue(found.length > 0 || screen.queryAllByRole("dialog", { name: /^Advanced/ }).length > 0);
+        return found;
+    });
+    for (const item of items.length === 0 ? ["Advanced"] : items) {
+        if (items.length > 0) {
+            if (screen.queryByRole("menuitem", { name: item }) === null) {
+                await userEvent.click(more);
+            }
+            await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
+        }
+        const group = await screen.findByRole("dialog", { name: item });
+        if (within(group).queryByRole(role, { name }) !== null) {
+            return group;
+        }
+    }
+    throw new Error(`no group behind the ${form} form's "..." holds ${name}`);
+}
+
 describe("the Layout popover", () => {
     beforeAll(async () => {
         await page.viewport(1024, 768);
@@ -258,22 +290,28 @@ describe("the Layout popover", () => {
         assert.isTrue(form.isConnected, "and still open");
 
         // Max iterations sits behind the form's "...": no cap of the reader's, the element scales one to the graph.
-        const panel = screen.getByRole("dialog", { name: "ForceAtlas2" });
-        await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "More settings", exact: true }));
-        const groups = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
-        let cap: HTMLInputElement | null = null;
-        for (const name of groups) {
-            if (screen.queryByRole("menuitem", { name }) === null) {
-                await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "More settings" }));
-            }
-            await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
-            const group = await screen.findByRole("dialog", { name });
-            cap = within(group).queryByRole<HTMLInputElement>("textbox", { name: "Max iterations" });
-            if (cap !== null) {
-                break;
-            }
-        }
-        assert.strictEqual(cap?.value, "", "no cap of the reader's: the element scales one to the graph");
-        assert.strictEqual(cap?.placeholder, "Automatic");
+        const group = await openGroupWith("ForceAtlas2", "textbox", "Max iterations");
+        const cap = within(group).getByRole<HTMLInputElement>("textbox", { name: "Max iterations" });
+        assert.strictEqual(cap.value, "", "no cap of the reader's: the element scales one to the graph");
+        assert.strictEqual(cap.placeholder, "Automatic");
+    });
+
+    it('applies on Enter in a field behind the form\'s "...", and keeps the form open', async () => {
+        const session = await openK5();
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+        const popover = await screen.findByRole("dialog", { name: "Layout" });
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ForceAtlas2/ }));
+        const form = within(popover).getByRole("form", { name: /ForceAtlas2/ });
+
+        // The group's pop-over is drawn beside the form, outside its <form>: Enter there applies all the same.
+        const group = await openGroupWith("ForceAtlas2", "spinbutton", "Gravity");
+        await userEvent.fill(page.elementLocator(group).getByRole("spinbutton", { name: "Gravity", exact: true }), "3");
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(session.layout.engine, "forceatlas2");
+            assert.deepInclude(session.layout.options, { gravity: 3 });
+        });
+        assert.isTrue(form.isConnected, "the form is still open");
+        assert.isTrue(group.isConnected, "and the group beside it");
     });
 });

@@ -25,6 +25,8 @@ interface SettingsPopoutProps {
     placement?: "left" | "right";
     /** The highest the panel's top may sit. */
     boundaryTop?: number;
+    /** What the panel lines up beside, when not its button: the whole pop-over the button sits in (`usePopoverAnchor`). */
+    anchor?: React.RefObject<HTMLElement | null>;
     /** The button's glyph; the settings gear by default. */
     icon?: React.ReactNode;
     /** More settings behind the header's "...", each group opening its own pop-over beside this one. */
@@ -50,6 +52,7 @@ interface SettingsPopoutProps {
  * @param props.width - The panel's width
  * @param props.placement - The side of the button it opens on
  * @param props.boundaryTop - The highest the panel's top may sit
+ * @param props.anchor - What the panel lines up beside, when not its button
  * @param props.icon - The button's glyph
  * @param props.more - More settings behind the header's "..."
  * @param props.children - The settings
@@ -65,6 +68,7 @@ export function SettingsPopout({
     width = 264,
     placement = "left",
     boundaryTop,
+    anchor,
     icon = <GLYPHS.settings size={14} aria-hidden />,
     more = [],
     children,
@@ -86,6 +90,7 @@ export function SettingsPopout({
                 placement={placement}
                 alignment="start"
                 boundaryTop={boundaryTop}
+                anchorX={anchor}
                 header={{ variant: "title", title }}
                 closeLabel={`Close ${title}`}
                 actions={action === undefined ? undefined : [action]}

@@ -551,8 +551,17 @@ export function LayoutForm({
             choiceNote={(_option, refusal) => columnFitWords(refusal) ?? ""}
         />
     );
+    // Apply, or Enter in a field: a field's Enter applies and leaves the form open.
+    const submit = (fromField: boolean): void => {
+        if (differs && reason === null) {
+            apply(values, !fromField);
+        }
+    };
     const { action, panels } = useMoreOptions(
         groups.map((group, at) => ({ name: groupName(groups.length, at), content: optionsForm(group) })),
+        () => {
+            submit(true);
+        },
     );
 
     return (
@@ -581,13 +590,8 @@ export function LayoutForm({
                         onKeyDown={onKeyDown}
                         onSubmit={(event) => {
                             event.preventDefault();
-                            // A field submits the form on Enter and keeps focus: apply, and leave the form open.
                             const focused = document.activeElement;
-                            const fromField =
-                                focused instanceof HTMLInputElement && formRef.current?.contains(focused) === true;
-                            if (differs && reason === null) {
-                                apply(values, !fromField);
-                            }
+                            submit(focused instanceof HTMLInputElement && formRef.current?.contains(focused) === true);
                         }}
                     >
                         <PanelLabelsProvider showLabels>

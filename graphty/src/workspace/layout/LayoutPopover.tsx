@@ -173,6 +173,7 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
                         tip="Layout settings"
                         width={280}
                         placement="right"
+                        anchor={popover}
                         icon={<GLYPHS.more size={14} aria-hidden />}
                     >
                         <LayoutSettings session={session} />

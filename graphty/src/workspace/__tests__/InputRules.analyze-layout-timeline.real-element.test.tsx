@@ -148,6 +148,8 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         await userEvent.click(page.elementLocator(layout).getByRole("button", { name: "Layout settings" }));
         const settings = await screen.findByRole("dialog", { name: "Layout settings" });
         assertRules(settings, "Layout settings");
+        // Beside the whole Layout pop-over, not over its list.
+        assert.isAtLeast(settings.getBoundingClientRect().left, layout.getBoundingClientRect().right - 1, "beside it");
         const transition = within(settings).getByRole("combobox", { name: "Transition" });
         assert.isTrue(labelAbove(settings, "Transition", transition), "its label is above it");
         assert.isNotNull(within(settings).getByRole("checkbox", { name: "Shown nodes only" }));
@@ -182,5 +184,21 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
             assert.strictEqual(store.get().place, "data");
             assert.isNotNull(document.activeElement?.closest('[data-entry="time"]'), "the time entry has focus");
         });
+    });
+
+    it("Timeline settings keep six lines with Zone and Untimed both shown", async () => {
+        const { session } = await openRing();
+        // One edge has no time, so the settings offer Untimed; a calendar time offers Zone.
+        await session.data.addEdges([{ src: "a", dst: "c" }]);
+        await session.time.setField({ edges: { start: "sent" } });
+        await session.time.ready;
+        await userEvent.click(page.getByRole("button", { name: "Timeline", exact: true }));
+        const dock = await screen.findByRole("region", { name: "Timeline" });
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Timeline settings" }));
+        const settings = await screen.findByRole("dialog", { name: "Timeline settings" });
+        for (const name of ["Zone", "Untimed", "Mode", "When window moves"]) {
+            assert.isNotNull(await within(settings).findByRole("radiogroup", { name }), `${name} is shown`);
+        }
+        assertRules(settings, "Timeline settings with untimed items");
     });
 });

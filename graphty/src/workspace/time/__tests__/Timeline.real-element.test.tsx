@@ -925,15 +925,26 @@ describe("the Overview and the import of time", () => {
         const card = await timeCard();
         card.getByRole("radiogroup", { name: "Zone" });
         // How a play moves the window, and what a move does to algorithm results, have a section of
-        // their own, which says what each mode and each results choice does.
-        const animation = card.getByRole("group", {
-            name: "Animation",
-            description: /^Slide moves .* Grow keeps.* When window moves: /,
-        });
+        // their own; each mode and each results choice says what it does in its tooltip (an info
+        // button would be a seventh line, input rules).
+        const animation = card.getByRole("group", { name: "Animation" });
         const settings = card.getByRole("group", { name: "Time" });
         within(animation).getByRole("radiogroup", { name: "When window moves" });
         assert.isNull(within(settings).queryByRole("radiogroup", { name: "Mode" }), "Mode is not a Time setting");
-        within(animation).getByRole("button", { name: "About Animation" });
+        await userEvent.hover(
+            page
+                .elementLocator(animation)
+                .getByRole("radiogroup", { name: "Mode", exact: true })
+                .getByText("Slide", { exact: true }),
+        );
+        await screen.findByText("Moves the whole window along");
+        await userEvent.hover(
+            page
+                .elementLocator(animation)
+                .getByRole("radiogroup", { name: "Mode", exact: true })
+                .getByText("Grow", { exact: true }),
+        );
+        await screen.findByText("Keeps the window's start, so everything up to now stays");
         await userEvent.click(
             page
                 .elementLocator(animation)

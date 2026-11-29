@@ -1644,6 +1644,7 @@ export class Graph implements GraphContext {
             batched: this.#batchesDraw,
             objectRows: () => this.#limits.effective.objectRows,
             objectEdges: () => this.#limits.effective.objectEdges,
+            fullDetailTriangleBudget: () => this.#limits.effective.fullDetailTriangleBudget,
             objectCap: (of, wanted, cap) => {
                 this.eventManager.emit("limits-warning", {
                     code: "W_OBJECT_CAP",

@@ -42,15 +42,15 @@ const AGES = "id,age\np1,31\np2,47\np3,x\np4,52\np5,60\n";
 const IGNORE = ".cm-popout-close, .cm-popout-actions, [role='grid'], .dp-tables";
 
 /**
- * The element's session once it is up.
- * @param selector - which element: the project's by default; New from data... opens the Data page
- *   over the start page's element.
+ * The project's element's session once it is up.
  * @returns the session.
  */
-async function elementSession(selector = "graphty-element:not([data-start-page])"): Promise<GraphSession> {
+async function elementSession(): Promise<GraphSession> {
     let session: GraphSession | undefined;
     await waitFor(() => {
-        session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(selector)?.session;
+        session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
+            "graphty-element:not([data-start-page])",
+        )?.session;
         assert.isDefined(session);
     });
     if (session === undefined) {
@@ -101,7 +101,7 @@ describe("the input rules on the data loading surfaces", () => {
             openDataPage(store, { intent: "new" });
         });
         await screen.findByRole("heading", { name: "Open as a new graph" });
-        const session = await elementSession("graphty-element");
+        const session = await elementSession();
 
         // The empty page's drop area is the one way to a file: "+" only pastes.
         await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
@@ -208,8 +208,7 @@ describe("the input rules on the data loading surfaces", () => {
         await waitFor(() => {
             assert.strictEqual(session.data.issues().length, 1);
         });
-        store.set({ dockOpen: false, dockMaximized: false });
-        await userEvent.keyboard("{Shift>}T{/Shift}");
+        // A load with an issue opens the table on it.
         const dock = await screen.findByRole("region", { name: "Table" });
         assertRules(dock, "Table dock");
         assert.isNull(within(dock).queryByRole("button", { name: "Table options" }), "no one-entry menu");
@@ -234,7 +233,8 @@ describe("the input rules on the data loading surfaces", () => {
 
         // The source's issues list: the fixes are one choice, and a fix acts.
         await userEvent.click(page.getByRole("button", { name: /^1 issue in / }));
-        const list = await screen.findByRole("list", { name: "Issues" });
+        const issues = await screen.findByRole("dialog", { name: /^Issues in / });
+        const list = within(issues).getByRole("list", { name: "Issues" });
         const fixes = within(list).getByRole("radiogroup", { name: /^Fix: / });
         assertRules(list, "Issues list");
         const other = within(fixes)

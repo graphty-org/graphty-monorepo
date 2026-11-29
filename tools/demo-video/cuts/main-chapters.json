@@ -183,16 +183,6 @@
                     "clip": "shortest-path",
                     "at": ["path drawn", -1.6],
                     "seconds": 3.5
-                },
-                {
-                    "clip": "what-holds-it",
-                    "at": ["impact shown", -1.5],
-                    "seconds": 3
-                },
-                {
-                    "clip": "who-comes-first",
-                    "at": ["sorted", -1.5],
-                    "seconds": 3
                 }
             ]
         },
@@ -237,7 +227,7 @@
             "name": {
                 "number": 6,
                 "title": "Big graphs",
-                "subtitle": "Tens of thousands of nodes, still readable"
+                "subtitle": "Thousands of nodes, still readable"
             },
             "items": [
                 {
@@ -262,7 +252,7 @@
             "name": {
                 "number": 7,
                 "title": "Your data",
-                "subtitle": "Open, clean, filter, join and export"
+                "subtitle": "Open, clean, filter and export"
             },
             "items": [
                 {
@@ -325,7 +315,7 @@
             "name": {
                 "number": 8,
                 "title": "Make it look your way",
-                "subtitle": "Models, materials and lighting for show"
+                "subtitle": "Make it stand out for a talk"
             },
             "items": [
                 {

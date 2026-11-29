@@ -289,37 +289,129 @@ export function pickNodeId(scene: Scene, x: number, y: number): NodeIdType | und
     return metadata?.nodeId;
 }
 
+/** In how many checks {@link nearRayScan} measures every node's radius once, a slice each check. */
+const RADIUS_SLICES = 32;
+
+/** What {@link nearRayScan} keeps between checks of one scene. */
+interface NearRayState {
+    /** The nodes whose radius is being measured, a slice a check. */
+    nodes: FrozenNode[];
+    /** The next of them to measure. */
+    next: number;
+    /** The largest radius of the last whole pass over the nodes. */
+    widest: number;
+    /** The largest radius of this pass so far. */
+    widestSoFar: number;
+    readonly ray: Ray;
+    readonly inverse: Matrix;
+}
+
+const nearRayStates = new WeakMap<Scene, NearRayState>();
+
 /**
- * The row whose own shape is under a canvas point, found by a walk over the rows' bounds alone: no Babylon pick, no
- * frame and no GPU. On the `"batched"` path that walk reads the row table, and then the few rows drawn as objects of
- * their own (which the batches leave out of it); on the `"objects"` path, a table of the built nodes made now (or the
- * frozen scene's, while nothing moves). It answers only for rows, not labels or other meshes, so it says when what is
- * under a still pointer may have changed, not what a click would pick there.
+ * A scan of only the nodes whose place, as the layout has it, is within the widest node's radius of the ray through a
+ * canvas point: the moving `"objects"` path's answer for {@link rowUnderPoint}. The walk over every row reads the
+ * layout's positions, a typed array, so it costs a few multiplies a row; only the nodes it keeps are read as objects,
+ * and their drawn shapes are tested as a frozen scan tests them. The widest radius is measured a slice of the nodes
+ * per call ({@link RADIUS_SLICES}), so no call reads every node.
+ *
+ * ponytail: one radius for every row, measured over the last pass; a node that grows past it is found once the pass
+ * that measures it ends, or by the next pointer move. A radius per row if sizes vary widely.
+ * @param scene - The scene.
+ * @param rows - Its nodes.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The scan.
+ */
+function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
+    let state = nearRayStates.get(scene);
+    if (state === undefined) {
+        state = { nodes: [], next: 0, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        nearRayStates.set(scene, state);
+    }
+
+    if (state.next >= state.nodes.length) {
+        state.widest = state.widestSoFar;
+        state.widestSoFar = 0;
+        state.nodes = [...rows.nodes()];
+        state.next = 0;
+    }
+
+    const end = Math.min(state.nodes.length, state.next + Math.ceil(state.nodes.length / RADIUS_SLICES));
+    for (; state.next < end; state.next++) {
+        state.widestSoFar = Math.max(state.widestSoFar, state.nodes[state.next]?.drawnBoundingRadius ?? 0);
+    }
+
+    const reach = Math.max(state.widest, state.widestSoFar) * BOUND_PAD;
+    const root = rows.root();
+    scene.createPickingRayToRef(x, y, null, state.ray, null, false);
+    (root?.computeWorldMatrix() ?? Matrix.IdentityReadOnly).invertToRef(state.inverse);
+    const { origin, direction } = state.ray;
+    const o = Vector3.TransformCoordinates(origin, state.inverse);
+    const d = Vector3.TransformNormal(direction, state.inverse).normalize();
+    const positions = rows.positions();
+    const near: FrozenNode[] = [];
+    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
+        const cx = (positions[at] ?? 0) - o.x;
+        const cy = (positions[at + 1] ?? 0) - o.y;
+        const cz = (positions[at + 2] ?? 0) - o.z;
+        const along = cx * d.x + cy * d.y + cz * d.z;
+        // NaN (a row no layout placed) fails the test.
+        if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
+            const node = rows.nodeAt(row);
+            if (node !== undefined) {
+                near.push(node);
+            }
+        }
+    }
+
+    const table = new FrozenRowTable(near);
+    return new RowScan(scene, table, (at) => table.byRow[at], root);
+}
+
+/** What {@link rowUnderPoint} found. */
+export interface RowUnderPoint {
+    /** The row whose shape is under the point, or null for none. */
+    readonly row: number | null;
+    /**
+     * Whether the walk is the answer: on the `"objects"` path it walked every node, so `id` is the node hover finds
+     * there, with no pick. On the `"batched"` path it is only a sign that the answer may have changed.
+     */
+    readonly direct: boolean;
+    /** The id of the row's node, when the walk is the answer. */
+    readonly id?: NodeIdType;
+}
+
+/**
+ * The row whose own shape is under a canvas point, found by a walk over the rows' bounds alone: no Babylon pick over
+ * `scene.meshes`, no frame and no GPU. On the `"batched"` path that walk reads the row table, and then the few rows
+ * drawn as objects of their own, which the batches leave out of it; on the `"objects"` path, a table of the built
+ * nodes made now (or the frozen scene's, while nothing moves).
+ *
+ * Only node shapes are walked. A label or another mesh drawn over a node does not cover it here, as it does for a
+ * click ({@link pickAsDrawn}).
  * @param scene - The scene.
  * @param x - X in CSS pixels.
  * @param y - Y in CSS pixels.
- * @returns The row, null for none, or undefined when the scene keeps no nodes to walk.
+ * @returns What it found, or undefined when the scene keeps no nodes to walk.
  */
-export function rowUnderPoint(scene: Scene, x: number, y: number): number | null | undefined {
-    const batched = rowScans.get(scene)?.shapeRayHit(x, y);
+export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint | undefined {
+    const rows = rowScans.get(scene);
+    const batched = rows?.shapeRayHit(x, y);
     if (batched !== undefined && batched !== null) {
-        return batched.row;
+        return { row: batched.row, direct: false };
     }
 
     const held = frozenRows.get(scene);
     if (held === undefined) {
-        return batched === null ? null : undefined;
+        return rows === undefined ? undefined : { row: null, direct: false };
     }
 
-    let scan = frozenRowScanOf(scene);
-    if (scan === undefined) {
-        // ponytail: a table of every built node per call, which is every node on the "objects" path; a table kept and
-        // moved with the nodes if that shows up.
-        const table = new FrozenRowTable(held.rows.nodes());
-        scan = new RowScan(scene, table, (row) => table.byRow[row], held.rows.root());
-    }
-
-    return scan.shapeRayHit(x, y)?.row ?? null;
+    const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
+    const row = scan.shapeRayHit(x, y)?.row ?? null;
+    // A frozen scan's rows are its table's built nodes.
+    const node = row === null ? undefined : (scan.nodeAt(row) as FrozenNode | undefined);
+    return { row, direct: rows === undefined, id: node?.id };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */
@@ -1078,19 +1170,26 @@ export interface FrozenRows {
      */
     epoch(): number | null;
     /** The built nodes. */
-    nodes(): Iterable<ScannedRow & { readonly drawnBoundingRadius: number }>;
+    nodes(): Iterable<FrozenNode>;
     /** What node meshes are placed inside. */
     root(): TransformNode | null;
+    /** Where the layout has each row, three floats a row in the space of {@link FrozenRows.root}. */
+    positions(): Readonly<Float32Array>;
+    /** A row's built node. */
+    nodeAt(row: number): FrozenNode | undefined;
 }
+
+/** A built node as the table of a frozen graph's nodes reads it. */
+type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
 
 /** The table of a frozen graph's nodes: each row's place in graph-root's space and its radius, 0 when not drawn. */
 class FrozenRowTable implements ScannedTable {
     readonly rowBounds: Float32Array;
     readonly rows: number;
-    readonly byRow: (ScannedRow | undefined)[] = [];
+    readonly byRow: (FrozenNode | undefined)[] = [];
 
-    constructor(nodes: Iterable<ScannedRow & { readonly drawnBoundingRadius: number }>) {
-        const listed: (ScannedRow & { readonly drawnBoundingRadius: number })[] = [];
+    constructor(nodes: Iterable<FrozenNode>) {
+        const listed: FrozenNode[] = [];
         let rows = 0;
         for (const node of nodes) {
             if (node.index !== INVALID_INDEX) {

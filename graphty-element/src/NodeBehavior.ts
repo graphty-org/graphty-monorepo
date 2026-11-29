@@ -139,8 +139,6 @@ export interface NodePointerRoster {
     stillFrames: number;
     /** The row the last check found under the still pointer, null for none, undefined when not checked since the move. */
     stillRow: number | null | undefined;
-    /** A still pointer's hover answer is on its way (WebGPU reads back frames later). */
-    stillPending: boolean;
 }
 
 /**
@@ -271,7 +269,7 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
                 break;
             }
 
-            void pickHover(scene, roster);
+            pickHover(scene, roster);
             break;
         }
         case PointerEventTypes.POINTERUP:
@@ -282,7 +280,7 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
 
             if (roster.dragHoldsHover) {
                 roster.dragHoldsHover = false;
-                void pickHover(scene, roster);
+                pickHover(scene, roster);
             }
 
             break;
@@ -302,26 +300,25 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
  * (#8016).
  * @param scene - The scene.
  * @param roster - The scene's nodes.
- * @returns When the answer is heard, on the batched path's WebGPU read; undefined when it was heard now.
  */
-function pickHover(scene: Scene, roster: NodePointerRoster): Promise<void> | undefined {
+function pickHover(scene: Scene, roster: NodePointerRoster): void {
     const move = ++roster.moves;
     const picked = hoverNodeId(scene, scene.pointerX, scene.pointerY);
     if (picked instanceof Promise) {
-        return picked.then((pick) => {
+        void picked.then((pick) => {
             hearHover(roster, move, pick);
         });
+    } else {
+        hearHover(roster, move, picked);
     }
-
-    hearHover(roster, move, picked);
-    return undefined;
 }
 
 /** How many frames apart a still pointer is checked while a layout moves the nodes. */
 const STILL_POINTER_FRAMES = 3;
 
 /**
- * The work {@link hoverUnderStillPointer} did: `checks` walks of the rows' bounds, `picks` hover picks they asked for.
+ * The work {@link hoverUnderStillPointer} did: `checks` walks of the rows' bounds, `picks` hover picks they asked for
+ * (on the `"batched"` path; on the `"objects"` path the walk is the answer).
  */
 export const stillHoverWork = { checks: 0, picks: 0 };
 
@@ -330,18 +327,18 @@ export const stillHoverWork = { checks: 0, picks: 0 };
  *
  * Hover is picked on a pointer move, so a node that drifted under a pointer at rest was never hovered, nor left when
  * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it walks
- * the rows' bounds for the row under the pointer ({@link rowUnderPoint}: a typed-array walk, no Babylon pick), and
- * only when that row changed, or at the first check after a move, does it ask the pick a move asks, so hover still answers as a click would. A pointer
- * outside the canvas, a press or drag in progress, or an answer still on its way checks nothing.
+ * the rows' bounds for the row under the pointer ({@link rowUnderPoint}: no Babylon pick over every mesh). Only when
+ * that row changed, or at the first check after a move, does hover change: on the `"objects"` path the walk visited
+ * every node and is the answer; on the `"batched"` path it asks the pick a click makes. A pointer outside the canvas
+ * or a press or drag in progress checks nothing.
  * @param scene - The scene.
- * @returns Whether it asked for a hover pick.
+ * @returns Whether the hover was picked again.
  */
 export function hoverUnderStillPointer(scene: Scene): boolean {
     const roster = nodePointerRosters.get(scene);
     if (
         roster === undefined ||
         !roster.pointerIn ||
-        roster.stillPending ||
         roster.engaged.size > 0 ||
         roster.dragHoldsHover ||
         roster.cameraDrag ||
@@ -353,23 +350,19 @@ export function hoverUnderStillPointer(scene: Scene): boolean {
 
     roster.stillFrames = 0;
     stillHoverWork.checks++;
-    const row = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
-    // The first check after a move picks too: the layout may have moved the nodes since the move's own pick.
-    const changed = row !== roster.stillRow;
-    roster.stillRow = row ?? null;
-    if (!changed || row === undefined) {
+    const under = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
+    // The first check after a move answers too: the layout may have moved the nodes since the move's own pick.
+    if (under === undefined || under.row === roster.stillRow) {
         return false;
     }
 
-    stillHoverWork.picks++;
-    const answer = pickHover(scene, roster);
-    if (answer !== undefined) {
-        roster.stillPending = true;
-        void answer.finally(() => {
-            roster.stillPending = false;
-        });
-    }
-
+    roster.stillRow = under.row;
+    // On the "objects" path the walk visited every node and is the answer. On the "batched" path the answer is the
+    // pick a click makes, which there walks the same row table: a read of the node ID target would redraw the target
+    // and, on WebGL, wait for the GPU, 4 to 7 ms at 50,000 to 100,000 nodes.
+    const id = under.direct ? under.id : pickNodeId(scene, scene.pointerX, scene.pointerY);
+    stillHoverWork.picks += under.direct ? 0 : 1;
+    hearHover(roster, ++roster.moves, { id });
     return true;
 }
 
@@ -429,7 +422,6 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             pointerIn: false,
             stillFrames: 0,
             stillRow: undefined,
-            stillPending: false,
         };
         scene.onPrePointerObservable.add((pointerInfo) => {
             deliverPointerEvent(scene, created, pointerInfo);

@@ -128,6 +128,21 @@ async function clickNode(element: Graphty, id: string): Promise<void> {
 }
 
 /**
+ * Stand the clock still from now on, for the rest of the test.
+ * @returns Moves the clock on by some milliseconds.
+ */
+function stillClock(): (ms: number) => void {
+    let now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    cleanups.push(() => {
+        clock.mockRestore();
+    });
+    return (ms) => {
+        now += ms;
+    };
+}
+
+/**
  * A layer adding one effect to the selected nodes.
  * @param id - The preset.
  * @returns The layer.
@@ -144,6 +159,8 @@ function onSelected(id: string): LayerSpec {
 describe("the reticle", () => {
     it("snaps in on the first real click on a fresh graph", async () => {
         const element = await mounted([onSelected("lock-on-reticle")]);
+        // The snap plays for 0.55 s of the clock: stand it still, so a slow frame cannot end it unseen.
+        stillClock();
         await clickNode(element, "b");
         await until(element, "the reticle is drawn on the clicked node", () => batchesHolding(element, 1) === 1);
         assert.strictEqual(statsOf(element)?.entrances.get(presetId("lock-on-reticle")), 1, "the snap plays");
@@ -151,8 +168,11 @@ describe("the reticle", () => {
 
     it("snaps in on a later click too, on a node that never carried it", async () => {
         const element = await mounted([onSelected("lock-on-reticle")]);
+        // The clock stands still, so the snap on c cannot end unseen, and moves only to end a's.
+        const step = stillClock();
         await clickNode(element, "a");
         await until(element, "the reticle is drawn", () => batchesHolding(element, 1) === 1);
+        step(1000);
         await clickNode(element, "c");
         await until(element, "the reticle moved to c", () => {
             const node = element.graph.getNode("c");
@@ -198,11 +218,15 @@ describe("element.drawnShaders()", () => {
             },
         ]);
         assert.isUndefined(element.drawnShaders().nodes.get(presetId("shockwave")), "nothing selected, nothing drawn");
+        // The ring plays for 0.7 s of the clock: a frame slower than that, between the click and
+        // the first read, would end it unseen. The clock stands still until the ring has been read.
+        const step = stillClock();
         await clickNode(element, "a");
         await until(element, "the ring plays on the clicked node", () => {
             const drawn = element.drawnShaders().nodes.get(presetId("shockwave"));
             return drawn?.drawn === 1 && drawn.entering === 1;
         });
+        step(1000);
         await until(element, "the ring ends, the node still carries it", () => {
             const drawn = element.drawnShaders().nodes.get(presetId("shockwave"));
             return drawn?.drawn === 1 && drawn.entering === 0;
@@ -245,21 +269,6 @@ describe("the shockwave on a node built from a stored row", () => {
         selector: { match: "everything" },
         set: { "node.shaders": [{ shader: presetId("shockwave") }] },
     };
-
-    /**
-     * Stand the clock still from now on, for the rest of the test.
-     * @returns Moves the clock on by some milliseconds.
-     */
-    function stillClock(): (ms: number) => void {
-        let now = performance.now();
-        const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
-        cleanups.push(() => {
-            clock.mockRestore();
-        });
-        return (ms) => {
-            now += ms;
-        };
-    }
 
     it("plays no entrance when its layer is added, and asks for no frame", async () => {
         // A graph drawn with the ring once already, so the next one's first painted node brings

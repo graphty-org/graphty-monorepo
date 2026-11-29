@@ -31,6 +31,7 @@ import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
 import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { hoverUnderStillPointer } from "../NodeBehavior";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
 import type { ElementMask } from "../session/scope/index";
@@ -4186,6 +4187,8 @@ export class UpdateManager implements Manager {
         this.updateNodes(published);
         this.updateEdges();
         this.frameTransition();
+        // The layout moved the nodes: hover what it moved under a pointer held still.
+        this.hoverUnderStillPointer();
 
         // Handle zoom to fit if needed
         if (framing && transitionsOf(this.layoutManager)?.moving !== true) {
@@ -4500,6 +4503,11 @@ export class UpdateManager implements Manager {
         this.nodesToPlace.clear();
 
         this.statsManager.nodeUpdate.endMonitoring();
+    }
+
+    /** {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it. */
+    private hoverUnderStillPointer(): void {
+        hoverUnderStillPointer(this.graphContext.getScene());
     }
 
     /** The lane's `changes` every `Node` was last brought up to, or -1; see {@link updateMovedNodes}. */

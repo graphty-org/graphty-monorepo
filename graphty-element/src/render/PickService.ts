@@ -289,6 +289,39 @@ export function pickNodeId(scene: Scene, x: number, y: number): NodeIdType | und
     return metadata?.nodeId;
 }
 
+/**
+ * The row whose own shape is under a canvas point, found by a walk over the rows' bounds alone: no Babylon pick, no
+ * frame and no GPU. On the `"batched"` path that walk reads the row table, and then the few rows drawn as objects of
+ * their own (which the batches leave out of it); on the `"objects"` path, a table of the built nodes made now (or the
+ * frozen scene's, while nothing moves). It answers only for rows, not labels or other meshes, so it says when what is
+ * under a still pointer may have changed, not what a click would pick there.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The row, null for none, or undefined when the scene keeps no nodes to walk.
+ */
+export function rowUnderPoint(scene: Scene, x: number, y: number): number | null | undefined {
+    const batched = rowScans.get(scene)?.shapeRayHit(x, y);
+    if (batched !== undefined && batched !== null) {
+        return batched.row;
+    }
+
+    const held = frozenRows.get(scene);
+    if (held === undefined) {
+        return batched === null ? null : undefined;
+    }
+
+    let scan = frozenRowScanOf(scene);
+    if (scan === undefined) {
+        // ponytail: a table of every built node per call, which is every node on the "objects" path; a table kept and
+        // moved with the nodes if that shows up.
+        const table = new FrozenRowTable(held.rows.nodes());
+        scan = new RowScan(scene, table, (row) => table.byRow[row], held.rows.root());
+    }
+
+    return scan.shapeRayHit(x, y)?.row ?? null;
+}
+
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */
 const BOUND_PAD = 1.001;
 /** How far past the best hit, as a fraction of it, the nearest-first walk still tests a row. */

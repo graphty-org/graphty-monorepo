@@ -20,7 +20,14 @@ import { SimulationLayoutEngine } from "./layout/SimulationLayoutEngine";
 import type { GraphContext } from "./managers/GraphContext";
 import type { Node as GraphNode, NodeIdType } from "./Node";
 import { HOVER_RADIUS_PX } from "./render/NodeIdTarget";
-import { filterPointerPicks, hoverNodeId, type HoverPick, pickNodeId, pickPressedNodeId } from "./render/PickService";
+import {
+    filterPointerPicks,
+    hoverNodeId,
+    type HoverPick,
+    pickNodeId,
+    pickPressedNodeId,
+    rowUnderPoint,
+} from "./render/PickService";
 import { dispatcherOf } from "./session/GraphSession";
 import {
     cancelReasonOf,
@@ -126,6 +133,14 @@ export interface NodePointerRoster {
     pressed: { readonly id: NodeIdType | undefined; readonly x: number; readonly y: number } | null;
     /** A press on no node is held: a camera drag, during which Babylon makes no pick of its own on a move. */
     cameraDrag: boolean;
+    /** The pointer is over the canvas: it moved there and has not left. */
+    pointerIn: boolean;
+    /** Frames since the pointer last moved or the still pointer was last checked; see {@link hoverUnderStillPointer}. */
+    stillFrames: number;
+    /** The row the last check found under the still pointer, null for none, undefined when not checked since the move. */
+    stillRow: number | null | undefined;
+    /** A still pointer's hover answer is on its way (WebGPU reads back frames later). */
+    stillPending: boolean;
 }
 
 /**
@@ -232,6 +247,9 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
         case PointerEventTypes.POINTERMOVE: {
             // A release the element never heard (outside the page) ends the camera drag at the next move.
             roster.cameraDrag &&= pointerInfo.event.buttons !== 0;
+            roster.pointerIn = true;
+            roster.stillFrames = 0;
+            roster.stillRow = undefined;
             for (const handler of roster.engaged) {
                 handler.onPointerMove();
             }
@@ -253,7 +271,7 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
                 break;
             }
 
-            pickHover(scene, roster);
+            void pickHover(scene, roster);
             break;
         }
         case PointerEventTypes.POINTERUP:
@@ -264,7 +282,7 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
 
             if (roster.dragHoldsHover) {
                 roster.dragHoldsHover = false;
-                pickHover(scene, roster);
+                void pickHover(scene, roster);
             }
 
             break;
@@ -284,17 +302,75 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
  * (#8016).
  * @param scene - The scene.
  * @param roster - The scene's nodes.
+ * @returns When the answer is heard, on the batched path's WebGPU read; undefined when it was heard now.
  */
-function pickHover(scene: Scene, roster: NodePointerRoster): void {
+function pickHover(scene: Scene, roster: NodePointerRoster): Promise<void> | undefined {
     const move = ++roster.moves;
     const picked = hoverNodeId(scene, scene.pointerX, scene.pointerY);
     if (picked instanceof Promise) {
-        void picked.then((pick) => {
+        return picked.then((pick) => {
             hearHover(roster, move, pick);
         });
-    } else {
-        hearHover(roster, move, picked);
     }
+
+    hearHover(roster, move, picked);
+    return undefined;
+}
+
+/** How many frames apart a still pointer is checked while a layout moves the nodes. */
+const STILL_POINTER_FRAMES = 3;
+
+/**
+ * The work {@link hoverUnderStillPointer} did: `checks` walks of the rows' bounds, `picks` hover picks they asked for.
+ */
+export const stillHoverWork = { checks: 0, picks: 0 };
+
+/**
+ * Hover what a running layout moved under a pointer held still (issue #10553).
+ *
+ * Hover is picked on a pointer move, so a node that drifted under a pointer at rest was never hovered, nor left when
+ * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it walks
+ * the rows' bounds for the row under the pointer ({@link rowUnderPoint}: a typed-array walk, no Babylon pick), and
+ * only when that row changed, or at the first check after a move, does it ask the pick a move asks, so hover still answers as a click would. A pointer
+ * outside the canvas, a press or drag in progress, or an answer still on its way checks nothing.
+ * @param scene - The scene.
+ * @returns Whether it asked for a hover pick.
+ */
+export function hoverUnderStillPointer(scene: Scene): boolean {
+    const roster = nodePointerRosters.get(scene);
+    if (
+        roster === undefined ||
+        !roster.pointerIn ||
+        roster.stillPending ||
+        roster.engaged.size > 0 ||
+        roster.dragHoldsHover ||
+        roster.cameraDrag ||
+        ++roster.stillFrames < STILL_POINTER_FRAMES ||
+        inXR(scene)
+    ) {
+        return false;
+    }
+
+    roster.stillFrames = 0;
+    stillHoverWork.checks++;
+    const row = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
+    // The first check after a move picks too: the layout may have moved the nodes since the move's own pick.
+    const changed = row !== roster.stillRow;
+    roster.stillRow = row ?? null;
+    if (!changed || row === undefined) {
+        return false;
+    }
+
+    stillHoverWork.picks++;
+    const answer = pickHover(scene, roster);
+    if (answer !== undefined) {
+        roster.stillPending = true;
+        void answer.finally(() => {
+            roster.stillPending = false;
+        });
+    }
+
+    return true;
 }
 
 /**
@@ -350,6 +426,10 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             heard: 0,
             dragHoldsHover: false,
             cameraDrag: false,
+            pointerIn: false,
+            stillFrames: 0,
+            stillRow: undefined,
+            stillPending: false,
         };
         scene.onPrePointerObservable.add((pointerInfo) => {
             deliverPointerEvent(scene, created, pointerInfo);
@@ -363,6 +443,7 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             }
         }, PointerEventTypes.POINTERTAP);
         listenForDoubleClicks(scene, created);
+        listenForLeaving(scene, created);
         // And says it can be clicked, as Babylon says over a mesh with actions. Babylon has just
         // put back its default cursor on this move.
         scene.onPointerObservable.add((pointerInfo) => {
@@ -403,6 +484,26 @@ function skipMovePicksInCameraDrags(scene: Scene, roster: NodePointerRoster): vo
         set: (skip: boolean) => {
             held = skip;
         },
+    });
+}
+
+/**
+ * Note when the pointer leaves the canvas, so a still-pointer check ({@link hoverUnderStillPointer}) stops there.
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ */
+function listenForLeaving(scene: Scene, roster: NodePointerRoster): void {
+    const canvas = scene.getEngine().getInputElement();
+    if (!canvas) {
+        return;
+    }
+
+    const onLeave = (): void => {
+        roster.pointerIn = false;
+    };
+    canvas.addEventListener("pointerleave", onLeave);
+    scene.onDisposeObservable.addOnce(() => {
+        canvas.removeEventListener("pointerleave", onLeave);
     });
 }
 

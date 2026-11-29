@@ -2698,6 +2698,7 @@ export class Edge {
             return;
         }
 
+        const drawnBefore = this.drawnStyle;
         this.meshKey = meshKey;
         this.drawnStyle = style;
 
@@ -2706,10 +2707,9 @@ export class Edge {
         this._lastDstPos = null;
 
         // The same look, its batch gone with the mesh cache (a 2D/3D switch): the line takes a slot
-        // in the batch the cache now hands out, and nothing else is built again.
-        if (meshDisposed && sameGeometry && this.moveLine(style)) {
-            this.syncContent(style, true);
-            this.applyRenderState();
+        // in the batch the cache now hands out, and nothing else is built again. With no text to
+        // place against the new caps and the same look, the content has nothing to change.
+        if (meshDisposed && sameGeometry && this.moveLine(style, drawnBefore)) {
             return;
         }
 
@@ -2757,14 +2757,16 @@ export class Edge {
 
     /**
      * Move a plain straight line whose batch the mesh cache disposed (a 2D/3D switch clears it) to
-     * the batch the cache builds for the same look now, and build its end caps again: what the full
+     * the batch the cache builds for the same look now, build its end caps again and show or park it
+     * as the edge is drawn or hidden: what the full
      * rebuild in {@link Edge.paintFrom} does for such a line, without releasing slots of a batch that
      * is gone or reading the style's route, outline, gradient and strands again (issue #10226). At
      * 10,000 nodes the switch rebuilt 20,000 lines in full before its first frame.
      * @param style - The look, the one the line was drawn in.
+     * @param drawnBefore - The look the edge was drawn in before this paint.
      * @returns True when the line was moved; false, having changed nothing, when it must be rebuilt.
      */
-    private moveLine(style: EdgeStyleConfig): boolean {
+    private moveLine(style: EdgeStyleConfig, drawnBefore: EdgeStyleConfig | null): boolean {
         const old = this.lineBatch;
         const width = style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH;
         if (
@@ -2805,6 +2807,12 @@ export class Edge {
 
         this.arrowCap = this.createEndCap(style, "arrowHead");
         this.arrowTailCap = this.createEndCap(style, "arrowTail");
+        // With no text to place against the new caps and the same look, the content has nothing to change.
+        if (this.label !== null || this.xlabelLabel !== null || !sameStyle(style, drawnBefore)) {
+            this.syncContent(style, true);
+        }
+
+        this.applyRenderState();
         return true;
     }
 

@@ -17,6 +17,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
+import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
@@ -162,7 +163,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         if (first === null) {
             throw new Error("no checkbox");
         }
-        await userEvent.click(page.elementLocator(card).getByCss("input[type=checkbox]").first());
+        await userEvent.click(cardLocator(card).getByCss("input[type=checkbox]").first());
         await waitFor(() => {
             assert.isAbove(headCount(modal), 0, "a ticked group counts");
         });
@@ -182,7 +183,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         await openLayer();
         await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Leiden");
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: /^Settings for Leiden/u }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: /^Settings for Leiden/u }));
         const panel = await screen.findByRole("dialog", { name: "Leiden" });
         for (const name of [/^Resolution/u, /^Max iterations/u, /^Tolerance/u]) {
             assert.isNotNull(within(panel).getByRole("spinbutton", { name }));
@@ -202,8 +203,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Louvain");
-        const settings = (): Locator =>
-            page.elementLocator(cards()[0]).getByRole("button", { name: /^Settings for Louvain/u });
+        const settings = (): Locator => cardLocator(cards()[0]).getByRole("button", { name: /^Settings for Louvain/u });
         await userEvent.click(settings());
         const panel = await screen.findByRole("dialog", { name: "Louvain" });
         const box = panel.getBoundingClientRect();
@@ -260,7 +260,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         const { session, layer } = await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Degree");
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "No nodes", exact: true }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "No nodes", exact: true }));
         await waitFor(() => {
             assert.isNotNull(within(cards()[0]).queryByRole("button", { name: "All nodes" }));
             assert.strictEqual(unionOf(session, layer.id)?.branches[0]?.start, "all");

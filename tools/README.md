@@ -482,11 +482,16 @@ continuation.
     A backing is `task:<id>` (an agent waiting on a background command of its own still counts), `pid:<n>`, `file:<path>` (written in the last 30 minutes), `cron:<id>`,
     `round:<issue-round|pipeline-round>`, `servherd:<name>`, `pr:<n>` (open and not red, from
     `tmp/pr-status/status.json`), `issue:<n>` (labeled in-progress; `check --refresh` reads GitHub once, and the hook re-reads it at most every 10 minutes before calling one stale), `owner`, or
-    `todo`. Entries belong to `$CLAUDE_CODE_SESSION_ID` unless `--session` says otherwise. The hook blocks a session
+    `next`. Entries belong to `$CLAUDE_CODE_SESSION_ID` unless `--session` says otherwise. The hook blocks a session
     while one of its entries is stale (a red or merged PR, a finished task): re-back it or mark it done.
 
+- **A report is not the end of an investigation.** An entry for an investigation or a report is not done when the
+  report arrives: first add an entry for each piece of follow-up work it calls for (`next` if not started), then
+  mark the report's entry `done`. On 2026-11-28 a report on worktrees waiting on the owner was marked done and the
+  cleanup-rule change it pointed to was never started.
+
 - **Wait in parallel.** A reply that ends to wait on CI, a PR, a merge or an agent is blocked when no background
-  agent or workflow is running and work is open: a `todo` entry, a fresh issue-round idle verdict with startable
+  agent or workflow is running and work is open: a `next` entry, a fresh issue-round idle verdict with startable
   jobs, or a reply that lists what remains. Start the next independent item in a background subagent, then stop.
 - Every block is logged in `tmp/promise-hook/log.jsonl`; review it for false alarms and fix the patterns.
 

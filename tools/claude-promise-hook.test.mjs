@@ -178,6 +178,35 @@ describe("claude-promise-hook", () => {
         assert.equal(decide(say("Waiting for CI on PR 5. After that, nothing is left."), root), null);
     });
 
+    it("blocks plan wording as a promise of later work, and allows offers, past tense and nothing scheduled", () => {
+        const root = checkout();
+        const say = (last_assistant_message) => ({ ...fixture("plain-answer"), last_assistant_message });
+        for (const text of [
+            "The report is in. Next I'll change the worktree cleanup rules.",
+            "Next step: change the cleanup rules so finished worktrees go.",
+            "The plan is to loosen the cleanup rules.",
+            "The follow-up is changing the worktree cleanup rules.",
+            "I would next relax the rule for untracked files.",
+            "Then I will rewrite the kept-reason check.",
+            "Here is the report.\n\n**Next:**\n1. Change the cleanup rules.\n2. Rerun the pass.",
+            "Report done.\n\nFollow-ups\n\n1. Remove the taken markers.",
+        ])
+            assert.notEqual(decide(say(text), root), null, text);
+        assert.match(decide(say("Next steps:\n1. Change the cleanup rules."), root), /Next steps: Change the cleanup/);
+        for (const text of [
+            "Want me to change the cleanup rules next?",
+            "Should I take the follow-up next?",
+            "I did change the cleanup rules, then I reran the pass.",
+            "Next, I opened PR 10129 and it merged.",
+            "Nothing is scheduled for the follow-up; it needs the owner.",
+            "The next step was already done in #10356.",
+            "The plan is in design/cleanup.md.",
+            "Another session is checking it; its next steps are to push the branch.",
+            "Next:\n1. Want me to change the cleanup rules?",
+        ])
+            assert.equal(decide(say(text), root), null, text);
+    });
+
     it("survives a corrupt state file or ledger entry instead of going silent for the session", () => {
         const root = checkout();
         mkdirSync(join(root, "tmp", "promise-hook"), { recursive: true });

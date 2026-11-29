@@ -344,8 +344,12 @@ round, over the sweep's `stranded` lines and the branch list above (no extra Git
 ### 11. Finished worktrees
 
 `tools/worktree-cleanup.mjs` removes finished worktrees on its own (the servherd server `worktree-cleanup`, every 15
-minutes, from `.worktrees/worktree-cleanup-live`). Check only that `servherd_list` shows it online, else start it:
+minutes, from `.worktrees/worktree-cleanup-live`). Check that `servherd_list` shows it online, else start it:
 `servherd_start({ name: "worktree-cleanup", cwd: "/home/apowers/Projects/graphty-monorepo/.worktrees/worktree-cleanup-live", command: "node tools/worktree-cleanup.mjs --apply --every 15" })`.
+Then check that it removes: `grep 'worktree-cleanup:' /home/apowers/.servherd/pm2/logs/servherd-worktree-cleanup-out.log | tail -8`
+(`N worktrees, ... removed M; kept ...: <reasons>`) and `df /home/apowers`. It is an alarm when several passes in a
+row remove nothing while N grows, or the volume has under 15% free: find from the `kept` reasons why the tool keeps
+them, fix `tools/worktree-cleanup.mjs` (or file it), and name it in the round's last line.
 A server left online keeps its worktree forever, so also stop servers whose job is over: in `servherd_list`, every
 online server whose cwd no longer exists, or lies in a worktree whose branch merged or is `[gone]` (the candidates of
 `./tools/worktree-prune.sh --dry-run`, which lists each one's servers), gets `servherd_stop` then `servherd_remove`.
@@ -402,6 +406,8 @@ Each: signal, meaning, action. Add to this list (see the next section).
   spender (a per-pull-request REST loop, a tight poll) and file or fix it.
 - **Worktrees git refuses to remove** because of untracked build output: leave them; a fix belongs in
   `tools/worktree-cleanup.mjs`, not a forced removal.
+- **Worktree cleanup online but removing nothing.** On 2026-11-28 it removed 0 to 3 per pass while worktrees passed
+  550 and the disk reached 90%; the step only checked it was online. Read its `kept` reasons and fix the tool.
 - **The loop stopped running.** CronCreate jobs expire 7 days after they are created (the 2026-11-04 loop ran its last
   round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
 - **A full run canceled with every lane green.** An advisory `continue-on-error` job that hits its timeout (ci.yml's

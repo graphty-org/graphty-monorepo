@@ -6,7 +6,7 @@
 //
 // It blocks (decision "block" with a reason saying exactly what to do) when:
 //   A. the final reply promises later work ("I'll check back", "once it merges I will", "the routine will pick it
-//      up") and nothing backs it: no running background task, no scheduled cron, no live commitment of this session
+//      up", or a plan: "next step:", "the follow-up is ...", a numbered list headed "Next") and nothing backs it: no running background task, no scheduled cron, no live commitment of this session
 //      in tools/commitments.mjs's ledger; a reply naming issue-round or pipeline-round also needs that round's
 //      last-round file under 75 minutes old.
 //   S. a commitment of this session in the ledger is stale (its backing died: task gone, PR red or merged, ...).
@@ -42,7 +42,13 @@ const PROMISES = [
     /\b(routine|loop|issue-round|pipeline-round|round|watcher|cron)\b[^.\n]{0,40}\b(will|would|should|is going to)\s+(pick|start|handle|take|catch|run|get to|fix)\b/i,
     // present tense: "the routine that starts issue work picks up the high-priority ones", "the loop handles them"
     /\b(routine|loop|issue-round|pipeline-round|round|watcher)\b[^.\n]{0,40}\b(picks? up|picks? (it|them|this|these|that) up|(handles|starts|takes) (it|them|this|these|those))\b/i,
+    // plan wording (2026-11-28: a reply described the follow-up as a plan and nothing did it): "next I'll", "then I
+    // will", "I would next", "next step: ...", "the plan is to ...", "the follow-up is changing ..."
+    /\b(next|then),?\s+(I'll|I will|we'll|we will)\b|\bI('d| would| will) (next|then)\b|(?<!\b(its|their)\s)\bnext steps?\s*(:|is\b|are\b)|\bthe (plan|follow-?ups?) (is|are)\s*(to\b|:|\w+ing\b)/i,
 ];
+// a numbered list headed by a line that is only "Next", "Next steps" or "Follow-up(s)"
+const PLAN_LIST = /^[\s#*_]*(next( steps?)?|follow-?ups?)[\s*_:]*\n+\s*\d+[.)]\s+([^\n]+)/im;
+const NOTHING = /\bnothing\b[^.\n]{0,20}\bscheduled\b/i;
 const OFFER = /\b(if you|want me to|would you like|shall I|should I|let me know)\b/i;
 const WAITING =
     /\b(wait(ing)? (for|on|until)|until)\b[^.\n]{0,40}\b(CI|checks?|PRs?|pull requests?|merges?|builds?|full run|tests?|agents?|workflows?|auto-?merge|green)\b|\bonce (CI|the checks?|checks|the PRs?|the pull requests?|it|they)\b[^.\n]{0,20}\b(pass(es)?|merges?|lands?|is green|go(es)? green)\b/i;
@@ -71,8 +77,10 @@ export function ownWords(text) {
  * @returns the matched phrase
  */
 export function promiseIn(text) {
+    const list = PLAN_LIST.exec(text);
+    if (list && !OFFER.test(list[3]) && !NOTHING.test(list[3])) return `${list[1]}: ${list[3].trim()}`.slice(0, 200);
     for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
-        if (OFFER.test(sentence) || /\b(won't|will not|wouldn't)\b/i.test(sentence)) continue;
+        if (OFFER.test(sentence) || NOTHING.test(sentence) || /\b(won't|will not|wouldn't)\b/i.test(sentence)) continue;
         for (const re of PROMISES) {
             const m = re.exec(sentence);
             if (m) return sentence.trim().slice(0, 200);

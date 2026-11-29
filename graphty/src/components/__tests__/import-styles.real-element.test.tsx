@@ -14,7 +14,8 @@ import { page, userEvent } from "vitest/browser";
 
 import cysUrl from "../../../../graph-io/test/corpus/styles/cys/BasicDataVizDemo.cys?url";
 import { withFeatures } from "../../test/features";
-import { render, screen, waitFor } from "../../test/test-utils";
+import { render, screen, waitFor, within } from "../../test/test-utils";
+import { openGroup } from "../../workspace/data-page/__tests__/pageGroups";
 import { openDataPage } from "../../workspace/data-page/request";
 import { IMPORT_FILE_STYLES } from "../../workspace/settings/preferences";
 import { createWorkspaceStore } from "../../workspace/state/store";
@@ -161,6 +162,7 @@ afterEach(() => {
 describe("import styles from files, on the real element", () => {
     it("the Data page loads a styled GEXF's layers with the box checked, and shows them in the layer list", async () => {
         const session = await dataPageWith(styledGexf());
+        await openGroup("Load options");
         const box = await screen.findByRole("checkbox", { name: CHECKBOX });
         assert.isTrue((box as HTMLInputElement).checked, "on by default");
 
@@ -177,6 +179,7 @@ describe("import styles from files, on the real element", () => {
 
     it("the Data page loads none of the file's layers with the box unchecked, and keeps that choice", async () => {
         const session = await dataPageWith(styledGexf());
+        await openGroup("Load options");
         await userEvent.click(page.getByRole("checkbox", { name: CHECKBOX, exact: true }));
         assert.equal(localStorage.getItem(IMPORT_FILE_STYLES.key), "off");
 
@@ -188,6 +191,7 @@ describe("import styles from files, on the real element", () => {
 
     it("offers no checkbox for a CSV file", async () => {
         await dataPageWith(new File([CSV], "ties.csv", { type: "text/csv" }));
+        within(await openGroup("Load options")).getByRole("radiogroup", { name: "Direction" });
         assert.isNull(screen.queryByRole("checkbox", { name: CHECKBOX }));
     });
 

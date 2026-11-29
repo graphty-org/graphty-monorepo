@@ -201,6 +201,8 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
                                     role="option"
                                     key={choice.key}
                                     tabIndex={choice.key === stop?.key ? 0 : -1}
+                                    // The popover's focus trap starts on this row, not on the "..." above the list.
+                                    data-autofocus={choice.key === stop?.key ? true : undefined}
                                     className="ws-analyze-entry"
                                     aria-selected={choice.current}
                                     aria-disabled={choice.reason !== null}

@@ -315,7 +315,8 @@ describe("a card's setting its run name does not carry (the owner, 2026-11-04)",
                 .nth(0),
         );
         await screen.findByRole("dialog", { name: /Louvain/u });
-        const field = page.getByLabelText(/Max iterations/u);
+        // A range is a slider with its number field (design/ui/input-rules.md): type into the field.
+        const field = page.getByRole("spinbutton", { name: /Max iterations/u });
         await userEvent.clear(field);
         await userEvent.type(field, "1{Enter}");
         await userEvent.keyboard("{Escape}");

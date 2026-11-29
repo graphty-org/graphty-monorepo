@@ -113,6 +113,10 @@
         "reason": "Measures each node's own mesh geometry (fill, border, plates, halo, outline) against what its style promises, so it inspects mesh structure on purpose"
     },
     {
+        "file": "test/browser/style-novel-matrix.test.ts",
+        "reason": "Sets its own render path per case (objects, batched, batched past limits.objectRows) and measures each node's own meshes and the frame against what its settings promise, so the forced render path would replace the setting it reads"
+    },
+    {
         "file": "test/browser/node-chart-replaces-shape.test.ts",
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },

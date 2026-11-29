@@ -100,7 +100,10 @@ function windowStart(session: GraphSession): number {
  */
 function smallTargets(surface: HTMLElement): string[] {
     const targets = surface.querySelectorAll<HTMLElement>("button, input:not([type=hidden]), [role=slider]");
-    return [...targets].flatMap((target) => {
+    return [...targets].flatMap((input) => {
+        // A grouped button's radio is hidden under its label, which is what a finger presses.
+        const target =
+            input instanceof HTMLInputElement && input.type === "radio" ? (input.labels?.[0] ?? input) : input;
         const box = target.getBoundingClientRect();
         const after = getComputedStyle(target, "::after");
         const thumb = after.content !== "none" && target.getAttribute("role") === "slider";

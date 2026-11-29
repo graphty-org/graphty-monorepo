@@ -433,6 +433,19 @@ export class RecordMap<K> extends Map<K, GraphRecord> {
     }
 
     /**
+     * The record for the id a counter names, as `get(keyOf(counter))` gives it, without printing the id
+     * and parsing it back: a pass over every edge row reads its record this way.
+     * @param counter - The counter.
+     * @returns The record, or undefined.
+     */
+    atCounter(counter: number): GraphRecord | undefined {
+        const at = counter - this.first;
+        const held = this.dense !== null && at >= 0 ? this.dense[at] : undefined;
+        const value = held ?? (this.denseKeys === undefined ? undefined : super.get(this.denseKeys.keyOf(counter)));
+        return value === undefined ? undefined : this.resolve(value);
+    }
+
+    /**
      * Every id, in insertion order.
      * @yields The ids.
      */

@@ -67,7 +67,7 @@ describe("the Data place keeps graphty-element's error codes", () => {
             new GraphtyError({ code: "E_HELD_BY_TRANSACTION", message: "English", source: "history" }),
         );
         const list = within(screen.getByRole("region", { name: "Data place" })).getByRole("list", { name: "Filters" });
-        await userEvent.click(page.elementLocator(list).getByRole("button", { name: "More", exact: true }));
+        await userEvent.click(page.elementLocator(list).getByRole("button", { name: /^More for / }));
         await userEvent.click(page.getByRole("menuitem", { name: /^Delete/ }));
 
         await screen.findByText("The filter could not be changed: another change is still being made; try again.");

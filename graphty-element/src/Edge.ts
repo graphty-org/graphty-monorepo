@@ -514,7 +514,7 @@ function widensLine(style: EdgeStyleConfig | null): boolean {
  * @returns A shallow copy without those six values.
  */
 function withoutColours(style: EdgeStyleConfig): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...style };
+    const out: Record<string, unknown> = withoutVisible(style);
     for (const part of ["line", "arrowHead", "arrowTail"] as const) {
         const value = style[part];
         if (value !== undefined) {
@@ -565,13 +565,26 @@ function rememberedPair(
 }
 
 /**
- * Whether two looks are deep-equal.
+ * A style with `visible` left out. Hiding only disables what is drawn (`Edge.paintMarked`), so an
+ * edge a style hides and shows again keeps its line and caps; comparing it rebuilt every edge of a
+ * layer shown again (issue #10748).
+ * @param style - The resolved style.
+ * @returns A shallow copy without `visible`.
+ */
+function withoutVisible(style: EdgeStyleConfig): Record<string, unknown> {
+    return { ...style, visible: undefined };
+}
+
+/**
+ * Whether two looks are deep-equal but for `visible` (see {@link withoutVisible}).
  * @param a - One look.
  * @param b - The other, or null for none.
- * @returns True when they say the same thing.
+ * @returns True when they draw the same thing.
  */
 function sameStyle(a: EdgeStyleConfig, b: EdgeStyleConfig | null): boolean {
-    return a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(a, b)));
+    return (
+        a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(withoutVisible(a), withoutVisible(b))))
+    );
 }
 
 /**

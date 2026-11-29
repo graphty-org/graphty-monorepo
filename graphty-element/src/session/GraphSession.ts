@@ -544,7 +544,7 @@ interface SessionInternals {
     readonly baselineWindow?: boolean;
     /** Settles on the next drawn frame, or at once when no frame is coming; absent with no renderer. */
     readonly renderedFrame?: () => Promise<void>;
-    /** Whether the element draws on the `"batched"` render path, which allows the repaint's uniform mesh-key fill. */
+    /** Whether the element draws on the `"batched"` render path. */
     readonly batched?: () => boolean;
     /** The renderer's graph-wide node size space (`layoutBehavior.node.sizeSpace`); absent with no renderer. */
     readonly nodeSizeSpace?: () => string | undefined;
@@ -4807,7 +4807,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
             ...(internals.now === undefined ? {} : { now: internals.now }),
-            ...(internals.batched === undefined ? {} : { uniformFill: internals.batched }),
+            // On every render path: the keys come out the same, and showing a hidden layer re-keys every element
+            // to one look, which per element was a fifth of a second at 50,000 nodes (issue #10748).
+            uniformFill: () => true,
             onProblem: (problem) => {
                 reportRepaintFailure({
                     cause: "layer",

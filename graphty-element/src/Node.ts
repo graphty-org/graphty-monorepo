@@ -304,12 +304,14 @@ const GROUP_REGION_OPACITY = 0.25;
 
 /**
  * A node style with its fill's color and opacity left out: what two paints must agree on for a
- * node to keep its mesh when only its source changes (`Node.movesFor`).
+ * node to keep its mesh when only its source changes (`Node.movesFor`). `visible` is left out
+ * too: hiding only disables the mesh (`applyInstancePaint`), so a node a style hides and shows
+ * again keeps its mesh; comparing it rebuilt every node of a layer shown again (issue #10748).
  * @param style - The style.
- * @returns The style without `texture.color`.
+ * @returns The style without `texture.color` and `visible`.
  */
 function withoutFill(style: NodeStyleConfig): NodeStyleConfig {
-    return { ...style, texture: { ...style.texture, color: undefined } };
+    return { ...style, visible: undefined, texture: { ...style.texture, color: undefined } };
 }
 
 /** The flat shape a group following its members is drawn as when its style names a solid. */

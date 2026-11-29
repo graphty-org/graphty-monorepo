@@ -181,9 +181,9 @@ export interface RepaintSources {
     /**
      * Whether a pass may fill the mesh keys of a dirty set in one go when every mesh-keying
      * channel is absent or the same over it, interning one sequence instead of one per element.
-     * Read at the start of every interning; absent is off. The element turns it on under
-     * `render-path="batched"` (design/rendering/cosmos-gap.md, G6); the keys come out the same
-     * either way, so this is a cost switch and nothing else.
+     * Read at the start of every interning; absent is off. The element turns it on
+     * (design/rendering/cosmos-gap.md, G6); the keys come out the same either way, so this is a
+     * cost switch and nothing else.
      * @returns True to allow the fill.
      */
     readonly uniformFill?: () => boolean;

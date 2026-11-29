@@ -63,6 +63,20 @@ describe("whether a graph setting is in effect", () => {
         session.dispose();
     });
 
+    it("answers that the 2D view ignores keeping pictures upright, which only the 3D view turns", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "a" }]);
+        await session.layout.setDimension("3d");
+        assert.isTrue(session.config.inEffect("node.upright").inEffect);
+        await session.layout.setDimension("2d");
+        assert.deepStrictEqual(session.config.inEffect("node.upright"), {
+            inEffect: false,
+            code: "setting.notIn2d",
+            params: { setting: "node.upright" },
+        });
+        session.dispose();
+    });
+
     it("refuses a key that names no graph setting", () => {
         const session = createGraphSession();
         try {

@@ -55,13 +55,7 @@ const VARIED_WORDS = 40;
  * @param grow - Grow the atlas by a layer once every label is in it, before the frame is read.
  * @returns What was drawn.
  */
-async function labelGrid(
-    count: number,
-    spacing: number,
-    atlas: boolean,
-    varied = false,
-    grow = false,
-): Promise<Drawn> {
+async function labelGrid(count: number, spacing: number, atlas: boolean, varied = false, grow = false): Promise<Drawn> {
     labelAtlasEnabled.value = atlas;
     renderPathDefault.value = "objects";
     const container = document.createElement("div");

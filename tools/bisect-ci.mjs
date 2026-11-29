@@ -20,7 +20,16 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { badTargets, bisectStep, classify, CONFIRM_RUNS, parentFails, short, targetsOf } from "./bisect-core.mjs";
+import {
+    badTargets,
+    bisectStep,
+    classify,
+    CONFIRM_RUNS,
+    goodFails,
+    parentFails,
+    short,
+    targetsOf,
+} from "./bisect-core.mjs";
 import { familyOf } from "./test-ledger.mjs";
 
 const ROOT = process.env.BISECT_ROOT || join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -236,15 +245,16 @@ function atT4Cap(s) {
     });
 }
 
-// The first bad merge is the culprit when its parent is the last green commit or passes every run it needs.
+// The first bad merge is the culprit when its parent passes every run it needs. The parent is run even when it is
+// the last green commit: a test that errors in the bisect's environment fails at both ends, and without that run the
+// first merge of the range was named for it (#10652).
 function blame(s, sha) {
     const parent = s.parents[sha];
-    if (parent === s.good) return finish(s, { culprit: sha });
     const lane = LANES[s.lane];
     const need = s.followed.some((t) => t.rate) ? lane.rateParent : lane.runs;
     const have = s.results[parent]?.runs ?? 0;
     if (have < need) return atT4Cap(s) ?? { ...s, next: { points: [parent], runs: need - have } };
-    const why = parentFails(sha, parent, s.results[parent]);
+    const why = (parent === s.good ? goodFails : parentFails)(sha, parent, s.results[parent]);
     return finish(s, why ? { culprit: null, noLanding: why } : { culprit: sha });
 }
 
@@ -338,7 +348,10 @@ export async function runArgs(shard, files, names = []) {
     if (!entry) return null;
     // a point older than the selector runs the whole shard
     const selected = files.length && selectedCommand ? selectedCommand(ROOT, entry, files) : null;
-    const command = withNames(selected ?? (names.length ? entry["test-command"] : null), names);
+    // a named story is drawn whatever part of the story files it falls in at this point: the parts are every
+    // third file, so a file added or removed between points moves it, and -t with no match passes (#10695)
+    const named = withNames(selected ?? (names.length ? entry["test-command"] : null), names);
+    const command = names.length ? named?.replace(/VITE_PARITY_PART=\S+ /u, "") : named;
     return command ? ["--command", entry.shard, command] : [entry.shard];
 }
 

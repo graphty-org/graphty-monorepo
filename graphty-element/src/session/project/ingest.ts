@@ -558,6 +558,8 @@ export interface IngestHost<K extends KnownEdge> {
     edgeStored(edge: StoredEdge): void;
     /** A batch of this many edge records is about to be stored, so whatever draws them can make room once. */
     edgesArriving?(count: number): void;
+    /** A batch adding this many nodes is about to be stored, so whatever draws them can draw them as the whole graph will be. */
+    nodesArriving?(count: number): void;
     /** Rows have been removed from the store; whatever draws them goes. */
     rowsRemoved(nodes: readonly NodeIdType[], edges: readonly EdgeId[]): void;
     /** The graph has been emptied. */
@@ -1497,6 +1499,7 @@ export class Ingest<K extends KnownEdge> {
         );
         const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && reads.hasNode(id))));
         this.refuseAboveCeiling("nodes", this.heldCounts().nodes, fresh.size, this.ceilings().renderCeiling);
+        this.host.nodesArriving?.(fresh.size);
 
         for (const [i, node] of nodes.entries()) {
             const nodeId = ids[i];

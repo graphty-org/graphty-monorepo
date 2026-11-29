@@ -246,7 +246,7 @@ describe("the Data place's Sources and Calculated tabs", () => {
         await inspector.findByRole("tab", { name: "Style" });
     });
 
-    it("a filter's row is one group named by its words, its controls by short names, Edit showing Enter", async () => {
+    it("a filter's row is one group named by its words, its controls by short names, the row the one way to edit it", async () => {
         const { session } = await openData();
         await session.visibility.addCondition({
             id: "busy",
@@ -261,9 +261,10 @@ describe("the Data place's Sources and Calculated tabs", () => {
         const group = await within(place()).findByRole("group", { name: /^Degree 3\+, \d+ of 77 nodes$/u });
         within(group).getByRole("checkbox", { name: "Use" });
         within(group).getByRole("button", { name: "Edit" });
-        await userEvent.click(page.elementLocator(group).getByRole("button", { name: "More", exact: true }));
-        const edit = await screen.findByRole("menuitem", { name: /^Edit/ });
-        assert.include(edit.textContent ?? "", "Enter", "Edit shows its key");
+        // The row is the one way to edit it: its "...", named for the filter, holds no Edit.
+        await userEvent.click(page.elementLocator(group).getByRole("button", { name: /^More for / }));
+        await screen.findByRole("menuitem", { name: /^Rename/ });
+        assert.isNull(screen.queryByRole("menuitem", { name: /^Edit/ }));
     });
 
     it("says a filter's steps in one structured line: '; ' between them, '-' for a range, '20+' for a lower bound", async () => {

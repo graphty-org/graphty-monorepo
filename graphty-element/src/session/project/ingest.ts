@@ -850,6 +850,12 @@ export class Ingest<K extends KnownEdge> {
      */
     private readonly loadMadeEndpoints = new Set<NodeIdType>();
 
+    /**
+     * The edges the load in progress made, so a repeat of one is told from an edge held before the
+     * load however its rows were split into chunks; empty outside a load.
+     */
+    private readonly loadOwnEdges = new Set<number>();
+
     /** The load in progress drops an edge naming a node no node record holds. */
     private leaveOutUnmatched = false;
 
@@ -1403,6 +1409,7 @@ export class Ingest<K extends KnownEdge> {
             loadTally: this.loadTally,
             loadEndpoints: this.loadEndpoints,
             made: [...this.loadMadeEndpoints],
+            ownEdges: [...this.loadOwnEdges],
             leaveOutUnmatched: this.leaveOutUnmatched,
             leftOutEdges: this.leftOutEdges,
             leftOutEnds: this.leftOutEnds,
@@ -1418,6 +1425,7 @@ export class Ingest<K extends KnownEdge> {
         this.storedPairs = null;
         this.loadEndpoints = null;
         this.loadMadeEndpoints.clear();
+        this.loadOwnEdges.clear();
         this.leaveOutUnmatched = false;
         this.leftOutEdges = [];
         this.leftOutEnds = null;
@@ -1458,6 +1466,10 @@ export class Ingest<K extends KnownEdge> {
             this.loadMadeEndpoints.clear();
             for (const id of held.made) {
                 this.loadMadeEndpoints.add(id);
+            }
+            this.loadOwnEdges.clear();
+            for (const edge of held.ownEdges) {
+                this.loadOwnEdges.add(edge);
             }
         }
     }
@@ -1689,7 +1701,10 @@ export class Ingest<K extends KnownEdge> {
             weightPath,
             legacyFallback,
             tally,
-            ...(options?.repeatedScope === "held" ? { ownEdges: new Set<number>() } : {}),
+            // A load's own edges span all its chunks; a lone `addEdges` call's span that call.
+            ...(options?.repeatedScope === "held"
+                ? { ownEdges: this.loadTally === null ? new Set<number>() : this.loadOwnEdges }
+                : {}),
             ownPolicy: knownFields.repeatedEdges,
             meaning: knownFields.edgeWeightMeaning,
             ...(ids === undefined ? {} : { ids }),
@@ -2688,6 +2703,7 @@ export class Ingest<K extends KnownEdge> {
         const tally = newImportTally();
         this.loadTally = tally;
         this.loadEndpoints = null;
+        this.loadOwnEdges.clear();
 
         const endpointOverrides = endpointOverridesOf(type, opts, held);
         const nodeIdPath = held?.idPath;
@@ -2788,6 +2804,7 @@ export class Ingest<K extends KnownEdge> {
             this.storedPairs = null;
             this.loadEndpoints = null;
             this.loadMadeEndpoints.clear();
+            this.loadOwnEdges.clear();
         }
     }
 

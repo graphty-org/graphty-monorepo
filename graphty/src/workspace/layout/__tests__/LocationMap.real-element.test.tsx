@@ -167,8 +167,8 @@ async function pickByKeys(scope: HTMLElement, label: string, option: string): Pr
 async function switchView(mode: "2D" | "3D"): Promise<void> {
     const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
     await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, / }));
-    const menu = await screen.findByRole("menu", { name: /^Mode/ });
-    await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: new RegExp(`^${mode}`) }));
+    const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+    await userEvent.click(page.elementLocator(picker).getByText(mode, { exact: true }));
 }
 
 /**
@@ -575,8 +575,8 @@ describe("the location map", () => {
 
         const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
         await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 3D", exact: true }));
-        const menu = await screen.findByRole("menu", { name: /^Mode/ });
-        await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: /^2D/ }));
+        const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+        await userEvent.click(page.elementLocator(picker).getByText("2D", { exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.layout.dimension, "2d");
             assert.strictEqual(element.mapFrame?.dimensions, 2);

@@ -779,7 +779,9 @@ function nodePaintOf(
     const placed = resolved["node.labelLocation"] !== undefined || labelStyle?.location !== undefined;
     return {
         meshKey: key.join(""),
-        style: resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        style: chartInPlace(
+            resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        ),
         color: filled ? null : color,
         ...(placed ? { labelPlaced: true as const } : {}),
     };
@@ -807,6 +809,36 @@ function resolveRelativeExtents(style: NodeStyleConfig): NodeStyleConfig {
     }
 
     return { ...style, shape };
+}
+
+/**
+ * A style whose chart is drawn in place of its shape (`chart.place` "replace"), with the shape made the chart's box:
+ * a rectangle `chart.width` / `chart.height` (or `chart.size`) times the node's width and height, and the chart
+ * drawn across all of it at the center. Everything that draws or measures the node (its fill, border, halo, plates,
+ * shadow, edge ends, picking) then follows the chart, from one place.
+ * @param style - The node's style, with absolute extents.
+ * @returns The same style, or a copy whose shape is the chart's box.
+ */
+function chartInPlace(style: NodeStyleConfig): NodeStyleConfig {
+    const { chart } = style;
+    // a chart that draws nothing (no values or no colors, as chartPieces reads them) leaves the shape alone
+    if (chart?.place !== "replace" || (chart.values ?? "").trim() === "" || (chart.colors ?? "").trim() === "") {
+        return style;
+    }
+
+    const shape = style.shape ?? {};
+    const size = shape.size ?? 1;
+    const k = chart.size ?? 1;
+    return {
+        ...style,
+        shape: {
+            ...shape,
+            type: "rectangle",
+            width: (chart.width ?? k) * (shape.width ?? size),
+            height: (chart.height ?? k) * (shape.height ?? size),
+        },
+        chart: { ...chart, size: undefined, width: 1, height: 1, offsetX: undefined, offsetY: undefined },
+    };
 }
 
 /** The smallest node size and edge width drawn: the project setting `minMarkSize`. */

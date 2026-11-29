@@ -20,13 +20,16 @@ else
   mkdir -p "$results"
   rm -rf "$out"
   run() {
+    local status=0
     FC_FONTATIONS=1 VITE_STYLE_SHARD="$index" VITE_STYLE_SHARDS="$count" VITE_STYLE_OUT="$out" \
       VITE_STYLE_RESULTS_DIR="$results" ../tools/low-priority.sh pnpm exec vitest run --project=browser \
-      test/browser/style-novel-matrix.test.ts
+      test/browser/style-novel-matrix.test.ts || status=$?
+    # the results so far are copied even when vitest failed, and its exit status is the shard's
     mkdir -p "$results/png"
-    cp "$out/shard-$index.json" "$results/shard-$index.json"
+    cp "$out/shard-$index.json" "$results/shard-$index.json" || { [ "$status" -ne 0 ] || status=1; }
     if [ -d "$out/png" ]; then cp "$out"/png/*.png "$results/png/" 2>/dev/null || true; fi
     echo "results: $results/shard-$index.json"
+    return "$status"
   }
 fi
 while :; do

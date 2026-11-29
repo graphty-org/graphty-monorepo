@@ -160,6 +160,11 @@ export function GroupedSettings({ label, groups, actions, onOpenChange }: Groupe
                     </Menu.Dropdown>
                 </Menu>
             )}
+            {/* compact-mantine's outside-press check closes a pop-over on its host dialog's backdrop only
+                when that dialog holds an expanded data-popout-trigger, and the Menu owns the button's
+                aria-expanded. Opened from a menu entry, the pop-over has no such trigger, so this
+                hidden mark stands in for it until compact-mantine handles pop-overs opened from a menu. */}
+            {!direct && shown !== undefined ? <span hidden data-popout-trigger aria-expanded="true" /> : null}
             <Popout
                 opened={shown !== undefined}
                 onOpenChange={(opened) => {

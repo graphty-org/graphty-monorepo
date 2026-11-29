@@ -181,7 +181,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 assert.lengthOf(session.visibility.conditions, 1, "Done writes the filter");
                 assert.isNull(document.querySelector(".sel-ws"), "the workspace is closed");
             });
-            await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+            await userEvent.click(page.getByRole("button", { name: /^More for / }));
             await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
             await screen.findByRole("textbox", { name: /^Rename / });
 

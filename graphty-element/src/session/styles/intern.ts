@@ -165,6 +165,7 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.stripeSize": "mesh",
     "node.stripeFrame": "mesh",
     "node.chartKind": "mesh",
+    "node.chartPlace": "mesh",
     "node.chartValues": "mesh",
     "node.chartColors": "mesh",
     "node.chartMin": "mesh",

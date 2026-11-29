@@ -3449,11 +3449,11 @@ export class Edge {
         if (this.lineBatch) {
             // A curve's run of slots is sized to its length when it is first placed.
             this.readRoute(drawnStyle);
-            // a curve its batch draws from one slot takes the slot when it is first placed (`takeLineSlot`)
-            const later =
-                this.lineBatch.drawsCurves &&
-                this.lineRoute === null &&
-                EdgeMesh.pullsCurve(drawnStyle, this.isLoop, this.route);
+            // a curve takes its first slot when it is first placed (`takeLineSlot`), whether its batch draws it from one
+            // slot or as a run of a slot a piece (a 2D view, a line that is not plain): a pulled curve takes its one slot
+            // then, so a run whose first slot was taken here drew its first piece in another order among the other
+            // curves, and where translucent curves overlap at their nodes the batched path blended them otherwise (#10621)
+            const later = this.lineRoute === null && EdgeMesh.pullsCurve(drawnStyle, this.isLoop, this.route);
             if (later) {
                 this.lineBatch.hold();
             }

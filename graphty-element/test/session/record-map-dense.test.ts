@@ -2,8 +2,8 @@
  * @file Record arrays keep no Map entry per row (design/rendering/row-renderer.md 4.6, stage 127).
  * Under the "batched" render path a forward add of edges, and of nodes whose ids are their row
  * numbers, holds each row's value in an array by its counter instead of one `Map.set` per row; the
- * map still answers every read as a `Map` does, in insertion order. Under "objects" every row is a
- * Map entry, as on master.
+ * map still answers every read as a `Map` does, in insertion order. Under "objects" a node row is a
+ * Map entry, and an edge row sits in the run too: an edge id is always its counter (issue #10556).
  */
 
 import { assert, describe, it } from "vitest";
@@ -37,7 +37,7 @@ function digest(session: GraphSession): string {
 }
 
 describe("record arrays keep no Map entry per row", () => {
-    it("holds a batched load's rows by counter, and the objects path's as Map entries", async () => {
+    it("holds a batched load's rows by counter, and the objects path's nodes as Map entries", async () => {
         const objects = createElementSession({}, { batched: () => false });
         const batched = createElementSession({}, { batched: () => true });
         for (const session of [objects, batched]) {
@@ -47,7 +47,7 @@ describe("record arrays keep no Map entry per row", () => {
 
         const [objectNodes, objectEdges] = maps(objects);
         const [nodes, edges] = maps(batched);
-        assert.deepStrictEqual([objectNodes.mapEntries(), objectEdges.mapEntries()], [N, 2 * N]);
+        assert.deepStrictEqual([objectNodes.mapEntries(), objectEdges.mapEntries()], [N, 0]);
         assert.deepStrictEqual([nodes.mapEntries(), edges.mapEntries()], [0, 0]);
         assert.deepStrictEqual([nodes.size, edges.size], [N, 2 * N]);
         assert.strictEqual(digest(batched), digest(objects));

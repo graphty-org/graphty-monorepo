@@ -2913,10 +2913,21 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return null;
         }
 
-        const drawn = elementsOf(DRAWN);
-        const shown = new Set(target === "node" ? drawn.nodes : drawn.edges);
+        const { nodes, edges } = drawnSets();
+        const shown = target === "node" ? nodes : edges;
         return (at) => shown.has(indices[at]);
     };
+
+    /**
+     * The elements drawn, as sets, kept while the reading token stands: a panel's readings each
+     * asked for them, and building them is about 15 ms on 50,000 nodes (issue #10557).
+     * @returns The drawn nodes and edges.
+     */
+    const drawnSets = (): { readonly nodes: ReadonlySet<number>; readonly edges: ReadonlySet<number> } =>
+        kept("drawnSets", () => {
+            const drawn = elementsOf(DRAWN);
+            return { nodes: new Set(drawn.nodes), edges: new Set(drawn.edges) };
+        });
 
     /**
      * The elements of a scope that the working graph shows: all of them while it is off.
@@ -2929,9 +2940,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return elements;
         }
 
-        const drawn = elementsOf(DRAWN);
-        const nodes = new Set(drawn.nodes);
-        const edges = new Set(drawn.edges);
+        const { nodes, edges } = drawnSets();
         return {
             nodes: [...elements.nodes].filter((index) => nodes.has(index)),
             edges: [...elements.edges].filter((index) => edges.has(index)),

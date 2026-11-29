@@ -2980,6 +2980,41 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Whether drawing a paint would change no more of this node than its halo: the same source mesh, color and
+     * style as the paint it is drawn from, but for `effect.halo`. A halo reports itself to the frame that draws it
+     * (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn; any other change asks
+     * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
+     * at 100,000 nodes on the frame after a drop.
+     * @param paint - The paint about to be drawn.
+     * @returns True only for a halo-only change of a node drawn by its own mesh.
+     * @internal
+     */
+    paintChangesOnlyHalo(paint: NodePaint): boolean {
+        const drawn = this.sessionPaint;
+        if (
+            this.disposed ||
+            drawn === null ||
+            this.drawnAsGroup ||
+            this.drawnModel !== null ||
+            this.drawnByBatch() ||
+            drawn.meshKey !== paint.meshKey ||
+            drawn.labelled !== paint.labelled ||
+            drawn.labelPlaced !== paint.labelPlaced ||
+            !isEqual(drawn.color, paint.color)
+        ) {
+            return false;
+        }
+
+        return (
+            drawn.style === paint.style ||
+            isEqual(
+                { ...drawn.style, effect: { ...drawn.style.effect, halo: undefined } },
+                { ...paint.style, effect: { ...paint.style.effect, halo: undefined } },
+            )
+        );
+    }
+
+    /**
      * Write the color the session resolved into this node's own instance.
      *
      * WHY THE COLOUR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that

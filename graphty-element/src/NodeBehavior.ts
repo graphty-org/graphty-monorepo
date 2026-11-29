@@ -138,6 +138,18 @@ function holdsDrags(engine: unknown): engine is SimulationLayoutEngine | NGraphE
     return engine instanceof SimulationLayoutEngine || engine instanceof NGraphEngine;
 }
 
+/**
+ * Round a dragged node's place to the 32 bits the position lane keeps, in place. The drop writes where the node is
+ * drawn into the lane, and the redraw that follows puts it where the lane has it: a place the lane cannot hold
+ * moved the node by a rounding error there, which counted as a move and redrew every mesh of the scene in the
+ * frame after the drop, about 150 ms at 100,000 nodes.
+ * @param at - The place.
+ * @returns The same vector.
+ */
+function atLanePrecision(at: Vector3): Vector3 {
+    return at.set(Math.fround(at.x), Math.fround(at.y), Math.fround(at.z));
+}
+
 /** How many drag handlers were built; see {@link dragHandlersBuilt}. */
 let handlersBuilt = 0;
 
@@ -767,7 +779,7 @@ export class NodeDragHandler {
         }
 
         // Calculate new position
-        const newPosition = this.dragState.dragStartMeshPosition.add(delta);
+        const newPosition = atLanePrecision(this.dragState.dragStartMeshPosition.add(delta));
 
         // Update mesh position (triggers edge updates automatically)
         this.node.setMeshPosition(newPosition.x, newPosition.y, newPosition.z);
@@ -861,12 +873,14 @@ export class NodeDragHandler {
      *
      * This bypasses the delta calculation in onDragUpdate() which doesn't account
      * for pivot rotation changes during drag.
-     * @param newPosition - New position to set for the node
+     * @param position - New position to set for the node
      */
-    public setPositionDirect(newPosition: Vector3): void {
+    public setPositionDirect(position: Vector3): void {
         if (!this.dragState.dragging || this.gesture?.aborted === true) {
             return;
         }
+
+        const newPosition = atLanePrecision(position.clone());
 
         // Update mesh position
         this.node.setMeshPosition(newPosition.x, newPosition.y, newPosition.z);

@@ -123,7 +123,8 @@ export const SaveStyleOnly: Story = {
     ...freshStore({ project: { name: "Ring", id: 1 } }),
     play: async (context) => {
         const dialog = await saveAs(context);
-        await userEvent.click(within(dialog).getByLabelText("Sections", { exact: true }));
+        // A click on its small label opens the list: the field's pills cover its inline input.
+        await userEvent.click(within(dialog).getByText("Sections", { exact: true }));
         const body = within(context.canvasElement.ownerDocument.body);
         await userEvent.click(await body.findByRole("option", { name: "Style only" }));
         // The list closes on a click on the title, so the File line is free to click.

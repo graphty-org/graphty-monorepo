@@ -165,15 +165,19 @@ describe("a saved filter opens with its cards", () => {
         assert.lengthOf(session.visibility.conditions, 2);
     });
 
-    it("Done folds the filter to its row, and Edit in its menu opens it again with both cards", async () => {
+    it("Done folds the filter to its row, and Enter on the row opens it again with both cards", async () => {
         const { session } = await openData();
         await saveTwoCardFilter(session);
         const list = await screen.findByRole("list", { name: "Filters" });
         await waitFor(() => {
             assert.isNull(list.querySelector(".sel-rest"), "no expanded summary after Done");
         });
-        await userEvent.click(page.elementLocator(list).getByRole("button", { name: "More", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: /^Edit/ }));
+        // The row is the one way to the card: its "..." holds no Edit.
+        await userEvent.click(page.elementLocator(list).getByRole("button", { name: /^More for / }));
+        assert.isNull(screen.queryByRole("menuitem", { name: /^Edit/ }));
+        await userEvent.keyboard("{Escape}");
+        list.querySelector<HTMLElement>(".dp-filter-name")?.focus();
+        await userEvent.keyboard("{Enter}");
         await assertSavedFilter(await ws());
     });
 

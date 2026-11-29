@@ -58,6 +58,26 @@ afterEach(() => {
 });
 
 /**
+ * Opens the Report's Sections drop-down, its face "N of M".
+ * @param dialog - the Export dialog.
+ * @returns the open list of sections.
+ */
+async function openSections(dialog: HTMLElement): Promise<HTMLElement> {
+    await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Sections, \d+ of \d+$/ }));
+    return screen.findByRole("menu", { name: /^Sections/ });
+}
+
+/**
+ * Runs one of the Report's "..." entries: a group opens its pop-over beside the dialog.
+ * @param dialog - the Export dialog.
+ * @param entry - the menu entry's words.
+ */
+async function reportMenu(dialog: HTMLElement, entry: string): Promise<void> {
+    await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Report settings/ }));
+    await userEvent.click(page.getByRole("menuitem", { name: entry, exact: true }));
+}
+
+/**
  * Mounts a new project, loads the six nodes (each with a score) and runs Degree.
  * @returns the element's session.
  */
@@ -246,10 +266,11 @@ describe("Export: save a picture and the numbers (task T13)", () => {
         await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Format", exact: true }));
         await userEvent.click(page.getByRole("option", { name: /CSV/ }).nth(0));
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Format settings/ }));
-        await screen.findByRole("dialog", { name: "Format settings" });
+        await userEvent.click(page.getByRole("menuitem", { name: "File", exact: true }));
+        await screen.findByRole("dialog", { name: "File" });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Format settings" }));
+            assert.isNull(screen.queryByRole("dialog", { name: "File" }));
         });
         assert.isNotNull(screen.queryByRole("dialog", { name: "Export" }), "the dialog stays open");
     });
@@ -272,12 +293,12 @@ describe("Export: save a picture and the numbers (task T13)", () => {
 
         const dialog = await openExport();
         await pick(dialog, "Report");
-        const sections = await within(dialog).findByRole("group", { name: "Sections" });
-        assert.isNotNull(within(sections).getByRole("checkbox", { name: "Notes (1)" }));
-        assert.isNotNull(within(sections).getByRole("checkbox", { name: "Methods (1)" }));
-        assert.isNotNull(within(sections).getByRole("checkbox", { name: "Data changes (1)" }));
+        const sections = await openSections(dialog);
+        assert.isNotNull(within(sections).getByRole("menuitemcheckbox", { name: "Notes (1)" }));
+        assert.isNotNull(within(sections).getByRole("menuitemcheckbox", { name: "Methods (1)" }));
+        assert.isNotNull(within(sections).getByRole("menuitemcheckbox", { name: "Data changes (1)" }));
         // Data tables left out; a title, a row cap of 2, and the reader's own summary and findings.
-        await userEvent.click(page.elementLocator(sections).getByRole("checkbox", { name: /^Data tables/ }));
+        await userEvent.click(page.elementLocator(sections).getByRole("menuitemcheckbox", { name: /^Data tables/ }));
         await userEvent.type(
             page.elementLocator(dialog).getByRole("textbox", { name: "Title", exact: true }),
             "Ring study",
@@ -313,9 +334,14 @@ describe("Export: save a picture and the numbers (task T13)", () => {
             (await within(again).findByRole<HTMLInputElement>("textbox", { name: "Title" })).value,
             "Ring study",
         );
-        await userEvent.click(page.elementLocator(again).getByRole("checkbox", { name: /^Data tables/ }));
-        const cap = within(again).getByRole("textbox", { name: "Row cap" });
-        await userEvent.tripleClick(page.elementLocator(again).getByRole("textbox", { name: "Row cap", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await openSections(again)).getByRole("menuitemcheckbox", { name: /^Data tables/ }),
+        );
+        // The row cap is under the report's "...", in its Tables pop-over.
+        await reportMenu(again, "Tables");
+        const tables = await screen.findByRole("dialog", { name: "Tables" });
+        const cap = within(tables).getByRole("textbox", { name: "Row cap" });
+        await userEvent.tripleClick(page.elementLocator(tables).getByRole("textbox", { name: "Row cap", exact: true }));
         await userEvent.keyboard("2");
         assert.equal((cap as HTMLInputElement).value, "2");
         await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Generate report", exact: true }));
@@ -373,13 +399,14 @@ describe("Export: the report's image and its saved configurations (issue #187)",
         // The image, from graphty-element's captureScreenshot, inside the Markdown.
         const dialog = await openExport();
         await pick(dialog, "Report");
-        const sections = await within(dialog).findByRole("group", { name: "Sections" });
-        assert.isTrue(
-            within(sections).getByRole<HTMLInputElement>("checkbox", { name: "Image (1)" }).checked,
+        const sections = await openSections(dialog);
+        assert.equal(
+            within(sections).getByRole("menuitemcheckbox", { name: "Image (1)" }).getAttribute("aria-checked"),
+            "true",
             "the image is in by default",
         );
-        await userEvent.click(page.elementLocator(sections).getByRole("checkbox", { name: /^Data tables/ }));
-        await userEvent.click(page.elementLocator(sections).getByRole("checkbox", { name: /^Methods/ }));
+        await userEvent.click(page.elementLocator(sections).getByRole("menuitemcheckbox", { name: /^Data tables/ }));
+        await userEvent.click(page.elementLocator(sections).getByRole("menuitemcheckbox", { name: /^Methods/ }));
         await userEvent.type(
             page.elementLocator(dialog).getByRole("textbox", { name: "Title", exact: true }),
             "Ring study",
@@ -396,8 +423,7 @@ describe("Export: the report's image and its saved configurations (issue #187)",
         await pick(again, "Report");
         await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Save report", exact: true }));
         assert.equal(within(again).getByRole<HTMLInputElement>("combobox", { name: "Saved" }).value, "Ring study");
-        await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Saved reports", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Export report (JSON)", exact: true }));
+        await reportMenu(again, "Export report (JSON)");
         await screen.findByText("Exported ring-study_report.json", TOAST);
         const fileText = (await saved.find(({ name }) => name === "ring-study_report.json")?.blob.text()) ?? "{}";
         const file = JSON.parse(fileText) as { name: string; sections: string[] };
@@ -423,18 +449,19 @@ describe("Export: the report's image and its saved configurations (issue #187)",
         await userEvent.click(page.elementLocator(star).getByRole("combobox", { name: "Saved", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Ring study", exact: true }));
         assert.equal(within(star).getByRole<HTMLInputElement>("textbox", { name: "Title" }).value, "Ring study");
-        const loaded = within(star).getByRole("group", { name: "Sections" });
-        assert.isFalse(within(loaded).getByRole<HTMLInputElement>("checkbox", { name: /^Data tables/ }).checked);
-        assert.isFalse(within(loaded).getByRole<HTMLInputElement>("checkbox", { name: /^Methods/ }).checked);
-        assert.isTrue(within(loaded).getByRole<HTMLInputElement>("checkbox", { name: /^Notes/ }).checked);
+        const loaded = await openSections(star);
+        const checked = (name: RegExp): string | null =>
+            within(loaded).getByRole("menuitemcheckbox", { name }).getAttribute("aria-checked");
+        assert.equal(checked(/^Data tables/), "false");
+        assert.equal(checked(/^Methods/), "false");
+        assert.equal(checked(/^Notes/), "true");
+        await userEvent.click(page.elementLocator(star).getByRole("textbox", { name: "Title", exact: true }));
 
         // Deleted from this browser, then read back from its file.
-        await userEvent.click(page.elementLocator(star).getByRole("button", { name: "Saved reports", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Delete report", exact: true }));
+        await reportMenu(star, "Delete report");
         assert.equal(within(star).getByRole<HTMLInputElement>("combobox", { name: "Saved" }).value, "");
         await commands.chooseNextFile("ring-study_report.json", "application/json", fileText);
-        await userEvent.click(page.elementLocator(star).getByRole("button", { name: "Saved reports", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Import report...", exact: true }));
+        await reportMenu(star, "Import report...");
         await waitFor(() => {
             assert.equal(within(star).getByRole<HTMLInputElement>("combobox", { name: "Saved" }).value, "Ring study");
         });
@@ -537,20 +564,17 @@ describe("Export from a camera or a tour", () => {
         const dialog = await exportFrom("Top", /^Export image/, "Export image");
         const transparent = (): HTMLInputElement =>
             within(dialog).getByRole<HTMLInputElement>("radio", { name: "Transparent" });
-        const preset = within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Preset" });
-
-        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Preset", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "Thumbnail", exact: true }));
+        // Preset is one line of grouped buttons.
+        await userEvent.click(page.elementLocator(dialog).getByText("Thumbnail", { exact: true }));
         await waitFor(() => {
             assert.isTrue(transparent().disabled, "JPEG keeps no transparency");
         });
-        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Preset", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "For documentation", exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByText("For documentation", { exact: true }));
         await waitFor(() => {
             assert.isFalse(transparent().disabled, "PNG keeps transparency");
         });
         assert.isTrue(transparent().checked);
-        assert.equal(preset.value, "For documentation");
+        assert.isTrue(within(dialog).getByRole<HTMLInputElement>("radio", { name: "For documentation" }).checked);
     });
 
     it("offers Image under Main menu > Export..., where Transparent changes only the background (#9308)", async () => {
@@ -560,16 +584,16 @@ describe("Export from a camera or a tour", () => {
         await userEvent.click(page.getByRole("menuitem", { name: /^Export\.\.\./ }));
         const dialog = await screen.findByRole("dialog", { name: "Export" });
         await pick(dialog, "Image");
-        const preset = await within(dialog).findByRole<HTMLInputElement>("combobox", { name: "Preset" });
+        const preset = await within(dialog).findByRole<HTMLInputElement>("radio", { name: "To share" });
         const transparent = within(dialog).getByRole<HTMLInputElement>("radio", { name: "Transparent" });
-        assert.equal(preset.value, "To share");
+        assert.isTrue(preset.checked);
         assert.isFalse(transparent.checked);
 
         await userEvent.click(page.elementLocator(dialog).getByText("Transparent", { exact: true }));
         await waitFor(() => {
             assert.isTrue(transparent.checked);
         });
-        assert.equal(preset.value, "To share", "Transparent leaves the preset alone");
+        assert.isTrue(preset.checked, "Transparent leaves the preset alone");
         // The element's preview is drawn again with no background: its corner is see-through.
         await waitFor(async () => {
             assert.equal(await cornerAlpha(within(dialog).getByRole<HTMLImageElement>("img", {})), 0);
@@ -604,7 +628,7 @@ describe("Export from a camera or a tour", () => {
         ]);
 
         const dialog = await exportFrom("Second", /^Export video/, "Export video");
-        assert.isTrue(within(dialog).getByRole<HTMLInputElement>("radio", { name: "Tour" }).checked);
+        assert.equal(within(dialog).getByRole("tab", { name: "Tour" }).getAttribute("aria-selected"), "true");
         assert.equal(within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Tour" }).value, "Second");
         assert.equal(within(dialog).getByTestId("video-length").textContent, "0:02");
     });

@@ -3417,6 +3417,17 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * What still holds a wait for the final picture once the picture on screen is final: the GPU
+     * still drawing the frame that drew it, which {@link UpdateManager.nothingIsOwed} waits for and
+     * {@link UpdateManager.whyFrameIsNotStable} does not ask (issue #10721).
+     * @returns The phrase, or null when the GPU owes nothing.
+     * @internal
+     */
+    whatTheGpuOwes(): string | null {
+        return this.gpuFinishedPicture() ? null : "the GPU has not finished drawing the final frame";
+    }
+
+    /**
      * What is still keeping the picture from being final, in a consumer's words.
      *
      * Written for the message a timed-out wait carries, because "the frame never settled" on its

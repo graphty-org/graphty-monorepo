@@ -104,15 +104,11 @@ function pageStory(request: DataPageRequest, after?: (canvas: ReturnType<typeof 
  * Reads an address typed into From a URL... under Tables "+".
  * @param canvas - the story's canvas.
  * @param address - the address.
- * @param submit - whether to press Enter.
  */
-async function enterUrl(canvas: ReturnType<typeof within>, address: string, submit: boolean): Promise<void> {
+async function enterUrl(canvas: ReturnType<typeof within>, address: string): Promise<void> {
     await userEvent.click(await canvas.findByRole("button", { name: "Add a table" }));
     await userEvent.click(await within(document.body).findByRole("menuitem", { name: "From a URL..." }));
-    await userEvent.type(
-        await within(document.body).findByRole("textbox", { name: "Address" }),
-        submit ? `${address}{Enter}` : address,
-    );
+    await userEvent.type(await within(document.body).findByRole("textbox", { name: "Address" }), address);
 }
 
 /** New from data... with nothing chosen yet: one gray line with the way in (`#/data-page/empty`). */
@@ -155,14 +151,25 @@ export const UnmatchedRows: Story = pageStory(
 export const FileSettings: Story = pageStory(
     { intent: "new", files: [new File([TRANSFERS], "transfers.csv")] },
     async (canvas) => {
-        await userEvent.click(await canvas.findByRole("button", { name: /^File settings/ }));
+        await userEvent.click(await canvas.findByRole("button", { name: "More" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: "File settings" }));
         await within(document.body).findByRole("combobox", { name: "Format" });
     },
 );
 
-/** From a URL... under Tables "+", an address typed in (`#/data-page/url`). */
-export const Url: Story = pageStory({ intent: "new" }, async (canvas) => {
-    await enterUrl(canvas, "https://example.com/transfers.csv", false);
+/** Load options open beside "...": direction, what a higher weight means (`#/data-page/load-options`). */
+export const LoadOptions: Story = pageStory(
+    { intent: "new", files: [new File([TRANSFERS], "transfers.csv")] },
+    async (canvas) => {
+        await userEvent.click(await canvas.findByRole("button", { name: "More" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: "Load options" }));
+        await within(document.body).findByRole("radiogroup", { name: "Direction" });
+    },
+);
+
+/** From a URL... under Tables "+" beside a table, an address typed in (`#/data-page/url`). */
+export const Url: Story = pageStory({ intent: "new", files: [new File([ACCOUNTS], "account.csv")] }, async (canvas) => {
+    await enterUrl(canvas, "https://example.com/transfers.csv");
 });
 
 /** A file whose kind the element cannot tell: pick its format in File settings (`#/data-page/detect-none`). */
@@ -179,7 +186,11 @@ export const RefusedParse: Story = pageStory({ intent: "new", files: [new File([
 
 /** An address that cannot be fetched (`#/data-page/refused-fetch`). */
 export const RefusedFetch: Story = pageStory({ intent: "new" }, async (canvas) => {
-    await enterUrl(canvas, "https://example.invalid/no-such-file.csv", true);
+    // The empty page's own address field: its drop area is the way in until a table is read.
+    await userEvent.type(
+        await canvas.findByRole("textbox", { name: "URL" }),
+        "https://example.invalid/no-such-file.csv{Enter}",
+    );
     await canvas.findByRole("alert", {});
     // The picture shows where focus settles: on Load, which took it as the URL field closed (#9005).
     const load = canvas.getByRole("button", { name: "Load" });

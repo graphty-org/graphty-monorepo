@@ -2,8 +2,8 @@
  * @file A pulled edge (`EDGE_PULLED`, `PulledLineBatch`) draws the same pixels as the plain line
  * placed at the same two points, reads its ends from the row table so a move uploads no edge byte,
  * and draws nothing once either end's row has w = 0 (hidden, or not placed). The lean program
- * (`EDGE_PULLED_LEAN`: the piece's rectangle alone, 4 vertices and 6 indices, not the join template's
- * 14 and 30) draws the same pixels too, with multisampling and without. Design:
+ * (`EDGE_PULLED_LEAN`) draws the same pixels too, with multisampling and without; both draw a straight piece's
+ * rectangle alone, 6 corners, not the join template's 30, whose join triangles have no area there (#10057). Design:
  * `design/rendering/row-renderer.md`, section 4.3, stage 15, and `design/rendering/cosmos-gap.md`, G12.
  * `GRAPHTY_BROWSER_GPU=nvidia` runs it on the RTX, where the lean program's stray pixel was seen.
  */
@@ -158,12 +158,8 @@ describe("pulled edge lines", () => {
                         return [p, q];
                     };
                     const name = `seed ${String(seed)} ${JSON.stringify(look)}`;
-                    // The lean program draws a piece's rectangle alone: 6 corners, not the join template's 30.
-                    assert.strictEqual(
-                        pulled.mesh.subMeshes[0].verticesCount,
-                        EDGES * (lean ? 6 : 30),
-                        `${name}: corners drawn`,
-                    );
+                    // Either program draws a piece's rectangle alone: 6 corners, not the join template's 30 (#10057).
+                    assert.strictEqual(pulled.mesh.subMeshes[0].verticesCount, EDGES * 6, `${name}: corners drawn`);
                     // Drawn unindexed: no index list at all, on the CPU or the GPU (it was 120 B an edge).
                     assert.isTrue(pulled.mesh.isUnIndexed, `${name}: drawn unindexed`);
                     assert.strictEqual(pulled.mesh.getTotalIndices(), 0, `${name}: index list kept`);

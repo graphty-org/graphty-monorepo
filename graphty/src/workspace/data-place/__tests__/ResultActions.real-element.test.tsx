@@ -2,7 +2,7 @@
  * A result row's Run again and Copy items (#177), on the REAL graphty-element and Les Miserables:
  * each Copy item puts graphty-element's own form of the result on the clipboard, TSV at full
  * stored precision, and Run again with changes... opens Analyze on the result's algorithm, whose
- * Run adds a second result. The inspector's header "..." for a result holds the same items. Pin to
+ * Run adds a second result. The inspector's header "..." for a result holds none of them (one path). Pin to
  * report puts the result in the Export dialog's Report as a pinned item with the reader's note
  * (#177, #187).
  */
@@ -134,16 +134,16 @@ describe("a result row's Copy items", () => {
 });
 
 describe("the inspector's result view", () => {
-    it("holds the same Copy and Run again items in its header's ...", async () => {
-        const { session, id } = await withResult("pagerank");
-        const result = session.runs.get(id)?.result;
+    it("leaves the Copy, Pin and Run again items to the result's row: one path to each", async () => {
+        const { id } = await withResult("pagerank");
         await openResult(id);
 
-        await userEvent.click(page.getByRole("button", { name: "Measure actions", exact: true }));
-        await screen.findByRole("menuitem", { name: /^Run again with changes/ });
-        await userEvent.click(page.getByRole("menuitem", { name: /^Copy as TSV/ }));
+        const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
+        await inspector.findByRole("tab", { name: "Values" });
+        assert.isNull(inspector.queryByRole("button", { name: "Measure actions" }));
+        // The row's "..." still holds them.
+        await pick(id, "Copy as TSV");
         await screen.findByText("Copied as TSV");
-        assert.strictEqual(await navigator.clipboard.readText(), result?.toTsv());
     });
 
     it("heads an edge-set result (Kruskal) Edge set, not Groups, since it publishes no groups", async () => {
@@ -234,11 +234,11 @@ describe("a result row's Pin to report", () => {
 
         await pick(id, "Pin to report");
         await screen.findByText("Pinned to report");
-        // The inspector's header "..." for it now offers the way back.
-        await openResult(id);
-        await userEvent.click(page.getByRole("button", { name: "Measure actions", exact: true }));
-        await screen.findByRole("menuitem", { name: /^Unpin from report/ });
-        await userEvent.keyboard("{Escape}");
+        // The row's "..." now offers the way back.
+        await pick(id, "Unpin from report");
+        await screen.findByText("Unpinned from report");
+        await pick(id, "Pin to report");
+        await screen.findByText("Pinned to report");
 
         await userEvent.keyboard("{Control>}e{/Control}");
         const dialog = await screen.findByRole("dialog", { name: "Export" });

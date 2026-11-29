@@ -215,27 +215,31 @@ export function bodilessSlab(name: string, outline: readonly Point2[], depth: nu
  * @param pieces - The ring's pieces, from `borderRing`.
  * @param depth - How deep each piece is along z.
  * @param scene - The scene it belongs to.
+ * @param walls - False for a plate always turned to the camera (a shadow, underlay or overlay): its walls are seen
+ * edge-on, and an edge-on triangle's depth is so badly conditioned that a sliver of one wins the depth test through
+ * an opaque fill in front of it (issue #10704).
  * @returns The mesh.
  */
-export function ringSlab(name: string, pieces: readonly RingPiece[], depth: number, scene?: Scene): Mesh {
-    return ringBuilder(pieces, depth).build(name, scene);
+export function ringSlab(name: string, pieces: readonly RingPiece[], depth: number, scene?: Scene, walls = true): Mesh {
+    return ringBuilder(pieces, depth, walls).build(name, scene);
 }
 
 /**
  * A node border's geometry as {@link ringSlab} builds it, for a ring rebuilt in place.
  * @param pieces - The ring's pieces, from `borderRing`.
  * @param depth - How deep each piece is along z, centered on z = 0.
+ * @param walls - False for a plate without side walls ({@link ringSlab}).
  * @returns The geometry.
  */
-export function ringVertexData(pieces: readonly RingPiece[], depth: number): VertexData {
-    return ringBuilder(pieces, depth).data();
+export function ringVertexData(pieces: readonly RingPiece[], depth: number, walls = true): VertexData {
+    return ringBuilder(pieces, depth, walls).data();
 }
 
-function ringBuilder(pieces: readonly RingPiece[], depth: number): SlabBuilder {
+function ringBuilder(pieces: readonly RingPiece[], depth: number, walls: boolean): SlabBuilder {
     const slab = new SlabBuilder(-depth / 2, depth / 2);
 
     for (const piece of pieces) {
-        addRingPiece(slab, piece);
+        addRingPiece(slab, piece, walls);
     }
 
     return slab;
@@ -245,23 +249,28 @@ function ringBuilder(pieces: readonly RingPiece[], depth: number): SlabBuilder {
  * One ring piece's faces and walls.
  * @param slab - The slab being built.
  * @param piece - The piece.
+ * @param walls - Whether to wall it.
  */
-function addRingPiece(slab: SlabBuilder, piece: RingPiece): void {
+function addRingPiece(slab: SlabBuilder, piece: RingPiece, walls: boolean): void {
     const { inner, outer, closed } = piece;
     const steps = closed ? inner.length : inner.length - 1;
 
     for (let i = 0; i < steps; i++) {
         const j = (i + 1) % inner.length;
         slab.face(inner[i], outer[i], outer[j]);
-        slab.wall(outer[i], outer[j]);
+        if (walls) {
+            slab.wall(outer[i], outer[j]);
+        }
         // a corner cut square (`mitredEdges`) is the outline's one point twice: no second triangle, no inner wall
         if (inner[i][0] !== inner[j][0] || inner[i][1] !== inner[j][1]) {
             slab.face(inner[i], outer[j], inner[j]);
-            slab.wall(inner[j], inner[i]);
+            if (walls) {
+                slab.wall(inner[j], inner[i]);
+            }
         }
     }
 
-    if (!closed) {
+    if (!closed && walls) {
         slab.wall(inner[0], outer[0]);
         slab.wall(outer.at(-1) ?? outer[0], inner.at(-1) ?? inner[0]);
     }

@@ -579,8 +579,11 @@ describe("the Overview and the import of time", () => {
         });
 
         // The same years as plain numbers: Unit, Number.
-        await userEvent.click(await dataPlace().findByRole("combobox", { name: "Node time unit" }));
-        await userEvent.click(page.getByRole("option", { name: "Number", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Node time unit" }))
+                .getByText("Number", { exact: true }),
+        );
         await waitFor(() => {
             assert.equal(session.time.field?.nodes?.unit, "ordinal");
             assert.equal(readout(dock), "1995 - 2024");
@@ -632,8 +635,11 @@ describe("the Overview and the import of time", () => {
         const data = "source,target,began,ended\na,b,1,5\nb,c,2,3\n";
         await session.data.import({ type: "csv", config: { data }, name: "Steps" });
         await pickField("began");
-        await userEvent.click(await dataPlace().findByRole("combobox", { name: "Edge time unit" }));
-        await userEvent.click(page.getByRole("option", { name: "Number", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Edge time unit" }))
+                .getByText("Number", { exact: true }),
+        );
         const live = session;
         await waitFor(() => {
             assert.equal(live.time.field?.edges?.unit, "ordinal");

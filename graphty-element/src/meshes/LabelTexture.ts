@@ -1,4 +1,4 @@
-import type { ICanvas, ISize } from "@babylonjs/core";
+import type { ICanvas, ICanvasRenderingContext, ISize } from "@babylonjs/core";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
@@ -20,6 +20,11 @@ interface DynamicTextureFields {
  * The canvas the label draws on is unchanged: `getContext()` and {@link getSize} are the drawing's, as on any
  * dynamic texture, so what reads a label's drawing (its ink, its colors) reads the same thing at any zoom. Only
  * what is uploaded changes, and only after {@link showAt}.
+ *
+ * Once the smaller copy is uploaded, a texture with a {@link painter} lets go of the drawing's pixels (issue
+ * #10552): at the font's own pixels a drawing is about 128 KB, and 100,000 labels held 12 GB of them on the CPU
+ * after the copies the GPU draws from were made, until the page's browser closed. The drawing is painted again,
+ * the same pixels, whenever it is needed: a new copy size, an upload of the drawing itself, or `getContext()`.
  */
 export class LabelTexture extends DynamicTexture {
     /** The canvas the label is drawn on. Babylon's own `_canvas` is what is uploaded: this, or a smaller copy. */
@@ -33,6 +38,15 @@ export class LabelTexture extends DynamicTexture {
      * the label from that canvas itself (LabelAtlas), and the texture's own GPU copy is then left empty.
      */
     sink: ((canvas: ICanvas) => boolean) | null = null;
+    /**
+     * Paints the label on a canvas of this size; set, the drawing's pixels are let go once a smaller copy is
+     * uploaded, and painted again when they are needed. Null keeps the drawing for the texture's life.
+     */
+    painter: ((ctx: CanvasRenderingContext2D, width: number, height: number) => void) | null = null;
+    /** The drawing's size, kept while its pixels are let go. */
+    private readonly size: ISize;
+    /** Whether the drawing's pixels have been let go; see {@link painter}. */
+    private released = false;
 
     /**
      * Make the texture over the canvas the label is drawn on, uploaded whole until {@link showAt}.
@@ -43,6 +57,7 @@ export class LabelTexture extends DynamicTexture {
     constructor(name: string, drawing: ICanvas, scene: Scene) {
         super(name, drawing, scene, true);
         this.drawing = drawing;
+        this.size = { width: drawing.width, height: drawing.height };
     }
 
     /**
@@ -51,8 +66,56 @@ export class LabelTexture extends DynamicTexture {
      */
     override getSize(): ISize {
         // Babylon's constructor asks before `drawing` is set, when the drawing is all `_canvas` can be.
-        const drawing = (this.drawing as ICanvas | undefined) ?? this.fields()._canvas;
+        if ((this.size as ISize | undefined) !== undefined) {
+            return { ...this.size };
+        }
+        const drawing = this.fields()._canvas;
         return drawing ? { width: drawing.width, height: drawing.height } : super.getSize();
+    }
+
+    /**
+     * The drawing's context, its pixels painted again first if they were let go.
+     * @returns The context.
+     */
+    override getContext(): ICanvasRenderingContext {
+        this.regrow(true);
+        return super.getContext();
+    }
+
+    /**
+     * The drawing's context for painting the whole label afresh: given back at its size, but not painted again.
+     * @returns The context.
+     */
+    blankContext(): ICanvasRenderingContext {
+        this.regrow(false);
+        return super.getContext();
+    }
+
+    /**
+     * Give the drawing its pixels back, if they were let go.
+     * @param paint - Paint the label on them again.
+     */
+    private regrow(paint: boolean): void {
+        if (!this.released) {
+            return;
+        }
+        this.released = false;
+        this.drawing.width = this.size.width;
+        this.drawing.height = this.size.height;
+        if (paint) {
+            const context = this.drawing.getContext("2d") as unknown as CanvasRenderingContext2D;
+            this.painter?.(context, this.size.width, this.size.height);
+        }
+    }
+
+    /** Let go of the drawing's pixels, when the label can paint them again; see {@link painter}. */
+    private release(): void {
+        if (this.painter === null || this.released) {
+            return;
+        }
+        this.released = true;
+        this.drawing.width = 0;
+        this.drawing.height = 0;
     }
 
     /**
@@ -62,7 +125,10 @@ export class LabelTexture extends DynamicTexture {
      */
     showAt(size: ISize | null): boolean {
         const fields = this.fields();
-        const own = size === null || (size.width >= this.drawing.width && size.height >= this.drawing.height);
+        const own = size === null || (size.width >= this.size.width && size.height >= this.size.height);
+        if (own) {
+            this.regrow(true);
+        }
         const target = own ? this.drawing : this.copyAt(size);
         if (target === null || (target === fields._canvas && !this.resized)) {
             return false;
@@ -121,12 +187,15 @@ export class LabelTexture extends DynamicTexture {
      */
     override update(invertY?: boolean, premulAlpha = false, allowGPUOptimization = false): void {
         const shown = this.fields()._canvas;
-        if (shown !== null && shown !== this.drawing) {
+        const copied = shown !== null && shown !== this.drawing;
+        this.regrow(true);
+        if (copied) {
             const context = shown.getContext("2d") as CanvasRenderingContext2D;
             context.clearRect(0, 0, shown.width, shown.height);
             context.imageSmoothingEnabled = true;
             context.imageSmoothingQuality = "high";
             context.drawImage(this.drawing as unknown as CanvasImageSource, 0, 0, shown.width, shown.height);
+            this.release();
         }
 
         if (shown !== null && this.sink?.(shown) === true) {
@@ -151,10 +220,11 @@ export class LabelTexture extends DynamicTexture {
         return shown !== null && shown !== this.drawing;
     }
 
-    /** Dispose the texture, and empty the smaller copy it uploads; the drawing is the label's. */
+    /** Dispose the texture, and empty the smaller copy it uploads and the drawing. */
     override dispose(): void {
         const shown = this.copy;
         super.dispose();
+        this.release();
         if (shown !== null) {
             shown.width = 0;
             shown.height = 0;

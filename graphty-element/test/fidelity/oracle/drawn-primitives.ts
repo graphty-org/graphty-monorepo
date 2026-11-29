@@ -873,6 +873,12 @@ export function drawnPrimitives(
         }
         const d = drawn.nodes.get(n.id);
         const inset = d === undefined ? 0 : 2 * borderInset(d);
+        // up the screen, the inset the scene added to the node's height (a polygon's fill is drawn in further up than
+        // across: `sceneNode`'s `sizeUp`)
+        const insetUp = d === undefined ? 0 : 2 * (d.insetYPx ?? borderInset(d));
+        // the node's size less the border's own inset on each side: a polygon's drawn-in fill is further in than that
+        // (a star's arms thin to points), but its outline, which the oracle's is judged against, is where it was
+        const drawnIn = d?.drawnInPx === undefined ? null : 2 * d.drawnInPx;
         const ownLabel = n.label?.visible === true && d?.label ? textOf(d.label) : null;
         const rule = d?.label?.sizeRule;
         const sized =
@@ -918,7 +924,7 @@ export function drawnPrimitives(
         // a line waving round the node is as thick as it is drawn, in a ring as wide as the border
         const waved = split ? null : (d?.border?.lineWidthPx ?? null);
         // a figure's outline in halves of its fill from its center, as the oracle's side reads its own (`figureOf`)
-        const [hw, hh] = [(n.w - inset - gap) / 2, (n.h - inset - gap) / 2];
+        const [hw, hh] = [(n.w - inset - gap) / 2, (n.h - insetUp - gap) / 2];
         const unit = ([x, y]: readonly [number, number]): Pt => [(x - n.x) / hw, (y - n.y) / hh];
         const figure = hw > 0 && hh > 0 ? d?.figure?.map(([a, b]): [Pt, Pt] => [unit(a), unit(b)]) : undefined;
         // a node drawn as its picture alone, with no fill and no border (yEd's image and SVG nodes), is read by its
@@ -929,8 +935,8 @@ export function drawnPrimitives(
             cx: n.x,
             cy: n.y,
             // the fill, which graphty's border rings from outside (the scene's size takes the inset back)
-            w: n.w - inset - gap,
-            h: n.h - inset - gap,
+            w: n.w - (drawnIn ?? inset) - gap,
+            h: n.h - (drawnIn ?? insetUp) - gap,
             shape: pictureOnly ? "rect" : (SHAPES[n.shape] ?? "other"),
             fill: fill === null ? null : gradientFill(fill, n.fillOpacity, d?.gradient === true ? d.ramp : null, n),
             stroke:

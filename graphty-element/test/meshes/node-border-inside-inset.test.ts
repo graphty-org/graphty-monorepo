@@ -9,6 +9,7 @@ import { afterEach, assert, beforeEach, test } from "vitest";
 
 import { MeshCache } from "../../src/meshes/MeshCache";
 import { NodeMesh } from "../../src/meshes/NodeMesh";
+import { labelBoxOf } from "../../src/meshes/NodeShapeGeometry";
 import { flatShapeOutline, insetOutline } from "../../src/meshes/shapeOutlines";
 
 type P = [number, number];
@@ -234,3 +235,41 @@ for (const type of ["star", "vee", "triangle"] as const) {
         assert.isAtMost(within, tolerance, `${type} outer border reaches ${within.toFixed(3)} inside its outline`);
     });
 }
+
+// a file's style carries its program's wave settings on every border (Cytoscape's waveAmplitude on a solid one): a
+// solid ring that took them for a wave was drawn round the shape scaled to its fill's box, wider than its width along a
+// wide diamond's or triangle's slanted sides (issue #10535)
+for (const type of ["diamond", "triangle", "hexagon"] as const) {
+    test(`a solid inside border on a wide ${type} draws the same ring whatever wave settings it carries`, () => {
+        const shape = { type, size: 10, width: 10, height: 5, sizeMode: "uniform" as const };
+        const plain = { width: 0.0833, position: "inside" as const, style: "solid" as const };
+        const carried = { ...plain, waveAmplitude: 1.67, wavePeriod: 3.33 };
+        const ringOf = (border: typeof plain, id: string): P[] => {
+            const options = { styleId: `${id}-${type}`, is2D: true, size: 10 };
+            const fill = NodeMesh.create(cache, options, { shape, border }, scene);
+            const ring = NodeMesh.createBorder(cache, options, { shape, border }, fill, scene);
+            assert.exists(ring);
+            return vertices(ring);
+        };
+        const want = ringOf(plain, "solid");
+        const got = ringOf(carried, "solid-wave-settings");
+        assert.strictEqual(got.length, want.length);
+        const off = Math.max(...got.map((p, i) => Math.hypot(p[0] - want[i][0], p[1] - want[i][1])));
+        assert.isAtMost(off, 1e-6, `${type} ring moved ${off.toFixed(4)} with the wave settings`);
+    });
+}
+
+// a triangle drawn in round its incenter sits low in its box: its label is still placed against a box centered on the
+// node, as the program centers it, not against the fill's own box (issue #10643)
+test("a triangle's label box stays centered on the node when an inside border draws its fill in", () => {
+    const shape = { type: "triangle" as const, size };
+    const border = { width, position: "inside" as const };
+    const fill = NodeMesh.create(cache, { styleId: "label-box-triangle", is2D: true, size }, { shape, border }, scene);
+    const ys = vertices(fill).map(([, y]) => y);
+    assert.isAbove(Math.abs(Math.max(...ys) + Math.min(...ys)), tolerance, "the drawn-in fill is off center");
+
+    const box = labelBoxOf(fill instanceof InstancedMesh ? fill.sourceMesh : (fill as Mesh));
+    assert.exists(box);
+    assert.approximately(box.min.y + box.max.y, 0, 1e-6);
+    assert.approximately(box.min.x + box.max.x, 0, 1e-6);
+});

@@ -488,6 +488,9 @@ interface GradientColor {
 export class NodeMesh {
     // Shared with every other copy of graphty-element on the page, so a shape registered through
     // one reaches them all; each copy still builds its own built-ins with its own Babylon.js.
+    /** A solid's drawn width, height and depth at size 1 when it keeps its own proportions, by shape type. */
+    private static readonly ownExtents = new Map<string, { x: number; y: number; z: number }>();
+
     private static readonly shapeCreators = new SharedImplementationMap<ShapeCreator>("shape");
 
     static {
@@ -1005,6 +1008,41 @@ export class NodeMesh {
             isFlatShape(shape.type ?? "") ||
             this.hasExplicitExtent(shape)
         );
+    }
+
+    /**
+     * A node's shape block with the width, height and depth it draws at when it keeps its own proportions
+     * (`isFitted` false), in the units of its size: a sphere of size 6 is 6 across, so 4 units at
+     * NODE_EXTENT_PER_SIZE. A node that grows to hold its label (`shape.labelFit`) grows from these, as naming
+     * its size as its width and height drew it 1.5 times larger (#10703).
+     * @param shape - The node's shape block, or none.
+     * @param scene - A scene to build the solid in once, to read its own size.
+     * @returns The shape with its extents named, or the shape itself when it is fitted or its creator is unknown.
+     * @internal
+     */
+    static ownExtentShape(shape: NodeStyleConfig["shape"], scene: Scene): NodeStyleConfig["shape"] {
+        const type = shape?.type;
+        if (shape === undefined || type === undefined || this.isFitted(shape)) {
+            return shape;
+        }
+
+        let own = this.ownExtents.get(type);
+        if (own === undefined) {
+            const creator = this.shapeCreators.get(type);
+            if (!creator) {
+                return shape;
+            }
+
+            const mesh = creator(1, scene, shape.detail);
+            mesh.refreshBoundingInfo();
+            const { extendSize } = mesh.getBoundingInfo().boundingBox;
+            own = { x: 2 * extendSize.x, y: 2 * extendSize.y, z: 2 * extendSize.z };
+            mesh.dispose();
+            this.ownExtents.set(type, own);
+        }
+
+        const k = Math.max(shape.size ?? 0, MIN_NODE_SIZE) / NODE_EXTENT_PER_SIZE;
+        return { ...shape, width: own.x * k, height: own.y * k, depth: own.z * k };
     }
 
     /**
@@ -2328,6 +2366,7 @@ export class NodeMesh {
      */
     static registerShapeCreator(type: string, creator: ShapeCreator): void {
         this.shapeCreators.set(type, creator);
+        this.ownExtents.delete(type);
     }
 
     private static createBox(size: number, scene?: Scene): Mesh {

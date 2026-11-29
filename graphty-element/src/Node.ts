@@ -3387,13 +3387,15 @@ export class Node implements ModelUser {
         const drawn = table === null ? null : layoutLabelTable(table, measure, picture);
         const box = drawn ?? measure(text);
         const held = heldPicture(o, picture);
-        const extent = labelFitExtent(shape, box, held) ?? imageAspectExtent(shape, held);
-        const own = shape?.size ?? 0;
-        const width = Number((extent?.width ?? shape?.width ?? own).toPrecision(6));
-        const height = Number((extent?.height ?? shape?.height ?? own).toPrecision(6));
+        // a solid drawn at its own proportions is as large as it draws, not as a fitted node of its size (#10703)
+        const least = NodeMesh.ownExtentShape(shape, scene);
+        const extent = labelFitExtent(least, box, held) ?? imageAspectExtent(least, held);
+        const own = least?.size ?? 0;
+        const width = Number((extent?.width ?? least?.width ?? own).toPrecision(6));
+        const height = Number((extent?.height ?? least?.height ?? own).toPrecision(6));
         this.fittedFor = { text, label: cloneDeep(label) };
         this.fittedExtent = extent === null ? null : { width, height };
-        let style: DecoratedStyle = extent === null ? o : { ...o, shape: { ...shape, width, height } };
+        let style: DecoratedStyle = extent === null ? o : { ...o, shape: { ...least, width, height } };
         let key = extent === null ? meshKey : `${meshKey}|fit:${width}x${height}`;
         if (drawn !== null) {
             // a node that does not grow round its table draws it smaller to fit inside, when the table asks

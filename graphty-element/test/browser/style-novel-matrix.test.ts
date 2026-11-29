@@ -26,6 +26,7 @@ import { commands, page } from "vitest/browser";
 import type { Graphty } from "../../index.js";
 import type { LayerSpec } from "../../src/catalog/types";
 import { operationQueueOf, renderManagerOf } from "../../src/Graph";
+import { dataManagerInternals } from "../../src/managers/DataManager";
 import { convexHull } from "../../src/meshes/shapeOutlines";
 import { DEFAULT_NODE_SCREEN_REFERENCE } from "../../src/render/nodeSizeSpace";
 import { captureCanvas } from "../helpers/frame-recorder";
@@ -449,13 +450,19 @@ async function readFrame(m: Mounted): Promise<Frame> {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A node's fields.
+ * A node's fields, building none: under `render-path="batched"` a row a batch draws may have no Node, and asking the
+ * node map for it builds one, with a mesh of its own parked where no frame drew it (issue #10684).
  * @param m - The element.
  * @param id - The node.
  * @returns Its fields, or undefined when it has no Node.
  */
 function nodeOf(m: Mounted, id: string): NodeFields | undefined {
-    return m.element.graph.getDataManager().nodes.get(id) as unknown as NodeFields | undefined;
+    for (const node of dataManagerInternals.builtNodes(m.element.graph.getDataManager())) {
+        if (node.id === id) {
+            return node as unknown as NodeFields;
+        }
+    }
+    return undefined;
 }
 
 /**

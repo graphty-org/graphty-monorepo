@@ -11,7 +11,7 @@ export default {
     id: "legend-and-why",
     ...BANK_CLIP,
     chapter: MORE,
-    caption: "Every style, explained",
+    caption: "Click a node, see what styled it",
     async setup(h) {
         const { page } = h;
         await bankCase(h);

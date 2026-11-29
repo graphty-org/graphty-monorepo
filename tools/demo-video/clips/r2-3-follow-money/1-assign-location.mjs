@@ -30,7 +30,7 @@ async function addRole(h, role) {
 export default {
     id: "assign-location",
     ...MONEY_CLIP,
-    caption: "Set each account's location",
+    caption: "Map nodes from latitude and longitude",
     async setup(h) {
         const { page } = h;
         await moneyCase(h);

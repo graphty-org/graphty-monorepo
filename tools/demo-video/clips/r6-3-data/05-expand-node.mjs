@@ -24,7 +24,7 @@ const DEMO = "movies"; // Neo4j's public demo: database, user and password are a
 export default {
     id: "data-expand-node",
     chapter: 8,
-    caption: "Expand a node from the server",
+    caption: "Pull in a node's neighbors on demand",
     async setup(h) {
         const { page } = h;
         const form = await networkForm(h, "Neo4j");

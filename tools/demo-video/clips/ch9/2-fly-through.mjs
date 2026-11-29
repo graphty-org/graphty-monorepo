@@ -16,7 +16,7 @@ const STOPS = [
 export default {
     id: "fly-through",
     chapter: 9,
-    caption: "Make a fly-through video of your graph.",
+    caption: "Record a fly-through video",
     dataset: "Les Miserables",
     async setup(h) {
         const { page } = h;

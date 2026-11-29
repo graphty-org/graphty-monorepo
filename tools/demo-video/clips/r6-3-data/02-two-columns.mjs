@@ -8,7 +8,7 @@ import { flat, pickLayout, REST, setTransition } from "./data.js";
 export default {
     id: "data-two-columns",
     chapter: 4,
-    caption: "Two kinds of nodes, two columns",
+    caption: "Two kinds of nodes, side by side",
     dataset: "Davis Southern Women",
     async setup(h) {
         await runAnalysis(h, "Bipartite", "Bipartite matching");

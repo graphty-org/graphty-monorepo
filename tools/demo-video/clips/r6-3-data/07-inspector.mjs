@@ -12,7 +12,7 @@ const EMPTY = { x: 1440, y: 860, width: 120, height: 60 };
 export default {
     id: "data-inspector",
     chapter: 8,
-    caption: "Counts and spread, then one node",
+    caption: "Size up the network, then one node",
     dataset: "Les Miserables",
     async setup(h) {
         const { page } = h;

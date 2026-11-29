@@ -9,7 +9,7 @@ export default {
     id: "drag-to-pin",
     ...ALZ_CLIP,
     chapter: MORE,
-    caption: "Drag a node to pin it",
+    caption: "Drag a node to see its links",
     async setup(h) {
         await alzLouvain(h);
         await hideLegend(h.page); // the drop corner is under it otherwise

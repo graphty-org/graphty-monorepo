@@ -14,8 +14,8 @@
 // behind Shenzhen, its look coming round onto the route; and it flies the route like an airplane -- riding beside it and looking along its line
 // ahead, faster and faster, each airport coming up along the line and sweeping by large beside it,
 // never through one, turning after each, banking gently -- and bends onto San Francisco right
-// after Manila, easing into a close-up on it, at its place on the globe (the route's line faded
-// before it), San Francisco a small plain red ball already exactly the globe's airports' size in the
+// after Manila, easing into a close-up on it, at its place on the globe (the route's line drawn
+// until the dissolve), San Francisco a small plain red ball already exactly the globe's airports' size in the
 // world (GLOBE_SIZE), large on screen only because the camera comes near (CLOSE).
 // The cut dissolves the earth in behind it (tmp/demo-video/intros/growth/shots.md), and the camera
 // pulls back from it, starting within the dissolve, in one long eased move to the whole globe
@@ -154,11 +154,11 @@ const APPROACH_SLOW = (4.8 * HUSH_SLOW) / 3.1;
  */
 const FLY = S(4200);
 /**
- * The stretch of the flight the route's line fades over (take ms before the flight's end: from
- * 2 s of output before the close-up to 1.1 s before, before the line could streak past the lens),
- * played FADE_SLOW times slower in the take (stretch); cuts/intro-growth.json plays it FADE_SLOW
- * times faster, from mark close minus (FADE length x FADE_SLOW + FADE[1]) of take (11.4 s) to mark
- * close minus FADE[1] (3.3 s).
+ * A stretch of the flight (take ms before the flight's end: from 2 s of output before the close-up
+ * to 1.1 s before) played FADE_SLOW times slower in the take (stretch), where the route's line once
+ * faded; kept so the take's marks, and the music fitted to them, stay where they are;
+ * cuts/intro-growth.json plays it FADE_SLOW times faster, from mark close minus (FADE length x
+ * FADE_SLOW + FADE[1]) of take (11.4 s) to mark close minus FADE[1] (3.3 s).
  */
 const FADE = [S(2000), S(1100)];
 const FADE_SLOW = 3;
@@ -338,9 +338,6 @@ const reveal = (spot, europe, o = {}) =>
  * @returns the channels
  */
 const plainEdges = (color, width) => ({ "edge.color": color, "edge.arrowHead": "none", "edge.width": width });
-
-/** The route's line gone: no shader (its packets draw at any opacity, defects.md 21), opacity 0. */
-const LINE_OFF = { ...plainEdges(ROUTE_RED, 2), "edge.opacity": 0 };
 
 export default {
     id: "growth-world",
@@ -743,7 +740,7 @@ export default {
         // place in this drawing (where the globe will put it is only known once it is up; plan
         // measured its surface point, near enough for the dissolve's first moments). The approach
         // is played APPROACH_SLOW times slower (the cut plays the hush that much faster than the
-        // flight), then the line's fade FADE_SLOW times slower (stretch); and the airports near
+        // flight), then the FADE stretch FADE_SLOW times slower; and the airports near
         // its lens (nearLens)
         // where the orbit has the camera, what it looks at and how it moves (take units a second)
         const cam = await onElement(h, () => {
@@ -810,11 +807,7 @@ export default {
         });
         // ---- the flight: the camera leaves its orbit and closes in on Shenzhen, then flies the
         // route to San Francisco, gathering speed, looking along it, and comes into the close-up,
-        // creeping in; the route's line fades as the camera closes on San Francisco, so it never
-        // stabs into the lens
-        // (that fade's stretch played slower: its style updates' stalls stay under an output frame,
-        // defects.md 5)
-        const flownAt = Date.now();
+        // creeping in, the route's line drawn all the way in
         const flown = meanwhile(
             playPoses(
                 h,
@@ -905,24 +898,9 @@ export default {
                 set: { ...SCENE, ...END_LOOK, "node.size": SIZE_3D },
             }),
         };
-        // the route's line fades over FADE before the close-up (the take plays that stretch
-        // FADE_SLOW times slower), then goes (its packets' shader draws at any opacity, defects.md
-        // 21), so it never streaks past the lens as the camera closes on San Francisco; the other
-        // airports stay, to fade with the dissolve
-        const faded = meanwhile(
-            (async () => {
-                await h.pause(Math.max(0, flownAt + fade[0] - Date.now()));
-                await tween(
-                    h,
-                    route.edges,
-                    routeLine(1, ROUTE_WIDTH[0]),
-                    routeLine(0, 2),
-                    (FADE[0] - FADE[1]) * FADE_SLOW - 900,
-                    450,
-                );
-                await onElement(h, (el, [id, set]) => el.session.styles.update(id, { set }), [route.edges, LINE_OFF]);
-            })(),
-        );
+        // the route's line stays fully drawn through the arrival and the hold on San Francisco, and
+        // leaves only with the cut's dissolve to the globe (an earlier fade left the line gone ~0.8 s
+        // before San Francisco was in focus); it is removed in the cut-away below
         h.mark("route");
         // the route's airports out of the lantern's layer: a lantern near the lens fills the frame
         await onElement(h, (el, [id, nodes]) => el.session.styles.update(id, { selector: { match: "ids", nodes } }), [
@@ -951,7 +929,6 @@ export default {
             ),
         ]);
         const sfRoutes = await dark;
-        await faded;
         await flown;
         // ---- the globe: switched to in one frame (it cannot fade in, defects.md 8: the cut
         // dissolves from the plate before to the plate after), the camera put on San Francisco's place

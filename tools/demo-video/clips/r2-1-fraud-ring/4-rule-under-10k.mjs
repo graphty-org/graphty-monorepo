@@ -5,7 +5,7 @@ import { BANK_CLIP, bank2D, typeInFind } from "./bank.js";
 export default {
     id: "rule-under-10k",
     ...BANK_CLIP,
-    caption: "Find payments of $9,000 or more",
+    caption: "Type a rule to find matching edges",
     async setup(h) {
         await bank2D(h); // one node color: selecting comes before algorithms
         await h.park({ x: 600, y: 420 });

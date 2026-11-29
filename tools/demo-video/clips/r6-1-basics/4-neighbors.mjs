@@ -9,7 +9,7 @@ const at = {};
 export default {
     id: "basics-neighbors",
     ...BASICS_DATA,
-    caption: "Click a node, then light its neighbors",
+    caption: "Click a node to see its connections",
     async setup(h) {
         // red first: after the layout form the fill menu offered no Solid (the Selected layer is
         // filled where probe 7 filled it: before the layout)

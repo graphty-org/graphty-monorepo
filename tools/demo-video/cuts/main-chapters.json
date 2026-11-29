@@ -1,7 +1,7 @@
 {
     "name": "main-chapters",
     "title": "Main video: chapters (no intro)",
-    "note": "The 14 chapters of the main demo video, silent; the intro is joined in front separately.",
+    "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately.",
     "crossfadeMs": 400,
     "music": null,
     "sections": [
@@ -9,19 +9,14 @@
             "marker": "The basics",
             "name": {
                 "number": 1,
-                "title": "The basics"
+                "title": "The basics",
+                "subtitle": "Open a network, explore it, save it"
             },
             "items": [
                 {
                     "clip": "basics-open-sample",
                     "at": ["opened", 0.1],
-                    "seconds": 3
-                },
-                {
-                    "clip": "basics-toolbar",
-                    "at": ["tour", 0],
-                    "seconds": 3.6,
-                    "speed": 2
+                    "seconds": 4
                 },
                 {
                     "clip": "basics-circle",
@@ -32,16 +27,16 @@
                     "clip": "basics-neighbors",
                     "at": ["clicked", -0.4],
                     "seconds": 3.3,
-                    "dropMarks": ["clicked", 0.6, "neighbors lit", -1.0]
+                    "dropMarks": ["clicked", 0.6, "neighbors lit", -1]
                 },
                 {
                     "clip": "basics-communities",
-                    "at": ["communities colored", -3.0],
+                    "at": ["communities colored", -3],
                     "seconds": 3.6
                 },
                 {
                     "clip": "basics-bigger",
-                    "at": ["bigger", -2.0],
+                    "at": ["bigger", -2],
                     "seconds": 3.2
                 },
                 {
@@ -63,10 +58,11 @@
             ]
         },
         {
-            "marker": "Styles",
+            "marker": "Style by your data",
             "name": {
                 "number": 2,
-                "title": "Styles"
+                "title": "Style by your data",
+                "subtitle": "Let color, size and shape show meaning"
             },
             "items": [
                 {
@@ -89,19 +85,13 @@
                 {
                     "clip": "styles-shapes-3d",
                     "at": ["spheres", -1.2],
-                    "seconds": 4.0,
+                    "seconds": 4,
                     "dropMarks": ["spheres", 0.8, "knots", -1.4]
                 },
                 {
                     "clip": "labels",
                     "at": ["widths", -1.8],
                     "seconds": 3
-                },
-                {
-                    "clip": "styles-edge-lines",
-                    "at": ["zigzags", -1.2],
-                    "seconds": 4.0,
-                    "dropMarks": ["zigzags", 0.8, "arrows", -1.5]
                 },
                 {
                     "clip": "styles-edge-labels",
@@ -117,61 +107,27 @@
                     "clip": "legend-and-why",
                     "at": ["why shown", -1.5],
                     "seconds": 3
-                }
-            ]
-        },
-        {
-            "marker": "Create and load styles",
-            "name": {
-                "number": 3,
-                "title": "Create and load styles"
-            },
-            "items": [
+                },
                 {
                     "clip": "rule-under-10k",
                     "at": ["transfers highlighted", -1.6],
-                    "seconds": 3,
-                    "caption": "Pick nodes with a rule"
-                },
-                {
-                    "clip": "point-out-group",
-                    "at": ["ring red", -1.6],
-                    "seconds": 3,
-                    "caption": "The picked nodes become a layer"
+                    "seconds": 3
                 },
                 {
                     "clip": "bulk-style",
                     "at": ["16 restyled", -1.6],
-                    "seconds": 3,
-                    "caption": "Restyle many nodes at once"
-                },
-                {
-                    "clip": "styles-save",
-                    "at": ["saved", -1.5],
-                    "seconds": 2.6
-                },
-                {
-                    "clip": "styles-drop",
                     "seconds": 3
-                },
-                {
-                    "clip": "styles-recipes",
-                    "seconds": 3.5
                 }
             ]
         },
         {
-            "marker": "Layouts",
+            "marker": "Arrange your network",
             "name": {
-                "number": 4,
-                "title": "Layouts"
+                "number": 3,
+                "title": "Arrange your network",
+                "subtitle": "Layouts that reveal groups and structure"
             },
             "items": [
-                {
-                    "clip": "list-of-layouts",
-                    "at": ["applied", -1.5],
-                    "seconds": 3
-                },
                 {
                     "clip": "data-tree",
                     "at": ["applied", -0.4],
@@ -185,20 +141,12 @@
                 {
                     "clip": "steps-from-one",
                     "at": ["applied", -0.5],
-                    "seconds": 3,
-                    "caption": "Arranged by steps from Valjean"
-                },
-                {
-                    "clip": "ring-per-group",
-                    "at": ["applied", -0.5],
-                    "seconds": 3,
-                    "caption": "Each group on its own ring"
+                    "seconds": 3
                 },
                 {
                     "clip": "intro-morph",
                     "at": ["circle", -0.5],
-                    "seconds": 3,
-                    "caption": "Glide from one layout to the next"
+                    "seconds": 3
                 },
                 {
                     "clip": "drag-to-pin",
@@ -207,16 +155,17 @@
                 },
                 {
                     "clip": "fly-to-group",
-                    "at": ["turning", -2.2],
-                    "seconds": 3
+                    "seconds": 3,
+                    "from": 2.1
                 }
             ]
         },
         {
-            "marker": "Algorithms",
+            "marker": "Analyze",
             "name": {
-                "number": 5,
-                "title": "Algorithms"
+                "number": 4,
+                "title": "Analyze",
+                "subtitle": "Find key nodes, groups and paths"
             },
             "items": [
                 {
@@ -228,34 +177,31 @@
                 {
                     "clip": "size-by-importance",
                     "at": ["sized", -1.5],
-                    "seconds": 3,
-                    "caption": "The most important nodes grow largest"
+                    "seconds": 3
                 },
                 {
                     "clip": "shortest-path",
                     "at": ["path drawn", -1.6],
-                    "seconds": 3.5,
-                    "caption": "The route between two nodes lights up"
+                    "seconds": 3.5
                 },
                 {
                     "clip": "what-holds-it",
                     "at": ["impact shown", -1.5],
-                    "seconds": 3,
-                    "caption": "Remove one node, see what falls apart"
+                    "seconds": 3
                 },
                 {
                     "clip": "who-comes-first",
                     "at": ["sorted", -1.5],
-                    "seconds": 3,
-                    "caption": "Rank nodes by an algorithm's score"
+                    "seconds": 3
                 }
             ]
         },
         {
             "marker": "Present and share",
             "name": {
-                "number": 6,
-                "title": "Present and share"
+                "number": 5,
+                "title": "Present and share",
+                "subtitle": "Show others what you found"
             },
             "items": [
                 {
@@ -267,12 +213,11 @@
                 {
                     "clip": "fly-through",
                     "at": ["exported", -1.5],
-                    "seconds": 3,
-                    "caption": "Record a fly-through video"
+                    "seconds": 3
                 },
                 {
                     "clip": "path-moves",
-                    "at": ["comets", -1.0],
+                    "at": ["comets", -1],
                     "seconds": 2.5
                 },
                 {
@@ -283,16 +228,16 @@
                 {
                     "clip": "send-project",
                     "at": ["case open", -1.8],
-                    "seconds": 3,
-                    "caption": "Send the project to a colleague"
+                    "seconds": 3
                 }
             ]
         },
         {
             "marker": "Big graphs",
             "name": {
-                "number": 7,
-                "title": "Big graphs"
+                "number": 6,
+                "title": "Big graphs",
+                "subtitle": "Tens of thousands of nodes, still readable"
             },
             "items": [
                 {
@@ -302,12 +247,7 @@
                 },
                 {
                     "clip": "fifty-thousand",
-                    "caption": "Make one with 50,000 nodes",
-                    "seconds": 3
-                },
-                {
-                    "clip": "blend-glow",
-                    "at": ["blended", -1.5],
+                    "caption": "No big network? Generate 50,000 nodes",
                     "seconds": 3
                 },
                 {
@@ -318,10 +258,11 @@
             ]
         },
         {
-            "marker": "Data management",
+            "marker": "Your data",
             "name": {
-                "number": 8,
-                "title": "Data management"
+                "number": 7,
+                "title": "Your data",
+                "subtitle": "Open, clean, filter, join and export"
             },
             "items": [
                 {
@@ -336,18 +277,14 @@
                     "dropMarks": ["opened", -0.3, "saved positions", -0.8]
                 },
                 {
-                    "clip": "opens-looking-same",
-                    "seconds": 3
-                },
-                {
                     "clip": "data-graph-query",
-                    "at": ["load", -1.0],
+                    "at": ["load", -1],
                     "seconds": 3.5,
                     "dropMarks": ["load", 0.4, "drawn", -0.6]
                 },
                 {
                     "clip": "data-expand-node",
-                    "at": ["expanded", -3.0],
+                    "at": ["expanded", -3],
                     "seconds": 3.5
                 },
                 {
@@ -362,17 +299,17 @@
                 },
                 {
                     "clip": "data-clean-up",
-                    "at": ["fixed", -3.0],
+                    "at": ["fixed", -3],
                     "seconds": 3.2
                 },
                 {
                     "clip": "data-filter",
-                    "at": ["filtered", -2.0],
+                    "at": ["filtered", -2],
                     "seconds": 3.2
                 },
                 {
                     "clip": "combine-data",
-                    "caption": "Join a second file on a shared column",
+                    "caption": "Join a second file to your nodes",
                     "seconds": 3.5
                 },
                 {
@@ -384,10 +321,11 @@
             ]
         },
         {
-            "marker": "Advanced styling",
+            "marker": "Make it look your way",
             "name": {
-                "number": 9,
-                "title": "Advanced styling"
+                "number": 8,
+                "title": "Make it look your way",
+                "subtitle": "Models, materials and lighting for show"
             },
             "items": [
                 {
@@ -397,7 +335,7 @@
                 },
                 {
                     "clip": "advanced-own-model",
-                    "at": ["ducks", -2.0],
+                    "at": ["ducks", -2],
                     "seconds": 3.5
                 },
                 {
@@ -412,21 +350,17 @@
                 },
                 {
                     "clip": "advanced-background-light",
-                    "at": ["studio", -2.0],
-                    "seconds": 3
-                },
-                {
-                    "clip": "advanced-moving-edges",
-                    "at": ["flowing", -1.6],
+                    "at": ["studio", -2],
                     "seconds": 3
                 }
             ]
         },
         {
-            "marker": "Use AI",
+            "marker": "Ask AI",
             "name": {
-                "number": 10,
-                "title": "Use AI"
+                "number": 9,
+                "title": "Ask AI",
+                "subtitle": "Change the graph by asking in words"
             },
             "items": [
                 {
@@ -442,50 +376,32 @@
                     "dropMarks": ["sent", 0.5, "answered", -0.5]
                 },
                 {
-                    "clip": "advanced-provider",
-                    "at": ["masked", -2.0],
-                    "seconds": 2.6
-                },
-                {
                     "clip": "advanced-say-and-point",
                     "dropMarks": ["heard", 0.8, "path", -0.8],
                     "ramp": [
                         [0.6, 2.5],
                         [6.4, 2]
                     ],
-                    "to": ["path", 1.0]
-                }
-            ]
-        },
-        {
-            "marker": "VR and AR",
-            "name": {
-                "number": 11,
-                "title": "VR and AR"
-            },
-            "items": [
-                {
-                    "clip": "ar-vr",
-                    "seconds": 5
+                    "to": ["path", 1]
                 }
             ]
         },
         {
             "marker": "Maps and globes",
             "name": {
-                "number": 12,
-                "title": "Maps and globes"
+                "number": 10,
+                "title": "Maps and globes",
+                "subtitle": "Put nodes where they are in the world"
             },
             "items": [
                 {
                     "clip": "assign-location",
                     "at": ["location set", -1.5],
-                    "seconds": 2.5,
-                    "caption": "Set each node's location"
+                    "seconds": 2.5
                 },
                 {
                     "clip": "data-place-names",
-                    "at": ["applied", -1.0],
+                    "at": ["applied", -1],
                     "seconds": 3.5
                 },
                 {
@@ -496,47 +412,24 @@
                 },
                 {
                     "clip": "flat-map",
-                    "at": ["flat", -1.0],
+                    "at": ["flat", -1],
                     "seconds": 2.6,
                     "caption": "One key flattens the globe"
                 },
                 {
                     "clip": "map-styles",
-                    "at": ["NASA Blue Marble", -1.0],
-                    "seconds": 4.0,
-                    "dropMarks": ["NASA Blue Marble", 1.0, "OpenTopoMap", -1.2]
+                    "at": ["NASA Blue Marble", -1],
+                    "seconds": 4,
+                    "dropMarks": ["NASA Blue Marble", 1, "OpenTopoMap", -1.2]
                 }
             ]
         },
         {
-            "marker": "Over time",
+            "marker": "Keyboard and camera",
             "name": {
-                "number": 13,
-                "title": "Over time"
-            },
-            "items": [
-                {
-                    "clip": "timeline",
-                    "seconds": 3,
-                    "caption": "Dates become a timeline"
-                },
-                {
-                    "clip": "press-play",
-                    "seconds": 3.5,
-                    "caption": "Press play: edges appear in order"
-                },
-                {
-                    "clip": "biggest-team-up",
-                    "caption": "A network grows year by year",
-                    "seconds": 3
-                }
-            ]
-        },
-        {
-            "marker": "Hotkeys and camera",
-            "name": {
-                "number": 14,
-                "title": "Hotkeys and camera"
+                "number": 11,
+                "title": "Keyboard and camera",
+                "subtitle": "Move faster with keys and saved views"
             },
             "items": [
                 {
@@ -553,21 +446,17 @@
                 {
                     "clip": "hotkeys-fit-frame",
                     "at": ["fit", -1.4],
-                    "seconds": 4.0
+                    "seconds": 4
                 },
                 {
                     "clip": "hotkeys-save-camera",
-                    "at": ["saved", -1.0],
-                    "seconds": 5.0,
+                    "at": ["saved", -1],
+                    "seconds": 5,
                     "dropMarks": ["saved", 0.3, "keyed", 0]
                 },
                 {
                     "clip": "hotkeys-neighbors",
-                    "at": ["neighbors", -2.0],
-                    "seconds": 3
-                },
-                {
-                    "clip": "hotkeys-walk",
+                    "at": ["neighbors", -2],
                     "seconds": 3
                 },
                 {
@@ -583,7 +472,7 @@
                 {
                     "montage": [
                         {
-                            "clip": "intro-bank"
+                            "clip": "basics-lift-3d"
                         },
                         {
                             "clip": "intro-globe"
@@ -592,10 +481,10 @@
                             "clip": "fewest-flights"
                         },
                         {
-                            "clip": "blend-glow"
+                            "clip": "fade-long-edges"
                         }
                     ],
-                    "caption": "Your data. Your questions. Your browser.",
+                    "caption": "Your data. Your questions. Your answers.",
                     "zoom": false,
                     "each": 1.5
                 },

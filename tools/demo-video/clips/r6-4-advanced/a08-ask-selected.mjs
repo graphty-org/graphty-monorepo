@@ -20,7 +20,7 @@ const NEIGHBORHOOD = [
 export default {
     id: "advanced-ask-selected",
     chapter: 10,
-    caption: "Ask about just the selected nodes",
+    caption: "Ask to change only the selected nodes",
     dataset: "Les Miserables",
     async setup(h) {
         const { page } = h;

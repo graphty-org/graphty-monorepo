@@ -7,7 +7,7 @@ let valjean;
 export default {
     id: "steps-from-one",
     chapter: 3,
-    caption: "Everyone arranged by steps from Valjean.",
+    caption: "Rings by distance from one node",
     dataset: "Les Miserables",
     async setup(h) {
         await base(h);

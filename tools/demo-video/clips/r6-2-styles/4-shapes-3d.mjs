@@ -6,7 +6,7 @@ import { choose, inspector, noLegend, REST, spin, STYLES_CLIP, tap, withShapes }
 export default {
     id: "styles-shapes-3d",
     ...STYLES_CLIP,
-    caption: "Shapes in 3D: spheres and torus knots",
+    caption: "Each community, its own 3D shape",
     async setup(h) {
         await withShapes(h);
         await noLegend(h);

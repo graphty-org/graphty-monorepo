@@ -6,7 +6,7 @@ import { inspector, lesMis, REST, spin, STYLES_CLIP } from "./styles.js";
 export default {
     id: "styles-labels",
     ...STYLES_CLIP,
-    caption: "Names appear on the nodes",
+    caption: "Label nodes to see who is who",
     async setup(h) {
         await lesMis(h);
         await spin(h, 4);

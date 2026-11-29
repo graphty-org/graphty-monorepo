@@ -9,7 +9,7 @@ import { flat } from "./data.js";
 export default {
     id: "data-algorithms-menu",
     chapter: 5,
-    caption: "33 algorithms in one menu",
+    caption: "Rank nodes, find groups, trace paths",
     dataset: "Les Miserables",
     async setup(h) {
         await flat(h);

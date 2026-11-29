@@ -11,7 +11,7 @@ export default {
     id: "what-holds-it",
     ...ALZ_CLIP,
     chapter: MORE,
-    caption: "Simulate removing a node",
+    caption: "See what one node holds together",
     async setup(h) {
         await alzLouvain(h);
         // community colors off (one is the same orange as the result) and the legend off (it covers the

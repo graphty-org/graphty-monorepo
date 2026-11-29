@@ -244,7 +244,7 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
 
 `marker` makes a chapter mark (mp4 chapters and the chapter list). `chapter` (`number`, `title`,
 optional `sub`; no `number` for "And more") adds a card over the blurred first frame of the section.
-A section's `name` (`number`, `title`, optional `bigSeconds`, default 2) shows the chapter's name
+A section's `name` (`number`, `title`, optional `subtitle`, a second line under the large name only, and optional `bigSeconds`, default 2) shows the chapter's name
 without a card: large in the lower third over the section's first part for `bigSeconds`, then small
 at the top right of the caption band (above any tag) for the rest of the section.
 Cards hold `1.0 s + 0.33 s a word + 0.8 s` at full opacity (a web address counts three words), with

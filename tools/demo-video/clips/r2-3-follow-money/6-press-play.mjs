@@ -13,7 +13,7 @@ export default {
         "Press play and watch the links appear in order (placeholder: the time column cannot be set, so there is no Timeline)",
     seconds: 4,
     ...MONEY_CLIP,
-    caption: "Mid-August: payments flow to Riga",
+    caption: "Press play: edges appear in order",
     async setup(h) {
         const { page } = h;
         await moneyCase(h);

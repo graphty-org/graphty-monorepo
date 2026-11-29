@@ -5,7 +5,7 @@ import { backgroundColor, everything, inspector, ready3D, REST, setNumber } from
 export default {
     id: "advanced-shader-layer",
     chapter: 9,
-    caption: "Metal nodes, comet edges",
+    caption: "Polished looks for slides and talks",
     dataset: "Les Miserables",
     async setup(h) {
         await ready3D(h);

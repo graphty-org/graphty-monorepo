@@ -5,7 +5,7 @@ import { MONEY_CLIP, moneyCase, betweenness, onMap } from "./money.js";
 export default {
     id: "who-comes-first",
     ...MONEY_CLIP,
-    caption: "Mules, ring and collector rank first",
+    caption: "Rank the nodes that link the groups",
     async setup(h) {
         await moneyCase(h);
         await onMap(h);

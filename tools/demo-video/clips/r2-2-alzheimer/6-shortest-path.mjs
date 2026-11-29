@@ -12,7 +12,7 @@ import { ALZ_CLIP, alzLouvain, alzPathBold, alzSelectApproved, alzTargetsLayer, 
 export default {
     id: "shortest-path",
     ...ALZ_CLIP,
-    caption: "Donepezil's target to APOE: two steps",
+    caption: "Find the shortest path between two nodes",
     async setup(h) {
         await alzLouvain(h); // no community outlines: with them the take filmed at 8 fps
         await alzSelectApproved(h);

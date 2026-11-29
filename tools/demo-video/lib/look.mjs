@@ -69,6 +69,7 @@ body.clear { background: transparent; }
   background: linear-gradient(to bottom, rgba(18,23,31,0), rgba(18,23,31,0.82) 55%); }
 .chap-big .kicker { margin-bottom: 18px; }
 .chap-big .title { font-size: 96px; text-shadow: 0 2px 24px rgba(0,0,0,0.6); }
+.chap-big .sub { font: 500 40px/1.2 Inter; color: #c9d1d9; margin-top: 14px; text-shadow: 0 2px 18px rgba(0,0,0,0.6); }
 .chap-small { position: absolute; right: ${W - STAGE.x - STAGE.w}px; top: 22px; font: 600 24px/1 Inter; color: #c9d1d9;
   white-space: nowrap; }
 .chap-small b { color: ${LIME}; font-weight: 700; margin-right: 10px; }
@@ -259,15 +260,18 @@ export const html = {
      * @param data - the fields
      * @param data.number - the chapter number, or none
      * @param data.title - the chapter's name
+     * @param data.subtitle - a second line under the large title, or none
      * @param data.big - true for the large version
      * @returns the page
      */
-    chapterName: ({ number, title, big }) =>
+    chapterName: ({ number, title, subtitle, big }) =>
         page(
             big
                 ? div(
                       "chap-big",
-                      (number != null ? div("kicker", "Chapter " + esc(number)) : "") + div("title", esc(title)),
+                      (number != null ? div("kicker", "Chapter " + esc(number)) : "") +
+                          div("title", esc(title)) +
+                          (subtitle ? div("sub", esc(subtitle)) : ""),
                   )
                 : div("chap-small", (number != null ? "<b>" + esc(number) + "</b>" : "") + esc(title)),
             true,

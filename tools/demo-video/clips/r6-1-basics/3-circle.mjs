@@ -5,7 +5,7 @@ import { BASICS_DATA, flat, REST } from "./basics.js";
 export default {
     id: "basics-circle",
     ...BASICS_DATA,
-    caption: "Switch the layout to a circle",
+    caption: "Rearrange the network into a circle",
     async setup(h) {
         await flat(h);
         // the nodes glide onto the circle (a graph setting each layout form writes), not jump

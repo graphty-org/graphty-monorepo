@@ -5,7 +5,7 @@ import { DUCK, everything, inspector, ready3D, REST } from "./adv.js";
 export default {
     id: "advanced-own-model",
     chapter: 9,
-    caption: "Your own 3D model as the node shape",
+    caption: "Your own 3D model as a node",
     dataset: "Les Miserables",
     async setup(h) {
         await ready3D(h);

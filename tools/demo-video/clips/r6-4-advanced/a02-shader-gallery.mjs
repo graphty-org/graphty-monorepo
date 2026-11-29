@@ -6,7 +6,7 @@ import { backgroundColor, everything, inspector, ready3D, REST, setNumber } from
 export default {
     id: "advanced-shader-gallery",
     chapter: 9,
-    caption: "Shaders, from glass to holograms",
+    caption: "Node looks from glass to holograms",
     dataset: "Les Miserables",
     async setup(h) {
         await ready3D(h);

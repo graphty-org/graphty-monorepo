@@ -7,7 +7,7 @@ import { bankIntro, INTRO_CLIP, OFF_CANVAS } from "./intro.js";
 export default {
     id: "intro-morph",
     ...INTRO_CLIP,
-    caption: "Animated layouts",
+    caption: "Glide from one layout to the next",
     tag: "Synthetic data",
     async setup(h) {
         await bankIntro(h);

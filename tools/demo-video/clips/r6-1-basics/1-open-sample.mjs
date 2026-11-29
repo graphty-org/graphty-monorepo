@@ -5,7 +5,7 @@ import { BASICS_CLIP, REST } from "./basics.js";
 export default {
     id: "basics-open-sample",
     ...BASICS_CLIP,
-    caption: "Open a sample network",
+    caption: "Open a network and see its shape",
     async setup(h) {
         const { page } = h;
         await page.getByRole("button", { name: "Samples", exact: true }).click();

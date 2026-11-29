@@ -7,7 +7,7 @@ let valjean;
 export default {
     id: "advanced-notes",
     chapter: 6,
-    caption: "Pin a note to a node",
+    caption: "Note what you found on the node",
     dataset: "Les Miserables",
     async setup(h) {
         const { page } = h;

@@ -13,7 +13,7 @@ let to;
 export default {
     id: "advanced-say-and-point",
     chapter: 10,
-    caption: "Or say it, and point",
+    caption: "Say it out loud, and point",
     dataset: "Les Miserables",
     browserArgs: [
         "--use-fake-ui-for-media-stream",

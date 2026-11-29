@@ -11,7 +11,7 @@ const QUERY =
 export default {
     id: "data-graph-query",
     chapter: 8,
-    caption: "Query a graph database",
+    caption: "Draw the results of a database query",
     async setup(h) {
         const form = await networkForm(h, "SPARQL");
         await form.getByRole("textbox", { name: "Endpoint" }).fill(ENDPOINT);

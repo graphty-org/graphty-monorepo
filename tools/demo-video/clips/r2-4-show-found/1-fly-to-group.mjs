@@ -25,7 +25,7 @@ export default {
     id: "fly-to-group",
     chapter: 4,
     featuresOff: ["file-styles"],
-    caption: "In 3D, fly to one community",
+    caption: "Highlight one community in 3D",
     async setup(h) {
         const { page } = h;
         await h.app.openFile(h.file(ALZ));

@@ -19,7 +19,7 @@ export default {
     seconds: 4,
     ...FILES_CLIP,
     tag: "Synthetic data",
-    caption: "Join a watch list by account",
+    caption: "Join a second file to your nodes",
     async setup(h) {
         const { page } = h;
         await h.app.openFile(h.file("round2/transfers.csv"));

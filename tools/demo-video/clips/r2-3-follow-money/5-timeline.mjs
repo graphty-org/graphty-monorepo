@@ -11,7 +11,7 @@ export default {
         'Dates become a timeline (placeholder: Set in Data refuses the transfers\' time column, "time cannot be the time field")',
     seconds: 4,
     ...MONEY_CLIP,
-    caption: "Open the transfers on a timeline",
+    caption: "Dates become a timeline",
     async setup(h) {
         await moneyCase(h);
         await onMap(h);

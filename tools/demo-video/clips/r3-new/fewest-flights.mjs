@@ -6,7 +6,7 @@ import { FLIGHTS, flightsMap, inspector } from "../r2-4-show-found/flights.js";
 export default {
     id: "fewest-flights",
     chapter: 9,
-    caption: "Fewest flights: Sydney to Iceland",
+    caption: "Find the fewest flights between cities",
     dataset: FLIGHTS,
     async setup(h) {
         await flightsMap(h);

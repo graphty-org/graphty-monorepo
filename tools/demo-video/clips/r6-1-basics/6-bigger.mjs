@@ -7,7 +7,7 @@ import { BASICS_DATA, HUB_SIZE, REST, RULE_LAYER, ruleLayer } from "./basics.js"
 export default {
     id: "basics-bigger",
     ...BASICS_DATA,
-    caption: "One rule: most connected nodes bigger",
+    caption: "Make the most connected nodes stand out",
     async setup(h) {
         await ruleLayer(h);
         await h.park({ x: 420, y: 420 });

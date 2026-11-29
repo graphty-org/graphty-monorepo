@@ -5,7 +5,7 @@ import { flat, REST } from "./data.js";
 export default {
     id: "data-table",
     chapter: 8,
-    caption: "Every node and edge, a row",
+    caption: "Check the numbers behind every edge",
     dataset: "Les Miserables",
     async setup(h) {
         await flat(h);

@@ -6,7 +6,7 @@ import { ALZ_CLIP, alz2D, alzSelectApproved, TARGET_COLOR, TARGET_SIZE } from ".
 export default {
     id: "bulk-style",
     ...ALZ_CLIP,
-    caption: "Restyle all 16 drug targets at once",
+    caption: "Restyle many nodes at once",
     async setup(h) {
         await alz2D(h); // plain colors: selecting and styling come before algorithms
         await alzSelectApproved(h);

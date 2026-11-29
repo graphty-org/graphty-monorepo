@@ -5,7 +5,7 @@ import { aiProvider, answered, composer, REST } from "./adv.js";
 export default {
     id: "advanced-ask",
     chapter: 10,
-    caption: "Ask in plain words",
+    caption: "Type a request; the graph answers",
     dataset: "Les Miserables",
     async setup(h) {
         await h.app.ready2D();

@@ -5,7 +5,7 @@ import { BIG_CLIP, bioplex, inspector } from "./big.js";
 export default {
     id: "bioplex-open",
     ...BIG_CLIP,
-    caption: "10,251 human proteins, drawn at once",
+    caption: "Draw 10,000 nodes and 75,000 edges",
     async setup(h) {
         await bioplex(h);
         await h.park({ x: 1150, y: 860 });

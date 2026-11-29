@@ -35,7 +35,7 @@ async function scrollInto(h, option, list) {
 export default {
     id: "map-styles",
     chapter: MORE,
-    caption: "Satellite and terrain maps",
+    caption: "Switch to satellite or terrain maps",
     dataset: FLIGHTS,
     async setup(h) {
         await onMap(h, { map: "Natural Earth gray" });

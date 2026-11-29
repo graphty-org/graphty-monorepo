@@ -22,7 +22,7 @@
  *                                         "duck"?: [ { "at" | "onBeat", "seconds", "gain"? } ] },
  *     "bpm"?, "offset"?, "sfx"?: [ { "file", "at" | "onBeat", "gain"? } ],
  *     "sections": [ { "marker": "Intro" | null, "chapter": { "number": 1, "title": "...", "seconds": 2 }?,
- *                     "name": { "number"?: 1, "title": "...", "bigSeconds"?: 2 }?,
+ *                     "name": { "number"?: 1, "title": "...", "subtitle"?: "<second line, large name only>", "bigSeconds"?: 2 }?,
  *                     "items": [ { "clip": "<id>", "seconds": 5?, "caption": "<used if not recorded>"?,
  *                                  "ramp": [[t | [mark, s], speed], ...]?, "to": [mark, s]?, "onBeat": n?, "sfx": [ { "file", "at"?, "gain"? } ]? }
  *                              | { "card": "title" | "end" | "placeholder", "seconds": 3, ...card fields } ] } ] }

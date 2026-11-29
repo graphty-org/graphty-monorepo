@@ -8,7 +8,7 @@ export default {
     id: "models-and-pictures",
     ...BANK_CLIP,
     chapter: MORE,
-    caption: "3D models as nodes",
+    caption: "Turn nodes into 3D figures",
     async setup(h) {
         const { page } = h;
         await bankLouvain(h);

@@ -13,7 +13,7 @@ import { bankCase, CASE_CLIP, exportOnCamera } from "./case.js";
 export default {
     id: "send-project",
     ...CASE_CLIP,
-    caption: "Send the whole case to a colleague",
+    caption: "Send one file; others see your view",
     async setup(h) {
         const { page } = h;
         const here = new URL(page.url());

@@ -12,7 +12,7 @@ import { dataPlace, flat, REST } from "./data.js";
 export default {
     id: "data-filter",
     chapter: 8,
-    caption: "Keep only the edges that match",
+    caption: "Filter to keep only the strong ties",
     dataset: "Les Miserables",
     async setup(h) {
         const { page } = h;

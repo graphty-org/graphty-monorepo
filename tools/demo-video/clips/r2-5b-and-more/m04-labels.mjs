@@ -8,7 +8,7 @@ export default {
     id: "labels",
     ...BANK_CLIP,
     chapter: MORE,
-    caption: "Edge width from a column",
+    caption: "Thicker edges for bigger values",
     async setup(h) {
         const { page } = h;
         await bankLouvain(h);

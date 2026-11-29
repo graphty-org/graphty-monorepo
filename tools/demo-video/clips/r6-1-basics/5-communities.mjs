@@ -5,7 +5,7 @@ import { BASICS_DATA, circle, REST } from "./basics.js";
 export default {
     id: "basics-communities",
     ...BASICS_DATA,
-    caption: "One click colors the communities",
+    caption: "One click finds the communities",
     async setup(h) {
         await circle(h);
         await h.park({ x: 1010, y: 830 });

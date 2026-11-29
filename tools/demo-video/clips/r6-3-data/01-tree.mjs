@@ -7,7 +7,7 @@ import { flat, generate, layoutPanel, pickLayout, REST, setTransition } from "./
 export default {
     id: "data-tree",
     chapter: 4,
-    caption: "A tree, top-down, level by level",
+    caption: "Show a hierarchy level by level",
     async setup(h) {
         await generate(h, "Balanced tree", { "Children per node": 2 });
         await flat(h);

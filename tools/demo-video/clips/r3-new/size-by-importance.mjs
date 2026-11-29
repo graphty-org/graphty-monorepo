@@ -7,7 +7,7 @@ import { hideLegend } from "../r2-5b-and-more/more.js";
 export default {
     id: "size-by-importance",
     chapter: 4,
-    caption: "Color nodes by PageRank",
+    caption: "Size every node by its importance",
     dataset: "Les Miserables",
     featuresOff: ["file-styles", "cosmograph"],
     async setup(h) {

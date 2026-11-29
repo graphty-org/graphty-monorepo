@@ -6,7 +6,7 @@ import { choose, closeIn, groupShape, inspector, noLegend, REST, STYLES_CLIP, ta
 export default {
     id: "styles-shapes-2d",
     ...STYLES_CLIP,
-    caption: "Shapes in 2D: stars and hexagons",
+    caption: "Give one community its own shape",
     async setup(h) {
         await groupShape(h);
         await noLegend(h);

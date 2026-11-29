@@ -6,7 +6,7 @@ import { cameraButton, FOOTBALL, football, HOTKEYS, spin } from "./hot.js";
 export default {
     id: "hotkeys-save-camera",
     chapter: HOTKEYS,
-    caption: "V saves the camera; 2 flies back",
+    caption: "Save a view with V, fly back",
     dataset: FOOTBALL,
     async setup(h) {
         const { page } = h;

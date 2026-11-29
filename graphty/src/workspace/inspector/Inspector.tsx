@@ -682,6 +682,12 @@ export function Inspector(): React.JSX.Element {
                         <NodeHeaderActions id={nodeId} />
                         {menu.length + attributeActions.length > 0 && (
                             <HeaderMenu
+                                // One menu per inspected item: when a command turns the inspector
+                                // to something else (Select what it paints turns it to the
+                                // selection), the "..." that ran it goes, so focus is not handed
+                                // back to a button that now names another item, and the command
+                                // puts it on the title.
+                                key={identity}
                                 kindWord={kindWord}
                                 selectsPaints={buttonsLead}
                                 tree={tree}

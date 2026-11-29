@@ -3,9 +3,8 @@
  * format cannot hold, written by the app from the losses' codes, never graph-io's or graphty-element's English messages.
  */
 
-// Registers the real <graphty-element>, as main.tsx does.
-import "@graphty/graphty-element";
-
+// Registers the real <graphty-element>, as main.tsx does; defineAlgorithm holds its queue in one test.
+import { defineAlgorithm } from "@graphty/graphty-element";
 import type { FormatId } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
@@ -198,7 +197,7 @@ async function openData(
 async function previewLines(dialog: HTMLElement): Promise<string[]> {
     const preview = within(dialog).getByLabelText("Preview of the exported data");
     await waitFor(() => {
-        assert.notEqual(preview.textContent, "Writing the preview...");
+        assert.notMatch(preview.textContent ?? "", /^(Writing the preview|Waiting on)/);
     });
     return (preview.textContent ?? "").split("\n");
 }
@@ -206,6 +205,35 @@ async function previewLines(dialog: HTMLElement): Promise<string[]> {
 describe("Export > Data on the real element: preview, settings and refusals", () => {
     const lesMis = (session: GraphSession): Promise<unknown> =>
         session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
+
+    it("says what the preview is waiting on while other graph work runs, then previews", async () => {
+        // An algorithm that holds the element's queue until the test lets it finish.
+        let release = (): void => undefined;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        defineAlgorithm({
+            id: "test-export-wait",
+            async nodes(graph, { progress }) {
+                await progress(0.5);
+                await gate;
+                return new Map(graph.nodes().map((node) => [node.id, 1]));
+            },
+        });
+        let run: PromiseLike<unknown> = Promise.resolve();
+        const { dialog } = await openData(async (session) => {
+            await lesMis(session);
+            run = session.runs.start("test-export-wait");
+        });
+        const preview = within(dialog).getByLabelText("Preview of the exported data");
+        await waitFor(() => {
+            assert.match(preview.textContent ?? "", /^Waiting on \d+ graph tasks?: algorithm\b/);
+        });
+        release();
+        await run;
+        const lines = await previewLines(dialog);
+        assert.isAbove(lines.length, 1, lines.join(" | "));
+    });
 
     it("previews the file's first six lines", async () => {
         const { dialog } = await openData(lesMis);

@@ -1,5 +1,5 @@
 import { EntityChip, MenuCheckItem, ModalFooter } from "@graphty/compact-mantine";
-import type { ExportLoss } from "@graphty/graphty-element";
+import type { ExportLoss, PendingWorkProgress } from "@graphty/graphty-element";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import { type GraphSession, isGraphtyError, projectFileName } from "@graphty/graphty-element/session";
 import { Alert, Badge, Box, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
@@ -22,6 +22,7 @@ import {
     fileName,
     formatRows,
     previewOf,
+    waitingWords,
     writesNoStyles,
 } from "./choices";
 import { GroupedSettings, type SettingsGroup } from "./GroupedSettings";
@@ -495,6 +496,8 @@ export function DataOutput({
     const [failure, setFailure] = useState<Failure | null>(null);
     // on reload: fresh: in flight: a save under way
     const [busy, setBusy] = useState(false);
+    // on reload: fresh: in flight: the graph work the preview or a save is waiting behind
+    const [waiting, setWaiting] = useState<PendingWorkProgress | null>(null);
     /** The style losses of the export the reader asked to save, until they save anyway or choose again. */
     // on reload: fresh: in flight: a save waiting on the reader to save anyway or choose again
     const [styleLosses, setStyleLosses] = useState<readonly ExportLoss[] | null>(null);
@@ -539,8 +542,13 @@ export function DataOutput({
         let losses: readonly ExportLoss[] = [];
         // The options as a key, since they are a new object every render.
         const asked = JSON.parse(optionsKey) as Readonly<Record<string, unknown>>;
+        const onProgress = (fact: PendingWorkProgress): void => {
+            if (live) {
+                setWaiting(fact);
+            }
+        };
         element
-            .exportGraph(choices.format, asked)
+            .exportGraph(choices.format, { ...asked, onProgress })
             .then(async (result) => {
                 ({ losses } = result);
                 const lines = binary ? `${formatName}: no preview` : await previewOf(result);
@@ -575,7 +583,7 @@ export function DataOutput({
         setBusy(true);
         let losses: readonly ExportLoss[] = [];
         try {
-            const result = await element.exportGraph(choices.format, options);
+            const result = await element.exportGraph(choices.format, { ...options, onProgress: setWaiting });
             ({ losses } = result);
             // A refusal (an E_ code) means the file cannot be written: say why, never offer "Save anyway".
             if (losses.some((loss) => loss.code.startsWith("E_"))) {
@@ -742,11 +750,13 @@ export function DataOutput({
                     tabIndex={0} // eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so a keyboard can scroll it
                     aria-label="Preview of the exported data"
                 >
-                    {preview?.lines ?? "Writing the preview..."}
+                    {preview?.lines ?? waitingWords(waiting) ?? "Writing the preview..."}
                 </pre>
             </div>
             <ModalFooter className="ws-export-footer">
-                <span className="ws-export-note" />
+                <Text component="span" size="sm" c="dimmed" className="ws-export-note">
+                    {busy ? waitingWords(waiting) : null}
+                </Text>
                 <Button variant="default" onClick={onCancel}>
                     Cancel
                 </Button>

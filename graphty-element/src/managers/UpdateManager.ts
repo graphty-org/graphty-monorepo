@@ -2898,7 +2898,7 @@ export class UpdateManager implements Manager {
             }
 
             for (const edge of this.edgesAt(id)) {
-                edge.invalidatePositionCache();
+                this.remeasureEdge(edge);
                 this.edgesToPlace.push(edge);
             }
 
@@ -2939,6 +2939,19 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Make one edge measure its ends again after a node of it changed size or shape. A restyle lays the edge within
+     * the pass, while a view-sized node is still drawn at scale 1, and the pass's screen sizing scales it back
+     * afterwards: forgetting the scales the edge was last cut at makes {@link retrimForNodeScales} cut it again at
+     * the scale it is drawn at, instead of finding the node back at the scale it had before and leaving the line
+     * cut at scale 1 (issue #10692).
+     * @param edge - The edge.
+     */
+    private remeasureEdge(edge: Edge): void {
+        edge.invalidatePositionCache();
+        this.trimmedAt.delete(edge);
+    }
+
+    /**
      * Make the edges of one node measure again, and place them this frame unless a load holds the draw.
      * @param id - The node.
      * @param placeNow - False to leave placing them to a walk of every edge already owed.
@@ -2947,7 +2960,7 @@ export class UpdateManager implements Manager {
         this.sceneChanged = true;
         const place = placeNow && !this.dataManager.drawHeld;
         for (const edge of this.edgesAt(id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             if (place) {
                 this.edgesToPlace.push(edge);
             }
@@ -6114,7 +6127,7 @@ export class UpdateManager implements Manager {
 
         // Placed by the frame that next places edges (`placeTouchedEdges` keeps them while a load holds the draw).
         for (const edge of this.edgesAt(node.id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             this.edgesToPlace.push(edge);
             if (this.hasSupportPoint(edge)) {
                 this.forceEdgeWalk();

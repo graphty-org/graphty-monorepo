@@ -154,9 +154,8 @@ describe("the Layout popover", () => {
         // Grid: nothing runs until Apply.
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Grid/ }));
         assert.strictEqual(session.layout.id, "force", "picking a layout runs nothing");
-        await userEvent.click(
-            page.elementLocator(popover).getByRole("button", { name: "Back to layouts", exact: true }),
-        );
+        // The list stays open beside the form: the next layout is picked from it, with no Back.
+        assert.isNull(within(popover).queryByRole("button", { name: "Back to layouts" }));
 
         // Force: Shape reads what is drawn, and nothing differs yet.
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
@@ -209,7 +208,11 @@ describe("the Layout popover", () => {
         const arf = within(popover).getByRole("option", { name: /^ARF/ });
         assert.strictEqual(arf.getAttribute("aria-selected"), "true");
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ARF/ }));
-        within(popover).getByText("Draws flat");
+        // A layout that only draws flat shows Shape dimmed at 2D, and says so on hover.
+        const shape = within(popover).getByRole("radiogroup", { name: "Shape" });
+        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "2D" }).checked);
+        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "3D" }).disabled);
+        assert.isNotNull(popover.querySelector('[aria-description="Draws flat"]'));
     });
 
     it("lists Force's other engines under Force-directed, and choosing ForceAtlas2 runs force with that engine", async () => {

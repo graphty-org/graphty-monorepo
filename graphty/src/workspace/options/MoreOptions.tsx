@@ -16,7 +16,7 @@ import { drawnYet } from "./notYetDrawn";
 import { splitOptions } from "./splitOptions";
 
 /** The "..." button's name and tooltip, the same in every pop-over. */
-export const MORE_NAME = "More settings";
+const MORE_NAME = "More settings";
 
 /** The most lines a pop-over holds (owner, 2026-11-23: six components tall). */
 export const MAX_ROWS = 6;

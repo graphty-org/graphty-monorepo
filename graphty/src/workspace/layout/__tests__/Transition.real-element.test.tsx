@@ -88,26 +88,31 @@ describe("the layout form's Transition", () => {
 
         await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
-        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Circle(?!s)/ }));
-        const transition = await within(popover).findByRole("combobox", { name: "Transition" });
+        // Transition has one place: Layout settings, from the "..." on the list's Layouts line.
+        await userEvent.click(
+            page.elementLocator(popover).getByRole("button", { name: "Layout settings", exact: true }),
+        );
+        const settings = await screen.findByRole("dialog", { name: "Layout settings" });
+        const transition = await within(settings).findByRole("combobox", { name: "Transition" });
         assert.strictEqual((transition as HTMLInputElement).value, "None", "no transition by default");
-        await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: "Transition", exact: true }));
-        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: "Glide", exact: true }));
+        await userEvent.click(page.elementLocator(settings).getByRole("combobox", { name: "Transition", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Glide", exact: true }));
         await waitFor(() => {
             assert.deepEqual(session.config.layoutTransition, { transition: "glide" });
         });
 
-        // Its settings are drawn under the row, in the Layout popover: the easing, written with it.
-        assert.isNull(within(popover).queryByRole("button", { name: "Glide settings" }));
-        assert.isNotNull(within(popover).getByRole("textbox", { name: /^Seconds/ }));
+        // Its settings are drawn under the row, in Layout settings: the easing, written with it.
+        assert.isNull(within(settings).queryByRole("button", { name: "Glide settings" }));
+        assert.isNotNull(within(settings).getByRole("textbox", { name: /^Seconds/ }));
         const easing = (): Locator =>
-            page.elementLocator(popover).getByRole("combobox", { name: "Easing", exact: true });
+            page.elementLocator(settings).getByRole("combobox", { name: "Easing", exact: true });
         await userEvent.click(easing());
         await userEvent.click(page.getByRole("option", { name: "Linear", exact: true }));
         await waitFor(() => {
             assert.deepEqual(session.config.layoutTransition, { transition: "glide", params: { easing: "linear" } });
         });
-        assert.isTrue(document.body.contains(popover), "the layout form stays open");
+        assert.isTrue(document.body.contains(popover), "the layout list stays open");
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Circle(?!s)/ }));
 
         const stop = trackDrawn(element, "n3");
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));

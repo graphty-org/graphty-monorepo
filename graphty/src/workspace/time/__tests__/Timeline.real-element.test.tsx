@@ -234,11 +234,14 @@ describe("the timeline on the real element", () => {
         // A step with no window only stores the step: every edge still shows.
         assert.isNull(session.time.current);
         assert.equal(session.visibility.summary.visibleEdges, 2102);
-        // Speed cycles 1x, 2x, 4x in the dock; the time card has no Speed row.
+        // Speed is grouped buttons 1x, 2x, 4x in the dock; the time card has no Speed row.
         assert.isNull((await timeCard()).queryByText("Speed"));
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 1x", exact: true }));
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 2x", exact: true }));
-        assert.equal(store.get().timeSpeed, 4);
+        await userEvent.click(
+            page.elementLocator(dock).getByRole("radiogroup", { name: "Speed" }).getByText("4x", { exact: true }),
+        );
+        await waitFor(() => {
+            assert.equal(store.get().timeSpeed, 4);
+        });
         const { position } = session.history;
 
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Play", exact: true }));
@@ -269,12 +272,16 @@ describe("the timeline on the real element", () => {
         const listening = vi.spyOn(document, "addEventListener");
         const waits = (): number => listening.mock.calls.filter(([type]) => type === "visibilitychange").length;
 
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 1x", exact: true }));
+        await userEvent.click(
+            page.elementLocator(dock).getByRole("radiogroup", { name: "Speed" }).getByText("2x", { exact: true }),
+        );
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Play", exact: true }));
         await waitFor(() => {
             assert.isAbove(waits(), 0);
         });
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 2x", exact: true }));
+        await userEvent.click(
+            page.elementLocator(dock).getByRole("radiogroup", { name: "Speed" }).getByText("4x", { exact: true }),
+        );
         const before = waits();
         await waitFor(() => {
             assert.isAtLeast(waits(), before + 2);

@@ -9,8 +9,8 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { GLYPHS } from "../glyphs";
 import { isPanelEscape } from "../keys/keys";
 import { cutOptions, groupName, MAX_ROWS, useMoreOptions } from "../options/MoreOptions";
-import { OptionsForm } from "../options/OptionsForm";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { AlgorithmOptions } from "./AlgorithmOptions";
 import { isPathFollow, optionWords } from "./words";
 
 /** The algorithm the Path popover runs. */
@@ -381,17 +381,12 @@ export function PathForm({ session, descriptor, anchor, onBack, onRun }: Readonl
         }
     };
     const optionsForm = (shown: readonly (typeof options)[number][]): React.JSX.Element => (
-        <OptionsForm
+        <AlgorithmOptions
             session={session}
+            descriptor={descriptor}
             options={shown}
             values={values}
-            flat
-            words={(option) => optionWords(descriptor.key, option)}
-            weightReads={descriptor.weightMeaning ?? null}
-            algorithm={descriptor.key}
-            onChange={(name, value) => {
-                keepValues({ ...values, [name]: value });
-            }}
+            onValues={keepValues}
         />
     );
     // From, To, Follow and Find path are lines of their own; the key options fill the rest of six.

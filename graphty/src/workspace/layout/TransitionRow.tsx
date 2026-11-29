@@ -23,7 +23,7 @@ const NONE = "none";
  * @param props.session - The element's session
  * @returns The row
  */
-export function TransitionRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
+function TransitionRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     // Read again after each write: the setting is the element's.
     const [now, setNow] = useState(() => session.config.layoutTransition);
     const transitions = session.catalog.transitions();

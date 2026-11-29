@@ -7,8 +7,8 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 import { GLYPHS } from "../glyphs";
 import { formatKey, isPanelEscape } from "../keys/keys";
 import { cutOptions, groupName, MAX_ROWS } from "../options/MoreOptions";
-import { OptionsForm } from "../options/OptionsForm";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { AlgorithmOptions } from "./AlgorithmOptions";
 import { PATH_ALGORITHM, PathForm } from "./PathForm";
 import {
     paramsFor,
@@ -22,16 +22,7 @@ import {
     startAll,
     unavailable,
 } from "./run";
-import {
-    costLine,
-    groupAlgorithms,
-    type Heading,
-    HEADINGS,
-    optionWords,
-    RUN_ALL,
-    runRefusalWords,
-    wordsFor,
-} from "./words";
+import { costLine, groupAlgorithms, type Heading, HEADINGS, RUN_ALL, runRefusalWords, wordsFor } from "./words";
 
 /** The type icon of the row a run adds, by heading. */
 const ROW_ICON: Readonly<Record<Heading["id"], React.ReactNode>> = {
@@ -480,17 +471,12 @@ function AnalyzeSettings({
         return null;
     }
     const form = (shown: readonly (typeof options)[number][]): React.JSX.Element => (
-        <OptionsForm
+        <AlgorithmOptions
             session={session}
+            descriptor={descriptor}
             options={shown}
             values={values}
-            flat
-            words={(option) => optionWords(descriptor.key, option)}
-            weightReads={descriptor.weightMeaning ?? null}
-            algorithm={descriptor.key}
-            onChange={(name, value) => {
-                onValues({ ...values, [name]: value });
-            }}
+            onValues={onValues}
         />
     );
     // Its key options in the pop-over, at most six lines; the rest behind its "...".

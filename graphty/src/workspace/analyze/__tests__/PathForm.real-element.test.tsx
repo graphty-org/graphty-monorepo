@@ -491,14 +491,23 @@ describe("the Path popover, on the real element", () => {
         });
     });
 
-    it("opens from Analyze > Shortest path with a way back to the list", async () => {
+    it("opens from Analyze > Shortest path beside the list, which stays, and Escape closes only the path", async () => {
         await openFriends();
         await userEvent.click(analyzeTool());
         const box = page.getByRole("combobox", { name: "Filter analyses", exact: true });
         await userEvent.type(box, "Shortest");
         await userEvent.click(page.getByRole("option", { name: /^Shortest path/ }));
         const form = await pathForm();
-        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Back to analyses", exact: true }));
-        assert.isNotNull(await screen.findByRole("combobox", { name: "Filter analyses" }));
+        // The list stays open beside the path's own pop-over; there is no Back.
+        assert.isNotNull(screen.queryByRole("combobox", { name: "Filter analyses" }), "the list stays");
+        assert.isNull(within(form).queryByRole("button", { name: "Back to analyses" }));
+        await waitFor(() => {
+            assert.isTrue(form.contains(document.activeElement), "focus is in the path's pop-over");
+        });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }), "the path closes");
+        });
+        assert.isNotNull(await screen.findByRole("combobox", { name: "Filter analyses" }), "the list is still open");
     });
 });

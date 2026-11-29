@@ -35,6 +35,7 @@ import { RowSettings } from "../style/v2/ThingLine";
 import { colorPalettes, failureWords, scrubLetter } from "../style/words";
 import { BackgroundImage } from "./BackgroundImage";
 import { LIGHTING_WORDS, useNotInEffect } from "./graphSettingReads";
+import { SHOWN_SETTINGS_V2 } from "./settingsInEffect";
 
 /** The graph's background family, from graphty-element. */
 const BACKGROUND = styleFamily("graph.background");
@@ -290,7 +291,7 @@ export function GraphSettingsV2(): React.JSX.Element | null {
     const lighting = useWorkspaceState((state) => state.lighting);
     const sizeBound = useSizeBound(session);
     const sameSizeChosen = useWorkspaceState((state) => state.sameSizeAtAnyDepth);
-    const hidden = useNotInEffect(session);
+    const hidden = useNotInEffect(session, SHOWN_SETTINGS_V2);
     if (session === null) {
         return null;
     }
@@ -473,20 +474,21 @@ export function GraphSettingsV2(): React.JSX.Element | null {
                                     />,
                                     false,
                                 )}
-                            {line(
-                                "node.upright",
-                                null,
-                                "R7",
-                                <Checkbox
-                                    size="xs"
-                                    label="Keep pictures upright"
-                                    checked={keepUpright}
-                                    onChange={(event) => {
-                                        store.set({ keepUpright: event.currentTarget.checked });
-                                    }}
-                                />,
-                                false,
-                            )}
+                            {!hidden.includes("node.upright") &&
+                                line(
+                                    "node.upright",
+                                    null,
+                                    "R7",
+                                    <Checkbox
+                                        size="xs"
+                                        label="Keep pictures upright"
+                                        checked={keepUpright}
+                                        onChange={(event) => {
+                                            store.set({ keepUpright: event.currentTarget.checked });
+                                        }}
+                                    />,
+                                    false,
+                                )}
                             {line(
                                 "minMarkSize",
                                 "Smallest",

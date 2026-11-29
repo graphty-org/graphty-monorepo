@@ -4,6 +4,7 @@ import {
     ControlGroup,
     PanelField,
     SegmentedControl,
+    Slider,
     useScrub,
 } from "@graphty/compact-mantine";
 import {
@@ -14,7 +15,7 @@ import {
     type ShaderParamValue,
 } from "@graphty/graphty-element/catalog";
 import type { Channel, ShaderParamAddress } from "@graphty/graphty-element/schema";
-import { ActionIcon, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Group, Text, Tooltip } from "@mantine/core";
 import React, { useLayoutEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -169,28 +170,61 @@ function NumberParam({
             }
         },
     });
+    const field = (
+        <ComboInput
+            label={label}
+            width="100%"
+            numeric
+            variant="outlined"
+            options={[]}
+            glyph={lettered ? scrubLetter(label) : undefined}
+            value={live ?? value ?? ""}
+            min={min}
+            max={max}
+            step={stepOf(option)}
+            onChange={(next) => {
+                if (typeof next === "number") {
+                    onCommit(onGrid(option, next));
+                }
+            }}
+        />
+    );
+    // v2: a fixed range is a slider with its number beside it (owner's input rules: a range is a slider), as an
+    // opacity is.
+    if (lettered && min !== undefined && max !== undefined && max > min) {
+        return (
+            <>
+                {children(scrub)}
+                <div className="ws-field-control">
+                    <Group gap={4} wrap="nowrap" className="ws-percent">
+                        <Slider
+                            size="xs"
+                            style={{ flex: 1, minWidth: 0 }}
+                            min={min}
+                            max={max}
+                            step={stepOf(option)}
+                            value={live ?? value ?? min}
+                            label={null}
+                            thumbLabel={label}
+                            onChange={setLive}
+                            onChangeEnd={(next) => {
+                                setLive(null);
+                                const picked = onGrid(option, next);
+                                if (picked !== value) {
+                                    onCommit(picked);
+                                }
+                            }}
+                        />
+                        <div style={{ flex: "0 0 64px", minWidth: 0 }}>{field}</div>
+                    </Group>
+                </div>
+            </>
+        );
+    }
     return (
         <>
             {children(scrub)}
-            <div className="ws-field-control">
-                <ComboInput
-                    label={label}
-                    width="100%"
-                    numeric
-                    variant="outlined"
-                    options={[]}
-                    glyph={lettered ? scrubLetter(label) : undefined}
-                    value={live ?? value ?? ""}
-                    min={min}
-                    max={max}
-                    step={stepOf(option)}
-                    onChange={(next) => {
-                        if (typeof next === "number") {
-                            onCommit(onGrid(option, next));
-                        }
-                    }}
-                />
-            </div>
+            <div className="ws-field-control">{field}</div>
         </>
     );
 }

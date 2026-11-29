@@ -139,14 +139,14 @@ async function settingsLine(row: HTMLElement, title: string, selector: string): 
 }
 
 /**
- * Picks a route from the Route row's value list (ia-design 2: the route is a list, each route with its icon).
+ * Picks a route from the Route row's grouped buttons, each route its icon (owner's input rules: fewer than six
+ * options are grouped buttons).
  * @param row - the Route row.
  * @param name - the route's name.
  */
 async function pickRoute(row: HTMLElement, name: RegExp): Promise<void> {
-    await userEvent.click(await found(row, '[data-value-listbox="edge.route"]'));
-    const list = await screen.findByRole("group", { name: /values$/ });
-    await userEvent.click(within(list).getByRole("option", { name }));
+    const radio = await within(row).findByRole("radio", { name });
+    await userEvent.click(page.elementLocator(row).getByCss(`label[for="${CSS.escape(radio.id)}"]`));
 }
 
 /**

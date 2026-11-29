@@ -123,6 +123,7 @@ const ELEMENT_GRAPH_SETTINGS: Readonly<Record<GraphSettingKey, true>> = {
     background: true,
     lighting: true,
     "node.sizeSpace": true,
+    "node.upright": true,
     "labels.declutter": true,
     "labels.avoidNodesAndEdges": true,
     viewRotation: true,

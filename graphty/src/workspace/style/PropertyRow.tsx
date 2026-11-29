@@ -22,6 +22,7 @@ import { count } from "../inspector/words";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
+import { useChangeSource } from "./changeSource";
 import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
 import type { ValueSection } from "./parts/ValueListbox";
@@ -1937,6 +1938,13 @@ export function BoundValue({
             {described === "" ? null : <VisuallyHidden id={describedId}>{described}</VisuallyHidden>}
         </>
     );
+    // v2: Change source is the link dialog's header button, its list beside the dialog.
+    const changeSource = useChangeSource({
+        descriptor,
+        inUse: source.kind === "layers" ? [] : [(draft ?? source.binding).by],
+        onSource: source.kind === "layers" ? source.onOpen : source.bind,
+    });
+    const v2 = stylePanelV2On(session);
     if (source.kind === "layers") {
         // The popover is the row's BulkBinding, opened by Layer on each layer's value.
         return <div className="ws-varied">{drawn(source.onOpen)}</div>;
@@ -1999,14 +2007,16 @@ export function BoundValue({
             </div>
             <Popout.Panel
                 // v2: wider, for its pairs (Scale | Clamp outliers, More values than colors | No value).
-                width={stylePanelV2On(session) ? LINK_DIALOG_WIDTH : POPOUT_WIDTH}
+                width={v2 ? LINK_DIALOG_WIDTH : POPOUT_WIDTH}
                 placement="left"
                 alignment="start"
                 anchorY={pill}
                 header={{ variant: "title", title: bindingTitle(channel, sourceWords) }}
                 closeLabel={`Close ${bindingTitle(channel, sourceWords)}`}
+                actions={v2 ? [changeSource.action] : undefined}
             >
                 <Popout.Content>
+                    {v2 ? changeSource.picker : null}
                     <BindingPopover
                         descriptor={descriptor}
                         layerId={layer.id}

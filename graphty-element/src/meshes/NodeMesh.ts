@@ -235,6 +235,33 @@ function isRound(mesh: AbstractMesh): boolean {
 }
 
 /**
+ * An outline scaled on x and y.
+ * @param outline - The outline.
+ * @param unit - The scale on x, y and z.
+ * @returns The scaled outline.
+ */
+function scaledOutline(outline: Point2[], unit: readonly [number, number, number]): Point2[] {
+    return outline.map(([x, y]): Point2 => [x * unit[0], y * unit[1]]);
+}
+
+/**
+ * Put a plate built in world units at its depth and scale it back into its node's own units.
+ * @param mesh - The plate, built round the origin.
+ * @param at - How far along z its middle goes, in world units.
+ * @param unit - The scale it was built at ({@link NodeMesh.plateUnit}).
+ */
+function placePlate(mesh: Mesh, at: number, unit: readonly [number, number, number]): void {
+    mesh.bakeTransformIntoVertices(
+        Matrix.Compose(
+            new Vector3(1 / unit[0], 1 / unit[1], 1 / unit[2]),
+            Quaternion.Identity(),
+            new Vector3(0, 0, at / unit[2]),
+        ),
+    );
+    mesh.refreshBoundingInfo();
+}
+
+/**
  * What a ring's cache key adds so a solid in a 3D view gets a ring of its own per node: a solid shows the camera a
  * different outline from each direction, and in perspective each node is seen from its own direction, so one ring
  * shared by a style fits only the node it was built for (issue #10373). A round sphere's outline is the same from
@@ -783,9 +810,30 @@ export class NodeMesh {
         shape: NodeStyleConfig["shape"],
         fill: AbstractMesh,
     ): string {
+        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelSuffix(fill)}${ownRingSuffix(shape, options.is2D, fill)}`;
+    }
+
+    /**
+     * The scale a plate (an underlay, overlay or shadow) is built at and scaled back from: a model's
+     * ({@link modelScaling}), since a model is drawn scaled from its own unit box and its plate with it, so the plate's
+     * padding, offset and depth are laid out in world units (issue #10685); 1 for any other node.
+     * @param shape - The node's shape block.
+     * @param fill - The node's own mesh.
+     * @returns The scale on x, y and z.
+     */
+    private static plateUnit(shape: NodeStyleConfig["shape"], fill: AbstractMesh): [number, number, number] {
+        return this.modelGroups(fill) === null ? [1, 1, 1] : this.modelScaling(shape);
+    }
+
+    /**
+     * The part of a ring's or a plate's cache key naming the model a node is drawn as: its first group, or nothing
+     * for a node that is not a model.
+     * @param fill - The node's own mesh.
+     * @returns The suffix.
+     */
+    private static modelSuffix(fill: AbstractMesh): string {
         const groups = this.modelGroups(fill);
-        const model = groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
-        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${model}${ownRingSuffix(shape, options.is2D, fill)}`;
+        return groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
     }
 
     /**
@@ -1254,7 +1302,11 @@ export class NodeMesh {
             : this.plainScaling(shape, sized, this.borderFit(shape, border, sized).inset, fill);
         const ownRing =
             halo?.shape !== undefined && isFlatShape(halo.shape) ? "" : ownRingSuffix(shape, options.is2D, fill);
-        const instance = cache.get(`node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRing}`, () => {
+        const unit = this.plateUnit(shape, fill);
+        // per model, as a ring is ({@link ringKey}): a node drawn as its placeholder while its model loads, then as the
+        // model, gets a plate round each (issue #10685)
+        const key = `node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelSuffix(fill)}${ownRing}`;
+        const instance = cache.get(key, () => {
             const own = halo?.shape;
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
             let outline: Point2[];
@@ -1272,7 +1324,7 @@ export class NodeMesh {
                 );
             } else {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill, plain);
-                outline = plateOutline(nodeOutline, pad);
+                outline = plateOutline(scaledOutline(nodeOutline, unit), pad);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1280,25 +1332,10 @@ export class NodeMesh {
             const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene);
             // just behind the node's back, or just before its front (2D looks along +z)
             const gap = depth * 0.01;
-            const at = kind === "underlay" ? box.maximum.z + gap + depth / 2 : box.minimum.z - gap - depth / 2;
-            const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-            if (positions !== null) {
-                for (let z = 2; z < positions.length; z += 3) {
-                    positions[z] += at;
-                }
-                mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-                mesh.refreshBoundingInfo();
-            }
+            const [back, front] = [box.maximum.z * unit[2], box.minimum.z * unit[2]];
+            placePlate(mesh, kind === "underlay" ? back + gap + depth / 2 : front - gap - depth / 2, unit);
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(
-                    mesh,
-                    fill,
-                    depth,
-                    (round) => piecesOf(plateOutline(round, pad)),
-                    undefined,
-                    true,
-                    plain,
-                );
+                this.followView(mesh, fill, depth, (round) => piecesOf(plateOutline(round, pad)), unit, true, plain);
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
 
@@ -1360,9 +1397,13 @@ export class NodeMesh {
         for (let layer = 0; layer < count; layer++) {
             // outermost first; layers at the middles of `count` equal steps across the edge
             const pad = count === 1 ? 0 : Math.max(blur * (1 - (2 * layer + 1) / count), -deepest);
-            const key = `node-shadow-${String(layer)}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRingSuffix(shape, options.is2D, fill)}`;
+            const key = `node-shadow-${String(layer)}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelSuffix(fill)}${ownRingSuffix(shape, options.is2D, fill)}`;
             const instance = cache.get(key, () => {
-                const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
+                const unit = this.plateUnit(shape, fill);
+                const nodeOutline = scaledOutline(
+                    flat ? this.flatOutline(shape, sized) : this.solidOutline(fill),
+                    unit,
+                );
                 const piecesOf = (round: Point2[]): RingPiece[] => {
                     const outline = plateOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
@@ -1373,17 +1414,9 @@ export class NodeMesh {
                 const mesh = ringSlab("node-shadow", piecesOf(nodeOutline), depth, scene);
                 // behind the node's back and its underlay (2D looks along +z), the outermost layer furthest
                 const gap = depth * 0.01;
-                const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
-                const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-                if (positions !== null) {
-                    for (let z = 2; z < positions.length; z += 3) {
-                        positions[z] += at;
-                    }
-                    mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-                    mesh.refreshBoundingInfo();
-                }
+                placePlate(mesh, box.maximum.z * unit[2] + (depth + gap) * (1 + count - layer) + depth / 2, unit);
                 if (!flat && !options.is2D) {
-                    this.followView(mesh, fill, depth, piecesOf, undefined, true);
+                    this.followView(mesh, fill, depth, piecesOf, unit, true);
                 }
                 mesh.material = this.createBorderMaterial(shadow?.color ?? "#000000", share, scene);
 
@@ -1658,8 +1691,7 @@ export class NodeMesh {
         // A model is drawn scaled from its own unit box (createModelInstance), and its ring with it, so the ring is
         // built round the outline at the model's drawn size, in world units like its width, then scaled back.
         const unit = this.modelGroups(fill) === null ? undefined : this.modelScaling(shape);
-        const outline =
-            unit === undefined ? ring.outline : ring.outline.map(([x, y]): Point2 => [x * unit[0], y * unit[1]]);
+        const outline = unit === undefined ? ring.outline : scaledOutline(ring.outline, unit);
         const mesh = ringSlab(name, ring.piecesOf(outline), ring.depth, scene);
         if (unit !== undefined) {
             mesh.bakeTransformIntoVertices(Matrix.Scaling(1 / unit[0], 1 / unit[1], 1 / unit[2]));

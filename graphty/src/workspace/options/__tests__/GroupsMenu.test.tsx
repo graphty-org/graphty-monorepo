@@ -8,7 +8,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { GroupsMenu } from "../GroupsMenu";
 
 describe("a groups menu", () => {
-    it("lists its groups, marks the one set, and opens each beside the button, one at a time", async () => {
+    it("lists its groups, marks the one set, and opens each one's pop-over from the menu", async () => {
         render(
             <PopoutManager>
                 <GroupsMenu
@@ -28,12 +28,14 @@ describe("a groups menu", () => {
         within(load).getByText("Direction");
         assert.strictEqual(openPopoverDepth(), 1);
 
-        await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "File settings", exact: true }));
-        await screen.findByRole("dialog", { name: "File settings" });
+        // Esc closes the group; "..." then opens the other one.
+        await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Load options" }));
         });
+        await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "File settings", exact: true }));
+        await screen.findByRole("dialog", { name: "File settings" });
         assert.strictEqual(openPopoverDepth(), 1);
     });
 

@@ -43,14 +43,14 @@ const IGNORE = ".cm-popout-close, .cm-popout-actions, [role='grid'], .dp-tables"
 
 /**
  * The element's session once it is up.
+ * @param selector - which element: the project's by default; New from data... opens the Data page
+ *   over the start page's element.
  * @returns the session.
  */
-async function elementSession(): Promise<GraphSession> {
+async function elementSession(selector = "graphty-element:not([data-start-page])"): Promise<GraphSession> {
     let session: GraphSession | undefined;
     await waitFor(() => {
-        session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
-            "graphty-element:not([data-start-page])",
-        )?.session;
+        session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(selector)?.session;
         assert.isDefined(session);
     });
     if (session === undefined) {
@@ -101,7 +101,7 @@ describe("the input rules on the data loading surfaces", () => {
             openDataPage(store, { intent: "new" });
         });
         await screen.findByRole("heading", { name: "Open as a new graph" });
-        const session = await elementSession();
+        const session = await elementSession("graphty-element");
 
         // The empty page's drop area is the one way to a file: "+" only pastes.
         await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));

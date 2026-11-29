@@ -298,6 +298,31 @@ function faceEachNode(
 }
 
 /**
+ * Where along the view axis a solid's overlay or underlay slab is centered: just in front of the solid's nearest
+ * vertex toward the camera, or just behind its farthest.
+ * @param solid - The solid's mesh.
+ * @param view - The rotation from the solid's local space into view space.
+ * @param ahead - 1 when the camera looks along +z in view space, -1 along -z.
+ * @param depth - The slab's depth.
+ * @param halo - Which of the two.
+ * @returns The slab's center depth.
+ */
+function haloDepth(solid: Mesh, view: Matrix, ahead: number, depth: number, halo: "underlay" | "overlay"): number {
+    const positions = solid.getVerticesData(VertexBuffer.PositionKind) ?? [];
+    const { m } = view;
+    let [near, far] = [Infinity, -Infinity];
+    for (let i = 0; i < positions.length; i += 3) {
+        const z = positions[i] * m[2] + positions[i + 1] * m[6] + positions[i + 2] * m[10];
+        near = Math.min(near, z);
+        far = Math.max(far, z);
+    }
+    const [front, rear] = ahead > 0 ? [near, far] : [far, near];
+    const out = depth * 0.01 + depth / 2;
+
+    return halo === "overlay" ? front - ahead * out : rear + ahead * out;
+}
+
+/**
  * Move a node mesh's geometry back so its front face sits `-zIndex` steps behind the plane every
  * edge and every node at `zIndex` 0 is drawn on (both views look along +z). Its position stays the
  * node's own, so edges, picking and the layout see no difference; only the depth test does. In a
@@ -1298,6 +1323,7 @@ export class NodeMesh {
                     undefined,
                     true,
                     plain,
+                    kind,
                 );
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
@@ -1701,7 +1727,9 @@ export class NodeMesh {
      * round it (an icosahedron's is a decagon from one side and a hexagon from another), and with perspective the
      * near half of it is drawn larger than the far half, so a ring built once from the outline seen along z was drawn
      * turned against the solid (issue #9272). The ring is rebuilt, at the depth it was placed at, whenever the
-     * outline the camera sees changes.
+     * outline the camera sees changes. An overlay or underlay is instead moved just in front of the solid's nearest
+     * point toward the camera, or just behind its farthest: a box seen off its front reaches further toward the
+     * camera than its half-depth, and an overlay kept there sat inside the box, hidden by its fill (issue #10405).
      *
      * ponytail: one ring per style, drawn round the outline the nearest node drawing it shows; a node of the style
      * much further away or across the view shows a slightly different one. A ring per node if that shows.
@@ -1713,6 +1741,7 @@ export class NodeMesh {
      * @param plate - A plate filled from its middle (an underlay, overlay or shadow), whose outer edge shows at its face
      * toward the camera, so that face is put on the outline; a ring's inner edge shows at its face away from it.
      * @param plain - Scales the drawn-in solid back out to the plain one ({@link plainScaling}), whose outline is used.
+     * @param halo - An overlay (in front of the solid) or underlay (behind it); omitted, the ring keeps its depth.
      */
     private static followView(
         mesh: Mesh,
@@ -1722,6 +1751,7 @@ export class NodeMesh {
         unit?: readonly [number, number, number],
         plate = false,
         plain?: Matrix,
+        halo?: "underlay" | "overlay",
     ): void {
         const scene = mesh.getScene();
         const source = fill instanceof Mesh ? fill : (fill as InstancedMesh).sourceMesh;
@@ -1733,6 +1763,7 @@ export class NodeMesh {
         let seen = "";
         let drawn: Point2[] = [];
         let drawnBack = 1;
+        let drawnShift = Number.NaN;
         const observer = scene.onBeforeRenderObservable.add(() => {
             const camera = scene.activeCamera;
             if (camera === null || source.isDisposed()) {
@@ -1750,7 +1781,6 @@ export class NodeMesh {
             const box = mesh.getBoundingInfo().boundingBox;
             const perspective = camera.mode === Camera.PERSPECTIVE_CAMERA;
             const backZ = ahead > 0 ? box.maximum.z : box.minimum.z;
-            const frontZ = ahead > 0 ? box.minimum.z : box.maximum.z;
             if (perspective) {
                 const { radius } = source.getBoundingInfo().boundingSphere;
                 faceEachNode(mesh, view, ahead, { radius, back: backZ * ahead }, at, nearest.absoluteScaling.x, facing);
@@ -1765,25 +1795,34 @@ export class NodeMesh {
             Matrix.FromQuaternionToRef(quaternion, turn);
             turn.multiplyToRef(view, toView);
             toView.setTranslationFromFloats(0, 0, 0);
-            let outline: Point2[];
-            let back = 1;
             if (perspective) {
                 // seen along the line to the nearest node's middle, the way its instance was turned to face
                 Matrix.FromQuaternionToRef(Quaternion.Inverse(facing), unturn);
                 toView.multiplyToRef(unturn, alongLine);
+            }
+            const seenBy = perspective ? alongLine : toView;
+            // kept at the depth it was placed at (behind the node, by z-index), or a halo moved off the solid
+            const [ux, uy, uz] = unit ?? [1, 1, 1];
+            const shift =
+                halo === undefined ? box.minimum.z + depth / uz / 2 : haloDepth(source, seenBy, ahead, depth, halo);
+            let outline: Point2[];
+            let back = 1;
+            if (perspective) {
                 at.set(0, 0, (ahead * at.length()) / scale.x);
                 // looking into the ring, its inner wall is seen down to the face away from the camera, drawn smaller
                 // than the node's middle by as much: that face's inner edge is put on the solid's outline (a plate's
                 // outer edge shows at its face toward the camera, which is put there instead). The whole ring is drawn
                 // smaller with it, its width, padding and offset too, so they read true in the node's middle, where the
                 // outline was seen (issue #10505: a plate's padding read off by the ratio of the depths)
-                back = (at.z + (plate ? frontZ : backZ)) / at.z;
+                back = (at.z + shift + ((plate ? -1 : 1) * ahead * depth) / uz / 2) / at.z;
                 outline = this.solidOutline(fill, plain?.multiply(alongLine) ?? alongLine, at, groups);
             } else {
                 outline = this.solidOutline(fill, plain?.multiply(toView) ?? toView, undefined, groups);
             }
             const same =
                 Math.abs(back - drawnBack) < 1e-6 &&
+                // the box this is read from moves by float noise on each rebuild: an exact match rebuilt it every frame
+                Math.abs(shift - drawnShift) < 1e-6 &&
                 outline.length === drawn.length &&
                 outline.every(([x, y], i) => Math.abs(x - drawn[i][0]) < 1e-6 && Math.abs(y - drawn[i][1]) < 1e-6);
             if (same) {
@@ -1792,9 +1831,7 @@ export class NodeMesh {
 
             drawn = outline;
             drawnBack = back;
-            // kept at the depth it was placed at (behind the node, by z-index)
-            const [ux, uy, uz] = unit ?? [1, 1, 1];
-            const shift = box.minimum.z + depth / uz / 2;
+            drawnShift = shift;
             const data = ringVertexData(piecesOf(outline.map(([x, y]): Point2 => [x * ux, y * uy])), depth);
             const positions = data.positions ?? [];
             for (let i = 0; i + 2 < positions.length; i += 3) {

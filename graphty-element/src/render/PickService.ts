@@ -350,7 +350,7 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     const o = Vector3.TransformCoordinates(origin, state.inverse);
     const d = Vector3.TransformNormal(direction, state.inverse).normalize();
     const positions = rows.positions();
-    const near: FrozenNode[] = [];
+    const near: NearNode[] = [];
     for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
         const cx = (positions[at] ?? 0) - o.x;
         const cy = (positions[at + 1] ?? 0) - o.y;
@@ -360,13 +360,37 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
         if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
             const node = rows.nodeAt(row);
             if (node !== undefined) {
-                near.push(node);
+                near.push(nearNode(node, near.length));
             }
         }
     }
 
     const table = new FrozenRowTable(near);
     return new RowScan(scene, table, (at) => table.byRow[at], root);
+}
+
+/** A node {@link nearRayScan} keeps, numbered by its place among the nodes kept, with its own row beside. */
+type NearNode = FrozenNode & { readonly row: number };
+
+/**
+ * A node as {@link nearRayScan}'s table holds it: renumbered from 0, so the table is as long as the nodes kept, not
+ * as the graph.
+ * @param node - The node.
+ * @param index - Its place among the nodes kept.
+ * @returns What the table reads of it.
+ */
+function nearNode(node: FrozenNode, index: number): NearNode {
+    return {
+        index,
+        row: node.index,
+        id: node.id,
+        drawnPickMesh: node.drawnPickMesh,
+        drawnAnchor: node.drawnAnchor,
+        drawnSourceMesh: node.drawnSourceMesh,
+        drawnScaling: node.drawnScaling,
+        drawnByRowScan: node.drawnByRowScan,
+        drawnBoundingRadius: node.drawnBoundingRadius,
+    };
 }
 
 /** What {@link rowUnderPoint} found. */
@@ -408,10 +432,14 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
     }
 
     const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
-    const row = scan.shapeRayHit(x, y)?.row ?? null;
-    // A frozen scan's rows are its table's built nodes.
-    const node = row === null ? undefined : (scan.nodeAt(row) as FrozenNode | undefined);
-    return { row, direct: rows === undefined, id: node?.id };
+    const hit = scan.shapeRayHit(x, y)?.row ?? null;
+    // A frozen scan's rows are its table's built nodes; a near-ray scan's, those nodes renumbered.
+    const node = hit === null ? undefined : (scan.nodeAt(hit) as Partial<NearNode> | undefined);
+    return {
+        row: node === undefined ? null : (node.row ?? node.index ?? null),
+        direct: rows === undefined,
+        id: node?.id,
+    };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */

@@ -3277,6 +3277,21 @@ export class UpdateManager implements Manager {
     spreadDraft: (() => void) | null = null;
 
     /**
+     * Whether the camera keeps the framing it has: a drawn draft that keeps the camera adds its nodes into
+     * the view the reader already had. While it does, a framing the element owes (a resize with
+     * `camera.refitOnResize`) frames the box the last fit framed, for the canvas as it is now, not the graph
+     * with the draft's adds: a refit that took them in framed a canvas that shrank and grew back otherwise
+     * than one that never resized, and leaving the camera alone kept a framing for a canvas size that was
+     * gone, so whether a resize landed before or after the draft decided the picture (issue #10576). A
+     * consumer's `zoomToFit()` still frames everything. Null when nothing keeps it.
+     * @internal
+     */
+    framingKept: (() => boolean) | null = null;
+
+    /** The whole box the last fit framed, spots included; what a kept framing frames again. */
+    private lastFramed: FramingBox | undefined;
+
+    /**
      * The meshes a file's annotations are drawn on, which a fit frames with the nodes: Cytoscape desktop fits its
      * annotations into the view too (cys-import-and-save: a picture beside the network takes half the canvas). Null
      * when nothing draws annotations.
@@ -4650,7 +4665,9 @@ export class UpdateManager implements Manager {
      * @returns The box, or undefined when nothing is visible.
      */
     private measure(): FramingBox | undefined {
+        const kept = !this.explicitZoomToFit && this.framingKept?.() === true ? this.lastFramed : undefined;
         return (
+            kept ??
             this.fixedFraming() ??
             this.envelopeFraming() ??
             this.withAnnotations(
@@ -6537,6 +6554,7 @@ export class UpdateManager implements Manager {
         this.hasZoomedToFit = true;
         this.fitRead = this.fitInputs();
         this.fittedBox = { min: framed.min, max: framed.max };
+        this.lastFramed = framed;
         this.fitLabelPasses = this.labelPasses();
         this.fitExtentMoved = false;
         this.repaintedSinceFit = false;

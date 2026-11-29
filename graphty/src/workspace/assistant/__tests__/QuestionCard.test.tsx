@@ -74,6 +74,6 @@ describe("QuestionCard", () => {
     it("draws one answer from six or more choices as a drop-down", () => {
         show(false, ["a", "b", "c", "d", "e", "f"]);
         assert.isNull(screen.queryByRole("radiogroup"));
-        assert.isOk(screen.getByRole("textbox", { name: QUESTION }));
+        assert.isOk(screen.getByRole("combobox", { name: QUESTION }));
     });
 });

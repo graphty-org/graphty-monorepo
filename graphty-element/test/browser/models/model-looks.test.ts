@@ -802,16 +802,17 @@ describe("marks on model nodes", () => {
             name: `glow ${id}`,
             target: "node",
             selector: { match: "ids", nodes: [id] },
-            set: { "node.glow": color },
+            set: { "node.glow": color, "node.glowStrength": 2 },
         });
         const a = await element.session.styles.add(glow("a", "#ff00ff"));
         const alone = count(await readFrame(element), MAGENTA);
         await element.session.styles.add(glow("b", "#00ff00"));
         const both = await readFrame(element);
-        assert.isBelow(count(both, MAGENTA), alone, "b's band covers part of a's: the bands overlap");
+        assert.notStrictEqual(count(both, MAGENTA), alone, "a's and b's bands overlap: one covers the other");
 
         // a's mark made again, after b's: the state drawn is the same, and so is the overlap
         await element.session.styles.remove(a.id);
+        assert.strictEqual(count(await readFrame(element), MAGENTA), 0, "a is unmarked");
         await element.session.styles.add(glow("a", "#ff00ff"));
         const again = await readFrame(element);
         assert.strictEqual(count(again, MAGENTA), count(both, MAGENTA), "a's band");

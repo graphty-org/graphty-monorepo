@@ -754,12 +754,13 @@ function whereIs(page, id) {
 
 /**
  * A point no node, edge or outline covers, as the element picks, not under the app's own UI: the clearest points of
- * the drawing (from drawn positions, see the probe's `cover`), confirmed by a pick, up to 40 picks.
+ * the drawing (from drawn positions, see the probe's `cover`), confirmed by a pick, up to 40 picks. With `nodesOnly`
+ * (a moving layout zoomed in, where edges cover every point), a point clear of nodes and of what a pick names.
  */
-function emptyPoint(page) {
-    return page.evaluate(() => {
+function emptyPoint(page, nodesOnly = false) {
+    return page.evaluate((nodesOnly) => {
         const el = document.querySelector("graphty-element");
-        const { free, rect: r } = globalThis.__lat.cover({ edges: true });
+        const { free, rect: r } = globalThis.__lat.cover({ edges: !nodesOnly });
         let picks = 0;
         for (const p of free(6, 40)) {
             if (++picks > 40) break;
@@ -768,7 +769,7 @@ function emptyPoint(page) {
             if (top === el || el.contains(top)) return { x: r.left + p.x, y: r.top + p.y };
         }
         return null;
-    });
+    }, nodesOnly);
 }
 
 /**
@@ -853,7 +854,8 @@ async function hoverEdges(page, out, rest, k) {
                 });
         });
         await page.mouse.move(p.x, p.y);
-        await until(page, "globalThis.__edgeHover !== null", {}, 10);
+        // The element names a hovered edge once its edge ID read answers for the point: a frame or several.
+        await until(page, "globalThis.__edgeHover !== null", {}, 60);
         const id = await page.evaluate(() => globalThis.__edgeHover);
         if (id !== null && id !== undefined && !out.some((o) => o.id === String(id)))
             out.push({ id: String(id), ...p });
@@ -901,7 +903,7 @@ async function clickEmptyUntimed(page, ctx) {
     await camStill(page);
     // While a layout runs, the point found for the case may be under a node by now: a fresh clear point each try.
     for (let i = 0; i < (ctx.moving ? 3 : 1); i++) {
-        const p = ctx.moving ? ((await emptyPoint(page)) ?? ctx.empty) : ctx.empty;
+        const p = ctx.moving ? ((await emptyPoint(page)) ?? (await emptyPoint(page, true))) : ctx.empty;
         if (!p) throw new Error("set-up: no point of the canvas is clear of nodes and edges");
         await page.mouse.move(p.x, p.y);
         await frames(page, 2);
@@ -3584,7 +3586,8 @@ const camOf = (page) =>
 async function pageContext(page, spec) {
     const cam = await camOf(page);
     const nodes = await nodeTargets(page, 2);
-    const empty = await emptyPoint(page);
+    // A moving layout is zoomed in until its nodes are big enough to press, and its edges may then cover every point.
+    const empty = (await emptyPoint(page)) ?? (spec.moving ? await emptyPoint(page, true) : null);
     const edges = await edgeTargets(page, 2);
     const center = await page.evaluate(() => {
         const r = document.querySelector("graphty-element").getBoundingClientRect();

@@ -596,7 +596,7 @@ function placesFraming(state: import("./screenshot/types.js").CameraState): bool
  * @param edge - The edge.
  */
 function disposeEdgeMeshes(edge: Edge): void {
-    if (edge.drawnLine === null && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
+    if (!edge.drawnInBatch && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
         edge.mesh.dispose();
     }
 
@@ -7827,32 +7827,46 @@ export class Graph implements GraphContext {
             }
         } else {
             // The array kept every node's Z through the 2D view; a 3D engine that rebuilt has
-            // published over it, and one that did not left it as it was.
+            // published over it, and one that did not left it as it was. Its walk of every edge
+            // places each edge between its moved ends, so the walk below is left out in 3D: it
+            // found every edge placed (issue #10226).
+            this.updateManager.forceEdgeWalk();
             this.updateManager.redrawArrangement();
         }
 
-        // Now update edges to connect to the updated node positions. Each one aims its own
-        // ray when it needs it, so there is nothing to prime here.
-        for (const edge of this.builtEdges()) {
-            edge.update();
+        // Now update edges to connect to the updated node positions. Each one aims its own ray
+        // when it needs it, so there is nothing to prime here. While a load holds the draw the
+        // redraw leaves the edges, so they are walked here in 3D too.
+        if (twoD || this.dataManager.drawHeld) {
+            for (const edge of this.builtEdges()) {
+                edge.update();
+            }
         }
 
-        if (frame) {
-            // Zoom the camera to fit the nodes. Only the nodes, as the mode switch always has: the
-            // labels are framed by zoom-to-fit, on a data load or a layout change.
-            // Every row with no `Node`, not only those a batch draws: the switch dropped them from
-            // their batches until the next paint, and the row table still holds where each is.
-            const columns = this.updateManager.columnFraming();
-            const box = nodeFramingBox(
-                [...dataManagerInternals.builtNodes(this.dataManager)],
-                this.session.config.framing?.extent,
-                columns === undefined
-                    ? undefined
-                    : { ...columns, rows: dataManagerInternals.unbuiltRows(this.dataManager) },
-            );
-            if (box) {
-                this.camera.zoomToBoundingBox(box.min, box.max, box.spots);
-            }
+        // A framing the next pass takes anyway (the new layout asked for one) replaces this one
+        // before any frame is drawn, so the walk of every node it costs is left out (issue #10226).
+        if (frame && !this.updateManager.framesNextPass()) {
+            this.frameSwitchedNodes();
+        }
+    }
+
+    /**
+     * Zoom the camera to fit the nodes after a 2D/3D switch. Only the nodes, as the mode switch
+     * always has: the labels are framed by zoom-to-fit, on a data load or a layout change. Every
+     * row with no `Node`, not only those a batch draws: the switch dropped them from their batches
+     * until the next paint, and the row table still holds where each is.
+     */
+    private frameSwitchedNodes(): void {
+        const columns = this.updateManager.columnFraming();
+        const box = nodeFramingBox(
+            [...dataManagerInternals.builtNodes(this.dataManager)],
+            this.session.config.framing?.extent,
+            columns === undefined
+                ? undefined
+                : { ...columns, rows: dataManagerInternals.unbuiltRows(this.dataManager) },
+        );
+        if (box) {
+            this.camera.zoomToBoundingBox(box.min, box.max, box.spots);
         }
     }
 

@@ -105,6 +105,10 @@
         "reason": "Its nodes have a border, which no batch draws (a node batch has no border), so they are objects on either path"
     },
     {
+        "file": "test/browser/node-plates-own-silhouette-3d.test.ts",
+        "reason": "Its nodes have an outer border and an underlay, which no batch draws, so they are objects on either path"
+    },
+    {
         "file": "test/browser/style-combination-matrix.test.ts",
         "reason": "Measures each node's own mesh geometry (fill, border, plates, halo, outline) against what its style promises, so it inspects mesh structure on purpose"
     },

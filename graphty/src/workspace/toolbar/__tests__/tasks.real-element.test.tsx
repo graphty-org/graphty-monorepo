@@ -16,6 +16,7 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
+import { measureSurface } from "../../../test/input-rules";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { readableName } from "../../style/words";
 import { Workspace } from "../../Workspace";
@@ -330,19 +331,18 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         assert.isNull(document.querySelector("graphty-element .xr-button-container, .xr-button-container"));
 
         await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 3D", exact: true }));
-        const menu = await screen.findByRole("menu", { name: /^Mode/ });
-        const twoD = within(menu).getByRole("menuitemradio", { name: /^2D/ });
-        const threeD = within(menu).getByRole("menuitemradio", { name: /^3D/ });
-        assert.equal(threeD.getAttribute("aria-checked"), "true");
-        // Key 5 is shown on the row it switches to, not on the current one.
-        assert.include(twoD.textContent, "5");
-        assert.notInclude(threeD.textContent, "5");
-        // Without a headset (the test browser), VR and AR are a row each, disabled, saying only
-        // "Not available".
-        for (const name of [/^VR/, /^AR/]) {
-            const row = within(menu).getByRole("menuitemradio", { name });
-            assert.equal(row.getAttribute("aria-disabled"), "true");
-            assert.equal(row.textContent, `${name.source.slice(1)}Not available`);
+        // The Mode tool opens one line of grouped buttons: 2D | 3D | VR | AR.
+        const menu = await screen.findByRole("dialog", { name: /^Mode/ });
+        assert.equal(measureSurface(menu).rows, 1, "one line");
+        assert.isNull(within(menu).queryByRole("menuitemradio"), "no menu rows");
+        const radio = (name: string): HTMLInputElement => within(menu).getByRole<HTMLInputElement>("radio", { name });
+        assert.isTrue(radio("3D").checked);
+        // Key 5 is named on the button it switches to, not on the current one.
+        assert.equal(within(menu).getByText("2D", { exact: true }).getAttribute("aria-keyshortcuts"), "5");
+        assert.isNull(within(menu).getByText("3D", { exact: true }).getAttribute("aria-keyshortcuts"));
+        // Without a headset (the test browser), VR and AR are disabled.
+        for (const name of ["VR", "AR"]) {
+            assert.isTrue(radio(name).disabled, name);
         }
         // The camera moves are the Camera tool's, not here.
         assert.isNull(within(menu).queryByRole("menuitem", { name: /^Front/ }));
@@ -352,7 +352,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         assert.notEqual(reasons.vr, "disabled");
         assert.notEqual(reasons.ar, "disabled");
 
-        await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: /^2D/ }));
+        await userEvent.click(page.elementLocator(menu).getByText("2D", { exact: true }));
         await waitFor(() => {
             assert.equal(session.layout.dimension, "2d");
             assert.equal(face(), "2d");
@@ -360,8 +360,8 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         assert.equal(view.textContent, "2D");
         assert.equal(view.getAttribute("aria-label"), "Mode, 2D");
         await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 2D", exact: true }));
-        const flat = await screen.findByRole("menu", { name: /^Mode/ });
-        assert.include(within(flat).getByRole("menuitemradio", { name: /^3D/ }).textContent, "5");
+        const flat = await screen.findByRole("dialog", { name: /^Mode/ });
+        assert.equal(within(flat).getByText("3D", { exact: true }).getAttribute("aria-keyshortcuts"), "5");
         // Key 5 switches back, and the face says so.
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("5");
@@ -425,17 +425,13 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
 
         await session.layout.setDimension("2d");
         menu = await open();
-        // In 2D the starting cameras that follow 3D-only views, and Auto-rotate, stay, disabled
-        // with their reason; Top works in 2D; zoom is offered.
+        // In 2D the starting cameras that follow 3D-only views, and Auto-rotate, are not listed;
+        // Top works in 2D; zoom is offered.
         assert.notEqual(within(menu).getByRole("menuitem", { name: /^Top/ }).getAttribute("aria-disabled"), "true");
         for (const name of [/^Front/, /^Side/, /^Isometric/]) {
-            const row = within(menu).getByRole("menuitem", { name });
-            assert.equal(row.getAttribute("aria-disabled"), "true");
-            assert.include(row.textContent, "3D only");
+            assert.isNull(within(menu).queryByRole("menuitem", { name }));
         }
-        const flatRotate = within(menu).getByRole("menuitemcheckbox", { name: /^Auto-rotate/ });
-        assert.equal(flatRotate.getAttribute("aria-disabled"), "true");
-        assert.include(flatRotate.textContent, "Only in 3D");
+        assert.isNull(within(menu).queryByRole("menuitemcheckbox", { name: /^Auto-rotate/ }));
         assert.isNotNull(within(menu).getByRole("menuitem", { name: /^Zoom in/ }));
         assert.isNotNull(within(menu).getByRole("menuitem", { name: /^Zoom out/ }));
     });

@@ -411,7 +411,7 @@ import {
     type NodeThumbnailOptions,
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
-import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
+import { type Antialias, type LeanLines, pulledEdgesDefault, smoothLinesIn } from "./meshes/PulledLineBatch";
 import { RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
@@ -1629,6 +1629,7 @@ export class Graph implements GraphContext {
         // Get references from RenderManager for backward compatibility
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
+        this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
@@ -3078,6 +3079,7 @@ export class Graph implements GraphContext {
         });
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
+        this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
@@ -5712,6 +5714,16 @@ export class Graph implements GraphContext {
      */
     getRowTable(): RowTable | null {
         return this.#rowTable;
+    }
+
+    /**
+     * Under `antialias` "shader", have the scene's edge lines smooth their own straight lines on either render path
+     * (`smoothsLines`), so the object path draws the picture the batched path's lean program draws (#10593).
+     */
+    #smoothLinesUnderShader(): void {
+        if (this.#antialias === "shader") {
+            smoothLinesIn(this.scene);
+        }
     }
 
     /**

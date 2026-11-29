@@ -197,6 +197,45 @@ export function holdStraightPieces(scene: Scene, holder: StraightPieceHolder): v
     holders.add(holder);
 }
 
+/**
+ * Take the lowest number out of a free list.
+ * @param free - The list.
+ * @returns The number, or undefined when the list is empty.
+ */
+function takeLowest(free: number[]): number | undefined {
+    let at = -1;
+    for (let i = 0; i < free.length; i++) {
+        if (at < 0 || free[i] < free[at]) {
+            at = i;
+        }
+    }
+
+    return at < 0 ? undefined : free.splice(at, 1)[0];
+}
+
+/** The scenes whose lines smooth their own edges (`antialias` "shader"); see {@link smoothsLines}. */
+const SMOOTH_SCENES = new WeakSet<Scene>();
+
+/**
+ * Mark a scene as one whose lines smooth their own edges in the line shader (`antialias` "shader"), on either render
+ * path: its edge line batches are then built with `EDGE_LINE_AA` ({@link smoothsLines}).
+ * @param scene - The scene, built with no multisampling.
+ */
+export function smoothLinesIn(scene: Scene): void {
+    SMOOTH_SCENES.add(scene);
+}
+
+/**
+ * Whether a scene's edge lines smooth their own edges: each straight line, the piece that stands alone, whichever
+ * batch draws it (the object path's line batch, a curve batch, the lean program), so both render paths draw it the
+ * same (#10593).
+ * @param scene - The scene.
+ * @returns True under `antialias` "shader".
+ */
+export function smoothsLines(scene: Scene): boolean {
+    return SMOOTH_SCENES.has(scene);
+}
+
 /** Each scene's batches that can draw their pieces with either program; see {@link drawLinesLean}. */
 const SWITCHING = new WeakMap<Scene, Set<PulledLineBatch>>();
 
@@ -604,7 +643,7 @@ export class PulledLineBatch {
         }
 
         if (count > 0 && (this.entrySlots[entry] ?? -1) < 0) {
-            const slot = this.takeSlot(this.entryWidths[entry] ?? 0, this.entryOrders[entry]);
+            const slot = this.takeSlot(this.entryWidths[entry] ?? 0, this.entryOrders[entry], true);
             this.entrySlots[entry] = slot;
             this.nameSlot(slot, NAME_BASE + entry);
         }
@@ -646,10 +685,14 @@ export class PulledLineBatch {
      * Hand out a draw slot, keyed into draw order by its width.
      * @param width - Its width.
      * @param drawOrder - Its draw order ({@link PulledLineBatch.acquire}).
+     * @param lowest - Take the lowest free slot and key rather than the last freed: a curve's slot, taken when it is
+     *     placed, so curves restyled together, each giving its slot up before any is placed, draw in the order they are
+     *     placed, as the object path's batch hands them out (`EdgeLineBatch.takeHeld`). Popped, they drew in reverse,
+     *     which multisampling hid and shader antialiasing showed where two lines cross (#10593).
      * @returns The slot.
      */
-    private takeSlot(width: number, drawOrder: number | undefined): number {
-        let piece = this.free.pop();
+    private takeSlot(width: number, drawOrder: number | undefined, lowest = false): number {
+        let piece = lowest ? takeLowest(this.free) : this.free.pop();
         if (piece === undefined) {
             if (this.highWater === this.slotCapacity) {
                 if (this.slots === null) {
@@ -664,7 +707,8 @@ export class PulledLineBatch {
         }
 
         const group = this.groupOf(width);
-        const key = group.rank * SLOTS_PER_RANK + (group.free.pop() ?? group.highWater++);
+        const key =
+            group.rank * SLOTS_PER_RANK + ((lowest ? takeLowest(group.free) : group.free.pop()) ?? group.highWater++);
         // With one width a piece's key is its own number, as the free pieces are taken in the same order, so the keys
         // are kept only from the second width on, starting from that identity.
         let { keys } = this;

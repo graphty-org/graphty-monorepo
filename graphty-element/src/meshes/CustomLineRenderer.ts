@@ -146,6 +146,12 @@ export interface JoinedLineOptions {
      */
     pulledLean?: boolean | "smooth";
     /**
+     * Smooth the edges of each piece that stands alone, joined to no neighbor (a straight line), in the fragment
+     * shader (`EDGE_LINE_AA`, antialias "shader"), as `pulledLean` "smooth" does; a corner's pieces stay hard. For the
+     * join template (the object path's line and a curve batch), so a straight line is drawn the same in every batch.
+     */
+    smooth?: boolean;
+    /**
      * Let a slot draw a whole curve (`EDGE_CURVE_RUN`, `EdgeLineBatch.placeCurve`): a plain 3D line only, not with
      * `widened`, a `program`, a `fade`, a `pattern`, `worldWidth` or `pulled`.
      */
@@ -183,24 +189,30 @@ function setPattern(material: ShaderMaterial, options: JoinedLineOptions): void 
 }
 
 /**
- * The lean program's defines for a straight pulled line: none, the lean rectangle, or the lean
- * rectangle with shader-smoothed edges. A 3D line (its width not in world units) also drops the
- * outer half of its smoothed fringe and its near-invisible fragments (`EDGE_LINE_AA_CUT`), which
- * would write depth and cut a hole in a farther line it crosses; the 2D view has no such hole and
- * keeps the whole fringe.
+ * The lean program's defines for a straight pulled line: none, or the lean rectangle (also for `"smooth"`, whose
+ * smoothing is {@link smoothDefines}).
  * @param options - The line's options.
  * @returns The defines.
  */
 function leanDefines(options: JoinedLineOptions): string[] {
-    if (options.pulledLean === "smooth") {
-        return [
-            "#define EDGE_PULLED_LEAN",
-            "#define EDGE_LINE_AA",
-            ...(options.worldWidth === true ? [] : ["#define EDGE_LINE_AA_CUT"]),
-        ];
+    return options.pulledLean === false || options.pulledLean === undefined ? [] : ["#define EDGE_PULLED_LEAN"];
+}
+
+/**
+ * The defines that smooth a lone piece's edges in the fragment shader (`EDGE_LINE_AA`): for the lean program's
+ * `"smooth"`, and for the join template's `smooth`. A 3D line (its width not in world units) also drops the
+ * outer half of its smoothed fringe and its near-invisible fragments (`EDGE_LINE_AA_CUT`), which would write depth
+ * and cut a hole in a farther line it crosses; the 2D view has no such hole and keeps the whole fringe.
+ * @param options - The line's options.
+ * @returns The defines.
+ */
+function smoothDefines(options: JoinedLineOptions): string[] {
+    const lean = options.pulled === true && options.pulledCurve !== true && options.pulledLean === "smooth";
+    if (!lean && options.smooth !== true) {
+        return [];
     }
 
-    return options.pulledLean === true ? ["#define EDGE_PULLED_LEAN"] : [];
+    return ["#define EDGE_LINE_AA", ...(options.worldWidth === true ? [] : ["#define EDGE_LINE_AA_CUT"])];
 }
 
 /**
@@ -220,6 +232,7 @@ function joinedLineDefines(options: JoinedLineOptions, widened: boolean): string
         ...(options.pulled === true ? ["#define EDGE_PULLED"] : []),
         ...(options.pulled === true && options.pulledCurve === true ? ["#define EDGE_PULLED_CURVE"] : []),
         ...(options.pulled === true && options.pulledCurve !== true ? leanDefines(options) : []),
+        ...smoothDefines(options),
         ...(drawsSlotColor(options, widened) ? ["#define EDGE_SLOT_COLOR"] : []),
         ...(options.curveRun === true ? ["#define EDGE_CURVE_RUN"] : []),
     ];

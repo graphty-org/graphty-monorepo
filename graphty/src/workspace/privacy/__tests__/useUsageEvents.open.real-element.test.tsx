@@ -317,9 +317,9 @@ describe("usage counts when a project opens", () => {
             await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Format", exact: true }));
             await userEvent.click(page.getByRole("option", { name: label, exact: true }));
             await waitFor(() => {
-                assert.notInclude(
-                    within(dialog).getByLabelText("Preview of the exported data").textContent,
-                    "Writing the preview",
+                assert.notMatch(
+                    within(dialog).getByLabelText("Preview of the exported data").textContent ?? "",
+                    /^(Writing the preview|Waiting on)/,
                 );
             });
         }

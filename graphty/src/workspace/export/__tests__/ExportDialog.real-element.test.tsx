@@ -158,7 +158,7 @@ describe("Export: save a picture and the numbers (task T13)", () => {
         // their own, so the test's timeout is the only backstop (#3021).
         const preview = within(again).getByLabelText("Preview of the exported data");
         await waitFor(() => {
-            assert.notEqual(preview.textContent, "Writing the preview...");
+            assert.notMatch(preview.textContent ?? "", /^(Writing the preview|Waiting on)/);
         });
         assert.include(preview.textContent, header);
         // CSV holds no styles, as Format says: Export saves at once.
@@ -200,9 +200,9 @@ describe("Export: save a picture and the numbers (task T13)", () => {
             await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Format", exact: true }));
             await userEvent.click(page.getByRole("option", { name: label, exact: true }));
             await waitFor(() => {
-                assert.notInclude(
-                    within(dialog).getByLabelText("Preview of the exported data").textContent,
-                    "Writing the preview",
+                assert.notMatch(
+                    within(dialog).getByLabelText("Preview of the exported data").textContent ?? "",
+                    /^(Writing the preview|Waiting on)/,
                 );
             });
             assert.isNull(within(dialog).queryByRole("alert"), "the file can be written");
@@ -537,7 +537,7 @@ describe("Export from a camera or a tour", () => {
         assert.isNotNull(within(dialog).getByRole("heading", { name: "Data" }));
         const preview = within(dialog).getByLabelText("Preview of the exported data");
         await waitFor(() => {
-            assert.notEqual(preview.textContent, "Writing the preview...");
+            assert.notMatch(preview.textContent ?? "", /^(Writing the preview|Waiting on)/);
         });
         assert.isNull(within(dialog).queryByText("Table"), "no Nodes / Edges toggle without edges");
         assert.isNull(within(dialog).queryByRole("radio", { name: "Edges" }));

@@ -2624,6 +2624,8 @@ class Node_2 implements ModelUser {
     // @internal
     get surfaceIsClosedForm(): boolean;
     // @internal
+    syncUpright(): void;
+    // @internal
     syncXlabelPlace(): void;
     // @internal
     takeDrawnPaint(paint: NodePaint): void;

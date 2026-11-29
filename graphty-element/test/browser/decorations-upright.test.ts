@@ -185,6 +185,31 @@ describe("layoutBehavior.node.upright", () => {
         assert.isAbove(mostLean, 3 * UPRIGHT_TOLERANCE, "the drags roll the camera, so the option has work to do");
     });
 
+    it("keeps a chart that replaces a flat node's shape screen-up, the node's box with it", async () => {
+        const g = await mount(true);
+        await g.getSession().styles.add({
+            name: "chart in place",
+            target: "node",
+            selector: { match: "ids", nodes: ["chart"] },
+            set: { "node.chartPlace": "replace" },
+        });
+        await operationQueueOf(g).waitForCompletion();
+        await g.waitForStableFrame();
+        const node = g.getDataManager().getNode("chart");
+        assert.isDefined(node);
+        const meshes = [node.mesh, ...decorationsOf(g, "chart")];
+        await orbitAndMeasure(g, (where) => {
+            for (const mesh of meshes) {
+                const lean = screenLean(g, mesh);
+                assert.isAtMost(
+                    Math.abs(lean),
+                    UPRIGHT_TOLERANCE,
+                    `${mesh.name} after ${where}: leans ${String(lean)}`,
+                );
+            }
+        });
+    });
+
     it("turning it on redraws the cards upright without moving the camera", async () => {
         const g = await mount(false);
         const meshes = [...decorationsOf(g, "chart"), ...decorationsOf(g, "image")];

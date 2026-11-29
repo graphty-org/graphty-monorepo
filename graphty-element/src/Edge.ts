@@ -1186,8 +1186,37 @@ export class Edge {
      * thing to ask whether the renderer's geometry has been disposed under it, but disposing it
      * or enabling it would reach every other edge in the batch. This edge's private `lineBatch` says
      * which of the two an edge is, and every write below is routed through it.
+     *
+     * Read before the first style pass paints this edge, it builds the line from the placeholder paint
+     * the edge was constructed with (see {@link Edge.placeholder}).
+     * @returns The line's mesh.
      */
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh {
+        this.buildPlaceholder();
+        return this.#mesh;
+    }
+
+    /**
+     * Point the line at what draws it.
+     * @param mesh - What the line is drawn by now.
+     */
+    set mesh(mesh: AbstractMesh | PatternedLineMesh) {
+        this.#mesh = mesh;
+    }
+
+    #mesh!: AbstractMesh | PatternedLineMesh;
+
+    /**
+     * The placeholder style this edge was constructed with and has not drawn yet, or null once anything is built.
+     *
+     * BUILT ONCE, FROM THE PAINT IT IS DRAWN WITH. An edge is constructed before the style pass that paints its
+     * row ({@link bootstrapEdgePaint}), and that pass replaces the placeholder's line and caps with its own: built
+     * from both, every edge of a load took a line slot and a cap and gave them straight back, which for the
+     * 9,228 edges of gephi-worldcup was 18,456 line builds and about 0.7 s of a load on one core (issue #10725).
+     * Nothing draws an edge between its construction and that pass, so the build waits for the paint; whatever
+     * reads the line or the head cap first (a frame with no session to paint it, a test) builds the placeholder.
+     */
+    private placeholder: EdgeStyleConfig | null = null;
     /**
      * This edge's head cap, as a slot in the batch that draws every cap of its appearance, and
      * null when the style asks for none.
@@ -1197,8 +1226,22 @@ export class Edge {
      * seven the billboard shader reads -- so there is nothing per cap in the scene to position,
      * enable or dispose. An `ArrowCap` -- a slot in `ArrowCapBatch` -- is what an edge holds instead,
      * and every question the renderer asks of a cap is answered off its batch.
+     * @returns The head cap, or null.
      */
-    arrowCap: ArrowCap | null = null;
+    get arrowCap(): ArrowCap | null {
+        this.buildPlaceholder();
+        return this.#arrowCap;
+    }
+
+    /**
+     * Set the head cap.
+     * @param cap - The head cap now, or null.
+     */
+    set arrowCap(cap: ArrowCap | null) {
+        this.#arrowCap = cap;
+    }
+
+    #arrowCap: ArrowCap | null = null;
 
     /** This edge's tail cap, the same way. */
     arrowTailCap: ArrowCap | null = null;
@@ -1959,6 +2002,20 @@ export class Edge {
             this.causedAt = opts.arrivedAt ?? performance.now();
         }
 
+        // The placeholder waits for the paint that replaces it (see `placeholder`).
+        if (paint === bootstrapEdgePaint(true) || paint === bootstrapEdgePaint(false)) {
+            this.placeholder = style;
+        } else {
+            this.build(paint.meshKey, style);
+        }
+    }
+
+    /**
+     * Build the line, the caps and the content of an edge that has none yet.
+     * @param meshKey - Which source mesh it is drawn from.
+     * @param style - The resolved style.
+     */
+    private build(meshKey: string, style: EdgeStyleConfig): void {
         // create arrow mesh if needed
         this.arrowCap = this.createEndCap(style, "arrowHead");
 
@@ -1969,7 +2026,7 @@ export class Edge {
 
         // create edge line mesh
         // Note: Edge.transformArrowCap() provides start/end positions already adjusted for node surfaces and arrows
-        this.mesh = this.createLine(paint.meshKey, style);
+        this.mesh = this.createLine(meshKey, style);
 
         // Nothing is parented to graph-root here. Every line, pattern element and cap is a slot in
         // a batch, and a batch parents its one mesh when it is built, which puts every edge in it
@@ -1977,6 +2034,21 @@ export class Edge {
 
         // create the label and the arrow glyphs if configured
         this.syncContent(style, true);
+    }
+
+    /** Build the placeholder this edge was constructed with, when it has drawn nothing yet (see `placeholder`). */
+    private buildPlaceholder(): void {
+        const style = this.placeholder;
+        if (style === null) {
+            return;
+        }
+
+        this.placeholder = null;
+        this.build(this.meshKey, style);
+        // a mask that hid the edge before it was built hides what was built
+        if (!this.isRenderVisible()) {
+            this.applyRenderState();
+        }
     }
 
     /**
@@ -2683,6 +2755,16 @@ export class Edge {
      * @param style - The resolved style everything below is built from.
      */
     private paintFrom(meshKey: string, style: EdgeStyleConfig): void {
+        // An edge that has drawn nothing yet is built from this paint, once (see `placeholder`).
+        if (this.placeholder !== null) {
+            this.placeholder = null;
+            this.meshKey = meshKey;
+            this.drawnStyle = style;
+            this.build(meshKey, style);
+            this.applyRenderState();
+            return;
+        }
+
         // Only skip update if the source mesh is the same AND mesh is not disposed
         // (mesh can be disposed when switching 2D/3D modes via meshCache.clear())
         // A patterned line answers as a mesh does (issue #7127). It used to be read as always
@@ -4938,6 +5020,7 @@ export class Edge {
      */
     private lineIsOwnMesh(): boolean {
         return (
+            this.placeholder === null &&
             this.pulled === null &&
             this.lineBatch === null &&
             !(this.mesh instanceof PatternedLineMesh) &&

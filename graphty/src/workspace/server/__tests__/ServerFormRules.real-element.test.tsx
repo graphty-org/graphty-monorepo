@@ -174,6 +174,10 @@ function moreOf(form: HTMLElement): Locator {
  * @returns the menu, or null when it opened its one group.
  */
 async function pressMore(form: HTMLElement): Promise<HTMLElement | null> {
+    // A menu closed a moment ago may still be drawn while it fades: wait for it to go first.
+    await waitFor(() => {
+        assert.isNull(screen.queryByRole("menu"));
+    });
     const before = screen.queryAllByRole("dialog").length;
     await userEvent.click(moreOf(form));
     return waitFor(() => {
@@ -346,6 +350,9 @@ describe("Network data form, input rules (real element)", () => {
             page.elementLocator(connection).getByRole("button", { name: "Close Connection", exact: true }),
         );
 
+        // Back to Detect, so the CSV fixture reads as CSV.
+        await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: "Format", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Detect", exact: true }));
         const sample = PROTOTYPE_SAMPLES.find((each) => sampleName(each) === "suppliers.csv");
         assert.isDefined(sample);
         const url = new URL(sampleUrl(sample), location.href).href;

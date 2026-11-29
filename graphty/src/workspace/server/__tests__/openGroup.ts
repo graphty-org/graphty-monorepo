@@ -18,6 +18,12 @@ export async function openGroup(form: HTMLElement, name: string): Promise<HTMLEl
     if (open !== null) {
         return open;
     }
+    // A menu closed a moment ago may still be drawn while it fades: wait for it to go first.
+    await waitFor(() => {
+        if (screen.queryByRole("menu") !== null) {
+            throw new Error("a menu is still open");
+        }
+    });
     await userEvent.click(page.elementLocator(form).getByRole("button", { name: /More settings/ }));
     // A form with one group opens it; one with more opens the menu of them.
     const menu = await waitFor(() => {

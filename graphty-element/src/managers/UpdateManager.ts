@@ -6138,6 +6138,17 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Whether the next pass frames the camera on the graph whatever else it finds: a framing was asked for
+     * ({@link UpdateManager.enableZoomToFit}) and no paint holds it back. A framing taken before that pass is
+     * replaced by it before any frame shows it.
+     * @returns True when the next pass frames.
+     * @internal
+     */
+    framesNextPass(): boolean {
+        return this.forceZoomToFit && !this.paintIsOutstanding();
+    }
+
+    /**
      * Whether the touched halos explain the whole change in the scene's meshes since the last frame: as many were
      * built (halo instances and the sources built with them) as meshes came, and those shown and hidden moved
      * {@link shownMeshesChecksum} by what it moved.

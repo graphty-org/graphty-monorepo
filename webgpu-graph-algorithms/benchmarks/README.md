@@ -8,6 +8,7 @@ How to measure the package, what it measured, and how to work on it. The package
 pnpm run bench                                                 # every group; appends to benchmarks/out/<runner-class>.json
 pnpm exec tsx benchmarks/run.ts upload roundtrip layout-exact  # selected groups; --no-save, --runs N, --allow-software
 pnpm exec tsx benchmarks/layout-run.ts --nodes 100000 --edges 1000000   # the end-to-end layout driver (exit 1 on a bad result)
+pnpm exec tsx benchmarks/layout-progress.ts --nodes 100000 --time-step 5   # spring-electrical community purity per 100 iterations (counted, any adapter)
 pnpm run gpu:report > gpu-report.json                          # the adapter report with a 10 s nvidia-smi sample
 pnpm run bench:compare                                         # the last out session vs benchmarks/results/<runner-class>.json (1.35x and 2.5 ms over the pinned best fails)
 pnpm run bench:append benchmarks/out/<class>.json benchmarks/results/<class>.json   # append the last out session to a baseline (refuses software / incomplete / duplicate sessions)

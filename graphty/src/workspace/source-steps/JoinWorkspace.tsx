@@ -1,25 +1,39 @@
 import "../selection/selection.css";
 import "./source-steps.css";
 
-import { CardList, type CardListItem, ControlSection } from "@graphty/compact-mantine";
+import { CardList, type CardListItem, ControlSection, TooltipShortcut } from "@graphty/compact-mantine";
 import type { DraftRing, GraphSession, SourceDraft, SourceKey } from "@graphty/graphty-element/session";
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Button, Group, Stack, Text, Tooltip } from "@mantine/core";
 import React, { type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { sourceStepsOn } from "../features";
 import { focusIsLost } from "../frame/focus";
+import { KeysInTooltips } from "../frame/keysInTooltips";
 import { GLYPHS } from "../glyphs";
-import { formatNumber } from "../inspector/words";
-import { ariaKey, isTypingTarget, matchesKey } from "../keys/keys";
+import { ariaKey, formatKey, isTypingTarget, matchesKey } from "../keys/keys";
+import { runCardKey, tabWrap } from "../selection/cardKeys";
+import { cardMenuItems } from "../selection/cardMenu";
 import { cardPalette } from "../selection/cardPalette";
 import { usePreviewCanvas } from "../selection/previewCanvas";
-import { RowMore } from "../selection/SelectionMenu";
+import { RowMore, type SelectionMenuItem } from "../selection/SelectionMenu";
+import { CARD_MENU_WORDS } from "../selection/words";
 import { useSessionEvents } from "../sessionEvents";
 import type { JoinWorkspaceOpen } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { commitWorkspace } from "./actions";
-import { nameOf, namingLines, rowNames, sideChoices, type SourceNames, sourceNames, spaceName } from "./cardWords";
+import {
+    foldedSummary,
+    matchShort,
+    matchWords,
+    nameOf,
+    namingLines,
+    rowNames,
+    sideChoices,
+    type SourceNames,
+    sourceNames,
+    spaceName,
+} from "./cardWords";
 import { JoinCardBody } from "./JoinCard";
 import { cardsOf, countsOf, type JoinCardView, type OpenCard, removeSteps, wholeLines } from "./joinCards";
 import { JoinHead, JoinKey } from "./JoinHead";
@@ -32,10 +46,9 @@ import {
     WORKSPACE_REDO_KEY,
     WORKSPACE_UNDO_KEY,
 } from "./keys";
-import { KeyWords } from "./KeyWords";
 import { ReaderEdits } from "./ReaderEdits";
 import { StagedRows } from "./StagedFields";
-import { type FirstCards, type JoinCards, useJoinCards } from "./useJoinCards";
+import { canRename, type FirstCards, type JoinCards, useJoinCards } from "./useJoinCards";
 import { refusedWords, STEP_WORDS, WORKSPACE_WORDS } from "./words";
 import {
     addCardId,
@@ -405,7 +418,192 @@ function moveCard(draft: SourceDraft, moving: readonly number[], target: readonl
 }
 
 /**
- * "+ Join" under the cards, as "+ Card" is under the selection workspace's, with its key shown.
+ * Whether the reader turned a card off: every step it wrote is off.
+ * @param card - the card
+ * @returns true when it is
+ */
+function isOff(card: JoinCardView): boolean {
+    return card.steps.length > 0 && card.steps.every((step) => step.off);
+}
+
+/**
+ * The state a card says beside its title: off, or not joined yet.
+ * @param card - the card
+ * @returns the words, or null for none
+ */
+function stateWords(card: JoinCardView): string | null {
+    if (isOff(card)) {
+        return WORKSPACE_WORDS.off;
+    }
+    return card.step === null ? WORKSPACE_WORDS.notJoined : null;
+}
+
+/** What a card's "..." items do. */
+interface CardActs {
+    readonly rename: (id: string) => void;
+    readonly reorder: (id: string, to: number) => void;
+    readonly remove: (id: string) => void;
+    readonly say: (words: string) => void;
+}
+
+/**
+ * A card's "..." items, as the Filters workspace's cards have them, by the same keys and words.
+ * @param id - the card
+ * @param placed - every card, in step order
+ * @param joins - the join cards
+ * @param acts - what the items do
+ * @returns the items, or undefined for no such card
+ */
+function joinCardItems(
+    id: string,
+    placed: readonly PlacedCard[],
+    joins: Pick<JoinCards, "cards" | "setOff">,
+    acts: CardActs,
+): readonly SelectionMenuItem[] | undefined {
+    const at = placed.findIndex((each) => each.id === id);
+    const item = placed.at(at);
+    if (item === undefined) {
+        return undefined;
+    }
+    const card = joins.cards.find((each) => each.id === id);
+    // A source added as it is goes by its source's name, and is never off: a join alone is renamed and turned off.
+    const written = card !== undefined && card.steps.length > 0;
+    return cardMenuItems(
+        {
+            at,
+            count: placed.length,
+            on: written ? !isOff(card) : null,
+            renames: card !== undefined && canRename(card),
+        },
+        {
+            rename: () => {
+                acts.rename(id);
+            },
+            turn: (on) => {
+                if (joins.setOff(id, !on)) {
+                    acts.say(on ? CARD_MENU_WORDS.on(item.title) : CARD_MENU_WORDS.off(item.title));
+                }
+            },
+            move: (by) => {
+                acts.reorder(id, at + by);
+            },
+            remove: () => {
+                acts.remove(id);
+            },
+        },
+    );
+}
+
+/**
+ * Moves a card to another place in the list, its join's steps as one block.
+ * @param draft - the open draft
+ * @param placed - every card, in step order
+ * @param id - the card
+ * @param to - its new place
+ * @param say - says what moved
+ */
+function moveTo(
+    draft: SourceDraft,
+    placed: readonly PlacedCard[],
+    id: string,
+    to: number,
+    say: (words: string) => void,
+): void {
+    const from = placed.findIndex((each) => each.id === id);
+    const moving = placed[from]?.steps ?? [];
+    const target = placed.at(to)?.steps ?? [];
+    if (from === to || to < 0 || moving.length === 0 || target.length === 0) {
+        return;
+    }
+    moveCard(draft, moving, target, to > from);
+    const { title } = placed[from];
+    say(to > from ? CARD_MENU_WORDS.movedDown(title) : CARD_MENU_WORDS.movedUp(title));
+}
+
+/**
+ * The workspace's "..." items, as the Filters workspace's are: Undo and Redo, then what the preview shows,
+ * then Clear (every card), last. A card is deleted by its own x and its own menu.
+ * @param draft - the open draft
+ * @param state - what the workspace shows
+ * @param state.table - whether the open card has a table to show
+ * @param state.shown - whether it is shown
+ * @param state.cards - whether there is a card
+ * @param acts - what the items do
+ * @param acts.undo - takes back the newest change
+ * @param acts.redo - makes again what Undo took back
+ * @param acts.frame - frames the matches
+ * @param acts.table - hides or shows the open card's table
+ * @param acts.edits - opens or closes the Reader edits list
+ * @param acts.clear - deletes every card
+ * @returns the items
+ */
+function headItems(
+    draft: SourceDraft,
+    state: Readonly<{ table: boolean; shown: boolean; cards: boolean }>,
+    acts: Readonly<{
+        undo: () => void;
+        redo: () => void;
+        frame: () => void;
+        table: () => void;
+        edits: () => void;
+        clear: () => void;
+    }>,
+): readonly SelectionMenuItem[] {
+    return [
+        {
+            id: "undo",
+            label: WORKSPACE_WORDS.undo,
+            icon: "undo",
+            group: "edit",
+            key: WORKSPACE_UNDO_KEY,
+            reason: draft.canUndo ? null : WORKSPACE_WORDS.nothingToUndo,
+            reasonDrawn: false,
+            onRun: acts.undo,
+        },
+        {
+            id: "redo",
+            label: WORKSPACE_WORDS.redo,
+            icon: "redo",
+            group: "edit",
+            key: WORKSPACE_REDO_KEY,
+            reason: draft.canRedo ? null : WORKSPACE_WORDS.nothingToRedo,
+            reasonDrawn: false,
+            onRun: acts.redo,
+        },
+        { id: "fit", label: WORKSPACE_WORDS.frameMatches, icon: "maximize", group: "view", onRun: acts.frame },
+        ...(state.table
+            ? [
+                  {
+                      id: "table",
+                      label: state.shown ? WORKSPACE_WORDS.hideTable : WORKSPACE_WORDS.showTable,
+                      icon: "table" as const,
+                      group: "view" as const,
+                      onRun: acts.table,
+                  },
+              ]
+            : []),
+        {
+            id: "edits",
+            label: STEP_WORDS.readerEdits,
+            icon: "notes",
+            group: "view",
+            key: READER_EDITS_KEY,
+            onRun: acts.edits,
+        },
+        {
+            id: "clear",
+            label: WORKSPACE_WORDS.clear,
+            icon: "clear",
+            group: "remove",
+            reason: state.cards ? null : WORKSPACE_WORDS.noCards,
+            reasonDrawn: false,
+            onRun: acts.clear,
+        },
+    ];
+}
+
+/**
+ * "+ Join" under the cards, as "+ Card" is under the selection workspace's; its key is said on hover.
  * @param props - Component props
  * @param props.onAdd - adds a card
  * @returns the button
@@ -413,17 +611,21 @@ function moveCard(draft: SourceDraft, moving: readonly number[], target: readonl
 function AddJoin({ onAdd }: Readonly<{ onAdd: () => void }>): React.JSX.Element {
     return (
         <div className="sel-card-new" data-join-plus="">
-            <Button
-                size="compact-xs"
-                variant="subtle"
-                aria-label={WORKSPACE_WORDS.open}
-                aria-keyshortcuts={ariaKey(JOIN_WORKSPACE_KEY)}
-                leftSection={<GLYPHS.add size={12} aria-hidden />}
-                rightSection={<KeyWords combo={JOIN_WORKSPACE_KEY} />}
-                onClick={onAdd}
+            <Tooltip
+                label={<TooltipShortcut label={WORKSPACE_WORDS.open} shortcut={formatKey(JOIN_WORKSPACE_KEY)} />}
+                openDelay={500}
             >
-                {WORKSPACE_WORDS.open}
-            </Button>
+                <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    aria-label={WORKSPACE_WORDS.open}
+                    aria-keyshortcuts={ariaKey(JOIN_WORKSPACE_KEY)}
+                    leftSection={<GLYPHS.add size={12} aria-hidden />}
+                    onClick={onAdd}
+                >
+                    {WORKSPACE_WORDS.open}
+                </Button>
+            </Tooltip>
         </div>
     );
 }
@@ -501,6 +703,10 @@ function WorkspaceBody({
     const [pickedRows, setPickedRows] = useState<Picked | null>(null);
     // on reload: fresh: pointer: the preview's look, picked for a look
     const [colors, setColors] = useState(true);
+    // on reload: fresh: pointer: the card whose name's box is open, or null
+    const [renaming, setRenaming] = useState<string | null>(null);
+    // on reload: fresh: pointer: the open card whose table the reader hid for a look, until another card opens
+    const [tableHiddenOf, setTableHiddenOf] = useState<string | null>(null);
     const unfinishedEnds = useWorkspaceState((state) => state.stagedEnds)?.source;
     const joins = useJoinCards(session, draft, first, version, () => {
         // Another card's rows are not this one's.
@@ -508,6 +714,10 @@ function WorkspaceBody({
         setPickedRows(null);
     });
     const { openCard } = joins;
+    // Another card opened: the table shows again, as it shows for every card opened.
+    if (tableHiddenOf !== null && tableHiddenOf !== joins.open) {
+        setTableHiddenOf(null);
+    }
     const names = sourceNames(session);
     // The selection workspace's palette, in its order: the first card is the same color in both workspaces.
     const palette = session.scope.options.branchPalette ?? cardPalette(session.catalog.palettes());
@@ -520,30 +730,29 @@ function WorkspaceBody({
 
     const { marks, sources } = draft.preview();
     const listed = openCard !== undefined && shows?.step === openCard.step?.index ? shows : null;
-    const pane = openCard !== undefined && hasPane(openCard, listed);
+    const hasTable = openCard !== undefined && hasPane(openCard, listed);
+    const pane = hasTable && (joins.open === null || tableHiddenOf !== joins.open);
 
     const steps = draft.steps();
-    const named = rowNames(
-        session,
-        names,
-        joins.cards.map((card) => namingLines(session, steps, card)),
-    );
+    const namings = joins.cards.map((card) => namingLines(session, steps, card));
+    const named = rowNames(session, names, namings);
+    const say = (words: string): void => {
+        store.set({ announcement: words });
+    };
+    const cardItems = (id: string): readonly SelectionMenuItem[] | undefined =>
+        // Read when a menu is drawn or a key pressed: the acts are defined further down.
+        joinCardItems(id, placed, joins, {
+            rename: setRenaming,
+            reorder: (card, to) => {
+                reorder(card, to);
+            },
+            remove: (card) => {
+                removeCard(card);
+            },
+            say,
+        });
     const menuOf = (id: string, title: string): React.JSX.Element => (
-        <RowMore
-            name={title}
-            items={[
-                {
-                    id: "remove",
-                    label: WORKSPACE_WORDS.remove,
-                    icon: "delete",
-                    group: "remove",
-                    key: DELETE_KEY,
-                    onRun: () => {
-                        removeCard(id);
-                    },
-                },
-            ]}
-        />
+        <RowMore name={title} items={cardItems(id) ?? []} />
     );
     const editorProps = {
         session,
@@ -555,33 +764,20 @@ function WorkspaceBody({
         onShows: setShows,
         onLine: (line: number) => {
             setShows(null);
-            setView({ card: openCard?.id ?? "", line, only: view.only });
+            // A filter picked on another card is not this one's.
+            setView({ card: openCard?.id ?? "", line, only: view.card === openCard?.id ? view.only : "all" });
         },
         onPicked: () => {
             setPickedRows(null);
         },
     };
-    // The open card's first whole match, counted in its header as a selection card counts what it holds.
+    // The open card's first whole match, counted once, in its header; nothing while the card is off, which joins nothing.
     const firstMatch = openCard === undefined ? undefined : wholeLines(openCard.lines).at(0);
     const headCounts =
-        openCard === undefined || firstMatch === undefined
+        openCard === undefined || firstMatch === undefined || isOff(openCard)
             ? null
             : countsOf(draft, firstMatch, openCard, openCard.step?.index);
-    // The nodes a merge folds its matched rows into, so "222 of 308 rows" reads beside the 57 nodes they became.
-    const mergedNodes =
-        openCard === undefined
-            ? 0
-            : openCard.steps.reduce(
-                  (sum, step) => sum + draft.preview().ids({ step: step.index, bucket: "merged" }).nodes.length,
-                  0,
-              );
-    const headWords =
-        headCounts === null
-            ? ""
-            : `${formatNumber(headCounts.matchedRows)} of ${formatNumber(headCounts.rows)} ${WORKSPACE_WORDS.rowsWord}${
-                  mergedNodes > 0 ? `, ${formatNumber(mergedNodes)} ${WORKSPACE_WORDS.nodesWord}` : ""
-              }`;
-    const items: readonly PlacedCard[] = [
+    const placed: readonly PlacedCard[] = [
         ...joins.addSteps.map((step): PlacedCard => {
             const id = addCardId(step.index);
             const title = `${nameOf(names, step.source)}, ${WORKSPACE_WORDS.added}`;
@@ -591,7 +787,6 @@ function WorkspaceBody({
                 id,
                 title,
                 className: "sel-card",
-                menu: menuOf(id, title),
                 children:
                     id === joins.open ? (
                         <AddEditor session={session} draft={draft} names={names} joins={joins} step={step} />
@@ -601,6 +796,8 @@ function WorkspaceBody({
         ...joins.cards.map((card, at): PlacedCard => {
             const title = named[at];
             const open = openCard?.id === card.id;
+            const off = isOff(card);
+            const state = stateWords(card);
             return {
                 at: card.step?.index ?? Number.POSITIVE_INFINITY,
                 steps: card.steps.map((step) => step.index).sort((x, y) => x - y),
@@ -609,38 +806,74 @@ function WorkspaceBody({
                 color: colorOf(at),
                 className: "sel-card",
                 data: { "data-join-card": card.id },
+                off,
+                summary: (
+                    <Text size="sm" c="dimmed" truncate span className="sel-card-summary">
+                        {foldedSummary(namings[at].lines)}
+                    </Text>
+                ),
                 aside:
-                    card.step === null ? (
+                    state === null ? undefined : (
                         <Text size="sm" c="dimmed" className="sel-state">
-                            {WORKSPACE_WORDS.notJoined}
+                            {state}
                         </Text>
-                    ) : undefined,
+                    ),
                 header:
+                    // Short, as a Filters card's count is, so the card's name keeps its room: its words name it.
                     open && headCounts !== null ? (
-                        <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            className="sel-count"
-                            aria-label={`${WORKSPACE_WORDS.matched} ${formatNumber(headCounts.matchedRows)} of ${formatNumber(headCounts.rows)}`}
-                            onClick={() => {
-                                setShows(null);
-                                setView({ card: card.id, line: 0, only: "matched" });
-                            }}
-                        >
-                            {headWords}
-                        </Button>
+                        <Tooltip label={matchWords(headCounts)}>
+                            <Button
+                                size="compact-xs"
+                                variant="subtle"
+                                className="sel-count"
+                                aria-label={matchWords(headCounts)}
+                                onClick={() => {
+                                    setShows(null);
+                                    setView({ card: card.id, line: 0, only: "matched" });
+                                }}
+                            >
+                                {matchShort(headCounts)}
+                            </Button>
+                        </Tooltip>
                     ) : undefined,
-                menu: menuOf(card.id, title),
                 children: open ? <CardEditor key={card.id} {...editorProps} card={openCard} /> : null,
             };
         }),
     ].sort((x, y) => (x.at === y.at ? 0 : x.at - y.at));
+    const items = placed.map((item) => ({ ...item, menu: menuOf(item.id, item.title) }));
 
+    // A card moves in step order, its join's steps as one block; the element refuses a move that puts a
+    // join before what it reads.
+    const reorder = (id: string, to: number): void => {
+        try {
+            moveTo(draft, items, id, to, say);
+        } catch (error) {
+            joins.refuse("")(error);
+        }
+    };
+    const rename = (id: string, typed: string): void => {
+        // Said only when the name changed: Enter on the name as it was renames nothing.
+        if (joins.rename(id, typed)) {
+            const name = typed.trim();
+            say(name === "" ? CARD_MENU_WORDS.nameCleared : CARD_MENU_WORDS.renamed(name));
+        }
+    };
+    const clear = (): void => {
+        const cleared = joins.clear();
+        if (cleared !== null) {
+            say(cleared === "final" ? WORKSPACE_WORDS.clearedForGood : WORKSPACE_WORDS.cleared);
+        }
+        box.current?.focus();
+    };
     const toggleEdits = (): void => {
         setEditsOpen((now) => !now);
     };
     const removeCard = (id: string): void => {
+        const title = items.find((each) => each.id === id)?.title;
         joins.remove(id);
+        if (title !== undefined) {
+            say(CARD_MENU_WORDS.removed(title));
+        }
         // The pressed button goes with its card: keys stay in the workspace.
         box.current?.focus();
     };
@@ -649,15 +882,15 @@ function WorkspaceBody({
             removeCard(joins.open);
         }
     };
-    const move = (make: () => boolean): void => {
-        joins.move(make);
+    const move = (way: "undo" | "redo"): void => {
+        joins.move(way);
         setPickedRows(null);
     };
     const undo = (): void => {
-        move(() => draft.undo());
+        move("undo");
     };
     const redo = (): void => {
-        move(() => draft.redo());
+        move("redo");
     };
     const cancel = (): void => {
         draft.dispose();
@@ -725,7 +958,12 @@ function WorkspaceBody({
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 className="sel-ws sel-modal jw-modal"
-                onKeyDown={keys}
+                onKeyDown={(event) => {
+                    // A card's own key comes first, and marks the press as answered for the rest.
+                    runCardKey(event, cardItems);
+                    tabWrap(event, box.current);
+                    keys(event);
+                }}
             >
                 <JoinHead
                     titleId={titleId}
@@ -736,40 +974,32 @@ function WorkspaceBody({
                     onSide={(side) => {
                         void draft.show(side);
                     }}
-                    onUndo={undo}
-                    onRedo={redo}
                     onCancel={cancel}
                     onDone={done}
-                    name={
-                        openCard === undefined
-                            ? null
-                            : (named[joins.cards.findIndex((card) => card.id === openCard.id)] ?? null)
-                    }
                     menu={
                         <RowMore
                             name={WORKSPACE_WORDS.title}
-                            items={[
+                            items={headItems(
+                                draft,
                                 {
-                                    id: "fit",
-                                    label: WORKSPACE_WORDS.frameMatches,
-                                    icon: "maximize",
-                                    group: "view",
-                                    onRun: frameMarked,
+                                    table: hasTable,
+                                    shown: pane,
+                                    cards: items.length > 0,
                                 },
                                 {
-                                    id: "edits",
-                                    label: STEP_WORDS.readerEdits,
-                                    icon: "notes",
-                                    group: "view",
-                                    key: READER_EDITS_KEY,
-                                    onRun: toggleEdits,
+                                    undo,
+                                    redo,
+                                    frame: frameMarked,
+                                    table: () => {
+                                        setTableHiddenOf(pane ? joins.open : null);
+                                    },
+                                    edits: toggleEdits,
+                                    clear,
                                 },
-                            ]}
+                            )}
                         />
                     }
-                >
-                    <JoinKey marks={marks} rings={rings} colors={colors} />
-                </JoinHead>
+                />
                 <div className="sel-ws-body">
                     <div className="sel-ws-cards">
                         <CardList
@@ -798,21 +1028,12 @@ function WorkspaceBody({
                                 }
                             }}
                             onRemove={removeCard}
+                            renaming={renaming}
+                            onRenamingChange={setRenaming}
+                            onRename={rename}
                             keyboardReorder
-                            onReorder={(id, to) => {
-                                // A card is dragged by its grip, as a selection card is: its join moves in step order.
-                                const from = items.findIndex((each) => each.id === id);
-                                const moving = items[from]?.steps ?? [];
-                                const target = items.at(to)?.steps ?? [];
-                                if (from === to || moving.length === 0 || target.length === 0) {
-                                    return;
-                                }
-                                try {
-                                    moveCard(draft, moving, target, to > from);
-                                } catch (error) {
-                                    joins.refuse("")(error);
-                                }
-                            }}
+                            // A card is dragged by its grip, as a selection card is: its join moves in step order.
+                            onReorder={reorder}
                             add={<AddJoin onAdd={joins.add} />}
                             footer={
                                 <>
@@ -834,6 +1055,7 @@ function WorkspaceBody({
                     </div>
                     <div className="sel-ws-center" {...(pane ? { "data-strip": "" } : {})}>
                         <div className="sel-ws-preview" />
+                        <JoinKey marks={marks} rings={rings} colors={colors} />
                         {pane ? (
                             <JoinPane
                                 session={session}
@@ -987,6 +1209,9 @@ export function JoinWorkspaceHost(): React.JSX.Element | null {
     const { session } = useWorkspace();
     const opened = useWorkspaceState((state) => state.joinWorkspace);
     return opened !== false && session !== null && sourceStepsOn(session) ? (
-        <JoinWorkspace session={session} how={opened} />
+        // The owner asked for no key text in this workspace (#10394): its menus name keys in tooltips.
+        <KeysInTooltips.Provider value>
+            <JoinWorkspace session={session} how={opened} />
+        </KeysInTooltips.Provider>
     ) : null;
 }

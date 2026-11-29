@@ -78,6 +78,13 @@ export interface RowLinePicks {
 const EDGE_PICK_TOLERANCE_PX = 6;
 
 /**
+ * The smallest radius, in CSS pixels, a node is hit within: a node drawn smaller than this is hit as a disc of this
+ * radius around its center. A large graph framed whole draws nodes a fraction of a pixel across, which no pointer
+ * lands on exactly, so a reader resting the pointer on one never hovered or clicked it (issue #10553).
+ */
+export const NODE_PICK_MIN_RADIUS_PX = 1.5;
+
+/**
  * The mesh a click at a canvas point lands on, as the reader sees the picture.
  *
  * Babylon's pick returns the hit nearest the camera, whatever group it is drawn in. A label drawn
@@ -94,8 +101,79 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
     // moving picture: what is selected is where the node is going.
     return pickAtLayout(scene, () => {
         const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
-        return scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
+        const hit = scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
+        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y);
     });
+}
+
+/**
+ * The id of the node {@link pickAsDrawn} falls back to near a point that hit nothing, with no exact pick first.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The id, or undefined.
+ */
+function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undefined {
+    const near = pickAtLayout(
+        scene,
+        () =>
+            (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
+            smallNodeNear(scene, x, y),
+    );
+    return (near?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId;
+}
+
+/**
+ * The node mesh drawn smaller than {@link NODE_PICK_MIN_RADIUS_PX} whose center is nearest a point and within that
+ * radius of it, for a point that hit nothing exactly. A node drawn larger is hit by its own shape only.
+ *
+ * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
+ * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
+ * cost too much.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels from the canvas's left edge.
+ * @param y - Y in CSS pixels from the canvas's top edge.
+ * @returns The mesh, or null.
+ */
+function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null {
+    const camera = scene.activeCamera;
+    if (!camera || scene.getFrameId() === 0) {
+        return null;
+    }
+
+    const engine = scene.getEngine();
+    const projection = camera.getProjectionMatrix();
+    const { m } = camera.getViewMatrix().multiply(projection);
+    // A world length at the center's depth, in clip units per w: the projection's vertical scale.
+    const scale = Math.abs(projection.m[5]);
+    const css = engine.getHardwareScalingLevel();
+    const halfW = 0.5 * engine.getRenderWidth() * css;
+    const halfH = 0.5 * engine.getRenderHeight() * css;
+    const r = NODE_PICK_MIN_RADIUS_PX;
+    let best = r * r;
+    let found: AbstractMesh | null = null;
+    for (const mesh of scene.meshes) {
+        if ((mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined || !drawnPickable(mesh)) {
+            continue;
+        }
+
+        const { centerWorld: c, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+        const w = c.x * m[3] + c.y * m[7] + c.z * m[11] + m[15];
+        if (w <= 0) {
+            continue;
+        }
+
+        const dx = ((c.x * m[0] + c.y * m[4] + c.z * m[8] + m[12]) / w + 1) * halfW - x;
+        const dy = (1 - (c.x * m[1] + c.y * m[5] + c.z * m[9] + m[13]) / w) * halfH - y;
+        const d2 = dx * dx + dy * dy;
+        // Drawn as large as the disc or larger: its own shape answers, and the exact pick missed it.
+        if (d2 < best && (radiusWorld * scale * halfH) / w < r) {
+            best = d2;
+            found = mesh;
+        }
+    }
+
+    return found;
 }
 
 /**
@@ -720,6 +798,48 @@ export class RowScan {
     pickPoint(x: number, y: number): TransformNode | null {
         const { info, onTop } = pickMeshes(this.scene, x, y, (mesh) => drawnPickable(mesh) && !this.covers(mesh));
         return onTop ? info.pickedMesh : this.nearer(info, this.shapeRayHit(x, y)).mesh;
+    }
+
+    /**
+     * The row drawn smaller than `radius` whose center is nearest a point and within `radius` of it, in one typed
+     * walk: {@link smallNodeNear} for the rows. Only the row found builds its node.
+     * @param x - X in CSS pixels.
+     * @param y - Y in CSS pixels.
+     * @param radius - The radius, in CSS pixels.
+     * @returns The row's anchor, or null.
+     */
+    smallRowNear(x: number, y: number, radius: number): TransformNode | null {
+        const camera = this.scene.activeCamera;
+        if (!camera) {
+            return null;
+        }
+
+        const { clip, halfHeight, halfWidth } = this.toScreen(camera);
+        const r = this.rootMatrix().m;
+        const scale = Math.hypot(r[0], r[1], r[2]) * Math.abs(camera.getProjectionMatrix().m[5]) * halfHeight;
+        const { rowBounds: bounds, rows } = this.table;
+        let best = radius * radius;
+        let found = -1;
+        for (let row = 0, at = 0; row < rows; row++, at += 4) {
+            const size = bounds[at + 3] ?? 0;
+            const cx = bounds[at] ?? 0;
+            const cy = bounds[at + 1] ?? 0;
+            const cz = bounds[at + 2] ?? 0;
+            const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
+            if (size <= 0 || w <= 0 || (size * scale) / w >= radius) {
+                continue;
+            }
+
+            const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
+            const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < best && this.shapeAt(row)?.drawnByRowScan === true) {
+                best = d2;
+                found = row;
+            }
+        }
+
+        return found < 0 ? null : (this.nodeAt(found)?.drawnAnchor ?? null);
     }
 
     /**
@@ -1362,7 +1482,8 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
             return { id: pickNodeId(scene, x, y) };
         }
 
-        const id = texel === ID_NONE ? undefined : ids.nodeIdAt(texel);
+        // Nothing drawn under the point: a node drawn smaller than the pick radius may still be near it.
+        const id = texel === ID_NONE ? smallNodeIdNear(scene, x, y) : ids.nodeIdAt(texel);
         return id === undefined || drawn === undefined ? { id } : { id, drawn };
     };
     return read instanceof Promise ? read.then(answer) : answer(read);

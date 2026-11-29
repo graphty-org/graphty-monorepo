@@ -1101,11 +1101,16 @@ describe("talking to the Assistant", () => {
         await open();
         await openPanel();
         await chat("First talk");
-        const list = await openList(1);
+        await openList(1);
 
         await renameByMenu("First talk");
         await typeName("Named");
+        // A click elsewhere commits the name, and closes the pop-over the list sits in.
         await userEvent.click(await composer());
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("list", { name: "Chats" }));
+        });
+        const list = await openList(1);
         await within(list).findByRole("button", { name: "Named" });
 
         await renameByMenu("Named");

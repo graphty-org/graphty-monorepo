@@ -178,6 +178,13 @@ export default function AiProviderSection({
     const [problem, setProblem] = useState<string | null>(null);
     // on reload: fresh: pointer: an open confirm closes
     const [confirming, setConfirming] = useState(false);
+    // on reload: fresh: pointer: an open menu closes
+    const [menuOpen, setMenuOpen] = useState(false);
+    // The "..." menu and its confirm each hold Esc while open. Mantine closes the menu after its
+    // item opened the confirm, so the two are told to Settings together, never one after the other.
+    useEffect(() => {
+        onPopoutOpen?.(menuOpen || confirming);
+    }, [menuOpen, confirming, onPopoutOpen]);
     const [keySaved, setKeySaved] = useState(false);
     const keyField = useRef<HTMLInputElement>(null);
     const keyFieldId = useId();
@@ -283,7 +290,6 @@ export default function AiProviderSection({
     // The confirm is its own pop-over beside "...", and holds Esc for itself as the key help does.
     const confirm = (open: boolean): void => {
         setConfirming(open);
-        onPopoutOpen?.(open);
     };
 
     return (
@@ -392,7 +398,7 @@ export default function AiProviderSection({
                             {WORDS["assistant.provider.save"]}
                         </Button>
                         {/* The less common actions, under "..." (the input rules); its confirm opens beside it. */}
-                        <Menu position="right-start">
+                        <Menu position="right-start" onChange={setMenuOpen}>
                             <Menu.Target>
                                 <AdvancedButton
                                     ref={more}

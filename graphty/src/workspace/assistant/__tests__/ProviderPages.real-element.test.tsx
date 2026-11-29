@@ -155,7 +155,9 @@ describe("the provider pages the Assistant links to", () => {
         await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Save", exact: true }));
         await screen.findByRole("textbox", { name: "Message the assistant" });
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Gemini 3.8 Flash...", exact: true }));
+        await userEvent.click(
+            page.getByRole("dialog", { name: "Options" }).getByRole("button", { name: "Gemini 3.8 Flash..." }),
+        );
         const again = await screen.findByRole("dialog", { name: "Settings" });
         await within(again).findByLabelText("API key");
         assert.isNull(within(again).queryByRole("note"));

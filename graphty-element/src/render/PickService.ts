@@ -290,7 +290,7 @@ export function pickNodeId(scene: Scene, x: number, y: number): NodeIdType | und
 }
 
 /** In how many checks {@link nearRayScan} measures every node's radius once, a slice each check. */
-const RADIUS_SLICES = 32;
+const RADIUS_SLICES = 128;
 
 /** What {@link nearRayScan} keeps between checks of one scene. */
 interface NearRayState {

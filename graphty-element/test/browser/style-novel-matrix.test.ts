@@ -792,6 +792,13 @@ function inventory(m: Mounted): InventoryRow[] {
     const ahead = scene.useRightHandedSystem ? -1 : 1;
     const behindNear = (p: Vector3, camera: NonNullable<typeof nearCamera>): boolean =>
         Vector3.TransformCoordinates(p, camera.getViewMatrix()).z * ahead < camera.minZ;
+    const behindBodies = new Set<unknown>();
+    for (const id of ["a", "b", "c"]) {
+        const body = ownMeshOf(m, id);
+        if (nearCamera !== null && body !== null && behindNear(body.getAbsolutePosition(), nearCamera)) {
+            behindBodies.add(body);
+        }
+    }
     for (const mesh of scene.meshes) {
         // a mesh no camera of the frame draws (the edge-id pick mesh, layer mask 0) is not in the picture
         if (
@@ -811,6 +818,12 @@ function inventory(m: Mounted): InventoryRow[] {
         // A mesh wholly behind the near plane draws nothing, and the element does not keep a turned-to-the-camera
         // plate of a node there up to date: its geometry is whatever the last view that saw it left (issue #10370).
         if (nearCamera !== null && box.vectorsWorld.every((p) => behindNear(p, nearCamera))) {
+            continue;
+        }
+        // Nor are the plates and outline ring hung from the body of a node whose middle is behind the near plane: a
+        // stale plate turned for an earlier view can reach past the plane and still draw nothing (occlusion-region-0108:
+        // hiding all of them changed 0 pixels)
+        if (nearCamera !== null && mesh.parent !== null && behindBodies.has(mesh.parent)) {
             continue;
         }
         const material = mesh.material as {
@@ -882,7 +895,16 @@ async function enterState(m: Mounted, state: string): Promise<NovelCheck | null>
         return null;
     }
     const note = `the click on a selected nodes [${nodes.join(",")}] edges [${edges.join(",")}]`;
-    return { name: "state-entered", subject: "a", measured: Number.NaN, expected: 0, tolerance: 0, pass: true, unread: true, note };
+    return {
+        name: "state-entered",
+        subject: "a",
+        measured: Number.NaN,
+        expected: 0,
+        tolerance: 0,
+        pass: true,
+        unread: true,
+        note,
+    };
 }
 
 /** A point on the canvas no node covers: the top-left corner. */
@@ -1088,7 +1110,7 @@ async function runCase(c: NovelCase, breaks: Breaks = {}): Promise<{ result: Cas
     let before: { frame: Frame; inv: InventoryRow[] } | null = null;
     if (row.state === "unhovered" || row.state === "unselected") {
         before = { frame: await draw(m), inv: inventory(m) };
-        trace("enterState(m, row.state === \"unhovered\" ? \"hovered");
+        trace('enterState(m, row.state === "unhovered" ? "hovered');
         const entered = await enterState(m, row.state === "unhovered" ? "hovered" : "selected");
         if (entered !== null) {
             checks.push(entered);
@@ -1687,9 +1709,7 @@ function borderWidthPx(m: Mounted, row: Row, id: string): number {
         return 4 * ratio;
     }
     const amplitude = row.border === "zigzag" || row.border === "sinewave" ? 2 : 1;
-    return (
-        0.3 * PER_SIZE * sizeOfRow(row) * pixelsPerWorld(m, nodeOf(m, id)?.drawnWorldPosition) * amplitude + 1
-    );
+    return 0.3 * PER_SIZE * sizeOfRow(row) * pixelsPerWorld(m, nodeOf(m, id)?.drawnWorldPosition) * amplitude + 1;
 }
 
 /**
@@ -2223,7 +2243,11 @@ if (SHARD === undefined) {
             assert.lengthOf(element.session.selection.edges, 1, "the click selected the edge");
             const { result, frame } = await runCase(c);
             assert.deepEqual(failed(result), []);
-            assert.strictEqual(diffBox(clean, frame), "Infinity,Infinity--1,-1", "the frame differs from the clean one");
+            assert.strictEqual(
+                diffBox(clean, frame),
+                "Infinity,Infinity--1,-1",
+                "the frame differs from the clean one",
+            );
         });
     });
 } else {

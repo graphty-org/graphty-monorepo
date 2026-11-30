@@ -147,7 +147,7 @@ export function hex(part: keyof typeof PALETTE): string {
 }
 
 /** A small seeded generator (mulberry32), so the matrix is the same on every run. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
     let a = seed >>> 0;
     return () => {
         a = (a + 0x6d2b79f5) >>> 0;

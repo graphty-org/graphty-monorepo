@@ -8152,8 +8152,12 @@ export class Graph implements GraphContext {
         // The node's largest half-extent in the world.
         const extent = node.drawnBoundingBox.extendSize;
         const scale = node.drawnWorldScaling;
+        // In 2D the depth is not scaled with the view (Node.wholeDepthScale) and is not seen: the drawing's plane alone.
         const worldRadius =
-            Math.max(extent.x, extent.y, extent.z) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+            this.getViewMode() === "2d"
+                ? Math.max(extent.x * Math.abs(scale.x), extent.y * Math.abs(scale.y))
+                : Math.max(extent.x, extent.y, extent.z) *
+                  Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
         return this.#screenSpot(
             node.drawnWorldPosition,
             worldRadius,

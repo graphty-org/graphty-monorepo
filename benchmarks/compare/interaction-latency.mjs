@@ -296,6 +296,7 @@ const PROBE = () => {
     globalThis.__lat = {
         grab,
         differs,
+        lookSeen,
         canvasSize,
         // Watches for the first `type` input event; from then, each frame, for `cond` (an expression over el, the
         // element; s, this measurement; p, the params) to hold and, with `pix`, for the pixels there to change.
@@ -2925,26 +2926,41 @@ const RUNNING = [
         id: "click-empty-deselect-running-layout",
         name: "Click empty canvas while a force layout runs (the Selected halo gone)",
         async run(page, ctx, rep) {
-            const t = await hoverMoving(page, rep, 800);
-            if (!t) return { skip: "no node stayed under the pointer" };
-            await clickHere(page);
-            if (!(await until(page, "el.session.selection.nodes.length === 1", {}, 60)))
-                return { skip: "the moving node slid out from under the click" };
-            const id = await page.evaluate(() =>
-                String(document.querySelector("graphty-element").session.selection.nodes[0]),
+            // The selection is set through the API, untimed: a set-up click on a moving node can slide off it.
+            const t = (await nodeTargets(page, 1, 800 + rep, MOVING_MIN_R))[0];
+            if (!t) return { skip: `no node in view drawn ${MOVING_MIN_R} px or larger` };
+            const id = String(t.id);
+            await page.evaluate(
+                (id) => document.querySelector("graphty-element").session.selection.apply({ nodes: [id] }, "replace"),
+                id,
             );
+            if (!(await until(page, SEL_IS, { id }, 60))) return { setup: `node ${id} was not selected by the API` };
+            const look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
+            // The halo drawn at the selected node before the timed press: an absent halo would read as done at once.
+            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look)))
+                return { setup: `the Selected halo was never drawn at node ${id}` };
+            // Off every node: on a moving graph the empty point found earlier may have a node on it now.
             await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
-            await frames(page, 2);
-            return timed(
+            if (!(await until(page, "el.session.selection.hovered === null", {}, 60))) return { missed: true };
+            // The selection still there right before the press (timed() also refuses a result that already holds).
+            if (!(await until(page, SEL_IS, { id }, 1)))
+                return { setup: `node ${id} was no longer selected before the timed press` };
+            const r = await timed(
                 page,
                 {
                     type: "pointerdown",
                     cond: "el.session.selection.nodes.length === 0",
-                    look: ctx.selRgb && { id, rgb: ctx.selRgb, absent: true, w: 50, h: 50 },
+                    look: look && { ...look, absent: true },
                     capMs: 3000,
                 },
                 () => clickHere(page),
             );
+            if (r.stateMs !== null || r.preTrue) return r;
+            // The selection never emptied. A node slid under the press and was selected: a miss. Otherwise the click
+            // cleared nothing, which is a failure (a timeout), never the halo's absence alone as a time.
+            if (await until(page, "el.session.selection.nodes.some((n) => String(n) !== p.id)", { id }, 1))
+                return { missed: true };
+            return { ...r, ms: null, timeout: true };
         },
     },
     {
@@ -3146,6 +3162,8 @@ function dieIfGone(e) {
 function recordRep(g, r) {
     if ([r].flat().some((x) => x?.preTrue))
         g.errors.push("the result held before the input: the case's setup did not leave the state it needs");
+    // A set-up that could not leave the state the timed input needs: said, never timed.
+    else if (r?.setup) g.errors.push(`set-up: ${r.setup}`);
     else if (r?.skip) g.skip = r.skip;
     // A press that missed a moving node: a skipped sample, never a time-limit stop.
     else if (r?.missed) g.missed++;

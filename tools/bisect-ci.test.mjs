@@ -537,16 +537,22 @@ describe("runPoint", () => {
     it("runs only the failing tests of a shard whose file is every story, not the whole file (#9580)", async () => {
         const name = "../../stories/NodeStyles.stories.ts > Opacity";
         const [flag, shard, command] = await runArgs(
-            "graphty-element-render-parity-webgpu",
+            "graphty-element-render-parity-webgpu-2",
             ["graphty-element/test/render-parity/stories.test.ts"],
             [name],
         );
         assert.equal(flag, "--command");
-        assert.equal(shard, "graphty-element-render-parity-webgpu");
+        assert.equal(shard, "graphty-element-render-parity-webgpu-2");
         assert.match(command, /VITE_PARITY_RENDERER=webgpu .*vitest run --project=render-parity /);
+        // a named story is drawn whatever part it falls in at the point: the parts move as story files come and go
+        assert.doesNotMatch(command, /VITE_PARITY_PART/);
+        assert.match(
+            (await runArgs("graphty-element-render-parity-webgpu-2", [])).join(" "),
+            /VITE_PARITY_PART=2\/3|^graphty-element-render-parity-webgpu-2$/,
+        );
         assert.ok(command.endsWith(String.raw` -t '(?:\.\./\.\./stories/NodeStyles\.stories\.ts Opacity$)'`), command);
         // no names: the file whole, as before
-        assert.doesNotMatch((await runArgs("graphty-element-render-parity-webgpu", ["x"])).join(" "), / -t /);
+        assert.doesNotMatch((await runArgs("graphty-element-render-parity-webgpu-2", ["x"])).join(" "), / -t /);
         // a name that is not plain text reaches the shell quoted, and vitest literally
         assert.equal(
             withNames("pnpm exec vitest run", ["a's (b) > c$"]),

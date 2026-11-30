@@ -54,6 +54,9 @@ const fail = (message) => {
     throw new Error(message);
 };
 const sample = (set, n = 6) => [...set].slice(0, n).join(",");
+// The box a reader types an option into: a ranged option's label also names its group and its
+// slider, and typing there changes nothing.
+const optionBox = (scope, label) => scope.getByLabel(label, { exact: true }).and(scope.page().locator("input"));
 
 // Runs in the page: the session of the page's one element.
 const inPage = (page, fn, arg) => page.evaluate(fn, arg);
@@ -595,7 +598,7 @@ class Visit {
     // Opens a card step's settings and sets one option.
     async setting(step, label, value) {
         await step.getByRole("button", { name: /^Settings for / }).click();
-        const box = this.page.locator("[data-portal]").getByLabel(label, { exact: true }).first();
+        const box = optionBox(this.page.locator("[data-portal]"), label).first();
         await this.type(box, value);
         await this.closeSettings();
     }
@@ -1548,7 +1551,7 @@ const escapeLevels = async (page) => {
     await step.getByRole("button", { name: /^Settings for / }).click();
     const panel = v.page.locator("[data-portal] [data-testid=panel-field]").first();
     await panel.waitFor();
-    await v.page.locator("[data-portal]").getByLabel("Resolution").first().click();
+    await optionBox(v.page.locator("[data-portal]"), "Resolution").first().click();
     await v.page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     if (!(await v.ws.isVisible())) {
@@ -1776,7 +1779,7 @@ const analyzePopover = async (page) => {
     if (!inPopover) {
         fail("Louvain's settings are drawn in the list, not in the settings popover");
     }
-    await v.type(panel.getByLabel("Resolution", { exact: true }), "1.3");
+    await v.type(optionBox(panel, "Resolution"), "1.3");
     await panel.click({ position: { x: 4, y: 4 } });
     const analyze = page.getByRole("dialog", { name: "Analyze" }).or(page.locator('[aria-label="Analyze"]'));
     if (!(await analyze.first().isVisible())) {

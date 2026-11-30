@@ -121,6 +121,10 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
+        "file": "test/browser/camera/screen-size-projection.test.ts",
+        "reason": "Reads a node object's drawn scale, its mesh path's screen-size pass"
+    },
+    {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
     }

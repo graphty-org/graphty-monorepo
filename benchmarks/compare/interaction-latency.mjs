@@ -814,8 +814,8 @@ function emptyPoint(page, nodesOnly = false) {
  * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
  * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
  * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the
- * camera then wheels out on the canvas middle, untimed, two ticks at a time (up to 60 times: a force layout started from scattered nodes spreads past the framed
- * graph), until one is clear; `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
+ * camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
+ * force layout started from scattered nodes spreads past the framed graph, and 100k nodes took about 52); `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
  * the point after the check; the caller tells that press from a slow one by its result.
  */
 async function clearPoint(page, ctx) {
@@ -823,16 +823,18 @@ async function clearPoint(page, ctx) {
         if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
         return ctx.empty;
     }
-    for (let i = 0; i <= 60; i++) {
+    for (let i = 0; i <= 80; i++) {
         const p = (await emptyPoint(page)) ?? (await emptyPoint(page, true));
         if (p) {
             await page.mouse.move(p.x, p.y);
             // A few frames for the element's pick of the new point (the batched path reads it back from the GPU).
             await frames(page, 3);
-            if (await until(page, "el.session.selection.hovered === null", {}, 1)) return p;
-            continue;
+            if (!(await until(page, "el.session.selection.hovered === null", {}, 1))) continue;
+            // For the run's log: a case that had to wheel out says how far.
+            if (i) console.log(`wheeled out ${i} times for empty canvas`);
+            return p;
         }
-        if (i === 60) break;
+        if (i === 80) break;
         // The camera the running cases zoomed in to, put back before the next case.
         ctx.zoomedIn ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
         await page.mouse.move(ctx.center.x, ctx.center.y);
@@ -1015,6 +1017,28 @@ async function measuredDrag(
     await page.mouse.up({ button });
     await camStill(page);
     return out;
+}
+
+/**
+ * A camera drag from empty canvas: `drag(from)` runs it. While a layout runs a node can slide under the point between
+ * finding it and the press; that press drags the node, not the camera, and is a `missed` sample, never a timeout.
+ */
+async function cameraDrag(page, ctx, drag) {
+    const from = await dragFrom(page, ctx);
+    await page.evaluate(() => {
+        globalThis.__grab = { node: false, stop: new AbortController() };
+        document
+            .querySelector("graphty-element")
+            .addEventListener("graphty-node-drag-start", () => (globalThis.__grab.node = true), {
+                signal: globalThis.__grab.stop.signal,
+            });
+    });
+    const out = await drag(from);
+    const grabbed = await page.evaluate(() => {
+        globalThis.__grab.stop.abort();
+        return globalThis.__grab.node;
+    });
+    return grabbed ? { missed: true } : out;
 }
 
 /** Where a camera drag starts: empty canvas now (a press on a node would drag the node, not the camera). */
@@ -1631,21 +1655,19 @@ const ELEMENT = [
         name: "Left-drag empty canvas to orbit (per pointer move)",
         dims: ["3d"],
         moves: 10,
-        async run(page, ctx, rep) {
-            const from = await dragFrom(page, ctx);
-            return measuredDrag(page, from, 8 * inCanvas(ctx, from, "x", 8, 10, rep), 0, 10);
-        },
+        run: (page, ctx, rep) =>
+            cameraDrag(page, ctx, (from) => measuredDrag(page, from, 8 * inCanvas(ctx, from, "x", 8, 10, rep), 0, 10)),
     },
     {
         id: "drag-pan",
         name: "Pan: right-drag in 3D, left-drag in 2D (per pointer move)",
         moves: 10,
-        async run(page, ctx, rep) {
-            const from = await dragFrom(page, ctx);
-            return measuredDrag(page, from, 0, 8 * inCanvas(ctx, from, "y", 8, 10, rep), 10, {
-                button: ctx.dim === "3d" ? "right" : "left",
-            });
-        },
+        run: (page, ctx, rep) =>
+            cameraDrag(page, ctx, (from) =>
+                measuredDrag(page, from, 0, 8 * inCanvas(ctx, from, "y", 8, 10, rep), 10, {
+                    button: ctx.dim === "3d" ? "right" : "left",
+                }),
+            ),
     },
     {
         id: "wheel-zoom",
@@ -2977,21 +2999,26 @@ const RUNNING = [
                 (await nodeTargets(page, 1, 800 + rep, MOVING_MIN_R))[0] ?? (await nodeTargets(page, 1, 800 + rep))[0];
             if (!t) return { skip: "no node in view" };
             const id = String(t.id);
+            // In the app a selection glides the camera to the node (Focus selected), as close as it comes: the
+            // camera is put back before the next case, or a zoom-in key there could move nothing.
+            ctx.zoomedIn ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
             await page.evaluate(
                 (id) => document.querySelector("graphty-element").session.selection.apply({ nodes: [id] }, "replace"),
                 id,
             );
             if (!(await until(page, SEL_IS, { id }, 60))) return { setup: `node ${id} was not selected by the API` };
-            let look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
-            // The halo drawn at the selected node before the timed press: an absent halo would read as done at once.
-            // Wheeled out to find empty canvas, a node can be drawn too small for its halo to show; that click is
-            // timed on state alone.
-            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look, 120))) look = null;
-            // Empty canvas at press time: the nodes have moved since the point was found, so it is found again.
+            // Empty canvas at press time: the nodes (and in the app the camera) have moved since the point was found,
+            // so it is found again once the camera holds still.
+            await camStill(page);
             if (!(await clearPoint(page, ctx))) return { missed: true };
             // The selection still there right before the press (timed() also refuses a result that already holds).
             if (!(await until(page, SEL_IS, { id }, 1)))
                 return { setup: `node ${id} was no longer selected before the timed press` };
+            // The halo drawn at the selected node just before the timed press: an absent halo would read as done at
+            // once. Wheeled out, a node can be drawn too small for its halo to show, and in the app's close-up after
+            // the glide the halo can be larger than the box looked at: that click is timed on state alone.
+            let look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
+            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look, 10))) look = null;
             const r = await timed(
                 page,
                 {
@@ -3144,9 +3171,11 @@ function row(base, inter, samples, reps, extra = {}) {
  * @returns whether it moves
  */
 async function keepMoving(page, ctx) {
-    // The last case wheeled out to find empty canvas: the camera goes back to where it was zoomed in (untimed; wheeling
-    // in again on the canvas middle can end over empty space, at the closest zoom, with no node in view).
+    // The last case moved the camera (it wheeled out to find empty canvas, or the app glided to a selection): the
+    // camera goes back to where it was zoomed in (untimed; wheeling in again on the canvas middle can end over empty
+    // space, at the closest zoom, with no node in view).
     if (ctx.zoomedIn) {
+        await camStill(page);
         await page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), ctx.zoomedIn);
         ctx.zoomedIn = null;
         await camStill(page);

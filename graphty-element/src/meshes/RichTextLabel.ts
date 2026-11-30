@@ -999,7 +999,14 @@ export class RichTextLabel {
                 if (this.mesh && camera) {
                     // `visibility`, not `isVisible` or `setEnabled`: those are the declutter's and the
                     // visibility mask's switches, and a label hidden for its size is neither.
+                    const hidden = this.mesh.visibility <= 0;
                     this.mesh.visibility = this.tooSmall(camera) ? 0 : 1;
+                    // The texture sweep passes over a hidden label, and a label shown here moves nothing it
+                    // watches: fitted now, or it kept the texture of the size it last had on screen, which a
+                    // zoom since hid it at, and drew its words blurred (issue #10784).
+                    if (hidden && this.mesh.visibility > 0) {
+                        this.fitTextureToScreen(camera);
+                    }
                 }
             });
         }

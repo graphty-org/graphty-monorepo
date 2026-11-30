@@ -272,7 +272,30 @@ function makeLayer(scene: Scene, marks: SceneMarks, key: string, look: ModelMark
         paint(marks, marked);
     });
     marks.layers.set(key, marked);
+    order(scene, marks);
     return marked;
+}
+
+/**
+ * Put the scene's mark layers in one order whatever order they were made in: the widest band first, then by color.
+ * The layers are merged into the frame in the scene's order, so where two nodes' bands overlap the later one is
+ * drawn over the earlier, and an order of making (which nodes were marked first) drew a different frame for the
+ * same marks (issue #10784). Wider first, so a thin band is never buried under a wide one.
+ * @param scene - The scene.
+ * @param marks - The scene's marks.
+ */
+function order(scene: Scene, marks: SceneMarks): void {
+    const sorted = [...marks.layers.entries()]
+        .sort(([ka, a], [kb, b]) => b.look.thickness - a.look.thickness || ka.localeCompare(kb))
+        .map(([, marked]) => marked.layer as unknown);
+    const ours = new Set(sorted);
+    const layers = scene.effectLayers as unknown[];
+    let next = 0;
+    for (let slot = 0; slot < layers.length; slot++) {
+        if (ours.has(layers[slot])) {
+            layers[slot] = sorted[next++];
+        }
+    }
 }
 
 /**

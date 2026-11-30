@@ -243,6 +243,18 @@ export function isBlue(d: Uint8ClampedArray, i: number): boolean {
 }
 
 /**
+ * Whether a pixel holds any of the nodes' blue: by hue, not by how strong, as {@link isMagenta}. A node smaller than a
+ * pixel is drawn only as a pale blend over the background (#c0c7f5 over #f5f5f5, issue #10190), which {@link isBlue}
+ * misses; neither the neutral background nor the magenta edges lean blue past red and green.
+ * @param d - The pixels.
+ * @param i - The byte offset.
+ * @returns True when blue leads red and green.
+ */
+function hasBlue(d: Uint8ClampedArray, i: number): boolean {
+    return d[i + 2] > d[i] + 15 && d[i + 2] > d[i + 1] + 15;
+}
+
+/**
  * How many pixels differ from the corner pixel, the background: zero for a blank frame.
  * @param frame - The frame.
  * @returns The count.
@@ -347,7 +359,7 @@ export function frameFaults(
     const shown = placed.filter(([, c]) => c.visible);
 
     const nodesOff = shown
-        .filter(([id, c]) => !near(c.x, c.y, own.has(id) ? anyInk : (i) => isBlue(d, i) || isMagenta(d, i)))
+        .filter(([id, c]) => !near(c.x, c.y, own.has(id) ? anyInk : (i) => hasBlue(d, i) || isMagenta(d, i)))
         .map(([id]) => id);
     // A center may show edge ink: an edge drawn over a node it passes. The stray check below still needs node ink
     // there, so a node drawn elsewhere fails one of the two.

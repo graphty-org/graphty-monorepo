@@ -48,8 +48,9 @@ export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0 };
  * How many edges the exact edge test measured: `measured` on screen, each with a `worldToScreen`
  * per point, and `fromRows` with both ends read from the rows on the `"batched"` path. `indexed` counts
  * the edges put on screen to build the objects path's index of edges on screen ({@link EdgeScreenIndex}).
+ * `projections` counts the camera's matrices read for a projection to screen ({@link screenProjector}).
  */
-export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0 };
+export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0, projections: 0 };
 
 /**
  * How many times a node's mesh was put somewhere it was not (`Node.setMeshPosition`) or handed another mesh: the
@@ -1574,6 +1575,7 @@ export function screenProjector(
     scene: Scene,
     camera: Camera,
 ): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+    edgePickWork.projections++;
     const engine = scene.getEngine();
     const viewProjection = camera.getViewMatrix().multiply(camera.getProjectionMatrix());
     // The canvas may be drawn at a higher pixel ratio (`pixelRatio`), which the hardware scaling level undoes.

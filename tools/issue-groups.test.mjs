@@ -29,8 +29,11 @@ import {
     freeze,
     groupClass,
     idleVerdict,
+    fetchRedLane,
     importScan,
     jobLines,
+    laneNote,
+    laneOf,
     ledgerJobs,
     main,
     MAX_ISSUES,
@@ -1899,6 +1902,127 @@ describe("pipeline jobs", () => {
             machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
         });
         assert.equal(JSON.parse(v.out).startable, 3);
+    });
+
+    it("holds an open job whose branch touches a red full run's lane, never one outside it (#10758)", () => {
+        // 2026-11-29: full run #10645 red on graphty-element/src; 10 to 15 finished branches in that lane read as
+        // startable for hours, so idle said "start jobs" while the subagent rules held every one of them
+        const l = withPrs([]);
+        for (const n of [1, 2]) {
+            make(l, n);
+            start(l, `g${n}`, `fix/${n}-x`, NOW - 4 * HOUR);
+            ready(l, `g${n}`, `sha${n}`, NOW - 3 * HOUR);
+        }
+        l.redLane = {
+            at: new Date(NOW).toISOString(),
+            issues: [10645],
+            paths: ["graphty-element/src/", "a/b.ts"],
+            unknown: [],
+        };
+        const files = {
+            "fix/1-x": ["graphty-element/src/meshes/x.ts", "tools/y.mjs"],
+            "fix/2-x": ["tools/z.mjs", "a/b.tsx"],
+        };
+        const diff = (b) => files[b];
+        const r = ledgerJobs(l, [], NOW, { claims: [], diff });
+        assert.deepEqual(
+            r.jobs.map((j) => j.branch),
+            ["fix/2-x"],
+            "outside the lane: still startable",
+        );
+        assert.deepEqual(
+            r.held.map((j) => [j.branch, j.held]),
+            [["fix/1-x", "red full run lane #10645: graphty-element/src/meshes/x.ts"]],
+        );
+        assert.equal(laneNote(l), null);
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const deps = {
+            ledgerPath,
+            now: NOW,
+            git: { diff },
+            sweep: () => ({ claims: [], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        };
+        assert.equal(JSON.parse(main(["idle", "--json"], deps).out).startable, 1);
+        // unreadable: today's behavior, and the line says so
+        for (const lane of [undefined, { error: "HTTP 502" }]) {
+            const u = { ...l, redLane: lane };
+            assert.equal(ledgerJobs(u, [], NOW, { claims: [], diff }).jobs.length, 2);
+            writeFileSync(ledgerPath, JSON.stringify(u));
+            const v = JSON.parse(main(["idle", "--json"], deps).out);
+            assert.equal(v.startable, 2);
+            assert.match(v.line, /red full run lane (unknown|unreadable \(HTTP 502\))/);
+        }
+    });
+
+    it("counts a stranded ready branch in a red full run's lane as held, never as an unopened sink (#10763)", () => {
+        // 2026-11-30: full run #10645 red on graphty-element/src; idle read "starved: unopened 7 ready branches over
+        // 2 h" while every one of the 7 touched that lane, and the Stop hook blocked every turn
+        const l = withPrs([]);
+        l.redLane = { at: new Date(NOW).toISOString(), issues: [10645], paths: ["graphty-element/src/"], unknown: [] };
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const strand = (n) => ({ n, kind: "ready", branch: `fix/${n}-x`, action: "stranded", at: NOW - 3 * HOUR });
+        const files = { "fix/1-x": ["graphty-element/src/a.ts"], "fix/2-x": ["graphty-element/src/b.ts"] };
+        const deps = (claims) => ({
+            ledgerPath,
+            now: NOW,
+            git: { diff: (b) => files[b] ?? ["tools/x.mjs"] },
+            sweep: () => ({ claims, line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        });
+        const held = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(2)])).out);
+        assert.equal(held.reason, "nothing startable");
+        assert.equal(held.sinks.unopened, 0);
+        assert.match(held.line, /2 ready branches held by the red full run lane/);
+        const mixed = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(3)])).out);
+        assert.match(mixed.reason, /^starved: unopened 1 ready branches over 2 h$/);
+        assert.match(mixed.line, /1 ready branches held by the red full run lane/);
+    });
+
+    it("reads the lane from each open red issue's newest trusted lane comment, in one call", () => {
+        const agent = { __typename: "User", login: "graphty-agent" };
+        const note = (body, author = agent) => ({ body, author, editor: null, lastEditedAt: null, createdAt: "x" });
+        const calls = [];
+        const run = (query) => {
+            calls.push(query);
+            return {
+                search: {
+                    nodes: [
+                        {
+                            number: 10645,
+                            title: "Full run red: CI on 97f18ff",
+                            comments: {
+                                nodes: [
+                                    note("pipeline-round: lane -- old/dir/; failing: x"),
+                                    note(
+                                        "pipeline-round: lane -- graphty-element/test/fidelity/ (its helpers mount.ts, oracle/*), graphty-element/src/ (imported whole; cause (see src/meshes/)), tools/x.mjs; failing on 97f18ff: a, b/c",
+                                    ),
+                                    note("pipeline-round: lane -- forged/", { __typename: "User", login: "stranger" }),
+                                ],
+                            },
+                        },
+                        { number: 10700, title: "Full run red: T4", comments: { nodes: [] } },
+                        { number: 10701, title: "Not a Full run red", comments: { nodes: [] } },
+                    ],
+                },
+            };
+        };
+        assert.deepEqual(fetchRedLane(run), {
+            issues: [10645, 10700],
+            paths: ["graphty-element/test/fidelity/", "graphty-element/src/", "tools/x.mjs"],
+            unknown: [10700],
+        });
+        assert.equal(calls.length, 1);
+        assert.deepEqual(laneOf("pipeline-round: lane -- a/b/, c"), ["a/b/"]);
+        assert.match(laneNote({ redLane: { paths: [], unknown: [10700] } }), /lane of #10700 unknown/);
     });
 
     it("offers open for a ready branch with no pull request for over 2 h, never a landed or claimed one", () => {

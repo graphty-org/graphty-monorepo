@@ -2530,14 +2530,20 @@ export class UpdateManager implements Manager {
             const node = own ?? this.unbuiltPainted(painter, index);
             const paint = node === undefined ? null : painter.nodePaint(index);
             if (node === undefined || paint === null) {
+                // A row painted with no paint of a Node's is not known to be a halo's alone.
+                this.paintedBeyondHalos = true;
                 continue;
             }
 
             painted.push([node, paint]);
+            // A paint that only gives its node a halo, or takes it away, shows or hides no other mesh.
+            const onlyHalo = own?.paintChangesOnlyHalo(paint) === true;
+            this.paintedBeyondHalos ||= !onlyHalo;
+            this.paintedHalos ||= onlyHalo;
             if (own !== undefined) {
                 const toggles = own.togglesOwnMeshes();
                 own.applySessionPaint(paint);
-                this.ownMeshesPainted ||= toggles || own.togglesOwnMeshes();
+                this.ownMeshesPainted ||= !onlyHalo && (toggles || own.togglesOwnMeshes());
             }
         }
     }
@@ -2635,6 +2641,7 @@ export class UpdateManager implements Manager {
         this.unsized.clear();
         this.reportedPlain.nodes = 0;
         this.reportedPlain.edges = 0;
+        this.styleHiddenRows.clear();
     }
 
     /**
@@ -2757,8 +2764,9 @@ export class UpdateManager implements Manager {
         // A time window's slide says for itself: only a rebuilt mesh or a node's own meshes shown or
         // hidden reach the list of what is drawn, as a mask's rows do (`applyNodeRows`).
         const slide = painter.nodesFromRowsOnly;
-        this.sceneChanged ||= !slide;
         this.ownMeshesPainted = false;
+        this.paintedBeyondHalos = false;
+        this.paintedHalos = false;
         // A few rows waiting (an edit's) are looked up one by one: listing every node by its row,
         // again after each add or removal moved the node version, cost the whole graph per edit.
         const rows: Pick<ReadonlyMap<number, Node>, "get"> = this.paintIndex.rows?.version !==
@@ -2802,7 +2810,13 @@ export class UpdateManager implements Manager {
             return { resized: new Set(painted.resized), rebuilt: painted.rebuilt };
         });
 
-        this.sceneChanged ||= rebuilt || this.ownMeshesPainted;
+        // A paint that only gave nodes drawn by their own meshes a halo, or took one away (pinning a node), leaves
+        // the rest of the list of what is drawn as it was: the halos report themselves (`haloTouched`).
+        // A frame that painted nothing is not one: it says nothing about what the repaint changed.
+        const onlyHalos =
+            this.paintedHalos && !this.paintedBeyondHalos && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        this.repaintBeyondHalos ||= !onlyHalos;
+        this.sceneChanged ||= (!slide && !onlyHalos) || rebuilt || this.ownMeshesPainted;
         if (rebuilt || resized.size > 0) {
             for (const group of this.redrawGroups()) {
                 resized.add(group);
@@ -2848,7 +2862,10 @@ export class UpdateManager implements Manager {
         this.repaintMovedEdgeEnds = false;
         const built = new Set(this.builtNodesPainted);
         this.builtNodesPainted.clear();
-        if (rowsOnly) {
+        const beyondHalos = this.repaintBeyondHalos;
+        this.repaintBeyondHalos = false;
+        // A halo is drawn around its node and moves no edge's end: a repaint that changed only halos places no edge.
+        if (rowsOnly || !beyondHalos) {
             return;
         }
 
@@ -5006,6 +5023,15 @@ export class UpdateManager implements Manager {
     private sceneChanged = true;
     /** Whether the node paint running now showed, hid or rebuilt a node's own meshes. */
     private ownMeshesPainted = false;
+
+    /** Whether this frame's node paint changed more of a node than its halo; see `Node.paintChangesOnlyHalo`. */
+    private paintedBeyondHalos = false;
+
+    /** Whether this frame's node paint gave a node a halo, or took one away, and changed nothing else of it. */
+    private paintedHalos = false;
+
+    /** Whether a frame of the node repaint under way changed more of a node than its halo; see `finishNodeRepaint`. */
+    private repaintBeyondHalos = false;
 
     /** Whether a freeze of the list of what is visible was asked for and not withdrawn since. */
     private activeMeshesFrozen = false;

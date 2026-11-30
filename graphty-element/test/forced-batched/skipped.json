@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/label-size-under-view-scale.test.ts",
+        "reason": "Measures a node object's label mesh in the world"
+    },
+    {
         "file": "test/browser/view-masks.test.ts",
         "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
     },
@@ -16,6 +20,10 @@
         "reason": "Counts the objects path's world-matrix recomputes, set by hand"
     },
     { "file": "test/interactions/pick-parity.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/view-switch-moves-edge-lines.test.ts",
+        "reason": "Counts how the objects path moves each Edge object's line on a 2D/3D switch, so it names renderPath objects by hand"
+    },
     {
         "file": "test/browser/node-outline-follows-shape.test.ts",
         "reason": "Its nodes have an outline, which no batch draws (effect.outline is not a batchable effect), so they are objects on either path"
@@ -123,6 +131,10 @@
     {
         "file": "test/browser/models/model-plates-follow-model.test.ts",
         "reason": "Measures a model node's mesh and its plate meshes, which only the mesh path builds"
+    },
+    {
+        "file": "test/browser/label-fit-solid-size.test.ts",
+        "reason": "Reads a node object's drawn half extents, its mesh path's size"
     },
     {
         "file": "test/browser/camera/screen-size-projection.test.ts",

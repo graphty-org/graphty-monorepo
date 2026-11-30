@@ -396,6 +396,15 @@ function deliverHover(roster: NodePointerRoster, pick: HoverPick): void {
 }
 
 /**
+ * The nodes a drop left drawn at the pointer's exact place, which the 32-bit position lane holds only rounded: the
+ * layout's redraw of such a node at the rounded place is no move (`Node.followLayout`). Moved by the rounding error,
+ * it counted as one and redrew every mesh of the scene on the frame after the drop, about 150 ms at 100,000 nodes
+ * (issue #10729). Only a drop: every other place is drawn as the layout gives it, so a node is drawn the same however
+ * its places arrived.
+ */
+export const droppedOffLane = new WeakSet<GraphNode>();
+
+/**
  * The roster of a scene's nodes, created with its one `onPrePointerObservable` observer on first
  * use. The graph creates it when it sets up its scene, so the shared observer sits where the
  * first node's own observers used to.
@@ -1042,6 +1051,7 @@ export class NodeDragHandler {
 
         if (gesture.moved) {
             const { x, y, z } = this.node.drawnPosition;
+            droppedOffLane.add(this.node);
             scope
                 .dispatch({ op: "positions.set", entries: [{ id: this.node.id, x, y, z }] })
                 .catch((error: unknown) => {

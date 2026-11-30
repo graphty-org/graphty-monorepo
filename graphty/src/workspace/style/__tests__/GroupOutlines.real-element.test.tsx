@@ -332,7 +332,7 @@ describe("group outlines, Around the group in the gallery", () => {
                 "an outline for each community, by its value",
             );
         });
-        within(section("shaders")).getByRole("button", { name: "Group by Louvain" });
+        await within(section("shaders")).findByRole("button", { name: "Group by Louvain" });
 
         await session.undo();
         await waitFor(() => {

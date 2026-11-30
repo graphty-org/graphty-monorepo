@@ -515,6 +515,7 @@ describe("CompactColorInput replacing its value", () => {
          * application whose panel reads the color again after the graph has drawn its next frame.
          * @returns the owner
          */
+        const sent: (string | undefined)[] = [];
         function LateOwner(): React.JSX.Element {
             const [color, setColor] = useState("#6366F1");
             const [taken, setTaken] = useState("#6366F1");
@@ -526,6 +527,7 @@ describe("CompactColorInput replacing its value", () => {
                         defaultColor="#999999"
                         showOpacity={false}
                         onChangeEnd={(next) => {
+                            sent.push(next);
                             setTaken(next ?? "#999999");
                         }}
                     />
@@ -557,7 +559,13 @@ describe("CompactColorInput replacing its value", () => {
             await expect.element(hex).toHaveAttribute("data-committed");
             await userEvent.keyboard("{Control>}z{/Control}");
             assert.deepEqual(undoTargets, ["true"]);
-            await userEvent.keyboard("g");
+            // Leaving it before the owner answers sends nothing again: an undo in that window keeps
+            // the owner's value, so the box shows that.
+            await userEvent.tab();
+            assert.deepEqual(sent, ["#FF0000"]);
+            await expect.element(hex).toHaveValue("6366F1");
+            await userEvent.click(hex);
+            await userEvent.keyboard("red{Enter}g");
             await expect.element(hex).not.toHaveAttribute("data-committed");
             await userEvent.keyboard("{Escape}");
             await userEvent.click(page.getByRole("button", { name: "Catch up" }));

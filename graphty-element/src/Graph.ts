@@ -2145,19 +2145,7 @@ export class Graph implements GraphContext {
                 autoZoomToFit: true,
             },
         );
-        // While the list of what is drawn is frozen nothing moves, so a pick on the "objects" path, which keeps no row
-        // table, reads the nodes from a table made once per freeze instead of every node's mesh (issue #10128).
-        useFrozenRows(this.scene, {
-            epoch: () => this.updateManager.frozenListEpoch(),
-            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
-            root: () => this.renderManager.graphRoot,
-            positions: () => {
-                const lane = this.dataManager[WRITABLE_LANE];
-                return lane.view(lane.count);
-            },
-            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
-            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
-        });
+        this.#tellPicksTheRows();
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
         // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
         this.updateManager.fitAnnotations = () => {
@@ -3105,6 +3093,7 @@ export class Graph implements GraphContext {
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
         this.#notePaintDrawnOnFrames();
+        this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
         this.camera.setViewInsets(this.#viewInsets);
@@ -3147,6 +3136,26 @@ export class Graph implements GraphContext {
             drawing: true,
             layoutDevice: this.layoutDeviceFor(opened.sharesDevice),
         };
+    }
+
+    /**
+     * Tell the scene's picks this graph's nodes: while the list of what is drawn is frozen nothing moves, so a pick on
+     * the "objects" path, which keeps no row table, reads the nodes from a table made once per freeze instead of every
+     * node's mesh (issue #10128); and a still pointer's hover check names a batched row's node from them. Called again
+     * for the scene WebGPU opens: without it a still pointer there hovered nothing over every row (issue #10810).
+     */
+    #tellPicksTheRows(): void {
+        useFrozenRows(this.scene, {
+            epoch: () => this.updateManager.frozenListEpoch(),
+            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
+            root: () => this.renderManager.graphRoot,
+            positions: () => {
+                const lane = this.dataManager[WRITABLE_LANE];
+                return lane.view(lane.count);
+            },
+            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
+            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+        });
     }
 
     /**

@@ -107,14 +107,14 @@ const healthPending = new Set();
  * Sends one write to the health API as well, fire and forget: its own OIDC token (audience graphty-health), 2 s in
  * all, never awaited by call(), never throws. A CLI that ends with process.exit() awaits
  * flushHealth() first; one that ends on its own waits at most the 2 s.
- * @param cfg config() with `health`
+ * @param cfg config() with `health`, or `{ health, localToken }` for this machine's local token
  * @param path the route
  * @param body the JSON body
  * @param [method] POST, PUT or DELETE
  */
 export function sendHealth(cfg, path, body, method = "POST") {
     const signal = AbortSignal.timeout(HEALTH_MS);
-    const p = bearer({ oidc: cfg.oidc }, signal, HEALTH_AUDIENCE, true)
+    const p = bearer({ oidc: cfg.oidc, token: cfg.localToken }, signal, HEALTH_AUDIENCE, true)
         .then((auth) =>
             fetch(cfg.health + path, {
                 method,
@@ -172,30 +172,41 @@ export function postFlaky(env, shard, family, flaky) {
 
 /**
  * Sends one benchmark job's results to the health API (`POST /v1/benchmarks`), through sendHealth(), so the dashboard
- * keeps each benchmark's trend. Like postFlaky(): only HEALTH_API_URL and an OIDC token in GitHub Actions; anything
- * else sends nothing. Never throws. Names the machine that measured them (this runner's CPU model): hosted runners
- * land on CPUs about 2x apart, and the dashboard compares a result only with results of the same machine.
+ * keeps each benchmark's trend. In GitHub Actions like postFlaky(): HEALTH_API_URL and the job's OIDC token. On this
+ * machine, HEALTH_API_URL and HEALTH_LOCAL_TOKEN (each from the environment or the repository's .env) send it to
+ * `/v1/local/benchmarks`, which takes only the input latency suite's source. Anything else sends nothing. Never throws.
+ * Names the machine that measured them (this runner's CPU model, unless `extra` names it): hosted runners land on
+ * CPUs about 2x apart, and the dashboard compares a result only with results of the same machine.
  * @param env the environment
- * @param source what measured them ("algorithms", "webgpu-graph-algorithms")
+ * @param source what measured them ("algorithms", "webgpu-graph-algorithms", "interaction-latency")
  * @param rows the results `{ name, value, input? }`, milliseconds
+ * @param [extra] body fields to set: `machine`, `sha`, and `run` (a local post's run id, epoch ms; CI's is its token's)
+ * @param [root] the repository holding `.env`
  * @returns whether it was sent
  */
-export function postBenchmarks(env, source, rows) {
-    if (
-        !rows.length ||
-        env.GRAPHTY_RESULTS === "0" ||
-        !env.HEALTH_API_URL ||
-        !env.ACTIONS_ID_TOKEN_REQUEST_URL ||
-        !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
-    )
-        return false;
-    sendHealth({ oidc: env, health: env.HEALTH_API_URL.replace(/\/$/, "") }, "/v1/benchmarks", {
+export function postBenchmarks(env, source, rows, extra = {}, root = ROOT) {
+    if (!rows.length || env.GRAPHTY_RESULTS === "0") return false;
+    const body = {
         source,
         unit: "ms",
         ...(env.GITHUB_SHA ? { sha: env.GITHUB_SHA } : {}),
         ...(cpus()[0]?.model ? { machine: cpus()[0].model.trim() } : {}),
+        ...extra,
         rows,
-    });
+    };
+    const oidc = env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+    const dotEnv = (key) =>
+        existsSync(join(root, ".env")) ? parseEnvFile(readFileSync(join(root, ".env"), "utf8"), key) : undefined;
+    const url = env.HEALTH_API_URL ?? (oidc ? undefined : dotEnv("HEALTH_API_URL"));
+    if (!url) return false;
+    const health = url.replace(/\/$/, "");
+    if (oidc) {
+        sendHealth({ oidc: env, health }, "/v1/benchmarks", body);
+        return true;
+    }
+    const localToken = env.HEALTH_LOCAL_TOKEN ?? dotEnv("HEALTH_LOCAL_TOKEN");
+    if (!localToken) return false;
+    sendHealth({ health, localToken }, "/v1/local/benchmarks", body);
     return true;
 }
 

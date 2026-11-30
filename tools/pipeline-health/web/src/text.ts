@@ -781,6 +781,12 @@ export const MEMBER: Record<MemberId, MemberText> = {
         def: "Benchmarks whose last 3 results have a median more than 1.2x that of the 10 runs before, by more than one step of the timer's resolution and by more than 3 times the median scatter of those 10 runs. A benchmark with fewer than 13 runs is not judged, so the count stays 0 until benchmarks have that history.",
         red: "3 or more: performance regressed. See Benchmarks below.",
     },
+    "ci.input_latency": {
+        name: "Slowest input latency",
+        short: "slowest input latency",
+        def: "The slowest input of the newest recorded run of the input latency suite (tools/interaction-latency.mjs): each input's slowest cell, as the 95th percentile from the input to the first drawn frame that shows its result. Each input is a benchmark below. No data until a run is recorded.",
+        red: "Over 300 ms: an input is slower than the suite's limit. Run node tools/interaction-latency.mjs report for the cells.",
+    },
     "flaky.blocked": {
         name: "PRs blocked by a flake",
         short: "PRs blocked by a flake",

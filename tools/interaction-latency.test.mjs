@@ -14,6 +14,7 @@ import {
     guardCells,
     lastOtherMethod,
     lastTwo,
+    latencyRows,
     METHOD,
     overBudget,
     THRESHOLD,
@@ -294,5 +295,23 @@ describe("interaction-latency", () => {
             [["hover-node", "2 hit the time limit"]],
         );
         assert.deepEqual(known, []);
+    });
+});
+
+describe("health dashboard rows", () => {
+    it("gives each input its slowest measured cell's 95th percentile, named by tier and input", () => {
+        const line = (cell, p95Ms, medianMs = p95Ms) => ({ tier: "full", method: 2, cell, p95Ms, medianMs });
+        const rows = latencyRows([
+            line("element objects 3d default dpr1 100 | hover-node-cold", 20),
+            line("element objects 3d default dpr1 100k | hover-node-cold", 340),
+            line("app karate all 3d dpr1 | click-select-node-cold", 27.8),
+            // not measured: never a row, and never a zero
+            line("app karate all 3d dpr1 | drag-node", null, null),
+        ]);
+        assert.deepEqual(rows, [
+            { name: "full | hover-node-cold", value: 340, input: "method 2" },
+            { name: "full | click-select-node-cold", value: 27.8, input: "method 2" },
+        ]);
+        assert.deepEqual(latencyRows([]), []);
     });
 });

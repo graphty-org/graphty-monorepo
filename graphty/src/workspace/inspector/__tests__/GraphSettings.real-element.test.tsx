@@ -323,7 +323,7 @@ describe("Graph settings", () => {
         await userEvent.keyboard("{Escape}");
         assert.strictEqual(document.activeElement, lighting);
         await userEvent.click(page.getByRole("button", { name: /^Mode/ }));
-        await userEvent.click(page.getByRole("menuitemradio", { name: /^2D/ }));
+        await userEvent.click(page.getByRole("dialog", { name: /^Mode/ }).getByText("2D", { exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.layout.dimension, "2d");
             assert.strictEqual(

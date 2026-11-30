@@ -21,6 +21,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import {
     advanced,
     drop,
+    fromHeadMenu,
     joinAs,
     joinLines,
     openJoins,
@@ -165,6 +166,9 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 await userEvent.keyboard("b");
                 await waitFor(() => {
                     assert.strictEqual(session.data.currentDraft()?.side, "before");
+                    // The chip redraws after the frame that shows the side: leave once it says so.
+                    const shown = within(modal).getByRole("radiogroup", { name: "Before / After" });
+                    assert.isTrue(within(shown).getByRole<HTMLInputElement>("radio", { name: "Before" }).checked);
                 });
 
                 const after = await reload(before, { lostSession });
@@ -222,7 +226,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 await userEvent.click(page.getByRole("menuitem", { name: "Remove", exact: true }));
                 const modal = await screen.findByRole("dialog", { name: "Join" });
                 await within(modal).findByRole("region", { name: "Remove people" });
-                await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Undo/ }));
+                await fromHeadMenu(modal, "Undo");
                 await waitFor(() => {
                     assert.isNull(within(modal).queryByRole("region", { name: "Remove people" }));
                 });

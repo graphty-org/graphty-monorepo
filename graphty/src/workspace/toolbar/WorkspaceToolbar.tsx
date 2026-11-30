@@ -1,9 +1,16 @@
 import "./toolbar.css";
 
-import { MenuCheckItem, MenuItemDescription, MenuShortcut, Toolbar, ToolButton } from "@graphty/compact-mantine";
+import {
+    MenuCheckItem,
+    MenuItemDescription,
+    MenuShortcut,
+    SegmentedControl,
+    Toolbar,
+    ToolButton,
+} from "@graphty/compact-mantine";
 import type { TourProgressEvent } from "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Menu, Popover, Text } from "@mantine/core";
+import { Button, Menu, Popover, Stack, Text, Tooltip } from "@mantine/core";
 import React, { forwardRef, useEffect, useReducer, useRef } from "react";
 
 import { AnalyzePopover } from "../analyze/AnalyzePopover";
@@ -18,7 +25,7 @@ import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
 import { TOOLBAR_EVENTS, useSessionEvents } from "../sessionEvents";
 import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { immersiveMode, savedViewRows } from "./commands";
+import { immersiveMode, refusedInThisMode, savedViewRows } from "./commands";
 import { openers, type ToolbarPopover } from "./popover";
 import { QuickActionsPalette } from "./QuickActionsPalette";
 import { cameraViewName } from "./viewWords";
@@ -61,6 +68,7 @@ const CommandTool = forwardRef<HTMLButtonElement, CommandToolProps>(function Com
             label={shows === undefined ? command.label : `${command.label}, ${shows}`}
             icon={icon}
             shortcut={key === undefined ? undefined : formatKey(key)}
+            aria-keyshortcuts={key === undefined ? undefined : ariaKey(key)}
             selected={selected}
             disabledReason={disabledReason ?? undefined}
             onClick={run}
@@ -69,8 +77,7 @@ const CommandTool = forwardRef<HTMLButtonElement, CommandToolProps>(function Com
 });
 
 /**
- * One checked row: a radio of the Mode menu's set (2D, 3D, VR, AR), the check on the current mode,
- * or a switch such as Camera > Auto-rotate; a disabled row stays focusable with its reason on a
+ * One checked row: a switch such as Camera > Auto-rotate, or a radio of a set, the check on the current one; a disabled row stays focusable with its reason on a
  * second line. A radio that is checked does nothing and gives no reason.
  * @param props - Component props
  * @param props.command - The command the row runs
@@ -138,57 +145,81 @@ const MODE_WORDS = { "2d": "2D", "3d": "3D", vr: "VR", ar: "AR" } as const;
 const MODE_GLYPHS = { vr: GLYPHS.modeVr, ar: GLYPHS.modeAr } as const;
 
 /**
- * The Mode menu: Exit VR or AR while immersive; then the modes, 2D, 3D, VR and AR, a row each. A
- * mode that cannot be entered is disabled and says only "Not available".
+ * The Mode pop-over: Exit VR or AR while immersive; then one line of grouped buttons, 2D, 3D, VR
+ * and AR (VR and AR only with a session). A mode that cannot be entered is disabled and says only
+ * its reason ("Not available"); each button's tooltip names its key. Picking a mode closes it.
  * @param props - Component props
  * @param props.session - The element's session, or null
- * @returns The menu's rows
+ * @returns The pop-over's body
  */
-function ModeMenuRows({ session }: Readonly<{ session: GraphSession | null }>): React.JSX.Element {
+function ModePicker({ session }: Readonly<{ session: GraphSession | null }>): React.JSX.Element {
+    const { store } = useWorkspace();
     const dimension = session?.layout.dimension ?? "3d";
     const active = immersiveMode(session);
     const exit = useCommand("view.exit-xr");
-    // The Switch between 2D and 3D command's key, shown on the row it would switch to; that
-    // command has no button, so these rows are where its key is seen.
+    const doors = {
+        "2d": useCommand("view.mode-2d"),
+        "3d": useCommand("view.mode-3d"),
+        vr: useCommand("view.enter-vr"),
+        ar: useCommand("view.enter-ar"),
+    };
+    // The Switch between 2D and 3D command's key, named on the button it would switch to; that
+    // command has no button of its own, so this is where its key is seen.
     const toggleKey = useCommand("view.toggle-dimension")?.command.keys?.[0];
-    const keyOn = (mode: "2d" | "3d"): string | undefined => (mode === dimension ? undefined : toggleKey);
+    const current = active ?? dimension;
+    const modes: (keyof typeof doors)[] = session === null ? ["2d", "3d"] : ["2d", "3d", "vr", "ar"];
+    const close = (): void => {
+        store.set((state) => (state.dialog === "view" ? { dialog: null } : {}));
+    };
     return (
-        <>
+        <Stack gap={8}>
             {active === null || exit === null ? null : (
-                <>
-                    <CommandMenuItem
-                        label={`Exit ${MODE_WORDS[active]}`}
-                        shortcut={undefined}
-                        reason={exit.disabledReason}
-                        onRun={exit.run}
-                        control="view.exit-xr"
-                    />
-                    <Menu.Divider />
-                </>
+                <Button
+                    size="xs"
+                    variant="default"
+                    disabled={exit.disabledReason !== null}
+                    data-ph-capture-attribute-control="view.exit-xr"
+                    onClick={() => {
+                        exit.run();
+                        close();
+                    }}
+                >
+                    {`Exit ${MODE_WORDS[active]}`}
+                </Button>
             )}
-            <CheckItem
-                command="view.mode-2d"
-                label="2D"
-                checked={active === null && dimension === "2d"}
-                shortcut={keyOn("2d")}
+            <SegmentedControl
+                fullWidth
+                aria-label="Mode"
+                value={current}
+                data={modes.map((mode) => {
+                    const door = doors[mode];
+                    const reason = mode === current ? null : (door?.disabledReason ?? null);
+                    const key = (mode === "2d" || mode === "3d") && mode !== dimension ? toggleKey : undefined;
+                    const words = MODE_WORDS[mode];
+                    const named = key === undefined ? words : `${words} (${formatKey(key)})`;
+                    // A disabled mode still names its key, then says why.
+                    const tip = reason === null ? named : `${named}: ${reason}`;
+                    return {
+                        value: mode,
+                        disabled: door === null || reason !== null,
+                        label: (
+                            <Tooltip label={tip}>
+                                <span
+                                    data-ph-capture-attribute-control={door?.command.id}
+                                    aria-keyshortcuts={key === undefined ? undefined : ariaKey(key)}
+                                >
+                                    {words}
+                                </span>
+                            </Tooltip>
+                        ),
+                    };
+                })}
+                onChange={(mode) => {
+                    doors[mode as keyof typeof doors]?.run();
+                    close();
+                }}
             />
-            <CheckItem
-                command="view.mode-3d"
-                label="3D"
-                checked={active === null && dimension === "3d"}
-                shortcut={keyOn("3d")}
-            />
-            {session === null
-                ? null
-                : (["vr", "ar"] as const).map((mode) => (
-                      <CheckItem
-                          key={mode}
-                          command={`view.enter-${mode}`}
-                          label={MODE_WORDS[mode]}
-                          checked={active === mode}
-                      />
-                  ))}
-        </>
+        </Stack>
     );
 }
 
@@ -225,7 +256,8 @@ function RowItem({ row }: Readonly<{ row: PaletteRow }>): React.JSX.Element {
  */
 function CameraRows(): React.JSX.Element | null {
     const workspace = useWorkspace();
-    const rows = savedViewRows(workspace);
+    // A camera the drawing mode refuses (3D only in 2D) is not listed in this mode.
+    const rows = savedViewRows(workspace).filter((row) => !refusedInThisMode(workspace.element, row.label));
     if (rows.length === 0) {
         return null;
     }
@@ -246,16 +278,22 @@ function CameraRows(): React.JSX.Element | null {
 function CameraSwitchRows(): React.JSX.Element {
     const autoRotate = useWorkspaceState((state) => state.autoRotate);
     const followSelection = useWorkspaceState((state) => state.followSelection);
-    const { element } = useWorkspace();
+    const { element, session } = useWorkspace();
+    // Auto-rotate turns only the 3D view, so 2D does not list it. graphty-element tells no caller
+    // whether it turns the drawing now; this 2D check stays until it does (graphty-element defect,
+    // issue #8850).
+    const flat = session?.layout.dimension === "2d";
     return (
         <>
-            <CheckItem
-                command="view.auto-rotate"
-                label="Auto-rotate"
-                checked={autoRotate && element?.isMotionReduced() !== true}
-                shortcut="9"
-                radio={false}
-            />
+            {flat ? null : (
+                <CheckItem
+                    command="view.auto-rotate"
+                    label="Auto-rotate"
+                    checked={autoRotate && element?.isMotionReduced() !== true}
+                    shortcut="9"
+                    radio={false}
+                />
+            )}
             <CheckItem command="view.follow-selection" label="Focus selected" checked={followSelection} radio={false} />
         </>
     );
@@ -400,8 +438,8 @@ function viewMode(session: GraphSession | null): keyof typeof MODE_WORDS {
  * The canvas toolbar (tier1-design.md 2.3): Analyze | Layout, Camera, Mode | Legend, Table, Timeline
  * | Quick actions, at the canvas's bottom center; a selection never changes it. Legend and Table are
  * toggles, pressed while what they switch is showing, as is Timeline (the timeline strip).
- * Analyze, Layout and Quick actions open popovers above it, and Camera and Mode open their menus
- * (Mode's face is the icon of the mode the canvas is in); each holds the store's one `dialog` slot, so only
+ * Analyze, Layout, Mode (one line of grouped buttons) and Quick actions open popovers above it, and
+ * Camera its menu (Mode's face is the icon of the mode the canvas is in); each holds the store's one `dialog` slot, so only
  * one is open at a time and Esc or a click outside closes it. A popover's body is mounted only
  * while it is open, so each opening starts fresh (Analyze on its list, the filter empty).
  * @returns The toolbar
@@ -578,19 +616,19 @@ export function WorkspaceToolbar(): React.JSX.Element {
                         </Menu.Dropdown>
                     </Menu>
                 )}
-                <Menu {...popoverProps("view")}>
-                    <Menu.Target>
+                <Popover {...popoverProps("view")}>
+                    <Popover.Target>
                         <CommandTool
                             ref={anchor("view")}
                             command="view.open"
                             icon={<ModeGlyph mode={mode} />}
                             shows={MODE_WORDS[mode]}
                         />
-                    </Menu.Target>
-                    <Menu.Dropdown aria-label="Mode">
-                        <ModeMenuRows session={session} />
-                    </Menu.Dropdown>
-                </Menu>
+                    </Popover.Target>
+                    <Popover.Dropdown aria-label="Mode">
+                        {dialog === "view" ? <ModePicker session={session} /> : null}
+                    </Popover.Dropdown>
+                </Popover>
                 <Toolbar.Divider />
                 <CommandTool command="view.legend" icon={<GLYPHS.legend size={20} />} selected={legendShown} />
                 <CommandTool command="table.toggle" icon={<GLYPHS.table size={20} />} selected={dockOpen} />

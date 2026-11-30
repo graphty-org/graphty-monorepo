@@ -426,6 +426,54 @@ export const nodeInternals = {} as {
 };
 
 /**
+ * Comparisons of two shared styles, kept for the pair. Nodes share their styles: every node built
+ * before its first pass draws the one bootstrap style, and the painter hands one style per look, so the
+ * first pass over a load compares the same two objects once per node: a deep comparison of the whole
+ * style each time, a third of a second at 50,000 nodes (issue #10556). A style is never written after
+ * it is built (see {@link Node.compareDrawn}), so the pair's answer stands.
+ */
+const STYLE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, StyleComparison>>();
+
+/** How a style compares with the one a mesh was drawn from; see {@link compareStyles}. */
+interface StyleComparison {
+    readonly equal: boolean;
+    readonly equalButFill: boolean;
+}
+
+/**
+ * How a style compares with the one a mesh was drawn from: deep-equal, and deep-equal but for its fill.
+ * @param drawn - The style the mesh was drawn from, or null when nothing is drawn yet.
+ * @param o - The resolved style.
+ * @returns Both answers; both false when nothing is drawn yet.
+ */
+function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): StyleComparison {
+    // The painter shares one style per look, so an unchanged node is handed the style it drew.
+    if (drawn === o) {
+        return { equal: true, equalButFill: true };
+    }
+
+    if (drawn === null) {
+        return { equal: false, equalButFill: false };
+    }
+
+    let byStyle = STYLE_COMPARISONS.get(drawn);
+    const known = byStyle?.get(o);
+    if (known !== undefined) {
+        return known;
+    }
+
+    const equalButFill = isEqual(withoutFill(o), withoutFill(drawn));
+    const answer = { equal: equalButFill && isEqual(o.texture, drawn.texture), equalButFill };
+    if (byStyle === undefined) {
+        byStyle = new WeakMap();
+        STYLE_COMPARISONS.set(drawn, byStyle);
+    }
+
+    byStyle.set(o, answer);
+    return answer;
+}
+
+/**
  * Whether {@link Node.applySessionPaint} with this paint would dispose the node's mesh and build
  * a new one, rather than only write to the mesh it has. A repaint of many nodes asks first, so it
  * can hand every mesh about to go to the bulk teardown before any of them is disposed (#2749).
@@ -1274,24 +1322,30 @@ export class Node implements ModelUser {
      */
     borderReachAlong(dir: Xyz): number {
         const reach = this.borderReach;
-        const outline = reach > 0 ? this.reachOutline : null;
-        const inset = outline === null ? 0 : this.fillInset();
-        if (outline === null || inset <= 0) {
+        const inset = reach > 0 ? this.fillInset() : 0;
+        if (inset <= 0) {
             return reach;
         }
+        const { value: outline, drawn } = this.builtReachOutline();
 
         // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
-        // runs from where it leaves that fill to where it crosses the shape's own outline
-        const drawn = this.reachOutlineBuilt?.drawn ?? null;
+        // runs from where it leaves that fill to where it crosses the shape's own outline. An ellipse's too: drawn in,
+        // it is not the ellipse in the shrunk box but further in toward the ends of a flat one, and a line run the
+        // border's width from where it left the fill stopped short of where it stops on the ellipse in the shrunk box
+        // (cx-radiation-bibliography 359 -> 110, issue #10648)
         const own = this.#anchor.scaling;
         const [x, y] = [dir.x / Math.abs(own.x), dir.y / Math.abs(own.y)];
         const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
         if (drawn !== null && fromFill > 0) {
             const box = this.outlineHalfExtents;
             // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
-            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, outline);
+            const flat = outline ?? this.shapeType === "ellipse";
+            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, flat);
             const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
             return Math.max(0, Math.min(shrunk + reach - fromFill, past));
+        }
+        if (outline === null) {
+            return reach;
         }
 
         const toOutline =
@@ -1660,9 +1714,16 @@ export class Node implements ModelUser {
             },
         );
         this.decorations = [pieces, image, glyph].filter((m): m is InstancedMesh => m !== null);
+        // A node with no body is what it draws over its face, so a point on its picture picks it (issue #10680), as
+        // a text-only node's words do (Node.textIsNode).
+        const bodiless = style.shape?.type === "none";
         for (const mesh of this.decorations) {
             mesh.parent = this.#anchor;
             mesh.position.setAll(0);
+            if (bodiless) {
+                mesh.isPickable = true;
+                mesh.metadata = { nodeId: this.id };
+            }
         }
     }
 
@@ -1768,7 +1829,9 @@ export class Node implements ModelUser {
         // A model's edges stop at its fitted bounding sphere (design section 3.8).
         if (this.drawnModel !== null) {
             const { scaling } = this.#anchor;
-            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), Math.abs(scaling.z));
+            // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+            const deep = this.context.is2D() ? 0 : Math.abs(scaling.z);
+            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), deep);
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
@@ -1803,7 +1866,9 @@ export class Node implements ModelUser {
 
         const { scaling } = this.#anchor;
 
-        if (Math.abs(scaling.x - scaling.y) > 1e-6 || Math.abs(scaling.x - scaling.z) > 1e-6) {
+        // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+        const depthDiffers = !this.context.is2D() && Math.abs(scaling.x - scaling.z) > 1e-6;
+        if (Math.abs(scaling.x - scaling.y) > 1e-6 || depthDiffers) {
             return null;
         }
 
@@ -2639,6 +2704,18 @@ export class Node implements ModelUser {
     }
 
     /**
+     * The view's scale on the node's depth: its {@link Node.wholeScale} in 3D, and 1 in 2D, where
+     * the camera looks along z and a depth is only a draw order. A `drawOrder` or `zIndex` is
+     * baked into the mesh's depth in scene units; scaled with the view, "screen" pushed it past
+     * the camera's near plane when zoomed far out (#10679).
+     * @returns The scale.
+     * @internal
+     */
+    get wholeDepthScale(): number {
+        return this.context.is2D() ? 1 : this.#wholeScale;
+    }
+
+    /**
      * Draw the node shrunk, part of the way through a particle transition.
      * @param scale - The scale to draw it at.
      * @param whole - Its scale when it is not shrunk.
@@ -2662,12 +2739,19 @@ export class Node implements ModelUser {
             built.scaleToRef(scale, this.#anchor.scaling);
         }
 
+        if (whole !== 0 && this.context.is2D()) {
+            // the shrink alone on the depth: the view's scale stays out of it (wholeDepthScale)
+            this.#anchor.scaling.z /= whole;
+        }
+
         if (this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
             this.scaleHalo(this.halo);
             this.syncOverlayPositions();
         }
 
         this.measureRow();
+        // the shader drawing's slots hold the radius they were painted at: a view scale changes it (issue #10688)
+        this.shaderDrawing?.resized(this, this.shaderRadius());
         if (this.#wholeScale !== whole) {
             this.#wholeScale = whole;
             this.context.getNodeBatches?.()?.rescale(this);
@@ -3070,8 +3154,7 @@ export class Node implements ModelUser {
 
         const id = surface.use.shader;
         const drawing = NodeShaderDrawing.of(this.context.getScene(), this.context.getSession?.());
-        const round = ROUND_SHAPES.has(style.shape?.type ?? "");
-        const path = drawing?.surfacePath(this, id, surface.place, round) ?? null;
+        const path = drawing?.surfacePath(this, id, surface.place, this.drawnRound(style)) ?? null;
         if (path === null) {
             return { meshKey, style, path };
         }
@@ -3079,6 +3162,32 @@ export class Node implements ModelUser {
         // In place of the node, its mesh is kept only as the pick proxy: a sphere of its radius.
         const shaped = path === "replace" ? { ...style, shape: { ...style.shape, type: "sphere" as const } } : style;
         return { meshKey: `${meshKey}|shader:${path}:${id}`, style: shaped, path };
+    }
+
+    /**
+     * Whether a style draws this node as a ball the impostor can ray-cast: a round shape with the same extent on
+     * every axis. A sphere stretched by its width, height or depth, or flattened by `planar`, is an ellipsoid, so
+     * the impostor would draw a ball of the wrong shape (issue #10688).
+     * @param style - The resolved style.
+     * @returns True when it does.
+     */
+    private drawnRound(style: NodeStyleConfig): boolean {
+        const shape = style.shape ?? {};
+        if (!ROUND_SHAPES.has(shape.type ?? "")) {
+            return false;
+        }
+
+        const { across, x, y, z } = NodeMesh.extentsOf(shape, Math.max(shape.size ?? this.size, 1e-3));
+        return [x, y, z].every((extent) => extent === undefined || Math.abs(extent - across) <= across * 1e-6);
+    }
+
+    /**
+     * The radius the shader drawing draws this node at, in graph-root units: its measured round radius, which
+     * follows the mesh's scale (a view scale such as `node.sizeSpace` rescales it), else half its size at that scale.
+     * @returns The radius.
+     */
+    private shaderRadius(): number {
+        return this.roundRadius ?? (this.size / 2) * Math.abs(this.#anchor.scaling.x);
     }
 
     /**
@@ -3147,7 +3256,7 @@ export class Node implements ModelUser {
             path: this.shaderPath,
             color,
             opacity,
-            radius: this.roundRadius ?? this.size / 2,
+            radius: this.shaderRadius(),
             drawn: this.getRenderState() === "visible",
             halo:
                 halo === null || haloColor === null || halo.opacity === 0
@@ -3553,11 +3662,7 @@ export class Node implements ModelUser {
             return kept;
         }
 
-        // The painter shares one style per look, so an unchanged node is handed the style it drew.
-        const same = drawn === o;
-        const equalButFill = same || (drawn !== null && isEqual(withoutFill(o), withoutFill(drawn)));
-        const equal = same || (equalButFill && isEqual(o.texture, drawn?.texture));
-        this.comparedDrawn = { style: o, drawn, equal, equalButFill };
+        this.comparedDrawn = { style: o, drawn, ...compareStyles(drawn, o) };
         return this.comparedDrawn;
     }
 
@@ -4590,13 +4695,16 @@ export class Node implements ModelUser {
      */
     private get surfaceRadius(): number {
         const own = this.#anchor.scaling;
-        const scale = Math.max(Math.abs(own.x), Math.abs(own.y), Math.abs(own.z));
+        // in 2D the depth is not scaled with the view (wholeDepthScale) and is not seen: the drawing's plane alone
+        const flat = this.context.is2D();
+        const deep = flat ? 0 : Math.abs(own.z);
+        const scale = Math.max(Math.abs(own.x), Math.abs(own.y), deep);
         if (this.drawnRadiusMesh !== this.#anchor || this.drawnRadiusScale !== scale || this.drawnRadiusValue <= 0) {
             const box = this.#anchor.isDisposed() ? null : this.bounds().boundingBox;
             this.drawnRadiusMesh = this.#anchor;
             this.drawnRadiusScale = scale;
-            this.drawnRadiusValue =
-                box === null ? 0 : Math.max(box.extendSize.x, box.extendSize.y, box.extendSize.z) * scale;
+            const depth = flat ? 0 : (box?.extendSize.z ?? 0);
+            this.drawnRadiusValue = box === null ? 0 : Math.max(box.extendSize.x, box.extendSize.y, depth) * scale;
         }
 
         // A mesh whose bounds have not been computed yet answers zero. Falling back to the
@@ -4753,10 +4861,19 @@ export class Node implements ModelUser {
      * @internal
      */
     get reachOutline(): readonly (readonly [x: number, y: number])[] | null {
+        return this.builtReachOutline().value;
+    }
+
+    /**
+     * {@link Node.reachOutline}, and the shape's own outline and its drawn-in fill's, built once per mesh, style and
+     * label fit.
+     * @returns What was built.
+     */
+    private builtReachOutline(): NonNullable<Node["reachOutlineBuilt"]> {
         const built = this.reachOutlineBuilt;
         const source = this.drawnSourceMesh;
         if (built?.mesh === source && built.style === this.drawnStyle && built.fit === this.fittedExtent) {
-            return built.value;
+            return built;
         }
 
         const style = this.drawnStyle;
@@ -4766,15 +4883,17 @@ export class Node implements ModelUser {
             border: style?.border,
         };
         const value = NodeMesh.reachOutlineOf(options, this.size, source);
+        // an ellipse's or a round rectangle's fill drawn in from its outline too, for {@link Node.borderReachAlong}
+        const drawnIn = shape?.type !== undefined && isFlatShape(shape.type) && this.fillInset() > 0;
         const drawn =
-            value === null
+            value === null && !drawnIn
                 ? null
                 : {
                       outline: NodeMesh.faceOf({ shape: options.shape }, this.size, source).outline,
                       fill: NodeMesh.faceOf(options, this.size, source).outline,
                   };
         this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value, drawn };
-        return value;
+        return this.reachOutlineBuilt;
     }
 
     /**
@@ -4808,8 +4927,9 @@ export class Node implements ModelUser {
         }
         // a polygon's fill is its outline drawn in by the inset on every side, not its box shrunk by it: a triangle's
         // drawn-in fill is a smaller triangle whose box is more than the inset inside the outline's, so the outline is
-        // out from the fill by what its box is out from the fill's
-        const drawn = this.reachOutline === null ? null : this.reachOutlineBuilt?.drawn;
+        // out from the fill by what its box is out from the fill's. An ellipse's too: drawn in past where the ends of a
+        // flat one close up, its fill is shorter than its box less the inset (issue #10648)
+        const { drawn } = this.builtReachOutline();
         if (drawn) {
             const own = this.#anchor.scaling;
             const span = (points: readonly Point2[], axis: 0 | 1): number =>

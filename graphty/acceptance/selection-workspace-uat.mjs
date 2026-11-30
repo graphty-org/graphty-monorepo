@@ -236,8 +236,9 @@ class Visit {
     // Flips a card's All / No start.
     async flipStart(at) {
         await this.unfold(at);
-        await this.card(at).locator(".sel-card-start").click();
-        this.cards[at].start = this.cards[at].start === "all" ? "none" : "all";
+        const next = this.cards[at].start === "all" ? "none" : "all";
+        await this.card(at).locator(`.sel-card-start label[for$="-${next}"]`).click();
+        this.cards[at].start = next;
     }
 
     // Gives a card its first step, or a new card to hold it.
@@ -262,8 +263,13 @@ class Visit {
 
     async addStep(at, verb, kind, params = {}) {
         await this.unfold(at);
-        await this.card(at).locator(`[data-verb="${verb}"]`).click();
+        // One "+ Condition" opens the picker; the new step's verb is its own grouped buttons.
+        await this.card(at).locator(".sel-card-actions [data-add]").click();
         await this.pickFirst(at, kind.label(this));
+        const index = this.cards[at].steps.length;
+        if (verb !== "keep") {
+            await this.step(at, index).locator(`.sel-step-verb [data-verb="${verb}"]`).click();
+        }
         return this.fillStep(at, kind, verb, params);
     }
 
@@ -1385,11 +1391,16 @@ const cardKeys = async (page) => {
     // The app names Cmd and listens for it wherever the browser says it is on Apple's systems, as
     // Playwright's WebKit does on Linux too; Playwright's ControlOrMeta follows the host instead.
     const mac = await inPage(v.page, () => /Mac|iPhone|iPad/.test(navigator.userAgent));
-    const [said, mod] = mac ? ["Cmd", "Meta"] : ["Ctrl", "Control"];
-    for (const key of ["F2", `${said}+D`, `${said}+]`, `${said}+[`, "Del"]) {
-        const shown = await v.page.getByRole("menu").innerText();
-        if (!shown.includes(key)) {
-            fail(`the card's menu shows no ${key}: ${shown.replaceAll("\n", " ")}`);
+    const mod = mac ? "Meta" : "Control";
+    // A menu draws no key (owner, #10394); each item names its key to a screen reader (aria-keyshortcuts)
+    // and in its tooltip.
+    const named = await v.page
+        .getByRole("menu")
+        .getByRole("menuitem")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-keyshortcuts")));
+    for (const key of ["F2", `${mod}+D`, `${mod}+]`, `${mod}+[`, "Delete"]) {
+        if (!named.includes(key)) {
+            fail(`no item of the card's menu names ${key} to a screen reader: ${named.join(", ")}`);
         }
     }
     await v.page.keyboard.press("Escape");
@@ -1429,6 +1440,12 @@ const exportBackdrop = async (page) => {
     await dialog.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: /CSV/ }).first().click();
     await dialog.getByRole("button", { name: /^Format settings/ }).click();
+    // CSV's settings come in groups: "..." lists them, and a group opens its own pop-over.
+    await page
+        .getByRole("menu", { name: /^Format settings/ })
+        .getByRole("menuitem")
+        .first()
+        .click();
     const panel = page.locator("[data-popout-id]");
     await panel.first().waitFor();
     await page.mouse.click(8, 450);
@@ -1619,8 +1636,8 @@ const degreeColumn = async (page) => {
         fail(`the table has no Degree column: ${table.slice(0, 120)}`);
     }
     await v.addCard(KINDS.louvain, { pick: [] });
-    if ((await v.card(1).locator("[data-verb]").count()) !== 0) {
-        fail("Add, Keep and Except show on a card with nothing ticked");
+    if ((await v.card(1).locator(".sel-card-actions [data-add]").count()) !== 0) {
+        fail("Condition shows on a card with nothing ticked");
     }
     await v.leave("cancel");
 };

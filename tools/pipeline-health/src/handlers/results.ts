@@ -165,7 +165,8 @@ function mayHave(body: Record<string, unknown>, fields: Record<string, "string" 
 }
 
 function ownId(id: unknown, who: ResultsWho): string {
-    const prefix = `${String(who.claims.run_id)}.${String(who.claims.run_attempt)}.`;
+    // a local token (ingest.ts, /v1/local/results/) writes only under `local.`, as the Worker's ownId
+    const prefix = who.kind === "local" ? "local." : `${String(who.claims.run_id)}.${String(who.claims.run_attempt)}.`;
     if (typeof id !== "string" || !id.startsWith(prefix)) {
         refuse(403, `the id must start with ${prefix}`);
     }

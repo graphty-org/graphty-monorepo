@@ -994,6 +994,11 @@ describe("results service routes (#3607)", () => {
         const res = await h({ rawPath: path, rawQueryString: new URLSearchParams(query).toString() } as never);
         return { status: res.statusCode, body: JSON.parse(String(res.body)) };
     };
+    const localPost =
+        (h: Awaited<ReturnType<typeof ingest>>) => async (route: string, body: unknown, auth?: string) => {
+            const res = await h(event(`/v1/local/results/${route}`, body, { auth }));
+            return { status: res.statusCode, body: JSON.parse(String(res.body)) };
+        };
     const VARIANT = "layout|flags=off";
     const BASE = "b".repeat(40);
     const fail = { file: "a.test.ts", name: "draws", message: "expected 1\n at x" };
@@ -1424,5 +1429,50 @@ describe("results service routes (#3607)", () => {
             expect.objectContaining({ family: "layout", file: "a.test.ts", issue: 7, since: NOW }),
         ]);
         expect((await read("/v1/nowhere", {})).status).toBe(404);
+    });
+
+    it("takes a local token's test records and failures under local. only, as the Worker does", async () => {
+        const h = await ingest();
+        const post = localPost(h);
+        const run = invocation({ id: "local.1.host.2.layout", variant: VARIANT, outcome: "passed", failures: [] });
+        expect(await post("invocations", run, TOKEN)).toEqual({
+            status: 200,
+            body: { stored: true, kind: "local", flaky: [] },
+        });
+        expect(await post("failures", { invocation: "local.1.host.2.layout", ...fail }, TOKEN)).toEqual({
+            status: 200,
+            body: { stored: 1 },
+        });
+        // a local record is never evidence: the plan has no durations from it
+        expect((await read("/v1/plan", { variants: VARIANT, inputs: "-" })).body.variants[VARIANT].fileMs).toEqual({});
+        // reads are public, so a local token's GET is answered like any other
+        const results = (await import("../src/handlers/results.ts")).handler;
+        const get = await results({
+            rawPath: "/v1/quarantine",
+            rawQueryString: "",
+            headers: { authorization: `Bearer ${TOKEN}` },
+        } as never);
+        expect(get.statusCode).toBe(200);
+    });
+
+    it("refuses a local write without the token, under another run's id, or on a route the Worker kept from it", async () => {
+        const h = await ingest();
+        const post = localPost(h);
+        const run = invocation({ id: "local.1.host.2.layout", variant: VARIANT, failures: [] });
+        for (const auth of [undefined, "forged"]) {
+            expect(await post("invocations", run, auth)).toEqual({
+                status: 401,
+                body: { error: "unknown local token" },
+            });
+        }
+        expect((await post("invocations", invocation({ id: "500.1.layout" }), TOKEN)).status).toBe(403);
+        expect((await post("failures", { invocation: "500.1.layout", ...fail }, TOKEN)).status).toBe(403);
+        const others = ["durations", "verdicts", "sites", "issues", "hold", "base-checks", "story-captures"];
+        for (const route of others) {
+            expect((await post(route, { sha: "abc" }, TOKEN)).status, route).toBe(403);
+        }
+        // CI's own paths stay CI's: a local token reaching the ingest Lambda there is checked as a CI token
+        expect((await h(event("/v1/invocations", run, { claims: {}, auth: TOKEN }))).statusCode).toBe(403);
+        expect(mem.items.size).toBe(0);
     });
 });

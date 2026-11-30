@@ -2530,6 +2530,8 @@ export class UpdateManager implements Manager {
             const node = own ?? this.unbuiltPainted(painter, index);
             const paint = node === undefined ? null : painter.nodePaint(index);
             if (node === undefined || paint === null) {
+                // A row painted with no paint of a Node's is not known to be a halo's alone.
+                this.paintedBeyondHalos = true;
                 continue;
             }
 
@@ -2537,6 +2539,7 @@ export class UpdateManager implements Manager {
             // A paint that only gives its node a halo, or takes it away, shows or hides no other mesh.
             const onlyHalo = own?.paintChangesOnlyHalo(paint) === true;
             this.paintedBeyondHalos ||= !onlyHalo;
+            this.paintedHalos ||= onlyHalo;
             if (own !== undefined) {
                 const toggles = own.togglesOwnMeshes();
                 own.applySessionPaint(paint);
@@ -2763,6 +2766,7 @@ export class UpdateManager implements Manager {
         const slide = painter.nodesFromRowsOnly;
         this.ownMeshesPainted = false;
         this.paintedBeyondHalos = false;
+        this.paintedHalos = false;
         // A few rows waiting (an edit's) are looked up one by one: listing every node by its row,
         // again after each add or removal moved the node version, cost the whole graph per edit.
         const rows: Pick<ReadonlyMap<number, Node>, "get"> = this.paintIndex.rows?.version !==
@@ -2808,7 +2812,9 @@ export class UpdateManager implements Manager {
 
         // A paint that only gave nodes drawn by their own meshes a halo, or took one away (pinning a node), leaves
         // the rest of the list of what is drawn as it was: the halos report themselves (`haloTouched`).
-        const onlyHalos = !this.paintedBeyondHalos && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        // A frame that painted nothing is not one: it says nothing about what the repaint changed.
+        const onlyHalos =
+            this.paintedHalos && !this.paintedBeyondHalos && (this.graphContext.getNodeBatches?.() ?? null) === null;
         this.repaintBeyondHalos ||= !onlyHalos;
         this.sceneChanged ||= (!slide && !onlyHalos) || rebuilt || this.ownMeshesPainted;
         if (rebuilt || resized.size > 0) {
@@ -5020,6 +5026,9 @@ export class UpdateManager implements Manager {
 
     /** Whether this frame's node paint changed more of a node than its halo; see `Node.paintChangesOnlyHalo`. */
     private paintedBeyondHalos = false;
+
+    /** Whether this frame's node paint gave a node a halo, or took one away, and changed nothing else of it. */
+    private paintedHalos = false;
 
     /** Whether a frame of the node repaint under way changed more of a node than its halo; see `finishNodeRepaint`. */
     private repaintBeyondHalos = false;

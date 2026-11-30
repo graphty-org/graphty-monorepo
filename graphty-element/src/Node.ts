@@ -99,7 +99,7 @@ import {
 } from "./models/ModelCache";
 import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
-import { NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
+import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
 import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
@@ -3008,9 +3008,9 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Draw the node at the layout's place for it. A place the 32-bit position lane rounded from where the node is
-     * drawn (a drop writes a dragged node's place there) is no move: redrawn by the rounding error, it counted as one
-     * and redrew every mesh of the scene in the frame after the drop, about 150 ms at 100,000 nodes.
+     * Draw the node at the layout's place for it. A dropped node is drawn at the pointer's exact place, which the
+     * 32-bit position lane holds rounded: that rounded place keeps it where it is drawn (`droppedOffLane`), still
+     * written through `setMeshPosition` so its row and transition notes follow. Any other place is drawn as given.
      * @param at - The place.
      * @param at.x - scene-unit x
      * @param at.y - scene-unit y
@@ -3019,9 +3019,18 @@ export class Node implements ModelUser {
     private placeAtLayout(at: { x: number; y: number; z?: number }): void {
         const z = at.z ?? 0;
         const drawn = this.#anchor.position;
-        if (Math.fround(drawn.x) !== at.x || Math.fround(drawn.y) !== at.y || Math.fround(drawn.z) !== z) {
-            this.setMeshPosition(at.x, at.y, z);
+        if (
+            droppedOffLane.has(this) &&
+            Math.fround(drawn.x) === at.x &&
+            Math.fround(drawn.y) === at.y &&
+            Math.fround(drawn.z) === z
+        ) {
+            this.setMeshPosition(drawn.x, drawn.y, drawn.z);
+            return;
         }
+
+        droppedOffLane.delete(this);
+        this.setMeshPosition(at.x, at.y, z);
     }
 
     /**

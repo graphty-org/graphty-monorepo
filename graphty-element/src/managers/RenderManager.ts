@@ -841,6 +841,8 @@ export class RenderManager implements Manager {
     private contextLost = false;
     /** What ends each {@link frameDrawn} still waiting. */
     private readonly frameWaits = new Set<() => void>();
+    /** The observers of a {@link frameDrawn} that waits without asking for a frame: never a reason to draw. */
+    private readonly quietObservers = new WeakSet();
     /**
      * A fence after each frame drawn that the GPU has not finished yet, oldest first, at most
      * {@link WEBGL_FRAMES_IN_FLIGHT}; see {@link gpuBehind}.
@@ -2040,11 +2042,20 @@ export class RenderManager implements Manager {
      * @returns The last observer of each, in a fixed order.
      */
     private newestFrameObservers(): readonly unknown[] {
+        const newest = (observers: readonly object[]): unknown => {
+            for (let i = observers.length - 1; i >= 0; i--) {
+                if (!this.quietObservers.has(observers[i])) {
+                    return observers[i];
+                }
+            }
+
+            return undefined;
+        };
         return [
-            this.scene.onBeforeRenderObservable.observers.at(-1),
-            this.scene.onAfterRenderObservable.observers.at(-1),
-            this.engine.onBeginFrameObservable.observers.at(-1),
-            this.engine.onEndFrameObservable.observers.at(-1),
+            newest(this.scene.onBeforeRenderObservable.observers),
+            newest(this.scene.onAfterRenderObservable.observers),
+            newest(this.engine.onBeginFrameObservable.observers),
+            newest(this.engine.onEndFrameObservable.observers),
         ];
     }
 
@@ -2215,10 +2226,14 @@ export class RenderManager implements Manager {
      * @param throughHold - Wait out a draw the data holds until its paint is applied (`drawHeld`)
      *     instead of settling at once: the next tick's update applies that paint and then draws, so
      *     a frame is coming. For a wait on that very paint.
+     * @param orRest - Ask for no frame: a loop resting on a finished picture stays at rest, and the
+     *     wait settles at the first tick that rests on it, since that picture is already on screen.
+     *     For a wait that only must not run ahead of a frame still to come (after-frame listeners),
+     *     so it costs the page no frame of its own (#10812).
      * @returns Settles as above; never rejects.
      * @internal
      */
-    frameDrawn(throughHold = false): Promise<void> {
+    frameDrawn(throughHold = false, orRest = false): Promise<void> {
         if (!this.frameComing(throughHold)) {
             return Promise.resolve();
         }
@@ -2233,12 +2248,18 @@ export class RenderManager implements Manager {
                 this.frameWaits.delete(end);
                 resolve();
             };
+            const { rested } = this.ticks;
             const drawn = scene.onAfterRenderObservable.add(end);
             const ticked = engine.onEndFrameObservable.add(() => {
-                if (!this.frameComing(throughHold)) {
+                if (!this.frameComing(throughHold) || (orRest && this.ticks.rested !== rested)) {
                     end();
                 }
             });
+            if (orRest) {
+                this.quietObservers.add(drawn);
+                this.quietObservers.add(ticked);
+            }
+
             document.addEventListener("visibilitychange", end);
             this.frameWaits.add(end);
         });

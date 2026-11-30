@@ -1357,6 +1357,27 @@ describe("results service routes (#3607)", () => {
         });
         expect(got.body.notified).toEqual({ queue: NOW, slot: null });
         expect(got.body.units).toEqual([{ project: "graphty", unit: "panels", sha: s3, at: NOW }]);
+        // kept in arrival order, as the Worker keeps it: a late older slice does not count, a new tree starts afresh
+        const story = (sha: string, status: string, run: string, baselinesTree = tree) =>
+            send(
+                "POST",
+                "/v1/story-captures",
+                { sha, baselinesTree, artifact: "a", captures: [{ project: "graphty", story: "Late", status }] },
+                slices(run),
+            );
+        const [s4, s5, s6] = ["4", "5", "6"].map((x) => x.repeat(40));
+        const late = async () =>
+            (await read("/v1/story-captures", {})).body.captures.find((c: { story: string }) => c.story === "Late")
+                .firstUnapprovedSha;
+        await story(s1, "unchanged", "20");
+        await story(s5, "new", "22");
+        await story(s4, "changed", "21");
+        expect(await late()).toBe(s5);
+        await story(s6, "changed", "23", "8".repeat(40));
+        expect(await late()).toBe(s6);
+        await story(s1, "unchanged", "24", "8".repeat(40));
+        await story(s4, "changed", "25", "8".repeat(40));
+        expect(await late()).toBe(s4);
         expect((await post(s1, "bogus", "13")).status).toBe(400);
         expect((await send("POST", "/v1/story-captures", {}, master("14"))).status).toBe(403);
 

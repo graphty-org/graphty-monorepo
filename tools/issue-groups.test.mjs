@@ -1959,6 +1959,34 @@ describe("pipeline jobs", () => {
         }
     });
 
+    it("counts a stranded ready branch in a red full run's lane as held, never as an unopened sink (#10763)", () => {
+        // 2026-11-30: full run #10645 red on graphty-element/src; idle read "starved: unopened 7 ready branches over
+        // 2 h" while every one of the 7 touched that lane, and the Stop hook blocked every turn
+        const l = withPrs([]);
+        l.redLane = { at: new Date(NOW).toISOString(), issues: [10645], paths: ["graphty-element/src/"], unknown: [] };
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const strand = (n) => ({ n, kind: "ready", branch: `fix/${n}-x`, action: "stranded", at: NOW - 3 * HOUR });
+        const files = { "fix/1-x": ["graphty-element/src/a.ts"], "fix/2-x": ["graphty-element/src/b.ts"] };
+        const deps = (claims) => ({
+            ledgerPath,
+            now: NOW,
+            git: { diff: (b) => files[b] ?? ["tools/x.mjs"] },
+            sweep: () => ({ claims, line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        });
+        const held = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(2)])).out);
+        assert.equal(held.reason, "nothing startable");
+        assert.equal(held.sinks.unopened, 0);
+        assert.match(held.line, /2 ready branches held by the red full run lane/);
+        const mixed = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(3)])).out);
+        assert.match(mixed.reason, /^starved: unopened 1 ready branches over 2 h$/);
+        assert.match(mixed.line, /1 ready branches held by the red full run lane/);
+    });
+
     it("reads the lane from each open red issue's newest trusted lane comment, in one call", () => {
         const agent = { __typename: "User", login: "graphty-agent" };
         const note = (body, author = agent) => ({ body, author, editor: null, lastEditedAt: null, createdAt: "x" });

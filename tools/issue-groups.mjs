@@ -2549,15 +2549,19 @@ const idleFacts = (c, sweep) => {
         ...(result.held ?? []).map((j) => j.branch),
         ...(ledger.openPrs?.prs ?? []).map((p) => p.branch),
     ]);
-    sinks.unopened = new Set(
+    const stranded = new Set(
         (sweep.claims ?? [])
             .filter((x) => x.kind === "ready" && x.action === "stranded" && c.now - x.at > OPEN_AFTER_MS)
             // a branch whose issue waits on another pull request cannot open yet (#9764: #8193 on #9592)
             .filter((x) => !liveWaits(ledger).some((w) => w.issue === x.n))
             .map((x) => x.branch)
             .filter((b) => !notMine.has(b)),
-    ).size;
+    );
+    // the subagent rules hold a branch in a red full run's lane until it clears: held, never a sink (#10763)
+    const laneHeld = [...stranded].filter((b) => laneHits(ledger.redLane, options.diff, b).length).length;
+    sinks.unopened = stranded.size - laneHeld;
     const claimsInfo = sweep.unknown ? sweep.line : null;
+    const laneHeldInfo = laneHeld ? `${laneHeld} ready branches held by the red full run lane` : null;
     const lane = ledger.openPrs ? laneNote(ledger) : null;
     return {
         session,
@@ -2568,7 +2572,7 @@ const idleFacts = (c, sweep) => {
         critHigh,
         critHighHeld,
         sinks,
-        info: [info, claimsInfo, lane].filter(Boolean).join("; ") || null,
+        info: [info, claimsInfo, lane, laneHeldInfo].filter(Boolean).join("; ") || null,
         ...machine,
     };
 };

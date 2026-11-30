@@ -94,10 +94,12 @@ Click cases also record `fromUpMs`, the time from the release to the drawn resul
 
 A press on empty canvas while a layout runs (clicking to clear the selection, the start of an orbit or pan drag, the
 click that focuses the canvas before a camera key) goes to a point found again just before the press, where the
-element names no node and the pointer hovers none. Zoomed in on 10k or 100k nodes, no point may be clear of nodes;
-the runner then wheels the camera out, untimed, until one is, and zooms back in before the next case. Clicking empty
-canvas counts only when the selection becomes empty: a press a node slid under is a `missed` sample, and a press
-that cleared nothing is a timeout, never the halo's absence alone as a time.
+element names no node and the pointer hovers none. Zoomed in on 10k or 100k nodes, no point may be clear of nodes
+and edges: the runner then wheels the camera out, untimed, until a point is clear, and puts the zoomed-in camera
+back before the next case. Clicking
+empty canvas counts only when the selection becomes empty: a press a node slid under is a `missed` sample, and a
+press that cleared nothing is a timeout, never the halo's absence alone as a time. A node drawn too small for its
+halo to show is timed on state alone.
 
 Drags (orbit, pan, the bursts and the one-finger touch drag) start from empty canvas and go the way that keeps
 every move at least 30 px inside the element: a pointer dragged onto the app's header moves nothing. A drag that

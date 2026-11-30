@@ -813,17 +813,17 @@ function emptyPoint(page, nodesOnly = false) {
 /**
  * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
  * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
- * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes at all: the
- * camera then wheels out on the canvas middle, untimed, a tick at a time (up to 40, as many as `zoomUntilTargets` may
- * have wheeled in), until one is, and `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide
- * under the point after the check; the caller tells that press from a slow one by its result.
+ * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the
+ * camera then wheels out on the canvas middle, untimed, two ticks at a time (up to 60 times: a force layout started from scattered nodes spreads past the framed
+ * graph), until one is clear; `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
+ * the point after the check; the caller tells that press from a slow one by its result.
  */
 async function clearPoint(page, ctx) {
     if (!ctx.moving) {
         if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
         return ctx.empty;
     }
-    for (let i = 0; i <= 40; i++) {
+    for (let i = 0; i <= 60; i++) {
         const p = (await emptyPoint(page)) ?? (await emptyPoint(page, true));
         if (p) {
             await page.mouse.move(p.x, p.y);
@@ -832,11 +832,11 @@ async function clearPoint(page, ctx) {
             if (await until(page, "el.session.selection.hovered === null", {}, 1)) return p;
             continue;
         }
-        if (i === 40) break;
+        if (i === 60) break;
         // The camera the running cases zoomed in to, put back before the next case.
         ctx.zoomedIn ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
         await page.mouse.move(ctx.center.x, ctx.center.y);
-        await page.mouse.wheel(0, 240);
+        await page.mouse.wheel(0, 480);
         await frames(page, 3);
         ctx.dirty = true;
     }
@@ -2982,10 +2982,11 @@ const RUNNING = [
                 id,
             );
             if (!(await until(page, SEL_IS, { id }, 60))) return { setup: `node ${id} was not selected by the API` };
-            const look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
+            let look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
             // The halo drawn at the selected node before the timed press: an absent halo would read as done at once.
-            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look)))
-                return { setup: `the Selected halo was never drawn at node ${id}` };
+            // Wheeled out to find empty canvas, a node can be drawn too small for its halo to show; that click is
+            // timed on state alone.
+            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look, 120))) look = null;
             // Empty canvas at press time: the nodes have moved since the point was found, so it is found again.
             if (!(await clearPoint(page, ctx))) return { missed: true };
             // The selection still there right before the press (timed() also refuses a result that already holds).

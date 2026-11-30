@@ -109,6 +109,8 @@ const ZOOM_STEP_FACTOR = 1.25;
  * globe. Single-precision positions are good to about a pixel there, whatever the map's size.
  */
 const MAP_CLEARANCE = 1e-4;
+/** The most frames an after-frame listener waits for a repaint spread over several to finish. */
+const PAINT_DRAWN_FRAMES = 8;
 
 /**
  * The gap a held draft preview keeps between a node the draft adds and any other node, as a share of the two
@@ -1707,6 +1709,7 @@ export class Graph implements GraphContext {
                 baselineWindow: true,
                 // Late-bound on purpose: a change of renderer replaces the render manager.
                 renderedFrame: () => this.renderManager.frameDrawn(),
+                paintDrawn: () => this.paintDrawn(),
                 // Under "batched" only, the repaint fills a uniform dirty set's mesh keys at once.
                 batched: this.#batchesDraw,
                 nodeSizeSpace: () => this.styles.config.behavior.node.sizeSpace,
@@ -2155,6 +2158,7 @@ export class Graph implements GraphContext {
         this.updateManager.spreadDraft = () => {
             this.spreadWhenStill();
         };
+        this.updateManager.framingKept = () => sessionDataOf(this.session).draftKeepsCamera();
         this.updateManager.annotationMeshes = () => this.#annotations?.placedMeshes ?? [];
         this.updateManager.picturesLoading = () =>
             this.#annotations?.isLoading === true || this.renderManager.shaderPicturePending();
@@ -5553,6 +5557,26 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * Settles once a frame has drawn every row of style paint queued so far, or as soon as no
+     * frame is coming. A repaint applied over several frames is waited out whole, so a listener
+     * held for it does not land between those frames and stretch them.
+     * @returns Settles as above; never rejects.
+     * @internal
+     */
+    private async paintDrawn(): Promise<void> {
+        // ponytail: at most this many frames, so a paint rewritten every frame (an animation)
+        // cannot starve the listeners; a longer repaint is heard after its first frames.
+        for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {
+            const before = this.renderManager.scene.getRenderId();
+            // Through the draw a paint still to apply holds: the next tick applies it, then draws.
+            await this.renderManager.frameDrawn(true);
+            if (!this.getStylePainter().hasPending || this.renderManager.scene.getRenderId() === before) {
+                return;
+            }
+        }
+    }
+
+    /**
      * Get the painter that answers what the session's style stack resolved for one element.
      *
      * Part of this class's `GraphContext` half: Node and Edge reach it through here, and it is
@@ -6497,7 +6521,7 @@ export class Graph implements GraphContext {
                 () => this.builtEdges(),
                 x,
                 y,
-                (point) => this.worldToScreen(point),
+                this.pickProjection(),
                 this.rowLinePicks(),
             );
             if (edgeId instanceof Promise) {
@@ -6748,7 +6772,7 @@ export class Graph implements GraphContext {
             () => this.builtEdges(),
             x,
             y,
-            (point) => this.worldToScreen(point),
+            this.pickProjection(),
             this.rowLinePicks(),
         );
         if (edgeId instanceof Promise) {
@@ -8125,6 +8149,25 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * {@link worldToScreen} for one pick's walk over the edges: the camera's matrices are read
+     * once, on the walk's first point, not once per point. A curved edge has dozens of points, and
+     * reading them per point cost about 440 ms per pointer move at 10,000 curved edges (issue #10728).
+     * @returns The projection, valid until the camera moves.
+     */
+    private pickProjection(): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+        let project: ((point: { x: number; y: number; z: number }) => { x: number; y: number }) | undefined;
+        return (point) => {
+            const camera = this.scene.activeCamera;
+            if (!camera?.viewport) {
+                return { x: 0, y: 0 };
+            }
+
+            project ??= screenProjector(this.scene, camera);
+            return project(point);
+        };
+    }
+
+    /**
      * Where a node is drawn on screen, in the same pixels {@link worldToScreen} returns.
      * @remarks
      * Read off the node's mesh, which a frame places: before the first frame after a node is
@@ -8161,8 +8204,12 @@ export class Graph implements GraphContext {
         // The node's largest half-extent in the world.
         const extent = node.drawnBoundingBox.extendSize;
         const scale = node.drawnWorldScaling;
+        // In 2D the depth is not scaled with the view (Node.wholeDepthScale) and is not seen: the drawing's plane alone.
         const worldRadius =
-            Math.max(extent.x, extent.y, extent.z) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+            this.getViewMode() === "2d"
+                ? Math.max(extent.x * Math.abs(scale.x), extent.y * Math.abs(scale.y))
+                : Math.max(extent.x, extent.y, extent.z) *
+                  Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
         return this.#screenSpot(
             node.drawnWorldPosition,
             worldRadius,
@@ -8519,14 +8566,7 @@ export class Graph implements GraphContext {
     }
 
     private pickEdgeId(x: number, y: number): EdgeId | undefined {
-        return pressEdgeAt(
-            this.scene,
-            () => this.builtEdges(),
-            x,
-            y,
-            (point) => this.worldToScreen(point),
-            this.rowLinePicks(),
-        );
+        return pressEdgeAt(this.scene, () => this.builtEdges(), x, y, this.pickProjection(), this.rowLinePicks());
     }
 
     /**

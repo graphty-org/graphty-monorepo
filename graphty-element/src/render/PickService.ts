@@ -481,7 +481,7 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
 
     const batched = rows?.shapeRayHit(x, y);
     if (batched !== undefined && batched !== null) {
-        // The row's id with no `Node` built for it, as the node ID target names a batched row on a move.
+        // The row's node, as the node ID target names a batched row on a move: hover is delivered to a built `Node`.
         return { key: batched.row, id: held?.rows.idAt(batched.row) };
     }
 
@@ -1259,7 +1259,7 @@ export interface FrozenRows {
     positions(): Readonly<Float32Array>;
     /** A row's built node. */
     nodeAt(row: number): FrozenNode | undefined;
-    /** The id of the node on a row, with no `Node` built for it. */
+    /** The id of the node on a row, building its `Node` as the node ID target's hover of the row does. */
     idAt(row: number): NodeIdType | undefined;
 }
 

@@ -122,7 +122,7 @@ describe("a pointer held still on a node's pickable label", () => {
             await hover(element, spot);
             await element.waitForStableFrame();
             // The "objects" path hovers on a move with the pick a click makes. (The "batched" path's move reads the
-            // node ID target, which can miss a label's margin that the click's pick finds.)
+            // node ID target, which can miss a label's margin that the click's pick finds: issue #10751.)
             if (path === "objects") {
                 assert.equal(element.session.selection.hovered, "hub", "the move hovered the hub by its label");
             }

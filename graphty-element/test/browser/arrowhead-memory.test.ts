@@ -32,8 +32,10 @@ afterEach(() => {
 describe("arrowheads on every edge, counted", () => {
     for (const path of ["objects", "batched"] as const) {
         it(`draw one cap an edge and hold at most ${String(CAP_BYTES_PER_EDGE)} buffer bytes for it, ${path}`, async () => {
-            const edges = 20_000;
-            const { before, after, element } = await arrowCost(path, 2_000, edges, capBuffers);
+            // Enough edges that a batch's first 32 slots are a small part of the bytes; the count is
+            // what is checked, not how large a graph it holds (#10807: 20,000 took 76 s on a runner).
+            const edges = 4_000;
+            const { before, after, element } = await arrowCost(path, 400, edges, capBuffers);
 
             assert.strictEqual(before.caps, 0, "no caps before the arrowheads");
             assert.strictEqual(after.caps, edges, "one cap an edge");

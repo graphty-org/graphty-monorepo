@@ -21,7 +21,7 @@ import { page, userEvent } from "vitest/browser";
 
 import karate from "../../../../public/samples/karate.gml?raw";
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { clickCardBlank } from "../../../test/cards";
+import { cardLocator, clickCardBlank } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { dragTo } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
@@ -176,8 +176,11 @@ describe("the selection modal with colored group cards", () => {
         // Its controls are inside the step, in the card: no separate settings column.
         assert.isNotNull(cards()[0].querySelector('[data-step-pane] input[aria-label="Degree from, number"]'));
         // The card's Except, along its bottom, adds the next step to the same card.
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: /^Except$/ }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Condition", exact: true }));
         await pickValue("Isolated");
+        // The new condition keeps by default; its own grouped buttons make it Except.
+        const verb = await within(cards()[0]).findByRole("radiogroup", { name: /^What .* does$/ });
+        await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards()[0].querySelectorAll(".sel-card-step [data-step-pane]"), 2);
             assert.deepEqual(
@@ -222,9 +225,7 @@ describe("the selection modal with colored group cards", () => {
         const { session, layer } = await openLayer();
         await openModal();
         await pickValue("Within hops of");
-        await userEvent.click(
-            page.elementLocator(cards()[0]).getByRole("button", { name: "Pick on canvas", exact: true }),
-        );
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Pick on canvas", exact: true }));
         const element = document.querySelector("graphty-element");
         if (element === null) {
             throw new Error("no element");
@@ -256,7 +257,7 @@ async function twoCards(): Promise<{ session: GraphSession; layer: Layer; modal:
     const { session, layer, heard } = await openLayer();
     const modal = await openModal();
     await pickValue("Degree");
-    const min = page.elementLocator(cards()[0]).getByRole("textbox", { name: "Degree from, number", exact: true });
+    const min = cardLocator(cards()[0]).getByRole("textbox", { name: "Degree from, number", exact: true });
     await userEvent.clear(min);
     await userEvent.type(min, "10{Enter}");
     await waitFor(() => {
@@ -308,7 +309,7 @@ describe("the owner's review of the cards (2026-11-04)", () => {
         const modal = await openModal();
         const strip = await within(modal).findByRole("region", { name: "Matches" });
         await within(strip).findByText("No matches");
-        const min = page.elementLocator(cards()[0]).getByRole("textbox", { name: "Degree from, number", exact: true });
+        const min = cardLocator(cards()[0]).getByRole("textbox", { name: "Degree from, number", exact: true });
         await userEvent.clear(min);
         await userEvent.type(min, "10{Enter}");
         await waitFor(() => {
@@ -349,11 +350,11 @@ describe("the owner's review of the cards (2026-11-04)", () => {
         const list = screen.getByRole("group", { name: "Cards" });
         assert.notMatch(list.textContent ?? "", /\bor\b/u, "no or between the cards");
         // The chevron unfolds it again.
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "Expand A", exact: true }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Expand A", exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards()[0].querySelectorAll(".sel-card-step"), 1);
         });
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "Collapse A", exact: true }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Collapse A", exact: true }));
         await waitFor(() => {
             assert.isTrue(cards()[0].hasAttribute("data-folded"));
         });
@@ -366,7 +367,7 @@ describe("the owner's review of the cards (2026-11-04)", () => {
         await waitFor(() => {
             assert.lengthOf(unionOf(session, layer.id)?.branches ?? [], 3);
         });
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards(), 2);
         });
@@ -384,12 +385,12 @@ describe("the owner's review of the cards (2026-11-04)", () => {
 
     it("a card the reader named like a letter keeps its name when the other card is deleted", async () => {
         const { session, layer } = await twoCards();
-        await userEvent.click(page.elementLocator(cards()[1]).getByRole("button", { name: /^Rename B/ }));
+        await userEvent.click(cardLocator(cards()[1]).getByRole("button", { name: /^Rename B/ }));
         await userEvent.keyboard("{Control>}a{/Control}NY{Enter}");
         await waitFor(() => {
             assert.strictEqual(unionOf(session, layer.id)?.branches[1]?.name, "NY");
         });
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
         await waitFor(() => {
             assert.deepEqual(
                 (unionOf(session, layer.id)?.branches ?? []).map((each) => each.name),
@@ -402,7 +403,7 @@ describe("the owner's review of the cards (2026-11-04)", () => {
 
     it("the last card left loses only the letter it was given", async () => {
         const { session, layer } = await twoCards();
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
         await waitFor(() => {
             const branches = unionOf(session, layer.id)?.branches ?? [];
             assert.lengthOf(branches, 1);
@@ -466,9 +467,7 @@ describe("the owner's review of the cards (2026-11-04)", () => {
         const { session } = await openLayer();
         await openModal();
         await pickValue("Within hops of");
-        await userEvent.click(
-            page.elementLocator(cards()[0]).getByRole("button", { name: "Pick on canvas", exact: true }),
-        );
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Pick on canvas", exact: true }));
         const element = document.querySelector("graphty-element");
         if (element === null) {
             throw new Error("no element");
@@ -614,7 +613,7 @@ describe("long names in the selection modal (the owner, 2026-11-04)", () => {
         await openLayer();
         await openModal();
         await pickValue("Degree");
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: /^Rename A/ }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: /^Rename A/ }));
         await userEvent.keyboard("Members of the organisation with long names{Enter}");
         const name = await waitFor(() => {
             const found = cards()[0].querySelector<HTMLElement>(".cm-card-name");
@@ -637,14 +636,18 @@ describe("the start button of an empty card", () => {
         const { session, layer } = await openLayer();
         await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
         const modal = await screen.findByRole("dialog", { name: /Which nodes/ });
-        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "No nodes", exact: true }));
-        await within(modal).findByRole("button", { name: "All nodes" });
+        const start = within(modal).getByRole("radiogroup", { name: "Start with" });
+        await userEvent.click(page.elementLocator(start).getByText("All nodes", { exact: true }));
         await waitFor(() => {
+            assert.isTrue(within(start).getByRole("radio", { name: "All nodes" }).matches(":checked"));
             assert.strictEqual(modal.querySelector(".sel-ws-head .sel-count")?.textContent, "77 of 77");
         });
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Value", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Isolated", exact: true }));
-        await within(modal).findByRole("button", { name: "All nodes" });
+        await waitFor(() => {
+            const after = within(modal).getByRole("radiogroup", { name: "Start with" });
+            assert.isTrue(within(after).getByRole("radio", { name: "All nodes" }).matches(":checked"));
+        });
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));

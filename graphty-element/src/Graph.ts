@@ -18,9 +18,9 @@ import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { Observable } from "@babylonjs/core/Misc/observable.js";
-import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import type { WebXRDefaultExperience } from "@babylonjs/core/XR/webXRDefaultExperience.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
@@ -419,7 +419,14 @@ import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
 import { TextureCache } from "./models/TextureCache";
-import { keepNodeMeshForDimension, Node, type NodeIdType, nodeInternals, releaseNodeMesh } from "./Node";
+import {
+    keepNodeMeshForDimension,
+    Node,
+    type NodeIdType,
+    nodeInternals,
+    releaseNodeMesh,
+    SELECTION_HALO_MESH,
+} from "./Node";
 import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
 import { NodeIdTarget } from "./render/NodeIdTarget";
@@ -2144,6 +2151,12 @@ export class Graph implements GraphContext {
             epoch: () => this.updateManager.frozenListEpoch(),
             nodes: () => dataManagerInternals.builtNodes(this.dataManager),
             root: () => this.renderManager.graphRoot,
+            positions: () => {
+                const lane = this.dataManager[WRITABLE_LANE];
+                return lane.view(lane.count);
+            },
+            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
+            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
         });
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
         // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
@@ -6512,7 +6525,7 @@ export class Graph implements GraphContext {
                 () => this.builtEdges(),
                 x,
                 y,
-                (point) => this.worldToScreen(point),
+                this.pickProjection(),
                 this.rowLinePicks(),
             );
             if (edgeId instanceof Promise) {
@@ -6763,7 +6776,7 @@ export class Graph implements GraphContext {
             () => this.builtEdges(),
             x,
             y,
-            (point) => this.worldToScreen(point),
+            this.pickProjection(),
             this.rowLinePicks(),
         );
         if (edgeId instanceof Promise) {
@@ -7212,12 +7225,8 @@ export class Graph implements GraphContext {
             return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
-        this.scene.setRenderingOrder(
-            0,
-            opaque,
-            opaque,
-            mapped ? byRank((a, b) => RenderingGroup.defaultTransparentSortCompare(a, b)) : null,
-        );
+        const transparent = transparentOrder(this.scene);
+        this.scene.setRenderingOrder(0, opaque, opaque, mapped ? byRank(transparent) : transparent);
         this.renderManager.requestFrame();
     }
 
@@ -8140,6 +8149,25 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * {@link worldToScreen} for one pick's walk over the edges: the camera's matrices are read
+     * once, on the walk's first point, not once per point. A curved edge has dozens of points, and
+     * reading them per point cost about 440 ms per pointer move at 10,000 curved edges (issue #10728).
+     * @returns The projection, valid until the camera moves.
+     */
+    private pickProjection(): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+        let project: ((point: { x: number; y: number; z: number }) => { x: number; y: number }) | undefined;
+        return (point) => {
+            const camera = this.scene.activeCamera;
+            if (!camera?.viewport) {
+                return { x: 0, y: 0 };
+            }
+
+            project ??= screenProjector(this.scene, camera);
+            return project(point);
+        };
+    }
+
+    /**
      * Where a node is drawn on screen, in the same pixels {@link worldToScreen} returns.
      * @remarks
      * Read off the node's mesh, which a frame places: before the first frame after a node is
@@ -8538,14 +8566,7 @@ export class Graph implements GraphContext {
     }
 
     private pickEdgeId(x: number, y: number): EdgeId | undefined {
-        return pressEdgeAt(
-            this.scene,
-            () => this.builtEdges(),
-            x,
-            y,
-            (point) => this.worldToScreen(point),
-            this.rowLinePicks(),
-        );
+        return pressEdgeAt(this.scene, () => this.builtEdges(), x, y, this.pickProjection(), this.rowLinePicks());
     }
 
     /**
@@ -13039,4 +13060,43 @@ function tourRefusal(problem: CodedFact): GraphtyError {
         source: "view",
         details: { ...problem.params },
     });
+}
+
+/**
+ * Babylon's order for blended meshes -- alpha index, then back to front -- but with a selection halo's source placed
+ * where its halos are. A halo is an instance of a source mesh parked out of view (`MeshCache`), and Babylon sorts a
+ * source drawn through its instances by the source's own bounds: every halo source sat at one distance, so translucent
+ * halos blended in the order they happened to be built, and the same selection drew differently after its layers were
+ * removed and added again (#10745). A halo source is placed at its farthest shown halo, so it is drawn back to front
+ * with the rest; a source's halos are still drawn together, in one call.
+ * @param scene - The scene, whose render id stamps each distance for its frame.
+ * @returns The comparison.
+ */
+function transparentOrder(scene: Scene): (a: SubMesh, b: SubMesh) => number {
+    const placed = new WeakMap<SubMesh, { renderId: number; distance: number }>();
+    const distanceOf = (subMesh: SubMesh): number => {
+        const mesh = subMesh.getMesh();
+        if (!mesh.name.startsWith(SELECTION_HALO_MESH) || mesh.isAnInstance) {
+            return subMesh._distanceToCamera;
+        }
+
+        const renderId = scene.getRenderId();
+        const known = placed.get(subMesh);
+        if (known?.renderId === renderId) {
+            return known.distance;
+        }
+
+        const eye = scene.activeCamera?.globalPosition ?? Vector3.ZeroReadOnly;
+        let distance = -1;
+        for (const halo of (mesh as Mesh).instances) {
+            if (halo.isEnabled() && halo.isVisible) {
+                distance = Math.max(distance, Vector3.Distance(halo.getBoundingInfo().boundingSphere.centerWorld, eye));
+            }
+        }
+
+        distance = distance < 0 ? subMesh._distanceToCamera : distance;
+        placed.set(subMesh, { renderId, distance });
+        return distance;
+    };
+    return (a, b) => a._alphaIndex - b._alphaIndex || distanceOf(b) - distanceOf(a);
 }

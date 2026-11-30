@@ -10,6 +10,9 @@
 //   GRAPHTY_RESULTS=0       turns it off
 //   GRAPHTY_RESULTS_TOKEN   a local token (kind `local`); in GitHub Actions the job's OIDC token is used instead
 //                           (audience `graphty-results`, ACTIONS_ID_TOKEN_REQUEST_URL / _TOKEN)
+//   HEALTH_LOCAL_TOKEN      the local token when RESULTS_URL is the health API (HEALTH_API_URL, #3607): outside
+//                           Actions it writes to /v1/local/results/<route>, since the API's JWT authorizer guards
+//                           CI's own paths; reads are public there
 //   HEALTH_API_URL          the pipeline health API (issue #3602); with the store configured, in GitHub Actions every
 //                           write (POST, PUT, DELETE) is also sent there with its own OIDC token (audience
 //                           `graphty-health`), fire and forget:
@@ -46,15 +49,20 @@ export const HEALTH_MS = 2000;
 export function config(env = process.env, root = ROOT) {
     if (env.GRAPHTY_RESULTS === "0" || !env.RESULTS_URL) return null;
     const oidc = env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ? env : null;
-    let token = env.GRAPHTY_RESULTS_TOKEN;
-    if (!token && !oidc && existsSync(join(root, ".env"))) {
-        token = parseEnvFile(readFileSync(join(root, ".env"), "utf8"), "GRAPHTY_RESULTS_TOKEN");
-    }
+    const url = env.RESULTS_URL.replace(/\/$/, "");
+    const local = (key) => env[key] ?? (oidc ? undefined : dotEnv(root, key));
+    // the health API takes this machine's health token, and its writes on the local paths (#3607)
+    const onHealth = !oidc && url === local("HEALTH_API_URL")?.replace(/\/$/, "");
+    const token = local(onHealth ? "HEALTH_LOCAL_TOKEN" : "GRAPHTY_RESULTS_TOKEN");
     if (!token && !oidc) return null;
-    const cfg = { url: env.RESULTS_URL.replace(/\/$/, ""), token, oidc };
+    const cfg = { url, token, oidc };
+    if (onHealth) cfg.localPaths = true;
     if (env.HEALTH_API_URL && oidc) cfg.health = env.HEALTH_API_URL.replace(/\/$/, "");
     return cfg;
 }
+
+const dotEnv = (root, key) =>
+    existsSync(join(root, ".env")) ? parseEnvFile(readFileSync(join(root, ".env"), "utf8"), key) : undefined;
 
 // One entry per request URL and audience: the token's promise and, once it has arrived, its expiry. The health
 // copies also share a request still in flight (under its own 2 s, each copy waiting until its own deadline), so a burst of failure events asks
@@ -195,16 +203,14 @@ export function postBenchmarks(env, source, rows, extra = {}, root = ROOT) {
         rows,
     };
     const oidc = env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-    const dotEnv = (key) =>
-        existsSync(join(root, ".env")) ? parseEnvFile(readFileSync(join(root, ".env"), "utf8"), key) : undefined;
-    const url = env.HEALTH_API_URL ?? (oidc ? undefined : dotEnv("HEALTH_API_URL"));
+    const url = env.HEALTH_API_URL ?? (oidc ? undefined : dotEnv(root, "HEALTH_API_URL"));
     if (!url) return false;
     const health = url.replace(/\/$/, "");
     if (oidc) {
         sendHealth({ oidc: env, health }, "/v1/benchmarks", body);
         return true;
     }
-    const localToken = env.HEALTH_LOCAL_TOKEN ?? dotEnv("HEALTH_LOCAL_TOKEN");
+    const localToken = env.HEALTH_LOCAL_TOKEN ?? dotEnv(root, "HEALTH_LOCAL_TOKEN");
     if (!localToken) return false;
     sendHealth({ health, localToken }, "/v1/local/benchmarks", body);
     return true;
@@ -266,7 +272,8 @@ async function attempt(cfg, method, path, body, ms) {
     let res;
     try {
         const auth = await bearer(cfg, deadline);
-        res = await fetch(cfg.url + path, {
+        const to = cfg.localPaths && method !== "GET" ? path.replace(/^\/v1\//, "/v1/local/results/") : path;
+        res = await fetch(cfg.url + to, {
             method,
             headers: {
                 authorization: `Bearer ${auth}`,

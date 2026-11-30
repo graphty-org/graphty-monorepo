@@ -57,6 +57,11 @@ export const RELEASE_SLOTS = "cron(0 0,6,12,18 * * ? *)";
  * account must get its own project, or this Budget's limit and deny action must be revisited.
  */
 export const COST_TAG = { key: "graphty-cost", value: "graphty-health" };
+/**
+ * This machine's writes, checked by the ingest Lambda's own local token comparison: the dashboard's local rows, and
+ * the results service's local test records (#3607), which the JWT authorizer on CI's paths would refuse.
+ */
+const LOCAL_WRITES = ["/v1/local/{kind}", "/v1/local/results/{kind}"];
 export const CI_ROUTES = [
     "/v1/invocations",
     "/v1/failures",
@@ -245,7 +250,9 @@ export class HealthStack extends Stack {
             ...CI_OTHER_WRITES.flatMap(([method, path]) =>
                 api.addRoutes({ path, methods: [method], integration: ingestTarget, authorizer: jwt }),
             ),
-            ...api.addRoutes({ path: "/v1/local/{kind}", methods: [apigw.HttpMethod.POST], integration: ingestTarget }),
+            ...LOCAL_WRITES.flatMap((path) =>
+                api.addRoutes({ path, methods: [apigw.HttpMethod.POST], integration: ingestTarget }),
+            ),
         ];
         const stage = (api.defaultStage as apigw.HttpStage).node.defaultChild as apigw.CfnStage;
         const throttle = (t: { rate: number; burst: number }): apigw.CfnStage.RouteSettingsProperty => ({
@@ -257,7 +264,7 @@ export class HealthStack extends Stack {
         const write = { ThrottlingRateLimit: WRITE_THROTTLE.rate, ThrottlingBurstLimit: WRITE_THROTTLE.burst };
         stage.routeSettings = Object.fromEntries(
             [
-                ...[...CI_ROUTES, "/v1/local/{kind}"].map((path) => `POST ${path}`),
+                ...[...CI_ROUTES, ...LOCAL_WRITES].map((path) => `POST ${path}`),
                 ...CI_OTHER_WRITES.map(([method, path]) => `${method} ${path}`),
             ].map((key) => [key, write]),
         );

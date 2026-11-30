@@ -3,7 +3,7 @@
  * `line.wavePeriod`, `border.waveAmplitude`, `border.wavePeriod`), and the contiguous-arrow border, as Cytoscape
  * desktop draws them (`ding-presentation-impl` `SineWaveStroke`, `ZigzagStroke`, `ContiguousArrowStroke`): a sine
  * wave a crest and a trough of quadratic arcs a period, a zigzag turning every half period from a quarter period on,
- * and a chain of chevrons three border widths apart.
+ * and a chain of chevrons, scaled to fit the border's band, three quarters of a border width apart.
  */
 import { NullEngine, Scene, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, beforeEach, describe, test } from "vitest";
@@ -114,13 +114,31 @@ describe("a border drawn with a wave of its own", () => {
         assert.isAtMost(reach, 18 + 1e-3);
     });
 
-    test("a contiguous-arrow border is a chain of chevrons, one every three border widths", () => {
+    test("a contiguous-arrow border is a chain of chevrons, one every three quarters of a border width", () => {
         const pieces = borderRing(circle(14), 4, "contiguous-arrow");
-        // a bar and two arms an arrow, round a middle of radius 16 (about 100 round): arrows at 0, 12, ... 96
-        assert.lengthOf(pieces, 3 * 9);
-        const reach = Math.max(...pieces.flatMap((p) => p.outer.concat(p.inner)).map(([x, y]) => Math.hypot(x, y)));
-        // the arms reach two widths past the ring's middle
-        assert.closeTo(reach, Math.hypot(16 + 8, 6), 1);
+        // a bar and two arms an arrow, round a middle of radius 16 (about 100 round): arrows at 0, 3, ... 99
+        assert.lengthOf(pieces, 3 * 34);
+        const radii = pieces.flatMap((p) => p.outer.concat(p.inner)).map(([x, y]) => Math.hypot(x, y));
+        // the arms reach the band's two edges, the outline and one border width past it
+        assert.closeTo(Math.max(...radii), Math.hypot(18, 1.5), 0.1);
+        assert.closeTo(Math.min(...radii), 14, 0.1);
+    });
+
+    test("a contiguous-arrow border stays in its band, out of the fill (issue #10705)", () => {
+        // a square fill 0.75 to either side and a 0.25 border: the sweep case whose inner arms lay inside the fill
+        const square: Point2[] = [
+            [-0.75, -0.75],
+            [0.75, -0.75],
+            [0.75, 0.75],
+            [-0.75, 0.75],
+        ];
+        const width = 0.25;
+        for (const [x, y] of borderRing(square, width, "contiguous-arrow").flatMap((p) => p.inner.concat(p.outer))) {
+            const out = Math.max(Math.abs(x), Math.abs(y));
+            assert.isAtLeast(out, 0.75 - 1e-9, `(${x}, ${y}) inside the fill`);
+            // a chevron laid straight across a corner reaches past the band's middle, never past its mitred corner
+            assert.isAtMost(out, 0.75 + width + 1e-9, `(${x}, ${y}) past the border`);
+        }
     });
 });
 

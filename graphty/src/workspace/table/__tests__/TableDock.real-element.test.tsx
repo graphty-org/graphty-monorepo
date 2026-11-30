@@ -205,15 +205,16 @@ describe("the table dock", () => {
         await userEvent.keyboard("{Control>}e{/Control}");
         const dialog = await screen.findByRole("dialog", { name: "Export" });
         // The CSV's Table option is on Edges.
-        const edgesTable = await within(dialog).findByLabelText("Table", { selector: "input" });
-        assert.equal((edgesTable as HTMLInputElement).value, "Edges");
+        // Table's two choices are grouped buttons (design/ui/input-rules.md).
+        const edgesTable = await within(dialog).findByRole("radiogroup", { name: "Table" });
+        assert.isTrue(within(edgesTable).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
         // The file holds every edge: its first line is the header, then one line per edge.
         // The preview is written once exportGraph resolves, which first waits for the element's
         // whole operation queue (layout, styles) to drain: wait on the preview itself, with no
         // deadline of its own, so the test's timeout is the only backstop (#3021).
         const preview = within(dialog).getByLabelText("Preview of the exported data");
         await waitFor(() => {
-            assert.notEqual(preview.textContent, "Writing the preview...");
+            assert.notMatch(preview.textContent ?? "", /^(Writing the preview|Waiting on)/);
         });
         assert.include(preview.textContent, "n0");
 

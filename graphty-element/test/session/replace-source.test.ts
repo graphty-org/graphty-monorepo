@@ -219,6 +219,32 @@ describe("replacing a load with a newer copy", () => {
         session.dispose();
     });
 
+    it("keeps a pair the copy repeats however far apart its rows are", async () => {
+        // The copy's rows go in 2000 at a time; a repeat 2400 rows on is in another chunk, and the
+        // configured rule ("keep") still covers it, not the fold meant for edges held before.
+        const copy = (repeatAt: number): string =>
+            [
+                "source,target",
+                ...Array.from({ length: 2500 }, (_unused, at) =>
+                    at === 5 || at === repeatAt ? "x,y" : `a${String(at)},b${String(at)}`,
+                ),
+            ].join("\n");
+        const counts: number[] = [];
+        for (const repeatAt of [10, 2400]) {
+            const session = createGraphSession();
+            await session.data.import(file("source,target\np,q", "links.csv"), {
+                mapping: { rowsAre: "edges", source: "source", target: "target" },
+            });
+            const [{ key }] = session.data.sources();
+            await session.data.replaceSource(key, file(copy(repeatAt), "links.csv"), {
+                mapping: { rowsAre: "edges", source: "source", target: "target" },
+            });
+            counts.push(session.data.edges().filter((edge) => `${edge.source}-${edge.target}` === "x-y").length);
+            session.dispose();
+        }
+        assert.deepEqual(counts, [2, 2]);
+    });
+
     it("SessionDataApi.replaceSource: no more than linear in the graph", async () => {
         await assertScalesLinearly(
             (size) =>

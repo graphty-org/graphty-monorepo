@@ -579,6 +579,12 @@ export interface IngestHost<K extends KnownEdge> {
     /** Where the session's `progress:changed` is fed from: every chunk, and once at the end. */
     progress?(change: ProgressChange): void;
     /**
+     * After a chunk, the pause that lets a frame draw what is in; undefined, or absent, reads on at
+     * once (no view, nothing drawing).
+     * @param chunks - How many chunks are in.
+     */
+    betweenChunks?(chunks: number): Promise<void> | undefined;
+    /**
      * The ceilings a load is refused above, as plain numbers the element worked out for its render
      * path; absent, or undefined, reads `DEFAULT_LIMITS`.
      */
@@ -845,6 +851,12 @@ export class Ingest<K extends KnownEdge> {
      * or of the `addEdges` batch in progress outside a load.
      */
     private readonly loadMadeEndpoints = new Set<NodeIdType>();
+
+    /**
+     * The edges the load in progress made, so a repeat of one is told from an edge held before the
+     * load however its rows were split into chunks; empty outside a load.
+     */
+    private readonly loadOwnEdges = new Set<number>();
 
     /** The load in progress drops an edge naming a node no node record holds. */
     private leaveOutUnmatched = false;
@@ -1399,6 +1411,7 @@ export class Ingest<K extends KnownEdge> {
             loadTally: this.loadTally,
             loadEndpoints: this.loadEndpoints,
             made: [...this.loadMadeEndpoints],
+            ownEdges: [...this.loadOwnEdges],
             leaveOutUnmatched: this.leaveOutUnmatched,
             leftOutEdges: this.leftOutEdges,
             leftOutEnds: this.leftOutEnds,
@@ -1414,6 +1427,7 @@ export class Ingest<K extends KnownEdge> {
         this.storedPairs = null;
         this.loadEndpoints = null;
         this.loadMadeEndpoints.clear();
+        this.loadOwnEdges.clear();
         this.leaveOutUnmatched = false;
         this.leftOutEdges = [];
         this.leftOutEnds = null;
@@ -1454,6 +1468,10 @@ export class Ingest<K extends KnownEdge> {
             this.loadMadeEndpoints.clear();
             for (const id of held.made) {
                 this.loadMadeEndpoints.add(id);
+            }
+            this.loadOwnEdges.clear();
+            for (const edge of held.ownEdges) {
+                this.loadOwnEdges.add(edge);
             }
         }
     }
@@ -1686,7 +1704,10 @@ export class Ingest<K extends KnownEdge> {
             weightPath,
             legacyFallback,
             tally,
-            ...(options?.repeatedScope === "held" ? { ownEdges: new Set<number>() } : {}),
+            // A load's own edges span all its chunks; a lone `addEdges` call's span that call.
+            ...(options?.repeatedScope === "held"
+                ? { ownEdges: this.loadTally === null ? new Set<number>() : this.loadOwnEdges }
+                : {}),
             ownPolicy: knownFields.repeatedEdges,
             meaning: knownFields.edgeWeightMeaning,
             ...(ids === undefined ? {} : { ids }),
@@ -2550,6 +2571,16 @@ export class Ingest<K extends KnownEdge> {
             // Nothing is written once the load has been canceled: its writes are being
             // taken back, and a chunk written after that would outlive them.
             signal?.throwIfAborted();
+            // A frame between chunks, so the first chunk's nodes are drawn before the rest are
+            // written. Taken before the next chunk rather than after each one: after the last there
+            // is nothing left to draw ahead of, and the load ends at once.
+            if (progress.chunks > start.chunks) {
+                const pause = this.host.betweenChunks?.(progress.chunks);
+                if (pause !== undefined) {
+                    await pause;
+                    signal?.throwIfAborted();
+                }
+            }
             // BEFORE this chunk's edges, every time: the builder accepts a direction only
             // while it holds none. Read per chunk rather than once before the loop because
             // a source parses nothing until its first chunk is pulled, so before the loop
@@ -2680,6 +2711,7 @@ export class Ingest<K extends KnownEdge> {
         const tally = newImportTally();
         this.loadTally = tally;
         this.loadEndpoints = null;
+        this.loadOwnEdges.clear();
 
         const endpointOverrides = endpointOverridesOf(type, opts, held);
         const nodeIdPath = held?.idPath;
@@ -2780,6 +2812,7 @@ export class Ingest<K extends KnownEdge> {
             this.storedPairs = null;
             this.loadEndpoints = null;
             this.loadMadeEndpoints.clear();
+            this.loadOwnEdges.clear();
         }
     }
 
@@ -3060,8 +3093,30 @@ function heldReader(held: HeldRows): ChunkReader {
 
             return errors;
         },
-        getData: () => [{ nodes: held.nodes, edges: held.edges } as DataSourceChunk],
+        getData: () => heldChunks(held),
     };
+}
+
+/** How many held rows go in one chunk, so a frame can draw the first ones before the rest are in. */
+const HELD_CHUNK_ROWS = 2000;
+
+/**
+ * Held rows in chunks: the nodes, then the edges, each a slice of at most {@link HELD_CHUNK_ROWS}.
+ * @param held - The rows.
+ * @yields Each chunk; one empty chunk for no rows.
+ */
+function* heldChunks(held: HeldRows): Generator<DataSourceChunk> {
+    const { nodes, edges } = held;
+    if (nodes.length + edges.length <= HELD_CHUNK_ROWS) {
+        yield { nodes, edges } as DataSourceChunk;
+        return;
+    }
+    for (let at = 0; at < nodes.length; at += HELD_CHUNK_ROWS) {
+        yield { nodes: nodes.slice(at, at + HELD_CHUNK_ROWS), edges: [] };
+    }
+    for (let at = 0; at < edges.length; at += HELD_CHUNK_ROWS) {
+        yield { nodes: [], edges: edges.slice(at, at + HELD_CHUNK_ROWS) };
+    }
 }
 
 /**

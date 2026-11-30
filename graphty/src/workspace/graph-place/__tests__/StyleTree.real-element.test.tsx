@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
+import { ownTooltip } from "../../style/__tests__/tooltip";
 import { Workspace } from "../../Workspace";
 import { findTreeRow } from "../rows";
 
@@ -329,8 +330,10 @@ describe("the style tree on the real element", () => {
         const glyph = item.querySelector<HTMLElement>("[data-kind-glyph]");
         assert.isNotNull(glyph);
         await userEvent.hover(page.elementLocator(item).getByCss("[data-kind-glyph]").first());
-        // The tooltip opens after the theme's open delay.
-        assert.equal((await screen.findByRole("tooltip", {})).textContent, "Paints edges");
+        // The glyph's own tooltip, after the theme's open delay: the toolbar's Analyze button, which
+        // the previous test clicked, lies under the pointer when this test's workspace draws, and
+        // its tooltip can still be showing as the pointer leaves it.
+        assert.equal((await ownTooltip(glyph)).textContent, "Paints edges");
         // The inspector's header writes the kind in words under the name.
         await userEvent.click(page.elementLocator(tree()).getByRole("treeitem", { name: /^Rims, edge layer, / }));
         const inspector = screen.getByRole("complementary", { name: "Inspector" });

@@ -10,6 +10,7 @@ import {
     compareRuns,
     CREEP_RUNS,
     FLOOR_MS,
+    guardCells,
     lastTwo,
     METHOD,
     overBudget,
@@ -149,6 +150,8 @@ describe("interaction-latency", () => {
         const before = line("r1", "a", 100, 120);
         assert.equal(cellStatus(line("r2", "a", null, null), before), "lost");
         assert.equal(cellStatus(undefined, before), "missing");
+        // Two of five repetitions hung to the limit: the times of the other three look fine, the count does not.
+        assert.equal(cellStatus(line("r2", "a", 100, 120, { timeouts: 2 }), before), "timeouts");
         const { cells, failing } = compareRuns([line("r2", "b", 10, 10)], [before, line("r1", "b", 10, 10)]);
         assert.equal(failing, 1);
         assert.equal(cells.find((c) => c.cell === "a").status, "missing");
@@ -213,5 +216,55 @@ describe("interaction-latency", () => {
             stateOnly.map((l) => l.cell),
             ["a"],
         );
+    });
+
+    it("guards the cells the matrix measured under 300 ms and lists the known slow ones", () => {
+        const base = [
+            elementRow("hover-node", 40, 60),
+            elementRow("click-select-node", 250, 280),
+            elementRow("wheel-zoom", 600, 700),
+            elementRow("drag-node", 100, 120),
+        ];
+        const now = [
+            elementRow("hover-node", 45, 70),
+            elementRow("click-select-node", 320, 350),
+            elementRow("wheel-zoom", 650, 700),
+            { ...elementRow("drag-node", null, null), died: "no progress for 600 s" },
+        ];
+        const { failing, known } = guardCells(base, now);
+        assert.deepEqual(
+            failing.map((f) => [f.cell.split(" | ")[1], f.why]),
+            [
+                ["click-select-node", "over 300 ms"],
+                ["drag-node", "no progress for 600 s"],
+            ],
+        );
+        assert.deepEqual(
+            known.map((k) => k.cell.split(" | ")[1]),
+            ["wheel-zoom"],
+        );
+        assert.deepEqual(guardCells(base, base.slice(0, 2)).failing, []);
+    });
+
+    it("fails a cell that hits the time limit and never holds a baseline cell that only hit it", () => {
+        const base = [
+            elementRow("hover-node", 40, 60),
+            // An older run wrote a cell whose every repetition hit the limit with the limit as its median.
+            { ...elementRow("lasso-select", 30000, 30000), timeouts: 3 },
+        ];
+        const now = [
+            { ...elementRow("hover-node", 42, 42), samples: 3, timeouts: 2 },
+            {
+                ...elementRow("lasso-select", null, null),
+                timeouts: 3,
+                notMeasured: "every repetition hit the 30 s time limit",
+            },
+        ];
+        const { failing, known } = guardCells(base, now);
+        assert.deepEqual(
+            failing.map((f) => [f.cell.split(" | ")[1], f.why]),
+            [["hover-node", "2 hit the time limit"]],
+        );
+        assert.deepEqual(known, []);
     });
 });

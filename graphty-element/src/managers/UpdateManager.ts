@@ -78,6 +78,9 @@ interface FramingBox {
 /** A framing box's corners alone, kept after a fit to tell whether the extent moved. */
 type FittedBox = Pick<FramingBox, "min" | "max">;
 
+/** A selected node as the camera follows it: its `Node`, or a row stored with none (`UpdateManager.selectedPlaces`). */
+type SelectedPlace = Pick<Node, "id" | "dragging" | "drawnPosition">;
+
 /**
  * The box the nodes alone occupy: every visible node, where it is in world space, out to its size.
  * This is what the 2D/3D view-mode switch frames. Zoom-to-fit frames {@link framingBox}, which
@@ -431,7 +434,7 @@ export function framingBox(
  * a render loop decide in ONE integer comparison that nothing has moved. An id list would cost a
  * hash lookup per element per frame and would have to be rebuilt every time the set changed.
  */
-export interface ViewMaskSource {
+interface ViewMaskSource {
     /**
      * The nodes in the set.
      * @returns The live mask.
@@ -656,7 +659,7 @@ export class UpdateManager implements Manager {
      * The selection the camera is still gliding to: once the selection is cleared mid-glide, the
      * glide carries on to it; see `followSelection`.
      */
-    private glidingTo: readonly Node[] = [];
+    private glidingTo: readonly SelectedPlace[] = [];
     /**
      * Whether `camera.autoRotate` turned the camera on the last pass. It keeps a graph drawn on
      * demand drawing, and nothing else: the picture is finished when the layout and the styles
@@ -939,6 +942,8 @@ export class UpdateManager implements Manager {
         this.camera = camera;
         // The new scene's switch starts off, so the next pass must write it if a window is in force.
         this.rangedUploads = false;
+        this.readyAt = null;
+        this.passReadyAt = null;
         this.watchFrames();
     }
 
@@ -954,13 +959,14 @@ export class UpdateManager implements Manager {
         });
         this.drawPhaseWatcher = scene.onBeforeDrawPhaseObservable.add(() => {
             if (!this.nodesDrawn) {
-                this.drawingNodes = this.dataManager.nodes.size > 0 && this.everyDrawnMeshIsReady();
+                this.drawingNodes = this.dataManager.nodes.size > 0 && this.drawnMeshesAreReady(true);
             }
             this.drewWithEveryShader =
-                !this.stateIsFinished || this.drawnFrameIsFinished || this.everyDrawnMeshIsReady();
+                !this.stateIsFinished || this.drawnFrameIsFinished || this.drawnMeshesAreReady(true);
         });
+        // Not a camera move: a new canvas size resizes the effect layers' targets, so their readiness is asked again.
         this.resizeWatcher = scene.getEngine().onResizeObservable.add(() => {
-            this.viewMoved();
+            this.pending.changed();
         });
         // A mesh built or taken down changes the picture wherever it happens -- in a pass, or
         // outside one, as a tooltip the pointer brings up does (issue #3287) -- so the frame drawn
@@ -1554,13 +1560,25 @@ export class UpdateManager implements Manager {
 
         // A selected row stored with no `Node` gets one, as the selection's own pass gives it (`applyNodeSelection`):
         // its halo is the `Node`'s. Built, it takes the masks (`adoptBuiltNode`).
-        for (const id of nodeSelection?.ids() ?? []) {
+        for (const id of this.selectionBuildsNodes() ? (nodeSelection?.ids() ?? []) : []) {
             if (dataManagerInternals.builtNode(this.dataManager, id) === undefined) {
                 this.dataManager.nodes.get(id);
             }
         }
 
         this.applyColumnRows(null, nodeVisibility, showContext);
+    }
+
+    /**
+     * Whether a selected row stored with no `Node` needs one built: only while the selection draws its own halo
+     * (`Node.haloLook`), which only a `Node` does. With the starting rows on, the Selected row paints the selection's
+     * look as a style, which a row's batch draws, halo and all (`NodeBatches.syncHalo`); building a `Node` for each
+     * of 5,000 selected rows was one 240 ms frame of a select-all at 10,000 nodes. A `Node` built later for another
+     * reason takes the selection then (`adoptBuiltNode`).
+     * @returns True when it does.
+     */
+    private selectionBuildsNodes(): boolean {
+        return this.graphContext.getStyles().config.graph.startingRows !== true;
     }
 
     /**
@@ -1573,8 +1591,9 @@ export class UpdateManager implements Manager {
 
         // `ids()` reads the bytes with an indexed loop, the same reach as the write that moved
         // the mask; the per-element work below is one lookup per member.
+        const build = this.selectionBuildsNodes();
         for (const id of nodeSelection?.ids() ?? []) {
-            const node = this.dataManager.nodes.get(id);
+            const node = build ? this.dataManager.nodes.get(id) : dataManagerInternals.builtNode(this.dataManager, id);
             if (node && node.index !== INVALID_INDEX && nodeSelection?.has(node.index) === true) {
                 next.add(node);
             }
@@ -2401,21 +2420,31 @@ export class UpdateManager implements Manager {
      * are made when its first row is painted, and opaque looks at one depth draw in the order their
      * meshes were made, so painting the built rows first drew a `Node` read before the frame (issue
      * #9185) under looks the objects path draws it over.
+     *
+     * A batch is sized from the last batch's speed, which can be a far cheaper repaint than this one: a color pass
+     * paints a node in microseconds, and turning labels on builds each node a label in about half a millisecond, so
+     * the size a color pass set built 10,000 labels in one 7 s task. So a batch that rebuilds no mesh looks at the
+     * clock every {@link NODE_PAINT_BATCH} nodes once it has painted `least`, and leaves the rest waiting at the
+     * deadline. One that rebuilds a mesh paints every node it took: their meshes are already torn down, together.
+     * So does every batch on the `"batched"` path (see below).
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param size - The most nodes the batch takes.
+     * @param least - How many it paints whatever the clock says.
+     * @param deadline - When the frame's paint budget runs out, by `performance.now()`.
      * @returns Each node of the batch and its paint, how many rows were taken, and what painting them resized and rebuilt.
      */
     private paintNodeBatch(
         painter: StylePainter,
         rows: Pick<ReadonlyMap<number, Node>, "get">,
         size: number,
+        least: number,
+        deadline: number,
     ): { painted: [Node, NodePaint][]; taken: number; resized: ReadonlySet<Node>; rebuilt: boolean } {
         const painted: [Node, NodePaint][] = [];
-        const taken = painter.takeNodes(size);
-        this.notePaintedRows(taken);
+        const planned = painter.peekNodes(size);
         const existing: [Node, NodePaint][] = [];
-        for (const index of taken) {
+        for (const index of planned) {
             const node = rows.get(index);
             const paint = node === undefined ? null : painter.nodePaint(index);
             if (node !== undefined && paint !== null) {
@@ -2425,28 +2454,57 @@ export class UpdateManager implements Manager {
 
         // one teardown for the whole batch, before any of it is painted (see `paintNodes`)
         const rebuilt = releaseRebuiltMeshes(existing);
+        // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
+        // clock in it sees none of that paint, and stopping early only split a label build into more batches,
+        // each walking the scene's textures once (batched-label-restyle-scene-scans.test.ts).
+        const stops = rebuilt.length === 0 && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        let taken = 0;
         let resized: ReadonlySet<Node> = new Set();
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             resized = collectResizedNodes(() => {
-                for (const index of taken) {
-                    const own = rows.get(index);
-                    const node = own ?? this.unbuiltPainted(painter, index);
-                    const paint = node === undefined ? null : painter.nodePaint(index);
-                    if (node === undefined || paint === null) {
-                        continue;
-                    }
-
-                    painted.push([node, paint]);
-                    if (own !== undefined) {
-                        const toggles = own.togglesOwnMeshes();
-                        own.applySessionPaint(paint);
-                        this.ownMeshesPainted ||= toggles || own.togglesOwnMeshes();
-                    }
+                while (taken < planned.length && !(stops && taken >= least && performance.now() >= deadline)) {
+                    const end = stops
+                        ? Math.min(planned.length, Math.max(least, taken + NODE_PAINT_BATCH))
+                        : planned.length;
+                    const chunk = painter.takeNodes(end - taken);
+                    taken = end;
+                    this.notePaintedRows(chunk);
+                    this.paintTakenNodes(painter, rows, chunk, painted);
                 }
             });
         });
 
-        return { painted, taken: taken.length, resized, rebuilt: rebuilt.length > 0 };
+        return { painted, taken, resized, rebuilt: rebuilt.length > 0 };
+    }
+
+    /**
+     * Paint rows a batch took, in row order, building a `Node` for a row drawn with none when it needs one.
+     * @param painter - Where the paint is read from.
+     * @param rows - Every node, by index.
+     * @param taken - The rows.
+     * @param painted - Receives each node painted and its paint.
+     */
+    private paintTakenNodes(
+        painter: StylePainter,
+        rows: Pick<ReadonlyMap<number, Node>, "get">,
+        taken: readonly number[],
+        painted: [Node, NodePaint][],
+    ): void {
+        for (const index of taken) {
+            const own = rows.get(index);
+            const node = own ?? this.unbuiltPainted(painter, index);
+            const paint = node === undefined ? null : painter.nodePaint(index);
+            if (node === undefined || paint === null) {
+                continue;
+            }
+
+            painted.push([node, paint]);
+            if (own !== undefined) {
+                const toggles = own.togglesOwnMeshes();
+                own.applySessionPaint(paint);
+                this.ownMeshesPainted ||= toggles || own.togglesOwnMeshes();
+            }
+        }
     }
 
     /**
@@ -2625,6 +2683,12 @@ export class UpdateManager implements Manager {
     /** How many nodes the last node batch painted a millisecond, or 0 before one has been timed. */
     private nodePaintRate = 0;
 
+    /** How long the render loop's last pass spent applying paint, in ms. */
+    private lastPaintMs = 0;
+
+    /** The render loop's last frame less the paint the pass before it applied, in ms; none before a frame. */
+    private lastDrawnMs = Number.POSITIVE_INFINITY;
+
     /**
      * How many nodes a frame's batch takes: what the last batch's speed says fits in the budget,
      * never fewer than {@link NODE_PAINT_BATCH}, and never fewer than a {@link REPAINT_FRAMES}-th of
@@ -2674,13 +2738,22 @@ export class UpdateManager implements Manager {
         // takes one batch: as many nodes as the last batch's speed says fit in the budget, and never
         // less than a REPAINT_FRAMES-th of the graph, so the pass is paid at most that many times
         // however large the graph. Labels the batch's rebuilds drop are released together too.
+        const nodes = this.dataManager.nodes.size;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
                 painted: batch,
                 taken,
                 ...painted
-            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, this.dataManager.nodes.size));
+            } = this.paintNodeBatch(
+                painter,
+                rows,
+                this.nodeBatchSize(deadline - start, nodes),
+                minimumWorkPerFrame()
+                    ? MINIMUM_PAINT_BATCH
+                    : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES)),
+                deadline,
+            );
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -2825,7 +2898,7 @@ export class UpdateManager implements Manager {
             }
 
             for (const edge of this.edgesAt(id)) {
-                edge.invalidatePositionCache();
+                this.remeasureEdge(edge);
                 this.edgesToPlace.push(edge);
             }
 
@@ -2866,6 +2939,19 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Make one edge measure its ends again after a node of it changed size or shape. A restyle lays the edge within
+     * the pass, while a view-sized node is still drawn at scale 1, and the pass's screen sizing scales it back
+     * afterwards: forgetting the scales the edge was last cut at makes {@link retrimForNodeScales} cut it again at
+     * the scale it is drawn at, instead of finding the node back at the scale it had before and leaving the line
+     * cut at scale 1 (issue #10692).
+     * @param edge - The edge.
+     */
+    private remeasureEdge(edge: Edge): void {
+        edge.invalidatePositionCache();
+        this.trimmedAt.delete(edge);
+    }
+
+    /**
      * Make the edges of one node measure again, and place them this frame unless a load holds the draw.
      * @param id - The node.
      * @param placeNow - False to leave placing them to a walk of every edge already owed.
@@ -2874,7 +2960,7 @@ export class UpdateManager implements Manager {
         this.sceneChanged = true;
         const place = placeNow && !this.dataManager.drawHeld;
         for (const edge of this.edgesAt(id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             if (place) {
                 this.edgesToPlace.push(edge);
             }
@@ -3174,10 +3260,11 @@ export class UpdateManager implements Manager {
      * camera placed without animation, a canvas resized -- so the next frame drawn is the final one
      * and the frame before it is not (issue #3377). Nothing else here would notice: the layout is
      * at rest, no framing is owed, and no style work is queued. A reader's own drag is not counted,
-     * on purpose; see {@link UpdateManager.frameIsStable}.
+     * on purpose; see {@link UpdateManager.frameIsStable}. Only the view: the meshes drawn and their shaders are
+     * the ones drawn before, so whether each has its shader is not asked again.
      */
     viewMoved(): void {
-        this.pending.changed();
+        this.pending.viewChanged();
     }
 
     /**
@@ -3462,7 +3549,7 @@ export class UpdateManager implements Manager {
         work.watch(
             "shader",
             "a mesh is still waiting for its shader",
-            () => !this.drawnFrameIsFinished && !this.everyDrawnMeshIsReady(),
+            () => !this.drawnFrameIsFinished && !this.drawnMeshesAreReady(),
         );
     }
 
@@ -3500,6 +3587,69 @@ export class UpdateManager implements Manager {
         }
 
         return !mesh.renderOutline || mesh.subMeshes.every((sub) => scene.getOutlineRenderer().isReady(sub, instanced));
+    }
+
+    /**
+     * Say the picture is still changing: only the view, when all that is pending follows the camera (a framing, node
+     * sizes, label textures fitted to the screen), so a camera move does not make every mesh's readiness be asked
+     * again on each frame it moves.
+     */
+    private stillChanging(): void {
+        if (this.pending.pendingOnly(UpdateManager.VIEW_WORK)) {
+            this.pending.viewChanged();
+        } else {
+            this.pending.changed();
+        }
+    }
+
+    /** The kinds of pending work that move only the view; see {@link UpdateManager.stillChanging}. */
+    private static readonly VIEW_WORK: ReadonlySet<string> = new Set(["framing", "sizing", "label-texture"]);
+
+    /**
+     * The scene as {@link UpdateManager.drawnMeshesAreReady} last found every drawn mesh ready -- the content
+     * counter, the mesh count and the effect layers -- or null.
+     */
+    private readyAt: ReadyKey | null = null;
+
+    /** The same, for a yes read in a pass; it answers only later passes, never a draw. */
+    private passReadyAt: ReadyKey | null = null;
+
+    /**
+     * Whether every drawn mesh has its shader ({@link UpdateManager.everyDrawnMeshIsReady}), asked again only once
+     * the scene's content changed since it last answered yes. A camera move, a resting frame and the second
+     * question of a frame bring no new shader, and the walk asks every mesh: 15 to 45 ms a frame at 10,000 labeled
+     * nodes. A mesh built moves the count before its announcement moves the counter; anything that changes a
+     * material, an outline, an effect or what is shown moves the counter (a repaint, a load, a shown mesh).
+     *
+     * Only a yes read as a frame's draw starts answers a draw: a shader ready when a pass asks can still be missing
+     * when the frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call
+     * that frame final although it skipped the mesh (issue #4237). A pass's yes answers the passes after it: while
+     * label textures are still being fitted after a selection, no draw asks, and each pass walked every mesh twice
+     * (issue #10295). A no from either clears both.
+     * @param atDraw - Whether this is asked as a frame's draw starts.
+     * @returns True when no drawn mesh and no drawn effect is waiting for a shader.
+     */
+    private drawnMeshesAreReady(atDraw = false): boolean {
+        const scene = this.graphContext.getScene();
+        const now: ReadyKey = {
+            content: this.pending.contentEpoch,
+            meshes: scene.meshes.length,
+            layers: scene.effectLayers.length,
+        };
+        if (sameReadyKey(this.readyAt, now) || (!atDraw && sameReadyKey(this.passReadyAt, now))) {
+            return true;
+        }
+
+        const ready = this.everyDrawnMeshIsReady();
+        if (!ready) {
+            this.readyAt = null;
+            this.passReadyAt = null;
+        } else if (atDraw) {
+            this.readyAt = now;
+        } else {
+            this.passReadyAt = now;
+        }
+        return ready;
     }
 
     private everyDrawnMeshIsReady(): boolean {
@@ -3711,7 +3861,7 @@ export class UpdateManager implements Manager {
         // Work waiting for this pass -- a style edit's paint, a layout, a framing -- changes what
         // the next frame draws, so it has to be announced again once that frame is drawn.
         if (!this.pictureIsFinished()) {
-            this.pending.changed();
+            this.stillChanging();
         }
 
         // One clock reading for the whole pass, so every node of a layout transition is placed at
@@ -3733,8 +3883,9 @@ export class UpdateManager implements Manager {
         const scaled = this.sizeNodesForView() || this.sizedForFraming;
         this.sizedForFraming = false;
         // A node drawn at a new scale is a new picture: its label's texture is fitted to its size on screen again.
+        // Only the view: a scale brings no new shader.
         if (scaled) {
-            this.pending.changed();
+            this.pending.viewChanged();
         }
         if (this.viewScaled) {
             this.retrimForNodeScales(scaled);
@@ -3761,7 +3912,7 @@ export class UpdateManager implements Manager {
 
         if (!this.stateIsFinished) {
             // Something is moving again, so whatever was drawn before is no longer the last word.
-            this.pending.changed();
+            this.stillChanging();
         }
 
         // A pass that finds the drawn frame still final wakes its waiters even when it draws
@@ -3787,7 +3938,7 @@ export class UpdateManager implements Manager {
             this.finishGlideTo(following);
         }
 
-        const nodes = this.graphContext.getSelectionManager?.()?.getSelectedNodes() ?? [];
+        const nodes = this.selectedPlaces();
         this.heldSelection = nodes.length === 0 ? null : selectionKey(nodes);
         this.followingSelection = false;
         this.glidingTo = [];
@@ -3811,7 +3962,7 @@ export class UpdateManager implements Manager {
      * while the element is framing the graph or a node of it is dragged (see `followSelection`).
      * @param nodes - The selection.
      */
-    private finishGlideTo(nodes: readonly Node[]): void {
+    private finishGlideTo(nodes: readonly SelectedPlace[]): void {
         if (
             !this.graphContext.getStyles().config.behavior.camera.pivotOnSelection ||
             nodes.some((node) => node.dragging) ||
@@ -3823,6 +3974,45 @@ export class UpdateManager implements Manager {
         if (this.camera.followPoint(selectionCenter(nodes), 1, true)) {
             this.viewMoved();
         }
+    }
+
+    /**
+     * The selected nodes where they are drawn, building no `Node`: a built node is its `Node`, and a row stored with
+     * none is read from the row table, where a batched `Node` reads its own place (`Node.drawnPosition`) too. Asking
+     * for the `Node`s built one for each of 5,000 selected rows, in the frame that drew a select-all.
+     * @returns The places, in selection order.
+     */
+    private selectedPlaces(): SelectedPlace[] {
+        const manager = this.graphContext.getSelectionManager?.();
+        const ids = manager?.getSelectedNodeIds() ?? null;
+        if (manager === undefined || ids === null) {
+            return manager?.getSelectedNodes() ?? [];
+        }
+
+        const table = this.graphContext.getRowTable?.() ?? null;
+        const places: SelectedPlace[] = [];
+        for (const id of ids) {
+            const built = dataManagerInternals.builtNode(this.dataManager, id);
+            const row = built === undefined ? dataManagerInternals.rowOf(this.dataManager, id) : INVALID_INDEX;
+            if (built !== undefined) {
+                places.push(built);
+            } else if (table !== null && row >= 0 && row < table.rows) {
+                places.push({
+                    id,
+                    dragging: false,
+                    get drawnPosition() {
+                        return table.centerOf(row);
+                    },
+                });
+            } else {
+                const node = this.dataManager.getNode(id);
+                if (node !== undefined) {
+                    places.push(node);
+                }
+            }
+        }
+
+        return places;
     }
 
     /**
@@ -3848,7 +4038,7 @@ export class UpdateManager implements Manager {
         // and so where every node is drawn, depended on how many frames ran before the clear, and a
         // node the reader was about to click could be off the canvas one time and on it the next
         // (issue #10165).
-        const selected = this.graphContext.getSelectionManager?.()?.getSelectedNodes() ?? [];
+        const selected = this.selectedPlaces();
         const nodes = selected.length > 0 ? selected : this.glidingTo;
         this.glidingTo = [];
         if (nodes.length === 0 || nodes.some((node) => node.dragging)) {
@@ -3907,8 +4097,20 @@ export class UpdateManager implements Manager {
             // applies the whole repaint, as a caller drawing one frame to read the result expects.
             // In the minimum-work mode a frame applies one batch of each kind and leaves the rest.
             const heldBatched = this.dataManager.drawHeld && (this.graphContext.getNodeBatches?.() ?? null) !== null;
-            const budget = minimumWorkPerFrame() ? 0 : styleBudgetFor(frameMs, heldBatched);
+            // A frame long because of this repaint, or of one stretch of page work (the app's panel re-rendering
+            // after the click that asked for the repaint), says nothing about how slow drawing is. Taken as a slow
+            // frame, its whole length became the next repaint budget, so each frame grew by the last one's paint: the
+            // frames of a label build at 10,000 nodes. So the slow-frame rule reads the frame less its own paint, and
+            // the smaller of that and the frame before. A held draw still takes the whole frame: nothing waits on it.
+            const drawnMs = Math.max(0, frameMs - this.lastPaintMs);
+            const steadyMs = heldBatched ? frameMs : Math.min(drawnMs, this.lastDrawnMs);
+            const budget = minimumWorkPerFrame() ? 0 : styleBudgetFor(steadyMs, heldBatched);
+            const began = performance.now();
             this.syncStyles(frameMs > 0 ? budget : Number.POSITIVE_INFINITY);
+            if (frameMs > 0) {
+                this.lastDrawnMs = drawnMs;
+                this.lastPaintMs = performance.now() - began;
+            }
         });
     }
 
@@ -4748,8 +4950,14 @@ export class UpdateManager implements Manager {
     /** The source meshes whose instances' matrices a landed freeze froze; see `freezeInstanceSources`. */
     private readonly frozenSources = new Set<Mesh>();
 
-    /** The camera's view and projection stamps at the last frame, or null before the first. */
-    private lastCameraState: readonly number[] | null = null;
+    /** The halo sources drawn into a frozen list by hand (`drawHalosIntoFrozenList`), whose mark a thaw clears. */
+    private readonly patchedHaloSources = new Set<Mesh>();
+
+    /** The camera read at the last frame, or null before the first (see {@link cameraMoved}). */
+    private lastCamera: Camera | null = null;
+
+    /** The camera's view then projection matrix values at the last frame (see {@link cameraMoved}). */
+    private readonly lastCameraValues = new Float64Array(32);
 
     /** How many meshes the scene held last frame, so one appearing or going unfreezes it. */
     private lastMeshCount = -1;
@@ -5873,10 +6081,12 @@ export class UpdateManager implements Manager {
         this.freezeRequest++;
 
         if (this.activeMeshesFrozen) {
+            clearActiveMarks([this.frozenSources, this.patchedHaloSources]);
             this.graphContext.getScene().unfreezeActiveMeshes();
             this.activeMeshesFrozen = false;
         }
 
+        this.patchedHaloSources.clear();
         this.freezeLanded = false;
 
         for (const source of this.frozenSources) {
@@ -5922,7 +6132,7 @@ export class UpdateManager implements Manager {
 
         // Placed by the frame that next places edges (`placeTouchedEdges` keeps them while a load holds the draw).
         for (const edge of this.edgesAt(node.id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             this.edgesToPlace.push(edge);
             if (this.hasSupportPoint(edge)) {
                 this.forceEdgeWalk();
@@ -5942,6 +6152,17 @@ export class UpdateManager implements Manager {
     forceEdgeWalk(): void {
         this.edgeWalkForced = true;
         this.sceneChanged = true;
+    }
+
+    /**
+     * Whether the next pass frames the camera on the graph whatever else it finds: a framing was asked for
+     * ({@link UpdateManager.enableZoomToFit}) and no paint holds it back. A framing taken before that pass is
+     * replaced by it before any frame shows it.
+     * @returns True when the next pass frames.
+     * @internal
+     */
+    framesNextPass(): boolean {
+        return this.forceZoomToFit && !this.paintIsOutstanding();
     }
 
     /**
@@ -6030,7 +6251,7 @@ export class UpdateManager implements Manager {
             this.freezeLanded &&
             this.onlyHalosChanged(meshCount - countBefore, (shown - shownBefore) >>> 0) &&
             !this.cameraMoved() &&
-            drawHalosIntoFrozenList(scene, this.touchedHalos.keys(), this.frozenSources);
+            drawHalosIntoFrozenList(scene, this.touchedHalos.keys(), this.frozenSources, this.patchedHaloSources);
         const halosTouched = this.touchedHalos.size > 0;
         this.touchedHalos.clear();
 
@@ -6052,37 +6273,26 @@ export class UpdateManager implements Manager {
             // opaque node, a doubled blend on a translucent one. Babylon bumps the id the same way
             // before it evaluates the scene outside a render (`Scene._checkIsReady`).
             scene.incrementRenderId();
-            this.activeMeshesFrozen = true;
+            this.freezeRequest++;
 
-            // A FREEZE CAN LAND LATER THAN IT WAS ASKED FOR. Babylon freezes inside
-            // `executeWhenReady`, which waits for its next 100 ms poll whenever the scene is not
-            // ready -- a shader still compiling, or another caller's poll already pending -- and
-            // `unfreezeActiveMeshes` does not cancel a freeze that is still waiting. So a change
-            // made in between unfroze nothing, the poll then froze the list as it stood, and this
-            // manager, believing the scene unfrozen, never unfroze it: the next mesh the scene
-            // built was missing from the list and was not drawn. A layer taken off an edge lost
-            // the edge's rebuilt line that way (test/browser/a-late-freeze-does-not-hide-a-rebuilt-mesh.test.ts).
-            // A freeze that lands after a change withdrew it is undone at once.
-            //
-            // AND ITS WALK IS RETIRED WITH IT. The freeze asked for after the change waits on the
-            // same poll and walks the scene right after the withdrawn one, under the same render
-            // id -- into the list the withdrawn walk just filled -- so the frozen frames after it
-            // drew instances twice (test/browser/frozen-frame-draws-each-instance-once.test.ts).
-            // A new render id gives the next walk a list of its own.
+            // FROZEN HERE AND NOW, NOT WHEN BABYLON CALLS THE SCENE READY. Babylon's own
+            // `freezeActiveMeshes` waits in `executeWhenReady`, whose readiness question asks every
+            // mesh's material about every sub-mesh: 64 to 83 ms at 10,000 labeled nodes and 88 to 120 ms
+            // at 100,000, paid on the first still frame after every hover, click, drag and camera move,
+            // often just where the next input lands (issue #10300). Nothing about a freeze needs the
+            // answer: a mesh whose shader is still compiling stays in the list, and a frozen mesh asks
+            // its material again on every frame until it is ready (`Mesh.render`), exactly as an
+            // unfrozen one does. Freezing at once also means a freeze can no longer land late, after a
+            // change it should have seen (test/browser/a-late-freeze-does-not-hide-a-rebuilt-mesh.test.ts).
             //
             // AND NO WORLD MATRIX IS RECOMPUTED WHILE FROZEN (`skipEvaluateActiveMeshes`). Babylon otherwise still
             // recomputes every listed mesh's world matrix each frame, about 15 ms a frame at 99,000 nodes, for a list
             // that is only frozen while nothing moves: whatever moves thaws it first (issue #10116).
-            const request = ++this.freezeRequest;
-            scene.freezeActiveMeshes(true, () => {
-                if (request !== this.freezeRequest) {
-                    scene.unfreezeActiveMeshes();
-                    scene.incrementRenderId();
-                } else {
-                    this.freezeInstanceSources(scene);
-                    this.freezeLanded = true;
-                }
-            });
+            if (freezeActiveMeshesNow(scene)) {
+                this.activeMeshesFrozen = true;
+                this.freezeInstanceSources(scene);
+                this.freezeLanded = true;
+            }
         }
     }
 
@@ -6162,15 +6372,27 @@ export class UpdateManager implements Manager {
         // target, a universal camera has a position and a rotation -- and the element uses more
         // than one. Reading the wrong fields does not fail loudly: it reports a still camera
         // while the reader is orbiting, and a frozen scene then draws the list it cached. Babylon
-        // stamps every matrix with an `updateFlag` that increments whenever it is rebuilt, so two
-        // integers answer for every camera there is, and for a zoom as well as a turn.
-        const view = camera.getViewMatrix().updateFlag;
-        const projection = camera.getProjectionMatrix().updateFlag;
-        const before = this.lastCameraState;
+        // rebuilds both matrices whenever the camera changes, so their 32 values answer for every
+        // camera there is, and for a zoom as well as a turn.
+        //
+        // THE VALUES, NOT THE MATRICES' `updateFlag`. A matrix rebuilt to the same values bumps its
+        // flag: reading the camera through `getCameraState()` recomputes its world matrix and does
+        // exactly that, so a consumer polling the camera thawed a still scene, about 110 ms on the
+        // next input at 10,000 labeled nodes (issue #10300).
+        const view = camera.getViewMatrix().m;
+        const projection = camera.getProjectionMatrix().m;
+        const last = this.lastCameraValues;
+        let moved = this.lastCamera !== camera;
+        for (let i = 0; i < 16; i++) {
+            if (last[i] !== view[i] || last[16 + i] !== projection[i]) {
+                moved = true;
+                last[i] = view[i];
+                last[16 + i] = projection[i];
+            }
+        }
 
-        this.lastCameraState = [view, projection];
-
-        return before?.[0] !== view || before[1] !== projection;
+        this.lastCamera = camera;
+        return moved;
     }
 
     /**
@@ -6509,6 +6731,23 @@ export class UpdateManager implements Manager {
  * @param nodes - The selected nodes, at least one.
  * @returns Their center, in world space.
  */
+/** What a "every drawn mesh is ready" answer holds for; see `UpdateManager.drawnMeshesAreReady`. */
+interface ReadyKey {
+    content: number;
+    meshes: number;
+    layers: number;
+}
+
+/**
+ * Whether a kept readiness answer holds for the scene as it is now.
+ * @param kept - The kept answer's key, or null.
+ * @param now - The scene now.
+ * @returns True when both name the same content, mesh count and effect layers.
+ */
+function sameReadyKey(kept: ReadyKey | null, now: ReadyKey): boolean {
+    return kept !== null && kept.content === now.content && kept.meshes === now.meshes && kept.layers === now.layers;
+}
+
 /**
  * A checksum of which of the scene's meshes are shown (enabled and visible): it changes when any one
  * mesh is shown or hidden. Each shown mesh adds its `uniqueId` scrambled by a multiplicative hash,
@@ -6548,6 +6787,66 @@ function meshWeight(mesh: AbstractMesh): number {
     return Math.imul(mesh.uniqueId, 0x9e3779b1) >>> 0;
 }
 
+/** The parts of Babylon's scene that {@link freezeActiveMeshesNow} sets as `Scene.freezeActiveMeshes` does. */
+interface FreezeInternals {
+    _frustumPlanes: Plane[] | undefined;
+    _activeMeshesFrozen: boolean;
+    _activeMeshesFrozenButKeepClipping: boolean;
+    _skipEvaluateActiveMeshesCompletely: boolean;
+    _evaluateActiveMeshes(): void;
+}
+
+/**
+ * Freeze the list of what is drawn as `scene.freezeActiveMeshes(true)` does, at once rather than inside
+ * `executeWhenReady`: the same evaluation, flags and per-mesh freeze as Babylon 9's own, without its readiness walk
+ * over every mesh (see `settleActiveMeshFreeze`).
+ * @param scene - The scene.
+ * @returns False, freezing nothing, when there is no camera to freeze for or a frame graph draws the scene.
+ */
+function freezeActiveMeshesNow(scene: Scene): boolean {
+    if (!scene.activeCamera || scene.frameGraph) {
+        return false;
+    }
+
+    const internals = scene as unknown as FreezeInternals;
+    if (!internals._frustumPlanes) {
+        scene.updateTransformMatrix();
+    }
+
+    internals._evaluateActiveMeshes();
+    internals._activeMeshesFrozen = true;
+    internals._activeMeshesFrozenButKeepClipping = false;
+    internals._skipEvaluateActiveMeshesCompletely = true;
+    const active = scene.getActiveMeshes();
+    for (let i = 0; i < active.length; i++) {
+        active.data[i]._freeze();
+    }
+
+    return true;
+}
+
+/**
+ * Clear Babylon's mark that a source mesh is already dispatched to be drawn (`_isActive`) on the sources of the
+ * instances a frozen list draws, ahead of `Scene.unfreezeActiveMeshes`, which clears it only on the meshes
+ * `scene.meshes` holds.
+ *
+ * A FREEZE EVALUATES OUTSIDE A FRAME, and its evaluation marks the source of each instance it lists; only that
+ * source's own draw clears the mark, and while the mark stands Babylon lists the source's instances on every frame and
+ * never dispatches the source. A thaw before that draw leaves the mark to Babylon's unfreeze, which walks
+ * `scene.meshes`; a teardown that disposes many meshes sets that list aside while it runs, and empties the list of
+ * what is drawn (`disposeReleased`, `handOverTogether`). A node removed inside one thaws the frozen list (its label
+ * leaves the atlas), the unfreeze clears nothing, and the source stays marked for good: a selected node's halo
+ * vanished after a collapse that removed its neighbors, whenever the graph had come to rest before it (#10662).
+ * @param sourceSets - The sources the freeze listed instances of, and the halo sources drawn into it by hand.
+ */
+function clearActiveMarks(sourceSets: readonly Iterable<Mesh>[]): void {
+    for (const sources of sourceSets) {
+        for (const source of sources) {
+            source._internalAbstractMeshDataInfo._isActive = false;
+        }
+    }
+}
+
 /** The parts of Babylon's evaluation of what is drawn that {@link drawHalosIntoFrozenList} repeats for a few meshes. */
 interface FrozenListInternals {
     _activeMesh(sourceMesh: AbstractMesh, mesh: AbstractMesh): void;
@@ -6571,9 +6870,15 @@ interface PreActivated {
  * @param scene - The scene, frozen.
  * @param meshes - The halos shown, hidden or built.
  * @param frozenSources - The sources whose instance matrices the freeze froze; a halo source leaves it.
+ * @param patched - The halo sources drawn in this way, which each one drawn joins.
  * @returns False, changing nothing, when one of them is not a halo instance this can draw: the caller thaws.
  */
-function drawHalosIntoFrozenList(scene: Scene, meshes: Iterable<AbstractMesh>, frozenSources: Set<Mesh>): boolean {
+function drawHalosIntoFrozenList(
+    scene: Scene,
+    meshes: Iterable<AbstractMesh>,
+    frozenSources: Set<Mesh>,
+    patched: Set<Mesh>,
+): boolean {
     const sources = new Set<Mesh>();
     for (const mesh of meshes) {
         if (!mesh.isAnInstance || mesh.isDisposed()) {
@@ -6607,6 +6912,7 @@ function drawHalosIntoFrozenList(scene: Scene, meshes: Iterable<AbstractMesh>, f
         if (drawn !== null && !info._isActive) {
             info._isActive = true;
             info._onlyForInstances = true;
+            patched.add(source);
             (scene as unknown as FrozenListInternals)._activeMesh(drawn, source);
         }
     }
@@ -6614,7 +6920,7 @@ function drawHalosIntoFrozenList(scene: Scene, meshes: Iterable<AbstractMesh>, f
     return true;
 }
 
-function selectionCenter(nodes: readonly Node[]): Vector3 {
+function selectionCenter(nodes: readonly SelectedPlace[]): Vector3 {
     const center = nodes[0].drawnPosition.clone();
     for (const node of nodes.slice(1)) {
         center.addInPlace(node.drawnPosition);
@@ -6629,7 +6935,7 @@ function selectionCenter(nodes: readonly Node[]): Vector3 {
  * @param held - The held selection's `selectionKey`, or null.
  * @returns True when they hold the same nodes.
  */
-function isHeld(nodes: readonly Node[], held: string | null): boolean {
+function isHeld(nodes: readonly SelectedPlace[], held: string | null): boolean {
     const ids = new Set(held?.split("\u0000"));
     return ids.size === nodes.length && nodes.every((node) => ids.has(String(node.id)));
 }
@@ -6639,6 +6945,6 @@ function isHeld(nodes: readonly Node[], held: string | null): boolean {
  * @param nodes - The selected nodes.
  * @returns Their ids, joined.
  */
-function selectionKey(nodes: readonly Node[]): string {
+function selectionKey(nodes: readonly SelectedPlace[]): string {
     return nodes.map((node) => String(node.id)).join("\u0000");
 }

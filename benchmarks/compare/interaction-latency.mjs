@@ -55,6 +55,14 @@ const FILES = join(REPO, "design/ui/studio/tool/files");
 const CAP_MS = Number(process.env.LAT_CAP_MS ?? 30000);
 const SMOKE = process.env.LAT_SMOKE === "1";
 const PERCEIVED_MS = 300;
+/** A page process that makes no progress for this long has hung: its case is recorded as died and it exits. */
+const STALL_MS = Number(process.env.LAT_STALL_MS ?? 10 * 60 * 1000);
+/** A page process that dies this way exits with this code, and the parent starts it again past its done cases. */
+const DIED_EXIT = 3;
+/** The browser or page went away under a case: nothing after it on that page can run. */
+const DEAD = /has been closed|Target crashed|browser has disconnected|Browser closed/;
+/** What the page process is doing, for the stall watchdog: the case (its row base and samples so far) and since when. */
+const doing = { out: null, spec: null, base: null, inter: null, g: null, what: "starting", since: Date.now() };
 const K = (n) => (n >= 1000 ? `${n / 1000}k` : String(n));
 const SIZES = { 100: 100, 200: 200, "1k": 1000, "10k": 10000, "50k": 50000, "100k": 100000 };
 
@@ -234,6 +242,7 @@ const PROBE = () => {
     globalThis.__lat = {
         grab,
         differs,
+        lookSeen,
         canvasSize,
         // Watches for the first `type` input event; from then, each frame, for `cond` (an expression over el, the
         // element; s, this measurement; p, the params) to hold and, with `pix`, for the pixels there to change.
@@ -500,8 +509,24 @@ async function timed(page, spec, act) {
     await page.evaluate((a) => globalThis.__lat.arm(a), { capMs: CAP_MS, ...s });
     // A case that compares with the camera's step before the input needs two frames of it first.
     if (s.camTrack) await frames(page, 2);
+    const prof = process.env.LAT_CPU_PROFILE ? await page.context().newCDPSession(page) : null;
+    if (prof) {
+        await prof.send("Profiler.enable");
+        await prof.send("Profiler.setSamplingInterval", { interval: 200 });
+        await prof.send("Profiler.start");
+    }
     await act();
-    return page.evaluate(() => globalThis.__lat.result());
+    const r = await page.evaluate(() => globalThis.__lat.result());
+    if (prof) {
+        const { profile } = await prof.send("Profiler.stop");
+        mkdirSync(process.env.LAT_CPU_PROFILE, { recursive: true });
+        writeFileSync(
+            join(process.env.LAT_CPU_PROFILE, `${globalThis.__latCase ?? spec.type}-${Date.now()}.cpuprofile`),
+            JSON.stringify(profile),
+        );
+        await prof.detach();
+    }
+    return r;
 }
 const STATE_ONLY = new WeakSet();
 // A drag's moves after the first, which only crosses the drag threshold; a first move that timed out is kept, so a
@@ -697,6 +722,23 @@ function edgeTarget(page, skip = 0) {
 // ------------------------------------------------------------------ the interactions
 
 /**
+ * Moves a node target to where the node is drawn now. While a layout still runs (the graphty app's force layout on a
+ * 50,000-node file runs on for minutes after the file opens) a node drifts about a pixel a second, and a node drawn
+ * a fraction of a pixel across is gone from a place read seconds before (issue #10553).
+ * @param {import("playwright").Page} page - The page.
+ * @param {{x: number, y: number, id: string}} t - The node, updated in place.
+ */
+async function retarget(page, t) {
+    const now = await page.evaluate((id) => {
+        const el = document.querySelector("graphty-element");
+        const p = el.nodeScreenPosition(id);
+        const r = el.getBoundingClientRect();
+        return p?.visible ? { x: r.left + p.x, y: r.top + p.y } : null;
+    }, t.id);
+    if (now) Object.assign(t, now);
+}
+
+/**
  * Moves onto a point, untimed, until the element says the pointer is over `id`.
  * @param {import("playwright").Page} page - The page.
  * @param {{x: number, y: number, id: string}} t - The node.
@@ -704,6 +746,7 @@ function edgeTarget(page, skip = 0) {
 // The untimed set-up steps throw when they did not reach their state, so a case whose set-up failed (a click the
 // element dropped on a slow frame) reads as a set-up error, not as a slow or timed-out input.
 async function hoverUntimed(page, t) {
+    await retarget(page, t);
     await page.mouse.move(t.x, t.y);
     if (!(await until(page, "String(el.session.selection.hovered) === p.id", { id: t.id }, 600)))
         throw new Error(`set-up: the pointer on node ${t.id} did not hover it`);
@@ -1117,6 +1160,7 @@ const ELEMENT = [
             await page.mouse.move(ctx.empty.x, ctx.empty.y);
             await until(page, "el.session.selection.hovered === null");
             await frames(page, 2);
+            await retarget(page, t);
             return timed(
                 page,
                 {
@@ -2579,8 +2623,11 @@ async function aimAt(page, id) {
     );
     return { id: hovered, x: u.x, y: u.y };
 }
+// Zoomed in on a moving graph, no point of the canvas may be clear of nodes and edges (ctx.empty is null): the pointer
+// then leaves the nodes by leaving the element, onto the page's margin or the page's top-left corner.
+const offNode = (ctx) => ctx.empty ?? ctx.outside ?? { x: 1, y: 1 };
 const awayFromNodes = async (page, ctx) => {
-    await page.mouse.move(ctx.empty.x, ctx.empty.y);
+    await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
     await until(page, "el.session.selection.hovered === null", {}, 60);
 };
 
@@ -2625,7 +2672,7 @@ const RUNNING = [
                     look: ctx.hoverRgb && { id: t.id, rgb: ctx.hoverRgb, absent: true },
                     capMs: 3000,
                 },
-                () => page.mouse.move(ctx.empty.x, ctx.empty.y),
+                () => page.mouse.move(offNode(ctx).x, offNode(ctx).y),
             );
         },
     },
@@ -2660,26 +2707,41 @@ const RUNNING = [
         id: "click-empty-deselect-running-layout",
         name: "Click empty canvas while a force layout runs (the Selected halo gone)",
         async run(page, ctx, rep) {
-            const t = await hoverMoving(page, rep, 800);
-            if (!t) return { skip: "no node stayed under the pointer" };
-            await clickHere(page);
-            if (!(await until(page, "el.session.selection.nodes.length === 1", {}, 60)))
-                return { skip: "the moving node slid out from under the click" };
-            const id = await page.evaluate(() =>
-                String(document.querySelector("graphty-element").session.selection.nodes[0]),
+            // The selection is set through the API, untimed: a set-up click on a moving node can slide off it.
+            const t = (await nodeTargets(page, 1, 800 + rep, MOVING_MIN_R))[0];
+            if (!t) return { skip: `no node in view drawn ${MOVING_MIN_R} px or larger` };
+            const id = String(t.id);
+            await page.evaluate(
+                (id) => document.querySelector("graphty-element").session.selection.apply({ nodes: [id] }, "replace"),
+                id,
             );
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
-            await frames(page, 2);
-            return timed(
+            if (!(await until(page, SEL_IS, { id }, 60))) return { setup: `node ${id} was not selected by the API` };
+            const look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
+            // The halo drawn at the selected node before the timed press: an absent halo would read as done at once.
+            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look)))
+                return { setup: `the Selected halo was never drawn at node ${id}` };
+            // Off every node: on a moving graph the empty point found earlier may have a node on it now.
+            await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
+            if (!(await until(page, "el.session.selection.hovered === null", {}, 60))) return { missed: true };
+            // The selection still there right before the press (timed() also refuses a result that already holds).
+            if (!(await until(page, SEL_IS, { id }, 1)))
+                return { setup: `node ${id} was no longer selected before the timed press` };
+            const r = await timed(
                 page,
                 {
                     type: "pointerdown",
                     cond: "el.session.selection.nodes.length === 0",
-                    look: ctx.selRgb && { id, rgb: ctx.selRgb, absent: true, w: 50, h: 50 },
+                    look: look && { ...look, absent: true },
                     capMs: 3000,
                 },
                 () => clickHere(page),
             );
+            if (r.stateMs !== null || r.preTrue) return r;
+            // The selection never emptied. A node slid under the press and was selected: a miss. Otherwise the click
+            // cleared nothing, which is a failure (a timeout), never the halo's absence alone as a time.
+            if (await until(page, "el.session.selection.nodes.some((n) => String(n) !== p.id)", { id }, 1))
+                return { missed: true };
+            return { ...r, ms: null, timeout: true };
         },
     },
     {
@@ -2752,10 +2814,12 @@ function stats(xs) {
 
 function row(base, inter, samples, reps, extra = {}) {
     const flat = samples.flat().filter(Boolean);
-    // A repetition that timed out counts at its cap, so it raises the median and the 95th percentile instead of
-    // leaving them; a cell whose every repetition timed out reads as its cap, over every bar.
-    const ms = flat.map((r) => (r.timeout ? (r.capMs ?? CAP_MS) : r.ms));
+    // A repetition that hit the time limit measured nothing: it is counted in `timeouts`, never as a time, and a
+    // cell whose every repetition hit it is not measured. The cap is a time limit, not a latency (issue #10324).
+    const timedOut = flat.filter((r) => r.timeout);
+    const ms = flat.filter((r) => !r.timeout).map((r) => r.ms);
     const st = stats(ms);
+    const limit = Math.max(...timedOut.map((r) => r.capMs ?? CAP_MS));
     const med = (k) => stats(flat.map((r) => r[k]))?.median ?? null;
     const ends = new Set(flat.filter((r) => !r.timeout).map((r) => (r.noVisible ? "state" : (r.endsOn ?? "state"))));
     return {
@@ -2801,6 +2865,9 @@ function row(base, inter, samples, reps, extra = {}) {
         perceivable: st ? st.p95 > PERCEIVED_MS : null,
         raw: ms,
         rawState: flat.map((r) => r.stateMs ?? null),
+        ...(timedOut.length && !ms.length
+            ? { notMeasured: `every repetition hit the ${Math.round(limit / 1000)} s time limit` }
+            : {}),
         ...extra,
     };
 }
@@ -2814,7 +2881,7 @@ async function keepMoving(page, ctx) {
     await ctx.restartLayout?.();
     await frames(page, 3);
     if (!(await layoutMoving(page))) return false;
-    Object.assign(ctx, await pageContext(page, ctx));
+    await zoomUntilTargets(page, ctx);
     return true;
 }
 
@@ -2837,12 +2904,48 @@ async function refreshTargets(page, ctx) {
     ctx.dirty = false;
 }
 
+/** Tells the stall watchdog what the page process is doing now: a case of a row base, or a step between cases. */
+function beat(what, inter = null, base = null, g = null) {
+    Object.assign(doing, { what, inter, base, g, since: Date.now() });
+}
+
+/**
+ * The case in flight died (the browser went away, or nothing moved for STALL_MS): its row is written with
+ * `died` and what it measured before, and the process exits DIED_EXIT so the parent runs the page's other cases
+ * in a fresh browser. A death between cases is a page failure row instead.
+ */
+function died(reason) {
+    if (doing.inter && doing.base) {
+        const g = doing.g ?? { samples: [], reps: 0, errors: [] };
+        appendFileSync(
+            doing.out,
+            JSON.stringify(
+                row(doing.base, doing.inter, g.samples, g.reps, { died: reason, errors: [...g.errors, reason] }),
+            ) + "\n",
+        );
+    } else
+        appendFileSync(
+            doing.out,
+            JSON.stringify({ ...(doing.base ?? doing.spec), failure: `died while ${doing.what}: ${reason}` }) + "\n",
+        );
+    console.log("died", doing.inter?.id ?? doing.what, reason);
+    process.exit(DIED_EXIT);
+}
+
+/** A case's error that says the browser or page went away: the case died (see {@link died}). */
+function dieIfGone(e) {
+    const msg = String(e?.message ?? e);
+    if (DEAD.test(msg)) died(msg.split("\n")[0].slice(0, 200));
+}
+
 /** Files what one repetition gave into `g`: a sample, a set-up error, a skip, or a missed press. */
 function recordRep(g, r) {
     if ([r].flat().some((x) => x?.preTrue))
         g.errors.push("the result held before the input: the case's setup did not leave the state it needs");
+    // A set-up that could not leave the state the timed input needs: said, never timed.
+    else if (r?.setup) g.errors.push(`set-up: ${r.setup}`);
     else if (r?.skip) g.skip = r.skip;
-    // A press that missed a moving node: a skipped sample, never a timeout at the cap.
+    // A press that missed a moving node: a skipped sample, never a time-limit stop.
     else if (r?.missed) g.missed++;
     else {
         g.samples.push(r);
@@ -2861,6 +2964,7 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
             return;
         }
         const t0 = Date.now();
+        globalThis.__latCase = `${inter.id}-${rep}`;
         const r = await inter.run(page, ctx, rep, cdp);
         if (ctx.moving) await markStill(page, r);
         recordRep(g, r);
@@ -2871,6 +2975,7 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
         }
         if (Date.now() - t0 > 10000 && ctx.n >= 100000) g.slow = true;
     } catch (e) {
+        dieIfGone(e);
         g.errors.push(
             String(e?.message ?? e)
                 .split("\n")[0]
@@ -2893,6 +2998,8 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
 function cellExtras(g) {
     const x = {};
     if (g.skip && !g.samples.length) x.notMeasured = g.skip;
+    // Every repetition failed before it measured anything (a set-up failure): no time, and the cell says why.
+    else if (!g.samples.length && g.errors.length) x.notMeasured = "set-up failed: " + g.errors[0];
     if (g.errors.length) x.errors = g.errors;
     if (g.missed) x.missed = g.missed;
     if (g.state) x.pageState = g.state;
@@ -2914,7 +3021,11 @@ async function roundRobin(page, ctx, list, reps, base, out, cdp) {
             // on a page that holds more is slower for it (INTERACTION-LATENCY.md, "Order").
             g.state ??= await pageState(page).catch(() => null);
             // At 100,000 nodes a rep over 10 s gets three reps, not five.
-            if (!g.slow || rep < 3) await oneRep(page, ctx, inter, rep, cdp, g);
+            if (!g.slow || rep < 3) {
+                beat(`${inter.id} rep ${rep}`, inter, base, g);
+                await oneRep(page, ctx, inter, rep, cdp, g);
+                beat(`after ${inter.id} rep ${rep}`, null, base);
+            }
         }
     for (const inter of list) {
         const g = got.get(inter.id);
@@ -2936,8 +3047,14 @@ const variant = (list, ids, suffix, label) =>
         .filter(Boolean)
         .map((i) => ({ ...i, id: `${i.id}-${suffix}`, name: `${i.name} (${label})` }));
 
+// `spec.skip`: the cases an earlier process of this page already recorded (it died, and this one carries on).
 const wanted = (list, spec) =>
-    list.filter((i) => (!i.dims || i.dims.includes(spec.dim)) && (!spec.only || new RegExp(spec.only).test(i.id)));
+    list.filter(
+        (i) =>
+            (!i.dims || i.dims.includes(spec.dim)) &&
+            (!spec.only || new RegExp(spec.only).test(i.id)) &&
+            !spec.skip?.includes(i.id),
+    );
 
 // ------------------------------------------------------------------ element pages
 
@@ -3087,6 +3204,7 @@ async function coldPages(list, load, contextOf, base, out) {
     for (const inter of list) {
         let b = null;
         try {
+            beat(`loading a fresh page for ${inter.id}`, inter, base);
             b = await load();
             const ctx = await contextOf(b.page);
             ctx.cdp = b.cdp;
@@ -3120,6 +3238,7 @@ async function elementPage(spec, out) {
         at: new Date().toISOString(),
         loadavg: loadavg()[0],
         cpus: /Cpus_allowed_list:\s*(\S+)/.exec(readFileSync("/proc/self/status", "utf8"))?.[1],
+        caseKey: spec.key,
     };
     let b = null;
     try {
@@ -3131,6 +3250,7 @@ async function elementPage(spec, out) {
             base,
             out,
         );
+        beat("loading the page", null, base);
         b = await loadElement(spec, url, base);
         const { page, cdp } = b;
         const look = base.mode;
@@ -3170,6 +3290,7 @@ async function elementPage(spec, out) {
             JSON.stringify({ ...base, failure: String(e?.message ?? e).slice(0, 300), errors: b?.errors }) + "\n",
         );
         console.log("failure", e?.message);
+        process.exitCode = DIED_EXIT;
     } finally {
         appendFileSync(out, JSON.stringify({ ...base, wall: true, wallMs: Date.now() - t0Page }) + "\n");
         await b?.close();
@@ -3191,11 +3312,27 @@ async function runningPhase(page, ctx, list, reps, base, out, cdp) {
         }, ctx.layoutSeed++);
     await ctx.restartLayout();
     await frames(page, 3);
+    // Framed to fit, a 10k-100k graph draws every node under MOVING_MIN_R, so no case found a target and the cells
+    // measured nothing. A reader zooms in: stop the element's own framing (a consumer option) and wheel in on the
+    // middle, untimed, until some node is drawn that big.
+    await page.evaluate(() => (document.querySelector("graphty-element").autoFrame = false));
+    await zoomUntilTargets(page, ctx);
     ctx.moving = true;
     STATE_ONLY.add(page);
     await roundRobin(page, ctx, list, reps, base, out, cdp);
     ctx.moving = false;
     STATE_ONLY.delete(page);
+    await page.evaluate(() => (document.querySelector("graphty-element").autoFrame = true));
+}
+
+/** Untimed: wheels in on the canvas middle, up to 40 ticks, until a node in view is drawn twice MOVING_MIN_R or larger. */
+async function zoomUntilTargets(page, ctx) {
+    for (let i = 0; i < 40 && !(await nodeTargets(page, 1, 7, 2 * MOVING_MIN_R)).length; i++) {
+        await page.mouse.move(ctx.center.x, ctx.center.y);
+        await page.mouse.wheel(0, -240);
+        await frames(page, 3);
+    }
+    Object.assign(ctx, await pageContext(page, ctx));
 }
 
 /**
@@ -5025,6 +5162,7 @@ async function appPage(spec, out) {
         at: new Date().toISOString(),
         loadavg: loadavg()[0],
         cpus: /Cpus_allowed_list:\s*(\S+)/.exec(readFileSync("/proc/self/status", "utf8"))?.[1],
+        caseKey: spec.key,
     };
     let b = null;
     try {
@@ -5046,36 +5184,38 @@ async function appPage(spec, out) {
             base,
             out,
         );
+        beat("opening the app", null, base);
         b = await openApp(spec, origin, base, out);
         const { page, cdp, opened, facts } = b;
         base.openMs = b.openMs;
         Object.assign(base, { path: facts.renderPath, n: facts.nodes, edges: facts.edges, dim: facts.dim });
-        appendFileSync(
-            out,
-            JSON.stringify(
-                row(
-                    base,
-                    {
-                        id: "app-open-cold",
-                        name: "Open the graph: click to first frame with nodes (ms) and to settled",
-                    },
-                    [
+        if (!spec.skip?.includes("app-open-cold"))
+            appendFileSync(
+                out,
+                JSON.stringify(
+                    row(
+                        base,
                         {
-                            ms:
-                                opened.input !== null && opened.first !== null
-                                    ? +(opened.first - opened.input).toFixed(1)
-                                    : null,
-                            settledMs: opened.input !== null ? +(opened.now - opened.input).toFixed(1) : null,
-                            sawInput: opened.input !== null,
-                            timeout: opened.first === null,
-                            capMs: CAP_MS,
-                            endsOn: "pixels",
+                            id: "app-open-cold",
+                            name: "Open the graph: click to first frame with nodes (ms) and to settled",
                         },
-                    ],
-                    1,
-                ),
-            ) + "\n",
-        );
+                        [
+                            {
+                                ms:
+                                    opened.input !== null && opened.first !== null
+                                        ? +(opened.first - opened.input).toFixed(1)
+                                        : null,
+                                settledMs: opened.input !== null ? +(opened.now - opened.input).toFixed(1) : null,
+                                sawInput: opened.input !== null,
+                                timeout: opened.first === null,
+                                capMs: CAP_MS,
+                                endsOn: "pixels",
+                            },
+                        ],
+                        1,
+                    ),
+                ) + "\n",
+            );
         const ctx = await pageContext(page, { dim: facts.dim, n: facts.nodes });
         ctx.cdp = cdp;
         ctx.hoverRgb = HOVER_RGB;
@@ -5142,6 +5282,7 @@ async function appPage(spec, out) {
             JSON.stringify({ ...base, failure: String(e?.message ?? e).slice(0, 300), errors: b?.errors }) + "\n",
         );
         console.log("failure", e?.message);
+        process.exitCode = DIED_EXIT;
     } finally {
         appendFileSync(out, JSON.stringify({ ...base, wall: true, wallMs: Date.now() - t0Page }) + "\n");
         await b?.close();
@@ -5168,9 +5309,10 @@ function report(file) {
             : `element ${r.path} ${r.dim} ${r.mode ?? "plain"} dpr${r.dpr ?? 1} ${K(r.n)}`;
     const note = (r) =>
         [
+            r.died ? "DIED: " + r.died : "",
             r.notMeasured,
             r.noVisible ? `${r.noVisible} of ${r.samples} never drawn a change (state time shown)` : "",
-            r.timeouts ? r.timeouts + " timeouts (counted at the cap)" : "",
+            r.timeouts ? r.timeouts + " hit the time limit (not counted as a time)" : "",
             r.clickWindowMissed ? `${r.clickWindowMissed} presses released over 300 ms later (no click)` : "",
             r.layoutStill ? `${r.layoutStill} with the layout settled by the end` : "",
             r.notDrawn ? `${r.notDrawn} never drawn (a visibility failure, no latency)` : "",
@@ -5363,6 +5505,113 @@ const APP_IDS = () =>
         ...RUNNING,
         ...runningVariants(),
     ].map((i) => i.id);
+/**
+ * Every case a page of `spec` sets out to run, as elementPage and appPage run them, for the parent's exit test:
+ * each must end with a row. (The timeline-open cases run only when an earlier case opened the timeline: left out.)
+ */
+function planOf(spec) {
+    const sp = { ...spec, skip: undefined, dim: spec.dim === "2d" ? "2d" : "3d" };
+    const runs = (on) => (on ? wanted([...RUNNING, ...runningVariants()], sp) : []);
+    const list =
+        spec.kind === "app"
+            ? [
+                  ...wanted(
+                      [...COLD_APP, ...variant(APP, COLD_APP_IDS, "cold", "")].map((i) =>
+                          i.id.endsWith("-cold") ? i : { ...i, id: `${i.id}-cold` },
+                      ),
+                      sp,
+                  ),
+                  { id: "app-open-cold" },
+                  ...wanted(APP, sp),
+                  ...wanted(bursts([60, 120]), sp),
+                  ...wanted([...TOUCH, ...APP_TOUCH], sp),
+                  ...wanted(variant(APP, STYLE_OPEN_IDS, "style-open", ""), sp),
+                  ...wanted(variant(APP, ["app-click-select-node", "app-click-inspector"], "focus-off", ""), sp),
+                  ...wanted([...variant(APP, PANEL_IDS, "table-open", ""), TABLE_SCROLL], sp),
+                  ...wanted([...APP_LATE, ...APP_LATE_MORE], sp),
+                  ...runs(spec.running),
+              ]
+            : [
+                  ...wanted(variant(ELEMENT, COLD_ELEMENT, "cold", ""), sp),
+                  ...wanted(ELEMENT, sp),
+                  ...wanted(bursts([60, 120]), sp),
+                  ...wanted(TOUCH, sp),
+                  ...wanted(TIPS, sp),
+                  ...wanted(LAYOUTS, sp),
+                  ...runs(spec.running !== false),
+              ];
+    return [...new Set(list.map((i) => i.id))];
+}
+
+/** Rows for the cases of a page that never ran: each says it died and why, so none goes missing silently. */
+function neverRan(spec, out, missing, why) {
+    const where =
+        spec.kind === "app"
+            ? { surface: "graphty app", graph: GRAPHS[spec.graph]?.label, features: spec.features || "default" }
+            : { surface: "graphty-element" };
+    for (const id of missing)
+        appendFileSync(
+            out,
+            JSON.stringify({
+                ...spec,
+                ...where,
+                caseKey: spec.key,
+                interaction: id,
+                samples: 0,
+                median_ms: null,
+                p95_ms: null,
+                died: `never ran: ${why}`,
+            }) + "\n",
+        );
+}
+
+/**
+ * Runs one page in child processes until each case of its plan has a row. A process that dies (a crash, a stall,
+ * a signal) is started again past the cases already recorded, as long as the last one recorded something; a case
+ * left without a row after that gets one saying it died, so a dead case never ends a run silently.
+ */
+function runPage(spec, out, wrap) {
+    const plan = planOf(spec);
+    const recorded = () =>
+        new Set(
+            readFileSync(out, "utf8")
+                .split("\n")
+                .filter(Boolean)
+                // A line cut short (the disk filled mid-write) is no record of a case: it runs again.
+                .map((l) => {
+                    try {
+                        return JSON.parse(l);
+                    } catch {
+                        return {};
+                    }
+                })
+                .filter((r) => r.caseKey === spec.key && r.interaction)
+                .map((r) => r.interaction),
+        );
+    let last = "";
+    for (let attempt = 0; ; attempt++) {
+        const done = recorded();
+        const s = { ...spec, attempt, skip: [...done] };
+        const argv = [fileURLToPath(import.meta.url), "page", out, "--spec", JSON.stringify(s)];
+        const [bin, ...args] = wrap.length ? [...wrap, process.execPath, ...argv] : [process.execPath, ...argv];
+        const r = spawnSync(bin, args, { stdio: "inherit" });
+        last = `the page process exited ${r.status ?? r.signal}`;
+        const now = recorded();
+        const missing = plan.filter((id) => !now.has(id));
+        if (r.status !== 0) appendFileSync(out, JSON.stringify({ ...s, tierPage: spec.page, failure: last }) + "\n");
+        if (!missing.length) return;
+        // Exit 0 with cases missing is a plan the page did not run; a dead process that recorded nothing new
+        // would die the same way again.
+        if (r.status === 0 || now.size === done.size || attempt >= 8) {
+            neverRan(spec, out, missing, `${last} after ${attempt + 1} attempts`);
+            return;
+        }
+        console.log(
+            `== page ${spec.key} died with ${missing.length} cases left: starting it again (attempt ${attempt + 2})`,
+        );
+    }
+}
+
 /** The tier lists' ids that no page of their kind runs. */
 function unknownIds() {
     const have = { element: new Set(ELEMENT_IDS()), app: new Set(APP_IDS()) };
@@ -5423,18 +5672,12 @@ if (cmd !== "tier") mkdirSync(dirname(out), { recursive: true });
 if (cmd === "report") report(out);
 else if (cmd === "page") {
     const spec = JSON.parse(o.spec);
-    // A page that hangs is ended after 60 minutes from its start (after the lock), recorded as failed.
-    setTimeout(
-        () => {
-            appendFileSync(
-                out,
-                JSON.stringify({ ...spec, tierPage: spec.page, failure: "the page did not finish in 60 minutes" }) +
-                    "\n",
-            );
-            process.exit(1);
-        },
-        60 * 60 * 1000,
-    ).unref();
+    // The stall watchdog: a page process that makes no progress for STALL_MS (a case's repetition, a load, a
+    // phase's set-up) records the case in flight as died and exits, and the parent carries on without it.
+    Object.assign(doing, { out, spec: { ...spec, tierPage: spec.page }, since: Date.now() });
+    setInterval(() => {
+        if (Date.now() - doing.since > STALL_MS) died(`no progress for ${Math.round(STALL_MS / 1000)} s`);
+    }, 5000).unref();
     if (spec.kind === "app") await appPage(spec, out);
     else await elementPage(spec, out);
 } else if (cmd === "element" || cmd === "app" || cmd === "tier") {
@@ -5472,20 +5715,11 @@ else if (cmd === "page") {
                     specs.push({ kind: "app", graph, features, dim, dist: o.dist, reps, only: o.only });
     mkdirSync(dirname(out), { recursive: true });
     const wrap = (process.env.LAT_WRAP ?? "").split(" ").filter(Boolean);
-    for (const spec of specs) {
-        const argv = [fileURLToPath(import.meta.url), "page", out, "--spec", JSON.stringify(spec)];
+    if (!existsSync(out)) appendFileSync(out, "");
+    const runTag = Date.now().toString(36);
+    specs.forEach((spec, i) => {
+        spec.key = `${runTag}-${i}`;
         console.log("==", JSON.stringify(spec));
-        const [bin, ...args] = wrap.length ? [...wrap, process.execPath, ...argv] : [process.execPath, ...argv];
-        const r = spawnSync(bin, args, { stdio: "inherit" });
-        // A page process that died (a crash, a signal, the lock wrapper failing) leaves a failure, never silence.
-        if (r.status !== 0)
-            appendFileSync(
-                out,
-                JSON.stringify({
-                    ...spec,
-                    tierPage: spec.page,
-                    failure: `the page process exited ${r.status ?? r.signal}`,
-                }) + "\n",
-            );
-    }
+        runPage(spec, out, wrap);
+    });
 } else throw new Error(`unknown command ${cmd}`);

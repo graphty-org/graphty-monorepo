@@ -69,6 +69,9 @@ patchedDependencies:
     # It also replaces nx's three minimatch.makeRe calls (project and branch globs, generator globs) with
     # minimatch() itself: the minimatch floor below moves nx to minimatch 11, which removed makeRe
     # (GHSA-g3hv-75wg-m249, issue #7725). Drop that part once nx depends on minimatch 11.
+    # And it counts a local cache row whose .nx/cache/<hash> folder is gone as a miss: nx keeps the rows
+    # in .nx/workspace-data, apart from the files, so a removed cache folder was a "hit" that restored no
+    # dist into the worktree (issue #10647). Recheck at the next nx upgrade.
     "nx@22.7.12": patches/nx@22.7.12.patch
     # Mantine 8.3.18's useCombobox keeps the list's id in a ref that Combobox.Options fills in an
     # effect, and nothing re-renders the target afterwards. A list open when it mounts

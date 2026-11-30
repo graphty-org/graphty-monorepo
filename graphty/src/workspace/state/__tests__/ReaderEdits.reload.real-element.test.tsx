@@ -73,18 +73,15 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: /^Edges/ }));
             await userEvent.keyboard("{Control>}e{/Control}");
             const dialog = await screen.findByRole("dialog", { name: "Export" });
-            assert.strictEqual(
-                within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Table" }).value,
-                "Edges",
-            );
+            // Table's two choices are grouped buttons (design/ui/input-rules.md).
+            const table = within(dialog).getByRole("radiogroup", { name: "Table" });
+            assert.isTrue(within(table).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
 
             const after = await reload(before, { lostSession });
             const back = await screen.findByRole("dialog", { name: "Export" });
             await waitFor(() => {
-                assert.strictEqual(
-                    within(back).getByRole<HTMLInputElement>("combobox", { name: "Table" }).value,
-                    "Edges",
-                );
+                const reopened = within(back).getByRole("radiogroup", { name: "Table" });
+                assert.isTrue(within(reopened).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
             });
             after.view.unmount();
         });
@@ -181,7 +178,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 assert.lengthOf(session.visibility.conditions, 1, "Done writes the filter");
                 assert.isNull(document.querySelector(".sel-ws"), "the workspace is closed");
             });
-            await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+            await userEvent.click(page.getByRole("button", { name: /^More for / }));
             await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
             await screen.findByRole("textbox", { name: /^Rename / });
 

@@ -19,7 +19,6 @@ import {
     choose,
     done,
     draftOf,
-    drop,
     emptyProject,
     joinAs,
     joinsOf,
@@ -28,6 +27,7 @@ import {
     pickableWays,
     pickFields,
     pickSources,
+    stageFile,
     waysToJoin,
 } from "./sourceSteps";
 
@@ -59,7 +59,7 @@ async function opened(width = 1366, height = 1024): Promise<{ session: GraphSess
         { key: "badge", type: "person" },
     );
     store.set({ dockOpen: false, dockMaximized: false });
-    drop("entries.csv", ENTRIES);
+    await stageFile("entries.csv", ENTRIES);
     await screen.findByRole("listitem", { name: "entries.csv" });
     return { session, modal: await openJoins() };
 }
@@ -131,6 +131,20 @@ function moved(was: ReturnType<typeof places>, now: ReturnType<typeof places>): 
 }
 
 /**
+ * Places with their middle at the origin and their spread taken out.
+ * @param at - the places.
+ * @returns them, relative to their middle, in units of their root-mean-square distance from it.
+ */
+function scaled(at: ReturnType<typeof places>): ReturnType<typeof places> {
+    const middle = [0, 1, 2].map((axis) => at.reduce((sum, each) => sum + each[axis], 0) / at.length);
+    const spread = Math.sqrt(
+        at.reduce((sum, each) => sum + each.reduce((total, v, axis) => total + (v - middle[axis]) ** 2, 0), 0) /
+            at.length,
+    );
+    return at.map(([x, y, z]) => [(x - middle[0]) / spread, (y - middle[1]) / spread, (z - middle[2]) / spread]);
+}
+
+/**
  * The element, once its layout rests.
  * @returns it.
  */
@@ -138,7 +152,8 @@ async function atRest(): Promise<void> {
     const element = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
         "graphty-element:not([data-start-page])",
     );
-    await element?.waitForSettled();
+    // Not `waitForSettled`: that waits for the queue only, and the layout may still be moving nodes.
+    await element?.waitForStableFrame();
 }
 
 describe("the join workspace's two tables (source-steps)", () => {
@@ -239,18 +254,23 @@ describe("the join workspace's two tables (source-steps)", () => {
         await pickSources(modal, "people", "entries");
         await pickFields(modal, "badge", "badge");
         const shown = within(modal).getByRole("radiogroup", { name: "Rows shown" });
+        const tables = (): string[] =>
+            ["people", "entries"].filter((name) => within(modal).queryByRole("grid", { name }) !== null);
         await userEvent.click(page.elementLocator(shown).getByText("Only entries", { exact: true }));
         await waitFor(() => {
             assert.deepStrictEqual([...rowsAt(modal, "entries").values()], ["B999"]);
         });
+        assert.deepStrictEqual(tables(), ["entries"], "people's table is not drawn (#10394)");
         await userEvent.click(page.elementLocator(shown).getByText("Only people", { exact: true }));
         await waitFor(() => {
             assert.strictEqual([...rowsAt(modal, "people").values()][0], "B30", "the first no entry names");
         });
+        assert.deepStrictEqual(tables(), ["people"], "entries' table is not drawn");
         await userEvent.click(page.elementLocator(shown).getByText("Matched", { exact: true }));
         await waitFor(() => {
             assert.notInclude([...rowsAt(modal, "people").values()], "");
         });
+        assert.deepStrictEqual(tables(), ["people", "entries"], "both tables again");
     });
 
     it("draws two tables under each other where there is no room beside, and beside each other on a tablet upright", async () => {
@@ -322,12 +342,14 @@ describe("the join workspace's preview (source-steps)", () => {
         assert.isBelow(moved(drawn, places(session, added)), size / 4, "a node the join adds keeps its place too");
         const at = places(session, ids);
         await done(modal);
-        // Let go, the layout goes on from the places the preview drew (issue #10215): every node moves
-        // on from there, by less than a new layout would take it, which is about one gap between nodes.
+        // Let go, the layout goes on from the places the preview drew (issue #10215) until it rests. The
+        // nodes it adds spread the drawing out, so the reader's nodes are compared with the drawing's middle
+        // and size taken out: they keep their arrangement, where a new layout would scramble it.
         await atRest();
-        const after = moved(at, places(session, ids));
-        assert.isAbove(after, 0, "Done lets the layout go on");
-        assert.isBelow(after, size / 2, "from where the preview drew it");
+        const after = places(session, ids);
+        assert.isAbove(moved(at, after), 0, "Done lets the layout go on");
+        const [from, to] = [scaled(at), scaled(after)];
+        assert.isBelow(moved(from, to), moved(from, [...to].reverse()) / 2, "from where the preview drew it");
     });
 
     it("draws the reader's graph at full strength whichever card is selected, and marks only what a join changes", async () => {

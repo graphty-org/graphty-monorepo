@@ -324,6 +324,15 @@ describe("the location map layout", () => {
     it("draws the 2D map mapScale times larger under nodes and edges that keep their size, framed whole", async () => {
         await graph.setViewMode("2d");
         const ids = [String(FLIGHTS.ids.idOf(0)), String(FLIGHTS.ids.idOf(57))];
+        /**
+         * A node's size in the drawing's plane: in 2D its depth is only a draw order, not scaled with the view.
+         * @param mesh - The node's mesh.
+         * @returns The half-diagonal of its box across x and y, in the world.
+         */
+        const across = (mesh: AbstractMesh): number => {
+            const { x, y } = mesh.getBoundingInfo().boundingBox.extendSizeWorld;
+            return Math.hypot(x, y);
+        };
         /** What the map and the drawing measure at one mapScale, at the default view. */
         async function measure(
             mapScale: number,
@@ -340,7 +349,7 @@ describe("the location map layout", () => {
             assert.isDefined(mesh);
             return {
                 apart: Math.hypot(a.x - b.x, a.y - b.y),
-                nodeWorld: mesh.getBoundingInfo().boundingBox.extendSizeWorld.length(),
+                nodeWorld: across(mesh),
                 viewHeight: (camera?.orthoTop ?? Number.NaN) - (camera?.orthoBottom ?? Number.NaN),
                 mapHeight: frame.mapFrame.height,
                 widths: [...graph.getDataManager().edges.values()].map((e) => e.drawnLine?.width ?? Number.NaN),
@@ -374,12 +383,7 @@ describe("the location map layout", () => {
         await drawnFrames(graph.getScene(), 2);
         const mesh = graph.getNode(ids[0])?.mesh;
         assert.isDefined(mesh);
-        assert.closeTo(
-            mesh.getBoundingInfo().boundingBox.extendSizeWorld.length() / screenSix.nodeWorld,
-            2,
-            0.02,
-            "a node is drawn twice the size",
-        );
+        assert.closeTo(across(mesh) / screenSix.nodeWorld, 2, 0.02, "a node is drawn twice the size");
     });
 
     it("still builds from a saved nodeScale, which node.sizeSpace replaced, and drops it", async () => {

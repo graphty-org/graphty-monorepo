@@ -1,8 +1,9 @@
-import { DataTable, type DataTableColumn, PANEL_GRID, UiGlyph } from "@graphty/compact-mantine";
+import { DataTable, type DataTableColumn, PANEL_GRID } from "@graphty/compact-mantine";
 import type { SummaryGroup } from "@graphty/graphty-element/session";
-import { ActionIcon, Menu } from "@mantine/core";
+import { ActionIcon, Tooltip } from "@mantine/core";
 import type React from "react";
 
+import { GLYPHS } from "../glyphs";
 import { groupName } from "./columns";
 
 /** Props for GroupTable. */
@@ -23,33 +24,28 @@ interface Row {
 }
 
 /**
- * One group row's "..." menu, holding "Show members in table".
+ * One group row's button: Show members in table.
  * @param props - Component props
  * @param props.row - The row
  * @param props.onShowMembers - Called with the group whose members to show
- * @returns The menu
+ * @returns The button
  */
 function GroupMenu({
     row,
     onShowMembers,
 }: Readonly<{ row: Row; onShowMembers: GroupTableProps["onShowMembers"] }>): React.JSX.Element {
     return (
-        <Menu position="bottom-end">
-            <Menu.Target>
-                <ActionIcon variant="subtle" aria-label={`${row.name} options`}>
-                    <UiGlyph name="more" />
-                </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-                <Menu.Item
-                    onClick={() => {
-                        onShowMembers(row.group, row.name);
-                    }}
-                >
-                    Show members in table
-                </Menu.Item>
-            </Menu.Dropdown>
-        </Menu>
+        <Tooltip label="Show members in table">
+            <ActionIcon
+                variant="subtle"
+                aria-label={`Show members of ${row.name} in table`}
+                onClick={() => {
+                    onShowMembers(row.group, row.name);
+                }}
+            >
+                <GLYPHS.table size={14} aria-hidden />
+            </ActionIcon>
+        </Tooltip>
     );
 }
 

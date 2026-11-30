@@ -186,6 +186,16 @@ export interface SelectorSource {
      */
     readonly inState?: (state: ElementState, target: SelectorTarget, index: number) => boolean;
     /**
+     * The rows in a state now, when the session can list them without testing every row: the
+     * selection, the hovered node, no pin. A count walks these instead of asking {@link inState}
+     * of every element (issue #10557: each style edit on 50,000 nodes asked it of every node for
+     * each state layer). Absent, or null for a state, every row is tested.
+     * @param state - Which state.
+     * @param target - Nodes or edges.
+     * @returns The rows, ascending and without repeats, or null.
+     */
+    readonly inStateRows?: (state: ElementState, target: SelectorTarget) => readonly number[] | null;
+    /**
      * Run one synchronous read of the stack (a count, a legend) during which {@link inState} brings
      * each state's inputs up to date once rather than once per element: nothing a state reads can
      * move inside a read. Absent, a read just runs.
@@ -337,6 +347,11 @@ export interface CompiledSelector {
      * removed set, a cycle). Absent for every other kind.
      */
     readonly problem?: () => GraphtyError | undefined;
+    /**
+     * The rows the test passes now, ascending, when they can be listed without testing every row
+     * (a `{match:"state"}` selector the session can enumerate); null or absent, test each row.
+     */
+    readonly members?: () => readonly number[] | null;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -129,14 +129,17 @@ describe("a shader row's settings", () => {
 
         await userEvent.click(selectIn(paramRow(popout, "outline"), /^Outline/));
         await userEvent.click(page.getByRole("option", { name: "On", exact: true }));
+        // The settings redraw after the frame that shows the value (`afterFrame`): its row reads as set.
         await waitFor(() => {
             assert.strictEqual(paramsOn(mounted, layer)?.outline, true);
+            assert.isNotNull(paramRow(popout, "outline").getAttribute("data-set"));
         });
 
         await userEvent.click(selectIn(paramRow(popout, "finish"), /^Foil/));
         await userEvent.click(page.getByRole("option", { name: "Shiny", exact: true }));
         await waitFor(() => {
             assert.strictEqual(paramsOn(mounted, layer)?.finish, "shiny");
+            assert.isNotNull(paramRow(popout, "finish").getAttribute("data-set"));
         });
 
         await userEvent.click(
@@ -213,8 +216,10 @@ describe("a shader row's settings", () => {
         const { popout, layer, store } = mounted;
         await userEvent.click(selectIn(paramRow(popout, "outline"), /^Outline/));
         await userEvent.click(page.getByRole("option", { name: "On", exact: true }));
+        // The settings redraw after the frame that shows the value (`afterFrame`): its row reads as set.
         await waitFor(() => {
             assert.strictEqual(paramsOn(mounted, layer)?.outline, true);
+            assert.isNotNull(paramRow(popout, "outline").getAttribute("data-set"));
         });
 
         await userEvent.click(page.getByRole("button", { name: "Copy code", exact: true }));

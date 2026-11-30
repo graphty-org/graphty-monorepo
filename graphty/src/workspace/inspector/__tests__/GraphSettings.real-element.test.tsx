@@ -111,6 +111,9 @@ describe("Graph settings", () => {
         await element.session.config.set({
             background: { backgroundType: "skybox", data: picture, projection: "flat", color: "#ffffff" },
         });
+        // The section redraws after the frame that shows the picture (`afterFrame`): type the color
+        // once its Image row is drawn, so the write keeps the picture.
+        await screen.findByRole("button", { name: "Remove background image" });
         const color = page.getByRole("textbox", { name: /^Background color(,|$)/ });
         await userEvent.clear(color);
         await userEvent.type(color, "112233{Enter}");

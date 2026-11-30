@@ -76,9 +76,10 @@ const REPO = "graphty-org/graphty-monorepo";
 const defaultLedger = () => join(roundDir(), "groups.json");
 
 // The cap of a source group; docs and tests groups carry more (CAPS). Set from the 2026-11-16 measurement of
-// first-run failures per class (design/ci/issue-grouping.md section 1, "Size cap").
-export const MAX_ISSUES = 5;
-export const MAX_POINTS = 8;
+// first-run failures per class, lowered 2026-11-29 on a guardrail breach (#10646; design/ci/issue-grouping.md
+// section 1, "Size cap").
+export const MAX_ISSUES = 3;
+export const MAX_POINTS = 4;
 /** Risk classes, least risky first. A group's class is its riskiest member's. */
 export const CLASSES = ["docs", "tests", "source"];
 export const CAPS = {

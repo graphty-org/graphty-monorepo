@@ -20,7 +20,6 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
@@ -208,8 +207,19 @@ describe("a style layer's workspace", () => {
             return found;
         });
         assert.notInclude(card.textContent, "Passes none");
-        await userEvent.click(cardLocator(card).getByRole("button", { name: "All nodes", exact: true }));
-        await within(card).findByRole("button", { name: "No nodes" });
+        // Start with is a grouped-buttons line under its small label.
+        const start = within(card).getByRole("radiogroup", { name: "Start with" });
+        const label = within(card).getByText("Start with", { selector: "label" });
+        assert.isAtMost(
+            label.getBoundingClientRect().bottom,
+            start.getBoundingClientRect().top + 1,
+            "the small label sits above its grouped buttons, not left of them",
+        );
+        assert.isTrue(within(start).getByRole("radio", { name: "All nodes" }).matches(":checked"));
+        await userEvent.click(page.elementLocator(start).getByText("No nodes", { exact: true }));
+        await waitFor(() => {
+            assert.isTrue(within(start).getByRole("radio", { name: "No nodes" }).matches(":checked"));
+        });
         await waitFor(() => {
             assert.include(card.textContent, "Passes none", "Keep from nothing keeps nothing");
         });
@@ -237,6 +247,27 @@ describe("a style layer's workspace", () => {
             const branch = unionOf(session, layer.id)?.branches[0];
             assert.isDefined(branch);
             assert.isUndefined(branch?.name, "the card has no name of its own");
+        });
+    });
+
+    it("+ Condition adds a Keep step, and its own grouped buttons make it Add or Except", async () => {
+        const { session, layer } = await openLayer(oneCard());
+        const ws = await openModal();
+        const [card] = await waitFor(() => {
+            assert.lengthOf(cards(), 1);
+            return cards();
+        });
+        // One button opens the field picker; no row of verb buttons does.
+        assert.isNull(within(card).queryByRole("button", { name: "Keep" }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Condition", exact: true }));
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await userEvent.keyboard("Largest component{Enter}");
+        const verb = await within(card).findByRole("radiogroup", { name: /^What .* does$/ });
+        assert.isTrue(within(verb).getByRole("radio", { name: /Keep/ }).matches(":checked"), "Keep by default");
+        await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
+        await done(ws);
+        await waitFor(() => {
+            assert.strictEqual(unionOf(session, layer.id)?.branches[0]?.steps.at(-1)?.op, "except");
         });
     });
 

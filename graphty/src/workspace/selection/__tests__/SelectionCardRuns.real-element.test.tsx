@@ -193,7 +193,7 @@ describe("a card step computed on So far (design: algo-options cardruns.md, rule
             assert.match(card.getAttribute("aria-label") ?? "", /\b\d+ of 77\b/u);
             assert.notMatch(card.getAttribute("aria-label") ?? "", /\b77 of 77\b/u);
         });
-        await userEvent.click(cardLocator(card).getByRole("button", { name: /^Keep$/ }));
+        await userEvent.click(cardLocator(card).getByRole("button", { name: "Condition", exact: true }));
         await pick("PageRank");
         await waitFor(() => {
             assert.isTrue(

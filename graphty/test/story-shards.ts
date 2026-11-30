@@ -81,7 +81,10 @@ export const TEST_SECONDS = 3.2;
 
 /**
  * Each real-element file's measured seconds on a CI runner, loading included: the graphty-N logs of full run
- * 46148647266 (all ten parts, 2026-11-28), written by real-element-seconds.mjs. The table of 2026-11-16 before it
+ * 46479566811 (all ten parts, 2026-11-30), written by real-element-seconds.mjs; the 13 files graphty-9 never reached
+ * before its deadline keep their 2026-11-28 time times 1.17, the rise of the files measured both days. The table of
+ * 2026-11-28 (full run 46148647266) planned Timeline at 124 s, and after-frame listeners (#10812) made it 434 s, which
+ * with the other files' rise put graphty-9 past its 1,560 s deadline (#10811). The table of 2026-11-16 before it
  * lacked 95 of the 296 files and had CustomModelDialog at 108 s for its 25 tests, since grown to 68 tests and
  * 225 s; the parts it planned at about 910 s each ran 795 to 1,454 s, and graphty-6 reached its 1,560 s deadline
  * (#10535). The test count below gave ProgramSamples, whose 60 tests come from three it.each, 18 s for a 289 s

@@ -4172,9 +4172,10 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "`padding`, `rule` (a line on its left), `hidden` (keeps its room, draws nothing) and a `table` of its own in place " +
             "of `lines`; a line `align`. A table or a cell may give `fill` (its background color), and with it " +
             "`fillGradient` (the color its background blends to) and `fillGradientAngle` (which way, in degrees " +
-            "clockwise from left to right, as a node's gradient fill runs). " +
-            "Lengths are in the units of `node.size`, a line's `text` in label markup. Drawn in place of the " +
-            "label's words, in the label's font: each cell's outline a line in the border's color " +
+            "clockwise from left to right, as a node's gradient fill runs). The outermost table may give its " +
+            "words' own `color`, `font` and `letterSize` (how tall its letters are, a length); each unset is the " +
+            "label's. Lengths are in the units of `node.size`, a line's `text` in label markup. Drawn in place of the " +
+            "label's words, in the label's font unless the table gives its own: each cell's outline a line in the border's color " +
             "(`node.shapeLineWidth` wide, else the cell's border), each text line in its place. With " +
             "`node.labelFit` the table is the label's box the node grows round; without it the table is drawn at its own " +
             "size, and a table giving `shrinkToNode: true` is drawn smaller, words and all, to fit inside the node.",
@@ -5504,7 +5505,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "label's own units (its font size's). The label is then the table: its fills, its cells' outlines " +
             "(in the label's border color, else its text color), its rules and its lines are drawn in place of " +
             "the words, with no margin or padding round it, and the label's border stands for the table's own " +
-            "outline. Pictures in cells are not drawn.",
+            "outline. Its words' `color`, `font` and `letterSize` are the table's own where it gives them, else the " +
+            "label's. Pictures in cells are not drawn.",
     },
     "edge.xlabel": {
         channel: "edge.xlabel",

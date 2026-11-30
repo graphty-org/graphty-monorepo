@@ -147,3 +147,57 @@ describe("a node's table label", () => {
         assert.approximately(x1, half.x, 1e-4);
     });
 });
+
+describe("a node's table label's own text style", () => {
+    /**
+     * Draws one node whose label is a one-cell table, the label red in sans-serif.
+     * @param own - the table's own text fields
+     * @returns the cell's words' first run's style, and the node's drawn height
+     */
+    async function drawn(own: object): Promise<{ color: string; font: string; height: number }> {
+        container = document.createElement("div");
+        container.style.width = "800px";
+        container.style.height = "600px";
+        document.body.append(container);
+        graph = new Graph(container);
+        await graph.init();
+        await graph.setViewMode("2d");
+        await graph.setLayout("fixed", { dim: 2 });
+        await graph.addNode(asData({ id: "T", position: { x: 0, y: 0, z: 0 } }));
+        await styleEveryNode(graph, {
+            "node.shape": "rectangle",
+            "node.width": 0,
+            "node.height": 0,
+            "node.label": "a",
+            "node.labelFit": "bounds",
+            "node.labelColor": "#ff0000",
+            "node.labelFont": "sans-serif",
+            "node.labelTable": JSON.stringify({ ...own, rows: [{ cells: [cell("a")] }] }),
+        });
+        await operationQueueOf(graph).waitForCompletion();
+        await graph.waitForStableFrame();
+        const node = graph.getDataManager().nodes.get("T");
+        assert(node, "the node is drawn");
+        const [label] = node.shapeTextLabels;
+        const run = label?.textRuns.flat()[0];
+        assert(run, "the cell's words are drawn");
+        const height = 2 * node.drawnHalfExtents.y;
+        graph.dispose();
+        container.remove();
+        graph = undefined;
+        container = undefined;
+        return { color: run.style.color, font: run.style.font, height };
+    }
+
+    test("draws the words in the table's color, font and letter size, else the label's", async () => {
+        const label = await drawn({});
+        assert.strictEqual(label.color.toLowerCase(), "#ff0000", "unset, the label's color");
+        assert.strictEqual(label.font, "sans-serif", "unset, the label's font");
+        const own = await drawn({ color: "#0000ff", font: "serif" });
+        assert.strictEqual(own.color.toLowerCase(), "#0000ff");
+        assert.strictEqual(own.font, "serif");
+        const small = await drawn({ letterSize: 0.2 });
+        const large = await drawn({ letterSize: 0.8 });
+        assert.isAbove(large.height, small.height * 2, "taller letters grow the node round them");
+    });
+});

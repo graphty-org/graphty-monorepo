@@ -138,4 +138,19 @@ describe("a label as graphty drew it, for the oracle comparison", () => {
         const [frame] = label.tableFrames;
         assert.deepEqual([frame.x, frame.y, frame.border], [6, 6, 2]);
     });
+
+    it("sizes a table label's cells by the table's own letter size, else the label's", () => {
+        const scene = sceneOf();
+        const frameHeight = (own: object): number => {
+            const table = { cellBorder: 1, ...own, rows: [{ cells: [{ lines: [{ text: "t" }] }] }] };
+            const label = new RichTextLabel(scene, { text: "t", fontSize: 24, table: JSON.stringify(table) });
+            scene.render();
+            const [frame] = label.tableFrames;
+            label.dispose();
+            return frame.height;
+        };
+        assert.closeTo(frameHeight({ letterSize: 24 }), frameHeight({}), 0.5, "unset, the label's size");
+        // a line is one letter size tall: 24 more for letters twice the label's 24
+        assert.closeTo(frameHeight({ letterSize: 48 }) - frameHeight({}), 24, 1);
+    });
 });

@@ -113,6 +113,12 @@ export interface LabelTable {
      * words and all, keeping its proportions, until it fits inside the node; unset, it is drawn at its own size.
      */
     readonly shrinkToNode?: boolean;
+    /** The color of its words; unset, the label's. Of the outermost table only, for every cell inside it. */
+    readonly color?: string;
+    /** The font family of its words; unset, the label's. Of the outermost table only. */
+    readonly font?: string;
+    /** How tall its letters (one font size) are, a length like its others; unset, the label's. Outermost only. */
+    readonly letterSize?: number;
     readonly rows: readonly LabelTableRow[];
 }
 
@@ -704,10 +710,27 @@ export function readLabelTable(json: string | undefined): LabelTable | null {
     }
     try {
         const parsed: unknown = JSON.parse(json);
-        return isTable(parsed) ? parsed : null;
+        return isTable(parsed) ? withTextLook(parsed) : null;
     } catch {
         return null;
     }
+}
+
+/**
+ * A table with its words' own color, font and letter size kept only where each is of the right kind: a color and a
+ * font a non-empty string, a letter size a number above 0. Any other is dropped, so the label's is used.
+ * @param table - the table as read
+ * @returns the table
+ */
+function withTextLook(table: LabelTable): LabelTable {
+    const { color, font, letterSize, ...rest } = table;
+    const named = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+    return {
+        ...rest,
+        ...(named(color) ? { color } : {}),
+        ...(named(font) ? { font } : {}),
+        ...(typeof letterSize === "number" && Number.isFinite(letterSize) && letterSize > 0 ? { letterSize } : {}),
+    };
 }
 
 /**

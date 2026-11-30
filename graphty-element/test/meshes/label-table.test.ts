@@ -411,4 +411,17 @@ describe("readLabelTable", () => {
         assert.isNull(readLabelTable('{"rows":[{"cells":[{"lines":[{"runs":[]}]}]}]}'));
         assert.isNull(readLabelTable('{"rows":"x"}'));
     });
+
+    it("keeps a table's own color, font and letter size for its words, and drops them when of the wrong kind", () => {
+        const rows = [{ cells: [{ lines: [{ text: "a" }] }] }];
+        const own = readLabelTable(JSON.stringify({ color: "#0000ff", font: "serif", letterSize: 0.5, rows }));
+        assert.strictEqual(own?.color, "#0000ff");
+        assert.strictEqual(own?.font, "serif");
+        assert.strictEqual(own?.letterSize, 0.5);
+        const wrong = readLabelTable(JSON.stringify({ color: 3, font: "", letterSize: -1, rows }));
+        assert(wrong, "the table is still read");
+        assert.isFalse("color" in wrong || "font" in wrong || "letterSize" in wrong, "the label's are used");
+        const unset = readLabelTable(JSON.stringify({ rows }));
+        assert.isFalse(unset !== null && ("color" in unset || "font" in unset || "letterSize" in unset));
+    });
 });

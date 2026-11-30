@@ -292,6 +292,21 @@ function shrinkOf(
  * @param k - the scale
  * @returns the options, scaled
  */
+/**
+ * A node's label style with a table's own color, font and letter size for its words, where the table gives them.
+ * @param label - the label's style
+ * @param table - the table
+ * @returns the style its words are measured and drawn in
+ */
+function tableWords(label: NodeStyleConfig["label"], table: LabelTable | null): NodeStyleConfig["label"] {
+    return {
+        ...label,
+        ...(table?.color === undefined ? {} : { textColor: table.color }),
+        ...(table?.font === undefined ? {} : { font: table.font }),
+        ...(table?.letterSize === undefined ? {} : { letterSize: table.letterSize }),
+    };
+}
+
 function shrunkLetters(options: RichTextLabelOptions, k: number): RichTextLabelOptions {
     const { letterSize, size, fontSize } = options;
     return letterSize !== undefined && letterSize > 0
@@ -849,6 +864,8 @@ export class Node implements ModelUser {
     private tableTexts: [number, number, string][] | null = null;
     /** How much smaller the table's words are drawn than the label's, when the table shrinks to fit its node. */
     private tableTextScale = 1;
+    /** The table's own color, font and letter size for its words, over the label's (`fitToLabel`). */
+    private tableLook: NodeStyleConfig["label"] = {};
 
     /**
      * The width, in the style's lengths, of the table outline this node draws over its face (its label's table is
@@ -3433,7 +3450,11 @@ export class Node implements ModelUser {
             if (words === "") {
                 return { width: 0, height: 0 };
             }
-            const m = RichTextLabel.measureWords(this.context.getScene(), this.createLabelOptions(words, o.label));
+            // the label's own words when it is no table: a table's look is none then
+            const m = RichTextLabel.measureWords(
+                this.context.getScene(),
+                this.createLabelOptions(words, tableWords(o.label, table)),
+            );
             return {
                 width: m.width / perSize,
                 height: m.height / perSize,
@@ -3466,6 +3487,7 @@ export class Node implements ModelUser {
             const fy = (y: number): number =>
                 Number((height > 0 ? (k * (drawn.height - 2 * y)) / height : 0).toFixed(6));
             this.tableTexts = drawn.texts.map((t): [number, number, string] => [fx(t.x), fy(t.y), t.text]);
+            this.tableLook = tableWords({}, table);
             const box = (b: { x: number; y: number; width: number; height: number }): PieceBox => ({
                 x0: fx(b.x),
                 y0: fy(b.y + b.height),
@@ -5472,7 +5494,9 @@ export class Node implements ModelUser {
         ];
         const half = this.drawnHalfExtents;
         const key =
-            texts.length === 0 ? undefined : JSON.stringify([o.shape?.texts, table, k, o.label, half.x, half.y]);
+            texts.length === 0
+                ? undefined
+                : JSON.stringify([o.shape?.texts, table, k, o.label, this.tableLook, half.x, half.y]);
         if (!rebuild && key === this.drawnShapeTexts) {
             return;
         }
@@ -5491,6 +5515,7 @@ export class Node implements ModelUser {
         this.shapeTextLabels = texts.map(([x, y, text, look], at) => {
             const options = this.createLabelOptions(text, {
                 ...style,
+                ...(at < own.length ? {} : this.tableLook),
                 ...(look.size === undefined ? {} : { letterSize: look.size * 2 * half.y }),
                 ...(look.color === undefined ? {} : { textColor: look.color }),
                 ...(look.font === undefined ? {} : { font: look.font }),

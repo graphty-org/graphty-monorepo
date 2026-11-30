@@ -596,6 +596,8 @@ export class RichTextLabel {
     private tableDrawing: TableDrawing | null = null;
     /** How much of the table's outline the panel's border covers, on every side. */
     private tableInset = 0;
+    /** Reads the table's lines in its own color, font and letter size, each the label's where it gives none. */
+    private tableParser: RichTextParser | null = null;
     /** The color of the table's cell outlines and rules: the border's, else the words'. */
     private readonly tableLineColor: string;
 
@@ -1125,14 +1127,25 @@ export class RichTextLabel {
             return false;
         }
 
+        const { color, font, letterSize } = this.table;
+        const size = letterSize ?? this.options.fontSize;
+        const parser = new RichTextParser({
+            font: font ?? this.options.font,
+            size,
+            weight: this.options.fontWeight,
+            style: this.options.fontStyle,
+            color: color === undefined ? this.options.textColor : withOpacity(color, this.options.textOpacity),
+            background: null,
+        });
+        this.tableParser = parser;
         const measure = (markup: string): { width: number; height: number; ascent?: number; descent?: number } => {
-            const line = this.parser.parse(markup).find((l) => l.length > 0);
+            const line = parser.parse(markup).find((l) => l.length > 0);
             if (line === undefined) {
                 return { width: 0, height: 0 };
             }
 
             const m = measureLine(ctx, line, this.lineOptions());
-            return { width: m.width, height: this.options.fontSize, ascent: m.ascent, descent: m.descent };
+            return { width: m.width, height: size, ascent: m.ascent, descent: m.descent };
         };
         // ponytail: no pictures in a label's cells; a cell's picture keeps its room only where it gives a size
         const drawn = layoutLabelTable(this.table, measure);
@@ -1220,7 +1233,7 @@ export class RichTextLabel {
 
         ctx.restore();
         for (const t of drawn.texts) {
-            const line = this.parser.parse(t.text).find((l) => l.length > 0);
+            const line = (this.tableParser ?? this.parser).parse(t.text).find((l) => l.length > 0);
             if (line !== undefined) {
                 const m = measureLine(ctx, line, this.lineOptions());
                 const baseline = y0 + t.y + (m.ascent - m.descent) / 2;

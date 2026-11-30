@@ -2408,7 +2408,7 @@ export class UpdateManager implements Manager {
      */
     private endInvisible(row: number): boolean {
         // a row its style hides is drawn at w = 0, which a row line reads as no end; the object path draws the edge
-        if (this.endHiddenByStyle(row)) {
+        if (this.endHiddenByStyle(row) && !this.endShownByPendingPaint(row)) {
             return true;
         }
 
@@ -2420,6 +2420,19 @@ export class UpdateManager implements Manager {
         const batches = this.graphContext.getNodeBatches?.() ?? null;
         const column = batches?.columnRowOf(row);
         return column !== undefined && batches !== null && batches.columnOpacityOf(column) <= 0;
+    }
+
+    /**
+     * Whether a node row its style hid when last drawn is shown by the paint it has not been drawn with yet. A layer
+     * shown again repaints the nodes over several frames and the edges beside them, so an edge painted before its
+     * end read the end as still hidden: it was built an `Edge`, which built a `Node` for each end, and each cycle of
+     * hiding and showing turned more batched rows into `Node`s (#10774).
+     * @param row - The node row.
+     * @returns True when its pending paint shows it.
+     */
+    private endShownByPendingPaint(row: number): boolean {
+        const painter = this.graphContext.getStylePainter?.();
+        return painter?.isNodePending(row) === true && painter.nodePaint(row)?.style.visible !== false;
     }
 
     /**

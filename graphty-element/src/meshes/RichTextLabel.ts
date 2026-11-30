@@ -69,6 +69,18 @@ const DEFAULT_LAYER_MASK = 0x0fffffff;
 /** The Babylon rendering group a label drawn on top uses: after every other, depth cleared. */
 export const ON_TOP_RENDERING_GROUP = 2;
 
+/** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
+const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
+
+/**
+ * A scene's label planes, every one made and not yet disposed, pickable or not.
+ * @param scene - The scene.
+ * @returns The planes, or undefined when the scene has made none.
+ */
+export function labelPlanesOf(scene: Scene): ReadonlySet<Mesh> | undefined {
+    return labelPlanes.get(scene);
+}
+
 /** The line height a label is drawn at when its style names none. */
 const DEFAULT_LINE_HEIGHT = 1.2;
 
@@ -999,7 +1011,14 @@ export class RichTextLabel {
                 if (this.mesh && camera) {
                     // `visibility`, not `isVisible` or `setEnabled`: those are the declutter's and the
                     // visibility mask's switches, and a label hidden for its size is neither.
-                    this.mesh.visibility = this.tooSmall(camera) ? 0 : 1;
+                    const visibility = this.tooSmall(camera) ? 0 : 1;
+                    const shows = visibility === 1 && this.mesh.visibility === 0;
+                    this.mesh.visibility = visibility;
+                    // The texture sweep ran before this in the frame and skipped the label as hidden: fit it
+                    // now, or it is drawn at the zoom it was last fitted for until the camera moves (#10737).
+                    if (shows) {
+                        this.fitTextureToScreen(camera);
+                    }
                 }
             });
         }
@@ -2498,6 +2517,15 @@ export class RichTextLabel {
         );
 
         this.mesh.material = this.material;
+        const plane = this.mesh;
+        let planes = labelPlanes.get(this.scene);
+        if (planes === undefined) {
+            planes = new Set();
+            labelPlanes.set(this.scene, planes);
+        }
+
+        planes.add(plane);
+        plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
         // stops a click as it always has: a click on it reaches no node behind it. A node's own

@@ -8608,6 +8608,8 @@ export class RenderManager implements Manager {
     shaderPasses(): ReturnType<ShaderScene["passes"]>;
     // @internal
     shaderPicturePending(): boolean;
+    // @internal
+    smoothFrameOwed(): boolean;
     startRenderLoop(updateCallback: (frameMs: number) => void): void;
     stopRenderLoop(): void;
     readonly ticks: {

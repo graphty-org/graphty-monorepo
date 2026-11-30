@@ -2151,6 +2151,12 @@ export class Graph implements GraphContext {
             epoch: () => this.updateManager.frozenListEpoch(),
             nodes: () => dataManagerInternals.builtNodes(this.dataManager),
             root: () => this.renderManager.graphRoot,
+            positions: () => {
+                const lane = this.dataManager[WRITABLE_LANE];
+                return lane.view(lane.count);
+            },
+            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
+            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
         });
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
         // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
@@ -2174,6 +2180,15 @@ export class Graph implements GraphContext {
             fenced: () => this.renderManager.fencedFrames(),
             finished: (frame) => this.renderManager.gpuFinishedFrame(frame),
         };
+        // Under antialias "at-rest" the finished picture is first drawn fast and multisampled a tick
+        // or two later: a wait for the final picture waits for that frame (issue #10687). `wait`
+        // scope, so the loop's own rest, which draws that frame, does not wait for itself.
+        this.updateManager.pending.watch(
+            "antialias",
+            "the multisampled frame a still scene rests on has not been drawn",
+            () => this.renderManager.smoothFrameOwed(),
+            "wait",
+        );
         this.layoutManager.drawArrivedPaint = () => {
             this.#notingAppliedPaint(() => {
                 this.updateManager.drawArrivedPaint();
@@ -11237,8 +11252,12 @@ export class Graph implements GraphContext {
 
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             for (const row of unbuilt) {
+                // A row its style hides is unpainted, not unpainted yet: it has no extent to measure, and building
+                // its `Node` turned the whole batched graph into objects on the first fit after hiding a layer (#10639).
+                // The note of it is written only when a frame paints the row, so it is checked against the paint now:
+                // a row shown again, or a new row at a hidden row's number, is measured until its frame comes.
                 const id =
-                    batches?.columnRowOf(row) === undefined
+                    batches?.columnRowOf(row) === undefined && !this.#hiddenByStyleNow(row)
                         ? dataManagerInternals.unbuiltAt(this.dataManager, row)
                         : undefined;
                 const node = id === undefined ? undefined : dataManagerInternals.buildRow(this.dataManager, id);
@@ -11249,6 +11268,15 @@ export class Graph implements GraphContext {
         });
 
         return nodes;
+    }
+
+    /**
+     * Whether a row is hidden by its style both as last painted and as its paint now reads.
+     * @param row - The node row.
+     * @returns True when it is.
+     */
+    #hiddenByStyleNow(row: number): boolean {
+        return this.updateManager.rowHiddenByStyle(row) && this.stylePainter.nodePaint(row)?.style.visible === false;
     }
 
     /**

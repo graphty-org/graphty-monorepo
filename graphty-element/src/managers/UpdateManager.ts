@@ -31,6 +31,7 @@ import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
 import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { hoverUnderStillPointer } from "../NodeBehavior";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
 import type { ElementMask } from "../session/scope/index";
@@ -2637,6 +2638,7 @@ export class UpdateManager implements Manager {
         this.unsized.clear();
         this.reportedPlain.nodes = 0;
         this.reportedPlain.edges = 0;
+        this.styleHiddenRows.clear();
     }
 
     /**
@@ -4225,6 +4227,12 @@ export class UpdateManager implements Manager {
             // A layout transition keeps moving the nodes after the layout itself has finished.
             if (transitionsOf(this.layoutManager)?.active === true) {
                 this.updateNodes();
+                this.stillPointerOwed = true;
+                this.hoverUnderStillPointer();
+            } else if (this.stillPointerOwed) {
+                // The nodes have come to rest: hover what they stopped under a pointer held still.
+                this.stillPointerOwed = false;
+                this.hoverUnderStillPointer(true);
             }
 
             // Always update edges to handle manual node dragging
@@ -4270,6 +4278,9 @@ export class UpdateManager implements Manager {
         this.updateNodes(published);
         this.updateEdges();
         this.frameTransition();
+        // The layout moved the nodes: hover what it moved under a pointer held still.
+        this.stillPointerOwed = true;
+        this.hoverUnderStillPointer();
 
         // Handle zoom to fit if needed
         if (framing && transitionsOf(this.layoutManager)?.moving !== true) {
@@ -4584,6 +4595,17 @@ export class UpdateManager implements Manager {
         this.nodesToPlace.clear();
 
         this.statsManager.nodeUpdate.endMonitoring();
+    }
+
+    /** The nodes moved since the still pointer was last checked on a frame they came to rest. */
+    private stillPointerOwed = false;
+
+    /**
+     * {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it.
+     * @param last - The nodes have stopped moving.
+     */
+    private hoverUnderStillPointer(last = false): void {
+        hoverUnderStillPointer(this.graphContext.getScene(), last);
     }
 
     /** The lane's `changes` every `Node` was last brought up to, or -1; see {@link updateMovedNodes}. */

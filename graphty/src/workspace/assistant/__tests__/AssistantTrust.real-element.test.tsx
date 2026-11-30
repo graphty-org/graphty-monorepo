@@ -677,18 +677,14 @@ describe("checking what the Assistant says", () => {
     it("offers Selection with its count, grayed out while nothing is selected", async () => {
         const { session } = await openOn(50);
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        const empty = await screen.findByRole("menuitemradio", { name: "Selection" });
-        assert.isTrue(empty.hasAttribute("data-disabled") || empty.hasAttribute("disabled"));
-        assert.strictEqual(
-            screen.getByRole("menuitemradio", { name: "Whole graph" }).getAttribute("aria-checked"),
-            "true",
-        );
+        const empty = await screen.findByRole("radio", { name: "Selection" });
+        assert.isTrue(empty.hasAttribute("disabled"));
+        assert.isTrue(screen.getByRole<HTMLInputElement>("radio", { name: "Whole graph" }).checked);
         await userEvent.keyboard("{Escape}");
         await session.selection.apply({ ids: ids(42) });
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        const item = await screen.findByRole("menuitemradio", { name: /^Selection/ });
-        assert.include(item.textContent, "42");
-        assert.isFalse(item.hasAttribute("data-disabled"));
+        const item = await screen.findByRole("radio", { name: /^Selection.*42/ });
+        assert.isFalse(item.hasAttribute("disabled"));
     });
 
     it("Send again goes with the selection the reader picked", async () => {
@@ -1141,13 +1137,12 @@ describe("checking what the Assistant says", () => {
         await openOn(3);
         const toggle = async (checked: boolean): Promise<void> => {
             await userEvent.click(page.getByRole("button", { name: /^Options/ }));
-            const item = await screen.findByRole("menuitemcheckbox", { name: "Send when I stop talking" });
-            assert.strictEqual(item.getAttribute("aria-checked"), String(checked));
-            await userEvent.click(
-                page.getByRole("menuitemcheckbox", { name: "Send when I stop talking", exact: true }),
-            );
+            const item = await screen.findByRole<HTMLInputElement>("switch", { name: "Send when I stop talking" });
+            assert.strictEqual(item.checked, checked);
+            await userEvent.click(page.getByRole("switch", { name: "Send when I stop talking", exact: true }));
+            await userEvent.keyboard("{Escape}");
             await waitFor(() => {
-                assert.isNull(screen.queryByRole("menu"));
+                assert.isNull(screen.queryByRole("dialog", { name: "Options" }));
             });
         };
         const talkOnce = async (): Promise<void> => {
@@ -1187,9 +1182,10 @@ const log = (): HTMLElement => screen.getByRole("region", { name: "Chat" });
  */
 async function pickScope(name: "Whole graph" | "Selection"): Promise<void> {
     await userEvent.click(page.getByRole("button", { name: /^Options/ }));
-    await userEvent.click(page.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }));
+    await userEvent.click(page.getByRole("radiogroup", { name: "Ask about" }).getByText(name));
+    await userEvent.keyboard("{Escape}");
     await waitFor(() => {
-        assert.isNull(screen.queryByRole("menu"));
+        assert.isNull(screen.queryByRole("dialog", { name: "Options" }));
     });
 }
 

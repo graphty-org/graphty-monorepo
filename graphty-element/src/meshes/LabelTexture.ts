@@ -31,6 +31,13 @@ export class LabelTexture extends DynamicTexture {
     private readonly drawing: ICanvas;
     /** The smaller copy uploaded instead of the drawing, once it is shown smaller; null until then. */
     private copy: ICanvas | null = null;
+    /**
+     * The copy's size. The canvas itself is emptied to no pixels once the label atlas holds what it drew (issue
+     * #10552): 100,000 copies of about 100 KB each closed the browser. It is drawn again from the drawing whenever it
+     * is uploaded, and a lost context rebuilds the texture through {@link update}, so nothing reads it in between.
+     */
+    private copyWidth = 0;
+    private copyHeight = 0;
     /** Whether the copy changed size since it was last made the uploaded canvas. */
     private resized = false;
     /**
@@ -139,8 +146,8 @@ export class LabelTexture extends DynamicTexture {
         this.releaseInternalTexture();
         this._texture =
             this._getEngine()?.createDynamicTexture(
-                target.width,
-                target.height,
+                own ? target.width : this.copyWidth,
+                own ? target.height : this.copyHeight,
                 fields._generateMipMaps,
                 this.samplingMode,
             ) ?? null;
@@ -170,9 +177,9 @@ export class LabelTexture extends DynamicTexture {
             this.copy?.getContext("2d", { willReadFrequently: true });
         }
 
-        if (this.copy !== null && (this.copy.width !== width || this.copy.height !== height)) {
-            this.copy.width = width;
-            this.copy.height = height;
+        if (this.copy !== null && (this.copyWidth !== width || this.copyHeight !== height)) {
+            this.copyWidth = width;
+            this.copyHeight = height;
             this.resized = true;
         }
 
@@ -191,6 +198,11 @@ export class LabelTexture extends DynamicTexture {
         this.regrow(true);
         if (copied) {
             const context = shown.getContext("2d") as CanvasRenderingContext2D;
+            if (shown.width !== this.copyWidth || shown.height !== this.copyHeight) {
+                // Emptied after its last upload, or resized: a canvas given a size is cleared and resets its context.
+                shown.width = this.copyWidth;
+                shown.height = this.copyHeight;
+            }
             context.clearRect(0, 0, shown.width, shown.height);
             context.imageSmoothingEnabled = true;
             context.imageSmoothingQuality = "high";
@@ -203,6 +215,11 @@ export class LabelTexture extends DynamicTexture {
             const internal = this.getInternalTexture();
             if (internal) {
                 internal.isReady = true;
+            }
+            if (shown === this.copy) {
+                // The atlas holds the pixels now.
+                shown.width = 0;
+                shown.height = 0;
             }
             return;
         }

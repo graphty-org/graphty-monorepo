@@ -153,8 +153,11 @@ describe("the Data place's inputs follow the input rules", () => {
     it("opens Read as beside the sidebar from the entry's '...', with Source and Target on one line", async () => {
         const session = await openDataPlace();
         drop(new File([EDGES_CSV], "edges.csv"));
+        // The entry's Fields redraw on the element's data events, heard after the frame that draws
+        // the load: wait for the Fields the reader sees.
         await waitFor(() => {
             assert.lengthOf(session.data.edges(), 3);
+            within(fields()).getByRole("combobox", { name: "Edge weight" });
         });
         // How the rows are read is not in the entry itself.
         assert.isNull(within(fields()).queryByRole("combobox", { name: "Source" }));

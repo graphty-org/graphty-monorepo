@@ -456,7 +456,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
         it("reopens a selection workspace on the step the reader was adding", async () => {
             const before = await openAutosaved("Les Miserables");
             await newDegreeFilter();
-            await userEvent.click(page.elementLocator(cardA()).getByRole("button", { name: "Keep", exact: true }));
+            await userEvent.click(page.elementLocator(cardA()).getByRole("button", { name: "Condition", exact: true }));
             await screen.findByRole("combobox", { name: "Find attributes, results" });
 
             const after = await reload(before, { lostSession });

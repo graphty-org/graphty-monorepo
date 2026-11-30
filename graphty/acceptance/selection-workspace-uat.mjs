@@ -54,6 +54,9 @@ const fail = (message) => {
     throw new Error(message);
 };
 const sample = (set, n = 6) => [...set].slice(0, n).join(",");
+// The box a reader types an option into: a ranged option's label also names its group and its
+// slider, and typing there changes nothing.
+const optionBox = (scope, label) => scope.getByLabel(label, { exact: true }).and(scope.page().locator("input"));
 
 // Runs in the page: the session of the page's one element.
 const inPage = (page, fn, arg) => page.evaluate(fn, arg);
@@ -236,8 +239,9 @@ class Visit {
     // Flips a card's All / No start.
     async flipStart(at) {
         await this.unfold(at);
-        await this.card(at).locator(".sel-card-start").click();
-        this.cards[at].start = this.cards[at].start === "all" ? "none" : "all";
+        const next = this.cards[at].start === "all" ? "none" : "all";
+        await this.card(at).locator(`.sel-card-start label[for$="-${next}"]`).click();
+        this.cards[at].start = next;
     }
 
     // Gives a card its first step, or a new card to hold it.
@@ -262,8 +266,13 @@ class Visit {
 
     async addStep(at, verb, kind, params = {}) {
         await this.unfold(at);
-        await this.card(at).locator(`[data-verb="${verb}"]`).click();
+        // One "+ Condition" opens the picker; the new step's verb is its own grouped buttons.
+        await this.card(at).locator(".sel-card-actions [data-add]").click();
         await this.pickFirst(at, kind.label(this));
+        const index = this.cards[at].steps.length;
+        if (verb !== "keep") {
+            await this.step(at, index).locator(`.sel-step-verb [data-verb="${verb}"]`).click();
+        }
         return this.fillStep(at, kind, verb, params);
     }
 
@@ -589,7 +598,7 @@ class Visit {
     // Opens a card step's settings and sets one option.
     async setting(step, label, value) {
         await step.getByRole("button", { name: /^Settings for / }).click();
-        const box = this.page.locator("[data-portal]").getByLabel(label, { exact: true }).first();
+        const box = optionBox(this.page.locator("[data-portal]"), label).first();
         await this.type(box, value);
         await this.closeSettings();
     }
@@ -1542,7 +1551,7 @@ const escapeLevels = async (page) => {
     await step.getByRole("button", { name: /^Settings for / }).click();
     const panel = v.page.locator("[data-portal] [data-testid=panel-field]").first();
     await panel.waitFor();
-    await v.page.locator("[data-portal]").getByLabel("Resolution").first().click();
+    await optionBox(v.page.locator("[data-portal]"), "Resolution").first().click();
     await v.page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     if (!(await v.ws.isVisible())) {
@@ -1630,8 +1639,8 @@ const degreeColumn = async (page) => {
         fail(`the table has no Degree column: ${table.slice(0, 120)}`);
     }
     await v.addCard(KINDS.louvain, { pick: [] });
-    if ((await v.card(1).locator("[data-verb]").count()) !== 0) {
-        fail("Add, Keep and Except show on a card with nothing ticked");
+    if ((await v.card(1).locator(".sel-card-actions [data-add]").count()) !== 0) {
+        fail("Condition shows on a card with nothing ticked");
     }
     await v.leave("cancel");
 };
@@ -1770,7 +1779,7 @@ const analyzePopover = async (page) => {
     if (!inPopover) {
         fail("Louvain's settings are drawn in the list, not in the settings popover");
     }
-    await v.type(panel.getByLabel("Resolution", { exact: true }), "1.3");
+    await v.type(optionBox(panel, "Resolution"), "1.3");
     await panel.click({ position: { x: 4, y: 4 } });
     const analyze = page.getByRole("dialog", { name: "Analyze" }).or(page.locator('[aria-label="Analyze"]'));
     if (!(await analyze.first().isVisible())) {

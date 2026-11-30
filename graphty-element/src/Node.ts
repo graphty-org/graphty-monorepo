@@ -3026,7 +3026,7 @@ export class Node implements ModelUser {
      * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
      * at 100,000 nodes on the frame after a drop.
      * @param paint - The paint about to be drawn.
-     * @returns True only for a halo-only change of an unlabelled node drawn by its own mesh.
+     * @returns True only for a halo-only change of an unlabeled node drawn by its own mesh.
      * @internal
      */
     paintChangesOnlyHalo(paint: NodePaint): boolean {

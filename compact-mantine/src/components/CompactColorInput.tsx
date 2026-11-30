@@ -742,6 +742,14 @@ export function CompactColorInput({
      * @param byEnter - Enter ended it: the color shown is chosen
      */
     const commitHex = (event: React.SyntheticEvent, byEnter = false): void => {
+        // Nothing typed since the box committed this text: it is the owner's to keep or take back
+        // (an undo while its value was still on its way), never the box's to send again.
+        if (committedDraft !== undefined && hexDraft === committedDraft) {
+            typedHere.current = false;
+            setCommittedDraft(undefined);
+            setHexDraft(shownHex);
+            return;
+        }
         const typed = hexDraft.trim();
         const candidate = typedColor(typed);
         const choosesShown = isColorDefault && (byEnter || typedHere.current);

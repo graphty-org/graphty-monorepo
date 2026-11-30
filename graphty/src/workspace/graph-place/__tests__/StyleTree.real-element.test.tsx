@@ -115,7 +115,8 @@ describe("the style tree on the real element", () => {
         await waitFor(() => {
             assert.equal(findTreeRow(session.styles.tree(), key)?.folders.at(-1)?.name, "Annotations");
         });
-        assert.match((await row("Annotations")).getAttribute("aria-label") ?? "", /, folder, 1 layer$/);
+        // The tree redraws after the frame that shows the move (`afterFrame`).
+        await within(tree()).findByRole("treeitem", { name: /^Annotations, folder, 1 layer$/ });
     });
 
     it("refuses a drop into a pinned band, and Alt+ArrowUp moves the focused row up one", async () => {

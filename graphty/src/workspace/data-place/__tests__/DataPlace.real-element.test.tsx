@@ -185,7 +185,13 @@ describe("the Data place's sidebar on the real element", () => {
         const session = await openDataPlace();
         await loadLog(session);
 
-        const row = await place().findByRole("listitem", { name: "auth-log.csv" });
+        // The place hears the load after the frame that draws it (`afterFrame`): read the entry once
+        // it is the loaded source's, not the staged one shown before.
+        const row = await waitFor(() => {
+            const item = place().getByRole("listitem", { name: "auth-log.csv" });
+            assert.isNotNull(item.getAttribute("data-source"), "the entry is the loaded source's");
+            return item;
+        });
         const [source] = session.data.sources();
         const panel = await openReadAs("auth-log.csv");
         assert.equal(readAs(panel, "Source"), "user");
@@ -703,7 +709,8 @@ describe("the Data place's sidebar on the real element", () => {
             assert.isNull(screen.queryByRole("textbox", { name: "Source name" }));
         });
 
-        const renamed = place().getByRole("listitem", { name: "logins" });
+        // The place redraws after the frame that shows the new name (`afterFrame`).
+        const renamed = await place().findByRole("listitem", { name: "logins" });
         await userEvent.hover(renamed);
         await userEvent.click(page.elementLocator(renamed).getByRole("button", { name: "logins menu", exact: true }));
         const rename = await screen.findByRole("menuitem", { name: "Rename" });

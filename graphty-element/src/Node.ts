@@ -99,7 +99,7 @@ import {
 } from "./models/ModelCache";
 import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
-import { NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
+import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
 import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
@@ -1932,7 +1932,7 @@ export class Node implements ModelUser {
             // A layout transition draws the node on its way to the layout's answer; with none,
             // the answer itself, in one frame.
             const at = transitionsOf(layoutManager)?.place(this, pos) ?? pos;
-            this.setMeshPosition(at.x, at.y, at.z ?? 0);
+            this.placeAtLayout(at);
         }
 
         this.syncXlabelPlace();
@@ -3005,6 +3005,68 @@ export class Node implements ModelUser {
         this.sessionPaint = paint;
         this.paintFrom(paint.meshKey, paint.style, paint.color);
         this.measureRow();
+    }
+
+    /**
+     * Draw the node at the layout's place for it. A dropped node is drawn at the pointer's exact place, which the
+     * 32-bit position lane holds rounded: that rounded place keeps it where it is drawn (`droppedOffLane`), still
+     * written through `setMeshPosition` so its row and transition notes follow. Any other place is drawn as given.
+     * @param at - The place.
+     * @param at.x - scene-unit x
+     * @param at.y - scene-unit y
+     * @param at.z - scene-unit z, 0 when absent
+     */
+    private placeAtLayout(at: { x: number; y: number; z?: number }): void {
+        const z = at.z ?? 0;
+        const drawn = this.#anchor.position;
+        if (
+            droppedOffLane.has(this) &&
+            Math.fround(drawn.x) === at.x &&
+            Math.fround(drawn.y) === at.y &&
+            Math.fround(drawn.z) === z
+        ) {
+            this.setMeshPosition(drawn.x, drawn.y, drawn.z);
+            return;
+        }
+
+        droppedOffLane.delete(this);
+        this.setMeshPosition(at.x, at.y, z);
+    }
+
+    /**
+     * Whether drawing a paint would change no more of this node than its halo: the same source mesh, color and
+     * style as the paint it is drawn from, but for `effect.halo`. A halo reports itself to the frame that draws it
+     * (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn; any other change asks
+     * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
+     * at 100,000 nodes on the frame after a drop.
+     * @param paint - The paint about to be drawn.
+     * @returns True only for a halo-only change of an unlabeled node drawn by its own mesh.
+     * @internal
+     */
+    paintChangesOnlyHalo(paint: NodePaint): boolean {
+        const drawn = this.sessionPaint;
+        if (
+            this.disposed ||
+            drawn === null ||
+            this.drawnAsGroup ||
+            // A halo also rings the label and is drawn by a shader drawing or a batch: only a plain node's halo
+            // shows nothing but itself, as for a selection.
+            !this.selectionShowsOnlyHalo ||
+            drawn.meshKey !== paint.meshKey ||
+            drawn.labelled !== paint.labelled ||
+            drawn.labelPlaced !== paint.labelPlaced ||
+            !isEqual(drawn.color, paint.color)
+        ) {
+            return false;
+        }
+
+        return (
+            drawn.style === paint.style ||
+            isEqual(
+                { ...drawn.style, effect: { ...drawn.style.effect, halo: undefined } },
+                { ...paint.style, effect: { ...paint.style.effect, halo: undefined } },
+            )
+        );
     }
 
     /**

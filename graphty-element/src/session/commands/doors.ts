@@ -2231,6 +2231,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnSourceMesh: RENDER,
             drawnInstanceColor: READ,
             wholeScale: READ,
+            wholeDepthScale: READ,
             batchableIn: READ,
             batchLook: READ,
             drawnBoundingBox: READ,

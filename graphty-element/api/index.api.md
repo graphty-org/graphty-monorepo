@@ -6477,6 +6477,8 @@ class Node_2 implements ModelUser {
     // @internal
     get walksEachFrame(): boolean;
     // @internal
+    get wholeDepthScale(): number;
+    // @internal
     get wholeScale(): number;
     // @internal
     get wordedLabel(): RichTextLabel | null;
@@ -8579,7 +8581,7 @@ export class RenderManager implements Manager {
     // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(): Promise<void>;
+    frameDrawn(throughHold?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;
@@ -9675,6 +9677,8 @@ export class UpdateManager implements Manager {
     framesNextPass(): boolean;
     // @internal
     framing: GraphFraming | undefined;
+    // @internal
+    framingKept: (() => boolean) | null;
     // @internal
     frozenListEpoch(): number | null;
     getRenderFrameCount(): number;

@@ -342,6 +342,16 @@ export const framingWalk = { edges: 0, skipPlain: true };
 const MAX_LABEL_FIT_ROUNDS = 32;
 
 /**
+ * How far a box moved: the larger of its two corners' moves.
+ * @param a - One box.
+ * @param b - The other.
+ * @returns The distance.
+ */
+function boxMove(a: FittedBox, b: FittedBox): number {
+    return Math.max(Vector3.Distance(a.min, b.min), Vector3.Distance(a.max, b.max));
+}
+
+/**
  * Whether two framing boxes are the same, to a billionth of their size: closer than any pixel.
  * @param a - One box.
  * @param b - The other.
@@ -1949,12 +1959,23 @@ export class UpdateManager implements Manager {
             return;
         }
 
+        const repainted = this.repaintedSinceFit;
         this.repaintedSinceFit = false;
         this.fitLabelPasses = passes;
         const box = this.measure();
-        // ponytail: a label pass that keeps flipping its placement with the camera would refit for
-        // ever; cap the refits per framing request if one ever does.
-        if (box === undefined || !sameBox(box, this.fittedBox)) {
+        if (box === undefined) {
+            this.fitExtentMoved = true;
+            return;
+        }
+
+        // A label pass runs after every camera move, so refits for label passes alone must close in, moving the box
+        // less each time. One that moved it as far as the refit before or farther never ends: content sized for the
+        // view moves with every camera, and uncapped, a box that grows faster than the camera backs away ran the
+        // camera out to 1e38, and one that flips between two placements refitted between them for good (issue
+        // #10677). The last fit stands. A repaint is a style that landed late, and is always framed.
+        const moved = boxMove(box, this.fittedBox);
+        if (!sameBox(box, this.fittedBox) && (repainted || moved < this.lastRefitMove)) {
+            this.lastRefitMove = moved;
             this.fitExtentMoved = true;
         }
     }
@@ -1982,6 +2003,9 @@ export class UpdateManager implements Manager {
 
     /** Whether a repaint moved the fitted box before the fit's picture was final. */
     private fitExtentMoved = false;
+
+    /** How far the box had moved when the current framing request was last fitted again for it; see {@link UpdateManager.noteRepaintedExtent}. */
+    private lastRefitMove = Infinity;
 
     /** The token held while a repaint's batches remain; see {@link UpdateManager.syncStyles}. */
     private paintBatches: (() => void) | null = null;
@@ -6606,6 +6630,10 @@ export class UpdateManager implements Manager {
         this.fittedBox = { min: framed.min, max: framed.max };
         this.lastFramed = framed;
         this.fitLabelPasses = this.labelPasses();
+        // A fit owed because the box moved is a refit of the same request; any other fit starts a new request.
+        if (!this.fitExtentMoved) {
+            this.lastRefitMove = Infinity;
+        }
         this.fitExtentMoved = false;
         this.repaintedSinceFit = false;
         this.forceZoomToFit = false;
@@ -6675,12 +6703,14 @@ export class UpdateManager implements Manager {
         const scene = this.graphContext.getScene();
         const fits = screenFitFrames.callbacksOf(scene);
         const declutter: unknown = (scene.metadata as GraphSceneMetadata | null)?.labelDeclutter;
-        let current = box;
-        // ponytail: a placement that flips with the camera runs a label pass per round, up to the cap;
-        // a lower cap for placement alone if a large graph ever oscillates.
-        for (let round = 0; ; round++) {
-            const { min, max } = frame === null ? current : this.frameMap(current, frame);
-            this.camera.zoomToBoundingBox(min, max, current.spots, moving);
+        /**
+         * Frame the camera on a box and size and place for that camera what is sized or placed for the view.
+         * @param target - The box.
+         * @returns Whether anything was sized or placed again, so the box may have moved.
+         */
+        const frameOn = (target: FramingBox): boolean => {
+            const { min, max } = frame === null ? target : this.frameMap(target, frame);
+            this.camera.zoomToBoundingBox(min, max, target.spots, moving);
             for (const fit of fits) {
                 fit();
             }
@@ -6694,7 +6724,13 @@ export class UpdateManager implements Manager {
             // that ran before it had left the sizes, and the same graph was framed a few millionths apart.
             const resized = this.sizeNodesForView(true);
             this.sizedForFraming ||= resized;
-            if ((fits.size === 0 && !placed && !resized) || round === MAX_LABEL_FIT_ROUNDS) {
+            return fits.size > 0 || placed || resized;
+        };
+
+        let current = box;
+        let lastStep = Infinity;
+        for (let round = 0; ; round++) {
+            if (!frameOn(current) || round === MAX_LABEL_FIT_ROUNDS) {
                 return current;
             }
 
@@ -6703,6 +6739,23 @@ export class UpdateManager implements Manager {
                 return current;
             }
 
+            // Rounds that close in move the box less each time. One that moves it as far as the last or farther
+            // has no framing to close in on -- content sized for the view that takes more of it than the fit
+            // leaves -- and following it ran the camera out by a fixed ratio a round (issue #10677). Such a fit
+            // frames the box it was asked to, as a graph with nothing sized for the view would be. A step under a
+            // millionth of the box is the float32 view matrix the sizes come from, not a framing moving away: the
+            // rounds have closed in on one, and the camera stays on it.
+            const step = boxMove(next, current);
+            if (step >= lastStep) {
+                if (step > Vector3.Distance(current.min, current.max) * 1e-6) {
+                    frameOn(box);
+                    return box;
+                }
+
+                return current;
+            }
+
+            lastStep = step;
             current = next;
         }
     }

@@ -9678,6 +9678,8 @@ export class UpdateManager implements Manager {
     // @internal
     framing: GraphFraming | undefined;
     // @internal
+    framingKept: (() => boolean) | null;
+    // @internal
     frozenListEpoch(): number | null;
     getRenderFrameCount(): number;
     glideToCleared(nodes: readonly Node_2[]): void;

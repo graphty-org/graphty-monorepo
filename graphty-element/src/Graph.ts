@@ -2155,6 +2155,7 @@ export class Graph implements GraphContext {
         this.updateManager.spreadDraft = () => {
             this.spreadWhenStill();
         };
+        this.updateManager.framingKept = () => sessionDataOf(this.session).draftKeepsCamera();
         this.updateManager.annotationMeshes = () => this.#annotations?.placedMeshes ?? [];
         this.updateManager.picturesLoading = () =>
             this.#annotations?.isLoading === true || this.renderManager.shaderPicturePending();

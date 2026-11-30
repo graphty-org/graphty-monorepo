@@ -1,8 +1,8 @@
 /**
  * The table's rows with issues on the REAL graphty-element, with the airline sample: the `id`
  * header is its key glyph and name with no role pill; "With issues" narrows the Nodes table to the
- * one row its case variant is on, BRISTOL, drawn in the warning's tint; "Ignore all" on the
- * header's hover clears the warning, and Undo brings it back. An edge file whose unknown node is
+ * one row its case variant is on, BRISTOL, drawn in the warning's tint; Ignore in the header's
+ * menu clears the warning, and Undo brings it back. An edge file whose unknown node is
  * only ever a target carries its warning on the target column, and only the target cell is tinted.
  * Every assertion reads what the element reports or what the table draws from it.
  */
@@ -65,7 +65,7 @@ describe("the table's rows with issues", () => {
         await page.viewport(1366, 900);
     });
 
-    it("shows BRISTOL alone with issues, and Ignore all clears the warning until Undo", async () => {
+    it("shows BRISTOL alone with issues, and Ignore clears the warning until Undo", async () => {
         const session = await openAirlines();
         await userEvent.keyboard("{Shift>}T{/Shift}");
         const dock = await screen.findByRole("region", { name: "Table" });
@@ -89,11 +89,19 @@ describe("the table's rows with issues", () => {
             assert.deepEqual(tinted, ["BRISTOL"], "its affected cell is tinted");
         });
 
-        const warning = page
-            .elementLocator(headerCell(dock, "city"))
-            .getByRole("img", { name: "Issues in city", exact: true });
-        await userEvent.hover(warning);
-        await userEvent.click(page.getByRole("button", { name: "Ignore all issues in city", exact: true }));
+        // Each of the column's issues is ignored from the header's menu.
+        while (session.data.issues().length > 0) {
+            const left = session.data.issues().length;
+            await userEvent.click(
+                page
+                    .elementLocator(headerCell(dock, "city"))
+                    .getByRole("button", { name: "Options for city", exact: true }),
+            );
+            await userEvent.click(page.getByRole("menuitem", { name: "Ignore", exact: true }).first());
+            await waitFor(() => {
+                assert.isBelow(session.data.issues().length, left);
+            });
+        }
         await waitFor(() => {
             assert.isNull(within(headerCell(dock, "city")).queryByRole("img", { name: "Issues in city" }));
             assert.lengthOf(session.data.issues(), 0);

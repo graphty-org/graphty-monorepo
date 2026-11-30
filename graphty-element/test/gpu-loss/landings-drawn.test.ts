@@ -134,10 +134,26 @@ describe("GPU landings as drawn", () => {
             const pairs = PAIRS.filter((pair) => !pair.includes("n0"));
             assert.strictEqual(session.data.snapshot().edgeCount, pairs.length, "n0's edges went with it");
             await landed(graph);
-            assertGoodFrames(
-                await checkDrawnFrames(graph, ids, pairs, 20),
-                `${String(maxInFlight)} in flight after a removal`,
+            // Counted by the landings drawn, not by how far they move a node: the removal only nudges an arrangement
+            // that has nearly settled, and the motion it sets off dies away within about twenty landings, so a frame
+            // drawing a landing may move no node 0.25 px (issue #10775). A landing copied over the wrong rows puts
+            // nodes on each other's places however little it moves them.
+            let published = layoutOf(graph).landedBatchesPublished;
+            let landingFrames = 0;
+            const drewLanding = (): boolean => {
+                const now = layoutOf(graph).landedBatchesPublished;
+                const drew = now > published;
+                published = now;
+                landingFrames += drew ? 1 : 0;
+                return drew;
+            };
+            const afterRemoval = await checkDrawnFrames(graph, ids, pairs, 20, { counts: drewLanding });
+            const what = `${String(maxInFlight)} in flight after a removal`;
+            assertGoodFrames(afterRemoval, what, 1);
+            assert.isAtLeast(
+                landingFrames,
                 20,
+                `${what}: frames drawing a new landing: ${describeFrames(afterRemoval)}`,
             );
             // undo stops the layout and puts back the arrangement the history holds (design/undo/undo-design.md
             // section 6.2): no batch in flight at the undo may land on the rows it brought back

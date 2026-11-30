@@ -11,19 +11,14 @@ import { type RecentProject, useRecentProjects } from "./recent";
 import { sizeWords, whenWords } from "./words";
 
 /**
- * A Recent projects row's menu: Open, and Remove from this browser (a browser-kept project) or
- * Remove from list (a remembered file).
+ * A Recent projects row's menu: Remove from this browser (a browser-kept project) or Remove from
+ * list (a remembered file). Opening is the row's own click, so it is not here too.
  * @param props - Component props
  * @param props.entry - The entry
- * @param props.onOpen - Opens it, as a tap on the row does
  * @param props.onRemove - Removes it; a browser-kept project asks first
  * @returns The menu
  */
-function RowMenu({
-    entry,
-    onOpen,
-    onRemove,
-}: Readonly<{ entry: RecentProject; onOpen: () => void; onRemove: () => void }>): React.JSX.Element {
+function RowMenu({ entry, onRemove }: Readonly<{ entry: RecentProject; onRemove: () => void }>): React.JSX.Element {
     return (
         <Menu position="bottom-end" withinPortal>
             <Menu.Target>
@@ -32,7 +27,6 @@ function RowMenu({
                 </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-                <Menu.Item onClick={onOpen}>Open</Menu.Item>
                 <Menu.Item onClick={onRemove}>
                     {entry.stored === true ? "Remove from this browser" : "Remove from list"}
                 </Menu.Item>
@@ -197,9 +191,6 @@ export function RecentProjects({
                         menu: (
                             <RowMenu
                                 entry={entry}
-                                onOpen={() => {
-                                    open(entry);
-                                }}
                                 onRemove={() => {
                                     if (entry.stored === true) {
                                         setRemoving(entry);

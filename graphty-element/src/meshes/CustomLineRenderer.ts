@@ -756,17 +756,17 @@ void main(void) {
 
     /**
      * Give a curve run's mesh (`curveRun`) the template a slot draws a whole curve from: {@link MAX_PIECES} (the most pieces a curve is cut into)
-     * copies of the join template, each vertex carrying its copy's number. Done once, when its batch's first curve is
-     * placed (`EdgeLineBatch.placeCurve`); a batch of straight lines keeps the one-piece template.
-     * ponytail: never shrinks back when the batch's last curve leaves; shrink it if straight batches that once held a
-     * curve cost too many vertices.
+     * copies of the join template, each vertex carrying its copy's number. Done when its batch's first curve is
+     * placed (`EdgeLineBatch.placeCurve`); a batch of straight lines keeps the one-piece template, and a batch whose
+     * last curve left goes back to it (`copies` 1, `EdgeLineBatch.flush`, #10423).
      * @param mesh - A mesh from {@link CustomLineRenderer.createJoinedLineMesh} with `curveRun`.
+     * @param copies - How many copies: {@link MAX_PIECES}, or 1 for the one-piece template.
      */
-    static setCurveTemplate(mesh: Mesh): void {
+    static setCurveTemplate(mesh: Mesh, copies = MAX_PIECES): void {
         const positions: number[] = [];
         const pieces: number[] = [];
         const indices: number[] = [];
-        for (let k = 0; k < MAX_PIECES; k++) {
+        for (let k = 0; k < copies; k++) {
             positions.push(...JOIN_TEMPLATE_POSITIONS);
             for (let v = 0; v < JOIN_TEMPLATE_VERTICES; v++) {
                 pieces.push(k);

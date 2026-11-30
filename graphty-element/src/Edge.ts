@@ -111,6 +111,9 @@ const EDGE_LABEL_LOCATION: AttachPosition = "center";
 /** How far an edge's own label sits from the middle of the line when its block does not say. */
 const EDGE_LABEL_OFFSET = 0;
 
+/** The pair `Edge.drawnEnds` fills for the edge being placed, so placing an edge allocates none. */
+const DRAWN_ENDS: EdgePosition = { src: { x: 0, y: 0, z: 0 }, dst: { x: 0, y: 0, z: 0 } };
+
 /**
  * Where an edge's external label (`xlabel`) hangs from the line's middle when its block does not say and no layout
  * placed it: up and left, its lower right corner on the middle, the first place Graphviz's lib/label/xlabels.c tries.
@@ -1564,6 +1567,16 @@ export class Edge {
     }
 
     /**
+     * Whether this edge's line is drawn from a shared batch: {@link Edge.drawnLine} is not null. Asked without
+     * measuring the line, which `drawnLine` does: a 2D/3D switch asks it of every edge (issue #10226).
+     * @returns True when a batch draws the line.
+     * @internal
+     */
+    get drawnInBatch(): boolean {
+        return this.pulled !== null || this.lineBatch !== null;
+    }
+
+    /**
      * What this edge's line is drawn as, when it is drawn from a shared batch.
      *
      * THE ONLY READING OF A BATCHED LINE THERE IS. A line drawn as a thin instance has no mesh of
@@ -2008,11 +2021,33 @@ export class Edge {
     /**
      * Where the running layout puts this edge, or nowhere without one. An edge the layout's working
      * graph hides runs straight between its ends.
+     * @param drawn - Where both ends' nodes are drawn, when both are `Node`s drawn from their rows ({@link drawnEnds}).
      * @returns The position, or undefined.
      */
-    private laidOutPosition(): EdgePosition | undefined {
+    private laidOutPosition(drawn?: EdgePosition): EdgePosition | undefined {
         const engine = this.context.getLayoutManager().layoutEngine;
-        return engine === undefined ? undefined : layoutEngineInternals.edgePositionOf(engine, this);
+        return engine === undefined ? undefined : layoutEngineInternals.edgePositionOf(engine, this, drawn);
+    }
+
+    /**
+     * Where the edge's two nodes are drawn, for {@link laidOutPosition} to answer an engine that lays edges at
+     * their nodes' rows: only when both ends are `Node`s drawn from their own rows. A group is drawn set back
+     * behind its row, so an edge to one asks the engine.
+     * @param srcPos - The source node's drawn position.
+     * @param dstPos - The target node's drawn position.
+     * The pair is shared by every edge: `followLayout` copies both ends out of it (`laidEnd`) before anything else
+     * places an edge.
+     * @param rows - Whether some row is drawn with no `Node`, so an end may be read from its row.
+     * @returns The ends, or undefined.
+     */
+    private drawnEnds(srcPos: Vector3, dstPos: Vector3, rows: boolean): EdgePosition | undefined {
+        if (rows || this.srcNode.isDrawnAsGroup || this.dstNode.isDrawnAsGroup) {
+            return undefined;
+        }
+
+        DRAWN_ENDS.src = srcPos;
+        DRAWN_ENDS.dst = dstPos;
+        return DRAWN_ENDS;
     }
 
     /**
@@ -2075,7 +2110,7 @@ export class Edge {
         const stats = this.context.getStatsManager();
         stats.startMeasurement("Edge.update");
         try {
-            this.followLayout(srcPos, dstPos);
+            this.followLayout(srcPos, dstPos, this.drawnEnds(srcPos, dstPos, rows));
         } finally {
             stats.endMeasurement("Edge.update");
         }
@@ -2085,12 +2120,13 @@ export class Edge {
      * Draw the edge where the layout puts it: the measured part of `update`.
      * @param srcPos - The source end's position this frame.
      * @param dstPos - The target end's position this frame.
+     * @param drawn - Both ends where their nodes are drawn, when both are `Node`s drawn from their rows.
      */
-    private followLayout(srcPos: Vector3, dstPos: Vector3): void {
+    private followLayout(srcPos: Vector3, dstPos: Vector3, drawn: EdgePosition | undefined): void {
         // before the route is read below: a pulled line the layout's map now arcs leaves its batch here, so this
         // placement lays the arc (and its caps), not the straight line it was
         this.followRoute();
-        const lnk = this.laidOutPosition();
+        const lnk = this.laidOutPosition(drawn);
         if (!lnk) {
             this.endsMoving = false;
             return;
@@ -2698,12 +2734,21 @@ export class Edge {
             return;
         }
 
+        const drawnBefore = this.drawnStyle;
         this.meshKey = meshKey;
         this.drawnStyle = style;
 
         // Invalidate position cache to force edge redraw with new style
         this._lastSrcPos = null;
         this._lastDstPos = null;
+
+        // The same look, its batch gone with the mesh cache (a 2D/3D switch): the line takes a slot
+        // in the batch the cache now hands out, and nothing else is built again. With no text to
+        // place against the new caps and the same look, the content has nothing to change.
+        if (meshDisposed && sameGeometry && this.moveLine(style, drawnBefore)) {
+            return;
+        }
+
         // PHASE 5: Dispose pattern lines or solid lines appropriately
         this.releaseLine();
 
@@ -2744,6 +2789,72 @@ export class Edge {
         // Every mesh above is new, so whatever the visibility mask said about this edge has to be
         // said again -- otherwise a restyle silently puts a filtered-out edge back on screen.
         this.applyRenderState();
+    }
+
+    /**
+     * Move a plain straight line whose batch the mesh cache disposed (a 2D/3D switch clears it) to
+     * the batch the cache builds for the same look now, build its end caps again and show or park it
+     * as the edge is drawn or hidden: what the full
+     * rebuild in {@link Edge.paintFrom} does for such a line, without releasing slots of a batch that
+     * is gone or reading the style's route, outline, gradient and strands again (issue #10226). At
+     * 10,000 nodes the switch rebuilt 20,000 lines in full before its first frame.
+     * @param style - The look, the one the line was drawn in.
+     * @param drawnBefore - The look the edge was drawn in before this paint.
+     * @returns True when the line was moved; false, having changed nothing, when it must be rebuilt.
+     */
+    private moveLine(style: EdgeStyleConfig, drawnBefore: EdgeStyleConfig | null): boolean {
+        const old = this.lineBatch;
+        const width = style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH;
+        if (
+            old?.mesh.isDisposed() !== true ||
+            this.lineSlots.length !== 1 ||
+            this.lineIsCurve ||
+            width <= 0 ||
+            flavorOf(style) !== "plain" ||
+            this.effectRuns.size > 0 ||
+            !this.drawsPlainLine()
+        ) {
+            return false;
+        }
+
+        // The caps first, as the full rebuild makes them: the first cap builds the caps' batch and the
+        // first line the lines' batch, and the order they are built in is the order they are drawn in,
+        // so a line moved before its caps blended over them otherwise. If the line cannot move after
+        // all, the full rebuild makes the caps again.
+        for (const cap of [this.arrowCap, this.arrowTailCap]) {
+            if (cap && !cap.isDisposed()) {
+                cap.dispose();
+            }
+        }
+
+        this.arrowCap = this.createEndCap(style, "arrowHead");
+        this.arrowTailCap = this.createEndCap(style, "arrowTail");
+
+        const next = EdgeMesh.lineBatch(
+            this.context.getMeshCache(),
+            { styleId: this.meshKey, width, color: style.line?.color ?? "#FFFFFF" },
+            style,
+            this.context.getScene(),
+            false,
+            true,
+        );
+        // a curve takes its slot when it is first placed (`createLine`, `takeLineSlot`)
+        if (next === null || (next.drawsCurves && EdgeMesh.pullsCurve(style, this.isLoop, this.route))) {
+            return false;
+        }
+
+        this.lineBatch = next;
+        this.lineSlots = [next.acquire(this)];
+        this.mesh = next.mesh;
+        this.colorLine(style);
+        this.lineStatic = null;
+        // With no text to place against the new caps and the same look, the content has nothing to change.
+        if (this.label !== null || this.xlabelLabel !== null || !sameStyle(style, drawnBefore)) {
+            this.syncContent(style, true);
+        }
+
+        this.applyRenderState();
+        return true;
     }
 
     /**

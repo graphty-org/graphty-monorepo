@@ -386,14 +386,11 @@ describe("the options form", () => {
                 ],
                 { rows: [["height", "width"]] },
             );
-            const names = [...document.querySelectorAll(".ws-option-name")].map((n) => n.textContent);
-            assert.sameMembers(names, ["Height", "Width", "Gap"]);
-            assert.strictEqual(names.indexOf("Width"), names.indexOf("Height") + 1, "Width right after Height");
-            const line = (name: string): Element | null | undefined =>
-                screen.getByRole("spinbutton", { name: new RegExp(`^${name}(,|$)`) }).closest(".ws-option-row")
-                    ?.parentElement;
-            assert.strictEqual(line("Height"), line("Width"), "one row holds both");
-            assert.notStrictEqual(line("Gap"), line("Height"));
+            const box = (name: string): DOMRect =>
+                screen.getByRole("spinbutton", { name: new RegExp(`^${name}(,|$)`) }).getBoundingClientRect();
+            assert.strictEqual(box("Height").top, box("Width").top, "one line holds both");
+            assert.isBelow(box("Height").left, box("Width").left, "Width right after Height");
+            assert.isBelow(box("Gap").bottom, box("Height").top, "Gap on a line of its own, before the row");
         });
     });
 

@@ -69,6 +69,18 @@ const DEFAULT_LAYER_MASK = 0x0fffffff;
 /** The Babylon rendering group a label drawn on top uses: after every other, depth cleared. */
 export const ON_TOP_RENDERING_GROUP = 2;
 
+/** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
+const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
+
+/**
+ * A scene's label planes, every one made and not yet disposed, pickable or not.
+ * @param scene - The scene.
+ * @returns The planes, or undefined when the scene has made none.
+ */
+export function labelPlanesOf(scene: Scene): ReadonlySet<Mesh> | undefined {
+    return labelPlanes.get(scene);
+}
+
 /** The line height a label is drawn at when its style names none. */
 const DEFAULT_LINE_HEIGHT = 1.2;
 
@@ -999,7 +1011,14 @@ export class RichTextLabel {
                 if (this.mesh && camera) {
                     // `visibility`, not `isVisible` or `setEnabled`: those are the declutter's and the
                     // visibility mask's switches, and a label hidden for its size is neither.
-                    this.mesh.visibility = this.tooSmall(camera) ? 0 : 1;
+                    const visibility = this.tooSmall(camera) ? 0 : 1;
+                    const shows = visibility === 1 && this.mesh.visibility === 0;
+                    this.mesh.visibility = visibility;
+                    // The texture sweep ran before this in the frame and skipped the label as hidden: fit it
+                    // now, or it is drawn at the zoom it was last fitted for until the camera moves (#10737).
+                    if (shows) {
+                        this.fitTextureToScreen(camera);
+                    }
                 }
             });
         }
@@ -1684,6 +1703,9 @@ export class RichTextLabel {
         const texture = new LabelTexture(`richTextTexture_${this.id}`, canvas, this.scene);
         this.texture = texture;
         texture.sink = (shown) => this.drawInAtlas(texture, shown);
+        texture.painter = (ctx, width, height) => {
+            this.paint(ctx, width, height);
+        };
 
         // Nothing uses the texture yet; see LabelBatch (issue #2762).
         giveAlphaQuietly(this.scene, texture);
@@ -1697,8 +1719,8 @@ export class RichTextLabel {
     /**
      * Draw the label from the scene's label atlas, in one draw with every other such label, when its
      * texture is shrunk for its size on screen and nothing about it needs a material of its own: it
-     * is not animated or depth-faded, not drawn on top, and faces the camera (issue #10230). Any
-     * other label draws its own plane, as before.
+     * is not animated or depth-faded, not drawn on top, faces the camera (issue #10230) and its
+     * plane is switched on (issue #10689). Any other label draws its own plane, as before.
      * @param texture - The label's texture.
      * @param shown - What the texture would upload.
      * @returns True when the atlas took the upload.
@@ -1707,6 +1729,7 @@ export class RichTextLabel {
         const { mesh, options } = this;
         const drawable =
             mesh !== null &&
+            mesh.isEnabled() &&
             texture === this.texture &&
             texture.shrunk &&
             texture.samplingMode === Texture.BILINEAR_SAMPLINGMODE &&
@@ -1819,9 +1842,12 @@ export class RichTextLabel {
             return;
         }
 
-        const ctx = this.texture.getContext() as unknown as CanvasRenderingContext2D;
-        const { width } = this.texture.getSize();
-        const { height } = this.texture.getSize();
+        // Painted whole here, so a drawing whose pixels were let go is not painted again first (LabelTexture).
+        const { texture } = this;
+        const ctx = (texture instanceof LabelTexture
+            ? texture.blankContext()
+            : texture.getContext()) as unknown as CanvasRenderingContext2D;
+        const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
         if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);
@@ -2491,6 +2517,15 @@ export class RichTextLabel {
         );
 
         this.mesh.material = this.material;
+        const plane = this.mesh;
+        let planes = labelPlanes.get(this.scene);
+        if (planes === undefined) {
+            planes = new Set();
+            labelPlanes.set(this.scene, planes);
+        }
+
+        planes.add(plane);
+        plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
         // stops a click as it always has: a click on it reaches no node behind it. A node's own
@@ -2498,6 +2533,16 @@ export class RichTextLabel {
         if (this.options.closeButton) {
             this.unmarkClose = markCloseLabel(this.mesh, () => this.closeBounds);
         }
+
+        // A plane switched off (its node hidden) is drawn nowhere, so the atlas lets it go, as it never takes one that
+        // starts switched off; switched on again, the label is uploaded again, to the atlas or its own texture (#10689).
+        this.mesh.onEnabledStateChangedObservable.add((enabled) => {
+            if (!enabled) {
+                this.leaveAtlas();
+            } else if (this.texture instanceof LabelTexture && this.texture.shrunk && !this.uploadHeld) {
+                uploadPremultiplied(this.texture);
+            }
+        });
 
         this.mesh.billboardMode = this.billboard();
         // Turned in its own plane, which faces the camera: clockwise on screen is a negative turn about z.

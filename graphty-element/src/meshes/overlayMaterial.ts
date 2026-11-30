@@ -1,7 +1,9 @@
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
 import type { Material } from "@babylonjs/core/Materials/material.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
@@ -47,8 +49,11 @@ const BEHIND_SHARE = 0.1;
 /*
  * Moved along the line from the eye, so the vertex lands on the same pixel and only its depth changes: to the plane
  * through the node's middle square to the line from the eye, plus BEHIND_SHARE of its reach. A vertex behind the eye
- * is left alone. The eye is the view matrix's inverse translation. A triangle with every vertex on or behind that
- * plane lies on or behind it, so no fragment of the halo comes in front of the rings.
+ * is left alone, and so is every vertex of a halo the near plane may cut (graphty_haloNear: the near plane's distance,
+ * the sign that turns view z into distance ahead, and the source's bounding radius): the near plane clips a vertex
+ * where it is, and one moved behind the node, or a moved neighbor of a clipped one, would draw halo the near plane
+ * cuts away (issue #10735). The eye is the view matrix's inverse translation. A triangle with
+ * every vertex on or behind that plane lies on or behind it, so no fragment of the halo comes in front of the rings.
  */
 const PUSH_GLSL = `#ifndef MULTIVIEW
 {
@@ -58,7 +63,9 @@ const PUSH_GLSL = `#ifndef MULTIVIEW
     float haloMidAt = length(haloLine);
     float haloAt = dot(worldPos.xyz - haloEye, haloLine) / haloMidAt;
     float haloBehind = haloMidAt + ${String(BEHIND_SHARE)} * distance(worldPos.xyz, haloMid);
-    if (haloAt > 0.0 && haloAt < haloBehind) {
+    float haloReach = graphty_haloNear.z * max(length(finalWorld[0].xyz), max(length(finalWorld[1].xyz), length(finalWorld[2].xyz)));
+    float haloAhead = (view * vec4(haloMid, 1.0)).z * graphty_haloNear.y - haloReach;
+    if (haloAt > 0.0 && haloAt < haloBehind && haloAhead >= graphty_haloNear.x) {
         gl_Position = viewProjection * vec4(haloEye + (worldPos.xyz - haloEye) * (haloBehind / haloAt), 1.0);
     }
 }
@@ -74,7 +81,9 @@ const PUSH_WGSL = `#ifndef MULTIVIEW
     let haloMidAt = length(haloLine);
     let haloAt = dot(worldPos.xyz - haloEye, haloLine) / haloMidAt;
     let haloBehind = haloMidAt + ${String(BEHIND_SHARE)} * distance(worldPos.xyz, haloMid);
-    if (haloAt > 0.0 && haloAt < haloBehind) {
+    let haloReach = uniforms.graphty_haloNear.z * max(length(finalWorld[0].xyz), max(length(finalWorld[1].xyz), length(finalWorld[2].xyz)));
+    let haloAhead = (scene.view * vec4f(haloMid, 1.0)).z * uniforms.graphty_haloNear.y - haloReach;
+    if (haloAt > 0.0 && haloAt < haloBehind && haloAhead >= uniforms.graphty_haloNear.x) {
         vertexOutputs.position = scene.viewProjection * vec4f(haloEye + (worldPos.xyz - haloEye) * (haloBehind / haloAt), 1.0);
     }
 }
@@ -115,6 +124,41 @@ class HaloBehindMiddle extends MaterialPluginBase {
      */
     override isCompatible(): boolean {
         return true;
+    }
+
+    /**
+     * The near plane uniform.
+     * @returns The uniforms.
+     */
+    override getUniforms(): { ubo: { name: string; size: number; type: string }[]; vertex: string } {
+        return {
+            ubo: [{ name: "graphty_haloNear", size: 3, type: "vec3" }],
+            // for an engine without uniform buffers; with them, Babylon declares it in the material's block
+            vertex: "uniform vec3 graphty_haloNear;",
+        };
+    }
+
+    /**
+     * Write the near plane, the view's handedness and the halo source's bounding radius: a halo the near plane may
+     * cut is left where it is.
+     * @param uniformBuffer - The material's buffer.
+     * @param scene - The scene.
+     * @param _engine - The engine.
+     * @param subMesh - The submesh drawn.
+     */
+    override bindForSubMesh(
+        uniformBuffer: UniformBuffer,
+        scene: Scene,
+        _engine: AbstractEngine,
+        subMesh: SubMesh,
+    ): void {
+        uniformBuffer.updateFloat3(
+            "graphty_haloNear",
+            scene.activeCamera?.minZ ?? 0,
+            scene.useRightHandedSystem ? -1 : 1,
+            subMesh.getMesh().getBoundingInfo().boundingSphere.radius,
+            "",
+        );
     }
 
     /**

@@ -1157,6 +1157,8 @@ export class Edge {
     // @internal
     batchEndRow(end: "source" | "target"): number;
     // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
+    // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
     dispose(): void;

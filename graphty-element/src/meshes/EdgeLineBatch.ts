@@ -950,6 +950,10 @@ export class EdgeLineBatch {
         const count = this.meetings === 0 ? RECTANGLE_INDEX_COUNT : JOIN_TEMPLATE_INDICES.length;
         if (sub.indexCount !== count) {
             sub.indexCount = count;
+            // Drawing part of the indices makes the sub-mesh no longer "global", and a sub-mesh that is not answers
+            // its own box, which nothing ever computed: a transparent pass sorting by it read undefined. It answers
+            // the mesh's box, as it did while global.
+            sub.setBoundingInfo(this.mesh.getBoundingInfo());
         }
     }
 

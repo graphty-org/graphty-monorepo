@@ -1188,12 +1188,22 @@ export class Edge {
      * which of the two an edge is, and every write below is routed through it.
      *
      * Read before the first style pass paints this edge, it builds the line from the placeholder paint
-     * the edge was constructed with (see {@link Edge.placeholder}).
+     * the edge was constructed with.
      * @returns The line's mesh.
      */
     get mesh(): AbstractMesh | PatternedLineMesh {
         this.buildPlaceholder();
         return this.#mesh;
+    }
+
+    /**
+     * The line's mesh when one is built, without building the placeholder: for teardown, which must not build a line
+     * (and resolve both ends) only to dispose it. Undefined for an edge that has drawn nothing yet.
+     * @returns The built line's mesh, or undefined.
+     * @internal
+     */
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined {
+        return this.placeholder === null ? this.#mesh : undefined;
     }
 
     /**
@@ -1616,6 +1626,7 @@ export class Edge {
      * @internal
      */
     get drawnInBatch(): boolean {
+        this.buildPlaceholder();
         return this.pulled !== null || this.lineBatch !== null;
     }
 
@@ -1643,6 +1654,8 @@ export class Edge {
         centre: Vector3;
         pattern: JoinedPatternKind | null;
     } | null {
+        // read before the first paint, the line is the placeholder's, as `mesh` builds it
+        this.buildPlaceholder();
         if (this.pulled) {
             let src = this.endPosition("source");
             let dst = this.endPosition("target");
@@ -1760,6 +1773,7 @@ export class Edge {
      * @returns The points, in order along the curve, as fresh vectors.
      */
     get drawnCurve(): Vector3[] | null {
+        this.buildPlaceholder();
         const path = this.pulled?.path ?? null;
         if (path !== null) {
             // a pulled curve's points, as its pieces place them (`meshes/pulledCurve.ts`), in the floats the card
@@ -2039,7 +2053,7 @@ export class Edge {
     /** Build the placeholder this edge was constructed with, when it has drawn nothing yet (see `placeholder`). */
     private buildPlaceholder(): void {
         const style = this.placeholder;
-        if (style === null) {
+        if (style === null || this.disposed) {
             return;
         }
 
@@ -4692,10 +4706,9 @@ export class Edge {
         edgeDrawChanges.count++;
 
         // An edge disposed before its first paint built nothing, so it has no line or cap to hand back. Reading
-        // `mesh` here would build the placeholder only to dispose the batch every edge of that look shares.
-        const built = this.placeholder === null;
-        this.placeholder = null;
-        if (built) {
+        // `mesh` here would build the placeholder only to dispose the batch every edge of that look shares. The
+        // placeholder stays, so it still answers as unbuilt, and `buildPlaceholder` never builds a disposed edge.
+        if (this.placeholder === null) {
             this.releaseLine();
         }
 

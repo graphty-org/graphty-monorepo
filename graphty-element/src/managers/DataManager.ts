@@ -301,8 +301,10 @@ function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set
         // A line drawn as a slot in a shared batch (instanced, or one plain mesh on a software
         // renderer) points `edge.mesh` at the batch, which still draws every other edge in it: the batch disposes itself with its last slot. Arrowheads
         // are always such slots (ArrowCap), so they own no mesh here.
-        if (!(edge.mesh instanceof AbstractMesh && (edge.mesh.hasThinInstances || isEdgeLineBatchMesh(edge.mesh)))) {
-            add(edge.mesh);
+        // An edge that has drawn nothing yet has no line to collect, and reading `mesh` would build one.
+        const mesh = edge.builtMesh;
+        if (!(mesh instanceof AbstractMesh && (mesh.hasThinInstances || isEdgeLineBatchMesh(mesh)))) {
+            add(mesh);
         }
     }
 }

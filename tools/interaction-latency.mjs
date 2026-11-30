@@ -456,7 +456,7 @@ function record(results, tier, history, smoke) {
  */
 export function latencyRows(lines) {
     const worst = new Map();
-    for (const l of lines.filter(measured)) {
+    for (const l of lines.filter((l) => measured(l))) {
         const name = `${l.tier} | ${l.cell.slice(l.cell.lastIndexOf(" | ") + 3)}`;
         worst.set(name, Math.max(worst.get(name) ?? 0, l.p95Ms));
     }

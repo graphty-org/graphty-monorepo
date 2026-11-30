@@ -791,6 +791,40 @@ describe("marks on model nodes", () => {
         assert.strictEqual(glowing.right, 0, "node b, the same model, does not");
     });
 
+    it("keeps one model node's glow while another node of the same model is selected and deselected (#10683)", async () => {
+        const element = await mount(600, 300);
+        await drawModel(element, "glb", [
+            { id: "a", x: -1 },
+            { id: "b", x: 1 },
+        ]);
+        element.graph.zoomToFit();
+        await element.session.styles.add({
+            name: "glow a",
+            target: "node",
+            selector: { match: "ids", nodes: ["a"] },
+            set: { "node.glow": "#ff00ff" },
+        });
+        const glowOnly = countIn(await readFrame(element), MAGENTA);
+        assert.isAbove(glowOnly.left, 50, "node a glows");
+
+        // Each look is its own outline layer, and both nodes' instances share the model's meshes.
+        assert.isTrue(element.graph.selectNode("b"));
+        const both = await readFrame(element);
+        assert.isAbove(countIn(both, MARK).right, 50, "the selected node b is marked");
+        assert.isAbove(countIn(both, MAGENTA).left, glowOnly.left * 0.8, "node a still glows while b is selected");
+        assert.strictEqual(countIn(both, MARK).left, 0, "b's selection band rings b alone, not a as well");
+
+        element.graph.deselectNode();
+        const after = await readFrame(element);
+        assert.strictEqual(countIn(after, MARK).right, 0, "b's mark goes with its selection");
+        assert.isAbove(countIn(after, MAGENTA).left, glowOnly.left * 0.8, "node a still glows once b is deselected");
+
+        assert.isTrue(element.graph.selectNode("b"));
+        const again = await readFrame(element);
+        assert.isAbove(countIn(again, MARK).right, 50, "b is marked again");
+        assert.isAbove(countIn(again, MAGENTA).left, glowOnly.left * 0.8, "node a still glows when b is reselected");
+    });
+
     it("draws marks of a dozen colors with at most eight outline layers, every node still marked", async () => {
         const element = await mount(600, 300);
         const ids = Array.from({ length: 12 }, (_, i) => `n${String(i)}`);
@@ -814,10 +848,12 @@ describe("marks on model nodes", () => {
         assert.strictEqual(layers.length, 8, "eight layers, the most a scene holds");
         for (const id of ids) {
             const mesh = element.graph.getNodeMesh(id);
-            assert.isAbove(
-                Number(mesh?.instancedBuffers.instanceSelectionId ?? 0),
-                0,
-                `${id} is marked by one of them`,
+            assert.isNotNull(mesh);
+            // Each layer sets the instance ids for its own pass only (#10683), so ask the layers.
+            assert.strictEqual(
+                layers.filter((layer) => layer.hasMesh(mesh)).length,
+                1,
+                `${id} is marked by exactly one of them`,
             );
         }
     });

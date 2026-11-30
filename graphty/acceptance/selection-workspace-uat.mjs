@@ -1470,7 +1470,13 @@ const analyzeList = async (page) => {
     await page.getByRole("button", { name: "Settings for Leiden" }).click();
     const panel = page.locator('[data-settings="leiden"]');
     await panel.waitFor();
-    await v.type(panel.getByLabel("Seed", { exact: true }), "7");
+    // Seed is not a key option, so it sits behind the pop-over's "..." (More settings).
+    await page
+        .locator("[data-popout-id]")
+        .filter({ has: panel })
+        .getByRole("button", { name: "More settings", exact: true })
+        .click();
+    await v.type(page.locator('[data-settings-more="leiden"]').getByLabel("Seed", { exact: true }), "7");
     await page.getByRole("button", { name: "Run Leiden" }).click();
     // Waits for the run to end however it ends, so a run that fails says why instead of waiting forever.
     const ended = await page.waitForFunction(() => {

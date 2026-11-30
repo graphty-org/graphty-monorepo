@@ -1257,6 +1257,13 @@
             "experimental": "file-styles"
         },
         {
+            "channel": "node.chartPlace",
+            "target": "node",
+            "accepts": "enum",
+            "values": ["over", "replace"],
+            "experimental": "file-styles"
+        },
+        {
             "channel": "node.chartValues",
             "target": "node",
             "accepts": "text",
@@ -2158,7 +2165,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ]
         },
         {
@@ -2358,7 +2366,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ]
         },
         {
@@ -2558,7 +2567,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ],
             "experimental": "file-styles"
         },
@@ -2668,7 +2678,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ],
             "experimental": "file-styles"
         },

@@ -245,7 +245,13 @@ export function ExportDialog(): React.JSX.Element {
             case "report":
                 return (
                     <Suspense fallback={null}>
-                        <ReportOutput choices={report} onChange={set.report} onCancel={close} onDone={done} />
+                        <ReportOutput
+                            choices={report}
+                            onChange={set.report}
+                            onCancel={close}
+                            onDone={done}
+                            onSettingsOpen={setSettingsOpen}
+                        />
                     </Suspense>
                 );
             default:

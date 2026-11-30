@@ -167,6 +167,7 @@ export const FILE_STYLE_CHANNELS: ReadonlySet<string> = new Set([
     "node.chartMin",
     "node.chartOffsetX",
     "node.chartOffsetY",
+    "node.chartPlace",
     "node.chartSize",
     "node.chartValues",
     "node.chartWidth",
@@ -381,6 +382,7 @@ export const FILE_STYLE_ARROWS: readonly string[] = Object.freeze([
     "kite",
     "deltoid",
     "open-vee",
+    "hollow-vee",
     "slash",
     "stem",
 ]);

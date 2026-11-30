@@ -289,6 +289,7 @@ import type {
 import {
     AdHocData,
     type ColorScheme,
+    DEFAULT_SELECTION_STYLE,
     defaultXRConfig,
     FetchEdgesFn,
     FetchNeighborEdgesFn,
@@ -416,7 +417,7 @@ import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
 import { TextureCache } from "./models/TextureCache";
-import { keepNodeMeshForDimension, Node, releaseNodeMesh } from "./Node";
+import { keepNodeMeshForDimension, Node, type NodeIdType, nodeInternals, releaseNodeMesh } from "./Node";
 import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
 import { NodeIdTarget } from "./render/NodeIdTarget";
@@ -595,7 +596,7 @@ function placesFraming(state: import("./screenshot/types.js").CameraState): bool
  * @param edge - The edge.
  */
 function disposeEdgeMeshes(edge: Edge): void {
-    if (edge.drawnLine === null && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
+    if (!edge.drawnInBatch && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
         edge.mesh.dispose();
     }
 
@@ -1643,6 +1644,7 @@ export class Graph implements GraphContext {
             batched: this.#batchesDraw,
             objectRows: () => this.#limits.effective.objectRows,
             objectEdges: () => this.#limits.effective.objectEdges,
+            fullDetailTriangleBudget: () => this.#limits.effective.fullDetailTriangleBudget,
             objectCap: (of, wanted, cap) => {
                 this.eventManager.emit("limits-warning", {
                     code: "W_OBJECT_CAP",
@@ -1879,6 +1881,15 @@ export class Graph implements GraphContext {
                 for (const node of dataManagerInternals.builtNodes(this.dataManager)) {
                     node.refreshSelectionOverlay();
                 }
+
+                // a row with no `Node` takes its halo's look from the selection style (`NodeBatches.syncHalo`)
+                this.#nodeBatches?.refreshHalos();
+            }
+
+            // Without the starting rows the selection draws its own halo, which only a `Node` does: the selected rows
+            // with none are given one (`UpdateManager.selectionBuildsNodes`).
+            if (changed("startingRows")) {
+                this.updateManager.invalidateViewMasks();
             }
 
             // A selected edge's halo is drawn from the selection style: redraw it.
@@ -5720,6 +5731,31 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * Every node a halo is drawn around now, by id, with the mesh that draws it: a `Node`'s own halo, or the batch
+     * that draws the halo of a row with no `Node`. A reader counts halos here, the same on both render paths.
+     * @returns The meshes, by node id.
+     * @internal
+     */
+    drawnHalos(): Map<NodeIdType, AbstractMesh> {
+        const halos = new Map<NodeIdType, AbstractMesh>();
+        for (const node of dataManagerInternals.builtNodes(this.dataManager)) {
+            const { halo } = nodeInternals.drawn(node);
+            if (halo !== null && !halo.isDisposed() && halo.isVisible && halo.isEnabled()) {
+                halos.set(node.id, halo);
+            }
+        }
+
+        for (const [row, mesh] of this.#nodeBatches?.haloMeshes() ?? []) {
+            const id = dataManagerInternals.unbuiltAt(this.dataManager, row);
+            if (id !== undefined && !mesh.isDisposed() && mesh.isEnabled()) {
+                halos.set(id, mesh);
+            }
+        }
+
+        return halos;
+    }
+
+    /**
      * The node batches, on the `"batched"` path.
      * @returns The batches, or null.
      * @internal
@@ -5981,6 +6017,14 @@ export class Graph implements GraphContext {
                     edgeEndsChanged: (row) => {
                         this.updateManager.placeEdgesOfRow(row);
                     },
+                    haloOf: (row) =>
+                        Node.rowHalo(
+                            this.dataManager.meshCache,
+                            row.paintedSourceMesh,
+                            row.paint.style.effect?.halo,
+                            this.styles.config.graph.selection ?? DEFAULT_SELECTION_STYLE,
+                            this.getViewMode() === "2d",
+                        ),
                 },
                 this.scene,
             );
@@ -7783,32 +7827,46 @@ export class Graph implements GraphContext {
             }
         } else {
             // The array kept every node's Z through the 2D view; a 3D engine that rebuilt has
-            // published over it, and one that did not left it as it was.
+            // published over it, and one that did not left it as it was. Its walk of every edge
+            // places each edge between its moved ends, so the walk below is left out in 3D: it
+            // found every edge placed (issue #10226).
+            this.updateManager.forceEdgeWalk();
             this.updateManager.redrawArrangement();
         }
 
-        // Now update edges to connect to the updated node positions. Each one aims its own
-        // ray when it needs it, so there is nothing to prime here.
-        for (const edge of this.builtEdges()) {
-            edge.update();
+        // Now update edges to connect to the updated node positions. Each one aims its own ray
+        // when it needs it, so there is nothing to prime here. While a load holds the draw the
+        // redraw leaves the edges, so they are walked here in 3D too.
+        if (twoD || this.dataManager.drawHeld) {
+            for (const edge of this.builtEdges()) {
+                edge.update();
+            }
         }
 
-        if (frame) {
-            // Zoom the camera to fit the nodes. Only the nodes, as the mode switch always has: the
-            // labels are framed by zoom-to-fit, on a data load or a layout change.
-            // Every row with no `Node`, not only those a batch draws: the switch dropped them from
-            // their batches until the next paint, and the row table still holds where each is.
-            const columns = this.updateManager.columnFraming();
-            const box = nodeFramingBox(
-                [...dataManagerInternals.builtNodes(this.dataManager)],
-                this.session.config.framing?.extent,
-                columns === undefined
-                    ? undefined
-                    : { ...columns, rows: dataManagerInternals.unbuiltRows(this.dataManager) },
-            );
-            if (box) {
-                this.camera.zoomToBoundingBox(box.min, box.max, box.spots);
-            }
+        // A framing the next pass takes anyway (the new layout asked for one) replaces this one
+        // before any frame is drawn, so the walk of every node it costs is left out (issue #10226).
+        if (frame && !this.updateManager.framesNextPass()) {
+            this.frameSwitchedNodes();
+        }
+    }
+
+    /**
+     * Zoom the camera to fit the nodes after a 2D/3D switch. Only the nodes, as the mode switch
+     * always has: the labels are framed by zoom-to-fit, on a data load or a layout change. Every
+     * row with no `Node`, not only those a batch draws: the switch dropped them from their batches
+     * until the next paint, and the row table still holds where each is.
+     */
+    private frameSwitchedNodes(): void {
+        const columns = this.updateManager.columnFraming();
+        const box = nodeFramingBox(
+            [...dataManagerInternals.builtNodes(this.dataManager)],
+            this.session.config.framing?.extent,
+            columns === undefined
+                ? undefined
+                : { ...columns, rows: dataManagerInternals.unbuiltRows(this.dataManager) },
+        );
+        if (box) {
+            this.camera.zoomToBoundingBox(box.min, box.max, box.spots);
         }
     }
 
@@ -8094,8 +8152,12 @@ export class Graph implements GraphContext {
         // The node's largest half-extent in the world.
         const extent = node.drawnBoundingBox.extendSize;
         const scale = node.drawnWorldScaling;
+        // In 2D the depth is not scaled with the view (Node.wholeDepthScale) and is not seen: the drawing's plane alone.
         const worldRadius =
-            Math.max(extent.x, extent.y, extent.z) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+            this.getViewMode() === "2d"
+                ? Math.max(extent.x * Math.abs(scale.x), extent.y * Math.abs(scale.y))
+                : Math.max(extent.x, extent.y, extent.z) *
+                  Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
         return this.#screenSpot(
             node.drawnWorldPosition,
             worldRadius,

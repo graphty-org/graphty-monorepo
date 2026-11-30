@@ -37,6 +37,8 @@ import { SelectionOutlineLayer } from "@babylonjs/core/Layers/selectionOutlineLa
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { VertexBuffer } from "@babylonjs/core/Meshes/buffer.js";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 /** The band's fragment shader, by name (Babylon appends "PixelShader"). */
@@ -139,6 +141,8 @@ interface NodeMark {
 interface SceneMarks {
     readonly layers: Map<string, Marked>;
     readonly looks: Map<object, NodeMark>;
+    /** The source meshes of every instance ever marked, whose selection ids a clear takes away. */
+    readonly sources: Set<Mesh>;
 }
 
 const scenes = new WeakMap<Scene, SceneMarks>();
@@ -196,26 +200,79 @@ function unmark(marks: SceneMarks, owner: object): void {
         return;
     }
 
-    const meshes = marked.owners.get(owner) ?? [];
     marked.owners.delete(owner);
     // The layer has no way to forget one mesh: it forgets all of them, and takes the rest back.
     marked.layer.clearSelection();
-    for (const mesh of meshes) {
-        if (!mesh.isDisposed()) {
-            // Clearing deletes the attribute; an instance must still carry one to be drawn.
-            mesh.instancedBuffers[SELECTION_ID] = 0;
-        }
-    }
-
     if (marked.owners.size === 0) {
         marked.layer.dispose();
         marks.layers.delete(key);
-        return;
+    } else {
+        for (const others of marked.owners.values()) {
+            marked.layer.addSelection(others.filter((mesh) => !mesh.isDisposed()));
+        }
     }
 
-    for (const others of marked.owners.values()) {
-        marked.layer.addSelection(others.filter((mesh) => !mesh.isDisposed()));
+    // Clearing takes the selection id off each model's source mesh, which every layer's
+    // instances of that model share: give it back, unmarked, for every layer (#10683).
+    for (const source of marks.sources) {
+        if (source.isDisposed()) {
+            marks.sources.delete(source);
+        } else if (source.instancedBuffers?.[SELECTION_ID] === undefined) {
+            source.registerInstancedBuffer(SELECTION_ID, 1);
+        }
     }
+    paint(marks, undefined);
+}
+
+/**
+ * Set the selection id of every instance of a marked model: nonzero for the nodes one layer
+ * marks, 0 for all others. Every instance of a model is drawn in one batch into every layer's
+ * mask, and the mask takes every nonzero id, so the ids are set for each layer just before it
+ * draws its mask; else a node marked by one layer is ringed by every layer (#10683).
+ * @param marks - The scene's marks.
+ * @param marked - The layer about to draw, or undefined for none (every instance unmarked).
+ */
+function paint(marks: SceneMarks, marked: Marked | undefined): void {
+    // ponytail: walks every instance of every marked model once per layer per frame; per-layer
+    // copies of the source mesh if a scene ever marks thousands of instances.
+    for (const source of marks.sources) {
+        if (source.isDisposed() || source.instancedBuffers?.[SELECTION_ID] === undefined) {
+            continue;
+        }
+        source.instancedBuffers[SELECTION_ID] = 0;
+        for (const instance of source.instances) {
+            instance.instancedBuffers[SELECTION_ID] = 0;
+        }
+    }
+    let id = 1;
+    for (const meshes of marked?.owners.values() ?? []) {
+        for (const mesh of meshes) {
+            if (mesh instanceof InstancedMesh && !mesh.isDisposed()) {
+                mesh.instancedBuffers[SELECTION_ID] = id;
+            }
+        }
+        id++;
+    }
+}
+
+/**
+ * Make a layer for a look, which sets its instances' ids just before it draws its mask.
+ * @param scene - The scene.
+ * @param marks - The scene's marks.
+ * @param key - The look's key.
+ * @param look - The look.
+ * @returns The layer, empty.
+ */
+function makeLayer(scene: Scene, marks: SceneMarks, key: string, look: ModelMarkLook): Marked {
+    const layer = new ModelBandLayer(`graphty-model-mark-${key}`, scene);
+    layer.outlineColor = Color3.FromHexString(look.color.slice(0, 7));
+    layer.outlineThickness = look.thickness;
+    const marked: Marked = { layer, look, owners: new Map() };
+    layer.onBeforeRenderMainTextureObservable.add(() => {
+        paint(marks, marked);
+    });
+    marks.layers.set(key, marked);
+    return marked;
 }
 
 /**
@@ -237,7 +294,7 @@ export function markModelNode(
             return;
         }
 
-        marks = { layers: new Map(), looks: new Map() };
+        marks = { layers: new Map(), looks: new Map(), sources: new Set() };
         scenes.set(scene, marks);
     }
 
@@ -260,15 +317,12 @@ export function markModelNode(
         layerKey = nearestKey(marks, look);
     }
 
-    let marked = marks.layers.get(layerKey);
-    if (marked === undefined) {
-        const layer = new ModelBandLayer(`graphty-model-mark-${key}`, scene);
-        layer.outlineColor = Color3.FromHexString(look.color.slice(0, 7));
-        layer.outlineThickness = look.thickness;
-        marked = { layer, look, owners: new Map() };
-        marks.layers.set(key, marked);
+    const marked = marks.layers.get(layerKey) ?? makeLayer(scene, marks, key, look);
+    for (const mesh of meshes) {
+        if (mesh instanceof InstancedMesh) {
+            marks.sources.add(mesh.sourceMesh);
+        }
     }
-
     marked.owners.set(owner, [...meshes]);
     marks.looks.set(owner, { asked: key, layer: layerKey });
     marked.layer.addSelection([...meshes]);

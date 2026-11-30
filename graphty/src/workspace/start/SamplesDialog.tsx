@@ -1,6 +1,6 @@
-import { SearchInput } from "@graphty/compact-mantine";
+import { SearchInput, SegmentedControl } from "@graphty/compact-mantine";
 import type { DatasetMeta, GeneratorDescriptor } from "@graphty/graphty-element/catalog";
-import { ActionIcon, Chip, Group, Modal, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
 import type { CommandContext } from "../commands/registry";
@@ -35,6 +35,9 @@ import {
     PROGRAMS,
     type SampleCardData,
 } from "./sampleLibrary";
+
+/** The Group line's value for every group. */
+const ALL_GROUPS = "all";
 
 /** Where a picked sample goes: into this project (the {@link addSource} rule), or a new project. */
 type Target = "add" | "separate";
@@ -253,15 +256,17 @@ export function SamplesDialog(): React.JSX.Element {
             >
                 <Stack gap="sm">
                     <SearchInput aria-label="Search samples" placeholder="Search" value={text} onChange={setText} />
-                    <Chip.Group multiple={false} value={group} onChange={setPicked}>
-                        <Group gap={4} role="radiogroup" aria-label="Group">
-                            {["", ...allGroups].map((each) => (
-                                <Chip key={each} value={each} size="xs" variant="light">
-                                    {each === "" ? "All" : each}
-                                </Chip>
-                            ))}
-                        </Group>
-                    </Chip.Group>
+                    <SegmentedControl
+                        label="Group"
+                        value={group === "" ? ALL_GROUPS : group}
+                        data={[
+                            { value: ALL_GROUPS, label: "All" },
+                            ...allGroups.map((each) => ({ value: each, label: each })),
+                        ]}
+                        onChange={(value) => {
+                            setPicked(value === ALL_GROUPS ? "" : value);
+                        }}
+                    />
                     {groups.map((each) => (
                         <section key={each} aria-label={each}>
                             <Text size="xs" fw={600} c="dimmed" mb={4}>

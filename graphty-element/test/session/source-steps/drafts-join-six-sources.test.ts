@@ -6,7 +6,8 @@
  * for seconds per input. And a pick builds only from the step it changes, going on from what the steps
  * before it built, where it used to build every step again. The key-overlap question a pick's new source
  * asks reads the graph its add builds, and the draft's build goes on from that graph, where it used to run
- * the add a second time.
+ * the add a second time. A pick at an earlier card runs no step of a later card that reads nothing the
+ * steps before it read or built: what that card's steps built on their own is copied in.
  */
 
 import { afterEach, assert, describe, it, vi } from "vitest";
@@ -261,6 +262,31 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
         assert.strictEqual(draft.steps()[first].op, "join.edges");
         assert.sameMembers([...new Set(from(first + 1))], [first - 1], "a pick at an earlier step builds from there");
         assert.isAbove(first - 1, 0, "not from the start");
+        // The last card joins two sources no step before it reads: what its steps built on their own is kept,
+        // and copied in after the steps the pick changed, so the pick runs only the steps from its own card to it.
+        const tail = draft.steps().findIndex((row) => row.source === keys.identifiers || row.source === keys.accounts);
+        assert.isAbove(tail, first);
+        const whole = builds.mock.calls.flatMap(([input], at) =>
+            input.steps.length === draft.steps().length ? [[input, builds.mock.results[at].value] as const] : [],
+        );
+        assert.isNotEmpty(whole);
+        for (const [input, result] of whole as (readonly [(typeof whole)[number][0], BuildResult])[]) {
+            assert.strictEqual(result.tail, tail, "the pick copies in the last card's steps");
+            assert.strictEqual(
+                (result.tail ?? input.steps.length) - (result.from ?? 0),
+                tail - (first - 1),
+                "the pick runs the steps from its card's add to the last card, none after",
+            );
+        }
+        // And builds what building every step from nothing builds.
+        const [input, result] = whole.at(-1) as readonly [(typeof whole)[number][0], BuildResult];
+        const copies = vi.mocked(build).mock.calls.at(-1)?.[1] ?? assert.fail("no build");
+        const fresh = build(input, new Map([...copies].map(([k, v]) => [k, structuredClone(v)])));
+        assert.isUndefined(fresh.from, "built from nothing");
+        const { from: _from, tail: _tail, ...kept } = result;
+        assert.deepEqual([...result.nodes.keys()], [...fresh.nodes.keys()], "the nodes in the same order");
+        assert.deepEqual([...result.edges.keys()], [...fresh.edges.keys()], "the edges in the same order");
+        assert.deepEqual(kept, fresh, "the same graph, counts and fates");
 
         draft.dispose();
         session.dispose();

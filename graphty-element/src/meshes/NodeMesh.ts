@@ -822,11 +822,13 @@ export class NodeMesh {
      * A ring's cache key: its kind, the node's style and view, and for a model node its first group, so a node of
      * one style drawn as its shape while its model loads, then as the model, gets a ring round each rather than the
      * shape's round the model.
-     * A solid in a 3D view also gets a ring of its own per node ({@link ownRingSuffix}).
-     * @param kind - The ring's kind ("node-border", "node-outer-border").
+     * A solid in a 3D view also gets a ring of its own per node ({@link ownRingSuffix}), unless `perNode` is false
+     * (a plate of its own flat shape, the same round every node).
+     * @param kind - The ring's kind ("node-border", "node-outer-border", "node-underlay", "node-shadow-0").
      * @param options - The node's mesh options.
      * @param shape - The node's shape block.
      * @param fill - The node's own mesh.
+     * @param perNode - Whether a solid in a 3D view gets a ring of its own per node.
      * @returns The key.
      */
     private static ringKey(
@@ -834,8 +836,21 @@ export class NodeMesh {
         options: NodeMeshOptions,
         shape: NodeStyleConfig["shape"],
         fill: AbstractMesh,
+        perNode = true,
     ): string {
-        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelSuffix(fill)}${ownRingSuffix(shape, options.is2D, fill)}`;
+        const own = perNode ? ownRingSuffix(shape, options.is2D, fill) : "";
+        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelKey(fill)}${own}`;
+    }
+
+    /**
+     * What a cache key of a mesh built round a node's own mesh adds for a model node: its first group, so what is
+     * built round the shape drawn while the model loads is not reused round the model ("" for any other node).
+     * @param fill - The node's own mesh.
+     * @returns The suffix.
+     */
+    static modelKey(fill: AbstractMesh): string {
+        const groups = this.modelGroups(fill);
+        return groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
     }
 
     /**
@@ -848,17 +863,6 @@ export class NodeMesh {
      */
     private static plateUnit(shape: NodeStyleConfig["shape"], fill: AbstractMesh): [number, number, number] {
         return this.modelGroups(fill) === null ? [1, 1, 1] : this.modelScaling(shape);
-    }
-
-    /**
-     * The part of a ring's or a plate's cache key naming the model a node is drawn as: its first group, or nothing
-     * for a node that is not a model.
-     * @param fill - The node's own mesh.
-     * @returns The suffix.
-     */
-    private static modelSuffix(fill: AbstractMesh): string {
-        const groups = this.modelGroups(fill);
-        return groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
     }
 
     /**
@@ -1327,13 +1331,11 @@ export class NodeMesh {
         const plain = flat
             ? undefined
             : this.plainScaling(shape, sized, this.borderFit(shape, border, sized).inset, fill);
-        const ownRing =
-            halo?.shape !== undefined && isFlatShape(halo.shape) ? "" : ownRingSuffix(shape, options.is2D, fill);
-        const unit = this.plateUnit(shape, fill);
-        // per model, as a ring is ({@link ringKey}): a node drawn as its placeholder while its model loads, then as the
-        // model, gets a plate round each (issue #10685)
-        const key = `node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelSuffix(fill)}${ownRing}`;
-        const instance = cache.get(key, () => {
+        // keyed by the model as a ring is (ringKey): a plate built round a node's shape while its model loads is not
+        // the model's plate, whose outline and depth are the model's (issue #10784)
+        const perNode = halo?.shape === undefined || !isFlatShape(halo.shape);
+        const instance = cache.get(this.ringKey(`node-${kind}`, options, shape, fill, perNode), () => {
+            const unit = this.plateUnit(shape, fill);
             const own = halo?.shape;
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
             let outline: Point2[];
@@ -1425,7 +1427,7 @@ export class NodeMesh {
         for (let layer = 0; layer < count; layer++) {
             // outermost first; layers at the middles of `count` equal steps across the edge
             const pad = count === 1 ? 0 : Math.max(blur * (1 - (2 * layer + 1) / count), -deepest);
-            const key = `node-shadow-${String(layer)}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelSuffix(fill)}${ownRingSuffix(shape, options.is2D, fill)}`;
+            const key = this.ringKey(`node-shadow-${String(layer)}`, options, shape, fill);
             const instance = cache.get(key, () => {
                 const unit = this.plateUnit(shape, fill);
                 const nodeOutline = scaledOutline(

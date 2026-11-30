@@ -137,8 +137,11 @@ export interface NodePointerRoster {
     pointerIn: boolean;
     /** Frames since the pointer last moved or the still pointer was last checked; see {@link hoverUnderStillPointer}. */
     stillFrames: number;
-    /** What the last check found under the still pointer (`rowUnderPoint`'s `key`), undefined when not checked since the move. */
-    stillRow: number | null | undefined;
+    /**
+     * The node the last check found under the still pointer, null for none, undefined when not checked since the move.
+     * An id, not a row: a removal or its undo renumbers the rows under a pointer that never moved.
+     */
+    stillId: NodeIdType | null | undefined;
 }
 
 /**
@@ -247,7 +250,7 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
             roster.cameraDrag &&= pointerInfo.event.buttons !== 0;
             roster.pointerIn = true;
             roster.stillFrames = 0;
-            roster.stillRow = undefined;
+            roster.stillId = undefined;
             for (const handler of roster.engaged) {
                 handler.onPointerMove();
             }
@@ -326,11 +329,13 @@ export const stillHoverWork = { checks: 0 };
  * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it finds
  * what a click there would land on from the rows' bounds and the label planes ({@link rowUnderPoint}: no Babylon pick
  * over every mesh, no read of the node ID target), and hovers it when that changed, or at the first check after a
- * move. A pointer outside the canvas or a press or drag in progress checks nothing.
+ * move. The frame the nodes come to rest is checked whatever the count, so hover ends on what lies under the pointer
+ * where they stopped. A pointer outside the canvas or a press or drag in progress checks nothing.
  * @param scene - The scene.
+ * @param last - The nodes have stopped moving: check now, not on the frame count.
  * @returns Whether the hover was delivered again.
  */
-export function hoverUnderStillPointer(scene: Scene): boolean {
+export function hoverUnderStillPointer(scene: Scene, last = false): boolean {
     const roster = nodePointerRosters.get(scene);
     if (
         roster === undefined ||
@@ -338,7 +343,7 @@ export function hoverUnderStillPointer(scene: Scene): boolean {
         roster.engaged.size > 0 ||
         roster.dragHoldsHover ||
         roster.cameraDrag ||
-        ++roster.stillFrames < STILL_POINTER_FRAMES ||
+        (++roster.stillFrames < STILL_POINTER_FRAMES && !last) ||
         inXR(scene)
     ) {
         return false;
@@ -348,11 +353,11 @@ export function hoverUnderStillPointer(scene: Scene): boolean {
     stillHoverWork.checks++;
     const under = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
     // The first check after a move answers too: the layout may have moved the nodes since the move's own pick.
-    if (under === undefined || under.key === roster.stillRow) {
+    if (under === undefined || (under.id ?? null) === roster.stillId) {
         return false;
     }
 
-    roster.stillRow = under.key;
+    roster.stillId = under.id ?? null;
     hearHover(roster, ++roster.moves, { id: under.id });
     return true;
 }
@@ -412,7 +417,7 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             cameraDrag: false,
             pointerIn: false,
             stillFrames: 0,
-            stillRow: undefined,
+            stillId: undefined,
         };
         scene.onPrePointerObservable.add((pointerInfo) => {
             deliverPointerEvent(scene, created, pointerInfo);

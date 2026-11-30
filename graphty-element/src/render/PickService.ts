@@ -206,8 +206,7 @@ function alongRay(
     // pointer's camera, so the sphere read here could be the other camera's: filter nothing then.
     const cameraDependent =
         (scene.activeCameras?.length ?? 0) > 1 && scene.cameraToUseForPointers !== scene.activeCamera;
-    const { origin, direction } = ray;
-    const usable = !cameraDependent && direction.lengthSquared() > 0;
+    const usable = !cameraDependent && ray.direction.lengthSquared() > 0;
     return (mesh, thinInstanceIndex = -1) => {
         if (thinInstanceIndex >= 0) {
             return admit(mesh, thinInstanceIndex);
@@ -222,19 +221,31 @@ function alongRay(
         }
 
         mesh.computeWorldMatrix();
-        const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
-        const dx = centerWorld.x - origin.x;
-        const dy = centerWorld.y - origin.y;
-        const dz = centerWorld.z - origin.z;
-        const along = dx * direction.x + dy * direction.y + dz * direction.z;
+        const { radiusWorld, offRay } = sphereByRay(mesh, ray);
         // Babylon widens the test by a line mesh's own threshold; no other mesh has one.
         const threshold =
             "intersectionThreshold" in mesh && typeof mesh.intersectionThreshold === "number"
                 ? mesh.intersectionThreshold
                 : 0;
         const radius = radiusWorld * (1 + 1e-5) + threshold;
-        return dx * dx + dy * dy + dz * dz - along * along <= radius * radius;
+        return offRay <= radius * radius;
     };
+}
+
+/**
+ * Where a mesh's bounding sphere, as last computed, lies from a world ray.
+ * @param mesh - The mesh.
+ * @param ray - The ray, its direction of unit length.
+ * @returns The sphere's world radius, how far along the ray its center is, and the square of its distance off it.
+ */
+function sphereByRay(mesh: AbstractMesh, ray: Ray): { radiusWorld: number; along: number; offRay: number } {
+    const { origin, direction } = ray;
+    const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+    const dx = centerWorld.x - origin.x;
+    const dy = centerWorld.y - origin.y;
+    const dz = centerWorld.z - origin.z;
+    const along = dx * direction.x + dy * direction.y + dz * direction.z;
+    return { radiusWorld, along, offRay: dx * dx + dy * dy + dz * dz - along * along };
 }
 
 /** Babylon's own pointer picks, each made with the predicate the scene holds under this name. */
@@ -428,7 +439,7 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     const { origin, direction } = state.ray;
     const o = Vector3.TransformCoordinates(origin, state.inverse);
     const d = Vector3.TransformNormal(direction, state.inverse).normalize();
-    const near: NearNode[] = [];
+    const near: FrozenNode[] = [];
     for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
         const cx = (positions[at] ?? 0) - o.x;
         const cy = (positions[at + 1] ?? 0) - o.y;
@@ -447,9 +458,6 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     return new RowScan(scene, table, (at) => table.byRow[at], root);
 }
 
-/** A node {@link nearRayScan} keeps, numbered by its place among the nodes kept, with its own row beside. */
-type NearNode = FrozenNode & { readonly row: number };
-
 /**
  * A node as {@link nearRayScan}'s table holds it: renumbered from 0, so the table is as long as the nodes kept, not
  * as the graph.
@@ -457,10 +465,9 @@ type NearNode = FrozenNode & { readonly row: number };
  * @param index - Its place among the nodes kept.
  * @returns What the table reads of it.
  */
-function nearNode(node: FrozenNode, index: number): NearNode {
+function nearNode(node: FrozenNode, index: number): FrozenNode {
     return {
         index,
-        row: node.index,
         id: node.id,
         drawnPickMesh: node.drawnPickMesh,
         drawnAnchor: node.drawnAnchor,
@@ -473,11 +480,6 @@ function nearNode(node: FrozenNode, index: number): NearNode {
 
 /** What {@link rowUnderPoint} found. */
 export interface RowUnderPoint {
-    /**
-     * What answers for the point: a row, a label plane (`-1 - its uniqueId`), or null for nothing. A hover need only
-     * change when this does.
-     */
-    readonly key: number | null;
     /** The id of the node a click there lands on, or undefined for none. */
     readonly id?: NodeIdType;
 }
@@ -498,7 +500,6 @@ const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identi
  * @returns The plane, or null.
  */
 function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
-    const { origin, direction } = ray;
     let best: AbstractMesh | null = null;
     let bestOnTop = false;
     let bestAlong = Infinity;
@@ -509,16 +510,9 @@ function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
         }
 
         const world = mesh.computeWorldMatrix();
-        const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
-        const dx = centerWorld.x - origin.x;
-        const dy = centerWorld.y - origin.y;
-        const dz = centerWorld.z - origin.z;
-        const along = dx * direction.x + dy * direction.y + dz * direction.z;
+        const { radiusWorld, along, offRay } = sphereByRay(mesh, ray);
         const radius = radiusWorld * BOUND_PAD;
-        if (
-            dx * dx + dy * dy + dz * dz - along * along > radius * radius ||
-            (onTop === bestOnTop && along >= bestAlong)
-        ) {
+        if (offRay > radius * radius || (onTop === bestOnTop && along >= bestAlong)) {
             continue;
         }
 
@@ -555,24 +549,22 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
     scene.createPickingRayToRef(x, y, null, pointRays.world, null, false);
     const label = labelUnderPoint(scene, pointRays.world);
     if (label !== null) {
-        return { key: -1 - label.uniqueId, id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
+        return { id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
     }
 
     const batched = rows?.shapeRayHit(x, y);
     if (batched !== undefined && batched !== null) {
         // The row's node, as the node ID target names a batched row on a move: hover is delivered to a built `Node`.
-        return { key: batched.row, id: held?.rows.idAt(batched.row) };
+        return { id: held?.rows.idAt(batched.row) };
     }
 
     if (held === undefined) {
-        return { key: null };
+        return {};
     }
 
     const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
-    const hit = scan.shapeRayHit(x, y)?.row ?? null;
-    // A frozen scan's rows are its table's built nodes; a near-ray scan's, those nodes renumbered.
-    const node = hit === null ? undefined : (scan.nodeAt(hit) as Partial<NearNode> | undefined);
-    return node === undefined ? { key: null } : { key: node.row ?? node.index ?? null, id: node.id };
+    const hit = scan.shapeRayHit(x, y)?.row;
+    return { id: hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */

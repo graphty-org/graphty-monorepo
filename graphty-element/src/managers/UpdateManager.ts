@@ -4216,6 +4216,12 @@ export class UpdateManager implements Manager {
             // A layout transition keeps moving the nodes after the layout itself has finished.
             if (transitionsOf(this.layoutManager)?.active === true) {
                 this.updateNodes();
+                this.stillPointerOwed = true;
+                this.hoverUnderStillPointer();
+            } else if (this.stillPointerOwed) {
+                // The nodes have come to rest: hover what they stopped under a pointer held still.
+                this.stillPointerOwed = false;
+                this.hoverUnderStillPointer(true);
             }
 
             // Always update edges to handle manual node dragging
@@ -4262,6 +4268,7 @@ export class UpdateManager implements Manager {
         this.updateEdges();
         this.frameTransition();
         // The layout moved the nodes: hover what it moved under a pointer held still.
+        this.stillPointerOwed = true;
         this.hoverUnderStillPointer();
 
         // Handle zoom to fit if needed
@@ -4579,9 +4586,15 @@ export class UpdateManager implements Manager {
         this.statsManager.nodeUpdate.endMonitoring();
     }
 
-    /** {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it. */
-    private hoverUnderStillPointer(): void {
-        hoverUnderStillPointer(this.graphContext.getScene());
+    /** The nodes moved since the still pointer was last checked on a frame they came to rest. */
+    private stillPointerOwed = false;
+
+    /**
+     * {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it.
+     * @param last - The nodes have stopped moving.
+     */
+    private hoverUnderStillPointer(last = false): void {
+        hoverUnderStillPointer(this.graphContext.getScene(), last);
     }
 
     /** The lane's `changes` every `Node` was last brought up to, or -1; see {@link updateMovedNodes}. */

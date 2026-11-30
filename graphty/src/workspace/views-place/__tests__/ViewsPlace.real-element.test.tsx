@@ -283,6 +283,27 @@ describe("the Views place", () => {
         assert.isNotNull(within(place()).getByRole("button", { name: /^Expand Video tours/ }));
     });
 
+    it("opens with every camera folded and resolves none of them until one is unfolded (#10801)", async () => {
+        const { element } = await openRing();
+        const rail = screen.getByRole("toolbar", { name: "Places" });
+        // Counts the real method's calls: a following camera measures every node to resolve.
+        const real = element.resolveCameraPreset.bind(element);
+        let resolved = 0;
+        element.resolveCameraPreset = (...args: Parameters<GraphElement["resolveCameraPreset"]>) => {
+            resolved++;
+            return real(...args);
+        };
+        try {
+            await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Data", exact: true }));
+            await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Views", exact: true }));
+            await within(place()).findByRole("button", { name: "Go to Top" });
+            assert.deepEqual(listedCameras(), STARTING);
+            assert.strictEqual(resolved, 0, "a folded camera's values are never read");
+        } finally {
+            element.resolveCameraPreset = real;
+        }
+    });
+
     it("takes focus to Cameras from Quick actions, and leaves it on the rail after a rail click", async () => {
         await openRing();
         const rail = screen.getByRole("toolbar", { name: "Places" });

@@ -33,6 +33,8 @@
 //                                          families of ready, unopened branches that may be merged into one new
 //                                          branch from master and opened as one pull request
 //   metrics [--append] [--json]            throughput and guardrails over the last 7 days
+//   folds-only <class> --issue <n> | --end the class's jobs hold only a lead and its T1 folds until issue <n> (its
+//                                          second guardrail breach in a week) closes; check --fix ends it then
 //   idle [--json]                          whether the issue-round session sits idle while jobs are startable
 //                                          (exit 1 when it does: start jobs); writes idle.json beside the ledger
 //
@@ -76,10 +78,13 @@ const REPO = "graphty-org/graphty-monorepo";
 const defaultLedger = () => join(roundDir(), "groups.json");
 
 // The cap of a source group; docs and tests groups carry more (CAPS). Set from the 2026-11-16 measurement of
-// first-run failures per class, lowered 2026-11-29 on a guardrail breach (#10646; design/ci/issue-grouping.md
-// section 1, "Size cap").
-export const MAX_ISSUES = 3;
-export const MAX_POINTS = 4;
+// first-run failures per class, lowered 2026-11-29 (#10646) and 2026-11-30 (#10795) on guardrail breaches
+// (design/ci/issue-grouping.md section 1, "Size cap").
+export const MAX_ISSUES = 2;
+export const MAX_POINTS = 3;
+// When each class's cap last changed: its guardrails count only pull requests opened since, so a cap is judged on
+// its own data and a 7-day window of the old cap cannot breach again after the fix (#10795).
+export const CAP_SINCE = { source: "2026-11-30T08:36:00Z" };
 /** Risk classes, least risky first. A group's class is its riskiest member's. */
 export const CLASSES = ["docs", "tests", "source"];
 export const CAPS = {
@@ -117,7 +122,7 @@ export class Refused extends Error {}
  * A ledger with no groups.
  * @returns the ledger
  */
-export const emptyLedger = () => ({ builtAt: null, scannedAt: null, groups: [], waits: [] });
+export const emptyLedger = () => ({ builtAt: null, scannedAt: null, groups: [], waits: [], foldsOnly: {} });
 
 /**
  * The ledger at a path. A missing file is an empty ledger; a file that does not parse is an error, never "no groups".
@@ -135,6 +140,7 @@ export function readLedger(path) {
     const ledger = JSON.parse(text);
     if (!Array.isArray(ledger.groups)) throw new Error(`${path} has no groups list`);
     ledger.waits ??= [];
+    ledger.foldsOnly ??= {};
     return ledger;
 }
 
@@ -1040,6 +1046,19 @@ const busyIssues = (ledger, now) => {
     return busy;
 };
 
+// A class with a second guardrail breach in a week groups only by T1 folds until its issue closes: its jobs split
+// as they would before every member was reviewed.
+const splitRule = (ledger, g, options) => {
+    const cls = groupClass(g);
+    const until = ledger.foldsOnly?.[cls];
+    return {
+        everyMemberReviewed: (options.everyMemberReviewed ?? EVERY_MEMBER_REVIEWED) && !until,
+        splitWhy: until
+            ? "split: " + cls + " groups only by T1 folds until #" + until + " closes"
+            : "split until every member is reviewed",
+    };
+};
+
 /**
  * The jobs a round may start, from the ledger and the live queue (in the queue's order). A proposed group is a job of
  * its members still in the queue; members of started, ready and frozen groups, held groups, follow-up groups whose
@@ -1079,7 +1098,8 @@ export function ledgerJobs(ledger, q, now, options = {}) {
             .sort((a, b) => pos.get(a.n) - pos.get(b.n));
         if (!members.length) continue;
         for (const m of members) seen.add(m.n);
-        for (const part of reviewable(members, options.everyMemberReviewed)) {
+        const { everyMemberReviewed, splitWhy } = splitRule(ledger, g, options);
+        for (const part of reviewable(members, everyMemberReviewed)) {
             const lead = part[0].n;
             out.push({
                 group: g.id,
@@ -1089,10 +1109,7 @@ export function ledgerJobs(ledger, q, now, options = {}) {
                 tests: part.map((m) => (m.with && m.with !== g.lead ? `${m.test}@${m.with}` : m.test)),
                 class: groupClass(g),
                 files: g.files ?? [],
-                why:
-                    part.length < members.length
-                        ? `${g.why ?? ""} (split until every member is reviewed)`
-                        : (g.why ?? ""),
+                why: part.length < members.length ? `${g.why ?? ""} (${splitWhy})` : (g.why ?? ""),
             });
         }
     }
@@ -1432,7 +1449,7 @@ export function drift(ledger, facts, now, isAncestor = () => false) {
         }
         out.push(...memberDrift(g, facts.issues));
     }
-    out.push(...prWaitDrift(ledger, facts));
+    out.push(...prWaitDrift(ledger, facts), ...foldsOnlyDrift(ledger, facts));
     for (const w of liveWaits(ledger).filter((x) => pastDue(x, now))) {
         const why = `due ${w.due} passed`;
         out.push({ group: null, issue: w.issue, kind: "wait-due", detail: why, fix: { op: "end-wait", wait: w, why } });
@@ -1451,6 +1468,18 @@ export function drift(ledger, facts, now, isAncestor = () => false) {
     }
     return out;
 }
+
+// A class's folds-only period ends when its breach issue closes.
+const foldsOnlyDrift = (ledger, facts) =>
+    Object.entries(ledger.foldsOnly ?? {})
+        .filter(([, n]) => facts.issues.get(n)?.state === "CLOSED")
+        .map(([cls, n]) => ({
+            group: null,
+            issue: n,
+            kind: "folds-only-closed",
+            detail: `${cls} groups normally again`,
+            fix: { op: "end-folds-only", cls },
+        }));
 
 // A wait target that names a pull request leads with it: `#N`, `pr:N`, `PR #N`, `pull request N`, maybe followed by
 // prose ("pull request 8596 (member answers) merging"). A `#N` later in prose is a mention, never the target (#10171:
@@ -1631,6 +1660,7 @@ export function applyFix(ledger, finding, now) {
     if (fix.op === "release")
         return `${release(ledger, finding.group, fix.issue, fix.why, now).id} released #${fix.issue}`;
     if (fix.op === "end-wait" || fix.op === "expire-wait") return settleWait(ledger, fix, now);
+    if (fix.op === "end-folds-only") return foldsOnly(ledger, fix.cls, null);
     const group = groupById(ledger, finding.group);
     if (fix.op === "fold") return fold(ledger, group, fix, now);
     const host = ledger.groups.find(
@@ -1907,6 +1937,24 @@ export function combineLines(plan) {
     return ascii(lines.join("\n")).split("\n");
 }
 
+/**
+ * Starts or ends a class's T1-folds-only period (design/ci/issue-grouping.md section 9, "Two breaches in a week").
+ * @param ledger the ledger
+ * @param cls docs, tests or source
+ * @param n the breach issue, or null to end it
+ * @returns one line
+ */
+export function foldsOnly(ledger, cls, n) {
+    if (!CLASSES.includes(cls)) throw new Refused(`class must be one of ${CLASSES.join(", ")}`);
+    ledger.foldsOnly ??= {};
+    if (n === null) {
+        delete ledger.foldsOnly[cls];
+        return `${cls} groups normally again`;
+    }
+    ledger.foldsOnly[cls] = n;
+    return `${cls} groups only by T1 folds until #${n} closes`;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Metrics.
 
@@ -1925,9 +1973,10 @@ const share = (part, whole) => (whole ? Number((part / whole).toFixed(3)) : null
  * @param prs `[{ number, state, createdAt, mergedAt, closedAt, closes, lastCommitAt }]`
  * @param now ms
  * @param groupedSince ISO time or ms
+ * @param capSince class -> ISO time its cap last changed: a class's guardrails count only pull requests opened since
  * @returns the metrics record
  */
-export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
+export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE, capSince = CAP_SINCE) {
     const groupedPr = new Set(ledger.groups.filter((g) => g.pr && size(g).issues >= 2).map((g) => g.pr));
     const multi = (p) => p.closes >= 2 || groupedPr.has(p.number);
     const isGrouped = (p) => multi(p) && Date.parse(p.createdAt) >= new Date(groupedSince).getTime();
@@ -1951,7 +2000,14 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
     const byClass = Object.fromEntries(
         CLASSES.map((cls) => [
             cls,
-            stats(prs.filter((p) => isGrouped(p) && (prClass.get(p.number) ?? "source") === cls)),
+            stats(
+                prs.filter(
+                    (p) =>
+                        isGrouped(p) &&
+                        (prClass.get(p.number) ?? "source") === cls &&
+                        Date.parse(p.createdAt) >= Date.parse(capSince[cls] ?? 0),
+                ),
+            ),
         ]),
     );
     const merged = prs.filter((p) => p.mergedAt);
@@ -1961,7 +2017,11 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
         g.history.filter((h) => h.event === "release" && /not part/.test(h.why ?? "")),
     );
     const memberCount = ledger.groups.reduce((t, g) => t + g.members.filter((m) => counted(m)).length, 0);
-    const oldWaits = waits.filter((w) => now - Date.parse(w.since) > WAIT_LIMIT_MS && !isX9(w)).length;
+    // The guardrail counts only the waits grouping makes (an issue waiting for a group's branch or pull request, T1 to
+    // T5 or X8). An X6 wait is a dependency the issue has grouped or not (the owner, another branch, a measurement):
+    // counted beside it, never a breach (#10795: all 96 waits over 24 hours were X6).
+    const over24h = waits.filter((w) => now - Date.parse(w.since) > WAIT_LIMIT_MS && !isX9(w));
+    const oldWaits = over24h.filter((w) => FOLLOW_UP_WAIT.test(w.test)).length;
     const ledgerStats = {
         proposed: count("proposed"),
         started: count("started"),
@@ -1970,6 +2030,7 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
         parked: ledger.groups.filter((g) => isLive(g) && g.parked).length,
         waiting: waits.length,
         waitsOver24h: oldWaits,
+        dependencyWaitsOver24h: over24h.length - oldWaits,
         releasedNotPartShare: share(releases.length, releases.length + memberCount),
     };
     // Each class's guardrails apply once that class has 10 grouped pull requests in the window (fewer is "not yet
@@ -2006,7 +2067,7 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
             applies: memberCount >= 20,
             breach: memberCount >= 20 && ledgerStats.releasedNotPartShare > 0.15,
         },
-        { name: "live waits over 24 hours", value: oldWaits, applies: true, breach: oldWaits > 0 },
+        { name: "grouping waits over 24 hours", value: oldWaits, applies: true, breach: oldWaits > 0 },
     ];
     return {
         at: new Date(now).toISOString(),
@@ -2037,7 +2098,8 @@ export function summary(ledger) {
     // owner waits stay (only he ends them) but are named, so they never read as running work
     const owner = liveWaits(ledger).filter((w) => /^owner/.test(String(w.on))).length;
     const held = owner ? `; ${owner} owner-blocked` : "";
-    return `groups: ${c("started")} started, ${c("ready")} ready, ${waiting} waiting, ${c("frozen")} frozen, ${parked} parked, ${grouped} grouped PRs open; ${c("proposed")} proposed${held}`;
+    const folds = Object.entries(ledger.foldsOnly ?? {}).map(([cls, n]) => `; ${cls} T1 folds only (#${n})`);
+    return `groups: ${c("started")} started, ${c("ready")} ready, ${waiting} waiting, ${c("frozen")} frozen, ${parked} parked, ${grouped} grouped PRs open; ${c("proposed")} proposed${held}${folds.join("")}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2599,10 +2661,11 @@ const OPTIONS = {
     with: { type: "string" },
     class: { type: "string" },
     link: { type: "string", multiple: true },
+    issue: { type: "string" },
 };
 
 const USAGE =
-    "usage: issue-groups.mjs seed <file> [--force] | show [<group>|<issue>] [--json] | create <lead> [<n>:<test>[:<with>]...] --why <r> [--files <p>...] [--class <c>] | add <group> <n> --test <T#> [--with <n>] [--class <c>] | route <n> [--to <group> --test <T#> [--with <n>] [--join]] [--class <c>] [--why <r>] | import-scan [<file>] | start <group> <branch> <n>... | ready <group> <sha> | freeze <group> <pr> | close <group> --merged|--unmerged | release <group> <n> --why <r> | wait <n> --on <target> [--x9 <sha>] [--due <time>] --why <r> | wait <n> --on <target> --end --why <r> | archive | compact | check [--fix] [--json] | jobs [--json] | combine-plan [--link <a>:<b>:<T#>...] [--json] | metrics [--append] [--json] | idle [--json]";
+    "usage: issue-groups.mjs seed <file> [--force] | show [<group>|<issue>] [--json] | create <lead> [<n>:<test>[:<with>]...] --why <r> [--files <p>...] [--class <c>] | add <group> <n> --test <T#> [--with <n>] [--class <c>] | route <n> [--to <group> --test <T#> [--with <n>] [--join]] [--class <c>] [--why <r>] | import-scan [<file>] | start <group> <branch> <n>... | ready <group> <sha> | freeze <group> <pr> | close <group> --merged|--unmerged | release <group> <n> --why <r> | wait <n> --on <target> [--x9 <sha>] [--due <time>] --why <r> | wait <n> --on <target> --end --why <r> | archive | compact | check [--fix] [--json] | jobs [--json] | combine-plan [--link <a>:<b>:<T#>...] [--json] | metrics [--append] [--json] | idle [--json] | folds-only <class> --issue <n>|--end";
 
 const num = (s) => {
     if (!/^#?\d+$/.test(s ?? "")) throw new Refused(`not an issue number: ${s}`);
@@ -2762,6 +2825,12 @@ const COMMANDS = {
         if (!c.o.why) return { code: 2, out: "release needs --why" };
         const n = num(c.pos[1]);
         return c.change((ledger) => ok(`${release(ledger, c.pos[0], n, c.o.why, c.now).id} released #${n}`));
+    },
+    "folds-only": (c) => {
+        if (Boolean(c.o.issue) === Boolean(c.o.end))
+            return { code: 2, out: "folds-only needs exactly one of --issue <n>, --end" };
+        const n = c.o.end ? null : num(c.o.issue);
+        return c.change((ledger) => ok(foldsOnly(ledger, c.pos[0], n)));
     },
     wait: (c) => {
         const spec = { n: num(c.pos[0]), on: c.o.on, x9: c.o.x9, due: c.o.due, end: c.o.end, why: c.o.why, now: c.now };
@@ -2985,6 +3054,7 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
     const ledger = readLedger(ledgerPath);
     const live = ledger.groups.filter((g) => isLive(g));
     const numbers = live.filter((g) => g.state !== "frozen").flatMap((g) => g.members.map((m) => m.n));
+    numbers.push(...Object.values(ledger.foldsOnly ?? {}));
     const refs = liveWaits(ledger).map((w) => waitPrRef(ledger, w));
     const prs = live.filter((g) => g.state === "frozen" && g.pr).map((g) => g.pr);
     prs.push(...refs.filter((r) => r?.pr).map((r) => r.pr));

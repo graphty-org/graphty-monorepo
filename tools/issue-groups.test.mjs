@@ -2109,6 +2109,46 @@ describe("pipeline jobs", () => {
         assert.equal(ledgerJobs(l, [], NOW, { claims: active }).jobs.length, 0, "a session's live claim holds both");
     });
 
+    it("offers no fix-red for a branch a fresh taken marker holds, though older work names the issue (#10777)", () => {
+        // a round just took red #9001's branch; another branch of #8001, active in 24 h, also names the issue
+        const issue = {
+            id: "I_8001",
+            number: 8001,
+            labels: { nodes: [{ id: "L_ip", name: "in-progress" }] },
+            comments: {
+                nodes: [
+                    {
+                        databaseId: 1,
+                        createdAt: new Date(NOW - 5 * 60 * 1000).toISOString(),
+                        body: "pipeline-round: taken by session s1, branch fix/9001-x, worktree .worktrees/w -- fix-red #9001",
+                        author: { __typename: "User", login: "graphty-agent" },
+                        editor: null,
+                        lastEditedAt: null,
+                    },
+                ],
+            },
+            timelineItems: { nodes: [] },
+        };
+        const named = namedIssues({ branches: [{ name: "fix/8001-older", messages: "fix: older" }] });
+        const facts = {
+            namedBy: (n) => named.get(n) ?? null,
+            openPrBranches: new Set(["fix/9001-x"]),
+            roundSession: "s1",
+            branchCommitAt: () => NOW - 3 * HOUR,
+            worktreeChangedAt: () => 0,
+            ticketIn: () => false,
+            transcriptAt: () => 0,
+            sessionAlive: () => true,
+            commitsAhead: () => 1,
+        };
+        const { claims } = sweepClaims([issue], facts, NOW);
+        assert.equal(claims[0].byWork, undefined);
+        assert.equal(claims[0].branch, "fix/9001-x");
+        assert.deepEqual(ledgerJobs(withPrs([pr(9001)]), [], NOW, { claims }).jobs, []);
+        const stale = sweepClaims([issue], facts, NOW + 2 * HOUR).claims;
+        assert.equal(stale[0].byWork, true, "a stale taken marker holds only the issue");
+    });
+
     it("drops a blocked entry once its pull request merged, and a free-text one 2 h after its scan", () => {
         const l = withPrs([pr(9010)]);
         l.blocked = [

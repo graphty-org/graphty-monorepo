@@ -9,21 +9,30 @@ import { userEvent } from "vitest/browser";
 import { screen, waitFor, within } from "../../../test/test-utils";
 
 /**
+ * Waits for a hovered control's own tooltip to show. Another control's tooltip may be open too
+ * (the one focus went back to, or one still fading after the pointer left it), and the hovered
+ * one's may not have opened yet: the one read is the tooltip the control names as its description
+ * while it is open.
+ * @param control - the hovered control (the Tooltip's child).
+ * @returns the tooltip.
+ */
+export async function ownTooltip(control: Element): Promise<HTMLElement> {
+    return waitFor(() => {
+        const ids = control.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+        const own = screen.getAllByRole("tooltip").find((tip) => ids.includes(tip.id));
+        assert.isDefined(own, "the hovered control's tooltip is open");
+        return own;
+    });
+}
+
+/**
  * Hovers a control and reads its tooltip.
  * @param control - the control.
  * @returns the tooltip's words.
  */
 export async function tooltipOf(control: HTMLElement): Promise<string> {
     await userEvent.hover(control);
-    // Another control's tooltip may be open too (the one focus went back to, or one still fading
-    // after the pointer left it), and the hovered one's may not have opened yet: the one read is
-    // the tooltip the control names as its description while it is open.
-    const words = await waitFor(() => {
-        const ids = control.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
-        const own = screen.getAllByRole("tooltip").find((tip) => ids.includes(tip.id));
-        assert.isDefined(own, "the hovered control's tooltip is open");
-        return own.textContent;
-    });
+    const words = (await ownTooltip(control)).textContent;
     await userEvent.unhover(control);
     return words;
 }

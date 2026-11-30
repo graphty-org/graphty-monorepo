@@ -419,8 +419,8 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await waitFor(() => {
                 assert.deepEqual(notesListed(), ["second", "first"]);
             });
-            await userEvent.click(page.getByRole("combobox", { name: "Sort", exact: true }));
-            await userEvent.click(page.getByRole("option", { name: "Oldest", exact: true }));
+            // Sort is grouped buttons (the input rules).
+            await userEvent.click(page.getByRole("radiogroup", { name: "Sort" }).getByText("Oldest", { exact: true }));
             await waitFor(() => {
                 assert.deepEqual(notesListed(), ["first", "second"]);
             });
@@ -429,7 +429,8 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await waitFor(() => {
                 assert.deepEqual(notesListed(), ["first", "second"]);
             });
-            assert.strictEqual(screen.getByRole<HTMLInputElement>("combobox", { name: "Sort" }).value, "Oldest");
+            const sort = screen.getByRole("radiogroup", { name: "Sort" });
+            assert.isTrue(within(sort).getByRole("radio", { name: "Oldest" }).matches(":checked"));
             after.view.unmount();
         });
 

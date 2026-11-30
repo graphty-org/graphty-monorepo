@@ -72,7 +72,12 @@ describe("a solid that grows to hold its label", () => {
         await graph.init();
         await graph.setLayout("fixed", { dim: 3 });
         await graph.addNode(asData({ id: "S", position: { x: 0, y: 0, z: 0 } }));
-        const plainLow = { "node.shape": "sphere", "node.size": 6, "node.label": "A", "node.meshDetail": "low" } as const;
+        const plainLow = {
+            "node.shape": "sphere",
+            "node.size": 6,
+            "node.label": "A",
+            "node.meshDetail": "low",
+        } as const;
         const full = { ...plainLow, "node.meshDetail": "full", "node.labelFit": "bounds" } as const;
 
         // layers stack: the plain low-detail sphere first, then a full-detail one fitted, then the low-detail one fitted

@@ -313,7 +313,7 @@ import { RenderSettingsOpts } from "./config/GraphBehavior";
 import { DEFAULT_LIGHTING, isLighting, type Lighting, LIGHTING_VALUES } from "./config/Lighting";
 import { drawnText, labelTextOf, richTextLabelOptions, type RichTextStyleType } from "./config/RichTextStyle";
 import { type PartialXRConfig, xrConfigSchema } from "./config/xr-config-schema";
-import { type ExportGraphOptions, type ExportResult, exportSession } from "./data/export";
+import { type ExportGraphOptions, type ExportResult, exportRevision, exportSession } from "./data/export";
 import { WRITABLE_LANE, writableLane } from "./data/lane";
 import { fetchBytes, sampleOf } from "./data/source-bytes";
 import { type Edge, edgeInternals } from "./Edge";
@@ -1318,6 +1318,11 @@ export class Graph implements GraphContext {
 
     /** Aborted by `shutdown()`, so no whole-graph repaint runs against a torn-down graph. */
     readonly #teardown = new AbortController();
+    /** How many times the project changed or was redrawn: part of what an export kept for `reuse` is checked against. */
+    #projectChanges = 0;
+    /** The last export made with `reuse: true`, what it asked for and the revision it was made at. */
+    #keptExport: { readonly asked: string; readonly at: readonly unknown[]; readonly result: ExportResult } | null =
+        null;
 
     /**
      * Style paint has been applied to the meshes and no frame has drawn it yet: applied outside a frame (a layout
@@ -2467,7 +2472,11 @@ export class Graph implements GraphContext {
         });
         // What a tour plan or `viewProblem` reads: the saved views, their order, the tours, and
         // the camera views registered (the drawing mode is told in `writeSceneDimension`).
+        this.session.on("project:derived", () => {
+            this.#projectChanges++;
+        });
         this.session.on("project:changed", ({ slices }) => {
+            this.#projectChanges++;
             if (slices.includes("views") || slices.includes("tours")) {
                 this.eventManager.emit("views-changed", {});
             }
@@ -11766,8 +11775,10 @@ export class Graph implements GraphContext {
      * it is built as one string and read back by `session.project.open`.
      * @param format - The format id, as `session.catalog.formats()` lists it.
      * @param options - The writer's options, plus graph-io's `sanitizeIds` and `onMixedDirection`
-     * and the element's `notes`, `styles` and `onProgress` (told what queued work the export waits
-     * behind, as `PENDING_WORK` facts, until it starts writing).
+     * and the element's `notes`, `styles`, `onProgress` (told what queued work the export waits
+     * behind, as `PENDING_WORK` facts, until it starts writing) and `reuse` (hand back the export the
+     * last `reuse: true` call made for the same format and options while nothing it writes has
+     * changed: a preview and the save after it build once).
      * @returns What the export loses (`losses`, coded facts), and the document as text or as UTF-8
      * chunks.
      * @throws A `GraphtyError` (as a rejection): `E_UNKNOWN_FORMAT` when nothing writes the format,
@@ -11776,13 +11787,34 @@ export class Graph implements GraphContext {
      * options. A refusal found only while writing rejects `text()` or `bytes` instead.
      */
     async exportGraph(format: FormatId, options?: ExportGraphOptions): Promise<ExportResult> {
-        const { onProgress, ...writeOptions } = options ?? {};
+        const { onProgress, reuse, ...writeOptions } = options ?? {};
         const stop = onProgress === undefined ? undefined : this.operationQueue.watchPendingWork(onProgress);
         try {
             await this.operationQueue.waitForCompletion();
         } finally {
             stop?.();
         }
+        if (reuse !== true) {
+            return this.#exportNow(format, writeOptions);
+        }
+        const asked = JSON.stringify([format, writeOptions]);
+        const at = exportRevision(this.session, this.#projectChanges);
+        const kept = this.#keptExport;
+        if (kept?.asked === asked && kept.at.every((part, i) => Object.is(part, at[i]))) {
+            return kept.result;
+        }
+        const result = this.#exportNow(format, writeOptions);
+        this.#keptExport = { asked, at, result };
+        return result;
+    }
+
+    /**
+     * Build an export now, with the drawn looks from the painter.
+     * @param format - The format id.
+     * @param writeOptions - The writer's options.
+     * @returns The result.
+     */
+    #exportNow(format: FormatId, writeOptions: ExportGraphOptions): ExportResult {
         const painter = this.getStylePainter();
         return exportSession(this.session, format, writeOptions, {
             nodeStyle: (row) => {

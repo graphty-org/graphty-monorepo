@@ -11,6 +11,7 @@
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { renderPathDefault } from "../../src/meshes/NodeBatch";
 import { readFrame } from "../helpers/paint-assertions";
 
 describe("a label shown by a zoom", () => {
@@ -72,6 +73,9 @@ describe("a label shown by a zoom", () => {
         await cameraAt(12);
         const shown = graph.getNodes().map((node) => node.label?.labelMesh?.visibility);
         assert.deepStrictEqual(shown, [1, 1], "the zoom shows both");
+        if (renderPathDefault.value === "batched") {
+            assert.equal(graph.rowCounts.batchedNodes, 2, "both nodes are still drawn by a batch");
+        }
         const zoomed = await readFrame(graph);
 
         await graph.getSession().styles.remove(layer.id);

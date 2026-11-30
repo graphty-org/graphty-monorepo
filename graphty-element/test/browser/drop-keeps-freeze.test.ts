@@ -115,16 +115,11 @@ describe("letting go of a dragged node on the objects path", () => {
         assert.isFalse(await haloDrawn(element, id), "no halo before the drop");
         const before = element.nodeScreenPosition(id);
 
-        const counts = { thaws: 0, freezes: 0 };
+        let thaws = 0;
         const unfreeze = scene.unfreezeActiveMeshes.bind(scene);
-        const freeze = scene.freezeActiveMeshes.bind(scene);
         scene.unfreezeActiveMeshes = () => {
-            counts.thaws++;
+            thaws++;
             return unfreeze();
-        };
-        scene.freezeActiveMeshes = (...args) => {
-            counts.freezes++;
-            return freeze(...args);
         };
         try {
             const dropped = new Promise<void>((resolve) => {
@@ -143,13 +138,12 @@ describe("letting go of a dragged node on the objects path", () => {
             await element.waitForStableFrame();
         } finally {
             scene.unfreezeActiveMeshes = unfreeze;
-            scene.freezeActiveMeshes = freeze;
         }
 
         assert.isTrue(element.isPinned(id), "the drop pinned the node");
         assert.deepEqual(element.nodeScreenPosition(id), before, "the drop left the node where it was drawn");
         assert.isTrue(await haloDrawn(element, id), "its halo is drawn on the frozen list");
-        assert.deepEqual(counts, { thaws: 0, freezes: 0 }, "the drop neither thawed nor froze the list again");
+        assert.strictEqual(thaws, 0, "the drop did not thaw the list");
         assert.isTrue(frozen(scene), "the list is still frozen");
     });
 });

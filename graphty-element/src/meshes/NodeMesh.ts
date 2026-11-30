@@ -819,6 +819,18 @@ export class NodeMesh {
     }
 
     /**
+     * The scale a plate (an underlay, overlay or shadow) is built at and scaled back from: a model's
+     * ({@link modelScaling}), since a model is drawn scaled from its own unit box and its plate with it, so the plate's
+     * padding, offset and depth are laid out in world units (issue #10685); 1 for any other node.
+     * @param shape - The node's shape block.
+     * @param fill - The node's own mesh.
+     * @returns The scale on x, y and z.
+     */
+    private static plateUnit(shape: NodeStyleConfig["shape"], fill: AbstractMesh): [number, number, number] {
+        return this.modelGroups(fill) === null ? [1, 1, 1] : this.modelScaling(shape);
+    }
+
+    /**
      * A ring's cache key: its kind, the node's style and view, and for a model node its first group, so a node of
      * one style drawn as its shape while its model loads, then as the model, gets a ring round each rather than the
      * shape's round the model.
@@ -851,18 +863,6 @@ export class NodeMesh {
     static modelKey(fill: AbstractMesh): string {
         const groups = this.modelGroups(fill);
         return groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
-    }
-
-    /**
-     * The scale a plate (an underlay, overlay or shadow) is built at and scaled back from: a model's
-     * ({@link modelScaling}), since a model is drawn scaled from its own unit box and its plate with it, so the plate's
-     * padding, offset and depth are laid out in world units (issue #10685); 1 for any other node.
-     * @param shape - The node's shape block.
-     * @param fill - The node's own mesh.
-     * @returns The scale on x, y and z.
-     */
-    private static plateUnit(shape: NodeStyleConfig["shape"], fill: AbstractMesh): [number, number, number] {
-        return this.modelGroups(fill) === null ? [1, 1, 1] : this.modelScaling(shape);
     }
 
     /**
@@ -1335,8 +1335,8 @@ export class NodeMesh {
         // the model's plate, whose outline and depth are the model's (issue #10784)
         const perNode = halo?.shape === undefined || !isFlatShape(halo.shape);
         const instance = cache.get(this.ringKey(`node-${kind}`, options, shape, fill, perNode), () => {
-            const unit = this.plateUnit(shape, fill);
             const own = halo?.shape;
+            const unit = this.plateUnit(shape, fill);
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
             let outline: Point2[];
             const ownOutline = own !== undefined && isFlatShape(own);

@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/label-size-under-view-scale.test.ts",
+        "reason": "Measures a node object's label mesh in the world"
+    },
+    {
         "file": "test/browser/view-masks.test.ts",
         "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
     },

@@ -348,7 +348,10 @@ export async function runArgs(shard, files, names = []) {
     if (!entry) return null;
     // a point older than the selector runs the whole shard
     const selected = files.length && selectedCommand ? selectedCommand(ROOT, entry, files) : null;
-    const command = withNames(selected ?? (names.length ? entry["test-command"] : null), names);
+    // a named story is drawn whatever part of the story files it falls in at this point: the parts are every
+    // third file, so a file added or removed between points moves it, and -t with no match passes (#10695)
+    const named = withNames(selected ?? (names.length ? entry["test-command"] : null), names);
+    const command = names.length ? named?.replace(/VITE_PARITY_PART=\S+ /u, "") : named;
     return command ? ["--command", entry.shard, command] : [entry.shard];
 }
 

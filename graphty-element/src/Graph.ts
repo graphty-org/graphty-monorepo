@@ -2180,6 +2180,15 @@ export class Graph implements GraphContext {
             fenced: () => this.renderManager.fencedFrames(),
             finished: (frame) => this.renderManager.gpuFinishedFrame(frame),
         };
+        // Under antialias "at-rest" the finished picture is first drawn fast and multisampled a tick
+        // or two later: a wait for the final picture waits for that frame (issue #10687). `wait`
+        // scope, so the loop's own rest, which draws that frame, does not wait for itself.
+        this.updateManager.pending.watch(
+            "antialias",
+            "the multisampled frame a still scene rests on has not been drawn",
+            () => this.renderManager.smoothFrameOwed(),
+            "wait",
+        );
         this.layoutManager.drawArrivedPaint = () => {
             this.#notingAppliedPaint(() => {
                 this.updateManager.drawArrivedPaint();

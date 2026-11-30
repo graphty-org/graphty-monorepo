@@ -6909,7 +6909,7 @@ interface PreActivated {
  * @param scene - The scene, frozen.
  * @param meshes - The halos shown, hidden or built.
  * @param frozenSources - The sources whose instance matrices the freeze froze; a halo source leaves it.
- * @param patched - The halo sources drawn in this way, which each one drawn joins.
+ * @param patched - The halo sources in the frozen list that were drawn in this way, which each one drawn joins.
  * @returns False, changing nothing, when one of them is not a halo instance this can draw: the caller thaws.
  */
 function drawHalosIntoFrozenList(
@@ -6934,29 +6934,47 @@ function drawHalosIntoFrozenList(
 
     const renderId = scene.getRenderId();
     for (const source of sources) {
-        frozenSources.delete(source);
+        // Whether the frozen list already holds the source: the freeze listed one of its instances, or an earlier
+        // halo drawn this way dispatched it. Its `_isActive` mark cannot say: each frozen frame's draw clears it, so
+        // a second dispatch would list the source twice and draw every one of its halos twice (#10734).
+        const listed = frozenSources.delete(source) || patched.has(source);
         source._unFreeze();
-        (source as unknown as PreActivated)._internalMeshDataInfo._preActivateId = -1;
-        source._preActivate();
-        let drawn: InstancedMesh | null = null;
-        for (const instance of source.instances) {
-            if (shownMesh(instance)) {
-                instance.computeWorldMatrix(true);
-                source._registerInstanceForRenderId(instance, renderId);
-                drawn = instance;
-            }
-        }
-
-        const info = source._internalAbstractMeshDataInfo;
-        if (drawn !== null && !info._isActive) {
+        const drawn = listShownInstances(source, renderId);
+        if (drawn !== null && !listed) {
+            const info = source._internalAbstractMeshDataInfo;
             info._isActive = true;
             info._onlyForInstances = true;
-            patched.add(source);
             (scene as unknown as FrozenListInternals)._activeMesh(drawn, source);
+        }
+
+        if (listed || drawn !== null) {
+            patched.add(source);
         }
     }
 
     return true;
+}
+
+/**
+ * List again the instances a source mesh draws under a render id, as `Scene._evaluateActiveMeshes` does: its list of
+ * visible instances cleared, then each shown instance's world matrix computed and the instance registered.
+ * @param source - The source mesh.
+ * @param renderId - The render id.
+ * @returns The last instance listed, or null when none is shown.
+ */
+function listShownInstances(source: Mesh, renderId: number): InstancedMesh | null {
+    (source as unknown as PreActivated)._internalMeshDataInfo._preActivateId = -1;
+    source._preActivate();
+    let drawn: InstancedMesh | null = null;
+    for (const instance of source.instances) {
+        if (shownMesh(instance)) {
+            instance.computeWorldMatrix(true);
+            source._registerInstanceForRenderId(instance, renderId);
+            drawn = instance;
+        }
+    }
+
+    return drawn;
 }
 
 function selectionCenter(nodes: readonly SelectedPlace[]): Vector3 {

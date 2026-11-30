@@ -1,11 +1,15 @@
+import { PopoutManager } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { Badge, Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { isPanelEscape } from "../keys/keys";
+import { usePopoverAnchor } from "../options/MoreOptions";
+import { SettingsPopout } from "../options/SettingsPopout";
 import { LayoutForm } from "./LayoutForm";
 import { LAYOUT_SECTIONS, type LayoutChoice, layoutChoices, sectionOf, useLayouts } from "./methods";
+import { LayoutSettings } from "./TransitionRow";
 
 /**
  * Keeps a row centered in the box that scrolls it until the reader scrolls, clicks or types there.
@@ -89,8 +93,10 @@ function stepTo(key: string, at: number, count: number): number | undefined {
  * dimmed second line, Graphviz's marked so; the current one checked, "Recommended" and "slow" beside
  * a name, and a row that cannot run now dimmed with the reason. The list is one Tab stop: focus
  * starts on the checked row, else the first that can run, and the arrow keys, Home and End move it.
- * Enter, Space or a tap opens that layout's form. Esc steps back from the form to the list, and a
- * second Esc closes. Applying closes the popover.
+ * Enter, Space or a tap opens that layout's form in its own pop-over beside the list, which stays.
+ * Esc closes the form first, and then the list. Applying closes the popover. The "..." at the
+ * list's top opens Layout settings: how nodes travel to the next layout, and Shown nodes only,
+ * which hold for every layout.
  * @param props - Component props
  * @param props.session - The element's session
  * @param props.onClose - Closes the popover
@@ -102,6 +108,9 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
     const choices = layoutChoices(session, useLayouts(session));
     const open = choices.find((choice) => choice.key === picked);
     const listRef = useRef<HTMLDivElement>(null);
+    // The form's pop-over opens beside the whole list.
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const popover = usePopoverAnchor(bodyRef);
     const [focusKey, setFocusKey] = useState<string | undefined>(undefined);
     // The list's one Tab stop: the row last focused, else the checked row, else the first that can run.
     const stop =
@@ -151,118 +160,123 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
         }
     };
 
-    if (open !== undefined) {
-        return (
-            <LayoutForm
-                key={open.key}
-                session={session}
-                descriptor={open.descriptor}
-                focusButton
-                onApplied={onClose}
-                onKeyDown={onKeyDown}
-                header={
-                    <Group gap={4} wrap="nowrap">
-                        <UnstyledButton
-                            aria-label="Back to layouts"
-                            className="ws-analyze-back"
-                            onClick={() => {
-                                setPicked(undefined);
-                            }}
-                        >
-                            <GLYPHS.back size={16} />
-                        </UnstyledButton>
-                        <Text size="sm" fw={600}>
-                            {open.name}
-                        </Text>
-                    </Group>
-                }
-            />
-        );
-    }
-
     return (
-        <Stack gap={4} className="ws-analyze" onKeyDown={onKeyDown}>
-            <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- an ARIA listbox of rich options; a native select cannot draw them
-                className="ws-analyze-list"
-                role="listbox"
-                aria-label="Layouts"
-                ref={listRef}
-                onKeyDown={onListKeyDown}
-            >
-                {sections.map(({ title, rows }) => (
-                    <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- an option group inside an ARIA listbox; optgroup needs a native select
-                        role="group"
-                        key={title}
-                        aria-label={title}
+        // The pop-overs are drawn inside Layout, so a press in one is not outside it.
+        <PopoutManager>
+            <Stack gap={4} className="ws-analyze" onKeyDown={onKeyDown} ref={bodyRef}>
+                <Group justify="space-between" wrap="nowrap" className="ws-layout-head">
+                    <Text size="xs" fw={600} c="dimmed">
+                        Layouts
+                    </Text>
+                    <SettingsPopout
+                        label="Layout settings"
+                        tip="Layout settings"
+                        width={280}
+                        placement="right"
+                        anchor={popover}
+                        icon={<GLYPHS.more size={14} aria-hidden />}
                     >
-                        <Text size="xs" fw={600} c="dimmed" className="ws-analyze-heading">
-                            {title}
-                        </Text>
-                        {rows.map((choice) => (
-                            <UnstyledButton // eslint-disable-line jsx-a11y/role-supports-aria-props -- aria-description is the ARIA 1.3 attribute that gives an option its one-line gloss
-                                component="div"
-                                role="option"
-                                key={choice.key}
-                                tabIndex={choice.key === stop?.key ? 0 : -1}
-                                className="ws-analyze-entry"
-                                aria-selected={choice.current}
-                                aria-disabled={choice.reason !== null}
-                                aria-description={choice.reason ?? choice.description}
-                                onFocus={() => {
-                                    setFocusKey(choice.key);
-                                }}
-                                onClick={() => {
-                                    if (choice.reason === null) {
-                                        setPicked(choice.key);
-                                    }
-                                }}
-                                onKeyDown={(event: React.KeyboardEvent) => {
-                                    if ((event.key === "Enter" || event.key === " ") && choice.reason === null) {
-                                        event.preventDefault();
-                                        setPicked(choice.key);
-                                    }
-                                }}
-                            >
-                                <Group gap={8} wrap="nowrap" align="flex-start">
-                                    <span className="ws-analyze-icon" aria-hidden="true" style={{ width: 16 }}>
-                                        {choice.current ? <GLYPHS.check size={16} /> : null}
-                                    </span>
-                                    <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
-                                        <Group gap={6} wrap="nowrap">
-                                            <Text size="sm" c={choice.reason === null ? undefined : "dimmed"}>
-                                                {choice.name}
-                                            </Text>
-                                            {choice.graphviz ? (
-                                                <Text size="xs" c="dimmed">
-                                                    Graphviz
+                        <LayoutSettings session={session} />
+                    </SettingsPopout>
+                </Group>
+                <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- an ARIA listbox of rich options; a native select cannot draw them
+                    className="ws-analyze-list"
+                    role="listbox"
+                    aria-label="Layouts"
+                    ref={listRef}
+                    onKeyDown={onListKeyDown}
+                >
+                    {sections.map(({ title, rows }) => (
+                        <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- an option group inside an ARIA listbox; optgroup needs a native select
+                            role="group"
+                            key={title}
+                            aria-label={title}
+                        >
+                            <Text size="xs" fw={600} c="dimmed" className="ws-analyze-heading">
+                                {title}
+                            </Text>
+                            {rows.map((choice) => (
+                                <UnstyledButton // eslint-disable-line jsx-a11y/role-supports-aria-props -- aria-description is the ARIA 1.3 attribute that gives an option its one-line gloss
+                                    component="div"
+                                    role="option"
+                                    key={choice.key}
+                                    tabIndex={choice.key === stop?.key ? 0 : -1}
+                                    // The popover's focus trap starts on this row, not on the "..." above the list.
+                                    data-autofocus={choice.key === stop?.key ? true : undefined}
+                                    className="ws-analyze-entry"
+                                    aria-selected={choice.current}
+                                    aria-disabled={choice.reason !== null}
+                                    aria-description={choice.reason ?? choice.description}
+                                    onFocus={() => {
+                                        setFocusKey(choice.key);
+                                    }}
+                                    onClick={() => {
+                                        if (choice.reason === null) {
+                                            setPicked(choice.key);
+                                        }
+                                    }}
+                                    onKeyDown={(event: React.KeyboardEvent) => {
+                                        if ((event.key === "Enter" || event.key === " ") && choice.reason === null) {
+                                            event.preventDefault();
+                                            setPicked(choice.key);
+                                        }
+                                    }}
+                                >
+                                    <Group gap={8} wrap="nowrap" align="flex-start">
+                                        <span className="ws-analyze-icon" aria-hidden="true" style={{ width: 16 }}>
+                                            {choice.current ? <GLYPHS.check size={16} /> : null}
+                                        </span>
+                                        <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+                                            <Group gap={6} wrap="nowrap">
+                                                <Text size="sm" c={choice.reason === null ? undefined : "dimmed"}>
+                                                    {choice.name}
                                                 </Text>
-                                            ) : null}
-                                            {choice.recommended ? (
-                                                <Badge size="xs" variant="light">
-                                                    Recommended
-                                                </Badge>
-                                            ) : null}
-                                            {choice.slow ? (
-                                                <Badge size="xs" variant="light" color="gray">
-                                                    slow
-                                                </Badge>
-                                            ) : null}
-                                        </Group>
-                                        <Text size="xs" c="dimmed" data-testid="layout-description">
-                                            {choice.description}
-                                        </Text>
-                                        {choice.reason === null ? null : (
-                                            <Text size="xs" c="dimmed">
-                                                {choice.reason}
+                                                {choice.graphviz ? (
+                                                    <Text size="xs" c="dimmed">
+                                                        Graphviz
+                                                    </Text>
+                                                ) : null}
+                                                {choice.recommended ? (
+                                                    <Badge size="xs" variant="light">
+                                                        Recommended
+                                                    </Badge>
+                                                ) : null}
+                                                {choice.slow ? (
+                                                    <Badge size="xs" variant="light" color="gray">
+                                                        slow
+                                                    </Badge>
+                                                ) : null}
+                                            </Group>
+                                            <Text size="xs" c="dimmed" data-testid="layout-description">
+                                                {choice.description}
                                             </Text>
-                                        )}
-                                    </Stack>
-                                </Group>
-                            </UnstyledButton>
-                        ))}
-                    </div>
-                ))}
-            </div>
-        </Stack>
+                                            {choice.reason === null ? null : (
+                                                <Text size="xs" c="dimmed">
+                                                    {choice.reason}
+                                                </Text>
+                                            )}
+                                        </Stack>
+                                    </Group>
+                                </UnstyledButton>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            </Stack>
+            {open === undefined ? null : (
+                <LayoutForm
+                    key={open.key}
+                    session={session}
+                    descriptor={open.descriptor}
+                    anchor={popover}
+                    focusButton
+                    onApplied={onClose}
+                    onKeyDown={onKeyDown}
+                    onClose={() => {
+                        setPicked(undefined);
+                    }}
+                />
+            )}
+        </PopoutManager>
     );
 }

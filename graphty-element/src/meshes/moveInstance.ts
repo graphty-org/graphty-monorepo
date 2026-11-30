@@ -1,6 +1,8 @@
 import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 
+import type { GraphSceneMetadata } from "../types/sceneMetadata";
+
 /** The member of an instance Babylon keeps private: the source it draws from. */
 interface InstanceSource {
     _sourceMesh: Mesh;
@@ -51,4 +53,23 @@ export function moveInstance(instance: InstancedMesh, to: Mesh): void {
     }
 
     instance._syncSubMeshes();
+}
+
+/**
+ * Measure a shared source mesh again after its geometry was rebuilt, and hand its box to every instance of it.
+ *
+ * Babylon copies a source's bounding box into an instance once, when the instance is made, so a source rebuilt later
+ * (a solid's plate following the camera, a picture shaped when it loads) left its instances with the old box: Babylon
+ * culled them while they were on screen and picked against the wrong box (issue #10678). The rebuilt geometry is a
+ * new submesh, which a frozen list of what is drawn does not hold, so that list is thawed too.
+ * @param mesh - The source mesh whose vertices changed.
+ */
+export function refreshSharedBounds(mesh: Mesh): void {
+    mesh.refreshBoundingInfo();
+    const { minimum, maximum } = mesh.getBoundingInfo();
+    for (const instance of mesh.instances) {
+        // placed by its own world matrix, or Babylon boxes it at the origin until it next moves (as moveInstance)
+        instance.buildBoundingInfo(minimum, maximum, instance.worldMatrixFromCache);
+    }
+    (mesh.getScene().metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
 }

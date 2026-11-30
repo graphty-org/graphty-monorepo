@@ -1042,6 +1042,8 @@ const SESSION: Readonly<Record<string, Door>> = {
     recommendLayout: READ,
     plan: READ,
     on: LISTEN,
+    // Waits for a frame; changes nothing a project file saves.
+    afterFrame: READ,
     dispose: LIFECYCLE,
 };
 
@@ -2231,6 +2233,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnSourceMesh: RENDER,
             drawnInstanceColor: READ,
             wholeScale: READ,
+            wholeDepthScale: READ,
             batchableIn: READ,
             batchLook: READ,
             drawnBoundingBox: READ,

@@ -5445,8 +5445,12 @@ async function appPage(spec, out) {
         ctx.hasYear = facts.hasYear;
         ctx.refit = async () => {
             await page.keyboard.press("Escape");
-            await page.mouse.click(ctx.empty.x, ctx.empty.y);
-            await page.keyboard.press("0");
+            // A camera left with no clear canvas point (the case refitting is for) has nowhere to click: fit
+            // through the element instead of the app's 0 key, which needs the canvas focused by that click.
+            if (ctx.empty) {
+                await page.mouse.click(ctx.empty.x, ctx.empty.y);
+                await page.keyboard.press("0");
+            } else await page.evaluate(() => document.querySelector("graphty-element").zoomToFit());
             await stable(page);
             await camStill(page);
         };

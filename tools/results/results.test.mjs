@@ -2427,6 +2427,23 @@ describe("health API fan-out", () => {
             rows: [{ name: "PageRank n=1000", value: 4.5 }],
         });
     });
+    it("sends this machine's results with the local token to the local route, from the env or .env", async () => {
+        const h = await serveHealth();
+        const root = mkdtempSync(join(TMP, "local-bench-"));
+        const rows = [{ name: "full | hover-node-cold", value: 20 }];
+        const extra = { machine: "i9 | RTX", run: 1764167769273, sha: "def" };
+        // neither in the environment nor in .env: nothing is sent
+        assert.equal(postBenchmarks({}, "interaction-latency", rows, extra, root), false);
+        writeFileSync(join(root, ".env"), `HEALTH_API_URL=${h.url}/\nHEALTH_LOCAL_TOKEN="local-s3cret"\n`);
+        assert.equal(postBenchmarks({}, "interaction-latency", rows, extra, root), true);
+        await flushHealth();
+        const post = await h.posted;
+        assert.equal(post.url, "/v1/local/benchmarks");
+        assert.equal(post.headers.authorization, "Bearer local-s3cret");
+        assert.deepEqual(post.body, { source: "interaction-latency", unit: "ms", ...extra, rows });
+        // the results store's token is never the health API's
+        assert.equal(h.seen.filter((r) => r.url.startsWith("/token")).length, 0);
+    });
     it("reads the newest session of the algorithms and the harness result files", () => {
         // algorithms/benchmark-results/benchmark-sessions-linux-comprehensive.json
         const algorithms = [

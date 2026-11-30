@@ -259,7 +259,10 @@ Timed runs need the NVIDIA card in headless Chromium, a lock other GPU benchmark
     one page at a time. The raw cells land in `benchmarks/out/interaction-latency/` (not committed); the run is
     appended to `benchmarks/results/interaction-latency-history.jsonl`, which is committed with the commit it
     measured. With `--page`, the pages are a series of their own (`full:E3,A1`), compared only with earlier runs of
-    the same pages.
+    the same pages. A whole quick or full run is also sent to the health dashboard (each input's slowest cell; the
+    member "Slowest input latency", design/ci/health-dashboard.md section 4.3) with HEALTH_API_URL and
+    HEALTH_LOCAL_TOKEN from the environment or `.env`; `node tools/interaction-latency.mjs post` sends the newest
+    run again.
 
     A run that is stopped before it completes (its time limit, a crash) keeps every case it recorded in its results
     file, whose path `run` prints first. `run full --resume <that file>` carries on past the pages and cases it holds

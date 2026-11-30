@@ -301,6 +301,29 @@ describe("ingest: benchmarks", () => {
         const after = await mem.get({ pk: "BENCH", sk: "algorithms: PageRank n=1000" });
         expect((after?.points as { input?: string }[]).at(-1)?.input).toBe("3fa2c1d0e9b8");
     });
+
+    it("takes the input latency suite's results from this machine, with the run they name, and nothing else", async () => {
+        const h = await ingest();
+        // tools/interaction-latency.mjs's body, through tools/results/client.mjs postBenchmarks
+        const latency = {
+            source: "interaction-latency",
+            unit: "ms",
+            sha: "abc",
+            machine: "i9 | Chrome 143 | RTX 4070",
+            run: 1764167769273,
+            rows: [{ name: "full | hover-node-cold", value: 20 }],
+        };
+        expect((await h(event("/v1/local/benchmarks", latency))).statusCode).toBe(401);
+        expect((await h(event("/v1/local/benchmarks", latency, { auth: TOKEN }))).statusCode).toBe(200);
+        const item = await mem.get({ pk: "BENCH", sk: "interaction-latency: full | hover-node-cold" });
+        expect(item?.points).toEqual([
+            { at: NOW, v: 20, run: 1764167769273, sha: "abc", machine: "i9 | Chrome 143 | RTX 4070" },
+        ]);
+        // never CI's sources, which only master's workflows post, and never without the run it names
+        expect((await h(event("/v1/local/benchmarks", { ...body(4), run: 1 }, { auth: TOKEN }))).statusCode).toBe(403);
+        const { run: _run, ...noRun } = latency;
+        expect((await h(event("/v1/local/benchmarks", noRun, { auth: TOKEN }))).statusCode).toBe(400);
+    });
 });
 
 describe("ingest: what it stores", () => {

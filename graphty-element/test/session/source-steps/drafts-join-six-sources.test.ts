@@ -1,23 +1,25 @@
 /**
  * @file What the join workspace's draw costs with six 20,000-row sources (issue #10205): a pick builds the
- * draft once (and the one source added asking once), the first draw of the cards after it builds once at
- * most, and drawing them again builds nothing and reads the steps' conflicts no more. Every draw used to
+ * draft once and runs each source it adds once, the first draw of the cards after it builds once at most,
+ * and drawing them again builds nothing and reads the steps' conflicts no more. Every draw used to
  * rebuild the graph before the step a card is and read each step's conflicts afresh, which froze the page
  * for seconds per input. And a pick builds only from the step it changes, going on from what the steps
- * before it built, where it used to build every step again.
+ * before it built, where it used to build every step again. The key-overlap question a pick's new source
+ * asks reads the graph its add builds, and the draft's build goes on from that graph, where it used to run
+ * the add a second time.
  */
 
 import { afterEach, assert, describe, it, vi } from "vitest";
 
 import { createGraphSession } from "../../../src/session";
-import { build } from "../../../src/session/sources/steps/build";
+import { build, builtSteps } from "../../../src/session/sources/steps/build";
 import { conflictReport } from "../../../src/session/sources/steps/provenance";
 import type { BuildResult } from "../../../src/session/sources/steps/types";
 import type { SourceDraft, SourceJoinAct, SourceJoinMatch } from "../../../src/session/types";
 
 vi.mock("../../../src/session/sources/steps/build", async (original) => {
     const real = await original<typeof import("../../../src/session/sources/steps/build")>();
-    return { ...real, build: vi.fn(real.build) };
+    return { ...real, build: vi.fn(real.build), builtSteps: vi.fn(real.builtSteps) };
 });
 
 vi.mock("../../../src/session/sources/steps/provenance", async (original) => {
@@ -26,6 +28,27 @@ vi.mock("../../../src/session/sources/steps/provenance", async (original) => {
 });
 
 const ROWS = 20_000;
+
+/**
+ * The sources whose `join.add` ran since the mocks were last cleared, once per run: every step a build
+ * or a key-overlap question's steps ran, from the step it went on from.
+ * @returns The sources, in the order their adds ran.
+ */
+function addsRun(): string[] {
+    const runs = [
+        ...vi.mocked(build).mock.calls.map(([input], at) => ({
+            input,
+            from: (vi.mocked(build).mock.results[at].value as BuildResult).from,
+        })),
+        ...vi.mocked(builtSteps).mock.calls.map(([input], at) => ({
+            input,
+            from: (vi.mocked(builtSteps).mock.results[at].value as ReturnType<typeof builtSteps>).from,
+        })),
+    ];
+    return runs.flatMap(({ input, from }) =>
+        input.steps.slice(from ?? 0).flatMap((step) => (step.op === "join.add" ? [step.source] : [])),
+    );
+}
 
 /**
  * A CSV of `ROWS` rows.
@@ -72,6 +95,8 @@ function make(draft: SourceDraft, act: SourceJoinAct): void {
 
 describe("source-steps drafts: six 20,000-row sources in the join workspace", () => {
     it("a pick builds the draft once, and drawing the cards again builds nothing", async () => {
+        // What a build keeps is made again once the task that built is done, as between a reader's inputs: stepped here.
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
         const session = createGraphSession({ features: ["source-steps"] });
         const keys: Record<string, string> = {};
         for (const [name, [data, key]] of Object.entries(FILES)) {
@@ -89,14 +114,17 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
         const offered = draft.joinOutcomes({ matches: [match] }).outcomes;
         const [act] = offered[0].acts;
         draft.preview();
+        vi.runAllTimers();
 
         const builds = vi.mocked(build);
         const reports = vi.mocked(conflictReport);
         builds.mockClear();
+        vi.mocked(builtSteps).mockClear();
         make(draft, act);
-        // The draft once, and once more for people, the one source added asking its overlap question,
-        // worked out again as data.add would add it (drafts-counted-work.test.ts).
-        assert.strictEqual(builds.mock.calls.length, 2, "the pick builds the draft once, and people's add once");
+        // People, the one source added asking its overlap question, is worked out again as data.add would add
+        // it (drafts-counted-work.test.ts), on the graph its add built and kept: nothing is built for it.
+        assert.strictEqual(builds.mock.calls.length, 1, "the pick builds the draft once");
+        assert.deepEqual(addsRun(), [keys.entries], "the pick runs the add of the source it adds once");
 
         // What the workspace reads to draw the cards: the steps, the preview and each card's counts.
         const step = draft.steps().at(-1);
@@ -182,10 +210,25 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
             vi.runAllTimers();
             const before = draft.steps().length;
             builds.mockClear();
+            vi.mocked(builtSteps).mockClear();
             make(draft, act);
             // A new card's pick adds its source and its join after the steps there were.
             assert.isAbove(draft.steps().length, before);
-            assert.sameMembers([...new Set(from(before + 1))], [before], "a pick at the end builds only its own steps");
+            assert.isNotEmpty(from(before + 1));
+            assert.isTrue(
+                from(before + 1).every((place) => place !== undefined && place >= before),
+                "a pick at the end builds only its own steps",
+            );
+            // Each source it adds is added once: the key-overlap question its add asks reads the graph the add
+            // built, and the draft's build goes on from that graph instead of adding it again.
+            const added = draft
+                .steps()
+                .slice(before)
+                .filter((row) => row.op === "join.add").length;
+            assert.isAbove(added, 0);
+            const adds = addsRun();
+            assert.strictEqual(adds.length, added, `the pick runs each add once: ${adds.join(", ")}`);
+            assert.strictEqual(new Set(adds).size, added, "and no source's add twice");
             // Nor builds any value of the draft from its first step: the overlap questions its adds ask again
             // (the third card adds two sources, so asks of the first source's add too) go on from what was kept.
             assert.deepEqual(

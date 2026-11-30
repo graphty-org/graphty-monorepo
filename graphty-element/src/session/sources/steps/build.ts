@@ -3489,53 +3489,117 @@ function reduceWeight(
  * @returns The working graph, each step's counts, the issues and each row's fate.
  */
 export function build(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): BuildResult {
-    const fresh = (): Builder => new Builder(input, copies);
-    // The one whose steps go furthest.
-    let at = -1;
-    held.forEach((each, i) => {
-        if ((at < 0 || each.input.steps.length > held[at].input.steps.length) && resumes(each, input, copies)) {
-            at = i;
-        }
-    });
+    const at = resumeAt(input, copies);
     if (at < 0) {
         // What the steps built is kept as it is, and a copy settled.
-        const steps = fresh().runSteps(0);
+        const steps = new Builder(input, copies).runSteps(0);
         remember({ input, copies, state: steps, spares: [] });
         idleLater();
-        return steps.copyInto(fresh()).finish(0);
+        return steps.copyInto(new Builder(input, copies)).finish(0);
     }
-    const [was] = held.splice(at, 1);
-    held.unshift(was);
-    const from = was.input.steps.length;
-    // Go on from a spare copy of what the earlier steps built, made while the page was idle, else a copy now.
-    const steps = (was.spares.pop()?.reading(input, copies) ?? was.state.copyInto(fresh())).runSteps(from);
-    if (input.steps.length - from > 1) {
-        // It ran more than the one step a change at the end makes: what its steps built is kept too, before
-        // its last step and after it, made again once this task is done, so the next change at the end, or of
-        // the last step, goes on from one of them.
+    const { state: steps, from, taken } = goOn(at, input, copies);
+    if (taken || input.steps.length - from > 1) {
+        // It ran more than the one step a change at the end makes, or went on in place from what the steps
+        // before it built: what its steps built is kept, before its last step and after it, made again once
+        // this task is done, so the next change at the end, or of the last step, goes on from one of them.
         later.push(() => {
             const cut = { ...input, steps: input.steps.slice(0, -1) };
-            const upTo = was.state.copyInto(new Builder(cut, copies)).runSteps(from);
-            remember({ input: cut, copies, state: upTo, spares: [] });
-            const [last] = held;
-            const all = resumes(last, input, copies)
-                ? upTo.copyInto(fresh()).runSteps(cut.steps.length)
-                : was.state.copyInto(fresh()).runSteps(from);
-            remember({ input, copies, state: all, spares: [] });
+            remember({ input: cut, copies, state: steppedOn(cut, copies), spares: [] });
+            remember({ input, copies, state: steppedOn(input, copies), spares: [] });
         });
     }
     idleLater();
     return steps.finish(from);
 }
 
+/**
+ * The nodes the steps build, before they are settled and before the reader's edits: a node's space, key
+ * and type are as the build gives them. Kept for the build that goes on from them in this task (a pick's
+ * add, asked its key-overlap question, then built with its join), which goes on in place, so a source's
+ * add is run once (issue #10205). Read them at once: that build changes them.
+ * @param input - The sources, steps and type registry.
+ * @param copies - Each source's rows as read, by copy id.
+ * @returns The nodes by id, and the step they were built on from (none when built from nothing).
+ */
+export function builtSteps(
+    input: BuildInput,
+    copies: ReadonlyMap<string, CopyTables>,
+): { readonly nodes: ReadonlyMap<string, BuiltNode>; readonly from: number | undefined } {
+    const at = resumeAt(input, copies);
+    if (at >= 0 && held[at].input.steps.length === input.steps.length) {
+        return { nodes: held[at].state.nodes, from: input.steps.length };
+    }
+    const { state, from } =
+        at < 0 ? { state: new Builder(input, copies).runSteps(0), from: undefined } : goOn(at, input, copies);
+    remember({ input, copies, state, spares: [], loose: true });
+    idleLater();
+    return { nodes: state.nodes, from };
+}
+
+/**
+ * The checkpoint whose steps go furthest that a build of these can go on from.
+ * @param input - The build's input.
+ * @param copies - Its rows.
+ * @returns Its place in `held`, or -1.
+ */
+function resumeAt(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): number {
+    let at = -1;
+    held.forEach((each, i) => {
+        if ((at < 0 || each.input.steps.length > held[at].input.steps.length) && resumes(each, input, copies)) {
+            at = i;
+        }
+    });
+    return at;
+}
+
+/**
+ * Go on from a checkpoint: from a spare copy of what its steps built, made while the page was idle, else in
+ * place when it is loose (taken out of `held`), else from a copy now.
+ * @param at - Its place in `held`.
+ * @param input - The build's input.
+ * @param copies - Its rows.
+ * @returns What the steps built, the step it went on from, and whether it went on in place.
+ */
+function goOn(
+    at: number,
+    input: BuildInput,
+    copies: ReadonlyMap<string, CopyTables>,
+): { state: Builder; from: number; taken: boolean } {
+    const [was] = held.splice(at, 1);
+    const from = was.input.steps.length;
+    const spare = was.spares.pop();
+    const taken = spare === undefined && was.loose === true;
+    if (!taken) {
+        held.unshift(was);
+    }
+    const start =
+        spare?.reading(input, copies) ??
+        (taken ? was.state.reading(input, copies) : was.state.copyInto(new Builder(input, copies)));
+    return { state: start.runSteps(from), from, taken };
+}
+
+/**
+ * What the steps build, gone on from a copy of the furthest checkpoint, else from nothing.
+ * @param input - The steps.
+ * @param copies - Their rows.
+ * @returns What they built, unsettled.
+ */
+function steppedOn(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): Builder {
+    const at = resumeAt(input, copies);
+    const to = new Builder(input, copies);
+    return at < 0 ? to.runSteps(0) : held[at].state.copyInto(to).runSteps(held[at].input.steps.length);
+}
+
 /** What one build's steps built, before it was settled, for a later build whose steps go on from them. */
 interface Checkpoint {
     readonly input: BuildInput;
     readonly copies: ReadonlyMap<string, CopyTables>;
-    /** Never changed: each build going on from it changes a copy. */
+    /** Never changed: each build going on from it changes a copy, but for a loose one's, gone on from in place. */
     readonly state: Builder;
     /** Copies made ahead while the page was idle, each for one build going on from it. */
     readonly spares: Builder[];
+    /** Made in this task by {@link builtSteps}: with no spare, the next build goes on from it in place. */
+    readonly loose?: boolean;
 }
 
 // ponytail: the last few builds only, the one last built or gone on from first; each holds a copy of its graph,
@@ -3561,7 +3625,8 @@ function remember(checkpoint: Checkpoint): void {
         input: { ...input, sources: { ...input.sources }, steps: [...input.steps], types: [...(input.types ?? [])] },
         copies: new Map(copies),
     });
-    held.splice(HELD);
+    // A loose one is gone on from in this task: it keeps none of the others out.
+    held.splice(HELD + held.filter((each) => each.loose === true).length);
 }
 
 /** Once the current task is done and no pass waits on a turn it gave the host, make the checkpoints waiting, then the first checkpoints' spare copies. */
@@ -3595,7 +3660,7 @@ function resumes(was: Checkpoint, input: BuildInput, copies: ReadonlyMap<string,
         before.length === 0 ||
         before.length > input.steps.length ||
         was.input.repeatedEdges !== input.repeatedEdges ||
-        !before.every((s, at) => sameData(s, input.steps[at]))
+        !before.every((s, at) => sameData(s, input.steps[at]) || onlyJoined(s, input.steps[at], before))
     ) {
         return false;
     }
@@ -3622,6 +3687,23 @@ function resumes(was: Checkpoint, input: BuildInput, copies: ReadonlyMap<string,
                 );
             }),
     );
+}
+
+/**
+ * Whether two adds differ only in `joined`, which no step but an edge step of their source reads: none
+ * among the steps built.
+ * @param s - The add built.
+ * @param t - The step at its place now.
+ * @param before - The steps built.
+ * @returns True when what the add built is the same.
+ */
+function onlyJoined(s: Step, t: Step, before: readonly Step[]): boolean {
+    if (s.op !== "join.add" || t.op !== "join.add") {
+        return false;
+    }
+    const { joined: _s, ...x } = s;
+    const { joined: _t, ...y } = t;
+    return sameData(x, y) && before.filter((o) => o.source === s.source).length === 1;
 }
 
 /**

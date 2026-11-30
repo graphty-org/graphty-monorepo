@@ -107,11 +107,13 @@ describe("a number binding's popover on the real element", () => {
         const { session, store, layer } = await open("node.color");
         const popover = await openBinding(store, layer, "Color");
         await pick(popover, /^Scale/, /^Equal bins/);
-        await waitFor(() => {
+        // The popover shows the bins' Steps once the frame drawing them is shown (`afterFrame`).
+        const stepsBox = await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").scale, "bins");
+            return within(popover).getByRole("spinbutton", { name: "Steps" });
         });
 
-        await typeInto(within(popover).getByRole("spinbutton", { name: "Steps" }), "4");
+        await typeInto(stepsBox, "4");
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").bins, 4, "Steps writes the bins");
             assert.lengthOf(within(within(popover).getByRole("list", { name: "Steps" })).getAllByRole("listitem"), 4);
@@ -164,16 +166,23 @@ describe("a number binding's popover on the real element", () => {
         await userEvent.click(
             page.elementLocator(popover).getByRole("switch", { name: "Clamp outliers", exact: true }),
         );
+        // The popover redraws after the frame that shows each change (`afterFrame`), so each step
+        // waits for the popover to show it, not only for the element to hold it: a box typed into
+        // before that would write from the binding as it was.
+        const percentile = (name: string): HTMLElement => within(popover).getByRole("spinbutton", { name });
         await waitFor(() => {
             assert.deepEqual(bindingOf(session, layer, "node.color").clamp, [2, 98]);
+            assert.equal(percentile("Lowest percentile").getAttribute("aria-valuenow"), "2");
         });
-        await typeInto(within(popover).getByRole("spinbutton", { name: "Lowest percentile" }), "10");
+        await typeInto(percentile("Lowest percentile"), "10");
         await waitFor(() => {
             assert.deepEqual(bindingOf(session, layer, "node.color").clamp, [10, 98]);
+            assert.equal(percentile("Highest percentile").getAttribute("aria-valuemin"), "10", "the top starts at 10");
         });
-        await typeInto(within(popover).getByRole("spinbutton", { name: "Highest percentile" }), "90");
+        await typeInto(percentile("Highest percentile"), "90");
         await waitFor(() => {
             assert.deepEqual(bindingOf(session, layer, "node.color").clamp, [10, 90]);
+            assert.equal(percentile("Lowest percentile").getAttribute("aria-valuemax"), "90", "the bottom ends at 90");
         });
 
         // Twenty distinct scores can take a color each.

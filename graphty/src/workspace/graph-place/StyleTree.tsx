@@ -1,4 +1,4 @@
-import { TargetTooltip, ToggleIconButton, Tree, type TreeNodeData } from "@graphty/compact-mantine";
+import { TargetTooltip, ToggleIconButton, TooltipShortcut, Tree, type TreeNodeData } from "@graphty/compact-mantine";
 import type { GraphSession, StaleNote, StyleRow, UnionLeaf } from "@graphty/graphty-element/session";
 import { ActionIcon, Button, Group, Menu, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -7,18 +7,17 @@ import { CommandMenuItem } from "../frame/menus";
 import { GLYPHS } from "../glyphs";
 import { resolveInspected } from "../inspector/inspected";
 import { count, staleWords } from "../inspector/words";
-import { isPanelEscape, matchesKey } from "../keys/keys";
+import { ariaKey, formatKey, isPanelEscape, matchesKey } from "../keys/keys";
 import { errorWords } from "../project/words";
 import { useSteps } from "../selection/useSteps";
 import { reasonWords } from "../selection/words";
 import { formatCount } from "../settings/numberFormat";
 import type { WorkspaceState, WorkspaceStore } from "../state/store";
-import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { selectedLayerRow } from "../style/row";
 import { StylePanel } from "../style/StylePanel";
 import { colorName, hexOf } from "../style/words";
 import { unitOf } from "../time/timeActions";
-import { openers } from "../toolbar/popover";
 import { ADD_ROW_LABEL, addFolderOf, addLayer, moveRows, orNotice } from "./actions";
 import { ROW_COMMANDS } from "./commands";
 import { KindGlyph } from "./KindGlyph";
@@ -35,6 +34,19 @@ import {
     placeOf,
     rowName,
 } from "./rows";
+
+/**
+ * A row command's key.
+ * @param id - the command's id.
+ * @returns its first key.
+ */
+function rowKey(id: string): string {
+    return ROW_COMMANDS.find((command) => command.id === id)?.rowKeys[0] ?? "";
+}
+
+/** Hide and Lock's keys, shown on the row's eye and lock toggles. */
+const HIDE_KEY = rowKey("row.hide");
+const LOCK_KEY = rowKey("row.lock");
 
 /** Longer than a closing menu takes to hand focus back to its opener. */
 const MENU_FOCUS_RETURN_MS = 50;
@@ -355,32 +367,41 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
     const toItem = (row: StyleRow, folders: readonly StyleRow[]): TreeNodeData => {
         const hidden = isHidden({ row, folders });
         const states = rowStates(row);
+        const lockLabel = `Lock ${row.name}`;
+        const eyeLabel = row.hidden ? `Show ${row.name}` : `Hide ${row.name}`;
+        // The row's only path to Hide and Lock: each toggle's tooltip shows its key.
         const toggles = [
-            <ToggleIconButton
-                key="lock"
-                variant="swap"
-                label={`Lock ${row.name}`}
-                checked={row.locked}
-                icon={<GLYPHS.unlock size={14} />}
-                checkedIcon={<GLYPHS.lock size={14} />}
-                onChange={(locked) => {
-                    void orNotice(store, `lock ${row.name}`, session.styles.lockRow(row.id, locked));
-                }}
-            />,
-            <ToggleIconButton
-                key="eye"
-                variant="swap"
-                // Drawn at rest on every row, and named for what it does now.
-                data-at-rest=""
-                // Its tooltip is its name, as every icon button's is (decided.md, Names and looks).
-                label={row.hidden ? `Show ${row.name}` : `Hide ${row.name}`}
-                checked={row.hidden}
-                icon={<GLYPHS.show size={14} />}
-                checkedIcon={<GLYPHS.hide size={14} />}
-                onChange={(hide) => {
-                    void orNotice(store, `hide ${row.name}`, session.styles.hideRow(row.id, hide));
-                }}
-            />,
+            <Tooltip key="lock" label={<TooltipShortcut label={lockLabel} shortcut={formatKey(LOCK_KEY)} />}>
+                <ToggleIconButton
+                    variant="swap"
+                    label={lockLabel}
+                    withTooltip={false}
+                    aria-keyshortcuts={ariaKey(LOCK_KEY)}
+                    checked={row.locked}
+                    icon={<GLYPHS.unlock size={14} />}
+                    checkedIcon={<GLYPHS.lock size={14} />}
+                    onChange={(locked) => {
+                        void orNotice(store, `lock ${row.name}`, session.styles.lockRow(row.id, locked));
+                    }}
+                />
+            </Tooltip>,
+            <Tooltip key="eye" label={<TooltipShortcut label={eyeLabel} shortcut={formatKey(HIDE_KEY)} />}>
+                <ToggleIconButton
+                    variant="swap"
+                    // Drawn at rest on every row, and named for what it does now.
+                    data-at-rest=""
+                    // Its tooltip is its name and key, as every icon button's is (decided.md, Names and looks).
+                    label={eyeLabel}
+                    withTooltip={false}
+                    aria-keyshortcuts={ariaKey(HIDE_KEY)}
+                    checked={row.hidden}
+                    icon={<GLYPHS.show size={14} />}
+                    checkedIcon={<GLYPHS.hide size={14} />}
+                    onChange={(hide) => {
+                        void orNotice(store, `hide ${row.name}`, session.styles.hideRow(row.id, hide));
+                    }}
+                />
+            </Tooltip>,
         ];
         const actions = (
             <>
@@ -577,9 +598,8 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
 }
 
 /**
- * The "+" beside the tree's title, where layers come from: Layer makes a real layer at once with
- * its name ready to type; Folder makes "New folder" the same way; Analyze... opens the toolbar's
- * Analyze popover (the one Analyze), and closing it gives focus back to this "+".
+ * The "+" beside the tree's title, which adds rows: Layer makes a real layer at once with its name
+ * ready to type; Folder makes "New folder" the same way. (Analyze is the toolbar's, its one path.)
  * @param props - Component props
  * @param props.session - the element's session
  * @param props.store - the chrome store
@@ -595,13 +615,11 @@ function AddMenu({
     store: WorkspaceStore;
     selected: readonly string[];
 }>): React.JSX.Element {
-    const button = useRef<HTMLButtonElement>(null);
-    const analyze = useCommand("analyze.open");
     return (
         <Menu position="bottom-end">
             <Menu.Target>
                 <TargetTooltip label={ADD_ROW_LABEL}>
-                    <ActionIcon ref={button} variant="subtle" size="sm" aria-label={ADD_ROW_LABEL}>
+                    <ActionIcon variant="subtle" size="sm" aria-label={ADD_ROW_LABEL}>
                         <GLYPHS.add size={14} />
                     </ActionIcon>
                 </TargetTooltip>
@@ -642,20 +660,6 @@ function AddMenu({
                 >
                     Folder
                 </Menu.Item>
-                {analyze !== null && (
-                    <CommandMenuItem
-                        icon={<GLYPHS.analyze size={14} aria-hidden />}
-                        label="Analyze..."
-                        shortcut={analyze.command.keys?.[0]}
-                        reason={analyze.disabledReason}
-                        onRun={() => {
-                            if (button.current !== null) {
-                                openers.analyze = button.current;
-                            }
-                            analyze.run();
-                        }}
-                    />
-                )}
             </Menu.Dropdown>
         </Menu>
     );

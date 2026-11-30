@@ -2246,6 +2246,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             paintedSourceMesh: READ,
             drawnByRowScan: READ,
             selectionShowsOnlyHalo: READ,
+            paintChangesOnlyHalo: READ,
             drawnInBatch: READ,
             togglesOwnMeshes: READ,
             walksEachFrame: READ,

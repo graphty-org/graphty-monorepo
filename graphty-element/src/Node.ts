@@ -1932,7 +1932,7 @@ export class Node implements ModelUser {
             // A layout transition draws the node on its way to the layout's answer; with none,
             // the answer itself, in one frame.
             const at = transitionsOf(layoutManager)?.place(this, pos) ?? pos;
-            this.setMeshPosition(at.x, at.y, at.z ?? 0);
+            this.placeAtLayout(at);
         }
 
         this.syncXlabelPlace();
@@ -3003,13 +3003,30 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Draw the node at the layout's place for it. A place the 32-bit position lane rounded from where the node is
+     * drawn (a drop writes a dragged node's place there) is no move: redrawn by the rounding error, it counted as one
+     * and redrew every mesh of the scene in the frame after the drop, about 150 ms at 100,000 nodes.
+     * @param at - The place.
+     * @param at.x - scene-unit x
+     * @param at.y - scene-unit y
+     * @param at.z - scene-unit z, 0 when absent
+     */
+    private placeAtLayout(at: { x: number; y: number; z?: number }): void {
+        const z = at.z ?? 0;
+        const drawn = this.#anchor.position;
+        if (Math.fround(drawn.x) !== at.x || Math.fround(drawn.y) !== at.y || Math.fround(drawn.z) !== z) {
+            this.setMeshPosition(at.x, at.y, z);
+        }
+    }
+
+    /**
      * Whether drawing a paint would change no more of this node than its halo: the same source mesh, color and
      * style as the paint it is drawn from, but for `effect.halo`. A halo reports itself to the frame that draws it
      * (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn; any other change asks
      * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
      * at 100,000 nodes on the frame after a drop.
      * @param paint - The paint about to be drawn.
-     * @returns True only for a halo-only change of a node drawn by its own mesh.
+     * @returns True only for a halo-only change of an unlabelled node drawn by its own mesh.
      * @internal
      */
     paintChangesOnlyHalo(paint: NodePaint): boolean {
@@ -3018,8 +3035,9 @@ export class Node implements ModelUser {
             this.disposed ||
             drawn === null ||
             this.drawnAsGroup ||
-            this.drawnModel !== null ||
-            this.drawnByBatch() ||
+            // A halo also rings the label and is drawn by a shader drawing or a batch: only a plain node's halo
+            // shows nothing but itself, as for a selection.
+            !this.selectionShowsOnlyHalo ||
             drawn.meshKey !== paint.meshKey ||
             drawn.labelled !== paint.labelled ||
             drawn.labelPlaced !== paint.labelPlaced ||

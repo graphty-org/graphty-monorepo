@@ -281,7 +281,8 @@ function Line(
                     {at === 0 ? null : <span />}
                 </>
             ) : null}
-            {counts === null ? null : (
+            {/* The first match is counted in the card's header: a later one counts its own rows here. */}
+            {counts === null || at === 0 ? null : (
                 <Text
                     size="xs"
                     className="jw-line-count"
@@ -508,6 +509,8 @@ export function JoinCardBody(props: JoinCardBodyProps): React.JSX.Element {
                         {step === null ? null : (
                             <StepCounts
                                 step={step}
+                                outcome={current}
+                                result={result}
                                 reach={cardReach(draft, card.steps)}
                                 onShow={(bucket) => {
                                     props.onShowRows(step.index, bucket);

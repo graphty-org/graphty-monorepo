@@ -817,6 +817,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -2614,6 +2616,8 @@ class Node_2 implements ModelUser {
     updateStyle(): void;
     // @internal
     get walksEachFrame(): boolean;
+    // @internal
+    get wholeDepthScale(): number;
     // @internal
     get wholeScale(): number;
     // @internal

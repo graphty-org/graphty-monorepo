@@ -167,39 +167,44 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
         });
     });
 
-    it("groups the row menu, with an icon on every item, Hide and Lock by their keys, and no Unpin on an unpinned row", async () => {
+    it("groups the row menu, with an icon on every item and no Unpin on an unpinned row; Hide and Lock are the row's toggles, showing their keys", async () => {
         const { session, key } = await openScene();
         const menu = await rowMenu("Key people");
         const items = within(menu).getAllByRole("menuitem");
         const names = items.map((item) => item.textContent?.replace(/\s+/g, " ").trim() ?? "");
-        for (const word of ["Hide", "Lock", "Move to folder"]) {
-            assert.isTrue(
+        assert.isTrue(
+            names.some((name) => name.startsWith("Move to folder")),
+            "the menu offers Move to folder",
+        );
+        // One path to each control: the row's eye and lock are Hide and Lock, not the menu too.
+        for (const word of ["Hide", "Show", "Lock", "Unlock", "Unpin"]) {
+            assert.isFalse(
                 names.some((name) => name.startsWith(word)),
-                `the menu offers ${word}`,
+                `the menu leaves ${word} out`,
             );
         }
-        assert.isFalse(
-            names.some((name) => name.startsWith("Unpin")),
-            "nothing to unpin",
-        );
         for (const item of items) {
             assert.isNotNull(item.querySelector("svg"), `${item.textContent ?? ""} has its icon`);
         }
-        assert.isAtLeast(menu.querySelectorAll(".mantine-Menu-divider").length, 3, "dividers between the groups");
-        const hide = within(menu).getByRole("menuitem", { name: /^Hide/ });
-        assert.equal(hide.getAttribute("aria-keyshortcuts"), "Shift+Control+H");
-        assert.equal(
-            within(menu).getByRole("menuitem", { name: /^Lock/ }).getAttribute("aria-keyshortcuts"),
-            "Shift+Control+L",
-        );
-        await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: /^Hide/ }));
+        assert.isAtLeast(menu.querySelectorAll(".mantine-Menu-divider").length, 2, "dividers between the groups");
+        await userEvent.keyboard("{Escape}");
+
+        const keyRow = await row("Key people");
+        const lock = within(keyRow).getByRole("button", { name: "Lock Key people" });
+        assert.equal(lock.getAttribute("aria-keyshortcuts"), "Shift+Control+L");
+        const eye = within(keyRow).getByRole("button", { name: "Hide Key people" });
+        assert.equal(eye.getAttribute("aria-keyshortcuts"), "Shift+Control+H");
+        const eyeButton = page.elementLocator(keyRow).getByRole("button", { name: "Hide Key people", exact: true });
+        await userEvent.hover(eyeButton);
+        const tip = await screen.findByRole("tooltip", {});
+        assert.include(tip.textContent, "Hide Key people");
+        assert.isNotNull(tip.querySelector(".cm-tooltip-shortcut"), "the tooltip shows the key");
+        await userEvent.click(eyeButton);
         await waitFor(() => {
             assert.isTrue(findTreeRow(session.styles.tree(), key)?.row.hidden);
         });
-        // On a hidden row the same item says what it will do now.
-        const again = await rowMenu("Key people");
-        assert.isNotNull(within(again).queryByRole("menuitem", { name: /^Show/ }));
-        await userEvent.keyboard("{Escape}");
+        // On a hidden row the same toggle says what it will do now.
+        assert.isNotNull(await within(await row("Key people")).findByRole("button", { name: "Show Key people" }));
     });
 
     it("moves a row into a folder from the inspector's Layer actions, and heads the panel with the tree's glyph", async () => {
@@ -322,7 +327,7 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
             await page.viewport(width, height);
             const size = `${String(width)}x${String(height)}`;
             const menu = await rowMenu("Connections");
-            await within(menu).findByRole("menuitem", { name: /^Hide/ });
+            await within(menu).findByRole("menuitem", { name: "Rename" });
             await page.screenshot({ path: `${SHOTS}/tree-row-menu-${size}.png` });
             await userEvent.keyboard("{Escape}");
 
@@ -363,13 +368,13 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
         });
     });
 
-    it("selects what a row paints from the panel header", async () => {
+    it("selects what a row paints from the panel header's row menu, its one path there", async () => {
         const { session } = await openScene();
         await userEvent.click(await row("Key people"));
         const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(
-            page.elementLocator(inspector).getByRole("button", { name: "Select what it paints", exact: true }),
-        );
+        assert.isNull(within(inspector).queryByRole("button", { name: "Select what it paints" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("button", { name: /actions$/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select what it paints", exact: true }));
         await waitFor(() => {
             assert.sameMembers([...session.selection.nodes].map(String), ["1", "2"]);
         });

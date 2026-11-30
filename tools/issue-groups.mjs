@@ -76,9 +76,10 @@ const REPO = "graphty-org/graphty-monorepo";
 const defaultLedger = () => join(roundDir(), "groups.json");
 
 // The cap of a source group; docs and tests groups carry more (CAPS). Set from the 2026-11-16 measurement of
-// first-run failures per class (design/ci/issue-grouping.md section 1, "Size cap").
-export const MAX_ISSUES = 5;
-export const MAX_POINTS = 8;
+// first-run failures per class, lowered 2026-11-29 on a guardrail breach (#10646; design/ci/issue-grouping.md
+// section 1, "Size cap").
+export const MAX_ISSUES = 3;
+export const MAX_POINTS = 4;
 /** Risk classes, least risky first. A group's class is its riskiest member's. */
 export const CLASSES = ["docs", "tests", "source"];
 export const CAPS = {
@@ -1058,8 +1059,10 @@ const busyIssues = (ledger, now) => {
  * Jobs no agent can start go in `held` with their reason, listed by jobLines but never counted as startable (#9710):
  * `open` for a group whose every member has a live wait, `fix-red` for a pull request failing only owner-only checks
  * (PR Integrity) or whose newest marker is `owner-review`.
- * @param options `{ everyMemberReviewed, claims, isAncestor, urgent }`: the claims sweep's claims (state.json), git
- *   ancestry on origin/master, the open critical and high issue numbers, in progress or not (default: those of q)
+ * @param options `{ everyMemberReviewed, claims, isAncestor, urgent, diff }`: the claims sweep's claims (state.json), git
+ *   ancestry on origin/master, the open critical and high issue numbers, in progress or not (default: those of q),
+ *   and `(branch) => files` its diff against origin/master: an `open` job touching `ledger.redLane` (check --fix reads
+ *   it) is held, as the subagent rules hold it until the red full run clears (#10758)
  * @returns `{ jobs, held, rescan, stale, unjustified, openEnded }`, unjustified the critical and high issues the scan
  *   blocked with no `due` time and none of the reasons in JUSTIFIED_BLOCK, openEnded the critical and high issues a
  *   live wait with no `due` time holds
@@ -1255,6 +1258,8 @@ const openJobs = (ledger, prs, now, options, live) => {
         if (live.branches.has(g.branch) || (ev?.sha && options.isAncestor?.(ev.sha))) continue;
         const { issues, points } = size(g);
         if (issues > CAPS[groupClass(g)].issues || points > CAPS[groupClass(g)].points) continue; // over-cap: split first
+        // the subagent rules hold a branch touching a red full run's failing lane until it clears (#10758)
+        const inLane = laneHits(ledger.redLane, options.diff, g.branch);
         // pr-open refuses a branch whose every issue waits on another pull request (#9710: #9083 on #8596)
         const waits = g.members.map((m) =>
             liveWaits(ledger)
@@ -1268,11 +1273,33 @@ const openJobs = (ledger, prs, now, options, live) => {
             priority: PRIORITIES.find((p) => g.members.some((m) => m.priority === p)) ?? "none",
             issues: g.members.map((m) => m.n),
             why: `ready ${ev?.sha ?? "?"} ${Math.round((now - since) / HOUR)} h ago, no pull request`,
-            held: waits.every((w) => w.length) ? `waits on ${[...new Set(waits.flat())].join(" ")}` : null,
+            held: openHeld(waits, inLane, ledger.redLane),
         });
     }
     return out;
 };
+
+const openHeld = (waits, inLane, lane) => {
+    if (waits.every((w) => w.length)) return `waits on ${[...new Set(waits.flat())].join(" ")}`;
+    return inLane.length ? `red full run lane ${hashes(lane.issues)}: ${inLane.join(" ")}` : null;
+};
+const inLanePath = (file, paths) => paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p));
+const laneHits = (lane, diff, branch) =>
+    lane?.paths?.length && diff ? diff(branch).filter((f) => inLanePath(f, lane.paths)) : [];
+
+/**
+ * Why the red full run's lane holds nothing back, or null when it was read whole.
+ * @param ledger the ledger
+ * @returns the note
+ */
+export function laneNote(ledger) {
+    const lane = ledger.redLane;
+    if (!lane) return "red full run lane unknown: run check --fix (finished branches in it still count as startable)";
+    if (lane.error)
+        return `red full run lane unreadable (${lane.error}): finished branches in it still count as startable`;
+    if (lane.unknown?.length) return `red full run lane of ${hashes(lane.unknown)} unknown: no lane comment`;
+    return null;
+}
 
 // Pipeline jobs go before the issue jobs of their own and lower priorities.
 const withPipeJobs = (issueJobs, pipe) => {
@@ -2231,6 +2258,50 @@ export function fetchAgentPrs(run = graphql) {
     return out;
 }
 
+const RED_SEARCH = String.raw`repo:${REPO} is:issue is:open in:title \"Full run red\"`;
+const RED_ISSUES = `query { search(query: "${RED_SEARCH}", type: ISSUE, first: 10) {
+  nodes { ... on Issue { number title comments(last: 100) { nodes { ${PR_TEXT} } } } } } }`;
+const LANE_MARKER = "pipeline-round: lane --";
+
+/**
+ * The paths a `pipeline-round: lane -- <entries>; failing ...` comment names: each comma-separated entry before the
+ * first `;`, its parenthesized notes dropped, kept when it is a repository path (an entry ending in `/` is a directory).
+ * @param body the comment
+ * @returns the paths
+ */
+export function laneOf(body) {
+    let flat = (body ?? "").split("\n")[0].slice(LANE_MARKER.length);
+    // nested notes (a note may hold a `;`): drop the innermost parentheses until none are left
+    for (let prev = ""; prev !== flat;) [prev, flat] = [flat, flat.replaceAll(/\([^()]*\)/g, "")];
+    return flat
+        .split(";")[0]
+        .split(",")
+        .map((e) => e.trim())
+        .filter((e) => /^[\w.@-]+\/[\w./@-]*$/.test(e));
+}
+
+/**
+ * The failing lane of every open `Full run red` issue, one GraphQL call: each issue's newest trusted
+ * `pipeline-round: lane --` comment names it (it overrides the issue body; red issues are reused across runs).
+ * @param run `(query) => data`
+ * @returns `{ issues, paths, unknown }`, unknown the red issues with no lane comment
+ */
+export function fetchRedLane(run = graphql) {
+    const nodes = run(RED_ISSUES)?.search?.nodes;
+    if (!nodes) throw new Error("GitHub gave no issue list");
+    const red = nodes.filter((i) => i.title?.startsWith("Full run red"));
+    const out = { issues: red.map((i) => i.number), paths: [], unknown: [] };
+    for (const i of red) {
+        const lane = (i.comments?.nodes ?? []).findLast(
+            (c) => trustedText(c) && (c.body ?? "").startsWith(LANE_MARKER),
+        );
+        if (lane) out.paths.push(...laneOf(lane.body));
+        else out.unknown.push(i.number);
+    }
+    out.paths = [...new Set(out.paths)];
+    return out;
+}
+
 const gitOut = (args) => {
     try {
         return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -2463,7 +2534,7 @@ const idleFacts = (c, sweep) => {
     const session = c.session();
     const machine = c.machine();
     const running = runningJobs(sweep.claims, session, c.now);
-    const options = { claims: sweep.claims, isAncestor: c.isAncestor };
+    const options = { claims: sweep.claims, isAncestor: c.isAncestor, diff: c.git.diff };
     const ledger = readLedger(c.ledgerPath);
     const q = queue(open, c.now).queue;
     const result = ledgerJobs(ledger, q, c.now, options);
@@ -2478,15 +2549,20 @@ const idleFacts = (c, sweep) => {
         ...(result.held ?? []).map((j) => j.branch),
         ...(ledger.openPrs?.prs ?? []).map((p) => p.branch),
     ]);
-    sinks.unopened = new Set(
+    const stranded = new Set(
         (sweep.claims ?? [])
             .filter((x) => x.kind === "ready" && x.action === "stranded" && c.now - x.at > OPEN_AFTER_MS)
             // a branch whose issue waits on another pull request cannot open yet (#9764: #8193 on #9592)
             .filter((x) => !liveWaits(ledger).some((w) => w.issue === x.n))
             .map((x) => x.branch)
             .filter((b) => !notMine.has(b)),
-    ).size;
+    );
+    // the subagent rules hold a branch in a red full run's lane until it clears: held, never a sink (#10763)
+    const laneHeld = [...stranded].filter((b) => laneHits(ledger.redLane, options.diff, b).length).length;
+    sinks.unopened = stranded.size - laneHeld;
     const claimsInfo = sweep.unknown ? sweep.line : null;
+    const laneHeldInfo = laneHeld ? `${laneHeld} ready branches held by the red full run lane` : null;
+    const lane = ledger.openPrs ? laneNote(ledger) : null;
     return {
         session,
         running: running.jobs,
@@ -2496,7 +2572,7 @@ const idleFacts = (c, sweep) => {
         critHigh,
         critHighHeld,
         sinks,
-        info: [info, claimsInfo].filter(Boolean).join("; ") || null,
+        info: [info, claimsInfo, lane, laneHeldInfo].filter(Boolean).join("; ") || null,
         ...machine,
     };
 };
@@ -2709,11 +2785,12 @@ const COMMANDS = {
         const ledger = readLedger(c.ledgerPath);
         const sweep = c.sweep(false);
         if (!ledger.groups.length) return c.fallback(c.o.json ? ["--json"] : []);
-        const options = { claims: sweep.claims, isAncestor: c.isAncestor, urgent: c.urgent() };
+        const options = { claims: sweep.claims, isAncestor: c.isAncestor, urgent: c.urgent(), diff: c.git.diff };
         const result = ledgerJobs(ledger, c.fetchQueue(), c.now, options);
         if (c.o.json) return ok(JSON.stringify(result, null, 2));
         const prs = ledger.openPrs ? [] : ["pull requests unknown: run check --fix (no fix-red or open jobs)"];
-        return ok([...jobLines(result), ...prs, sweep.line].join("\n"));
+        const lane = ledger.openPrs ? [laneNote(ledger)].filter(Boolean) : [];
+        return ok([...jobLines(result), ...prs, ...lane, sweep.line].join("\n"));
     },
     "combine-plan": (c) => {
         const links = (c.o.link ?? []).map((arg) => {
@@ -2744,7 +2821,7 @@ const COMMANDS = {
  * @param ledgerPath the ledger file
  * @param now ms
  * @param run the GraphQL runner
- * @returns `{ sweep, sinks, sync, fetchPrs }`
+ * @returns `{ sweep, sinks, sync, fetchPrs, fetchLane }`
  */
 const sideEffects = (deps, ledgerPath, now, run) => {
     const dir = dirname(ledgerPath);
@@ -2753,12 +2830,14 @@ const sideEffects = (deps, ledgerPath, now, run) => {
         sinks: () => machineSinks(dir, now),
         sync: () => syncWorkspace(mainRoot(), { now }),
         fetchPrs: () => fetchAgentPrs(run),
+        fetchLane: () => fetchRedLane(run),
     };
     const inert = {
         sweep: () => ({ line: "claims: not swept", claims: [] }),
         sinks: () => ({}),
         sync: () => null,
         fetchPrs: () => null,
+        fetchLane: () => null,
     };
     const base = deps.ledgerPath ? inert : real;
     return Object.fromEntries(Object.keys(real).map((k) => [k, deps[k] ?? base[k]]));
@@ -2768,7 +2847,7 @@ const sideEffects = (deps, ledgerPath, now, run) => {
  * The command line.
  * @param argv arguments after the script
  * @param deps `{ ledgerPath, run, now, fetchQueue, fetchOpen, readFile, isAncestor, fallback, metricsLog, git, guard,
- *   session, markers, machine, sweep, sinks, sync, fetchPrs }`
+ *   session, markers, machine, sweep, sinks, sync, fetchPrs, fetchLane }`
  * @returns `{ code, out }`
  */
 export function main(argv, deps = {}) {
@@ -2856,6 +2935,16 @@ const readOpenPrs = (ctx) => {
     }
 };
 
+// The red full run's lane for the open jobs, read once per check --fix; unreadable, it is recorded so jobs and idle
+// say so and hold nothing back on it.
+const readRedLane = (ctx) => {
+    try {
+        return ctx.fetchLane();
+    } catch (error) {
+        return { error: String(error.message).split("\n")[0] };
+    }
+};
+
 // Each live member's priority, from its labels, for the open jobs (a ready group's members are out of the queue).
 const notePriorities = (ledger, issues) => {
     for (const m of ledger.groups.filter((x) => isLive(x)).flatMap((g) => g.members)) {
@@ -2916,10 +3005,12 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
         return { code: found.length ? 1 : 0, out: ascii(lines.join("\n")) };
     }
     const openPrs = readOpenPrs(ctx);
+    const redLane = readRedLane(ctx);
     let landedAny = false;
     const result = mutate(ledgerPath, (current) => {
         const lines = synced?.line ? [synced.line] : [];
         if (openPrs) current.openPrs = { at: new Date(now).toISOString(), prs: openPrs };
+        if (redLane) current.redLane = { at: new Date(now).toISOString(), ...redLane };
         notePriorities(current, facts.issues);
         landedAny = applyDrift(current, drift(current, facts, now, isAncestor), now, lines);
         lines.push(...unparsedWaitLines(current), summary(current));

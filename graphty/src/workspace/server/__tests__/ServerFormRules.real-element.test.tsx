@@ -238,9 +238,17 @@ const KIND_NAMES: Readonly<Record<string, string>> = { rest: "Web API", url: "Lo
  * @param start - the Start's words.
  */
 async function pickStart(form: HTMLElement, start: string): Promise<void> {
+    // Each Start draws its own settings, so the Starts are a tab strip, not grouped buttons.
+    assert.isNull(within(form).queryByRole("radiogroup", { name: "Start" }), "Start is no grouped buttons");
     await userEvent.click(
-        page.elementLocator(form).getByRole("radiogroup", { name: "Start" }).getByText(start, { exact: true }),
+        page
+            .elementLocator(form)
+            .getByRole("tablist", { name: "Start" })
+            .getByRole("tab", { name: start, exact: true }),
     );
+    await waitFor(() => {
+        assert.strictEqual(within(form).getByRole("tab", { name: start }).getAttribute("aria-selected"), "true");
+    });
 }
 
 describe("Network data form, input rules (real element)", () => {

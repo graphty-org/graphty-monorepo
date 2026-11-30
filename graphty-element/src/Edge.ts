@@ -111,6 +111,9 @@ const EDGE_LABEL_LOCATION: AttachPosition = "center";
 /** How far an edge's own label sits from the middle of the line when its block does not say. */
 const EDGE_LABEL_OFFSET = 0;
 
+/** The pair `Edge.drawnEnds` fills for the edge being placed, so placing an edge allocates none. */
+const DRAWN_ENDS: EdgePosition = { src: { x: 0, y: 0, z: 0 }, dst: { x: 0, y: 0, z: 0 } };
+
 /**
  * Where an edge's external label (`xlabel`) hangs from the line's middle when its block does not say and no layout
  * placed it: up and left, its lower right corner on the middle, the first place Graphviz's lib/label/xlabels.c tries.
@@ -1564,6 +1567,16 @@ export class Edge {
     }
 
     /**
+     * Whether this edge's line is drawn from a shared batch: {@link Edge.drawnLine} is not null. Asked without
+     * measuring the line, which `drawnLine` does: a 2D/3D switch asks it of every edge (issue #10226).
+     * @returns True when a batch draws the line.
+     * @internal
+     */
+    get drawnInBatch(): boolean {
+        return this.pulled !== null || this.lineBatch !== null;
+    }
+
+    /**
      * What this edge's line is drawn as, when it is drawn from a shared batch.
      *
      * THE ONLY READING OF A BATCHED LINE THERE IS. A line drawn as a thin instance has no mesh of
@@ -2008,11 +2021,33 @@ export class Edge {
     /**
      * Where the running layout puts this edge, or nowhere without one. An edge the layout's working
      * graph hides runs straight between its ends.
+     * @param drawn - Where both ends' nodes are drawn, when both are `Node`s drawn from their rows ({@link drawnEnds}).
      * @returns The position, or undefined.
      */
-    private laidOutPosition(): EdgePosition | undefined {
+    private laidOutPosition(drawn?: EdgePosition): EdgePosition | undefined {
         const engine = this.context.getLayoutManager().layoutEngine;
-        return engine === undefined ? undefined : layoutEngineInternals.edgePositionOf(engine, this);
+        return engine === undefined ? undefined : layoutEngineInternals.edgePositionOf(engine, this, drawn);
+    }
+
+    /**
+     * Where the edge's two nodes are drawn, for {@link laidOutPosition} to answer an engine that lays edges at
+     * their nodes' rows: only when both ends are `Node`s drawn from their own rows. A group is drawn set back
+     * behind its row, so an edge to one asks the engine.
+     * @param srcPos - The source node's drawn position.
+     * @param dstPos - The target node's drawn position.
+     * The pair is shared by every edge: `followLayout` copies both ends out of it (`laidEnd`) before anything else
+     * places an edge.
+     * @param rows - Whether some row is drawn with no `Node`, so an end may be read from its row.
+     * @returns The ends, or undefined.
+     */
+    private drawnEnds(srcPos: Vector3, dstPos: Vector3, rows: boolean): EdgePosition | undefined {
+        if (rows || this.srcNode.isDrawnAsGroup || this.dstNode.isDrawnAsGroup) {
+            return undefined;
+        }
+
+        DRAWN_ENDS.src = srcPos;
+        DRAWN_ENDS.dst = dstPos;
+        return DRAWN_ENDS;
     }
 
     /**
@@ -2075,7 +2110,7 @@ export class Edge {
         const stats = this.context.getStatsManager();
         stats.startMeasurement("Edge.update");
         try {
-            this.followLayout(srcPos, dstPos);
+            this.followLayout(srcPos, dstPos, this.drawnEnds(srcPos, dstPos, rows));
         } finally {
             stats.endMeasurement("Edge.update");
         }
@@ -2085,12 +2120,13 @@ export class Edge {
      * Draw the edge where the layout puts it: the measured part of `update`.
      * @param srcPos - The source end's position this frame.
      * @param dstPos - The target end's position this frame.
+     * @param drawn - Both ends where their nodes are drawn, when both are `Node`s drawn from their rows.
      */
-    private followLayout(srcPos: Vector3, dstPos: Vector3): void {
+    private followLayout(srcPos: Vector3, dstPos: Vector3, drawn: EdgePosition | undefined): void {
         // before the route is read below: a pulled line the layout's map now arcs leaves its batch here, so this
         // placement lays the arc (and its caps), not the straight line it was
         this.followRoute();
-        const lnk = this.laidOutPosition();
+        const lnk = this.laidOutPosition(drawn);
         if (!lnk) {
             this.endsMoving = false;
             return;
@@ -3509,11 +3545,11 @@ export class Edge {
         if (this.lineBatch) {
             // A curve's run of slots is sized to its length when it is first placed.
             this.readRoute(drawnStyle);
-            // a curve its batch draws from one slot takes the slot when it is first placed (`takeLineSlot`)
-            const later =
-                this.lineBatch.drawsCurves &&
-                this.lineRoute === null &&
-                EdgeMesh.pullsCurve(drawnStyle, this.isLoop, this.route);
+            // a curve takes its first slot when it is first placed (`takeLineSlot`), whether its batch draws it from one
+            // slot or as a run of a slot a piece (a 2D view, a line that is not plain): a pulled curve takes its one slot
+            // then, so a run whose first slot was taken here drew its first piece in another order among the other
+            // curves, and where translucent curves overlap at their nodes the batched path blended them otherwise (#10621)
+            const later = this.lineRoute === null && EdgeMesh.pullsCurve(drawnStyle, this.isLoop, this.route);
             if (later) {
                 this.lineBatch.hold();
             }

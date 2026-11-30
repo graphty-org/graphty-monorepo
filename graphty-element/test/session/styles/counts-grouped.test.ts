@@ -1,17 +1,18 @@
 /**
- * @file `styles.counts()` walks the stack once per distinct set of layers that apply when no binding
- * reads data (issue #7966), and answers exactly what a walk of every element answers.
+ * @file `styles.counts()` walks the stack once per group of elements that are counted alike
+ * (issues #7966, #10597): with no binding reading data, the elements the same layers apply to;
+ * with bindings that read data, those the same layers apply to and that each binding paints or
+ * leaves to the layers below. Either way it answers exactly what a walk of every element answers.
  *
- * The oracle is the same session with one more layer, over every node, that encodes a channel from
- * a field no node carries: it paints nothing, so no count moves, but a binding that reads data
- * makes `counts` walk every element again.
+ * The oracle is the same session counted with grouping off (`countGrouping`), which walks every
+ * element.
  */
 
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../../session";
 import type { StyleCounts } from "../../../src/session/styles";
-import { countCounters } from "../../../src/session/styles/explain";
+import { countCounters, countGrouping } from "../../../src/session/styles/explain";
 
 const NODES = 60;
 
@@ -76,26 +77,53 @@ function countsOf(session: GraphSession, ids: readonly string[]): Record<string,
     );
 }
 
+/**
+ * Every layer's counts, read once with grouping on and once, on a session built the same way, with
+ * it off, and the walks each took.
+ * @param build - Builds the session.
+ * @returns Both readings, keyed by layer name, and their walks.
+ */
+async function groupedAndWalked(build: () => Promise<GraphSession>): Promise<{
+    grouped: Record<string, Omit<StyleCounts, "revision">>;
+    walked: Record<string, Omit<StyleCounts, "revision">>;
+    groupedWalks: number;
+    everyWalk: number;
+}> {
+    const read = async (): Promise<{ counts: Record<string, Omit<StyleCounts, "revision">>; walks: number }> => {
+        const session = await build();
+        const layers = session.styles.list();
+        // Ids differ between sessions; names, with the kind, do not.
+        const nameOf = new Map(layers.map((layer) => [layer.id, `${layer.target} ${layer.name}`]));
+        const start = countCounters.walks;
+        const byId = countsOf(
+            session,
+            layers.map((layer) => layer.id),
+        );
+        const walks = countCounters.walks - start;
+        session.dispose();
+        // Every layer id, wherever a count names one, as its name.
+        const counts = JSON.parse(
+            JSON.stringify(
+                Object.fromEntries(Object.entries(byId).map(([id, each]) => [nameOf.get(id) ?? id, each])),
+                (_key, value: unknown) => (typeof value === "string" ? (nameOf.get(value) ?? value) : value),
+            ),
+        ) as Record<string, Omit<StyleCounts, "revision">>;
+        return { counts, walks };
+    };
+
+    const grouped = await read();
+    countGrouping.enabled = false;
+    try {
+        const walked = await read();
+        return { grouped: grouped.counts, walked: walked.counts, groupedWalks: grouped.walks, everyWalk: walked.walks };
+    } finally {
+        countGrouping.enabled = true;
+    }
+}
+
 describe("styles.counts grouped by look", () => {
     it("answers what a walk of every element answers, in fewer walks", async () => {
-        const session = await looks();
-        const ids = session.styles.list().map((layer) => layer.id);
-
-        const before = countCounters.walks;
-        const grouped = countsOf(session, ids);
-        const groupedWalks = countCounters.walks - before;
-
-        // A layer that reads a field no node carries: it paints nothing, and makes every element walk again.
-        await session.styles.add({
-            name: "Reads data",
-            target: "node",
-            selector: { match: "everything" },
-            encode: { "node.size": { by: "data.absent", scale: "linear", range: [1, 3] } },
-        });
-        await session.styles.settled();
-        const start = countCounters.walks;
-        const walked = countsOf(session, ids);
-        const everyWalk = countCounters.walks - start;
+        const { grouped, walked, groupedWalks, everyWalk } = await groupedAndWalked(looks);
 
         assert.deepEqual(grouped, walked);
         assert.isAbove(
@@ -104,7 +132,42 @@ describe("styles.counts grouped by look", () => {
             "something matched",
         );
         assert.isBelow(groupedWalks, everyWalk / 4, "grouped elements walk once per look");
-        session.dispose();
+    });
+
+    it("groups alike elements under layers that read data, as a run's layer does", async () => {
+        // Layers above Everything that read data: a size some nodes carry no value for, a color by
+        // category with one category hidden, and a label read from data, which no count below
+        // reads the value of.
+        const withData = async (): Promise<GraphSession> => {
+            const session = await looks();
+            await session.styles.add({
+                name: "Size by w",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.size": { by: "data.w", scale: "linear", range: [1, 3] } },
+            });
+            await session.styles.add({
+                name: "Color by kind",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.color": { by: "data.kind", scale: "ordinal", hidden: ["k3"] } },
+            });
+            await session.styles.add({
+                name: "Edge width by nothing",
+                target: "edge",
+                selector: { match: "everything" },
+                encode: { "edge.width": { by: "data.absent", scale: "linear", range: [1, 3] } },
+            });
+            await session.styles.settled();
+            return session;
+        };
+        const { grouped, walked, groupedWalks, everyWalk } = await groupedAndWalked(withData);
+
+        assert.deepEqual(grouped, walked);
+        const everything = grouped["node Everything"];
+        assert.isDefined(everything);
+        assert.isAbove(everything?.paintedBy.length ?? 0, 0, "the layers above take channels from Everything");
+        assert.isBelow(groupedWalks, everyWalk / 4, "elements alike under the data layers walk once");
     });
 });
 

@@ -1684,6 +1684,9 @@ export class RichTextLabel {
         const texture = new LabelTexture(`richTextTexture_${this.id}`, canvas, this.scene);
         this.texture = texture;
         texture.sink = (shown) => this.drawInAtlas(texture, shown);
+        texture.painter = (ctx, width, height) => {
+            this.paint(ctx, width, height);
+        };
 
         // Nothing uses the texture yet; see LabelBatch (issue #2762).
         giveAlphaQuietly(this.scene, texture);
@@ -1697,8 +1700,8 @@ export class RichTextLabel {
     /**
      * Draw the label from the scene's label atlas, in one draw with every other such label, when its
      * texture is shrunk for its size on screen and nothing about it needs a material of its own: it
-     * is not animated or depth-faded, not drawn on top, and faces the camera (issue #10230). Any
-     * other label draws its own plane, as before.
+     * is not animated or depth-faded, not drawn on top, faces the camera (issue #10230) and its
+     * plane is switched on (issue #10689). Any other label draws its own plane, as before.
      * @param texture - The label's texture.
      * @param shown - What the texture would upload.
      * @returns True when the atlas took the upload.
@@ -1707,6 +1710,7 @@ export class RichTextLabel {
         const { mesh, options } = this;
         const drawable =
             mesh !== null &&
+            mesh.isEnabled() &&
             texture === this.texture &&
             texture.shrunk &&
             texture.samplingMode === Texture.BILINEAR_SAMPLINGMODE &&
@@ -1819,9 +1823,12 @@ export class RichTextLabel {
             return;
         }
 
-        const ctx = this.texture.getContext() as unknown as CanvasRenderingContext2D;
-        const { width } = this.texture.getSize();
-        const { height } = this.texture.getSize();
+        // Painted whole here, so a drawing whose pixels were let go is not painted again first (LabelTexture).
+        const { texture } = this;
+        const ctx = (texture instanceof LabelTexture
+            ? texture.blankContext()
+            : texture.getContext()) as unknown as CanvasRenderingContext2D;
+        const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
         if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);
@@ -2498,6 +2505,16 @@ export class RichTextLabel {
         if (this.options.closeButton) {
             this.unmarkClose = markCloseLabel(this.mesh, () => this.closeBounds);
         }
+
+        // A plane switched off (its node hidden) is drawn nowhere, so the atlas lets it go, as it never takes one that
+        // starts switched off; switched on again, the label is uploaded again, to the atlas or its own texture (#10689).
+        this.mesh.onEnabledStateChangedObservable.add((enabled) => {
+            if (!enabled) {
+                this.leaveAtlas();
+            } else if (this.texture instanceof LabelTexture && this.texture.shrunk && !this.uploadHeld) {
+                uploadPremultiplied(this.texture);
+            }
+        });
 
         this.mesh.billboardMode = this.billboard();
         // Turned in its own plane, which faces the camera: clockwise on screen is a negative turn about z.

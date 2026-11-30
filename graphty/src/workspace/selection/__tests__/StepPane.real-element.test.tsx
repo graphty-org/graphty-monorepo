@@ -171,6 +171,22 @@ describe("a selection step's controls", () => {
         });
     });
 
+    it("Hops is a slider over 1 to 9 under its small label, and its keys widen the step", async () => {
+        const { session, layer, modal } = await openStep(
+            oneStep("nodes", { kind: "hops", of: { nodes: ["Valjean"] }, max: 1 }),
+        );
+        const slider = within(pane(modal)).getByRole("slider", { name: "Hops" });
+        assert.strictEqual(slider.getAttribute("aria-valuemin"), "1");
+        assert.strictEqual(slider.getAttribute("aria-valuemax"), "9");
+        const label = within(pane(modal)).getByText("Hops", { exact: true });
+        assert.isAtMost(label.getBoundingClientRect().bottom, slider.getBoundingClientRect().top + 1, "label above");
+        slider.focus();
+        await userEvent.keyboard("{ArrowRight}");
+        await waitFor(() => {
+            assert.strictEqual((stepOf(session, layer)?.rule as { max?: number }).max, 2);
+        });
+    });
+
     it("Edge ends picks which ends of an edge must touch", async () => {
         const { session, layer, modal } = await openStep(
             oneStep("edges", { kind: "touching", ends: "either", of: { nodes: ["Valjean"] } }),

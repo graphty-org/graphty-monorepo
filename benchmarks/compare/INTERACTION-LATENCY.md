@@ -238,12 +238,17 @@ Timed runs need the NVIDIA card in headless Chromium, a lock other GPU benchmark
 
 ### Each run
 
-1. Build the packages and the app (`pnpm exec nx run-many -t build -p graph-format graph-io graph-samples algorithms
-layout webgpu-graph-algorithms graphty-element graphty`) and the bench page (`RUNBOOK.md`, section 1, with
-   `BENCH_LABEL=interaction-latency`), from a clean checkout of the commit to time. `run` refuses to start when the
-   bench page was built from sources that differ from HEAD's, or graphty-element's or the app's build is older than
-   their newest source change; `record` refuses to store such a run. The runner serves the page and the app's
-   `dist` itself, on a loopback port that lives as long as each page.
+1. Build from a clean checkout of the commit to time, from the repository root:
+
+       node tools/interaction-latency.mjs build
+
+    It builds the app and every package it is built from (`pnpm exec nx run graphty:build --skip-nx-cache`: uncached,
+    since Nx has replayed remote-logger and babylonjs-models without their `dist`), installs the bench page's own
+    packages and builds the bench page (`RUNBOOK.md`, section 1) with `BENCH_LABEL=interaction-latency`. `run` refuses
+    to start when the bench page was built from sources that differ from HEAD's, or graphty-element's or the app's
+    build is older than their newest source change; `record` refuses to store such a run. The runner serves the page
+    and the app's `dist` itself, on a loopback port that lives as long as each page.
+
 2. From the repository root:
 
        node tools/interaction-latency.mjs run quick
@@ -255,6 +260,10 @@ layout webgpu-graph-algorithms graphty-element graphty`) and the bench page (`RU
     appended to `benchmarks/results/interaction-latency-history.jsonl`, which is committed with the commit it
     measured. With `--page`, the pages are a series of their own (`full:E3,A1`), compared only with earlier runs of
     the same pages.
+
+    A run that is stopped before it completes (its time limit, a crash) keeps every case it recorded in its results
+    file, whose path `run` prints first. `run full --resume <that file>` carries on past the pages and cases it holds
+    and records the whole run once, so no page is missing from it.
 
 3. `--smoke` runs the tier on SwiftShader without the lock, every page on a small graph (200 nodes on the element
    pages, 1k-node files in the app): on SwiftShader a frame of a 10k graph takes longer than the element's 300 ms
@@ -302,7 +311,8 @@ Each run's lines also carry the commit, the tier, and the machine: CPU, Chromium
 driver. A change of any of those starts a new series, so a new browser or driver is never read as a code change. They also
 carry the suite's measuring method (`METHOD` in `tools/interaction-latency.mjs`), raised whenever what a cell's number
 means changes; a run measured another way starts a new series too. Runs before method 2 ended one frame later and
-timed with the bench page's per-frame GPU readback on.
+timed with the bench page's per-frame GPU readback on. The first run of a new method is judged against nothing; `compare` says
+so, names the last run measured the old way, and lists each cell beside its old numbers by name.
 
 The bars: up to 150 ms is good, 150 to 300 ms is acceptable, over 300 ms fails. With 3 repetitions a cell's p95
 is its worst repetition, so one slow repetition shows; the history across runs tells a habit from a spike.

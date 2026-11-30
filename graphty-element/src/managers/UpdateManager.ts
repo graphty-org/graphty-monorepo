@@ -2635,6 +2635,7 @@ export class UpdateManager implements Manager {
         this.unsized.clear();
         this.reportedPlain.nodes = 0;
         this.reportedPlain.edges = 0;
+        this.styleHiddenRows.clear();
     }
 
     /**

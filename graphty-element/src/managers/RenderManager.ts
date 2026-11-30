@@ -1706,6 +1706,27 @@ export class RenderManager implements Manager {
     }
 
     /**
+     * Whether, under `"at-rest"`, the loop still owes the multisampled frame a still scene rests on:
+     * the frame that first drew the finished picture was drawn fast, and the multisampled one comes
+     * on a later tick, once the loop may rest (issue #10687). Owed only while the loop can rest on
+     * it: not while the picture is not final to the loop (a camera turning by itself in view, a
+     * headset session), a pointer is held or an animation keeps the loop drawing every frame.
+     * @returns True until the canvas shows the multisampled frame.
+     * @internal
+     */
+    smoothFrameOwed(): boolean {
+        return (
+            this.antialiasAtRest() &&
+            !this.smoothShown &&
+            this.pictureIsFinal?.() === true &&
+            !this.contextLost &&
+            this.pointersHeld.size === 0 &&
+            everyFrameAnimationsOn(this.scene) === 0 &&
+            this.scene.animatables.length === 0
+        );
+    }
+
+    /**
      * How many WebGL frames have been fenced so far: the number the next fence follows. Taken
      * before a frame is drawn, the frame's own fence, when it gets one, is this plus one.
      * @returns The count; it stays 0 on WebGPU and Babylon's NullEngine, which fence nothing.

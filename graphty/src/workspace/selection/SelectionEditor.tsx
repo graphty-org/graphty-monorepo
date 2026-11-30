@@ -34,7 +34,18 @@ import {
     type UnionLeaf,
     type UnionStep,
 } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, InputBase, Loader, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import {
+    ActionIcon,
+    Button,
+    Group,
+    Input,
+    InputBase,
+    Loader,
+    Stack,
+    Text,
+    Tooltip,
+    UnstyledButton,
+} from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -1168,9 +1179,31 @@ export function SelectionEditor({
                     hostPicks={hostPicks}
                     adds={
                         natural ? undefined : (
-                            <Text size="sm" fw={600} className="sel-card-verb" data-op={step.op}>
-                                {VERB_WORDS[step.op].word}
-                            </Text>
+                            <SegmentedControl
+                                size="xs"
+                                className="sel-step-verb"
+                                data-op={step.op}
+                                label={`What ${stepName(step)} does`}
+                                value={step.op}
+                                data={CARD_VERBS.map((op) => ({
+                                    value: op,
+                                    label: (
+                                        <Tooltip label={VERB_TIPS[op]} openDelay={500}>
+                                            <span className="sel-verb-choice" data-verb={op}>
+                                                <VerbGlyph op={op} />
+                                                {VERB_WORDS[op].word}
+                                            </span>
+                                        </Tooltip>
+                                    ),
+                                }))}
+                                onChange={(value) => {
+                                    const op = CARD_VERBS.find((each) => each === value);
+                                    if (op !== undefined && op !== step.op) {
+                                        lastEdited.current = id;
+                                        onChange(editStep(rule, branchId, id, { op }));
+                                    }
+                                }}
+                            />
                         )
                     }
                     done={
@@ -1357,35 +1390,30 @@ export function SelectionEditor({
                         <>
                             {/* Its own line in the open card, named: beside the count "No nodes" read as
                                 the card's result. */}
-                            <div className="sel-card-start-row">
-                                <Text size="sm" c="dimmed" span>
-                                    Start with
-                                </Text>
-                                <Tooltip
-                                    label={`Start with ${branch.start === "all" ? "no" : "all"} ${NOUNS[side].many}`}
-                                    openDelay={500}
-                                >
-                                    <Button
-                                        size="compact-xs"
-                                        variant="subtle"
-                                        className="sel-card-start"
-                                        data-start={branch.start}
-                                        onClick={() => {
-                                            if (converted) {
-                                                setStartsAll(!startsAll);
-                                                return;
-                                            }
-                                            onChange(
-                                                editBranch(rule, branchId, {
-                                                    start: branch.start === "all" ? "none" : "all",
-                                                }),
-                                            );
-                                        }}
-                                    >
-                                        {startWords(branch)}
-                                    </Button>
-                                </Tooltip>
-                            </div>
+                            <Input.Wrapper className="sel-card-start-row" label="Start with">
+                                <SegmentedControl
+                                    size="xs"
+                                    className="sel-card-start"
+                                    data-start={branch.start}
+                                    value={branch.start === "all" ? "all" : "none"}
+                                    data={[
+                                        { value: "none", label: `No ${NOUNS[side].many}` },
+                                        { value: "all", label: `All ${NOUNS[side].many}` },
+                                    ]}
+                                    onChange={(value) => {
+                                        if (value === (branch.start === "all" ? "all" : "none")) {
+                                            return;
+                                        }
+                                        if (converted) {
+                                            setStartsAll(value === "all");
+                                            return;
+                                        }
+                                        onChange(
+                                            editBranch(rule, branchId, { start: value === "all" ? "all" : "none" }),
+                                        );
+                                    }}
+                                />
+                            </Input.Wrapper>
                             {branch.steps.length === 0 && (
                                 <div className="sel-card-step" data-new-step="">
                                     <NewStepPane
@@ -1430,26 +1458,24 @@ export function SelectionEditor({
                             )}
                         </>
                     ),
-                    // Shown once the card's value has a test: Add, Keep and Except change what it holds.
+                    // Shown once the card's value has a test: a condition, Keep by default, then Add,
+                    // Keep or Except on its own line, changes what it holds.
                     footer:
                         narrowing || !cardHolds(branch, branchRead) ? undefined : (
                             <div className="sel-card-actions">
-                                {CARD_VERBS.map((op) => (
-                                    <Tooltip key={op} label={VERB_TIPS[op]} openDelay={500}>
-                                        <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            data-verb={op}
-                                            data-add={op === "add" ? branchId : undefined}
-                                            leftSection={<VerbGlyph op={op} />}
-                                            onClick={() => {
-                                                startAdding(branch, op);
-                                            }}
-                                        >
-                                            {VERB_WORDS[op].word}
-                                        </Button>
-                                    </Tooltip>
-                                ))}
+                                <Tooltip label="Add a condition to this card" openDelay={500}>
+                                    <Button
+                                        size="compact-xs"
+                                        variant="subtle"
+                                        data-add={branchId}
+                                        leftSection={<GLYPHS.add size={12} aria-hidden />}
+                                        onClick={() => {
+                                            startAdding(branch, NEW_CONDITION);
+                                        }}
+                                    >
+                                        Condition
+                                    </Button>
+                                </Tooltip>
                             </div>
                         ),
                 };
@@ -2152,10 +2178,13 @@ function CountChip({
 /** The "+ Card" picker's width: wide enough for its rows whatever the button's width (the prototype's). */
 const ADD_CARD_LIST = 280;
 
-/** The verbs along a card's bottom once it has a value, in any order: Add widens, Keep and Except narrow. */
+/** A condition's verbs, in its grouped buttons: Add widens, Keep and Except narrow. */
 const CARD_VERBS: readonly Verb[] = ["add", "keep", "except"];
 
-/** What each card action does, said in its tooltip. */
+/** A new condition's verb until its grouped buttons say otherwise: it narrows what the card holds. */
+const NEW_CONDITION: Verb = "keep";
+
+/** What each verb does, said in its tooltip. */
 const VERB_TIPS: Readonly<Record<Verb, string>> = {
     add: "Add what matches to this group",
     keep: "Keep only what matches",

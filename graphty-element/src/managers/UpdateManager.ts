@@ -2922,7 +2922,7 @@ export class UpdateManager implements Manager {
             }
 
             for (const edge of this.edgesAt(id)) {
-                edge.invalidatePositionCache();
+                this.remeasureEdge(edge);
                 this.edgesToPlace.push(edge);
             }
 
@@ -2963,6 +2963,19 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Make one edge measure its ends again after a node of it changed size or shape. A restyle lays the edge within
+     * the pass, while a view-sized node is still drawn at scale 1, and the pass's screen sizing scales it back
+     * afterwards: forgetting the scales the edge was last cut at makes {@link retrimForNodeScales} cut it again at
+     * the scale it is drawn at, instead of finding the node back at the scale it had before and leaving the line
+     * cut at scale 1 (issue #10692).
+     * @param edge - The edge.
+     */
+    private remeasureEdge(edge: Edge): void {
+        edge.invalidatePositionCache();
+        this.trimmedAt.delete(edge);
+    }
+
+    /**
      * Make the edges of one node measure again, and place them this frame unless a load holds the draw.
      * @param id - The node.
      * @param placeNow - False to leave placing them to a walk of every edge already owed.
@@ -2971,7 +2984,7 @@ export class UpdateManager implements Manager {
         this.sceneChanged = true;
         const place = placeNow && !this.dataManager.drawHeld;
         for (const edge of this.edgesAt(id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             if (place) {
                 this.edgesToPlace.push(edge);
             }
@@ -3299,6 +3312,21 @@ export class UpdateManager implements Manager {
      * @internal
      */
     spreadDraft: (() => void) | null = null;
+
+    /**
+     * Whether the camera keeps the framing it has: a drawn draft that keeps the camera adds its nodes into
+     * the view the reader already had. While it does, a framing the element owes (a resize with
+     * `camera.refitOnResize`) frames the box the last fit framed, for the canvas as it is now, not the graph
+     * with the draft's adds: a refit that took them in framed a canvas that shrank and grew back otherwise
+     * than one that never resized, and leaving the camera alone kept a framing for a canvas size that was
+     * gone, so whether a resize landed before or after the draft decided the picture (issue #10576). A
+     * consumer's `zoomToFit()` still frames everything. Null when nothing keeps it.
+     * @internal
+     */
+    framingKept: (() => boolean) | null = null;
+
+    /** The whole box the last fit framed, spots included; what a kept framing frames again. */
+    private lastFramed: FramingBox | undefined;
 
     /**
      * The meshes a file's annotations are drawn on, which a fit frames with the nodes: Cytoscape desktop fits its
@@ -4674,7 +4702,9 @@ export class UpdateManager implements Manager {
      * @returns The box, or undefined when nothing is visible.
      */
     private measure(): FramingBox | undefined {
+        const kept = !this.explicitZoomToFit && this.framingKept?.() === true ? this.lastFramed : undefined;
         return (
+            kept ??
             this.fixedFraming() ??
             this.envelopeFraming() ??
             this.withAnnotations(
@@ -6143,7 +6173,7 @@ export class UpdateManager implements Manager {
 
         // Placed by the frame that next places edges (`placeTouchedEdges` keeps them while a load holds the draw).
         for (const edge of this.edgesAt(node.id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             this.edgesToPlace.push(edge);
             if (this.hasSupportPoint(edge)) {
                 this.forceEdgeWalk();
@@ -6577,6 +6607,7 @@ export class UpdateManager implements Manager {
         this.hasZoomedToFit = true;
         this.fitRead = this.fitInputs();
         this.fittedBox = { min: framed.min, max: framed.max };
+        this.lastFramed = framed;
         this.fitLabelPasses = this.labelPasses();
         // A fit owed because the box moved is a refit of the same request; any other fit starts a new request.
         if (!this.fitExtentMoved) {

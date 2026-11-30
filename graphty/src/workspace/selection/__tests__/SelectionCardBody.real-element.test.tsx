@@ -185,7 +185,10 @@ describe("the workspace's cards, as the approved prototype", () => {
         await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: /^Settings for Leiden/u }));
         const panel = await screen.findByRole("dialog", { name: "Leiden" });
         for (const name of [/^Resolution/u, /^Max iterations/u, /^Tolerance/u]) {
-            assert.isNotNull(within(panel).getByRole("spinbutton", { name }));
+            // A reader can click in to type: a range's box once had no width beside its slider (#10767).
+            const box = within(panel).getByRole("spinbutton", { name });
+            const field = box.closest(".mantine-Input-wrapper") ?? box;
+            assert.isAbove(field.getBoundingClientRect().width, 24, `${String(name)} has room to type`);
         }
         // Leiden is unseeded by default, so its seed is an empty box (a text box until it holds a number).
         assert.strictEqual(within(panel).getByRole<HTMLInputElement>("textbox", { name: /^Seed/u }).value, "");

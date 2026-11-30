@@ -272,7 +272,30 @@ function makeLayer(scene: Scene, marks: SceneMarks, key: string, look: ModelMark
         paint(marks, marked);
     });
     marks.layers.set(key, marked);
+    sortLayers(scene, marks);
     return marked;
+}
+
+/**
+ * Keep the scene's mark layers in key order. Layers are composited in `scene.effectLayers` order,
+ * so where two nodes' bands overlap the later layer's band is drawn on top: left in the order the
+ * layers were made, the same marks drew a different overlap depending on which was made first
+ * (#10733). Other effect layers keep their places.
+ * @param scene - The scene.
+ * @param marks - The scene's marks.
+ */
+function sortLayers(scene: Scene, marks: SceneMarks): void {
+    const ours = new Set<unknown>([...marks.layers.values()].map((marked) => marked.layer));
+    const slots: number[] = [];
+    scene.effectLayers.forEach((layer, i) => {
+        if (ours.has(layer)) {
+            slots.push(i);
+        }
+    });
+    const sorted = slots.map((i) => scene.effectLayers[i]).sort((a, b) => a.name.localeCompare(b.name));
+    slots.forEach((slot, i) => {
+        scene.effectLayers[slot] = sorted[i];
+    });
 }
 
 /**

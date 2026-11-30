@@ -505,6 +505,25 @@ function recordOf(table: ElementTable, id: NodeId): Readonly<Record<string, unkn
 }
 
 /**
+ * One element's value for one field of a run's result: what `result.node(id)?.[field]` answers,
+ * read from the field's column rather than through a record of every field the run published. A
+ * style pass reads one field per element, and building each record cost most of a PageRank
+ * click's time at 10,000 nodes (issue #10227).
+ * @param result - The result.
+ * @param kind - Whether the id is a node's or an edge's.
+ * @param id - The element's id.
+ * @param field - The field name.
+ * @returns The value, or undefined when the element carries none.
+ */
+export function resultValueOf(result: RunResult, kind: "node" | "edge", id: NodeId, field: string): unknown {
+    if (result instanceof Result) {
+        return result.fieldValue(kind, id, field);
+    }
+
+    return (kind === "node" ? result.node(id) : result.edge(String(id)))?.[field];
+}
+
+/**
  * What a table's columns and orders hold, in bytes: eight per slot, typed or not.
  * @param table - The table.
  * @returns Bytes; the id index is not counted (see {@link retentionOf}).
@@ -1042,6 +1061,20 @@ class Result implements RunResult {
      */
     edge(id: EdgeId): Readonly<Record<string, unknown>> | undefined {
         return recordOf(this.#edges, id);
+    }
+
+    /**
+     * One element's value for one field, read from its column: `node(id)?.[field]` without
+     * building the record. Internal (see {@link resultValueOf}).
+     * @param kind - Whether the id is a node's or an edge's.
+     * @param id - The element's id.
+     * @param field - The field name.
+     * @returns The value, or undefined when the element carries none.
+     */
+    fieldValue(kind: "node" | "edge", id: NodeId, field: string): unknown {
+        const table = kind === "node" ? this.#nodes : this.#edges;
+        const position = heldPositionOf(table, id);
+        return position === undefined ? undefined : valueAt(table, field, position);
     }
 
     /**

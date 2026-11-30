@@ -36,6 +36,7 @@ import { type GraphSnapshot, INVALID_INDEX, maskTest, type U8, type U32 } from "
 
 import type { EdgeId, NodeId, Path, Query, ScopeId, ScopeInput, Selector } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
+import { edgeAttributeOf } from "../data";
 import { deepFreeze } from "../project/draft";
 import { arrayColumn, computeColumnStatistics } from "../results/statistics";
 import type { ResultsApi } from "../results/types";
@@ -1621,9 +1622,11 @@ class Selection implements SelectionOwner {
                 ? {}
                 : {
                       edgeValue: (edge: number, path: Path): unknown =>
-                          records.edgeAttributes(edge)?.[
-                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path
-                          ],
+                          edgeAttributeOf(
+                              records,
+                              edge,
+                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path,
+                          ),
                   }),
         };
     }

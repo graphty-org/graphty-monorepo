@@ -23,6 +23,7 @@ import {
 } from "../acceleration";
 import { readNodeColumns, sessionColumns } from "../algorithms/input/columns";
 import { shareInputs } from "../algorithms/input/ScopedInput";
+import { YIELD_BUDGET_MS } from "../algorithms/results/types";
 import type { Tour } from "../camera/tour";
 import type { CameraState } from "../camera/types";
 import type { CameraGestureKind } from "../cameras/gestureEnd";
@@ -81,7 +82,7 @@ import {
     DEFAULT_COST_GATE_LIMITS,
     type MachineCalibration,
 } from "./cost";
-import { headlessDataService, SessionData, sliceRecords } from "./data";
+import { edgeAttributeOf, headlessDataService, SessionData, sliceRecords } from "./data";
 import {
     dispatcherOf,
     registerDispatcher,
@@ -166,7 +167,7 @@ import {
     withAcceleratorPackage,
 } from "./runs";
 import { canonicalize, freezeScope, frozenSelection, type LiveKeyword } from "./runs/runId";
-import type { RunLiveScope } from "./runs/types";
+import type { RunChange, RunLiveScope } from "./runs/types";
 import {
     type ComponentLabels,
     createScopeApi,
@@ -199,6 +200,7 @@ import { identityOf, scopeSignature } from "./sets/signature";
 import type { StatusRun } from "./sets/status";
 import type { SetsApi, SetUser } from "./sets/types";
 import { bindShadersController, createSessionShaders, type SessionShaders, type ShadersController } from "./shaders";
+import type { ProgressChange } from "./shared";
 import { type Provenance, PROVENANCE_VALUE, suppliedBy } from "./sources/provenance";
 import { DRAFT_PATH, RECORD_PATHS } from "./sources/steps/paths";
 import type { StepsEdit } from "./sources/steps/project";
@@ -1736,6 +1738,11 @@ class Session implements ElementSession {
         handler: (detail: SessionEventMap[K]) => void,
         options?: SessionListenOptions,
     ): () => void {
+        if (options?.progress === "frame") {
+            const steps = stepsPerFrame(event, handler, (run) => this.runs.get(run)?.progress.phase);
+            return this.on(event, steps, { ...options, progress: "every" });
+        }
+
         if (options?.afterFrame === true && !this.disposed) {
             return this.onAfterFrame(event, handler);
         }
@@ -2552,6 +2559,50 @@ function currentCamera(dispatcher: Dispatcher): CameraState {
  * @param base - Reads the data configuration an unset `data.` key falls back to.
  * @returns The reader.
  */
+/**
+ * A handler that hears at most one progress step a frame of each run or load (the listen option
+ * `progress: "frame"`): a step within a frame of the last one heard of the same task, in the same
+ * phase of the work, is skipped. Every other detail is heard.
+ * @param event - The event listened to.
+ * @param handler - The listener's handler.
+ * @param phaseOf - The phase of the work a run is in now.
+ * @returns The handler, filtered.
+ */
+function stepsPerFrame<K extends keyof SessionEventMap>(
+    event: K,
+    handler: (detail: SessionEventMap[K]) => void,
+    phaseOf: (run: RunId) => string | undefined,
+): (detail: SessionEventMap[K]) => void {
+    /** The last step heard of each task, by task. */
+    const heard = new Map<string, { readonly phase: string | undefined; readonly at: number }>();
+    const taskOf = (detail: SessionEventMap[K]): { key: string; phase: string | undefined } | null => {
+        if (event === "run:changed") {
+            const { run } = detail as RunChange;
+            return { key: run.id, phase: phaseOf(run.id) };
+        }
+        if (event === "progress:changed") {
+            const { task, run } = detail as ProgressChange;
+            return { key: `${task}:${run ?? ""}`, phase: run === undefined ? undefined : phaseOf(run) };
+        }
+        return null;
+    };
+    return (detail) => {
+        const task = taskOf(detail);
+        const { phase } = detail as { readonly phase?: unknown };
+        if (task !== null && phase === "progress") {
+            const now = performance.now();
+            const last = heard.get(task.key);
+            if (last?.phase === task.phase && last !== undefined && now - last.at < YIELD_BUDGET_MS) {
+                return;
+            }
+            heard.set(task.key, { phase: task.phase, at: now });
+        } else if (task !== null) {
+            heard.delete(task.key);
+        }
+        handler(detail);
+    };
+}
+
 function projectConfigReader(dispatcher: Dispatcher, base: () => SessionDataConfig): () => ProjectConfig {
     let cache: { writes: number; base: SessionDataConfig; value: ProjectConfig } | undefined;
     return () => {
@@ -2934,7 +2985,7 @@ function valueSourceOf(
         edgeValue: (index: number, path: Path): unknown =>
             isResult(path)
                 ? elements().edgeValue(index, path)
-                : (records.edgeAttributes(index)?.[keyOf(path)] ?? edgeEndpointOf(readSnapshot(), index, keyOf(path))),
+                : (edgeAttributeOf(records, index, keyOf(path)) ?? edgeEndpointOf(readSnapshot(), index, keyOf(path))),
         halvesOf: (path: Path) => {
             const kinds = kindsOf(path);
             return { node: kinds.includes("node"), edge: kinds.includes("edge") };
@@ -3853,7 +3904,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      */
     const runEngine = (): EngineVersions =>
         withAcceleratorPackage(RUN_ENGINE, acceleration.controller.accelerator ?? null);
-    const snapshot = (): WholeSnapshot => wholeGraph(store.store);
+    /**
+     * The snapshot one read of the stack (`readingStates`) resolved, kept for the rest of it: a
+     * count or a legend reads a value of every element, and each read asked the store for its
+     * snapshot again (issue #10227). Null outside a read; empty inside one until first asked.
+     */
+    let readingGraph: { graph?: WholeSnapshot } | null = null;
+    const snapshot = (): WholeSnapshot => {
+        if (readingGraph === null) {
+            return wholeGraph(store.store);
+        }
+        readingGraph.graph ??= wholeGraph(store.store);
+        return readingGraph.graph;
+    };
     const dataRevision = dataRevisionOf(snapshot, inputs);
     dispatcher.arrangement.bind({
         snapshot,
@@ -5499,7 +5562,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         hovered?: number | undefined | null;
         nodes?: ReturnType<SelectionOwner["nodeMembers"]>;
         edges?: ReturnType<SelectionOwner["edgeMembers"]>;
-        snapshot?: GraphSnapshot;
     } | null = null;
     readingStates = <T>(read: () => T): T => {
         if (resolved !== null) {
@@ -5507,10 +5569,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         }
 
         resolved = {};
+        readingGraph = {};
         try {
             return read();
         } finally {
             resolved = null;
+            readingGraph = null;
         }
     };
     const selectedNodes = (owner: SelectionOwner): ReturnType<SelectionOwner["nodeMembers"]> => {
@@ -5625,15 +5689,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.
         directed: () => directedness(snapshot()) !== "undirected",
-        // Read per edge by a count: inside a read, the snapshot is looked up once (issue #10557).
-        edgeDirected: (edge: number) => {
-            if (resolved === null) {
-                return edgeIsDirected(snapshot(), edge);
-            }
-
-            resolved.snapshot ??= snapshot();
-            return edgeIsDirected(resolved.snapshot, edge);
-        },
+        // Read per edge by a count: inside a read, `snapshot` is looked up once (issues #10557, #10227).
+        edgeDirected: (edge: number) => edgeIsDirected(snapshot(), edge),
         // `edge.lift` rises out of a flat layout's plane: drawn only for a flat layout in 3D.
         liftDrawn: () => {
             const layout = dispatcher.state.layout ?? DEFAULT_LAYOUT;

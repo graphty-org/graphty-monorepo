@@ -125,6 +125,10 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
+        "file": "test/browser/label-fit-solid-size.test.ts",
+        "reason": "Reads a node object's drawn half extents, its mesh path's size"
+    },
+    {
         "file": "test/browser/camera/screen-size-projection.test.ts",
         "reason": "Reads a node object's drawn scale, its mesh path's screen-size pass"
     },

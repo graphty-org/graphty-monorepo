@@ -614,6 +614,16 @@ const EMPTY_MASKS: ViewMasks = Object.freeze({});
 type Rows = readonly number[] | Uint32Array;
 
 /**
+ * The projection input a view-sized node's scale reads: the ortho height of an orthographic
+ * camera, else the field of view.
+ * @param camera - The camera.
+ * @returns The ortho height or the field of view.
+ */
+function projectionOf(camera: Camera): number {
+    return camera.mode === Camera.ORTHOGRAPHIC_CAMERA ? (camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0) : camera.fov;
+}
+
+/**
  * A slide's rows sorted into row order. A slide lists them in the order they crossed the window,
  * which is time order and scatters them over the rows; nodes, edges and their batch slots are laid
  * out about in row order, so walking the rows in order reads memory forward rather than at random.
@@ -2898,7 +2908,7 @@ export class UpdateManager implements Manager {
             }
 
             for (const edge of this.edgesAt(id)) {
-                edge.invalidatePositionCache();
+                this.remeasureEdge(edge);
                 this.edgesToPlace.push(edge);
             }
 
@@ -2939,6 +2949,19 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Make one edge measure its ends again after a node of it changed size or shape. A restyle lays the edge within
+     * the pass, while a view-sized node is still drawn at scale 1, and the pass's screen sizing scales it back
+     * afterwards: forgetting the scales the edge was last cut at makes {@link retrimForNodeScales} cut it again at
+     * the scale it is drawn at, instead of finding the node back at the scale it had before and leaving the line
+     * cut at scale 1 (issue #10692).
+     * @param edge - The edge.
+     */
+    private remeasureEdge(edge: Edge): void {
+        edge.invalidatePositionCache();
+        this.trimmedAt.delete(edge);
+    }
+
+    /**
      * Make the edges of one node measure again, and place them this frame unless a load holds the draw.
      * @param id - The node.
      * @param placeNow - False to leave placing them to a walk of every edge already owed.
@@ -2947,7 +2970,7 @@ export class UpdateManager implements Manager {
         this.sceneChanged = true;
         const place = placeNow && !this.dataManager.drawHeld;
         for (const edge of this.edgesAt(id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             if (place) {
                 this.edgesToPlace.push(edge);
             }
@@ -3275,6 +3298,21 @@ export class UpdateManager implements Manager {
      * @internal
      */
     spreadDraft: (() => void) | null = null;
+
+    /**
+     * Whether the camera keeps the framing it has: a drawn draft that keeps the camera adds its nodes into
+     * the view the reader already had. While it does, a framing the element owes (a resize with
+     * `camera.refitOnResize`) frames the box the last fit framed, for the canvas as it is now, not the graph
+     * with the draft's adds: a refit that took them in framed a canvas that shrank and grew back otherwise
+     * than one that never resized, and leaving the camera alone kept a framing for a canvas size that was
+     * gone, so whether a resize landed before or after the draft decided the picture (issue #10576). A
+     * consumer's `zoomToFit()` still frames everything. Null when nothing keeps it.
+     * @internal
+     */
+    framingKept: (() => boolean) | null = null;
+
+    /** The whole box the last fit framed, spots included; what a kept framing frames again. */
+    private lastFramed: FramingBox | undefined;
 
     /**
      * The meshes a file's annotations are drawn on, which a fit frames with the nodes: Cytoscape desktop fits its
@@ -4650,7 +4688,9 @@ export class UpdateManager implements Manager {
      * @returns The box, or undefined when nothing is visible.
      */
     private measure(): FramingBox | undefined {
+        const kept = !this.explicitZoomToFit && this.framingKept?.() === true ? this.lastFramed : undefined;
         return (
+            kept ??
             this.fixedFraming() ??
             this.envelopeFraming() ??
             this.withAnnotations(
@@ -5805,6 +5845,9 @@ export class UpdateManager implements Manager {
     /** The view matrix the last sizing pass sized at. */
     private readonly sizedView = new Float32Array(16);
 
+    /** The projection the last sizing pass sized at: the ortho height in 2D, else the field of view. */
+    private sizedProjection = Number.NaN;
+
     /**
      * Say whether a node's own style sets a size space that follows the view (`node.sizeSpace`
      * other than "scene"), so the frame loop sizes it without visiting every node.
@@ -5858,8 +5901,15 @@ export class UpdateManager implements Manager {
             return false;
         }
 
-        const view = this.graphContext.getScene().activeCamera?.getViewMatrix().m;
-        return this.sizingChanged || (view !== undefined && this.sizedView.some((v, i) => v !== Math.fround(view[i])));
+        const camera = this.graphContext.getScene().activeCamera;
+        if (this.sizingChanged || camera === null) {
+            return this.sizingChanged;
+        }
+
+        const view = camera.getViewMatrix().m;
+        return (
+            projectionOf(camera) !== this.sizedProjection || this.sizedView.some((v, i) => v !== Math.fround(view[i]))
+        );
     }
 
     /**
@@ -5890,18 +5940,19 @@ export class UpdateManager implements Manager {
     } {
         const view = camera.getViewMatrix().m;
         this.sizedView.set(view);
+        this.sizedProjection = projectionOf(camera);
         const depthOf = (p: Vector3): number => p.x * view[2] + p.y * view[6] + p.z * view[10] + view[14];
         if (camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
             return {
                 depthOf,
-                sizeView: { orthoHeight: (camera.orthoTop ?? 0) - (camera.orthoBottom ?? 0) },
+                sizeView: { orthoHeight: this.sizedProjection },
                 zPivot: null,
             };
         }
 
         const orbit = this.camera.getActiveController();
         const zPivot = orbit instanceof OrbitCameraController ? depthOf(orbit.pivot.getAbsolutePosition()) : null;
-        return { depthOf, sizeView: { fov: camera.fov }, zPivot };
+        return { depthOf, sizeView: { fov: this.sizedProjection }, zPivot };
     }
 
     /**
@@ -6119,7 +6170,7 @@ export class UpdateManager implements Manager {
 
         // Placed by the frame that next places edges (`placeTouchedEdges` keeps them while a load holds the draw).
         for (const edge of this.edgesAt(node.id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             this.edgesToPlace.push(edge);
             if (this.hasSupportPoint(edge)) {
                 this.forceEdgeWalk();
@@ -6553,6 +6604,7 @@ export class UpdateManager implements Manager {
         this.hasZoomedToFit = true;
         this.fitRead = this.fitInputs();
         this.fittedBox = { min: framed.min, max: framed.max };
+        this.lastFramed = framed;
         this.fitLabelPasses = this.labelPasses();
         this.fitExtentMoved = false;
         this.repaintedSinceFit = false;

@@ -205,9 +205,12 @@ describe("the Which picker's side paths", () => {
             assert.strictEqual(session.styles.counts(layer.id).matched, 1, "Cosette alone again");
         });
         // Back in its place, before the unfinished name card.
-        const cards = within(region).getAllByRole("group");
-        assert.match(cards[0]?.getAttribute("aria-label") ?? "", /^Picked by hand/);
-        assert.match(cards[1]?.getAttribute("aria-label") ?? "", /^name$/);
+        // The panel redraws on the element's style:changed, after the repaint the undo starts.
+        await waitFor(() => {
+            const cards = within(region).getAllByRole("group");
+            assert.match(cards[0]?.getAttribute("aria-label") ?? "", /^Picked by hand/);
+            assert.match(cards[1]?.getAttribute("aria-label") ?? "", /^name$/);
+        });
     });
 
     it("Done drops two unfinished cards with one word for both", async () => {

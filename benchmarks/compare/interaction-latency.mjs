@@ -814,16 +814,16 @@ function emptyPoint(page, nodesOnly = false) {
  * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
  * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
  * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes at all: the
- * camera then wheels out on the canvas middle, untimed, a tick at a time (up to 20), until one is, and
- * `ctx.zoomedOut` tells the next case to zoom back in. A node can still slide under the point after the check; the
- * caller tells that press from a slow one by its result.
+ * camera then wheels out on the canvas middle, untimed, a tick at a time (up to 40, as many as `zoomUntilTargets` may
+ * have wheeled in), until one is, and `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide
+ * under the point after the check; the caller tells that press from a slow one by its result.
  */
 async function clearPoint(page, ctx) {
     if (!ctx.moving) {
         if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
         return ctx.empty;
     }
-    for (let i = 0; i <= 20; i++) {
+    for (let i = 0; i <= 40; i++) {
         const p = (await emptyPoint(page)) ?? (await emptyPoint(page, true));
         if (p) {
             await page.mouse.move(p.x, p.y);
@@ -832,11 +832,12 @@ async function clearPoint(page, ctx) {
             if (await until(page, "el.session.selection.hovered === null", {}, 1)) return p;
             continue;
         }
-        if (i === 20) break;
+        if (i === 40) break;
+        // The camera the running cases zoomed in to, put back before the next case.
+        ctx.zoomedIn ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
         await page.mouse.move(ctx.center.x, ctx.center.y);
         await page.mouse.wheel(0, 240);
         await frames(page, 3);
-        ctx.zoomedOut = true;
         ctx.dirty = true;
     }
     return null;
@@ -3137,15 +3138,18 @@ function row(base, inter, samples, reps, extra = {}) {
 }
 
 /**
- * A "layout running" cell must time a moving graph: restarts the layout once if it settled. It also zooms back in
- * after a case that wheeled out to find empty canvas.
+ * A "layout running" cell must time a moving graph: restarts the layout once if it settled. It also puts the camera
+ * back after a case that wheeled out to find empty canvas.
  * @returns whether it moves
  */
 async function keepMoving(page, ctx) {
-    // The last case wheeled out to find empty canvas: zoom back in so a node is big enough to aim at.
-    if (ctx.zoomedOut) {
-        ctx.zoomedOut = false;
-        await zoomUntilTargets(page, ctx);
+    // The last case wheeled out to find empty canvas: the camera goes back to where it was zoomed in (untimed; wheeling
+    // in again on the canvas middle can end over empty space, at the closest zoom, with no node in view).
+    if (ctx.zoomedIn) {
+        await page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), ctx.zoomedIn);
+        ctx.zoomedIn = null;
+        await camStill(page);
+        Object.assign(ctx, await pageContext(page, ctx));
     }
     if (await layoutMoving(page)) return true;
     await ctx.restartLayout?.();

@@ -17,6 +17,10 @@
     },
     { "file": "test/interactions/pick-parity.test.ts", "reason": "Sets each case's render path by hand" },
     {
+        "file": "test/browser/view-switch-moves-edge-lines.test.ts",
+        "reason": "Counts how the objects path moves each Edge object's line on a 2D/3D switch, so it names renderPath objects by hand"
+    },
+    {
         "file": "test/browser/node-outline-follows-shape.test.ts",
         "reason": "Its nodes have an outline, which no batch draws (effect.outline is not a batchable effect), so they are objects on either path"
     },

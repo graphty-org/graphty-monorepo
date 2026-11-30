@@ -947,6 +947,7 @@ export class DataManager implements Manager {
         objectRows?(): number;
         objectEdges?(): number;
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        fullDetailTriangleBudget?(): number;
     } | null;
     get seededNodeCount(): number;
     setEdges(edges: Record<string | number, unknown>[], options?: AddEdgesOptions): void;
@@ -1175,6 +1176,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -6474,6 +6477,8 @@ class Node_2 implements ModelUser {
     // @internal
     get walksEachFrame(): boolean;
     // @internal
+    get wholeDepthScale(): number;
+    // @internal
     get wholeScale(): number;
     // @internal
     get wordedLabel(): RichTextLabel | null;
@@ -7091,6 +7096,10 @@ export const NodeStyle: z.ZodObject<{
             bar: "bar";
             "stacked-bar": "stacked-bar";
             cells: "cells";
+        }>>;
+        place: z.ZodOptional<z.ZodEnum<{
+            replace: "replace";
+            over: "over";
         }>>;
         values: z.ZodOptional<z.ZodString>;
         colors: z.ZodOptional<z.ZodString>;
@@ -9664,6 +9673,8 @@ export class UpdateManager implements Manager {
     fitAnnotations: (() => void) | null;
     forceEdgeWalk(): void;
     get frameIsStable(): boolean;
+    // @internal
+    framesNextPass(): boolean;
     // @internal
     framing: GraphFraming | undefined;
     // @internal

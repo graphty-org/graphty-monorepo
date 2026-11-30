@@ -475,13 +475,14 @@ export function groupsOf(
             // and a group's members sit inside its size, not inside that fill
             const drawn = nodes.get(g.id);
             const grow = drawn ? borderInset(drawn) : 0;
+            const growUp = drawn ? (drawn.insetYPx ?? grow) : 0;
             const box = drawn
                 ? {
                       ...drawn.box,
                       x0: drawn.box.x0 - grow,
-                      y0: drawn.box.y0 - grow,
+                      y0: drawn.box.y0 - growUp,
                       x1: drawn.box.x1 + grow,
-                      y1: drawn.box.y1 + grow,
+                      y1: drawn.box.y1 + growUp,
                   }
                 : undefined;
             const held = box

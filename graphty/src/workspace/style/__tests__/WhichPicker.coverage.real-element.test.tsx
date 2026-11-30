@@ -7,6 +7,8 @@
  * word for both; a card added to two layers that leaves one of them with nothing names that one;
  * the Ends card on the Edge tab switches between both ends and either end; nodes picked by hand name
  * the first five on Remove; and a node attribute searched on the Edge tab points to the Node tab.
+ * A card's own controls: a true/false card switched to No, a category card switched to Has a value
+ * and Has no value, a text card's Match case, and a number card's slider moved by its keys.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -203,9 +205,12 @@ describe("the Which picker's side paths", () => {
             assert.strictEqual(session.styles.counts(layer.id).matched, 1, "Cosette alone again");
         });
         // Back in its place, before the unfinished name card.
-        const cards = within(region).getAllByRole("group");
-        assert.match(cards[0]?.getAttribute("aria-label") ?? "", /^Picked by hand/);
-        assert.match(cards[1]?.getAttribute("aria-label") ?? "", /^name$/);
+        // The panel redraws on the element's style:changed, after the repaint the undo starts.
+        await waitFor(() => {
+            const cards = within(region).getAllByRole("group");
+            assert.match(cards[0]?.getAttribute("aria-label") ?? "", /^Picked by hand/);
+            assert.match(cards[1]?.getAttribute("aria-label") ?? "", /^name$/);
+        });
     });
 
     it("Done drops two unfinished cards with one word for both", async () => {
@@ -331,5 +336,130 @@ describe("the Which picker's side paths", () => {
         await screen.findByRole("combobox", { name: "Find an attribute" });
         await userEvent.keyboard("name");
         await screen.findByText("name is a node attribute; it is on the Node tab");
+    });
+});
+
+/**
+ * The madames of Les Miserables, by their names.
+ * @param session - the session.
+ * @returns their ids.
+ */
+function madames(session: GraphSession): string[] {
+    return session.data
+        .nodes()
+        .filter((node) => String(session.data.name(node.id)).includes("Mme"))
+        .map((node) => String(node.id));
+}
+
+/**
+ * A layer on every node, selected, its Which nodes cards open.
+ * @param session - the session.
+ * @returns the layer and the open cards.
+ */
+async function plainLayer(session: GraphSession): Promise<{ layer: Layer; region: HTMLElement }> {
+    const layer = await addLayer(session, "Plain", { match: "everything" });
+    await selectWithTwin(session, "Plain");
+    return { layer, region: await openWhich() };
+}
+
+/**
+ * Picks one of a card's ways to match. The card's menu is found by its own name, never inside the
+ * card by the card's name, which holds its count and changes as the count does.
+ * @param menu - the menu's name.
+ * @param option - the way.
+ */
+async function pickMatch(menu: string, option: string): Promise<void> {
+    await userEvent.click(page.getByRole("combobox", { name: menu, exact: true }));
+    await userEvent.click(page.getByRole("option", { name: option, exact: true }));
+}
+
+/**
+ * How many nodes a layer styles, once it has settled.
+ * @param session - the session.
+ * @param id - the layer.
+ * @returns the count.
+ */
+async function matched(session: GraphSession, id: string): Promise<number> {
+    await session.styles.settled();
+    return session.styles.counts(id).matched ?? -1;
+}
+
+describe("the Which picker's card controls", () => {
+    it("a true/false card switched to No keeps the nodes that are not", async () => {
+        const session = await openMiserables();
+        const mme = new Set(madames(session));
+        await session.data.updateNodes(
+            session.data.nodes().map((node) => ({ id: node.id, values: { madame: mme.has(String(node.id)) } })),
+        );
+        const { layer, region } = await plainLayer(session);
+        await addField(region, "madame");
+        await pickMatch("madame is", "No");
+        await waitFor(async () => {
+            assert.strictEqual(await matched(session, layer.id), 77 - mme.size);
+        });
+        await pickMatch("madame is", "Yes");
+        await waitFor(async () => {
+            assert.strictEqual(await matched(session, layer.id), mme.size);
+        });
+    });
+
+    it("a category card switched to Has a value, then Has no value", async () => {
+        const session = await openMiserables();
+        const mme = madames(session);
+        await session.data.updateNodes(mme.map((id) => ({ id, values: { title: "Madame" } })));
+        const { layer, region } = await plainLayer(session);
+        await addField(region, "title");
+        await pickMatch("title: how to match", "Has a value");
+        await waitFor(async () => {
+            assert.strictEqual(await matched(session, layer.id), mme.length);
+        });
+        await pickMatch("title: how to match", "Has no value");
+        await waitFor(async () => {
+            assert.strictEqual(await matched(session, layer.id), 77 - mme.length);
+        });
+    });
+
+    it("a text card's Match case keeps only the names written as typed", async () => {
+        const session = await openMiserables();
+        const mme = madames(session);
+        const { layer, region } = await plainLayer(session);
+        await addField(region, "name");
+        await userEvent.click(page.getByRole("combobox", { name: "name: text to match", exact: true }));
+        await userEvent.keyboard("mme");
+        await waitFor(async () => {
+            assert.strictEqual(await matched(session, layer.id), mme.length, "any case matches");
+        });
+        // The names listed under the box close on Escape, the text kept.
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("option", { name: /^Mme / }), "the list closed");
+        });
+        await userEvent.click(page.getByRole("checkbox", { name: "Match case", exact: true }));
+        await waitFor(async () => {
+            assert.strictEqual(await matched(session, layer.id), 0, "no name holds a lower-case mme");
+        });
+    });
+
+    it("a number card's slider moved by its keys narrows the range", async () => {
+        const session = await openMiserables();
+        await session.data.updateNodes(
+            session.data.nodes().map((node, at) => ({ id: node.id, values: { rank: at + 1 } })),
+        );
+        const { layer, region } = await plainLayer(session);
+        const card = await addField(region, "rank");
+        await waitFor(() => {
+            assert.lengthOf(within(card).getAllByRole("slider"), 2, "the slider's two thumbs");
+        });
+        await userEvent.click(
+            page
+                .getByRole("group", { name: /^rank(,|$)/ })
+                .getByRole("slider")
+                .first(),
+        );
+        await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+        await waitFor(async () => {
+            assert.isBelow(await matched(session, layer.id), 77, "the lowest ranks are left out");
+            assert.isAbove(await matched(session, layer.id), 0);
+        });
     });
 });

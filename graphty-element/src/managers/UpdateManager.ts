@@ -944,6 +944,7 @@ export class UpdateManager implements Manager {
         // The new scene's switch starts off, so the next pass must write it if a window is in force.
         this.rangedUploads = false;
         this.readyAt = null;
+        this.passReadyAt = null;
         this.watchFrames();
     }
 
@@ -2898,7 +2899,7 @@ export class UpdateManager implements Manager {
             }
 
             for (const edge of this.edgesAt(id)) {
-                edge.invalidatePositionCache();
+                this.remeasureEdge(edge);
                 this.edgesToPlace.push(edge);
             }
 
@@ -2939,6 +2940,19 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Make one edge measure its ends again after a node of it changed size or shape. A restyle lays the edge within
+     * the pass, while a view-sized node is still drawn at scale 1, and the pass's screen sizing scales it back
+     * afterwards: forgetting the scales the edge was last cut at makes {@link retrimForNodeScales} cut it again at
+     * the scale it is drawn at, instead of finding the node back at the scale it had before and leaving the line
+     * cut at scale 1 (issue #10692).
+     * @param edge - The edge.
+     */
+    private remeasureEdge(edge: Edge): void {
+        edge.invalidatePositionCache();
+        this.trimmedAt.delete(edge);
+    }
+
+    /**
      * Make the edges of one node measure again, and place them this frame unless a load holds the draw.
      * @param id - The node.
      * @param placeNow - False to leave placing them to a walk of every edge already owed.
@@ -2947,7 +2961,7 @@ export class UpdateManager implements Manager {
         this.sceneChanged = true;
         const place = placeNow && !this.dataManager.drawHeld;
         for (const edge of this.edgesAt(id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             if (place) {
                 this.edgesToPlace.push(edge);
             }
@@ -3596,7 +3610,10 @@ export class UpdateManager implements Manager {
      * The scene as {@link UpdateManager.drawnMeshesAreReady} last found every drawn mesh ready -- the content
      * counter, the mesh count and the effect layers -- or null.
      */
-    private readyAt: { content: number; meshes: number; layers: number } | null = null;
+    private readyAt: ReadyKey | null = null;
+
+    /** The same, for a yes read in a pass; it answers only later passes, never a draw. */
+    private passReadyAt: ReadyKey | null = null;
 
     /**
      * Whether every drawn mesh has its shader ({@link UpdateManager.everyDrawnMeshIsReady}), asked again only once
@@ -3605,25 +3622,33 @@ export class UpdateManager implements Manager {
      * nodes. A mesh built moves the count before its announcement moves the counter; anything that changes a
      * material, an outline, an effect or what is shown moves the counter (a repaint, a load, a shown mesh).
      *
-     * Only a yes read as a frame's draw starts is kept: a shader ready when a pass asks can still be missing when the
-     * frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call that
-     * frame final although it skipped the mesh (issue #4237).
-     * @param atDraw - Whether this is asked as a frame's draw starts, so a yes may be kept.
+     * Only a yes read as a frame's draw starts answers a draw: a shader ready when a pass asks can still be missing
+     * when the frame after it draws (a material handed over inside a frame), and a yes kept from the pass would call
+     * that frame final although it skipped the mesh (issue #4237). A pass's yes answers the passes after it: while
+     * label textures are still being fitted after a selection, no draw asks, and each pass walked every mesh twice
+     * (issue #10295). A no from either clears both.
+     * @param atDraw - Whether this is asked as a frame's draw starts.
      * @returns True when no drawn mesh and no drawn effect is waiting for a shader.
      */
     private drawnMeshesAreReady(atDraw = false): boolean {
         const scene = this.graphContext.getScene();
-        const at = this.readyAt;
-        const content = this.pending.contentEpoch;
-        if (at?.content === content && at.meshes === scene.meshes.length && at.layers === scene.effectLayers.length) {
+        const now: ReadyKey = {
+            content: this.pending.contentEpoch,
+            meshes: scene.meshes.length,
+            layers: scene.effectLayers.length,
+        };
+        if (sameReadyKey(this.readyAt, now) || (!atDraw && sameReadyKey(this.passReadyAt, now))) {
             return true;
         }
 
         const ready = this.everyDrawnMeshIsReady();
         if (!ready) {
             this.readyAt = null;
+            this.passReadyAt = null;
         } else if (atDraw) {
-            this.readyAt = { content, meshes: scene.meshes.length, layers: scene.effectLayers.length };
+            this.readyAt = now;
+        } else {
+            this.passReadyAt = now;
         }
         return ready;
     }
@@ -4933,6 +4958,9 @@ export class UpdateManager implements Manager {
     /** The source meshes whose instances' matrices a landed freeze froze; see `freezeInstanceSources`. */
     private readonly frozenSources = new Set<Mesh>();
 
+    /** The halo sources drawn into a frozen list by hand (`drawHalosIntoFrozenList`), whose mark a thaw clears. */
+    private readonly patchedHaloSources = new Set<Mesh>();
+
     /** The camera read at the last frame, or null before the first (see {@link cameraMoved}). */
     private lastCamera: Camera | null = null;
 
@@ -6061,10 +6089,12 @@ export class UpdateManager implements Manager {
         this.freezeRequest++;
 
         if (this.activeMeshesFrozen) {
+            clearActiveMarks([this.frozenSources, this.patchedHaloSources]);
             this.graphContext.getScene().unfreezeActiveMeshes();
             this.activeMeshesFrozen = false;
         }
 
+        this.patchedHaloSources.clear();
         this.freezeLanded = false;
 
         for (const source of this.frozenSources) {
@@ -6110,7 +6140,7 @@ export class UpdateManager implements Manager {
 
         // Placed by the frame that next places edges (`placeTouchedEdges` keeps them while a load holds the draw).
         for (const edge of this.edgesAt(node.id)) {
-            edge.invalidatePositionCache();
+            this.remeasureEdge(edge);
             this.edgesToPlace.push(edge);
             if (this.hasSupportPoint(edge)) {
                 this.forceEdgeWalk();
@@ -6130,6 +6160,17 @@ export class UpdateManager implements Manager {
     forceEdgeWalk(): void {
         this.edgeWalkForced = true;
         this.sceneChanged = true;
+    }
+
+    /**
+     * Whether the next pass frames the camera on the graph whatever else it finds: a framing was asked for
+     * ({@link UpdateManager.enableZoomToFit}) and no paint holds it back. A framing taken before that pass is
+     * replaced by it before any frame shows it.
+     * @returns True when the next pass frames.
+     * @internal
+     */
+    framesNextPass(): boolean {
+        return this.forceZoomToFit && !this.paintIsOutstanding();
     }
 
     /**
@@ -6218,7 +6259,7 @@ export class UpdateManager implements Manager {
             this.freezeLanded &&
             this.onlyHalosChanged(meshCount - countBefore, (shown - shownBefore) >>> 0) &&
             !this.cameraMoved() &&
-            drawHalosIntoFrozenList(scene, this.touchedHalos.keys(), this.frozenSources);
+            drawHalosIntoFrozenList(scene, this.touchedHalos.keys(), this.frozenSources, this.patchedHaloSources);
         const halosTouched = this.touchedHalos.size > 0;
         this.touchedHalos.clear();
 
@@ -6698,6 +6739,23 @@ export class UpdateManager implements Manager {
  * @param nodes - The selected nodes, at least one.
  * @returns Their center, in world space.
  */
+/** What a "every drawn mesh is ready" answer holds for; see `UpdateManager.drawnMeshesAreReady`. */
+interface ReadyKey {
+    content: number;
+    meshes: number;
+    layers: number;
+}
+
+/**
+ * Whether a kept readiness answer holds for the scene as it is now.
+ * @param kept - The kept answer's key, or null.
+ * @param now - The scene now.
+ * @returns True when both name the same content, mesh count and effect layers.
+ */
+function sameReadyKey(kept: ReadyKey | null, now: ReadyKey): boolean {
+    return kept !== null && kept.content === now.content && kept.meshes === now.meshes && kept.layers === now.layers;
+}
+
 /**
  * A checksum of which of the scene's meshes are shown (enabled and visible): it changes when any one
  * mesh is shown or hidden. Each shown mesh adds its `uniqueId` scrambled by a multiplicative hash,
@@ -6775,6 +6833,28 @@ function freezeActiveMeshesNow(scene: Scene): boolean {
     return true;
 }
 
+/**
+ * Clear Babylon's mark that a source mesh is already dispatched to be drawn (`_isActive`) on the sources of the
+ * instances a frozen list draws, ahead of `Scene.unfreezeActiveMeshes`, which clears it only on the meshes
+ * `scene.meshes` holds.
+ *
+ * A FREEZE EVALUATES OUTSIDE A FRAME, and its evaluation marks the source of each instance it lists; only that
+ * source's own draw clears the mark, and while the mark stands Babylon lists the source's instances on every frame and
+ * never dispatches the source. A thaw before that draw leaves the mark to Babylon's unfreeze, which walks
+ * `scene.meshes`; a teardown that disposes many meshes sets that list aside while it runs, and empties the list of
+ * what is drawn (`disposeReleased`, `handOverTogether`). A node removed inside one thaws the frozen list (its label
+ * leaves the atlas), the unfreeze clears nothing, and the source stays marked for good: a selected node's halo
+ * vanished after a collapse that removed its neighbors, whenever the graph had come to rest before it (#10662).
+ * @param sourceSets - The sources the freeze listed instances of, and the halo sources drawn into it by hand.
+ */
+function clearActiveMarks(sourceSets: readonly Iterable<Mesh>[]): void {
+    for (const sources of sourceSets) {
+        for (const source of sources) {
+            source._internalAbstractMeshDataInfo._isActive = false;
+        }
+    }
+}
+
 /** The parts of Babylon's evaluation of what is drawn that {@link drawHalosIntoFrozenList} repeats for a few meshes. */
 interface FrozenListInternals {
     _activeMesh(sourceMesh: AbstractMesh, mesh: AbstractMesh): void;
@@ -6798,9 +6878,15 @@ interface PreActivated {
  * @param scene - The scene, frozen.
  * @param meshes - The halos shown, hidden or built.
  * @param frozenSources - The sources whose instance matrices the freeze froze; a halo source leaves it.
+ * @param patched - The halo sources drawn in this way, which each one drawn joins.
  * @returns False, changing nothing, when one of them is not a halo instance this can draw: the caller thaws.
  */
-function drawHalosIntoFrozenList(scene: Scene, meshes: Iterable<AbstractMesh>, frozenSources: Set<Mesh>): boolean {
+function drawHalosIntoFrozenList(
+    scene: Scene,
+    meshes: Iterable<AbstractMesh>,
+    frozenSources: Set<Mesh>,
+    patched: Set<Mesh>,
+): boolean {
     const sources = new Set<Mesh>();
     for (const mesh of meshes) {
         if (!mesh.isAnInstance || mesh.isDisposed()) {
@@ -6834,6 +6920,7 @@ function drawHalosIntoFrozenList(scene: Scene, meshes: Iterable<AbstractMesh>, f
         if (drawn !== null && !info._isActive) {
             info._isActive = true;
             info._onlyForInstances = true;
+            patched.add(source);
             (scene as unknown as FrozenListInternals)._activeMesh(drawn, source);
         }
     }

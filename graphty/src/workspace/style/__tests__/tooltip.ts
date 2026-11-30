@@ -15,20 +15,14 @@ import { screen, waitFor, within } from "../../../test/test-utils";
  */
 export async function tooltipOf(control: HTMLElement): Promise<string> {
     await userEvent.hover(control);
-    // Another control's tooltip may be open too (the one focus went back to shows its own), so the
-    // one read is the tooltip drawn nearest the control hovered.
-    const at = control.getBoundingClientRect();
+    // Another control's tooltip may be open too (the one focus went back to, or one still fading
+    // after the pointer left it), and the hovered one's may not have opened yet: the one read is
+    // the tooltip the control names as its description while it is open.
     const words = await waitFor(() => {
-        const tips = screen.getAllByRole("tooltip");
-        const gap = (tip: HTMLElement): number => {
-            const box = tip.getBoundingClientRect();
-            return Math.hypot(
-                box.x + box.width / 2 - (at.x + at.width / 2),
-                box.y + box.height / 2 - (at.y + at.height / 2),
-            );
-        };
-        const [nearest] = tips.toSorted((a, b) => gap(a) - gap(b));
-        return nearest.textContent ?? "";
+        const ids = control.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+        const own = screen.getAllByRole("tooltip").find((tip) => ids.includes(tip.id));
+        assert.isDefined(own, "the hovered control's tooltip is open");
+        return own.textContent;
     });
     await userEvent.unhover(control);
     return words;

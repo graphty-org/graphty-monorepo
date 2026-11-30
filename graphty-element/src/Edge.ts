@@ -2817,6 +2817,19 @@ export class Edge {
             return false;
         }
 
+        // The caps first, as the full rebuild makes them: the first cap builds the caps' batch and the
+        // first line the lines' batch, and the order they are built in is the order they are drawn in,
+        // so a line moved before its caps blended over them otherwise. If the line cannot move after
+        // all, the full rebuild makes the caps again.
+        for (const cap of [this.arrowCap, this.arrowTailCap]) {
+            if (cap && !cap.isDisposed()) {
+                cap.dispose();
+            }
+        }
+
+        this.arrowCap = this.createEndCap(style, "arrowHead");
+        this.arrowTailCap = this.createEndCap(style, "arrowTail");
+
         const next = EdgeMesh.lineBatch(
             this.context.getMeshCache(),
             { styleId: this.meshKey, width, color: style.line?.color ?? "#FFFFFF" },
@@ -2835,14 +2848,6 @@ export class Edge {
         this.mesh = next.mesh;
         this.colorLine(style);
         this.lineStatic = null;
-        for (const cap of [this.arrowCap, this.arrowTailCap]) {
-            if (cap && !cap.isDisposed()) {
-                cap.dispose();
-            }
-        }
-
-        this.arrowCap = this.createEndCap(style, "arrowHead");
-        this.arrowTailCap = this.createEndCap(style, "arrowTail");
         // With no text to place against the new caps and the same look, the content has nothing to change.
         if (this.label !== null || this.xlabelLabel !== null || !sameStyle(style, drawnBefore)) {
             this.syncContent(style, true);

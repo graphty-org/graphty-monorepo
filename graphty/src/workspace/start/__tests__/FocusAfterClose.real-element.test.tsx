@@ -64,16 +64,20 @@ function assertFocusOnDrawing(host: HTMLElement): void {
  * name says the graph's size; and that a Tab into the style tree would land on Everything.
  * @param nodes - the node count it says.
  * @param edges - the edge count it says.
+ * @returns once the tree's stop is on Everything.
  */
-function assertFocusOnGraphHeading(nodes: number, edges: number): void {
+async function assertFocusOnGraphHeading(nodes: number, edges: number): Promise<void> {
     const active = document.activeElement;
     assert.equal(active?.id, INSPECTOR_TITLE_ID, `focus is on ${active?.outerHTML.slice(0, 120) ?? "nothing"}`);
     const spoken = active?.getAttribute("aria-label") ?? "";
     assert.include(spoken, `${String(nodes)} nodes`);
     assert.include(spoken, `${String(edges)} edges`);
-    const tree = screen.getByRole("tree", { name: "Style layers" });
-    const stop = tree.querySelector('[role="treeitem"][tabindex="0"]');
-    assert.match(stop?.getAttribute("aria-label") ?? stop?.textContent ?? "", /^Everything/);
+    // The tree redraws after the frame that shows the graph's rows (`afterFrame`).
+    await waitFor(() => {
+        const tree = screen.getByRole("tree", { name: "Style layers" });
+        const stop = tree.querySelector('[role="treeitem"][tabindex="0"]');
+        assert.match(stop?.getAttribute("aria-label") ?? stop?.textContent ?? "", /^Everything/);
+    });
 }
 
 /**
@@ -107,7 +111,7 @@ describe("focus after the control holding it goes away, on the real element", ()
         const sample = screen.getByRole("button", { name: sampleTile("Florentine families") });
         sample.focus();
         const session = await openBy(store, () => userEvent.keyboard("{Enter}"));
-        assertFocusOnGraphHeading(15, session.data.statistics().edgeCount);
+        await assertFocusOnGraphHeading(15, session.data.statistics().edgeCount);
         unmount();
     });
 
@@ -134,7 +138,7 @@ describe("focus after the control holding it goes away, on the real element", ()
         const session = await openBy(store, () => pickSample("Florentine families"));
         // The open is done once it has handed focus to the graph's heading, so that hand-off
         // never takes focus from the drawing later.
-        assertFocusOnGraphHeading(15, session.data.statistics().edgeCount);
+        await assertFocusOnGraphHeading(15, session.data.statistics().edgeCount);
         const host = openedHost();
         host.shadowRoot?.querySelector("canvas")?.focus();
         assertFocusOnDrawing(host);
@@ -165,7 +169,7 @@ describe("focus after the control holding it goes away, on the real element", ()
         row.focus();
         const opened = await openBy(store, () => userEvent.keyboard("{Enter}"));
         assert.equal(store.get().project?.name, "Kept Florentine");
-        assertFocusOnGraphHeading(15, opened.data.statistics().edgeCount);
+        await assertFocusOnGraphHeading(15, opened.data.statistics().edgeCount);
         unmount();
     });
     it("Open a file with a data file draws it and hands focus to the graph's heading", async () => {
@@ -185,7 +189,7 @@ describe("focus after the control holding it goes away, on the real element", ()
         await chooseCsv();
         openButton().focus();
         await openBy(store, () => userEvent.keyboard("{Enter}"));
-        assertFocusOnGraphHeading(3, 2);
+        await assertFocusOnGraphHeading(3, 2);
         document.removeEventListener("focusin", onFocusIn);
         assert.isEmpty(
             reached.filter(

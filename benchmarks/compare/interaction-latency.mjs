@@ -822,17 +822,18 @@ async function edgeTargets(page, k = 2) {
         const out = [];
         const missed = [];
         const apart = (p) => out.every((o) => Math.hypot(o.x - r.left - p.x, o.y - r.top - p.y) >= 20);
+        // The edge the element names at the point: the one a press there acts on, whichever edge was aimed at (where
+        // edges cross, the one drawn on top: on the batched path a later edge over the one aimed at).
         const picked = (p) => {
             const hit = el.elementAt({ x: p.x, y: p.y });
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
-            if (hit?.kind === "edge" && String(hit.id) === p.id && (top === el || el.contains(top))) return true;
-            missed.push(hit?.kind ?? "nothing");
-            return false;
+            const id = hit?.kind === "edge" && (top === el || el.contains(top)) ? String(hit.id) : null;
+            if (id === null || out.some((o) => o.id === id)) missed.push(hit?.kind ?? "nothing");
+            return out.some((o) => o.id === id) ? null : id;
         };
-        const tried = cands.slice(0, 60);
-        for (const p of tried) {
-            if (out.length >= k) break;
-            if (apart(p) && picked(p)) out.push({ id: p.id, x: r.left + p.x, y: r.top + p.y });
+        for (const p of cands.slice(0, 60)) {
+            const id = out.length < k && apart(p) ? picked(p) : null;
+            if (id !== null) out.push({ id, x: r.left + p.x, y: r.top + p.y });
         }
         const picks = missed.length + out.length;
         // Why a search came up short, for the run's log: how many edges had a clear stretch, and what the picks hit.

@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/label-size-under-view-scale.test.ts",
+        "reason": "Measures a node object's label mesh in the world"
+    },
+    {
         "file": "test/browser/view-masks.test.ts",
         "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
     },
@@ -121,8 +125,8 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
-        "file": "test/browser/label-size-under-view-scale.test.ts",
-        "reason": "Measures a node object's label mesh in the world"
+        "file": "test/browser/camera/screen-size-projection.test.ts",
+        "reason": "Reads a node object's drawn scale, its mesh path's screen-size pass"
     },
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",

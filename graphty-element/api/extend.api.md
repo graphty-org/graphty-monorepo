@@ -2619,6 +2619,8 @@ class Node_2 implements ModelUser {
     // @internal
     get walksEachFrame(): boolean;
     // @internal
+    get wholeDepthScale(): number;
+    // @internal
     get wholeScale(): number;
     // @internal
     get wordedLabel(): RichTextLabel | null;

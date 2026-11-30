@@ -1,6 +1,6 @@
 /**
  * Editing the selection workspace's cards on the REAL graphty-element and Les Miserables, by real
- * clicks and keys: a card's Keep with nothing picked adds no step; a narrowing step's x removes it;
+ * clicks and keys: a card's Condition with nothing picked adds no step; a narrowing step's x removes it;
  * Delete on the only card leaves one empty card; a card's own keys (Shift+Ctrl+H, Ctrl+D, Delete)
  * do what its "..." menu says; its menu's Rename names it; and the Preview's Styled choice is kept
  * for the next opening.
@@ -166,9 +166,9 @@ async function focusCard(card: HTMLElement): Promise<void> {
 }
 
 describe("editing a card's steps", () => {
-    it("Keep with nothing picked adds no step, and the workspace stays open", async () => {
+    it("Condition with nothing picked adds no step, and the workspace stays open", async () => {
         const { session, layer, heard } = await openCards(TWO_CARDS);
-        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: /^Keep$/ }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Condition", exact: true }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         assert.isNotNull(cards()[0].querySelector("[data-new-step]"), "the new step waits for its value");
         await userEvent.click(page.getByRole("combobox", { name: "Find attributes, results", exact: true }));

@@ -2265,15 +2265,17 @@ function wavedRing(outline: readonly Point2[], width: number, style: string, wav
 }
 
 /**
- * A ring of Cytoscape desktop's contiguous arrows round the ring's middle: one every three widths, each a bar three
- * widths long and one thick with a chevron on it, two widths to either side, pointing along the outline
- * (`ContiguousArrowStroke`), laid straight along the outline's direction where it starts.
+ * A ring of Cytoscape desktop's contiguous arrows round the ring's middle (`ContiguousArrowStroke`), scaled so the
+ * chevron's arms reach the band's two edges and no further (issue #10705): Cytoscape's arms reach two of its stroke
+ * widths either side, so its stroke is a quarter of the band here. One every three strokes, each a bar three strokes
+ * long and one thick with a chevron on it, pointing along the outline, laid straight along the outline's direction
+ * where it starts.
  * @param middle - The ring's middle, counter-clockwise.
  * @param width - The border's width.
  * @returns The pieces.
  */
 function arrowChainRing(middle: readonly Point2[], width: number): RingPiece[] {
-    const w = width;
+    const w = width / 4;
     const arrow: RingPiece[] = [
         {
             inner: [

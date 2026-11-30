@@ -1,6 +1,6 @@
 import { ModalFooter, SegmentedControl } from "@graphty/compact-mantine";
 import type { GraphSession, ProjectAssetChoice } from "@graphty/graphty-element/session";
-import { Button, Group, Modal, Stack, Text } from "@mantine/core";
+import { Button, Group, Input, Modal, Stack, Text } from "@mantine/core";
 import React, { lazy, Suspense, useEffect, useState } from "react";
 
 import { modelName, pictureName } from "../canvas/models";
@@ -97,7 +97,8 @@ function assetName(session: GraphSession | null, entry: ProjectAssetChoice): str
 }
 
 /**
- * One model or picture in the save question: its address, its size and how to keep it.
+ * One model or picture in the save question: its name and size as the label above, its address,
+ * and how to keep it.
  * @param props - Component props
  * @param props.entry - what graphty-element said of it (`project.assetChoices()`)
  * @param props.name - its name
@@ -118,18 +119,21 @@ function KeepAssetRow({
 }>): React.JSX.Element {
     const refused = entry.urlRefused === undefined ? undefined : chipLine(entry.urlRefused);
     return (
-        <Stack gap={2}>
-            <Group justify="space-between" wrap="nowrap" gap="xs">
-                <Text size="sm" truncate title={entry.url}>
-                    {shortAddress(entry.url)}
-                </Text>
-                <Text size="xs" c="var(--cm-text-secondary)">
-                    {fileSize(entry.byteLength)}
-                </Text>
-            </Group>
+        <Input.Wrapper
+            label={
+                <Group component="span" justify="space-between" wrap="nowrap" gap="xs">
+                    <Text span inherit truncate>
+                        {name}
+                    </Text>
+                    <Text span size="xs" c="var(--cm-text-secondary)">
+                        {fileSize(entry.byteLength)}
+                    </Text>
+                </Group>
+            }
+            labelProps={{ style: { display: "block" } }}
+            description={<span title={entry.url}>{shortAddress(entry.url)}</span>}
+        >
             <SegmentedControl
-                size="xs"
-                label={`Keep ${name}`}
                 value={value}
                 data={[
                     { value: "embed", label: entry.kind === "image" ? "Embed picture" : "Embed model" },
@@ -144,7 +148,7 @@ function KeepAssetRow({
                     {refused}
                 </Text>
             )}
-        </Stack>
+        </Input.Wrapper>
     );
 }
 

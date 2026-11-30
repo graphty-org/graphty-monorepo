@@ -15,7 +15,15 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { findValuePicker, queryValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import {
+    findValuePicker,
+    panelsCaughtUp,
+    queryValuePicker,
+    render,
+    screen,
+    waitFor,
+    within,
+} from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -323,7 +331,10 @@ describe("label entries on the real element", () => {
             const size = writer(session, "node.labelSize")?.encode?.["node.labelSize"];
             assert.equal(size !== undefined && "by" in size ? size.by : undefined, path);
         });
-        assert.isNotNull(within(textList()).getByRole("button", { name: "Stop varying node label size by data" }));
+        // The list redraws after the frame that shows the binding (`afterFrame`).
+        assert.isNotNull(
+            await within(textList()).findByRole("button", { name: "Stop varying node label size by data" }),
+        );
     });
 
     it("Escape on a new tooltip's source list leaves the Text list unchanged and returns focus to '+'", async () => {
@@ -588,8 +599,11 @@ describe("a label entry's size, keys, lists and widths", () => {
         const lineHeight = (): Locator => page.elementLocator(settings).getByLabelText(/^Line height(,|$)/);
         await userEvent.tripleClick(lineHeight());
         await userEvent.keyboard("1.5{Enter}");
+        // The settings redraw after the frame that shows the 1.5 (`afterFrame`), drawing its Reset:
+        // Escape takes typing back to what the field shows then.
         await waitFor(() => {
             assert.equal(labelStyle(session).lineHeight, 1.5);
+            assert.isNotNull(within(settings).queryByRole("button", { name: "Reset Line height to default" }));
         });
         await userEvent.keyboard("2");
         await userEvent.keyboard("{Escape}");
@@ -650,6 +664,9 @@ describe("a label entry's size, keys, lists and widths", () => {
         await waitFor(() => {
             assert.isTrue(session.styles.list().some((layer) => layer.set?.["node.shape"] === "box"));
         });
+        // The tab redraws after the frame that shows the write (`afterFrame`); a line added from a
+        // "+" before then is dropped with the tab as it was.
+        await panelsCaughtUp(session);
         const shapeBox = async (): Promise<HTMLElement> =>
             waitFor(() => {
                 const box = document.querySelector<HTMLElement>('[data-line="node.shape"] .ws-field-control');

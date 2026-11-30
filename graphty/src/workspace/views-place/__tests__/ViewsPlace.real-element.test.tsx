@@ -15,7 +15,7 @@ import { cdp, type Locator, page, userEvent } from "vitest/browser";
 
 import { measureSurface } from "../../../test/input-rules";
 import { dragTo, touchDragCanceled } from "../../../test/real-pointer";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -61,6 +61,9 @@ async function openRing(): Promise<{ element: GraphElement; session: GraphSessio
     await found.session.data.addEdges(EDGES);
     await found.waitForSettled();
     await found.waitForStableFrame();
+    // The place hears the drawn graph after the frame that shows it (`afterFrame`): until then its
+    // menus offer nothing to export.
+    await panelsCaughtUp(found.session);
     return { element: found, session: found.session, store };
 }
 

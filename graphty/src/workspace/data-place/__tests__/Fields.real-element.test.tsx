@@ -100,7 +100,18 @@ async function fields(): Promise<Within> {
     // Exact, so "Data place" (the region) does not also match.
     await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
     const place = await screen.findByRole("region", { name: "Data place" });
-    const sections = place.querySelector<HTMLElement>(".dp-source-sections");
+    // The place draws a load's sections after the frame that shows the load (`afterFrame`): with a
+    // graph in, read them once drawn, not the empty Attributes section shown before.
+    const loaded = [...document.querySelectorAll<ElementUnderTest>("graphty-element")].some(
+        (element) => (element.session?.data.statistics().nodeCount ?? 0) > 0,
+    );
+    const sections = loaded
+        ? await waitFor(() => {
+              const found = place.querySelector<HTMLElement>(".dp-source-sections");
+              assert.exists(found?.querySelector("[data-source]"), "the loaded source's entry");
+              return found;
+          })
+        : null;
     return within(sections ?? within(place).getByRole("group", { name: "Attributes" }));
 }
 
@@ -612,6 +623,9 @@ describe("Data > Fields' settings rows on the real element", () => {
         await choose(section, "Edge time end", "until");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "year", unit: "year", end: "until" } });
+            // The entry redraws after the frame that shows the end (`afterFrame`): None is picked once
+            // the box shows until, or it would pick what the box already shows.
+            assert.equal(shown(section, "Edge time end"), "until");
         });
         await choose(section, "Edge time end", "None");
         await waitFor(() => {

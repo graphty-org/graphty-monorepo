@@ -1829,7 +1829,9 @@ export class Node implements ModelUser {
         // A model's edges stop at its fitted bounding sphere (design section 3.8).
         if (this.drawnModel !== null) {
             const { scaling } = this.#anchor;
-            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), Math.abs(scaling.z));
+            // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+            const deep = this.context.is2D() ? 0 : Math.abs(scaling.z);
+            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), deep);
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
@@ -1864,7 +1866,9 @@ export class Node implements ModelUser {
 
         const { scaling } = this.#anchor;
 
-        if (Math.abs(scaling.x - scaling.y) > 1e-6 || Math.abs(scaling.x - scaling.z) > 1e-6) {
+        // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+        const depthDiffers = !this.context.is2D() && Math.abs(scaling.x - scaling.z) > 1e-6;
+        if (Math.abs(scaling.x - scaling.y) > 1e-6 || depthDiffers) {
             return null;
         }
 
@@ -2700,6 +2704,18 @@ export class Node implements ModelUser {
     }
 
     /**
+     * The view's scale on the node's depth: its {@link Node.wholeScale} in 3D, and 1 in 2D, where
+     * the camera looks along z and a depth is only a draw order. A `drawOrder` or `zIndex` is
+     * baked into the mesh's depth in scene units; scaled with the view, "screen" pushed it past
+     * the camera's near plane when zoomed far out (#10679).
+     * @returns The scale.
+     * @internal
+     */
+    get wholeDepthScale(): number {
+        return this.context.is2D() ? 1 : this.#wholeScale;
+    }
+
+    /**
      * Draw the node shrunk, part of the way through a particle transition.
      * @param scale - The scale to draw it at.
      * @param whole - Its scale when it is not shrunk.
@@ -2723,12 +2739,19 @@ export class Node implements ModelUser {
             built.scaleToRef(scale, this.#anchor.scaling);
         }
 
+        if (whole !== 0 && this.context.is2D()) {
+            // the shrink alone on the depth: the view's scale stays out of it (wholeDepthScale)
+            this.#anchor.scaling.z /= whole;
+        }
+
         if (this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
             this.scaleHalo(this.halo);
             this.syncOverlayPositions();
         }
 
         this.measureRow();
+        // the shader drawing's slots hold the radius they were painted at: a view scale changes it (issue #10688)
+        this.shaderDrawing?.resized(this, this.shaderRadius());
         if (this.#wholeScale !== whole) {
             this.#wholeScale = whole;
             this.context.getNodeBatches?.()?.rescale(this);
@@ -3131,8 +3154,7 @@ export class Node implements ModelUser {
 
         const id = surface.use.shader;
         const drawing = NodeShaderDrawing.of(this.context.getScene(), this.context.getSession?.());
-        const round = ROUND_SHAPES.has(style.shape?.type ?? "");
-        const path = drawing?.surfacePath(this, id, surface.place, round) ?? null;
+        const path = drawing?.surfacePath(this, id, surface.place, this.drawnRound(style)) ?? null;
         if (path === null) {
             return { meshKey, style, path };
         }
@@ -3140,6 +3162,32 @@ export class Node implements ModelUser {
         // In place of the node, its mesh is kept only as the pick proxy: a sphere of its radius.
         const shaped = path === "replace" ? { ...style, shape: { ...style.shape, type: "sphere" as const } } : style;
         return { meshKey: `${meshKey}|shader:${path}:${id}`, style: shaped, path };
+    }
+
+    /**
+     * Whether a style draws this node as a ball the impostor can ray-cast: a round shape with the same extent on
+     * every axis. A sphere stretched by its width, height or depth, or flattened by `planar`, is an ellipsoid, so
+     * the impostor would draw a ball of the wrong shape (issue #10688).
+     * @param style - The resolved style.
+     * @returns True when it does.
+     */
+    private drawnRound(style: NodeStyleConfig): boolean {
+        const shape = style.shape ?? {};
+        if (!ROUND_SHAPES.has(shape.type ?? "")) {
+            return false;
+        }
+
+        const { across, x, y, z } = NodeMesh.extentsOf(shape, Math.max(shape.size ?? this.size, 1e-3));
+        return [x, y, z].every((extent) => extent === undefined || Math.abs(extent - across) <= across * 1e-6);
+    }
+
+    /**
+     * The radius the shader drawing draws this node at, in graph-root units: its measured round radius, which
+     * follows the mesh's scale (a view scale such as `node.sizeSpace` rescales it), else half its size at that scale.
+     * @returns The radius.
+     */
+    private shaderRadius(): number {
+        return this.roundRadius ?? (this.size / 2) * Math.abs(this.#anchor.scaling.x);
     }
 
     /**
@@ -3208,7 +3256,7 @@ export class Node implements ModelUser {
             path: this.shaderPath,
             color,
             opacity,
-            radius: this.roundRadius ?? this.size / 2,
+            radius: this.shaderRadius(),
             drawn: this.getRenderState() === "visible",
             halo:
                 halo === null || haloColor === null || halo.opacity === 0
@@ -4647,13 +4695,16 @@ export class Node implements ModelUser {
      */
     private get surfaceRadius(): number {
         const own = this.#anchor.scaling;
-        const scale = Math.max(Math.abs(own.x), Math.abs(own.y), Math.abs(own.z));
+        // in 2D the depth is not scaled with the view (wholeDepthScale) and is not seen: the drawing's plane alone
+        const flat = this.context.is2D();
+        const deep = flat ? 0 : Math.abs(own.z);
+        const scale = Math.max(Math.abs(own.x), Math.abs(own.y), deep);
         if (this.drawnRadiusMesh !== this.#anchor || this.drawnRadiusScale !== scale || this.drawnRadiusValue <= 0) {
             const box = this.#anchor.isDisposed() ? null : this.bounds().boundingBox;
             this.drawnRadiusMesh = this.#anchor;
             this.drawnRadiusScale = scale;
-            this.drawnRadiusValue =
-                box === null ? 0 : Math.max(box.extendSize.x, box.extendSize.y, box.extendSize.z) * scale;
+            const depth = flat ? 0 : (box?.extendSize.z ?? 0);
+            this.drawnRadiusValue = box === null ? 0 : Math.max(box.extendSize.x, box.extendSize.y, depth) * scale;
         }
 
         // A mesh whose bounds have not been computed yet answers zero. Falling back to the

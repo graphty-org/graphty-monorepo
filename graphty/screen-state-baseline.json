@@ -170,7 +170,6 @@
             "startsStill",
             "turning"
         ],
-        "src/workspace/start/LibraryDialogs.tsx": ["values"],
         "src/workspace/start/SampleCard.tsx": ["picture"],
         "src/workspace/start/SamplesDialog.tsx": ["asking", "configuring", "picked", "text"],
         "src/workspace/start/StartScreen.tsx": [

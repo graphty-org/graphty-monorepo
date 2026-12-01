@@ -43,6 +43,7 @@ import {
     readWorkspaceLayout,
     writeWorkspaceLayout,
 } from "../settings/preferences";
+import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 
@@ -502,6 +503,23 @@ export interface WorkspaceState {
     /** What the reader typed in the Graph place's find box; "": nothing. */
     readonly findText: string;
     /**
+     * The open condition cards of a Which nodes or Which edges row, by its side and layer rows
+     * (`node:<row ids>`): true when they show the cards rather than the selection editor.
+     */
+    readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
+    /**
+     * Text typed in an open condition card and not yet committed (its number or date boxes, its
+     * value search), by the card's place and key and what holds the text.
+     */
+    readonly conditionDrafts: Readonly<Record<string, Readonly<Partial<Record<string, string>>>>>;
+    /**
+     * A selection step's card as typed before it is committed, and its links condition with no
+     * count yet, by the step's place.
+     */
+    readonly stepDrafts: Readonly<Record<string, Card>>;
+    /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
+    readonly linksWhere: Readonly<Record<string, boolean>>;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -673,6 +691,10 @@ export const ON_RELOAD = {
     renameDraft: "kept",
     assistantListing: "kept",
     findText: "kept",
+    conditionCardsOpen: "kept",
+    conditionDrafts: "kept",
+    stepDrafts: "kept",
+    linksWhere: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -844,6 +866,10 @@ const INITIAL: WorkspaceState = {
     renameDraft: null,
     assistantListing: false,
     findText: "",
+    conditionCardsOpen: {},
+    conditionDrafts: {},
+    stepDrafts: {},
+    linksWhere: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

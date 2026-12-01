@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/an-edge-built-during-a-repaint.test.ts",
+        "reason": "Sets renderPath batched itself and builds Edge objects for stored edge rows mid style pass on purpose"
+    },
+    {
         "file": "test/browser/label-size-under-view-scale.test.ts",
         "reason": "Measures a node object's label mesh in the world"
     },

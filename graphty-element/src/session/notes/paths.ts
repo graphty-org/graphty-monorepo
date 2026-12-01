@@ -30,6 +30,13 @@ const NOTE_FIELDS: Readonly<Record<string, keyof NoteFacts>> = Object.freeze({
     [`${NOTE_PATH_PREFIX}latestTime`]: "latestTime",
 });
 
+/** Each note value's path and its default name, in the order a picker lists them. */
+export const NOTE_VALUES: readonly { readonly path: Path; readonly plainName: string }[] = Object.freeze([
+    { path: `${NOTE_PATH_PREFIX}count`, plainName: "Note count" },
+    { path: `${NOTE_PATH_PREFIX}latest`, plainName: "Latest note" },
+    { path: `${NOTE_PATH_PREFIX}latestTime`, plainName: "Latest note time" },
+]);
+
 /**
  * Whether a path reads a note value, known or not.
  * @param path - The path.

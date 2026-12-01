@@ -18,6 +18,7 @@ import {
     type Layer,
     OVERFLOW_SHAPES,
     type TransactionScope,
+    type ValueRef,
 } from "@graphty/graphty-element/session";
 
 import { findTreeRow, rowLayers as treeRowLayers, rowName } from "../graph-place/rows";
@@ -40,10 +41,14 @@ function setOf(layer: Layer, key: EncodeKey): ChannelValue | undefined {
 /** A binding that reads a value from the data. */
 export type DataBinding = Extract<Binding, { by: string }>;
 
-/** What the From data list hands back: a column of the file, or one field of a run's result. */
+/**
+ * What the From data list hands back: a column of the file, one field of a run's result, or another
+ * value graphty-element lists (`data.readableValues()`), such as a note value, by its path.
+ */
 export type DataChoice =
     | { readonly kind: "column"; readonly column: ColumnRef }
-    | { readonly kind: "result"; readonly runId: string; readonly field: string };
+    | { readonly kind: "result"; readonly runId: string; readonly field: string }
+    | { readonly kind: "value"; readonly value: ValueRef };
 
 /** What a row says for one channel: the layer that says it, and the value or the binding. */
 export interface Line {
@@ -633,9 +638,9 @@ export function propose(
     channel: EncodeKey,
 ): ReturnType<GraphSession["styles"]["proposeEncoding"]> {
     const spec =
-        choice.kind === "column"
-            ? { column: choice.column, ...appRange(channel) }
-            : { run: choice.runId, field: choice.field, ...appRange(channel) };
+        choice.kind === "result"
+            ? { run: choice.runId, field: choice.field, ...appRange(channel) }
+            : { column: choice.kind === "column" ? choice.column : choice.value, ...appRange(channel) };
     // The element takes a channel and a shader parameter's address in two spec shapes.
     if (isShaderParam(channel)) {
         return session.styles.proposeEncoding({ ...spec, channel });

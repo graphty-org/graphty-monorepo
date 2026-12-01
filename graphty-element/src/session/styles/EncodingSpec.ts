@@ -57,7 +57,7 @@ import { GraphtyError } from "../../errors";
 import { nearestNames } from "../results/ResultsApi";
 import { fieldMeasurement, resultPath, resultShapeContract, type RunRef } from "../results/types";
 import type { RunDistinction } from "../runs/types";
-import type { CodedFact, ColumnRef } from "../shared";
+import type { CodedFact, ColumnRef, ValueRef } from "../shared";
 import {
     type ChannelDescriptor,
     type ChannelValueKind,
@@ -154,8 +154,12 @@ export type EncodingOptions = Omit<EncodingSpec, "run" | "field">;
  * always draws what it says, whatever the data or a later declaration does.
  */
 export interface ColumnEncodingSpec extends EncodingOptions {
-    /** The column; an `AttributeDescriptor` from `session.data.attributes()` can be passed as is. */
-    readonly column: ColumnRef;
+    /**
+     * The column; an `AttributeDescriptor` from `session.data.attributes()` can be passed as is.
+     * Or any other value `session.data.readableValues()` lists that is not a run's (a note value),
+     * named by its path: a `ReadableValue` can be passed as is.
+     */
+    readonly column: ColumnRef | ValueRef;
     /**
      * The value each category of the column paints, keyed as the column spells it. A category not
      * listed, and an element with no value, is left exactly as the layers beneath paint it, so a

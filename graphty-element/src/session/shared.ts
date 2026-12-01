@@ -6,7 +6,7 @@
  * read that has something to say about the graph says it the same way. Types only.
  */
 
-import type { RunId } from "../catalog/types";
+import type { Path, RunId } from "../catalog/types";
 import type { RunRef } from "./results/types";
 
 /**
@@ -27,6 +27,23 @@ export interface ColumnRef {
     readonly kind: "node" | "edge";
     /** The column's name, literally. */
     readonly name: string;
+}
+
+/**
+ * A value `session.data.readableValues()` lists, named by where it is read: a note value such as
+ * `store.graphty.notes.latest`, or a data column's `data.<name>`. A `ReadableValue` has both
+ * fields, so it can be passed as is wherever a `ValueRef` is taken.
+ *
+ * ```ts
+ * const latest = session.data.readableValues().find((v) => v.path === "store.graphty.notes.latest");
+ * ```
+ * @since 3.40.0
+ */
+export interface ValueRef {
+    /** Whether nodes or edges carry it. */
+    readonly on: "node" | "edge";
+    /** Its path, as `readableValues()` lists it. */
+    readonly path: Path;
 }
 
 /**

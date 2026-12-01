@@ -1742,6 +1742,8 @@ export interface StylesSources {
     readonly columns?: {
         /** @returns What `session.data.attributes()` lists now. */
         attributes(): readonly AttributeDescriptor[];
+        /** @returns The values the element answers that `readableValues()` lists, described as columns (the note values). */
+        readable?(): readonly AttributeDescriptor[];
         /**
          * @param column - The column.
          * @returns What it was declared to measure, if anything.
@@ -3530,7 +3532,22 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             });
         }
 
-        const column = resolveColumn(columns.attributes(), spec.column);
+        const ref = spec.column;
+        if (!("name" in ref)) {
+            const found = [...columns.attributes(), ...(columns.readable?.() ?? [])].find(
+                (each) => each.kind === ref.on && each.path === ref.path,
+            );
+            if (found === undefined) {
+                throw new GraphtyError({
+                    code: "E_UNKNOWN_ATTRIBUTE",
+                    source: "data",
+                    message: `No ${ref.on} value is read at ${JSON.stringify(ref.path)}.`,
+                    details: { kind: ref.on, path: ref.path },
+                });
+            }
+            return { column: found, declaration: columns.declaration(found) };
+        }
+        const column = resolveColumn(columns.attributes(), ref);
         return { column, declaration: columns.declaration(column) };
     };
 

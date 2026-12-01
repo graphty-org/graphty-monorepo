@@ -538,7 +538,7 @@ export {
 // The shapes every verb names things with: a column, a run's result column, a coded fact, progress
 // ---------------------------------------------------------------------------------------------
 
-export type { CodedFact, CodedFactParam, ColumnRef, ProgressChange, ResultRef } from "./src/session/shared";
+export type { CodedFact, CodedFactParam, ColumnRef, ProgressChange, ResultRef, ValueRef } from "./src/session/shared";
 
 // ---------------------------------------------------------------------------------------------
 // Reading what a run produced

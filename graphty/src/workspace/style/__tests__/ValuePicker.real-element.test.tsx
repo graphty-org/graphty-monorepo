@@ -174,6 +174,27 @@ describe("the value picker on the real element", () => {
         assert.isNull(queryValuePicker(), "picking closes it");
     });
 
+    it("offers the note values, so a reader sizes noted nodes by their note count", async () => {
+        await page.viewport(1440, 900);
+        const session = await openEverything([{ id: "ada" }, { id: "grace" }]);
+        session.notes.add({ text: "Wrote the first program.", targets: [{ node: "ada" }] });
+
+        const picker = await openBySize();
+        await userEvent.click(page.elementLocator(picker).getByRole("combobox"));
+        await userEvent.keyboard("Note");
+        await waitFor(() => {
+            assert.includeMembers(optionNames(picker), ["Note count"]);
+        });
+        await userEvent.click(page.elementLocator(picker).getByRole("option", { name: /^Note count(,|$)/ }));
+        await waitFor(() => {
+            const bound = session.styles
+                .list()
+                .map((l) => l.encode?.["node.size"])
+                .find((b) => b !== undefined && "by" in b);
+            assert.equal(bound !== undefined && "by" in bound ? bound.by : undefined, "store.graphty.notes.count");
+        });
+    });
+
     it("on Les Miserables after Degree: the element's list, its facts, Used elsewhere first, Escape back to the button", async () => {
         await page.viewport(1440, 900);
         const session = await openEverything([]);

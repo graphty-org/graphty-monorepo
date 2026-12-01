@@ -5643,6 +5643,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         runs: encodingSourceOf(runs),
         columns: {
             attributes: () => data.columns(),
+            readable: () => data.elementColumns(),
             declaration: (column) => dispatcher.state.attributes.get(declarationKey(column)),
         },
         nodeIndex,

@@ -89,7 +89,7 @@ import {
     resolveLocation,
 } from "../layout/locationMap/source";
 import { eachAdjacentArc } from "./adjacency";
-import { describeAttributes, describeShownFigures } from "./attributes";
+import { describeAttributes, describeRows, describeShownFigures } from "./attributes";
 import {
     convertValue,
     isValueType,
@@ -243,6 +243,7 @@ import {
 } from "./sources/steps/compile";
 import type { DraftMark, DraftMarks } from "./sources/steps/draft";
 import { matchCounts, matchValues } from "./sources/steps/match";
+import { NOTE_VALUES } from "./notes/paths";
 import { RECORD_NAMES, RECORD_PATHS } from "./sources/steps/paths";
 import { spaceProfile, tableHandle } from "./sources/steps/profile";
 import {
@@ -7936,7 +7937,7 @@ export class SessionData implements SessionDataApi {
             snapshot,
             directed: ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness),
             attributes: this.columns(),
-            element: this.describedColumns().readable,
+            element: this.elementColumns(snapshot),
             declarationOf: (column) => declarations.get(declarationKey(column)),
             runs,
             layersReading: (path, on) =>
@@ -7948,6 +7949,59 @@ export class SessionData implements SessionDataApi {
                     )
                     .map(({ layer }) => ({ kind: "layer" as const, id: layer.id })),
         });
+    }
+
+    /**
+     * The values the element itself answers that `readableValues()` lists, described as columns,
+     * each `path` its readable path: the record paths under the source-steps experiment, then the
+     * note values. What `styles.proposeEncoding({ column: { on, path } })` resolves a path against.
+     * @param snapshot - the snapshot now
+     * @returns the described columns
+     */
+    elementColumns(snapshot: GraphSnapshot = this.current()): AttributeDescriptor[] {
+        return [...this.describedColumns().readable, ...this.noteColumns(snapshot)];
+    }
+
+    /**
+     * The note values (`store.graphty.notes.*`) on each half that notes name, described as columns
+     * are, so a picker offers them like any other value. A half no note names lists none.
+     * @param snapshot - the snapshot now
+     * @returns the described columns, each `path` the note path
+     */
+    private noteColumns(snapshot: GraphSnapshot): AttributeDescriptor[] {
+        const out: AttributeDescriptor[] = [];
+        for (const half of ["node", "edge"] as const) {
+            const total = half === "node" ? snapshot.nodeCount : snapshot.edgeCount;
+            // ponytail: one pass over the half per call, like a run's fields; cache on the notes'
+            // write count if a picker on a very large graph shows it in a profile.
+            const rows: Record<string, unknown>[] = [];
+            let noted = false;
+            for (let index = 0; index < total; index++) {
+                const row: Record<string, unknown> = {};
+                for (const { path } of NOTE_VALUES) {
+                    const value = this.pages.valueAt(half, index, path);
+                    if (value !== undefined) {
+                        row[path] = value;
+                        noted = true;
+                    }
+                }
+                rows.push(row);
+            }
+
+            if (!noted) {
+                continue;
+            }
+
+            const described = describeRows(rows, half, []);
+            for (const { path, plainName } of NOTE_VALUES) {
+                const column = described.find((each) => each.name === path);
+                if (column !== undefined) {
+                    out.push({ ...column, path, plainName, technicalName: path });
+                }
+            }
+        }
+
+        return out;
     }
 
     /**

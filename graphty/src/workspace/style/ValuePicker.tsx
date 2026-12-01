@@ -102,6 +102,9 @@ function choiceOf(
     if (value.from === "data") {
         return { kind: "column", column: { kind: target, name: value.path.slice("data.".length) } };
     }
+    if (value.from === "element") {
+        return { kind: "value", value: { on: target, path: value.path } };
+    }
     const run = value.runId === undefined ? undefined : session.runs.get(value.runId);
     if (run === undefined) {
         return undefined;
@@ -245,7 +248,7 @@ function entriesOf(session: GraphSession, target: Target, inUse: readonly string
     const ids: Entry[] = [];
     for (const value of session.data.readableValues()) {
         // A node value read at an edge's end waits until the picker words it as the end's.
-        if (value.on !== target || value.from === "element" || value.end !== undefined) {
+        if (value.on !== target || value.path === "id" || value.end !== undefined) {
             continue;
         }
         const choice = choiceOf(session, target, value);

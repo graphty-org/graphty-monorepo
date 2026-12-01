@@ -502,3 +502,44 @@ describe("valueKind and field facts", () => {
         assert.include(algorithmByKey("betweenness")?.keywords ?? [], "bridges");
     });
 });
+
+describe("readableValues lists the note values", () => {
+    it("offers store.graphty.notes.* on the half notes name, and none before a note exists", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "ada" }, { id: "grace" }]);
+        const notePaths = (): string[] =>
+            session.data
+                .readableValues()
+                .filter((value) => value.path.startsWith("store.graphty.notes."))
+                .map((value) => `${value.on}:${value.path}:${value.plainName}`);
+        assert.deepEqual(notePaths(), [], "no note, nothing to offer");
+
+        session.notes.add({ text: "Wrote the first program.", targets: [{ node: "ada" }] });
+        assert.deepEqual(notePaths(), [
+            "node:store.graphty.notes.count:Note count",
+            "node:store.graphty.notes.latest:Latest note",
+            "node:store.graphty.notes.latestTime:Latest note time",
+        ]);
+        const count = session.data.readableValues().find((value) => value.path === "store.graphty.notes.count");
+        assert.strictEqual(count?.kind, "number");
+        assert.strictEqual(count?.completeness, 0.5, "one of the two nodes carries a note");
+        session.dispose();
+    });
+});
+
+describe("a note value can be drawn like a column", () => {
+    it("proposes a label binding from the latest note, passing the ReadableValue as is", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "ada" }, { id: "grace" }]);
+        session.notes.add({ text: "Wrote the first program.", targets: [{ node: "ada" }] });
+        const latest = session.data.readableValues().find((value) => value.path === "store.graphty.notes.latest");
+        assert.isDefined(latest);
+        if (latest === undefined) {
+            return;
+        }
+        const proposal = session.styles.proposeEncoding({ column: latest, channel: "node.label" });
+        assert.isTrue(proposal.ok);
+        assert.strictEqual(proposal.ok ? proposal.binding.by : undefined, "store.graphty.notes.latest");
+        session.dispose();
+    });
+});

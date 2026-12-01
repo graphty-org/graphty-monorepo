@@ -253,10 +253,12 @@ async function openWhichNodes(): Promise<HTMLElement> {
 /**
  * Les Miserables with a layer of its own, "Busy", selected in the style tree, as a reader picks it.
  * @param more - what else the layer sets.
+ * @param encode - what the layer reads from the data.
  * @returns the element's session and the layer's Text list.
  */
 async function openBusyText(
     more: Record<string, string> = {},
+    encode: Record<string, { by: string }> = {},
 ): Promise<{ session: GraphSession; text: () => HTMLElement }> {
     const { session } = await elementNow();
     await session.styles.add({
@@ -264,6 +266,7 @@ async function openBusyText(
         target: "node",
         selector: { match: "everything" },
         set: { "node.color": "#d55e00", ...more },
+        encode,
     });
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
@@ -829,6 +832,36 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const after = await reload(middle, { lostSession });
             const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
             assert.strictEqual(back.value, "Bye");
+            after.view.unmount();
+        });
+
+        it("reopens a bound size's binding pop-out, and its Range on the one end the reader gave", async () => {
+            const before = await openAutosaved("Paper citations");
+            await openBusyText({}, { "node.size": { by: "data.year" } });
+            const tab = await screen.findByTestId("style-tab");
+            const size = page.elementLocator(tab).getByRole("button", { name: /^Node size: / });
+            await userEvent.click(size);
+            await screen.findByRole("dialog", { name: /^Size by / });
+
+            const middle = await reload(before, { lostSession });
+            const popover = await screen.findByRole("dialog", { name: /^Size by / });
+            await userEvent.click(page.elementLocator(popover).getByLabelText("Size from", { exact: true }));
+            // Tab gives the end, and moves on to Size to.
+            await userEvent.keyboard("{Control>}a{/Control}2{Tab}");
+
+            const after = await reload(middle, { lostSession });
+            const back = await screen.findByRole("dialog", { name: /^Size by / });
+            const from = within(back).getByLabelText<HTMLInputElement>("Size from");
+            assert.strictEqual(from.value, "2");
+            const reopened = (await elementNow()).session;
+            const binding = (): unknown =>
+                reopened.styles.list().find((each) => each.name === "Busy")?.encode?.["node.size"];
+            assert.notProperty(binding(), "range", "one end alone writes nothing");
+            await userEvent.click(page.elementLocator(back).getByLabelText("Size to", { exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}6{Tab}");
+            await waitFor(() => {
+                assert.deepEqual((binding() as { range?: unknown }).range, [2, 6], "both ends written together");
+            });
             after.view.unmount();
         });
 

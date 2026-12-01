@@ -90,8 +90,12 @@ const ELEMENT_DEFAULT_PARTS = 2;
  * deadline three times (#6620). Six parts, split by measured time, planned about 1,060 s each (the twins about 940 s),
  * and ran 1,089 s median and 1,333 s p90 in full runs to 2026-11-14. Nine would reach about 890 s only by exact
  * proportion, with no room for each part's fixed cost; ten bring the p90 to about 800 s by proportion (#7849).
+ * By 2026-12-01 the real-element files measured 11,614 s together, so ten parts planned about 1,160 s each against
+ * the 1,560 s deadline, and the runners themselves differ by up to 1.8 times (the same CPU-only lint-rule test took
+ * 10 s on one graphty-10 runner and 19 s on another): a part on a slow runner ran 1,221 s of files and reached its
+ * deadline (#10834). Twelve plan about 970 s, so a runner 1.6 times slower still finishes.
  */
-export const GRAPHTY_PARTS = 10;
+export const GRAPHTY_PARTS = 12;
 const graphtyParts = Array.from({ length: GRAPHTY_PARTS }, (_, i) => i + 1);
 
 // The CLI reporters every graphty-element shard names (a --reporter on the command line replaces the config's).

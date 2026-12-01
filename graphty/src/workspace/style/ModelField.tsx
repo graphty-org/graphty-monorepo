@@ -331,12 +331,6 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
                 setModelsOpen(false);
                 state.setCustomOpen(true);
             }}
-            onEdit={(id) => {
-                setModelsOpen(false);
-                // The dialog opens on the project's model, as a reload would reopen it.
-                args.store.set({ customModelDraft: { address: "", draft: {}, models: {}, added: [], editing: id } });
-                state.setCustomOpen(true);
-            }}
             onBack={() => {
                 setModelsOpen(false);
                 // The list again, in the pop-over's place, as the field opens it.

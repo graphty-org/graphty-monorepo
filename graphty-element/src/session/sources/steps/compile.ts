@@ -237,14 +237,18 @@ function sourceFacts(
  * @param command - The import, with the rows it read.
  * @param options - The source-steps choices the load was given.
  * @param known - The configured id paths.
- * @returns The edit, or null for an import that holds no rows.
+ * @param refuseEmpty - Whether an import that read no row is refused. `importColumns` passes false:
+ *   empty columns load an empty graph with the experiment off too, since they never pass the ingest
+ *   path's empty-load check.
+ * @returns The edit, or null for an import that carries no held rows (`held` undefined).
  * @throws A `GraphtyError` with `E_SPACE_RESERVED` for a reserved space, or `E_EMPTY_LOAD` for an
- *   import that read no node and no edge row.
+ *   import that read no node and no edge row when `refuseEmpty` is true.
  */
 export function compileImport(
     command: DataImportCommand,
     options: ImportOptions,
     known: KnownFields,
+    refuseEmpty = true,
 ): (DataStepsSetCommand & { readonly edit: Extract<StepsEdit, { kind: "add" }> }) | null {
     const { held } = command;
     if (held === undefined) {
@@ -262,7 +266,9 @@ export function compileImport(
     const nodes = (ownNodes ? held.nodes : []) as readonly Row[];
     const edges = held.edges as readonly Row[];
     // The empty-load rule the ingest path applies too: a load that read no row is refused.
-    const empty = emptyLoadRefusal(command.source.type, { nodes: nodes.length, edges: edges.length });
+    const empty = refuseEmpty
+        ? emptyLoadRefusal(command.source.type, { nodes: nodes.length, edges: edges.length })
+        : null;
     if (empty !== null) {
         throw empty;
     }

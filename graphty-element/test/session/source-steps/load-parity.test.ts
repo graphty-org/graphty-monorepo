@@ -10,7 +10,7 @@ import { assert, describe, it } from "vitest";
 
 import { isGraphtyError } from "../../../src/errors";
 import { createGraphSession, type GraphSession } from "../../../src/session";
-import type { JoinChoices, LoadChoices } from "../../../src/session/types";
+import type { ImportColumnsInput, JoinChoices, LoadChoices } from "../../../src/session/types";
 
 type Source = { type: string; config: { data: string }; name: string };
 
@@ -94,6 +94,15 @@ const ENTRIES = ["import", "replaceSource", "stage then commit", "draft add", "r
 type Entry = (typeof ENTRIES)[number];
 
 /**
+ * The entries a fixture runs through: `replaceSource` needs a held source to replace.
+ * @param fixture - The fixture.
+ * @returns Its entries.
+ */
+function entriesOf(fixture: Fixture): readonly Entry[] {
+    return fixture.held === undefined ? ENTRIES.filter((entry) => entry !== "replaceSource") : ENTRIES;
+}
+
+/**
  * Every pair `<fixture> / <entry>` of some fixtures and entries.
  * @param fixtures - The fixtures.
  * @param entries - The entries.
@@ -143,7 +152,7 @@ const OPEN: Readonly<Record<string, string>> = {
     ),
     ...pairs(
         ["repeated edges, sum", "repeated edges, max"],
-        ENTRIES,
+        ENTRIES.filter((entry) => entry !== "replaceSource"),
         "#10899: a merged repeated edge keeps a different weight column value",
     ),
     "join link / prepare then load": "#10900: a link join is refused under source-steps",
@@ -164,15 +173,18 @@ function agree(pair: string, off: Outcome, on: Outcome): void {
     }
 }
 
-/** What a load left: the graph as a reader sees it, or the code it was refused with. */
-type Outcome = { readonly error: string } | { readonly nodes: readonly string[]; readonly edges: readonly string[] };
+/** The graph as a reader sees it. */
+type Picture = { readonly nodes: readonly string[]; readonly edges: readonly string[] };
+
+/** What a load left: the graph, and the code it was refused with when it was refused. */
+type Outcome = Picture | (Picture & { readonly error: string });
 
 /**
  * The graph as a reader sees it, without element-assigned edge ids.
  * @param session - The session.
  * @returns Its nodes and edges, sorted.
  */
-function picture(session: GraphSession): Outcome {
+function picture(session: GraphSession): Picture {
     // By value: the order of a record's columns is no part of the graph.
     const text = (record: object): string => JSON.stringify(Object.fromEntries(Object.entries(record).sort()));
     const nodes = session.data.nodes().map((n) => text(n));
@@ -210,11 +222,8 @@ async function load(fixture: Fixture, entry: Entry, on: boolean): Promise<Outcom
             }
         } else if (entry === "replaceSource") {
             const key = session.data.sources().at(-1)?.key;
-            if (key === undefined) {
-                await session.data.import(fixture.source, choices);
-            } else {
-                await session.data.replaceSource(key, fixture.source);
-            }
+            assert.isDefined(key, "replaceSource runs only on a fixture with a held source");
+            await session.data.replaceSource(key, fixture.source);
         } else if (entry === "stage then commit") {
             const key = await session.data.stage(fixture.source, choices);
             const draft = session.data.draft();
@@ -230,7 +239,8 @@ async function load(fixture: Fixture, entry: Entry, on: boolean): Promise<Outcom
         if (!isGraphtyError(error)) {
             throw error;
         }
-        return { error: error.code };
+        // The graph a refusal leaves is compared too: a refusal after clearing it is a difference.
+        return { error: error.code, ...picture(session) };
     } finally {
         session.dispose();
     }
@@ -238,7 +248,7 @@ async function load(fixture: Fixture, entry: Entry, on: boolean): Promise<Outcom
 
 describe("load parity: the same graph or the same error with the source-steps experiment off and on", () => {
     for (const [name, fixture] of Object.entries(FIXTURES)) {
-        for (const entry of ENTRIES) {
+        for (const entry of entriesOf(fixture)) {
             const pair = `${name} / ${entry}`;
             it(pair, async () => {
                 const off = await load(fixture, entry, false);
@@ -299,7 +309,8 @@ async function joined(base: string, table: string, join: JoinChoices, on: boolea
         if (!isGraphtyError(error)) {
             throw error;
         }
-        return { error: error.code };
+        // The graph a refusal leaves is compared too: a refusal after clearing it is a difference.
+        return { error: error.code, ...picture(session) };
     } finally {
         session.dispose();
     }
@@ -312,6 +323,43 @@ describe("load parity: each join kind gives the same graph with the experiment o
             const off = await joined(base, table, join, false);
             const on = await joined(base, table, join, true);
             agree(pair, off, on);
+        });
+    }
+});
+
+/** Column fixtures for `importColumns`, which sends no source through the file readers. */
+const COLUMNS: Readonly<Record<string, ImportColumnsInput>> = {
+    // Empty columns load an empty graph with the experiment off and on; they are not a file load.
+    empty: { sources: [], targets: [], nodeCount: 0 },
+    triangle: { sources: [0, 1, 2], targets: [1, 2, 0], nodeCount: 3, ids: ["a", "b", "c"] },
+};
+
+/**
+ * Load columns.
+ * @param columns - The columns.
+ * @param on - Whether the source-steps experiment is on.
+ * @returns What the load left.
+ */
+async function columnsLoaded(columns: ImportColumnsInput, on: boolean): Promise<Outcome> {
+    const session = createGraphSession({ features: on ? ["source-steps"] : [] });
+    try {
+        await session.data.importColumns(columns);
+        return picture(session);
+    } catch (error) {
+        if (!isGraphtyError(error)) {
+            throw error;
+        }
+        return { error: error.code, ...picture(session) };
+    } finally {
+        session.dispose();
+    }
+}
+
+describe("load parity: importColumns gives the same graph with the experiment off and on", () => {
+    for (const [name, columns] of Object.entries(COLUMNS)) {
+        const pair = `columns ${name} / importColumns`;
+        it(pair, async () => {
+            agree(pair, await columnsLoaded(columns, false), await columnsLoaded(columns, true));
         });
     }
 });

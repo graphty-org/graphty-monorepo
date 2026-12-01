@@ -673,7 +673,7 @@ function PaletteSelect({
                                 patch({ palette: undefined, colors: [...saved.colors] });
                             }}
                         />
-                        {value !== undefined && (
+                        {(binding.palette !== undefined || binding.colors !== undefined) && (
                             <ResetButton
                                 label="Palette"
                                 fullLabel={`Reset the ${channelPhrase(channel)} palette to default`}

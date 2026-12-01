@@ -95,6 +95,36 @@ describe("styles.savePalette", () => {
         );
     });
 
+    it("is saved with a version 2 project and opens again with it", async () => {
+        const source = await withNodes();
+        await source.styles.savePalette("Sunset", ["#ff0000", "#0000ff"]);
+        const { text } = await source.project.save({ format: 2 });
+
+        const target = createGraphSession();
+        await target.project.open(text);
+
+        assert.deepEqual(
+            target.styles.savedPalettes().map(({ name, colors }) => ({ name, colors })),
+            [{ name: "Sunset", colors: ["#ff0000", "#0000ff"] }],
+        );
+    });
+
+    it("leaves out a malformed saved palette, never the document", async () => {
+        const session = await withNodes();
+        await session.styles.applyTemplate({
+            version: 1,
+            layers: [],
+            savedPalettes: [
+                { id: "a", name: "Good", colors: ["#000000", "#ffffff"] },
+                { id: "b", name: "Bad", colors: ["#000000"] },
+            ],
+        });
+        assert.deepEqual(
+            session.styles.savedPalettes().map((palette) => palette.name),
+            ["Good"],
+        );
+    });
+
     it("travels in a style file, and applying it twice adds each palette once", async () => {
         const source = await withNodes();
         await source.styles.savePalette("Sunset", ["#ff0000", "#0000ff"]);

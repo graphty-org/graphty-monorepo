@@ -4562,7 +4562,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const palettes = [...palettesOf(current())];
         const before = palettes.length;
         for (const entry of written as readonly Partial<SavedPalette>[]) {
-            const read = savedPalette(paletteId(palettes), entry.name, entry.colors);
+            let read: SavedPalette;
+            try {
+                read = savedPalette(paletteId(palettes), entry.name, entry.colors);
+            } catch {
+                // A malformed saved palette changes nothing drawn: it is left out, never the document.
+                continue;
+            }
             const held = palettes.some((each) => each.name === read.name && each.colors.join() === read.colors.join());
             if (!held) {
                 palettes.push(read);

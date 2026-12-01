@@ -1030,5 +1030,74 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             });
             after.view.unmount();
         });
+
+        describe("with styles from files on, whose Style tab draws every property's own field", () => {
+            withFeatures(["file-styles"]);
+
+            it("puts back the words typed in a property row's text field, which Enter then writes", async () => {
+                const before = await openAutosaved("Les Miserables");
+                const { session } = await elementNow();
+                await session.styles.add({
+                    name: "Busy",
+                    target: "node",
+                    selector: { match: "everything" },
+                    set: { "node.glyph": "A" },
+                });
+                await session.styles.settled();
+                const tree = await screen.findByRole("tree", { name: "Style layers" });
+                await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+                const field = page.elementLocator(await styleLine("node.glyph")).getByRole("textbox");
+                await userEvent.click(field);
+                await userEvent.keyboard("{Control>}a{/Control}Z");
+
+                const after = await reload(before, { lostSession });
+                const back = await styleLine("node.glyph");
+                const box = within(back).getByRole<HTMLInputElement>("textbox");
+                assert.strictEqual(box.value, "Z");
+                assert.strictEqual(
+                    (await elementNow()).session.styles.list().find((each) => each.name === "Busy")?.set?.[
+                        "node.glyph"
+                    ],
+                    "A",
+                    "nothing is written until the reader commits",
+                );
+                await userEvent.click(page.elementLocator(back).getByRole("textbox"));
+                await userEvent.keyboard("{End}{Enter}");
+                const reopened = (await elementNow()).session;
+                await waitFor(() => {
+                    assert.strictEqual(
+                        reopened.styles.list().find((each) => each.name === "Busy")?.set?.["node.glyph"],
+                        "Z",
+                    );
+                });
+                after.view.unmount();
+            });
+
+            it("puts back the words typed in a binding's one value for no value", async () => {
+                const before = await openAutosaved("Paper citations");
+                const { session } = await elementNow();
+                await session.styles.add({
+                    name: "Busy",
+                    target: "node",
+                    selector: { match: "everything" },
+                    encode: { "node.glyph": { by: "data.year", missing: { value: "A" } } },
+                });
+                await session.styles.settled();
+                const tree = await screen.findByRole("tree", { name: "Style layers" });
+                await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+                const glyph = await styleLine("node.glyph");
+                await userEvent.click(page.elementLocator(glyph).getByRole("button", { name: /^Node glyph: / }));
+                const popover = await screen.findByRole("dialog", { name: /^Glyph by / });
+                await userEvent.click(
+                    page.elementLocator(popover).getByRole("textbox", { name: "Value", exact: true }),
+                );
+                await userEvent.keyboard("{Control>}a{/Control}Z");
+
+                const after = await reload(before, { lostSession });
+                const back = await screen.findByRole("dialog", { name: /^Glyph by / });
+                assert.strictEqual(within(back).getByRole<HTMLInputElement>("textbox", { name: "Value" }).value, "Z");
+                after.view.unmount();
+            });
+        });
     },
 );

@@ -9,7 +9,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -40,15 +40,10 @@ async function addChart(tab: HTMLElement): Promise<void> {
 }
 
 /**
- * Opens the chart's data picker, types a search, and picks "All starting with" it, then Done.
+ * In the chart's data picker "+" opened, types a search, and picks "All starting with" it, then Done.
  * @param query - the words typed.
  */
 async function pickMatching(query: string): Promise<void> {
-    if (screen.queryByRole("listbox", { name: "Node chart data" }) === null) {
-        const picker = page.getByRole("combobox", { name: "Node chart data", exact: true });
-        // Fixed: the row's link makes it calculated, its Field opening the picker.
-        await (picker.query() === null ? linkTo("Node chart by data", "Field") : userEvent.click(picker));
-    }
     const list = await screen.findByRole("listbox", { name: "Node chart data" });
     await userEvent.keyboard(query);
     await userEvent.click(await within(list).findByRole("option", { name: /^All starting with/ }));

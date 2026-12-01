@@ -29,8 +29,13 @@ interface ValuePickerProps {
     channel?: EncodeKey;
     /** Paths this line reads, listed first under "In use"; a value other lines read is listed under "Used elsewhere". */
     inUse?: readonly string[];
-    /** Called with the reader's pick. */
-    onPick?: (choice: DataChoice) => void;
+    /** Called with the reader's pick, and the path of the value picked. */
+    onPick?: (choice: DataChoice, path: string) => void;
+    /**
+     * Why a value cannot be picked, by its path, or undefined when it can: in place of the channel's own refusals, for a
+     * pick that goes somewhere other than a channel (a data row's entries).
+     */
+    refusal?: (path: string) => string | undefined;
     /** Called by Escape. */
     onClose?: () => void;
     /** A first choice that keeps the field's own value ("Fixed size"), named by this. */
@@ -133,6 +138,7 @@ interface SortedRows {
  * @param entries - the entries.
  * @param channel - the property the pick goes on, if any.
  * @param namesOnly - whether rows drop their facts (Style panel v2).
+ * @param refusal - a caller's own refusals, by path, in place of the channel's.
  * @returns the rows.
  */
 function sortRows(
@@ -140,10 +146,14 @@ function sortRows(
     entries: readonly Entry[],
     channel: EncodeKey | undefined,
     namesOnly: boolean,
+    refusal?: (path: string) => string | undefined,
 ): SortedRows {
     const sorted: SortedRows = { fits: [], used: [], elsewhere: [], refused: [] };
     for (const entry of entries) {
-        const proposal = channel === undefined ? null : propose(session, entry.choice, channel);
+        // A caller's own refusals replace the channel's.
+        const proposal =
+            refusal !== undefined || channel === undefined ? null : propose(session, entry.choice, channel);
+        const why = refusal === undefined ? refusedWords(proposal) : refusal(entry.key);
         const row = {
             value: entry.key,
             label: entry.name,
@@ -151,11 +161,11 @@ function sortRows(
             description: namesOnly ? undefined : entry.fact,
             keywords: [entry.technicalName],
         };
-        if (proposal !== null && !proposal.ok) {
+        if (why !== undefined) {
             sorted.refused.push({
                 ...row,
                 section: "Does not fit",
-                description: refusalWords(proposal.refusal),
+                description: why,
                 disabled: true,
             });
         } else if (entry.inUse) {
@@ -167,6 +177,15 @@ function sortRows(
         }
     }
     return sorted;
+}
+
+/**
+ * Why the channel refuses a value, or undefined when it takes it (or nothing was asked).
+ * @param proposal - graphty-element's answer, or null.
+ * @returns the words.
+ */
+function refusedWords(proposal: ReturnType<typeof propose> | null): string | undefined {
+    return proposal === null || proposal.ok ? undefined : refusalWords(proposal.refusal);
 }
 
 /**
@@ -333,6 +352,7 @@ function foldWhy(refused: readonly QuickAction[]): string {
  * @param props.onFormatted - called when the reader picks it
  * @param props.formattedInForce - whether the line holds a formatted string, so its row is marked
  * @param props.byLayer - several layers: the "Layer" choice
+ * @param props.refusal - why a value cannot be picked, by path, in place of the channel's refusals
  * @returns The picker, or nothing before the element has come up
  */
 export function ValuePicker({
@@ -349,6 +369,7 @@ export function ValuePicker({
     onFormatted,
     formattedInForce = false,
     byLayer,
+    refusal,
 }: Readonly<ValuePickerProps>): React.JSX.Element | null {
     const { session, element } = useWorkspace();
     useStyleVersion(session, element);
@@ -360,8 +381,8 @@ export function ValuePicker({
     }
 
     const entries = entriesOf(session, target, inUse, channel === undefined || TEXT_CHANNEL.test(channel));
-    const { fits, used, elsewhere, refused } = sortRows(session, entries, channel, namesOnly);
-    const fold = channel === undefined ? [] : foldRows(refused, unfolded);
+    const { fits, used, elsewhere, refused } = sortRows(session, entries, channel, namesOnly, refusal);
+    const fold = channel === undefined && refusal === undefined ? [] : foldRows(refused, unfolded);
 
     // The list opens on the value in force (the one this line reads, or its typed words), as a
     // select opens on its value.
@@ -430,7 +451,7 @@ export function ValuePicker({
                     }
                     const entry = entries.find((e) => e.key === key);
                     if (entry !== undefined) {
-                        onPick?.(entry.choice);
+                        onPick?.(entry.choice, entry.key);
                     }
                 }}
                 onClose={onClose}

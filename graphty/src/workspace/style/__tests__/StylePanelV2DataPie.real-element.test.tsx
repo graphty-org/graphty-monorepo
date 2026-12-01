@@ -50,19 +50,24 @@ async function plus(section: HTMLElement, kind: "fill" | "text", thing: string):
 }
 
 /**
- * Opens a row's entries picker and checks fields by name, then clicks Done.
+ * Makes a row read fields by name: a fixed row's link picks the first, its entries picker checks the rest, then Done.
  * @param name - the picker's name.
  * @param fields - the fields to check.
  */
 async function pick(name: string, fields: readonly string[]): Promise<void> {
+    let rest = fields;
     if (screen.queryByRole("combobox", { name }) === null) {
-        // Fixed: the row's link makes it calculated, its Field opening the picker.
-        await linkTo(name.replace(/ data$/, " by data"), "Field");
-    } else {
-        await userEvent.click(page.getByRole("combobox", { name, exact: true }));
+        // Fixed: the row's calculated link makes it read its first field.
+        await linkTo(name.replace(/ data$/, " by data"), fields[0]);
+        rest = fields.slice(1);
+        if (rest.length === 0) {
+            return;
+        }
+        await screen.findByRole("combobox", { name });
     }
+    await userEvent.click(page.getByRole("combobox", { name, exact: true }));
     const list = await screen.findByRole("listbox", { name });
-    for (const field of fields) {
+    for (const field of rest) {
         await userEvent.click(within(list).getByRole("option", { name: new RegExp(`^${field}\\b`) }));
     }
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -106,7 +111,6 @@ describe("Style panel v2's data entries", () => {
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
         // Fixed slices are the row's value, never an option of a picker: calculated is the link (owner, 2026-11-28).
         assert.isNull(screen.queryByRole("combobox", { name: "Node pie data" }), "no picker while fixed");
-        assert.isFalse(screen.getByRole("button", { name: "Node pie by data" }).hasAttribute("data-linked"));
         await waitFor(() => {
             assert.isDefined(written(session, layer, "node.pieColors"));
         });
@@ -126,10 +130,6 @@ describe("Style panel v2's data entries", () => {
         assert.isNull(screen.queryByRole("button", { name: /cat 1, dog 2, horse 1/ }));
         // The row's picker only adds (one path to any control): the field listed is not offered again, so which
         // field an entry reads is its own Field picker's alone.
-        assert.isTrue(
-            screen.getByRole("button", { name: "Node pie by data" }).hasAttribute("data-linked"),
-            "the link shows the row is calculated",
-        );
         await userEvent.click(page.getByRole("combobox", { name: "Node pie data", exact: true }));
         const list = await screen.findByRole("listbox", { name: "Node pie data" });
         assert.isNull(within(list).queryByRole("option", { name: /^animals\b/ }), "animals is not offered again");
@@ -148,9 +148,16 @@ describe("Style panel v2's data entries", () => {
     it("writes nothing when the picker is left with Escape", async () => {
         const { session, layer } = await withAnimals();
         const tab = await openStyle("Key people");
-        await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
-        await linkTo("Node pie by data", "Field");
+        // "+" opens the entries picker at once.
+        await userEvent.click(
+            page.elementLocator(sectionOf(tab, "node-fill")).getByRole("button", { name: /^Add to node fill/ }),
+        );
+        await screen.findByRole("menuitem", { name: "Pie" });
+        await userEvent.click(page.getByRole("menuitem", { name: "Pie", exact: true }));
         const list = await screen.findByRole("listbox", { name: "Node pie data" });
+        await waitFor(() => {
+            assert.isDefined(written(session, layer, "node.pieColors"));
+        });
         const before = session.history.position;
         await userEvent.click(within(list).getByRole("option", { name: /^animals\b/ }));
         await userEvent.keyboard("{Escape}");
@@ -169,7 +176,7 @@ describe("Style panel v2's data entries", () => {
         await session.styles.settled();
         await openStyle("Key people");
         await screen.findByRole("combobox", { name: "Node pie data" });
-        await linkTo("Node pie by data", "Unlink");
+        await linkTo("Node pie by data", "Fixed values");
         await waitFor(() => {
             assert.isUndefined(written(session, layer, "node.pieData"));
         });

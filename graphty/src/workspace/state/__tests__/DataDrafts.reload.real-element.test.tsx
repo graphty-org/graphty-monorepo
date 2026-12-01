@@ -17,7 +17,7 @@ import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { forgetAutosave, reload } from "../../../test/reload";
+import { forgetAutosave, reload, screenNow } from "../../../test/reload";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { openDataPage } from "../../data-page/request";
 import {
@@ -68,6 +68,9 @@ async function sessionNow(): Promise<GraphSession> {
         return found;
     });
 }
+
+/** The empty canvas card, as reload() records the screen. */
+const EMPTY_CANVAS = "region: No nodes to draw";
 
 const PEOPLE = "badge,name,dept\nB1,Ann,Ops\nB2,Bo,Lab\nB3,Cy,Sales";
 /** B9 badges no person, b3 is B3 typed in lower case. */
@@ -265,6 +268,11 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 await userEvent.click(page.getByRole("menuitem", { name: "Remove", exact: true }));
                 const modal = await screen.findByRole("dialog", { name: "Join" });
                 await within(modal).findByRole("region", { name: "Remove people" });
+                // The removal draws the canvas empty a frame later: leave once it shows, or reload()
+                // records the screen before the redraw.
+                await waitFor(() => {
+                    assert.include(screenNow(), EMPTY_CANVAS);
+                });
 
                 const after = await reload(before, { lostSession });
                 const back = await screen.findByRole("dialog", { name: "Join" });
@@ -291,6 +299,9 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 await fromHeadMenu(modal, "Undo");
                 await waitFor(() => {
                     assert.isNull(within(modal).queryByRole("region", { name: "Remove people" }));
+                    // The undone removal draws the people again a frame later: leave once the empty
+                    // canvas card is gone, or reload() records it and waits for it forever (#10830).
+                    assert.notInclude(screenNow(), EMPTY_CANVAS);
                 });
 
                 const after = await reload(before, { lostSession });

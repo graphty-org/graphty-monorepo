@@ -1,6 +1,7 @@
 // Round 2, "And more" (between chapters 5 and 6): what the montage beats share. A .js file, so
 // record.mjs does not take it for a clip. Each beat is one feature, cut short in the edit; its data
 // is the bank or the Alzheimer's network the viewer already knows. Setup only, through the app's UI.
+import { setTransition as transitionSetting } from "../ch6/map.js";
 import { fitWide, labelPixels } from "../r2-2-alzheimer/alz.js";
 
 export { fitWide } from "../r2-2-alzheimer/alz.js";
@@ -16,7 +17,7 @@ export const REST = { x: 1460, y: 900, width: 100, height: 60 };
  * @param page - the Playwright page
  * @returns its locator
  */
-export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout" });
+export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout", exact: true });
 
 /**
  * Esc until the Layout popover is gone (a form steps back to the list first).
@@ -41,24 +42,14 @@ export async function openLayoutForm(page, row) {
 }
 
 /**
- * How nodes travel to the next layout (a graph setting each form writes at once), set through a
- * layout's form, which is then left without applying anything.
+ * How nodes travel to the next layout, set in Layout settings (one graph setting for every layout).
  * @param page - the Playwright page
- * @param row - a layout row whose form has Transition
+ * @param _row - the layout the clip goes on to (the setting no longer sits in its form)
  * @param name - the transition ("Arc move")
  * @param seconds - how long it takes
  */
-export async function setTransition(page, row, name, seconds) {
-    await openLayoutForm(page, row);
-    const panel = layoutPanel(page);
-    await panel.getByRole("combobox", { name: "Transition" }).click();
-    await page.getByRole("option", { name, exact: true }).click();
-    const field = panel
-        .getByRole("textbox", { name: "Seconds" })
-        .or(panel.getByRole("spinbutton", { name: "Seconds" }));
-    await field.fill(String(seconds));
-    await field.press("Tab");
-    await closeLayout(page);
+export async function setTransition(page, _row, name, seconds) {
+    await transitionSetting(page, name, seconds);
 }
 
 /**

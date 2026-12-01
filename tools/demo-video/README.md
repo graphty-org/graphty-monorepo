@@ -27,6 +27,8 @@ node tools/demo-video/assemble.mjs tools/demo-video/cuts/tour.json    # tour.mp4
 node --test tools/demo-video/lib/path.test.mjs             # self-check of the mouse and typing math
 node --test tools/demo-video/lib/chapters.test.mjs         # chapter names held long enough to read, numbered by place
 node --test tools/demo-video/lib/text.test.mjs             # every caption and card line by the text rules; every clip a cut names exists
+node --test tools/demo-video/lib/cut-shows.test.mjs        # the main cut shows the layout settle and the location roles assigned, uncut
+node tools/demo-video/settle-check.mjs gpu-resolve         # a layout take takes shape and comes to rest on screen
 node tools/demo-video/data/make-data.mjs                   # re-make the prepared files from the sample
 node tools/demo-video/data/round2/make-fraud.mjs           # the bank, transfers.csv, watchlist.csv
 node tools/demo-video/data/round2/export-from-app.mjs      # alzheimer-network.gexf, by the app's own Export

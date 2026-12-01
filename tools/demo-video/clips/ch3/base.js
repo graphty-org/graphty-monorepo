@@ -30,7 +30,7 @@ export async function applyLayout(h, row) {
     const { page } = h;
     await openLayout(page, row);
     await page.getByRole("button", { name: "Apply" }).click();
-    await page.getByRole("dialog", { name: "Layout" }).waitFor({ state: "hidden" });
+    await page.getByRole("dialog", { name: "Layout", exact: true }).waitFor({ state: "hidden" });
     await h.app.settled();
     await h.app.camera("Fit");
     await h.app.settled();
@@ -55,7 +55,7 @@ export async function base(h) {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await page.getByRole("dialog", { name: "Layout" }).waitFor({ state: "hidden" });
+    await page.getByRole("dialog", { name: "Layout", exact: true }).waitFor({ state: "hidden" });
     await h.app.settled();
 }
 

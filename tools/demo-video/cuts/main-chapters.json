@@ -237,7 +237,11 @@
                 },
                 {
                     "clip": "gpu-resolve",
-                    "at": ["layout started", -0.3]
+                    "ramp": [
+                        [["layout started", -0.3], 0.5],
+                        [["layout started", 2], 1]
+                    ],
+                    "to": ["settled", 0.5]
                 },
                 {
                     "clip": "fade-long-edges",
@@ -385,8 +389,12 @@
             "items": [
                 {
                     "clip": "assign-location",
-                    "at": ["location set", -1.5],
-                    "seconds": 2.5
+                    "to": ["location set", 1]
+                },
+                {
+                    "clip": "money-map",
+                    "from": 1.3,
+                    "to": ["landed", 1.5]
                 },
                 {
                     "clip": "data-place-names",

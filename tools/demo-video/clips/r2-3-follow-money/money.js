@@ -13,7 +13,7 @@ import {
     eye,
     paleEverything,
 } from "../r2-1-fraud-ring/bank.js";
-import { openMapForm, pick } from "../ch6/map.js";
+import { layoutPanel, openMapForm, setTransition } from "../ch6/map.js";
 
 /** Every chapter 3 clip films the bank data. */
 export const MONEY_CLIP = { ...BANK_CLIP, chapter: 3 };
@@ -95,10 +95,10 @@ export async function moneyCase(h) {
  */
 export async function onMap(h) {
     const { page } = h;
-    const panel = await openMapForm(page);
-    await pick(page, "Transition", "None");
-    await panel.getByRole("button", { name: "Apply" }).click();
-    await panel.waitFor({ state: "hidden" });
+    await setTransition(page, "None");
+    const form = await openMapForm(page);
+    await form.getByRole("button", { name: "Apply" }).click();
+    await layoutPanel(page).waitFor({ state: "hidden" });
     await h.app.settled();
 }
 

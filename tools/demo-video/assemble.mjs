@@ -524,7 +524,10 @@ async function ramped(src, meta, item) {
     const out = next("mp4");
     await run(["-i", src, "-filter_complex", graph, "-map", "[v]", "-an", ...ENC, out]);
     meta.events = (meta.events ?? []).map((e) => ({ ...e, t: map(e.t / 1000) * 1000 }));
-    const from = item.from === undefined ? undefined : map(item.from);
+    // the ramped take starts at the ramp's first time, so a `to` with no `from` plays from there
+    // (left undefined, `seconds` alone would keep the end of the take instead)
+    let from = item.from === undefined ? undefined : map(item.from);
+    if (from === undefined && to !== undefined) from = 0;
     return {
         src: out,
         item: { ...item, from, ...(to === undefined ? {} : { seconds: to - (from ?? 0) }) },

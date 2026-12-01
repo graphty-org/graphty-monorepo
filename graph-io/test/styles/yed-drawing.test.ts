@@ -155,3 +155,48 @@ describe("yEd GraphML border alpha", () => {
         expect(resolveStyles(r.styles, "node", "borderOpacity", r.snapshot)[0]).toBeCloseTo(0x40 / 255, 3);
     });
 });
+
+describe("yEd GraphML heads on a bend that sits on its port", () => {
+    it("drops a polyline head whose bend sits on a port on or outside its node, and keeps one inside", async () => {
+        // yEd 3.25.1's SVG export of these edges (issue #10881): with the bend beside a head on a port on the node's
+        // outline or outside it, the leg to the port has no direction and yEd draws the head across the drawing, not at
+        // its end, as in GML (gml-synthetic-coverage 7 -> 8); from a port inside the node yEd clips the route to the
+        // outline first and draws the head there. Each edge: target, ports (sx sy tx ty), points, realizer.
+        const edges: [string, string, string, string?][] = [
+            // the target port on the box's side, its last bend on it; then the source's
+            ["t", "-20 0 0 20", "0,60 110,60 110,20"],
+            ["t", "0 20 40 0", "0,20 0,60 170,60"],
+            // both ports outside the boxes; a diamond's bottom vertex
+            ["t", "0 30 0 30", "0,30 0,60 110,60 110,30"],
+            ["d", "-20 0 0 20", "0,60 110,60 110,20"],
+            // kept: bends 10 off the ports; centered ports; ports inside the boxes; an arc, whose points are no bends
+            ["t", "0 20 0 20", "0,30 0,60 110,60 110,30"],
+            ["t", "0 0 0 0", "0,0 0,60 110,60 110,0"],
+            ["t", "0 10 0 10", "0,10 0,60 110,60 110,10"],
+            ["t", "0 30 0 30", "0,30 0,60 110,60 110,30", "ArcEdge"],
+        ];
+        const node = (id: string, x: number, w: number, shape: string): string =>
+            `<node id="${id}"><data key="d6"><y:ShapeNode><y:Geometry x="${x - w / 2}" y="-20" width="${w}" height="40"/><y:Shape type="${shape}"/></y:ShapeNode></data></node>`;
+        const edge = ([t, ports, points, type = "PolyLineEdge"]: (typeof edges)[number]): string => {
+            const [sx, sy, tx, ty] = ports.split(" ");
+            const xy = points.split(" ").map((p) => `<y:Point x="${p.split(",")[0]}" y="${p.split(",")[1]}"/>`);
+            return `<edge source="s" target="${t}"><data key="d10"><y:${type}><y:Path sx="${sx}" sy="${sy}" tx="${tx}" ty="${ty}">${xy.join("")}</y:Path><y:Arrows source="standard" target="white_diamond"/></y:${type}></data></edge>`;
+        };
+        const text = `<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns" xmlns:y="http://www.yworks.com/xml/graphml">
+<key for="node" id="d6" yfiles.type="nodegraphics"/><key for="edge" id="d10" yfiles.type="edgegraphics"/>
+<graph edgedefault="directed" id="G">
+${node("s", 0, 40, "rectangle")}${node("t", 110, 80, "rectangle")}${node("d", 110, 80, "diamond")}
+${edges.map(edge).join("\n")}
+</graph></graphml>`;
+        const r = await registry.importGraph(text, { format: "graphml", styles: true });
+        const { styles } = r;
+        if (!styles) {
+            throw new Error("no styles");
+        }
+        const drawn = (property: "sourceArrow" | "targetArrow"): boolean[] =>
+            [...resolveStyles(styles, "edge", property, r.snapshot)].map((v) => v !== "none");
+        expect(drawn("sourceArrow")).toEqual([true, false, false, true, true, true, true, true]);
+        expect(drawn("targetArrow")).toEqual([false, true, false, false, true, true, true, true]);
+    });
+});

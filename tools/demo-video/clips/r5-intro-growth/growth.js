@@ -1315,6 +1315,60 @@ export async function playPoses(h, { poses, hz }, { blendMs = 0, marks = [] } = 
  * (radius 25 scene units) so the force drawing (about 50 across) lies around it and falls onto it,
  * never seen through it.
  */
+/**
+ * The routes on the globe: this many pixels wide on screen at every distance (as drawn in the world
+ * they went from 25 px to 3 px as the camera pulled back), near opaque, so they read as lines over
+ * the map behind the logo, at 1080p and at README size.
+ */
+export const GLOBE_EDGE = 3;
+export const GLOBE_EDGE_OPACITY = 0.85;
+/**
+ * How high the routes' great-circle arcs rise over the globe, as a share of the distance between
+ * their ends (the element's default is 0.1, up to 5 units over its radius 25). At that height a
+ * long route from San Francisco over the Pacific rose past the globe's edge as the camera swung
+ * toward the equator and drew there as a thin folded needle (cut69, 24.4-25.2 s); at 0.03 a short
+ * hook of it still showed in the atmosphere's glow (cut71). This low, the arc all but lies on the
+ * map, and the globe hides whatever of it has gone over the edge.
+ */
+export const GLOBE_ARC = 0.01;
+/**
+ * The routes' style on the end globe, set once in the cut-away and never changed while the camera
+ * pulls back, so no route changes width, opacity or height as the camera moves: GLOBE_EDGE pixels
+ * wide on screen at every distance, and no shader (no comets, no glow: where routes crowd, their
+ * glow adds up to a white flare). Each route adds its own color, from COOL.
+ */
+export const GLOBE_ROUTES = Object.freeze({
+    "edge.arrowHead": "none",
+    "edge.opacity": GLOBE_EDGE_OPACITY,
+    "edge.width": 0.1,
+    "edge.minScreenWidth": GLOBE_EDGE,
+    "edge.arcHeight": GLOBE_ARC,
+});
+/**
+ * The communities' colors on the globe: the take's palette (tol-vibrant, analyze's), in its order,
+ * at half its saturation and about three quarters of its brightness, so the airports sit on the map
+ * as quiet dots, each community's hue still its own.
+ */
+export const VIBRANT = ["#0077bb", "#33bbee", "#009988", "#ee7733", "#cc3311", "#ee3377", "#bbbbbb"];
+export const MUTED = ["#436e87", "#6899ab", "#376e68", "#ab8168", "#935c50", "#ab6881", "#878787"];
+/**
+ * The routes' colors on the globe, in the same order: dark steel blues, slate teals and cool grays,
+ * no warm hue, so the lines read as one calm network over the lit map (darker than its land and
+ * its sea alike), San Francisco's red the only warm mark.
+ */
+export const COOL = ["#24506e", "#2b6582", "#235e5e", "#3b4557", "#4d5868", "#3d4275", "#59616d"];
+/**
+ * A community color's quiet version on the globe: the nearest of the palette's colors, its
+ * counterpart in `to` (MUTED for the airports, COOL for the routes).
+ * @param hex - a drawn color, "#rrggbb"
+ * @param [to] - the palette in VIBRANT's order
+ * @returns its muted color
+ */
+export const muted = (hex, to = MUTED) => {
+    const rgb = (c) => [1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16));
+    const d = (c) => rgb(c).reduce((sum, v, i) => sum + (v - rgb(hex)[i]) ** 2, 0);
+    return to[VIBRANT.indexOf(VIBRANT.reduce((a, b) => (d(b) < d(a) ? b : a)))];
+};
 export const GLOBE = { latitude: "latitude", longitude: "longitude", mapDimension: "3d", extent: "world", size: 25 };
 
 /**

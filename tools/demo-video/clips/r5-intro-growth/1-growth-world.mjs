@@ -44,10 +44,14 @@ import {
     FLIGHTS,
     flightPoses,
     follow,
+    COOL,
     GLOBE,
+    GLOBE_ROUTES,
     GRAY,
     grown,
     lift,
+    muted,
+    MUTED,
     nearLens,
     PATH_END,
     place,
@@ -198,22 +202,6 @@ const GATHER = S(2200);
 const ROUTE_SIZE = 3.2;
 /** The comets on the routes, in their source airports' colors (their speed slowed with the take). */
 const COMETS = { useEdgeColor: true, intensity: 2.6, bloom: 2, tail: 200, spacing: 260, speed: 1.2 / K };
-/**
- * The routes on the globe: this many pixels wide on screen at every distance (as drawn in the world
- * they went from 25 px to 3 px as the camera pulled back), near opaque, so they read as lines over
- * the map behind the logo, at 1080p and at README size.
- */
-const GLOBE_EDGE = 3;
-const GLOBE_EDGE_OPACITY = 0.85;
-/**
- * How high the routes' great-circle arcs rise over the globe, as a share of the distance between
- * their ends (the element's default is 0.1, up to 5 units over its radius 25). At that height a
- * long route from San Francisco over the Pacific rose past the globe's edge as the camera swung
- * toward the equator and drew there as a thin folded needle (cut69, 24.4-25.2 s); at 0.03 a short
- * hook of it still showed in the atmosphere's glow (cut71). This low, the arc all but lies on the
- * map, and the globe hides whatever of it has gone over the edge.
- */
-const GLOBE_ARC = 0.01;
 /** The route's line and its airports: a rich red that reads on the dark sky and on the map. */
 const ROUTE_RED = "#e0262f";
 /** The route's line: its width as the flight flies it, and on the globe. */
@@ -240,31 +228,6 @@ const HIDDEN = {
     "node.color": "#232838",
     "node.opacity": 0,
     "node.shaders": ["glass", "glass-marble", "lantern"].map((shader) => ({ shader, off: true })),
-};
-/**
- * The communities' colors on the globe: the take's palette (tol-vibrant, analyze's), in its order,
- * at half its saturation and about three quarters of its brightness, so the airports sit on the map
- * as quiet dots, each community's hue still its own.
- */
-const VIBRANT = ["#0077bb", "#33bbee", "#009988", "#ee7733", "#cc3311", "#ee3377", "#bbbbbb"];
-const MUTED = ["#436e87", "#6899ab", "#376e68", "#ab8168", "#935c50", "#ab6881", "#878787"];
-/**
- * The routes' colors on the globe, in the same order: dark steel blues, slate teals and cool grays,
- * no warm hue, so the lines read as one calm network over the lit map (darker than its land and
- * its sea alike), San Francisco's red the only warm mark.
- */
-const COOL = ["#24506e", "#2b6582", "#235e5e", "#3b4557", "#4d5868", "#3d4275", "#59616d"];
-/**
- * A community color's quiet version on the globe: the nearest of the palette's colors, its
- * counterpart in `to` (MUTED for the airports, COOL for the routes).
- * @param hex - a drawn color, "#rrggbb"
- * @param [to] - the palette in VIBRANT's order
- * @returns its muted color
- */
-const muted = (hex, to = MUTED) => {
-    const rgb = (c) => [1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16));
-    const d = (c) => rgb(c).reduce((sum, v, i) => sum + (v - rgb(hex)[i]) ** 2, 0);
-    return to[VIBRANT.indexOf(VIBRANT.reduce((a, b) => (d(b) < d(a) ? b : a)))];
 };
 /** Drawn at their scene size, even on the globe (the map draws nodes at a size on screen). */
 const SCENE = { "node.sizeSpace": "scene" };
@@ -1049,17 +1012,7 @@ export default {
                         { above },
                     );
             },
-            [
-                arrows,
-                {
-                    "edge.arrowHead": "none",
-                    "edge.opacity": GLOBE_EDGE_OPACITY,
-                    "edge.width": 0.1,
-                    "edge.minScreenWidth": GLOBE_EDGE,
-                    "edge.arcHeight": GLOBE_ARC,
-                },
-                Object.fromEntries(Object.entries(colors).map(([id, c]) => [id, muted(c, COOL)])),
-            ],
+            [arrows, GLOBE_ROUTES, Object.fromEntries(Object.entries(colors).map(([id, c]) => [id, muted(c, COOL)]))],
         );
         const pull = reveal(landed, h.steps.europe, atRest);
         await playPoses(h, { poses: pull.poses.slice(0, 1), hz: pull.hz });

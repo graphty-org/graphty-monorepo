@@ -5,10 +5,13 @@ import test from "node:test";
 import {
     arcRoute,
     carry,
+    COOL,
     flatPlaces,
     flightPoses,
     flightRoute,
+    GLOBE_ROUTES,
     groupsApart,
+    muted,
     nearLens,
     principalAxes,
     pullIn,
@@ -17,6 +20,7 @@ import {
     spreadOut,
     stretch,
     treeFraming,
+    VIBRANT,
 } from "./growth.js";
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -389,4 +393,61 @@ test("nearLens hides what a close-up sees behind its subject only when asked", (
     ];
     assert.deepEqual(nearLens(poses, others, 0, Infinity), ["before"]);
     assert.deepEqual(nearLens(poses, others, 0, Infinity, { cone: 0.9, behind: true }), ["before", "behind"]);
+});
+
+/**
+ * A color's hue, saturation and lightness.
+ * @param hex - "#rrggbb"
+ * @returns [hue in degrees, HSL saturation, HSL lightness]
+ */
+const hsl = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+    const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+    const l = (max + min) / 2;
+    const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+    let h = 0;
+    if (max !== min) {
+        if (max === r) h = 60 * (((g - b) / (max - min) + 6) % 6);
+        else if (max === g) h = 60 * ((b - r) / (max - min) + 2);
+        else h = 60 * ((r - g) / (max - min) + 4);
+    }
+    return [h, s, l];
+};
+
+test("every route on the end globe is a cool color or a gray, whatever its community's color", () => {
+    // the take's community colors, and a sweep of every hue, so a warm route color fails wherever it comes from
+    const sweepHues = Array.from({ length: 36 }, (_, i) => {
+        const h = i * 10;
+        const f = (n) => {
+            const k = (n + h / 30) % 12;
+            return Math.round(255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+                .toString(16)
+                .padStart(2, "0");
+        };
+        return `#${f(0)}${f(8)}${f(4)}`;
+    });
+    for (const c of [...VIBRANT, ...sweepHues]) {
+        const route = muted(c, COOL);
+        assert.ok(COOL.includes(route), `${c} -> ${route}: not one of the globe's route colors`);
+        const [h, s, l] = hsl(route);
+        assert.ok(s < 0.2 || (h >= 170 && h <= 260), `${c} -> ${route}: hue ${h.toFixed(0)} is not cool`);
+        assert.ok(
+            s < 0.6 && l < 0.5,
+            `${c} -> ${route}: too colorful for the globe (s ${s.toFixed(2)}, l ${l.toFixed(2)})`,
+        );
+    }
+});
+
+test("the end globe's routes draw at one screen width with no glow while the camera pulls back", () => {
+    // no shader (comets, packets, glow) on the globe's routes: their glow adds up to a flare
+    assert.ok(!Object.keys(GLOBE_ROUTES).some((k) => k.startsWith("edge.shaders")));
+    // the width is set on screen (minScreenWidth over a world width too thin to ever reach it), so
+    // a route keeps its width at every camera distance, and every value is one fixed number
+    assert.ok(GLOBE_ROUTES["edge.minScreenWidth"] > 0);
+    assert.ok(GLOBE_ROUTES["edge.width"] < 0.5);
+    for (const v of Object.values(GLOBE_ROUTES))
+        assert.ok(typeof v !== "object", "a style value that changes over time");
+    assert.ok(Object.isFrozen(GLOBE_ROUTES));
+    // the arcs lie on the map, so none rises past the globe's edge as the camera swings round
+    assert.ok(GLOBE_ROUTES["edge.arcHeight"] <= 0.02);
 });

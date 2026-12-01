@@ -21,7 +21,7 @@
  * only, so each checks its own action: arrowed edges are the steady rows' to check.
  *
  * Run: GRAPHTY_BROWSER_GPU=swiftshader-unthrottled npx vitest run --project=forced-batched (or --project=browser)
- * test/browser/gpu-landings-drawn.test.ts; VITE_FRAME_DUMP=1 prints each recording's first faulty frame as a PNG.
+ * test/browser/gpu-landings-drawn.test.ts; each recording's first faulty frame is logged as a PNG; VITE_FRAME_DUMP=all logs every frame.
  */
 
 import "../../src/graphty-element";
@@ -258,6 +258,20 @@ interface PointerFrame {
 }
 
 /**
+ * The nodes drawn under a point now.
+ * @param element - The element.
+ * @param ids - Every node.
+ * @param point - The point, in CSS pixels.
+ * @returns The nodes whose drawn disc holds the point.
+ */
+function idsUnder(element: Graphty, ids: readonly string[], point: { x: number; y: number }): string[] {
+    return ids.filter((id) => {
+        const at = element.nodeScreenPosition(id);
+        return at !== undefined && at.visible && Math.hypot(at.x - point.x, at.y - point.y) <= at.radius + 1;
+    });
+}
+
+/**
  * Points a real mouse at a still point while a layout moves the other nodes, and checks the answer against the
  * frames drawn from just before the move until just after the answer: the hovered node must be under the pointer
  * in one of them and, where the picture says whose ink is on top there, be that node. A moving node passing over
@@ -312,10 +326,7 @@ async function hoverAgainstFrames(
         },
         () => ({
             seq: drawn++,
-            under: ids.filter((id) => {
-                const at = element.nodeScreenPosition(id);
-                return at !== undefined && at.visible && Math.hypot(at.x - point.x, at.y - point.y) <= at.radius + 1;
-            }),
+            under: idsUnder(element, ids, point),
         }),
     );
     await started;
@@ -636,17 +647,27 @@ GPU_CASES.each(["batched", "objects"] as const)("GPU layout landings drawn on %s
             await framesOf(element, graph.ids, graph.pairs, 1, { faults: () => ({ ownColor: [target] }) });
             const at = element.nodeScreenPosition(target);
             assert.isDefined(at);
-            const answer = await hoverAgainstFrames(
-                element,
-                graph.ids,
-                target,
-                { x: at.x, y: at.y },
-                path === "objects",
-            );
+            const point = { x: at.x, y: at.y };
+            await hoverAgainstFrames(element, graph.ids, target, point, path === "objects");
+            // A still pointer's hover follows what the layout moves under it (issue #10553): a node that passed over
+            // the pinned one when the pointer arrived is let go once it moves on. So the hover is held on a node drawn
+            // under the pointer, never dropped while the pinned node stays there.
+            const under = new Set<string>();
             const reports = await framesOf(element, graph.ids, graph.pairs, 10, {
                 faults: () => ({ ownColor: [target] }),
+                state: () => {
+                    for (const id of idsUnder(element, graph.ids, point)) {
+                        under.add(id);
+                    }
+
+                    return undefined;
+                },
             });
-            assert.strictEqual(element.session.selection.hovered, answer, "the hover holds while the pointer is still");
+            const { hovered } = element.session.selection;
+            assert.isTrue(
+                hovered !== null && under.has(String(hovered)),
+                `the hover holds on a node under the still pointer: ${String(hovered)} of ${[...under].join(",")}`,
+            );
             assertGoodFrames(reports, `${path} ${renderer} while hovering a pinned node`, 10);
         });
 

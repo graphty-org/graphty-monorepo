@@ -314,14 +314,19 @@ export function showText(issue) {
         "",
         issue.body ?? "",
     ];
-    for (const c of issue.comments.nodes) {
+    const push = (c) => {
         const who = c.author?.login ?? "ghost";
         const text = trustedText(c) ? c.body : `[comment by ${who} withheld: untrusted author]`;
         out.push("", `--- comment by ${who} at ${c.createdAt}`, text);
-    }
-    const more = issue.comments.totalCount - issue.comments.nodes.length;
-    // ponytail: only the first 100 comments; page through comments if an issue ever passes that
-    if (more > 0) out.push("", `[${more} later comments not shown]`);
+    };
+    // The oldest comments (the setup) and the newest (the current state); on a long issue the middle is skipped.
+    const first = issue.comments.nodes;
+    const last = issue.newest?.nodes ?? [];
+    const total = issue.comments.totalCount;
+    for (const c of first) push(c);
+    const skipped = total - first.length - last.length;
+    if (skipped > 0) out.push("", `[${skipped} comments in between not shown]`);
+    for (const c of last.slice(Math.max(0, -skipped))) push(c);
     return ascii(out.join("\n"));
 }
 
@@ -471,7 +476,8 @@ const SHOW_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
       number title state createdAt ${TEXT} labels(first: 30) { nodes { name } }
-      comments(first: 100) { totalCount nodes { createdAt ${TEXT} } }
+      comments(first: 10) { totalCount nodes { createdAt ${TEXT} } }
+      newest: comments(last: 90) { nodes { createdAt ${TEXT} } }
     }
   }
 }`;
@@ -600,6 +606,20 @@ export function claimOf(issue) {
     };
 }
 
+// judgeClaim's first checks: a fresh taken marker, then work that names the issue; null when neither holds it.
+const heldNow = (c, f, now) => {
+    // Work that names the issue holds it whatever the markers say: on 2026-11-18 #8604-#8606 and #8311 (a bare label,
+    // named by commits on fix/8609-model-dialog-round-5) and #7284 (named by open pull request #8757 on another
+    // branch) were released while live. A label after a `released` marker is checked here too, before it is removed.
+    // A claim live only by work that names it (`byWork`) holds the issue, never its branch: the fix-red and open jobs on
+    // that branch still run (a red pull request's own claim used to keep it red). A fresh `taken` marker is a session
+    // starting on its branch now, so it holds that branch whatever other work names the issue (#10777).
+    if (c.kind === "taken" && now - c.at < CLAIM_ACTIVE_MS)
+        return { live: true, why: `taken ${Math.round((now - c.at) / MIN)} min ago`, at: c.at };
+    const named = f.namedBy?.(c.n);
+    return named ? { live: true, why: named, at: c.at, byWork: true } : null;
+};
+
 /**
  * Whether a claim is live. Live when ANY holds: an open pull request on its branch (claimsCommand leaves out one red or
  * conflicting with no head commit for 6 hours, stalledPr: with no other evidence that claim is stranded, kept and
@@ -615,13 +635,8 @@ export function claimOf(issue) {
  * @returns `{ live, why, at, stranded, commits }`
  */
 export function judgeClaim(c, f, now) {
-    // Work that names the issue holds it whatever the markers say: on 2026-11-18 #8604-#8606 and #8311 (a bare label,
-    // named by commits on fix/8609-model-dialog-round-5) and #7284 (named by open pull request #8757 on another
-    // branch) were released while live. A label after a `released` marker is checked here too, before it is removed.
-    // A claim live only by work that names it (`byWork`) holds the issue, never its branch: the fix-red and open jobs on
-    // that branch still run (a red pull request's own claim used to keep it red).
-    const named = f.namedBy?.(c.n);
-    if (named) return { live: true, why: named, at: c.at, byWork: true };
+    const held = heldNow(c, f, now);
+    if (held) return held;
     // Named only by a pull request red or conflicting with no head commit for 6 hours (#9136): not live work, but never
     // released either, or a second job would start on an issue an open pull request still names: it is stranded.
     const stale = f.stalledBy?.(c.n);
@@ -782,10 +797,9 @@ const labeledQuery = `query($owner: String!, $name: String!, $after: String, $la
     }
   }
 }`;
-const HELD_QUERY = LIST_QUERY.replace(
-    "labels(first: 30) { nodes { name } }",
-    `labels(first: 30) { nodes { name } } ${PAGE_TEXT}`,
-);
+// One comments selection, the larger: a second unaliased `comments(last: 10)` beside it is a GraphQL argument
+// conflict GitHub rejects (#10851). heldEntry reads the 30; skipReason's `stays owner's` check reads a superset of 10.
+const HELD_QUERY = LIST_QUERY.replace(`comments(last: 10) { nodes { ${TEXT} } }`, PAGE_TEXT);
 const OPEN_PR_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { number headRefName title body mergeable

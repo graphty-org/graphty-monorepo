@@ -12,7 +12,6 @@ import { runFailureWords, selectedNameWords } from "../inspector/words";
 import { layoutWarningWords } from "../layout/refusalWords";
 import { RenderCount } from "../renderCount";
 import { runName } from "../runWords";
-import { BeforeAfterChip } from "../source-steps/BeforeAfterChip";
 import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { LegendCard } from "./LegendCard";
 import { legendSections } from "./legendSections";
@@ -112,7 +111,7 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
         };
         read();
         const offs = [
-            ...REDRAW_EVENTS.map((event) => session.on(event, read)),
+            ...REDRAW_EVENTS.map((event) => session.on(event, read, { afterFrame: true })),
             session.on("selection:changed", () => {
                 const { nodes, edges } = session.selection;
                 // While a selection editor is open its own count is what is said, never this one.
@@ -125,6 +124,15 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             session.on("progress:changed", (change) => {
                 if (change.task === "load") {
                     load = change.phase === "end" ? null : change;
+                    if (change.phase !== "end" && last !== null) {
+                        // Mid-load only the progress moves; the key is read again when the load ends,
+                        // rather than reading every attribute column once per chunk.
+                        const progress = load;
+                        setReading((was) => ({ ...was, load: progress }));
+                        // What is shown is no longer the last full read, so the read at the end sets it again.
+                        last = "";
+                        return;
+                    }
                     read();
                     // A load from the Data page is announced by the page, once it has named the
                     // graph and the place is showing again.
@@ -434,7 +442,6 @@ export function CanvasOverlays(): React.JSX.Element | null {
                     <LegendCard blocks={blocks} session={session} />
                 ) : null}
                 {card === null ? null : <div className="ws-state-card-slot">{card}</div>}
-                <BeforeAfterChip />
             </>
         </RenderCount>
     );

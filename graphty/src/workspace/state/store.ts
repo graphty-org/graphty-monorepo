@@ -14,21 +14,29 @@ import { GraphtyLogger } from "@graphty/graphty-element/logging";
 import type { Channel } from "@graphty/graphty-element/schema";
 import type {
     DataSourceInput,
+    DocumentSection,
     GraphSession,
     GraphtyErrorCode,
-    JoinReduce,
+    JoinChoices,
     LoadDraft,
+    NodeId,
     NoteTargetInput,
     ScopeInput,
     ScoreTerm,
-    SourceDraftBucket,
     SourceKey,
+    SourceStorage,
     UnionLeaf,
 } from "@graphty/graphty-element/session";
 import { type ReactNode, useSyncExternalStore } from "react";
 
+import type { FeedbackDraft } from "../../components/FeedbackModal";
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
+import type { DataPageWork } from "../data-page/useLoadDraft";
+import type { ExportDraft } from "../export/choices";
+import type { JoinHow } from "../join/commands";
+import type { NoteView } from "../notes/NotesPlace";
+import type { Verb } from "../selection/model";
 import {
     layoutOf,
     MAP_DEPTH_INDEPENDENT_SIZE,
@@ -36,6 +44,12 @@ import {
     readWorkspaceLayout,
     writeWorkspaceLayout,
 } from "../settings/preferences";
+import type { Card } from "../style/cards";
+import type { KeptCustomModel } from "../style/CustomModelDialog";
+import type { KeptGroupList } from "../style/Groups";
+import type { DataBinding, KeptBulk } from "../style/row";
+import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
+import type { KeptArrangement } from "../table/TableDock";
 
 /**
  * How the open project was opened, when opening it again gives the same project: one of the app's
@@ -88,94 +102,22 @@ export interface ReportPin {
 }
 
 /**
- * Field 1 of the Join card: the nodes in a space, matched on their key (`field` absent) or on a
- * column of a source that supplied them.
+ * How the join workspace opens (the source-steps experiment): on a new blank card, on one whose first
+ * source the reader pressed, on a join already made, or holding the removal of a join or a source (from
+ * its Remove), whose effects it shows before Done.
  */
-export interface JoinField1 {
-    readonly space: string;
+export interface JoinWorkspaceOpen {
+    /** The source the first card starts with. */
     readonly source?: SourceKey;
-    readonly field?: string;
+    /** The id space whose nodes the first card starts with (a node's Join in the inspector). */
+    readonly into?: string;
+    /** The join it opens on, by its place in `data.steps()`. */
+    readonly step?: number;
+    /** The join the opened draft takes out, by its place in `data.steps()`. */
+    readonly without?: number;
+    /** The source the opened draft removes. */
+    readonly remove?: SourceKey;
 }
-
-/** Field 2 of the Join card: a source and, once picked, its field. */
-export interface JoinField2 {
-    readonly source: SourceKey;
-    readonly field?: string;
-}
-
-/** The Join card's picks (the source-steps experiment); nothing is written until it commits. */
-export interface JoinCardState {
-    readonly kind: "join";
-    readonly field1: JoinField1 | null;
-    readonly field2: JoinField2 | null;
-    /** Make an edge, Merge 2 into 1, or null until the reader picks one. */
-    readonly act: "edge" | "merge" | null;
-    /** Make an edge's edge type; empty for none. */
-    readonly edgeType: string;
-    /** Make an edge from 2 to 1 rather than 1 to 2. */
-    readonly reversed: boolean;
-    readonly ignoreCase: boolean;
-    readonly ignoreSpaces: boolean;
-    /** The table dock as it was when the card opened, given back when it closes. */
-    readonly dockWas: { readonly open: boolean; readonly tab: string };
-    /** How a merge settles a key source 2's rows repeat: a row (the first or the last) or an aggregate. */
-    readonly repeated: JoinRepeats;
-    /** A merge's rows that meet no node 1: kept as their own nodes, or dropped. */
-    readonly unmatchedFrom: "keep" | "drop";
-    /**
-     * Set once Preview made the act in the element's draft: the step it made, and the choices as
-     * they were before each change made since, so Undo puts them back. Null while picking.
-     */
-    readonly preview: {
-        readonly step: number;
-        readonly undo: readonly JoinChoices[];
-        /** The card reopened a committed step as it is: nothing the card made yet to take back. */
-        readonly reopened?: boolean;
-    } | null;
-    /**
-     * The committed step the card edits (Edit on a Steps row), or null for a new join. A field or
-     * act changed while editing removes that step and makes the new act in the same draft.
-     */
-    readonly editing: number | null;
-    /** What the dock's Preview tab shows once the reader clicked a count or a Values differ column. */
-    readonly drill: JoinDrill | null;
-}
-
-/**
- * The card that removes a committed step or a committed source (the source-steps experiment): its
- * draft holds the removal, and the card shows what the commit would change.
- */
-export interface StepCardState {
-    readonly kind: "step";
-    readonly remove: { readonly step: number } | { readonly source: SourceKey };
-}
-
-/**
- * The dock's Preview tab: the rows behind one count of the previewed step, or the cells of one
- * Values differ column, with the ids of those the reader selected.
- */
-export type JoinDrill =
-    | {
-          readonly kind: "rows";
-          readonly bucket: SourceDraftBucket;
-          readonly changedOnly: boolean;
-          readonly selected: readonly string[];
-      }
-    | {
-          readonly kind: "cells";
-          readonly column: string;
-          readonly only: "all" | "open" | "decided";
-          readonly selected: readonly string[];
-      };
-
-/**
- * The ways the Join card offers for a key source 2's rows repeat, as a merge's `repeated` takes
- * them: the first or last row's values, or every column's rows as their count or their list.
- */
-export type JoinRepeats = Extract<JoinReduce, "first" | "last" | "count" | "list">;
-
-/** The Join card's choices that a preview changes in the element's draft step. */
-export type JoinChoices = Pick<JoinCardState, "ignoreCase" | "ignoreSpaces" | "repeated" | "unmatchedFrom">;
 
 /** The chrome state. */
 export interface WorkspaceState {
@@ -278,6 +220,12 @@ export interface WorkspaceState {
      */
     readonly dockTab: string;
     /**
+     * The reader's arrangement of the table dock, kept while it is closed: each table's sort,
+     * column order and hidden keys and results, the members chip, Shown / All, and the issue its
+     * rows are narrowed to.
+     */
+    readonly dockArrangement: KeptArrangement;
+    /**
      * A table column to bring into view once the dock shows it (`a:<attribute>`), set by Show in
      * table and cleared by the dock; null when none is asked for.
      */
@@ -324,6 +272,27 @@ export interface WorkspaceState {
         readonly selected?: string | null;
         /** The name being edited in place: a group's id, or `title` for the selection's own; or null. */
         readonly renaming?: string | null;
+        /** The cards folded to their header line, by group id. */
+        readonly folded?: readonly string[];
+        /**
+         * The step being added: its group, its verb, whether its value picker is open, the row
+         * selected before it and the letters typed to open the picker; or null.
+         */
+        readonly adding?: {
+            readonly branch: string;
+            readonly op: Verb;
+            readonly open: boolean;
+            readonly back?: string | null;
+            readonly seed?: string;
+        } | null;
+    } | null;
+    /**
+     * Whether each selection workspace host (a style layer's selector, a filter card) draws its
+     * preview in group colors and shows its matches strip; null: both on for both.
+     */
+    readonly selectionShown: {
+        readonly colors: Readonly<Record<"selector" | "filter", boolean>>;
+        readonly strip: Readonly<Record<"selector" | "filter", boolean>>;
     } | null;
     /**
      * A new filter card to open once the Filters section shows it: on a field
@@ -362,20 +331,23 @@ export interface WorkspaceState {
     /** A joined table whose join the join screen is editing (its row's Edit join), or null. */
     readonly editingJoin: SourceKey | null;
     /**
+     * What the reader chose on the join screen so far, for the table it names (a joined table's
+     * key, or the file's name): the match, how it joins and the load Replace data replaces. Null
+     * once the join is done or canceled.
+     */
+    readonly joinDraft: {
+        readonly subject: string;
+        readonly choices: JoinChoices;
+        readonly how: JoinHow;
+        readonly target: SourceKey | null;
+    } | null;
+    /**
      * The edge ends picked for a load whose rows are still nodes (Fields' Rows are, or a header's
      * Role): the load is read again as edges once both are picked.
      */
     readonly ends: { readonly load: SourceKey; readonly source: string | null; readonly target: string | null } | null;
-    /**
-     * The card open over the sources (the source-steps experiment): Add, while it asks the
-     * key-overlap question, or Join, with the reader's picks. A draft it opens is the element's
-     * (`data.currentDraft()`).
-     */
-    readonly sourceCard: { readonly kind: "add"; readonly source: SourceKey } | JoinCardState | StepCardState | null;
-    /** The join workspace is open over the canvas (the source-steps experiment, issue #9796). */
-    readonly joinWorkspace: boolean;
-    /** The Data place's Reader edits list is open (the source-steps experiment). */
-    readonly readerEditsOpen: boolean;
+    /** The join workspace is open over the canvas, and how it opened (the source-steps experiment, issue #9796). */
+    readonly joinWorkspace: false | JoinWorkspaceOpen;
     /**
      * Edges picked in a staged source's Rows are before both ends are (the source-steps
      * experiment): held here until both are, then written to the element. While it is set, that
@@ -494,8 +466,134 @@ export interface WorkspaceState {
     readonly analyzeOn: string | null;
     /** The settings Analyze opens that algorithm with (a result's Run again with changes...), else null. */
     readonly analyzeValues: Readonly<Record<string, unknown>> | null;
+    /**
+     * What the Path popover holds so far: each end's text and the node picked for it, and its
+     * other settings. Null until the reader changes one, and again once the popover closes.
+     */
+    readonly pathDraft: {
+        readonly source: { readonly text: string; readonly node: NodeId | null };
+        readonly target: { readonly text: string; readonly node: NodeId | null };
+        readonly values: Readonly<Record<string, unknown>>;
+    } | null;
+    /**
+     * What the reader chose in Save as so far: the name typed, the sections, the file's form and
+     * each source's copy or reference. Null until one is changed, and again once it closes.
+     */
+    readonly saveAsDraft: {
+        readonly name: string;
+        readonly chosen: readonly DocumentSection[];
+        readonly form: "full" | "section";
+        readonly storage: Readonly<Record<string, SourceStorage>>;
+    } | null;
+    /**
+     * What the Export dialog holds: the output shown, each output's choices (the Report's title
+     * and words among them) and the files exported. Null until the reader changes one.
+     */
+    readonly exportDraft: ExportDraft | null;
+    /** The shader editor's unsent drafts, one per target, kept when it closes without adding; null: none yet. */
+    readonly shaderDrafts: KeptShaderDrafts | null;
     /** The terms the Custom score dialog opens with (a result's Combine into a score...), else null. */
-    readonly scoreOn: { readonly kind: "node" | "edge"; readonly terms: readonly ScoreTerm[] } | null;
+    readonly scoreOn: {
+        readonly kind: "node" | "edge";
+        readonly terms: readonly ScoreTerm[];
+        /** The name the reader typed; absent: the first free one. */
+        readonly name?: string;
+    } | null;
+    /** The Notes place's Status, Tag, Author and Sort; null: every note, newest first. */
+    readonly notesView: NoteView | null;
+    /** What the reader typed in Report a problem (its attachments cannot come back); null: nothing yet. */
+    readonly feedbackDraft: FeedbackDraft | null;
+    /**
+     * The name being edited in place and what names its row (`source:<key>`, `chat:<id>`); null: no
+     * rename open.
+     */
+    readonly renameDraft: { readonly on: string; readonly text: string } | null;
+    /** Whether the Assistant shows its chat list in place of the log. */
+    readonly assistantListing: boolean;
+    /** What the reader typed in the Graph place's find box; "": nothing. */
+    readonly findText: string;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, by its side and layer rows
+     * (`node:<row ids>`): true when they show the cards rather than the selection editor.
+     */
+    readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, in the reader's order, by its
+     * side and layer rows: a card with no value yet is in no layer's selector, so only this keeps it.
+     */
+    readonly conditionCards: Readonly<Record<string, readonly Card[]>>;
+    /**
+     * Text typed in an open condition card and not yet committed (its number or date boxes, its
+     * value search), by the card's place and key and what holds the text.
+     */
+    readonly conditionDrafts: Readonly<Record<string, Readonly<Partial<Record<string, string>>>>>;
+    /**
+     * A selection step's card as typed before it is committed, and its links condition with no
+     * count yet, by the step's place.
+     */
+    readonly stepDrafts: Readonly<Record<string, Card>>;
+    /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
+    readonly linksWhere: Readonly<Record<string, boolean>>;
+    /**
+     * What the reader made on the open Data page: the door it was opened from, the file settings,
+     * column roles, table and rows shown, under one key while the page is open. The file itself
+     * comes back from graphty-element's autosave (`data.prepared()`).
+     */
+    readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
+    /**
+     * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
+     * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
+     * so far, and whether its settings are open. Also the words typed and not yet written in a
+     * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
+     * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
+     * its id as `typing`) with the name typed so far (`dock:rename:words`).
+     */
+    readonly textDrafts: Readonly<
+        Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
+    >;
+    /**
+     * A bound property's binding pop-out as the reader left it: open, by side, layer rows and
+     * channel (`node:<row ids>:<channel>`), with, for several layers, the binding it holds until it
+     * closes; and a Range with one end typed and the other not yet, by the layers it writes to and
+     * channel (`range:<layer ids>:<channel>`).
+     */
+    readonly bindingDrafts: Readonly<
+        Record<
+            string,
+            {
+                readonly open?: true;
+                readonly draft?: DataBinding;
+                readonly low?: number;
+                readonly high?: number;
+            }
+        >
+    >;
+    /**
+     * A property's binding pop-out for several layers, open, by side, layer rows and channel
+     * (`node:<row ids>:<channel>`): the binding it holds, each layer's value when it opened, and
+     * whether the reader changed anything in it.
+     */
+    readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
+    /**
+     * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
+     * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
+     * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
+     * (`name:<layer id>:<path>:<groups>`).
+     */
+    readonly groupLists: Readonly<Record<string, KeptGroupList>>;
+    /**
+     * What the reader set in the Load custom model dialog: the address loaded, the layer's own
+     * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
+     */
+    readonly customModelDraft: KeptCustomModel | null;
+    /** The style row whose Shape line opened the Load custom model dialog (its layer ids), else null. */
+    readonly customModelOn: string | null;
+    /**
+     * The shader list the shader editor was opened from (`background`, or a style row's side and
+     * layer ids), and the shader a Duplicate and edit copies; null while it is closed. Its text is
+     * in `shaderDrafts`.
+     */
+    readonly shaderEditorOn: { readonly list: string; readonly duplicateOf?: string } | null;
     /** The source a Sources row's Export... opened Data on (its key), else null. */
     readonly exportSource: string | null;
     /** The source the server form opens on (a catalog id, Open network data's card), else null. */
@@ -600,21 +698,21 @@ export const ON_RELOAD = {
     dockOpen: "kept",
     timeSpeed: "kept",
     dockTab: "kept",
+    dockArrangement: "kept",
     dockColumn: "fresh: request: a one-time request the dock clears",
     dockIssue: "fresh: request: a one-time request the dock clears",
     dockRows: "fresh: request: a one-time request the dock clears",
     editingSelection: "fresh: derived: the selection editor that reopens writes it again",
     selectionWorkspace: "kept: element-id",
+    selectionShown: "kept",
     filterDraft: "fresh: request: a one-time request the Filters section clears",
     fieldsEntry: "fresh: request: a one-time request Fields clears",
     dockMaximized: "kept",
-    joining: "gap #9846: holds graphty-element's prepared load, which its autosave does not keep",
+    joining: "fresh: read: read again from graphty-element's prepared load (data.prepared()), which its autosave keeps",
     editingJoin: "kept",
+    joinDraft: "kept",
     ends: "kept",
-    sourceCard: "kept",
-    joinWorkspace:
-        "fresh: in flight: the workspace closes on a reload; its draft, which autosave keeps, opens with it the next time",
-    readerEditsOpen: "fresh: pointer: a list opened for a look",
+    joinWorkspace: "kept",
     stagedEnds: "kept",
     draftOpen: "fresh: in flight: asks about a write this page made, which a reload ends",
     pickedSource: "kept",
@@ -646,7 +744,29 @@ export const ON_RELOAD = {
     serverKind: "kept",
     analyzeOn: "kept",
     analyzeValues: "kept",
+    pathDraft: "kept",
+    saveAsDraft: "kept",
+    exportDraft: "kept",
+    shaderDrafts: "kept",
     scoreOn: "kept",
+    notesView: "kept",
+    feedbackDraft: "kept",
+    renameDraft: "kept",
+    assistantListing: "kept",
+    findText: "kept",
+    conditionCardsOpen: "kept",
+    conditionCards: "kept",
+    conditionDrafts: "kept",
+    stepDrafts: "kept",
+    linksWhere: "kept",
+    dataPageWork: "kept",
+    textDrafts: "kept",
+    bindingDrafts: "kept",
+    bulkBindings: "kept",
+    groupLists: "kept",
+    customModelDraft: "kept",
+    customModelOn: "kept",
+    shaderEditorOn: "kept",
     serverEdit: "kept",
     singleKeyShortcuts: "fresh: read: read from this browser's settings at start",
     mapDepthIndependentSize: "fresh: read: read from this browser's settings at start",
@@ -759,20 +879,28 @@ const INITIAL: WorkspaceState = {
     dockOpen: false,
     timeSpeed: 1,
     dockTab: "nodes",
+    dockArrangement: {
+        views: {
+            node: { hidden: [], order: [], sort: null, issue: null },
+            edge: { hidden: [], order: [], sort: null, issue: null },
+        },
+        members: null,
+        all: false,
+    },
     dockColumn: null,
     dockIssue: null,
     dockRows: null,
     editingSelection: null,
     selectionWorkspace: null,
+    selectionShown: null,
     filterDraft: null,
     fieldsEntry: null,
     dockMaximized: false,
     joining: null,
     editingJoin: null,
+    joinDraft: null,
     ends: null,
-    sourceCard: null,
     joinWorkspace: false,
-    readerEditsOpen: false,
     stagedEnds: null,
     draftOpen: null,
     pickedSource: null,
@@ -805,7 +933,29 @@ const INITIAL: WorkspaceState = {
     serverKind: null,
     analyzeOn: null,
     analyzeValues: null,
+    pathDraft: null,
+    saveAsDraft: null,
+    exportDraft: null,
+    shaderDrafts: null,
     scoreOn: null,
+    notesView: null,
+    feedbackDraft: null,
+    renameDraft: null,
+    assistantListing: false,
+    findText: "",
+    conditionCardsOpen: {},
+    conditionCards: {},
+    conditionDrafts: {},
+    stepDrafts: {},
+    linksWhere: {},
+    dataPageWork: {},
+    textDrafts: {},
+    bindingDrafts: {},
+    bulkBindings: {},
+    groupLists: {},
+    customModelDraft: null,
+    customModelOn: null,
+    shaderEditorOn: null,
     serverEdit: null,
     singleKeyShortcuts: true,
     notice: null,

@@ -4,9 +4,16 @@
  * and filter readers can name them without loading it.
  */
 
+/**
+ * The path a record's type is read at (an edge type or a node type a join or a load set), as
+ * `data.readableValues()` lists it, so a consumer can find that row without spelling the path.
+ * @experimental source-steps
+ */
+export const TYPE_PATH = "graphty.type";
+
 /** The paths every built element answers, besides its own columns. */
 export const READABLE_PATHS = [
-    "graphty.type",
+    TYPE_PATH,
     "graphty.load",
     "_source.loads",
     "graphty.space",
@@ -21,6 +28,16 @@ export const READABLE_PATHS = [
  * provenance.
  */
 export const RECORD_PATHS: readonly string[] = READABLE_PATHS.filter((path) => path !== "_source.loads");
+
+/** The default name of each path a record carries, as `readableValues` lists it. */
+export const RECORD_NAMES: Readonly<Record<string, string>> = {
+    "graphty.type": "Type",
+    "graphty.load": "Source",
+    "graphty.space": "Ids from",
+    "graphty.key": "Id in source",
+    "graphty.time": "Time",
+    "graphty.weight": "Weight",
+};
 
 /**
  * The path a style or filter reads to tell what a shown draft does to an element (design 10, row

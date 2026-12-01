@@ -394,7 +394,8 @@ session, `/loop` included (tools/README.md, "Where a change takes effect").
   its pull request and stops. A prompt that starts an agent carries this rule.
 - Tell the owner when work is done locally, never only after CI or the merge (owner, 2026-11-14): once it is
   committed and its local checks pass, say what changed. A mock, story or new behavior he can see gets a running
-  local URL and an `ACTION NEEDED` line to review it.
+  local URL and an `ACTION NEEDED` line to review it. A graphty app page he opens is `npm run review` (built,
+  compressed), never the Vite dev server: that took 17-39 s to load remotely and reloaded on every tab switch.
 - A promise of later work needs something running to keep it (a background agent, workflow or command, a cron, a
   live round), recorded with `node tools/commitments.mjs add`; else say nothing is scheduled. Never end a turn only
   to wait on CI or a PR: start the next independent item first. A Stop hook enforces both (tools/README.md,

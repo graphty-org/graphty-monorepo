@@ -1,4 +1,5 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
+import type { ICanvas } from "@babylonjs/core/Engines/ICanvas.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
@@ -19,8 +20,10 @@ import { GraphtyLogger, type Logger } from "../logging";
 import { toColorValue } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { addGradientStops, gradientOffsets } from "./edgeGradient";
+import { haloAxisScale } from "./flatHalo";
 import { FrameRoster } from "./FrameRoster";
 import { type GlyphLabelEntry, GlyphLabels, recordRuns } from "./GlyphLabels";
+import { LabelAtlas } from "./LabelAtlas";
 import {
     buildMaterial,
     deferLabelRelease,
@@ -41,7 +44,7 @@ import { drawablePicture } from "./pictureSize";
 import { type ContentArea as PointerContentArea, type PointerDirection, PointerRenderer } from "./PointerRenderer";
 import { RichTextAnimator } from "./RichTextAnimator";
 import { hasWords, measureLine, RichTextParser, wrapLines } from "./RichTextParser";
-import { RichTextRenderer } from "./RichTextRenderer";
+import { type CanvasRect, RichTextRenderer } from "./RichTextRenderer";
 import { pixelsPerUnit } from "./screenSize";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "label"]);
@@ -65,6 +68,18 @@ const DEFAULT_LAYER_MASK = 0x0fffffff;
 
 /** The Babylon rendering group a label drawn on top uses: after every other, depth cleared. */
 export const ON_TOP_RENDERING_GROUP = 2;
+
+/** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
+const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
+
+/**
+ * A scene's label planes, every one made and not yet disposed, pickable or not.
+ * @param scene - The scene.
+ * @returns The planes, or undefined when the scene has made none.
+ */
+export function labelPlanesOf(scene: Scene): ReadonlySet<Mesh> | undefined {
+    return labelPlanes.get(scene);
+}
 
 /** The line height a label is drawn at when its style names none. */
 const DEFAULT_LINE_HEIGHT = 1.2;
@@ -250,6 +265,7 @@ type ResolvedRichTextLabelOptions = RequiredExceptOptional<
     | "wrapUnkerned"
     | "wrapEllipsis"
     | "wrapAnywhere"
+    | "underline"
     | "wrapSpaceCount"
     | "maxLines"
     | "maxLinesEllipsis"
@@ -621,6 +637,9 @@ export class RichTextLabel {
     /** Set while the label is made: its texture is drawn but not uploaded until its size on screen is known. */
     private uploadHeld = false;
 
+    /** Whether the scene's label atlas draws the label, its plane drawing nothing; see {@link drawInAtlas}. */
+    private inAtlas = false;
+
     /**
      * Draw every label of a scene with as many texture pixels as a capture of `scale` output pixels per
      * canvas pixel shows it at, so its words stay as sharp as on screen; 1 puts every label back.
@@ -922,6 +941,7 @@ export class RichTextLabel {
             textOutlineJoin: this.options.textOutlineJoin,
             runAlign: this.options.runAlign,
             lineBox: this.options.lineBox,
+            underline: this.options.underline,
         });
 
         this.pointerRenderer = new PointerRenderer();
@@ -991,7 +1011,14 @@ export class RichTextLabel {
                 if (this.mesh && camera) {
                     // `visibility`, not `isVisible` or `setEnabled`: those are the declutter's and the
                     // visibility mask's switches, and a label hidden for its size is neither.
-                    this.mesh.visibility = this.tooSmall(camera) ? 0 : 1;
+                    const visibility = this.tooSmall(camera) ? 0 : 1;
+                    const shows = visibility === 1 && this.mesh.visibility === 0;
+                    this.mesh.visibility = visibility;
+                    // The texture sweep ran before this in the frame and skipped the label as hidden: fit it
+                    // now, or it is drawn at the zoom it was last fitted for until the camera moves (#10737).
+                    if (shows) {
+                        this.fitTextureToScreen(camera);
+                    }
                 }
             });
         }
@@ -1208,6 +1235,16 @@ export class RichTextLabel {
                 );
             }
         }
+    }
+
+    /**
+     * The lines drawn under the words (`underline`), one per run, in canvas units from the label's top left corner;
+     * empty for a label drawn with none.
+     * @returns Each line's box.
+     * @internal
+     */
+    public get underlines(): readonly CanvasRect[] {
+        return this.renderer.underlines;
     }
 
     /**
@@ -1665,6 +1702,10 @@ export class RichTextLabel {
         canvas.getContext("2d", { willReadFrequently: true });
         const texture = new LabelTexture(`richTextTexture_${this.id}`, canvas, this.scene);
         this.texture = texture;
+        texture.sink = (shown) => this.drawInAtlas(texture, shown);
+        texture.painter = (ctx, width, height) => {
+            this.paint(ctx, width, height);
+        };
 
         // Nothing uses the texture yet; see LabelBatch (issue #2762).
         giveAlphaQuietly(this.scene, texture);
@@ -1673,6 +1714,63 @@ export class RichTextLabel {
         this.uploadAt(texture, this.captureScale === 1 ? this.screenTexelsPerEm : null);
 
         this._drawContent();
+    }
+
+    /**
+     * Draw the label from the scene's label atlas, in one draw with every other such label, when its
+     * texture is shrunk for its size on screen and nothing about it needs a material of its own: it
+     * is not animated or depth-faded, not drawn on top, faces the camera (issue #10230) and its
+     * plane is switched on (issue #10689). Any other label draws its own plane, as before.
+     * @param texture - The label's texture.
+     * @param shown - What the texture would upload.
+     * @returns True when the atlas took the upload.
+     */
+    private drawInAtlas(texture: LabelTexture, shown: ICanvas): boolean {
+        const { mesh, options } = this;
+        const drawable =
+            mesh !== null &&
+            mesh.isEnabled() &&
+            texture === this.texture &&
+            texture.shrunk &&
+            texture.samplingMode === Texture.BILINEAR_SAMPLINGMODE &&
+            options.animation === "none" &&
+            !options.depthFadeEnabled &&
+            options.onTop !== true &&
+            (mesh.billboardMode === Mesh.BILLBOARDMODE_ALL ||
+                mesh.billboardMode === (Mesh.BILLBOARDMODE_X | Mesh.BILLBOARDMODE_Y));
+        const atlas = drawable ? LabelAtlas.of(this.scene) : null;
+        if (mesh !== null && atlas?.put(mesh, shown) === true) {
+            // The plane places, declutters and picks the label, and draws nothing: the atlas does.
+            if (!this.inAtlas) {
+                mesh.layerMask = 0;
+                this.inAtlas = true;
+                this.thawDrawList();
+            }
+            return true;
+        }
+        this.leaveAtlas();
+        return false;
+    }
+
+    /** Draw the label's own plane again, if the atlas drew it. */
+    private leaveAtlas(): void {
+        if (!this.inAtlas) {
+            return;
+        }
+        this.inAtlas = false;
+        if (this.mesh !== null) {
+            LabelAtlas.remove(this.scene, this.mesh);
+            this.mesh.layerMask = DEFAULT_LAYER_MASK;
+            this.thawDrawList();
+        }
+    }
+
+    /**
+     * A frozen list of what is drawn was chosen with the plane's old layer mask: a plane that left the atlas (for a
+     * capture) is not in it and would draw nothing, and one that joined it would still be drawn.
+     */
+    private thawDrawList(): void {
+        (this.scene.metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
     }
 
     /**
@@ -1744,9 +1842,12 @@ export class RichTextLabel {
             return;
         }
 
-        const ctx = this.texture.getContext() as unknown as CanvasRenderingContext2D;
-        const { width } = this.texture.getSize();
-        const { height } = this.texture.getSize();
+        // Painted whole here, so a drawing whose pixels were let go is not painted again first (LabelTexture).
+        const { texture } = this;
+        const ctx = (texture instanceof LabelTexture
+            ? texture.blankContext()
+            : texture.getContext()) as unknown as CanvasRenderingContext2D;
+        const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
         if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);
@@ -1796,6 +1897,7 @@ export class RichTextLabel {
             ctx.drawImage(picture, box.x, box.y, box.width, box.height);
         }
 
+        this.renderer.underlines.length = 0;
         if (this.tableDrawing === null) {
             this.renderer.drawText(ctx, this.parsedContent, textArea);
         } else {
@@ -2415,12 +2517,32 @@ export class RichTextLabel {
         );
 
         this.mesh.material = this.material;
+        const plane = this.mesh;
+        let planes = labelPlanes.get(this.scene);
+        if (planes === undefined) {
+            planes = new Set();
+            labelPlanes.set(this.scene, planes);
+        }
+
+        planes.add(plane);
+        plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
-        // stops a click as it always has: a click on it reaches no node behind it.
+        // stops a click as it always has: a click on it reaches no node behind it. A node's own
+        // texts let the pointer through instead (Node.passThrough).
         if (this.options.closeButton) {
             this.unmarkClose = markCloseLabel(this.mesh, () => this.closeBounds);
         }
+
+        // A plane switched off (its node hidden) is drawn nowhere, so the atlas lets it go, as it never takes one that
+        // starts switched off; switched on again, the label is uploaded again, to the atlas or its own texture (#10689).
+        this.mesh.onEnabledStateChangedObservable.add((enabled) => {
+            if (!enabled) {
+                this.leaveAtlas();
+            } else if (this.texture instanceof LabelTexture && this.texture.shrunk && !this.uploadHeld) {
+                uploadPremultiplied(this.texture);
+            }
+        });
 
         this.mesh.billboardMode = this.billboard();
         // Turned in its own plane, which faces the camera: clockwise on screen is a negative turn about z.
@@ -2647,9 +2769,8 @@ export class RichTextLabel {
     /**
      * Keep the label clear of a ring drawn around what it is attached to -- a node's halo -- the
      * way it keeps clear of the target itself, and put it back beside the target when the ring
-     * goes. The ring is a sphere around the target's center whose radius is `scale` times the
-     * target's largest half-extent.
-     * @param scale - The ring's radius over the target's largest half-extent, or null for no ring.
+     * goes. The ring is the target's shape grown one band all round, as a halo is drawn.
+     * @param scale - The halo's scale, or null for no ring.
      * @returns True when the label moved.
      */
     public setRing(scale: number | null): boolean {
@@ -2687,8 +2808,11 @@ export class RichTextLabel {
 
         const centre = bounds.min.add(bounds.max).scaleInPlace(0.5);
         const half = bounds.max.subtract(bounds.min).scaleInPlace(0.5);
-        const radius = Math.max(half.x, half.y, half.z) * this.ring;
-        const reach = new Vector3(Math.max(half.x, radius), Math.max(half.y, radius), Math.max(half.z, radius));
+        // The halo is the shape grown one band on each axis (haloAxisScale), so it reaches that far on each side: a
+        // sphere of the largest half-extent put the label below a wide node's halo by the node's whole width.
+        // ponytail: the band a border past the outline adds is not known here; pass it to setRing if labels must clear it.
+        const grow = haloAxisScale(half, this.ring);
+        const reach = new Vector3(half.x * grow.x, half.y * grow.y, half.z * grow.z);
         return { min: centre.subtract(reach), max: centre.add(reach) };
     }
 
@@ -3029,6 +3153,7 @@ export class RichTextLabel {
             GlyphLabels.remove(this.scene, this.glyphEntry);
             this.glyphEntry = null;
         }
+        this.leaveAtlas();
 
         if (deferLabelRelease({ mesh: this.mesh, material: this.material, texture: this.texture })) {
             return;

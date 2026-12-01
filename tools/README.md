@@ -131,6 +131,7 @@ The `tools/` directory holds the build, test, CI and pipeline scripts. The ones 
 | `with-browser.sh`                   | Runs a browser-driving command in one of the machine's four shared browser slots                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `low-priority.sh`                   | Runs an agent's build or test run at niceness 10 in the low lane of the test and browser slots                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `full-run.mjs`                      | The 6-hour full run's decisions in release.yml: `pick` (which commit a slot tests) and `verdict` (green-clean, green-images, red or owner-item, recorded in the results store)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `gpu-bench-lock.mjs`                | Takes the machine-wide GPU benchmark lock (`tmp/cosmos-impl/gpu-bench.lock`, the same flock plain `flock` users take) in arrival order: `node tools/gpu-bench-lock.mjs [--wait <minutes>] [--cap <minutes>] <command...>`. It gives up after `--wait` (default 30 minutes, prints LOCK-TIMEOUT, exits 75) and ends a hold after `--cap` (default 20 minutes, a runaway guard, prints CAP, exits 124). `status` lists the holder and the queue, plain flock users included; `node tools/test-slots.mjs status` prints it too. A GPU timing run: `node tools/gpu-bench-lock.mjs --wait 20 tmp/bench-cores/bench-cores.sh run <command...>`                                                                                                                                                                                                      |
 | `release-due.mjs`                   | ci.yml's `release-due` job: after a green master build, dispatches a full-run restart, a held candidate's re-test or its nightly promotion when the merge calls for one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `channel/`                          | The channels: `nightly.mjs` (the nightly promotion's decision), `hold.mjs` (the held nightly candidate), `screenshot-gate.sh` (a changed picture holds nightly until the owner approves), `promote.mjs` (production promotion for promote.yml), `site-deploy.mjs` (the hash check of a site repository's deploy)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `bisect-core.mjs`, `bisect-ci.mjs`  | bisect.yml's rules and state: which merge turned a full run red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -220,10 +221,22 @@ servherd_start({ name: "graphty-storybook", cwd: "<repo>/graphty", protocol: "ht
 servherd_start({ name: "graphty-element-coverage", cwd: "<repo>/graphty-element",
   command: "npm run coverage:preview", env: { PORT: "{{port}}" } })
 
+// The graphty app built, for the owner to review a branch (see below)
+servherd_start({ name: "fix-1234-review", cwd: "<repo>/.worktrees/fix-1234-topic/graphty", protocol: "https",
+  command: "env HTTPS_CERT_PATH={{httpsCert}} HTTPS_KEY_PATH={{httpsKey}} npm run review",
+  env: { PORT: "{{port}}", HOST: "0.0.0.0" } })
+
 // VitePress docs (root docs/, or a package's docs:dev)
 servherd_start({ name: "docs", cwd: "<repo>", command: "pnpm run docs:dev",
   env: { PORT: "{{port}}", HOST: "{{hostname}}" } })
 ```
+
+**A graphty app page the owner opens is the built app (`npm run review`), never the dev server.** The dev
+server sends the app as about 1,400 separate modules (the entry script took 17 s over a remote link and 39 s on
+5G Safari), and its client reloads the whole page whenever its WebSocket drops, which happens on every switch away
+from a Safari tab or a sleeping one: each return was a 15 s reload. `npm run review` builds the app once, serves it
+compressed with `vite preview` and rebuilds it whenever the source changes (reload the page to see a change). Keep
+`npm run dev` for your own work on this machine.
 
 A server you start is yours to stop: before your task ends, `servherd_stop` and then `servherd_remove`
 every server you started, and say in your report which you stopped. Only a page the owner must open
@@ -266,8 +279,8 @@ section). The packages without a CLAUDE.md:
 ### Coverage Thresholds
 
 At least 80% lines, functions and statements and 75% branches in every package; graph-format, graph-io,
-graph-samples, babylonjs-map, babylonjs-models, cytoscape-extensions, algorithms, layout, remote-logger,
-webgpu-graph-algorithms and visual-review require 90% in all four. Every package is moving to 90 (issue #3043); a
+graph-samples, babylonjs-map, babylonjs-models, cytoscape-extensions, compact-mantine, algorithms, layout,
+remote-logger, webgpu-graph-algorithms and visual-review require 90% in all four. Every package is moving to 90 (issue #3043); a
 package's thresholds rise to 90 in the pull request that brings it there.
 
 ## Testing
@@ -372,6 +385,19 @@ only.
   `apowers313` and naming the row. The check reads the comment from the GitHub API on every run; an entry without one,
   or whose comment is by someone else or does not name the row, is ignored with a message, and an API error fails the
   check. Agents post as graphty-agent, so they cannot approve their own slowdown, and the owner never merges for it.
+
+## User input latency
+
+- **`node tools/interaction-latency.mjs run quick`** (or `full`) times every input of
+  `benchmarks/compare/INPUT-CATALOG.md` -- hover, click, drag, camera, keys, touch, pen, menus and panels -- from the
+  input event to the first frame whose pixels show the result, on the real NVIDIA card under the GPU lock and
+  reserved cores, after checking the bench page and graphty/dist were built from HEAD. It appends the run to
+  `benchmarks/results/interaction-latency-history.jsonl` keyed by commit and machine (CPU, Chromium, GPU, driver),
+  prints every cell over 150 and 300 ms, and `compare` exits 1 when a cell got slower (median and p95, the tail
+  alone over 150 ms, or creeping across ten runs), moved over 300 ms, or stopped being measured. Only the owner
+  accepts a slowdown, in `benchmarks/interaction-latency-accepted.json`, with the same owner-comment proof as load
+  time. `--smoke` checks every case drives on SwiftShader. It never runs in CI (no GPU there). Setting up the
+  machine, running each tier and reading the report: `benchmarks/compare/INTERACTION-LATENCY.md`.
 
 ## Storybook
 

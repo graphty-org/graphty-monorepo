@@ -36,6 +36,7 @@ import {
 } from "@graphty/graphty-element/session";
 
 import { wordsFor } from "../analyze/words";
+import { sourceName } from "../data-place/words";
 import { formatNumber } from "../inspector/words";
 import { runName } from "../runWords";
 import { formatCount } from "../settings/numberFormat";
@@ -406,6 +407,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.labelFont": "Label font",
     "node.labelWeight": "Label weight",
     "node.labelItalic": "Label italic",
+    "node.labelUnderline": "Label underline",
     "node.labelWrapWidth": "Label wrap width",
     "node.labelLetterSize": "Label letter size",
     "node.labelWrapTrailingSpace": "Label wraps with a trailing space",
@@ -443,6 +445,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.planar": "Planar",
     "node.zIndex": "Z-index",
     "node.drawOrder": "Draw order",
+    "node.onTop": "On top",
     "node.borderColor": "Border color",
     "node.borderWidth": "Border width",
     "node.borderScreenWidth": "Border width on screen",
@@ -512,6 +515,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelFont": "Label font",
     "edge.labelWeight": "Label weight",
     "edge.labelItalic": "Label italic",
+    "edge.labelUnderline": "Label underline",
     "node.shaders": "Shaders",
     "edge.shaders": "Shaders",
     "edge.taper": "Taper",
@@ -639,6 +643,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.stripeSize": "Stripe size",
     "node.stripeFrame": "Stripe frame",
     "node.chartKind": "Chart kind",
+    "node.chartPlace": "Chart place",
     "node.chartValues": "Chart values",
     "node.chartColors": "Chart colors",
     "node.chartMin": "Chart min",
@@ -960,7 +965,8 @@ export function groupRank(session: GraphSession, path: string, value: unknown): 
 
 /**
  * What one value of a value is called, as the key calls it: the name the reader gave it (the
- * element's value label), else a run's group by its rank ("Group 3"), else the value as it is.
+ * element's value label), else a run's group by its rank ("Group 3"), a source by its name, else the
+ * value as it is.
  * @param session - the element's session.
  * @param path - the value's path.
  * @param value - one of its values.
@@ -972,7 +978,26 @@ export function valueName(session: GraphSession, path: string, value: unknown): 
         return named;
     }
     const rank = groupRank(session, path, value);
-    return rank === undefined ? String(value) : `Group ${String(rank)}`;
+    return rank === undefined ? (sourceValue(session, path, value) ?? String(value)) : `Group ${String(rank)}`;
+}
+
+/**
+ * The name of the source a value names: the load an element came from, or the ids it is named among
+ * (the source-steps experiment), which the element keeps by the source's key.
+ * @param session - the element's session.
+ * @param path - the value's path.
+ * @param value - one of its values.
+ * @returns the source's name, or undefined for any other value.
+ */
+function sourceValue(session: GraphSession, path: string, value: unknown): string | undefined {
+    let key: unknown;
+    if (path === "graphty.load") {
+        key = value;
+    } else if (path === "graphty.space") {
+        key = session.data.spaces().find((row) => row.space === value)?.ownedBy;
+    }
+    const named = key === undefined ? undefined : session.data.sources().find((each) => each.key === key);
+    return named === undefined ? undefined : sourceName(named);
 }
 
 /**
@@ -2210,6 +2235,32 @@ export const CUSTOM_MODEL = {
      */
     removed: (name: string): string => `${name} removed`,
     /**
+     * A project model's pencil in the Models pop-over, and the dialog's title while it edits one.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    edit: (name: string): string => `Edit ${name}`,
+    /** The dialog's button while it edits a model the project holds. */
+    save: "Save model",
+    /**
+     * A project model's x in the Models pop-over.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    removeFromProject: (name: string): string => `Remove ${name} from project`,
+    /**
+     * The x's hover text while a layer draws the model.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    inUse: (name: string): string => `${name} is on a layer: take it off the layer to remove it`,
+    /**
+     * Said once a model is removed from the project.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    removedFromProject: (name: string): string => `${name} removed from project`,
+    /**
      * A part of a model still downloading: the model is shown meanwhile, and Add waits for it.
      * @param file - the part's file name.
      * @returns the spinner's name.
@@ -2352,6 +2403,12 @@ export const CUSTOM_MODEL = {
      * @returns the words.
      */
     added: (name: string): string => `${name} added to the project`,
+    /**
+     * Said once the dialog saves a model the project already holds, opened by its pencil.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    saved: (name: string): string => `${name} saved`,
     /**
      * Said once the main menu's dialog added several models.
      * @param count - how many.

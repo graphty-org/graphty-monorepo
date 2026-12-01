@@ -411,7 +411,13 @@ export class CommandBatch {
             // the loss may have won the race: let the runtime settle the map before the slot is unmapped and returned
             await settled(mapped, LOSS_GRACE_MS);
             this.releaseSlot();
-            throw await this.classify(error, lost);
+            const failure = await this.classify(error, lost);
+            // A discarded batch resolves empty (see discard()), also when its context was disposed while it was in
+            // flight: the owner that discarded it is tearing down and no longer awaits it (#10840).
+            if (state.discarded && failure.code === "E_DISPOSED") {
+                return new ArrayBuffer(0);
+            }
+            throw failure;
         } finally {
             unregister();
         }

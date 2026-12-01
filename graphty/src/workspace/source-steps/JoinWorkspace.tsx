@@ -1,70 +1,67 @@
 import "../selection/selection.css";
 import "./source-steps.css";
 
-import {
-    CardList,
-    type CardListItem,
-    ComboInput,
-    DataTable,
-    PANEL_GRID,
-    SegmentedControl,
-} from "@graphty/compact-mantine";
-import {
-    DEFAULT_BRANCH_PALETTE,
-    type GraphSession,
-    type SourceDraft,
-    type SourceDraftRow,
-    type SourceElementRef,
-    type SourceMatchCounts,
-    type SourceMatchValue,
-    type SourceStepPatch,
-    type SourceStepRow,
-} from "@graphty/graphty-element/session";
-import { Badge, Button, Group, Kbd, Loader, Radio, Stack, Switch, Text } from "@mantine/core";
-import React, { useEffect, useId, useRef, useState } from "react";
+import { CardList, type CardListItem, ControlSection, TooltipShortcut } from "@graphty/compact-mantine";
+import type { DraftRing, GraphSession, SourceDraft, SourceKey } from "@graphty/graphty-element/session";
+import { Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import React, { type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { sourceName } from "../data-place/words";
 import { sourceStepsOn } from "../features";
-import { formatNumber } from "../inspector/words";
+import { focusIsLost } from "../frame/focus";
+import { KeysInTooltips } from "../frame/keysInTooltips";
+import { GLYPHS } from "../glyphs";
 import { ariaKey, formatKey, isTypingTarget, matchesKey } from "../keys/keys";
+import { runCardKey, tabWrap } from "../selection/cardKeys";
+import { cardMenuItems } from "../selection/cardMenu";
 import { cardPalette } from "../selection/cardPalette";
 import { usePreviewCanvas } from "../selection/previewCanvas";
+import { RowMore, type SelectionMenuItem } from "../selection/SelectionMenu";
+import { CARD_MENU_WORDS } from "../selection/words";
 import { useSessionEvents } from "../sessionEvents";
+import type { JoinWorkspaceOpen } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { useBoxSize } from "../useBoxSize";
 import { commitWorkspace } from "./actions";
-import { edgeTypeChoices, spaceChoices, spaceLabel } from "./join";
-import { Pick } from "./JoinCard";
 import {
-    type CardInto,
-    type CardPicks,
-    type CardResult,
-    cardsOf,
-    countsOf,
-    DEFAULT_RESULT,
-    draftColumns,
-    type JoinCardView,
-    newCard,
-    pairOf,
-    type PendingCard,
-    stepCardId,
-    toPairOf,
-    writeCard,
-    writtenFor,
-} from "./joinCards";
-import { JOIN_WORKSPACE_KEY, SIDE_KEY, WORKSPACE_UNDO_KEY } from "./keys";
-import { EFFECT_COLORS, MATCH_VALUE_COLUMNS, rowColumns } from "./tableColumns";
+    foldedSummary,
+    matchShort,
+    matchWords,
+    nameOf,
+    namingLines,
+    rowNames,
+    sideChoices,
+    type SourceNames,
+    sourceNames,
+    spaceName,
+} from "./cardWords";
+import { JoinCardBody } from "./JoinCard";
+import { cardsOf, countsOf, type JoinCardView, type OpenCard, removeSteps, wholeLines } from "./joinCards";
+import { JoinHead, JoinKey } from "./JoinHead";
+import { JoinPane, type Picked, type RowsView, type TableShows } from "./JoinPane";
 import {
-    BUCKET_WORDS,
-    JOIN_WORDS,
-    moreWords,
-    OVERLAP_FILTERS,
-    PREVIEW_WORDS,
-    refusedWords,
-    RULE_WORDS,
-    WORKSPACE_WORDS,
-} from "./words";
+    DELETE_KEY,
+    JOIN_WORKSPACE_KEY,
+    READER_EDITS_KEY,
+    SIDE_KEY,
+    WORKSPACE_REDO_KEY,
+    WORKSPACE_UNDO_KEY,
+} from "./keys";
+import { ReaderEdits } from "./ReaderEdits";
+import { StagedRows } from "./StagedFields";
+import { canRename, type FirstCards, type JoinCards, useJoinCards } from "./useJoinCards";
+import { refusedWords, STEP_WORDS, WORKSPACE_WORDS } from "./words";
+import {
+    addCardId,
+    changesOf,
+    firstCards,
+    hasPane,
+    MERGED_COLOR,
+    NEW_COLOR,
+    REMOVED_COLOR,
+    stepsOf,
+    waitingIn,
+} from "./workspaceCards";
+import { AddStepBody, RemoveStrip, TableActions } from "./WorkspaceParts";
 
 /** The element's events after which the workspace reads its draft again. */
 const DRAFT_EVENTS = ["data:draft-changed"] as const;
@@ -73,763 +70,1088 @@ const DRAFT_EVENTS = ["data:draft-changed"] as const;
 const SELF_CLOSING =
     "[data-portal], [data-popout-portal-container], .mantine-Combobox-dropdown, .mantine-Popover-dropdown";
 
-/** The colors of what the commit does, as the header key names them: merged, new, unmatched. */
-const [MERGED_COLOR = "#000", NEW_COLOR = "#000", UNTOUCHED_COLOR = "#000"] = DEFAULT_BRANCH_PALETTE;
+/** What can take focus over the workspace: lists, menus, popovers, and a dialog of its own. */
+const OVER_THE_WORKSPACE = `${SELF_CLOSING}, [role=dialog]:not(.jw-modal), [role=alertdialog]`;
 
-/** The key's colors, upper case, which no card takes. */
-const KEY_COLORS: ReadonlySet<string> = new Set([MERGED_COLOR, NEW_COLOR, UNTOUCHED_COLOR].map((c) => c.toUpperCase()));
-
-/** A step's counts that make a graph a reader rarely wants: drawn as a warning. */
-const WARN_BUCKETS: ReadonlySet<string> = new Set(["selfLoops", "parallelPairs"]);
-
-/** How many rows a table page reads. */
-const PAGE = 200;
-
-/** Field 1's Field value for the space's own key. */
-const KEY_VALUE = "key";
-
-/** What the table below the preview lists. */
-type TableShows =
-    | { readonly kind: "values"; readonly card: string; readonly only: (typeof OVERLAP_FILTERS)[number]["value"] }
-    | { readonly kind: "rows"; readonly step: number; readonly bucket: string };
-
-/** Updates one card's picks or result. */
-type CardChange = (card: JoinCardView, picks: CardPicks, result: CardResult | null) => void;
-
-/** A staged source's value in a type list: its keys, before any step builds it. */
-const STAGED = "staged:";
+/** No elements picked. */
+const NO_REFS: Picked["refs"] = [];
+/** No ring wider than the merged ring. */
+const NO_RINGS: readonly DraftRing[] = [];
+/** No open card: no steps to focus. */
+const NO_STEPS: JoinCardView["steps"] = [];
+/** The ring on what the open card merges, wider than the merged ring (1.4), so it reads apart framed whole. */
+const FOCUS_RING = 2.6;
+/** A new node's size on screen in the preview: a node of size 1 covers 1/50 of the canvas's height. */
+const NEW_SIZE = 1;
+/** The most new and removed nodes held at NEW_SIZE: more, drawn that large, would cover the graph they change. */
+const NEW_SIZE_UP_TO = 12;
 
 /**
- * The types a match can name in the graph: each space, then each staged source by its keys.
- * @param session - the element's session
- * @returns the choices
+ * Whether a key press lands in a field text is typed into: a list's own box, which only picks, is not one.
+ * @param target - what the key was pressed in
+ * @returns true when it does
  */
-function intoChoices(session: GraphSession): readonly { readonly value: string; readonly label: string }[] {
-    return [
-        ...spaceChoices(session),
-        ...session.data.staged().map((source) => ({ value: `${STAGED}${source.key}`, label: sourceName(source) })),
-    ];
+function typesText(target: HTMLElement): boolean {
+    return isTypingTarget(target) && !(target instanceof HTMLInputElement && target.readOnly);
 }
 
 /**
- * A type list's value as a card's node 1 side.
- * @param value - the picked value
- * @returns the side, on its keys
+ * Keeps the modal's keys working from the moment it opens, whatever an undo or a removed card took focus
+ * away with, and gives focus back where the workspace was opened from. Checked after every render, and
+ * whenever focus moves.
+ * @param live - whether the workspace is open
+ * @param box - the modal
  */
-function intoOfChoice(value: string): CardInto {
-    return value.startsWith(STAGED) ? { space: "", source: value.slice(STAGED.length) } : { space: value };
-}
-
-/**
- * A card's node 1 side as its type list's value.
- * @param into - the side
- * @returns the value
- */
-function choiceOfInto(into: CardInto | null): string | null {
-    if (into === null) {
-        return null;
-    }
-    return into.space === "" && into.source !== undefined ? `${STAGED}${into.source}` : into.space;
-}
-
-/**
- * A match's live count and its "more with" switches.
- * @param props - Component props
- * @param props.counts - the element's counts, or null while unpicked
- * @param props.picks - the card's picks
- * @param props.set - changes the picks
- * @param props.switches - whether it draws the switches (they set the whole card's matching)
- * @returns the row
- */
-function MatchCount({
-    counts,
-    picks,
-    set,
-    switches = true,
-}: Readonly<{
-    counts: SourceMatchCounts | null;
-    picks: CardPicks;
-    set: (patch: Partial<CardPicks>) => void;
-    switches?: boolean;
-}>): React.JSX.Element | null {
-    if (counts === null) {
-        return null;
-    }
-    const toggles = [
-        { id: "ignoreCase", label: "Aa", on: picks.ignoreCase, more: counts.moreWithIgnoreCase },
-        { id: "ignoreSpaces", label: "__", on: picks.ignoreSpaces, more: counts.moreWithIgnoreSpaces },
-    ] as const;
-    return (
-        <Group gap={8} wrap="wrap">
-            <Text size="xs" fw={600} aria-label={WORKSPACE_WORDS.matchCount}>
-                {`${formatNumber(counts.matched)} / ${formatNumber(counts.matched + counts.only2)}`}
-            </Text>
-            {(switches ? toggles : []).map((toggle) => {
-                const more = moreWords(toggle.more);
-                return (
-                    <Switch
-                        key={toggle.id}
-                        size="xs"
-                        aria-label={toggle.id === "ignoreCase" ? JOIN_WORDS.ignoreCase : JOIN_WORDS.ignoreSpaces}
-                        label={more === null ? toggle.label : `${toggle.label} ${more}`}
-                        checked={toggle.on}
-                        onChange={(event) => {
-                            set({ [toggle.id]: event.currentTarget.checked });
-                        }}
-                    />
-                );
-            })}
-        </Group>
+function useModalFocus(live: boolean, box: RefObject<HTMLElement | null>): void {
+    const opener = useRef<Element | null>(null);
+    useEffect(() => {
+        if (!live) {
+            return undefined;
+        }
+        const keep = (): void => {
+            const now = document.activeElement;
+            const inside = box.current?.contains(now) === true || now?.closest(OVER_THE_WORKSPACE) !== null;
+            if (box.current !== null && !inside) {
+                box.current.focus();
+            }
+        };
+        opener.current ??= document.activeElement;
+        // A press on another control blurs this one first, which can write its card: the focus still on its
+        // way to the pressed control is never taken.
+        const settled = setTimeout(keep, 0);
+        document.addEventListener("focusin", keep);
+        return () => {
+            clearTimeout(settled);
+            document.removeEventListener("focusin", keep);
+        };
+    });
+    useEffect(
+        () => () => {
+            if (opener.current instanceof HTMLElement && focusIsLost()) {
+                opener.current.focus();
+            }
+        },
+        [],
     );
 }
 
 /**
- * One match row: the field in the graph (side 1), the incoming field (side 2), the live count and
- * the matching switches, and Connect's second match naming the other end, all read from the open
- * draft. A step card is counted against the graph before its own step.
+ * The preview: the reader's graph as it is, what each card's step changes in the card's color, and the
+ * rows picked in the table alone at full strength.
+ * @param session - the element's session
+ * @param draft - the open draft
+ * @param joins - the cards, and the open one, whose step's merges are ringed apart
+ * @param colorOf - a card's color, by its place
+ * @param colors - whether each card has a color
+ * @param marked - the rows picked
+ * @param version - counts the draft's changes
+ * @returns the rings the preview draws wider than the merged ring, for the key
+ */
+function useCardColors(
+    session: GraphSession,
+    draft: SourceDraft,
+    joins: Pick<JoinCards, "cards" | "openCard">,
+    colorOf: (at: number) => string,
+    colors: boolean,
+    marked: Picked["refs"],
+    version: unknown,
+): readonly DraftRing[] {
+    // on reload: fresh: derived: what the preview drawn now tells
+    const [rings, setRings] = useState<readonly DraftRing[]>(NO_RINGS);
+    const open = joins.openCard?.steps ?? NO_STEPS;
+    const { cards } = joins;
+    const openKey = open.map((step) => step.index).join();
+    useEffect(() => {
+        // Styled draws the reader's own look; what the join changes is marked in both.
+        const all = draft.steps();
+        const steps = cards.flatMap((card, at) =>
+            stepsOf(all, card.steps).map((step) => ({ step, color: colorOf(at) })),
+        );
+        const added = draft.preview().marks.nodes;
+        const shown = session.styles.showDraft({
+            merged: MERGED_COLOR,
+            new: NEW_COLOR,
+            removed: REMOVED_COLOR,
+            // What the open card merges reads apart from what earlier cards merged; a few new nodes stay in sight
+            // framed whole, and many keep their own size, so they never bury the reader's graph.
+            focus: { steps: stepsOf(all, open), ring: FOCUS_RING },
+            ...(added.new + added.removed <= NEW_SIZE_UP_TO ? { newSize: NEW_SIZE } : {}),
+            ...(colors ? { steps } : {}),
+            ...(marked.length > 0 ? { mark: { refs: marked } } : {}),
+        });
+        setRings(shown.rings);
+        return () => {
+            shown.end();
+        };
+        // The view reads the draft when shown: it is shown again after every draft change, and when another card opens.
+    }, [draft, colors, version, marked, session, openKey]); // eslint-disable-line react-hooks/exhaustive-deps -- cards, colors and the open card are read from the draft, which `version` and `openKey` follow
+    return rings;
+}
+
+/**
+ * How the waiting sources a card names are read, until a step of the draft adds them.
  * @param props - Component props
  * @param props.session - the element's session
  * @param props.draft - the open draft
- * @param props.card - the card
- * @param props.onChange - writes the card
- * @param props.onFocusValues - puts the match's value list in the table
- * @returns the row
+ * @param props.names - the sources' names
+ * @param props.waiting - the sources
+ * @param props.onError - shows a refusal on the card
+ * @returns a folded section each
  */
-function MatchRow({
+function ReadSettings({
     session,
     draft,
-    card,
-    onChange,
-    onFocusValues,
+    names,
+    waiting,
+    onError,
 }: Readonly<{
     session: GraphSession;
     draft: SourceDraft;
-    card: JoinCardView;
-    onChange: CardChange;
-    onFocusValues: () => void;
+    names: SourceNames;
+    waiting: readonly SourceKey[];
+    onError: (error: unknown) => void;
 }>): React.JSX.Element {
-    const { picks } = card;
-    const sources = [...session.data.staged(), ...session.data.sources()];
-    const types = intoChoices(session);
-    const supplying = session.data.spaces().find((row) => row.space === picks.into?.space)?.sources ?? [];
-    const intoFields = [
-        { value: KEY_VALUE, label: JOIN_WORDS.key },
-        ...supplying.flatMap((key) =>
-            draftColumns(draft, key, "nodes").map((column) => ({
-                value: JSON.stringify([key, column]),
-                label: column,
-            })),
-        ),
-    ];
-    const intoValue =
-        picks.into?.source === undefined || picks.into.field === undefined
-            ? KEY_VALUE
-            : JSON.stringify([picks.into.source, picks.into.field]);
-    const step = card.step?.index;
-    const counts = countsOf(draft, picks, step);
-    const toPair = toPairOf(picks);
-    const toCounts = toPair === null ? null : countsOf(draft, picks, step, toPair);
-    const fromColumns =
-        picks.from === null
-            ? []
-            : draftColumns(draft, picks.from.source).map((column) => ({ value: column, label: column }));
-    const set = (patch: Partial<CardPicks>): void => {
-        onChange(card, { ...picks, ...patch }, card.result);
-    };
-    const { to } = picks;
+    const staged = session.data.staged().filter((each) => waiting.includes(each.key));
     return (
-        <div className="ss-field" onFocusCapture={onFocusValues}>
-            <Group gap={4} wrap="nowrap">
-                <Text size="xs" fw={600} aria-hidden>
-                    1
-                </Text>
-                <Pick
-                    name={`${WORKSPACE_WORDS.inGraph} ${JOIN_WORDS.type.toLowerCase()}`}
-                    data={types}
-                    value={choiceOfInto(picks.into)}
-                    onPick={(value) => {
-                        set({ into: intoOfChoice(value) });
-                    }}
+        <>
+            {staged.map((source) => (
+                <ControlSection
+                    key={source.key}
+                    label={WORKSPACE_WORDS.readAs(nameOf(names, source.key))}
+                    defaultOpened={false}
+                >
+                    <StagedRows
+                        session={session}
+                        reader={draft}
+                        source={source}
+                        full
+                        write={(next) => {
+                            try {
+                                draft.setMapping(source.key, next);
+                            } catch (error) {
+                                onError(error);
+                            }
+                        }}
+                    />
+                </ControlSection>
+            ))}
+        </>
+    );
+}
+
+/**
+ * The one waiting source a card names and nothing else, which can be added as it is.
+ * @param card - the card
+ * @param waiting - the waiting sources it names
+ * @returns the source, or null
+ */
+function aloneIn(card: OpenCard, waiting: readonly SourceKey[]): SourceKey | null {
+    const [{ a, b }] = card.lines;
+    const sides = [a.side, b.side].filter((side) => side !== null);
+    const alone = card.step === null && card.lines.length === 1 && b.isNew !== true && sides.length === 1;
+    return alone && waiting.length === 1 ? waiting[0] : null;
+}
+
+/** What the left column's editor takes. */
+interface EditorProps {
+    readonly session: GraphSession;
+    readonly draft: SourceDraft;
+    readonly names: SourceNames;
+    readonly joins: JoinCards;
+    readonly shows: TableShows | null;
+    readonly picked: Picked | null;
+    readonly onShows: (shows: TableShows) => void;
+    readonly onLine: (at: number) => void;
+    readonly onPicked: () => void;
+}
+
+/**
+ * The selected card's editor.
+ * @param props - Component props
+ * @returns the editor
+ */
+function CardEditor(props: EditorProps & Readonly<{ card: OpenCard }>): React.JSX.Element {
+    const { card, session, draft, names, joins, shows, picked } = props;
+    const { onShows, onLine, onPicked } = props;
+    // A waiting source read as edges whose ends are not both picked yet: nothing reads it so until they are.
+    const unfinishedEnds = useWorkspaceState((state) => state.stagedEnds)?.source;
+    const waiting = card.step === null ? waitingIn(session, draft, card.lines) : [];
+    const alone = aloneIn(card, waiting);
+    const lists = card.step !== null && shows?.step === card.step.index;
+    return (
+        <JoinCardBody
+            session={session}
+            draft={draft}
+            names={names}
+            card={card}
+            choices={sideChoices(session, draft)}
+            outcomes={joins.outcomes}
+            suggestions={joins.suggestions}
+            error={joins.errors[card.id]}
+            addAsIs={
+                alone === null ? null : (
+                    <Group>
+                        <Button
+                            size="compact-xs"
+                            variant="default"
+                            disabled={unfinishedEnds === alone}
+                            onClick={() => {
+                                joins.addAsIs(alone);
+                            }}
+                        >
+                            {WORKSPACE_WORDS.addAsIs}
+                        </Button>
+                    </Group>
+                )
+            }
+            readSettings={
+                waiting.length === 0 ? null : (
+                    <ReadSettings
+                        session={session}
+                        draft={draft}
+                        names={names}
+                        waiting={waiting}
+                        onError={joins.refuse(card.id)}
+                    />
+                )
+            }
+            tableActions={
+                card.step !== null && (card.step.except !== null || lists) ? (
+                    <TableActions
+                        draft={draft}
+                        step={card.step}
+                        column={lists && shows.kind === "cells" ? shows.column : null}
+                        rows={lists ? (picked?.rows ?? []) : []}
+                        refs={picked?.refs ?? NO_REFS}
+                        onDone={onPicked}
+                        onError={joins.refuse(card.id)}
+                    />
+                ) : null
+            }
+            onLines={joins.setLines}
+            onIgnore={joins.setIgnoring}
+            onOutcome={joins.pick}
+            onSet={joins.set}
+            onPatch={joins.patch}
+            onLine={onLine}
+            onShowCells={(step, column) => {
+                onShows({ kind: "cells", step, column, only: "all" });
+            }}
+            onShowRows={(step, bucket) => {
+                onShows({ kind: "rows", step, bucket });
+            }}
+        />
+    );
+}
+
+/**
+ * The body of a source added here as it is: the key-overlap question, while it asks one.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.draft - the open draft
+ * @param props.names - the sources' names
+ * @param props.joins - the cards
+ * @param props.step - the step that adds it
+ * @returns the body
+ */
+function AddEditor({
+    session,
+    draft,
+    names,
+    joins,
+    step,
+}: Readonly<{
+    session: GraphSession;
+    draft: SourceDraft;
+    names: SourceNames;
+    joins: JoinCards;
+    step: JoinCards["addSteps"][number];
+}>): React.JSX.Element {
+    const id = addCardId(step.index);
+    const error = joins.errors[id];
+    return (
+        <div className="sel-card-step" data-join-editor={id}>
+            <Stack gap={8}>
+                <AddStepBody
+                    draft={draft}
+                    step={step}
+                    spaceName={(space) => spaceName(session, draft, names, space)}
+                    onError={joins.refuse(id)}
                 />
-                <Pick
-                    name={`${WORKSPACE_WORDS.inGraph} ${JOIN_WORDS.field.toLowerCase()}`}
-                    data={picks.into === null ? [] : intoFields}
-                    value={picks.into === null ? null : intoValue}
-                    onPick={(value) => {
-                        if (picks.into === null) {
-                            return;
-                        }
-                        if (value === KEY_VALUE) {
-                            set({ into: intoOfChoice(choiceOfInto(picks.into) ?? "") });
-                            return;
-                        }
-                        const [source, field] = JSON.parse(value) as [string, string];
-                        const into: CardInto = { space: picks.into.space, source, field };
-                        set({ into });
-                    }}
-                />
-            </Group>
-            <Group gap={4} wrap="nowrap">
-                <Text size="xs" fw={600} aria-hidden>
-                    2
-                </Text>
-                <Pick
-                    name={`${WORKSPACE_WORDS.incoming} ${JOIN_WORDS.source.toLowerCase()}`}
-                    data={sources.map((source) => ({ value: source.key, label: sourceName(source) }))}
-                    value={picks.from?.source ?? null}
-                    onPick={(source) => {
-                        set({ from: { source }, to: null });
-                    }}
-                />
-                <Pick
-                    name={`${WORKSPACE_WORDS.incoming} ${JOIN_WORDS.field.toLowerCase()}`}
-                    data={fromColumns}
-                    value={picks.from?.field ?? null}
-                    onPick={(field) => {
-                        if (picks.from !== null) {
-                            set({ from: { source: picks.from.source, field } });
-                        }
-                    }}
-                />
-            </Group>
-            <Group gap={8} wrap="wrap">
-                <MatchCount counts={counts} picks={picks} set={set} />
-                {card.suggested ? (
-                    <Badge size="xs" variant="light">
-                        {WORKSPACE_WORDS.suggested}
-                    </Badge>
-                ) : null}
-            </Group>
-            {to === undefined || to === null ? (
+                {error === undefined ? null : (
+                    <Text size="xs" c="red" role="alert">
+                        {error}
+                    </Text>
+                )}
+            </Stack>
+        </div>
+    );
+}
+
+/** One card of the left column, with its place in step order and the steps it holds, in order. */
+type PlacedCard = CardListItem & { readonly at: number; readonly steps: readonly number[] };
+
+/**
+ * Moves a card's steps, as one block, to where the card it is dropped on stands: before that card's steps when it
+ * moves up, after them when it moves down. The element refuses a move that puts a join before what it reads.
+ * @param draft - the open draft
+ * @param moving - the moved card's steps, in order
+ * @param target - the steps of the card at its new place
+ * @param down - whether it moves down the list
+ */
+function moveCard(draft: SourceDraft, moving: readonly number[], target: readonly number[], down: boolean): void {
+    const last = moving.length - 1;
+    draft.batch(() => {
+        if (down) {
+            // The later steps go first, so the earlier ones keep their places until they move.
+            const to = Math.max(...target);
+            for (let k = last; k >= 0; k--) {
+                draft.moveStep(moving[k], to - (last - k));
+            }
+        } else {
+            const to = Math.min(...target);
+            moving.forEach((index, k) => {
+                draft.moveStep(index, to + k);
+            });
+        }
+    });
+}
+
+/**
+ * Whether the reader turned a card off: every step it wrote is off.
+ * @param card - the card
+ * @returns true when it is
+ */
+function isOff(card: JoinCardView): boolean {
+    return card.steps.length > 0 && card.steps.every((step) => step.off);
+}
+
+/**
+ * The state a card says beside its title: off, or not joined yet.
+ * @param card - the card
+ * @returns the words, or null for none
+ */
+function stateWords(card: JoinCardView): string | null {
+    if (isOff(card)) {
+        return WORKSPACE_WORDS.off;
+    }
+    return card.step === null ? WORKSPACE_WORDS.notJoined : null;
+}
+
+/** What a card's "..." items do. */
+interface CardActs {
+    readonly rename: (id: string) => void;
+    readonly reorder: (id: string, to: number) => void;
+    readonly remove: (id: string) => void;
+    readonly say: (words: string) => void;
+}
+
+/**
+ * A card's "..." items, as the Filters workspace's cards have them, by the same keys and words.
+ * @param id - the card
+ * @param placed - every card, in step order
+ * @param joins - the join cards
+ * @param acts - what the items do
+ * @returns the items, or undefined for no such card
+ */
+function joinCardItems(
+    id: string,
+    placed: readonly PlacedCard[],
+    joins: Pick<JoinCards, "cards" | "setOff">,
+    acts: CardActs,
+): readonly SelectionMenuItem[] | undefined {
+    const at = placed.findIndex((each) => each.id === id);
+    const item = placed.at(at);
+    if (item === undefined) {
+        return undefined;
+    }
+    const card = joins.cards.find((each) => each.id === id);
+    // A source added as it is goes by its source's name, and is never off: a join alone is renamed and turned off.
+    const written = card !== undefined && card.steps.length > 0;
+    return cardMenuItems(
+        {
+            at,
+            count: placed.length,
+            on: written ? !isOff(card) : null,
+            renames: card !== undefined && canRename(card),
+        },
+        {
+            rename: () => {
+                acts.rename(id);
+            },
+            turn: (on) => {
+                if (joins.setOff(id, !on)) {
+                    acts.say(on ? CARD_MENU_WORDS.on(item.title) : CARD_MENU_WORDS.off(item.title));
+                }
+            },
+            move: (by) => {
+                acts.reorder(id, at + by);
+            },
+            remove: () => {
+                acts.remove(id);
+            },
+        },
+    );
+}
+
+/**
+ * Moves a card to another place in the list, its join's steps as one block.
+ * @param draft - the open draft
+ * @param placed - every card, in step order
+ * @param id - the card
+ * @param to - its new place
+ * @param say - says what moved
+ */
+function moveTo(
+    draft: SourceDraft,
+    placed: readonly PlacedCard[],
+    id: string,
+    to: number,
+    say: (words: string) => void,
+): void {
+    const from = placed.findIndex((each) => each.id === id);
+    const moving = placed[from]?.steps ?? [];
+    const target = placed.at(to)?.steps ?? [];
+    if (from === to || to < 0 || moving.length === 0 || target.length === 0) {
+        return;
+    }
+    moveCard(draft, moving, target, to > from);
+    const { title } = placed[from];
+    say(to > from ? CARD_MENU_WORDS.movedDown(title) : CARD_MENU_WORDS.movedUp(title));
+}
+
+/**
+ * The workspace's "..." items, as the Filters workspace's are: Undo and Redo, then what the preview shows,
+ * then Clear (every card), last. A card is deleted by its own x and its own menu.
+ * @param draft - the open draft
+ * @param state - what the workspace shows
+ * @param state.table - whether the open card has a table to show
+ * @param state.shown - whether it is shown
+ * @param state.cards - whether there is a card
+ * @param acts - what the items do
+ * @param acts.undo - takes back the newest change
+ * @param acts.redo - makes again what Undo took back
+ * @param acts.frame - frames the matches
+ * @param acts.table - hides or shows the open card's table
+ * @param acts.edits - opens or closes the Reader edits list
+ * @param acts.clear - deletes every card
+ * @returns the items
+ */
+function headItems(
+    draft: SourceDraft,
+    state: Readonly<{ table: boolean; shown: boolean; cards: boolean }>,
+    acts: Readonly<{
+        undo: () => void;
+        redo: () => void;
+        frame: () => void;
+        table: () => void;
+        edits: () => void;
+        clear: () => void;
+    }>,
+): readonly SelectionMenuItem[] {
+    return [
+        {
+            id: "undo",
+            label: WORKSPACE_WORDS.undo,
+            icon: "undo",
+            group: "edit",
+            key: WORKSPACE_UNDO_KEY,
+            reason: draft.canUndo ? null : WORKSPACE_WORDS.nothingToUndo,
+            reasonDrawn: false,
+            onRun: acts.undo,
+        },
+        {
+            id: "redo",
+            label: WORKSPACE_WORDS.redo,
+            icon: "redo",
+            group: "edit",
+            key: WORKSPACE_REDO_KEY,
+            reason: draft.canRedo ? null : WORKSPACE_WORDS.nothingToRedo,
+            reasonDrawn: false,
+            onRun: acts.redo,
+        },
+        { id: "fit", label: WORKSPACE_WORDS.frameMatches, icon: "maximize", group: "view", onRun: acts.frame },
+        ...(state.table
+            ? [
+                  {
+                      id: "table",
+                      label: state.shown ? WORKSPACE_WORDS.hideTable : WORKSPACE_WORDS.showTable,
+                      icon: "table" as const,
+                      group: "view" as const,
+                      onRun: acts.table,
+                  },
+              ]
+            : []),
+        {
+            id: "edits",
+            label: STEP_WORDS.readerEdits,
+            icon: "notes",
+            group: "view",
+            key: READER_EDITS_KEY,
+            onRun: acts.edits,
+        },
+        {
+            id: "clear",
+            label: WORKSPACE_WORDS.clear,
+            icon: "clear",
+            group: "remove",
+            reason: state.cards ? null : WORKSPACE_WORDS.noCards,
+            reasonDrawn: false,
+            onRun: acts.clear,
+        },
+    ];
+}
+
+/**
+ * "+ Join" under the cards, as "+ Card" is under the selection workspace's; its key is said on hover.
+ * @param props - Component props
+ * @param props.onAdd - adds a card
+ * @returns the button
+ */
+function AddJoin({ onAdd }: Readonly<{ onAdd: () => void }>): React.JSX.Element {
+    return (
+        <div className="sel-card-new" data-join-plus="">
+            <Tooltip
+                label={<TooltipShortcut label={WORKSPACE_WORDS.open} shortcut={formatKey(JOIN_WORKSPACE_KEY)} />}
+                openDelay={500}
+            >
                 <Button
                     size="compact-xs"
                     variant="subtle"
-                    disabled={picks.from === null || card.result?.result === "merge"}
-                    onClick={() => {
-                        set({ to: { into: null } });
-                    }}
+                    aria-label={WORKSPACE_WORDS.open}
+                    aria-keyshortcuts={ariaKey(JOIN_WORKSPACE_KEY)}
+                    leftSection={<GLYPHS.add size={12} aria-hidden />}
+                    onClick={onAdd}
                 >
-                    {`+ ${WORKSPACE_WORDS.match}`}
+                    {WORKSPACE_WORDS.open}
                 </Button>
-            ) : (
-                <Group gap={4} wrap="nowrap">
-                    <Pick
-                        name={`${WORKSPACE_WORDS.otherEnd} ${JOIN_WORDS.field.toLowerCase()}`}
-                        data={fromColumns}
-                        value={to.field ?? null}
-                        onPick={(field) => {
-                            set({ to: { ...to, field } });
-                        }}
-                    />
-                    <Pick
-                        name={`${WORKSPACE_WORDS.otherEnd} ${JOIN_WORDS.type.toLowerCase()}`}
-                        data={types}
-                        value={choiceOfInto(to.into)}
-                        onPick={(value) => {
-                            set({ to: { ...to, into: intoOfChoice(value) } });
-                        }}
-                    />
-                    <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        aria-label={`${WORKSPACE_WORDS.remove} ${WORKSPACE_WORDS.otherEnd}`}
-                        onClick={() => {
-                            set({ to: null });
-                        }}
-                    >
-                        {WORKSPACE_WORDS.remove}
-                    </Button>
-                </Group>
-            )}
-            {toCounts === null ? null : <MatchCount counts={toCounts} picks={picks} set={set} switches={false} />}
+            </Tooltip>
         </div>
     );
 }
 
 /**
- * A two-way choice as a compact row: its label, then a segmented control.
- * @param props - Component props
- * @param props.label - the choice's name
- * @param props.value - the choice now
- * @param props.data - the two ways
- * @param props.onChange - takes a choice
- * @returns the row
+ * Escape in the workspace: a field gives up what was typed, then its focus; else the workspace closes. A
+ * list, a menu or a popover closes itself.
+ * @param event - the key press
+ * @param box - the modal
+ * @param cancel - closes the workspace
  */
-function Choice({
-    label,
-    value,
-    data,
-    onChange,
-}: Readonly<{
-    label: string;
-    value: string;
-    data: readonly { readonly value: string; readonly label: string }[];
-    onChange: (value: string) => void;
-}>): React.JSX.Element {
-    return (
-        <Group gap={6} wrap="nowrap" justify="space-between">
-            <Text size="xs" c="dimmed">
-                {label}
-            </Text>
-            <SegmentedControl
-                size="xs"
-                aria-label={label}
-                value={value}
-                data={data.map((each) => ({ ...each }))}
-                onChange={onChange}
-            />
-        </Group>
-    );
-}
-
-/**
- * The picked result's options, one compact row each.
- * @param props - Component props
- * @param props.session - the element's session
- * @param props.card - the card, with a result
- * @param props.result - its result
- * @param props.onChange - writes the card
- * @param props.onPatch - changes a choice its step keeps, such as a column's clash rule
- * @returns the rows
- */
-function Options({
-    session,
-    card,
-    result,
-    onChange,
-    onPatch,
-}: Readonly<{
-    session: GraphSession;
-    card: JoinCardView;
-    result: CardResult;
-    onChange: CardChange;
-    onPatch: (step: number, patch: SourceStepPatch) => void;
-}>): React.JSX.Element {
-    const set = (patch: Partial<CardResult>): void => {
-        onChange(card, card.picks, { ...result, ...patch });
-    };
-    if (result.result === "merge") {
-        const { step } = card;
-        return (
-            <Stack gap={4}>
-                <Choice
-                    label={WORKSPACE_WORDS.manyRows}
-                    value={result.repeated}
-                    data={MANY_ROWS}
-                    onChange={(value) => {
-                        set({ repeated: MANY_ROWS.find((each) => each.value === value)?.value ?? "first" });
-                    }}
-                />
-                {step?.valuesDiffer.map(({ params }) => (
-                    <Group key={params.column} gap={6} wrap="nowrap" justify="space-between">
-                        <Text size="xs" c="dimmed" truncate>
-                            {params.column}
-                        </Text>
-                        <Pick
-                            name={`${WORKSPACE_WORDS.clash} ${params.column}`}
-                            data={params.rules.map((rule) => ({ value: rule, label: RULE_WORDS[rule] }))}
-                            value={params.rule}
-                            onPick={(rule) => {
-                                const picked = params.rules.find((each) => each === rule);
-                                if (picked !== undefined) {
-                                    onPatch(step.index, { clash: { [params.column]: picked } });
-                                }
-                            }}
-                        />
-                    </Group>
-                ))}
-                <Choice
-                    label={WORKSPACE_WORDS.noMatch}
-                    value={result.unmatchedFrom}
-                    data={[
-                        { value: "keep", label: WORKSPACE_WORDS.add },
-                        { value: "drop", label: WORKSPACE_WORDS.skip },
-                    ]}
-                    onChange={(value) => {
-                        set({ unmatchedFrom: value === "drop" ? "drop" : "keep" });
-                    }}
-                />
-            </Stack>
-        );
+function escape(event: React.KeyboardEvent<HTMLElement>, box: HTMLElement | null, cancel: () => void): void {
+    const target = event.target as HTMLElement;
+    if (event.defaultPrevented || target.closest(SELF_CLOSING) !== null || target.matches("[aria-expanded=true]")) {
+        return;
     }
-    const edgeTypes = edgeTypeChoices(session);
-    return (
-        <Stack gap={4}>
-            <Choice
-                label={WORKSPACE_WORDS.edges}
-                value={result.perPair ? "pair" : "row"}
-                data={[
-                    { value: "row", label: WORKSPACE_WORDS.perRow },
-                    { value: "pair", label: WORKSPACE_WORDS.perPair },
-                ]}
-                onChange={(value) => {
-                    set({ perPair: value === "pair" });
-                }}
-            />
-            <Choice
-                label={WORKSPACE_WORDS.noMatch}
-                value={result.unmatched}
-                data={[
-                    { value: "add", label: WORKSPACE_WORDS.add },
-                    { value: "skip", label: WORKSPACE_WORDS.skip },
-                ]}
-                onChange={(value) => {
-                    set({ unmatched: value === "add" ? "add" : "skip" });
-                }}
-            />
-            <Choice
-                label={JOIN_WORDS.direction}
-                value={result.direction}
-                data={[
-                    { value: "into-from", label: "1->2" },
-                    { value: "from-into", label: "2->1" },
-                ]}
-                onChange={(value) => {
-                    set({ direction: value === "from-into" ? "from-into" : "into-from" });
-                }}
-            />
-            <ComboInput
-                label={JOIN_WORDS.edgeType}
-                width="100%"
-                variant="outlined"
-                placeholder={JOIN_WORDS.edgeType}
-                options={edgeTypes}
-                value={result.edgeType}
-                onChange={(next) => {
-                    const edgeType = String(next).trim();
-                    if (edgeType !== result.edgeType) {
-                        set({ edgeType });
-                    }
-                }}
-            />
-        </Stack>
-    );
-}
-
-/** Merge's "many rows" ways the workspace offers, as the element's `repeated` names them. */
-const MANY_ROWS = [
-    { value: "first", label: WORKSPACE_WORDS.first },
-    { value: "last", label: WORKSPACE_WORDS.last },
-    { value: "list", label: WORKSPACE_WORDS.list },
-    { value: "count", label: WORKSPACE_WORDS.count },
-] as const;
-
-/**
- * A step's counts, each a button that lists its rows in the table.
- * @param props - Component props
- * @param props.step - the card's step
- * @param props.onShow - lists one count's rows
- * @returns the counts
- */
-function StepCounts({
-    step,
-    onShow,
-}: Readonly<{ step: SourceStepRow; onShow: (bucket: string) => void }>): React.JSX.Element | null {
-    const { buckets } = step;
-    if (buckets === null) {
-        return null;
-    }
-    const words = BUCKET_WORDS[step.op === "join.merge" ? "merge" : "edge"];
-    return (
-        <Group gap={4} wrap="wrap">
-            {words.map(({ id, label }) => {
-                const count = buckets[id];
-                return count === 0 ? null : (
-                    <Button
-                        key={id}
-                        size="compact-xs"
-                        variant={WARN_BUCKETS.has(id) ? "light" : "subtle"}
-                        color={WARN_BUCKETS.has(id) ? "red" : undefined}
-                        data-warn={WARN_BUCKETS.has(id) ? "" : undefined}
-                        onClick={() => {
-                            onShow(id);
-                        }}
-                    >
-                        {`${formatNumber(count)} ${label}`}
-                    </Button>
-                );
-            })}
-        </Group>
-    );
-}
-
-/**
- * The mark of an open card's step: its elements at full strength.
- * @param card - the open card, if any
- * @returns the mark, or undefined for no card or a card with no step
- */
-function stepMark(card: JoinCardView | undefined): { readonly step: number } | undefined {
-    return card?.step === null || card === undefined ? undefined : { step: card.step.index };
-}
-
-/**
- * A card's result as its title names it.
- * @param result - the result, or null before the reader picks one
- * @returns the word
- */
-function resultWords(result: CardResult | null): string {
-    if (result === null) {
-        return WORKSPACE_WORDS.unknown;
-    }
-    return result.result === "merge" ? WORKSPACE_WORDS.merge : WORKSPACE_WORDS.connect;
-}
-
-/**
- * A card's title: the incoming source and its result.
- * @param session - the element's session
- * @param card - the card
- * @returns the title
- */
-function cardTitle(session: GraphSession, card: JoinCardView): string {
-    const source = [...session.data.staged(), ...session.data.sources()].find(
-        (each) => each.key === card.picks.from?.source,
-    );
-    const name = source === undefined ? WORKSPACE_WORDS.unknown : sourceName(source);
-    return `${name} -> ${resultWords(card.result)}`;
-}
-
-/**
- * A source's name by its key.
- * @param session - the element's session
- * @param key - the source
- * @returns its name
- */
-function nameOf(session: GraphSession, key: string): string {
-    const source = [...session.data.staged(), ...session.data.sources()].find((each) => each.key === key);
-    return source === undefined ? WORKSPACE_WORDS.unknown : sourceName(source);
-}
-
-/**
- * A node 1 side as the reader reads it: the type and its field, such as "people.Key".
- * @param session - the element's session
- * @param into - the side
- * @returns the words
- */
-function intoWords(session: GraphSession, into: CardInto): string {
-    const type =
-        into.space === "" && into.source !== undefined ? nameOf(session, into.source) : spaceLabel(session, into.space);
-    return `${type}.${into.field ?? JOIN_WORDS.key}`;
-}
-
-/**
- * A card's folded summary: its matches, named by their sources, and what its step does.
- * @param session - the element's session
- * @param card - the card
- * @returns the line
- */
-function cardSummary(session: GraphSession, card: JoinCardView): string {
-    const { from, into, to } = card.picks;
-    const name = from === null ? "" : nameOf(session, from.source);
-    const matches = [
-        from?.field === undefined || into === null ? null : `${intoWords(session, into)} = ${name}.${from.field}`,
-        to?.field === undefined || to.into === null ? null : `${intoWords(session, to.into)} = ${name}.${to.field}`,
-    ].filter((each) => each !== null);
-    const match = matches.join(", ");
-    const b = card.step?.buckets;
-    if (b === null || b === undefined) {
-        return match;
-    }
-    const done =
-        card.step?.op === "join.merge"
-            ? `${formatNumber(b.merged)} ${WORKSPACE_WORDS.merged}, ${formatNumber(b.keptNew)} ${WORKSPACE_WORDS.new}`
-            : `${formatNumber(b.newEdges)} ${WORKSPACE_WORDS.edges.toLowerCase()}`;
-    return `${match}; ${done}`;
-}
-
-/**
- * A page of a card's value-overlap list, a step card's counted before its own step.
- * @param draft - the open draft
- * @param card - the card, if it is still there
- * @param only - which values
- * @param offset - the first value
- * @returns the page; empty while unpicked or refused
- */
-function valuesPage(
-    draft: SourceDraft,
-    card: JoinCardView | undefined,
-    only: (typeof OVERLAP_FILTERS)[number]["value"],
-    offset: number,
-): { total: number; values: readonly SourceMatchValue[] } {
-    const pair = card === undefined ? null : pairOf(card.picks);
-    if (pair === null || card === undefined) {
-        return { total: 0, values: [] };
-    }
-    try {
-        return draft.matchValues(pair, {
-            ...(card.step === null ? {} : { before: card.step.index }),
-            ignoreCase: card.picks.ignoreCase,
-            ignoreSpaces: card.picks.ignoreSpaces,
-            ...(only === "all" ? {} : { only }),
-            offset,
-            limit: PAGE,
+    event.preventDefault();
+    event.stopPropagation();
+    if (typesText(target)) {
+        queueMicrotask(() => {
+            box?.focus();
         });
-    } catch {
-        // A pair the draft refuses lists nothing.
-        return { total: 0, values: [] };
+    } else {
+        cancel();
     }
 }
 
+/** What the open workspace takes. */
+interface BodyProps {
+    readonly session: GraphSession;
+    readonly draft: SourceDraft;
+    readonly first: FirstCards;
+    readonly box: RefObject<HTMLDialogElement | null>;
+    readonly frame: HTMLElement;
+    readonly drawing: boolean;
+    readonly version: unknown;
+    readonly onCommitted: (changes: boolean) => void;
+    readonly onClose: () => void;
+}
+
 /**
- * The table below the preview: a match's value overlap, or the rows behind one count of a step.
+ * The open workspace over its draft.
  * @param props - Component props
  * @param props.session - the element's session
  * @param props.draft - the open draft
- * @param props.shows - what it lists
- * @param props.cards - the cards
- * @param props.onShows - changes what it lists
- * @param props.onMark - marks the elements of the picked rows
- * @returns the table
+ * @param props.first - what it opens on
+ * @param props.box - the modal
+ * @param props.frame - what it is drawn over
+ * @param props.drawing - whether the first drawing is on its way
+ * @param props.version - counts the draft's changes
+ * @param props.onCommitted - Done is on its way, and whether it changes the graph
+ * @param props.onClose - closes it
+ * @returns the modal
  */
-function TablePane({
+function WorkspaceBody({
     session,
     draft,
-    shows,
-    cards,
-    onShows,
-    onMark,
-}: Readonly<{
-    session: GraphSession;
-    draft: SourceDraft;
-    shows: TableShows | null;
-    cards: readonly JoinCardView[];
-    onShows: (shows: TableShows) => void;
-    onMark: (refs: readonly SourceElementRef[]) => void;
-}>): React.JSX.Element | null {
-    // on reload: fresh: pointer: the page of a list opened for a look
-    const [offset, setOffset] = useState(0);
-    const grid = useBoxSize();
-    const height = Math.max(PANEL_GRID.ROW_PITCH * 4, grid.height);
-    if (shows === null) {
-        return <div className="jw-table" />;
+    first,
+    box,
+    frame,
+    drawing,
+    version,
+    onCommitted,
+    onClose,
+}: BodyProps): React.JSX.Element {
+    const { store, element } = useWorkspace();
+    const titleId = useId();
+    // on reload: fresh: pointer: what the table lists for a look
+    const [shows, setShows] = useState<TableShows | null>(null);
+    // on reload: fresh: pointer: how the two sources' rows are shown
+    const [view, setView] = useState<RowsView>({ card: "", line: 0, only: "all" });
+    // on reload: fresh: pointer: the Reader edits list opened for a look
+    const [editsOpen, setEditsOpen] = useState(false);
+    // on reload: fresh: pointer: the rows picked for a look
+    const [pickedRows, setPickedRows] = useState<Picked | null>(null);
+    // on reload: fresh: pointer: the preview's look, picked for a look
+    const [colors, setColors] = useState(true);
+    // on reload: fresh: pointer: the card whose name's box is open, or null
+    const [renaming, setRenaming] = useState<string | null>(null);
+    // on reload: fresh: pointer: the open card whose table the reader hid for a look, until another card opens
+    const [tableHiddenOf, setTableHiddenOf] = useState<string | null>(null);
+    const unfinishedEnds = useWorkspaceState((state) => state.stagedEnds)?.source;
+    const joins = useJoinCards(session, draft, first, version, () => {
+        // Another card's rows are not this one's.
+        setShows(null);
+        setPickedRows(null);
+    });
+    const { openCard } = joins;
+    // Another card opened: the table shows again, as it shows for every card opened.
+    if (tableHiddenOf !== null && tableHiddenOf !== joins.open) {
+        setTableHiddenOf(null);
     }
-    const range = (start: number, end: number): void => {
-        if (start < offset || end > offset + PAGE) {
-            setOffset(Math.max(0, start - PAGE / 4));
+    const names = sourceNames(session);
+    // The selection workspace's palette, in its order: the first card is the same color in both workspaces.
+    const palette = session.scope.options.branchPalette ?? cardPalette(session.catalog.palettes());
+    const colorOf = (at: number): string => palette[at % Math.max(1, palette.length)] ?? MERGED_COLOR;
+    // Rows picked in another list are not this one's.
+    const list = JSON.stringify(shows);
+    const picked = pickedRows?.list === list ? pickedRows : null;
+    const marked = picked?.refs ?? NO_REFS;
+    const rings = useCardColors(session, draft, joins, colorOf, colors, marked, version);
+
+    const { marks, sources } = draft.preview();
+    const listed = openCard !== undefined && shows?.step === openCard.step?.index ? shows : null;
+    const hasTable = openCard !== undefined && hasPane(openCard, listed);
+    const pane = hasTable && (joins.open === null || tableHiddenOf !== joins.open);
+
+    const steps = draft.steps();
+    const namings = joins.cards.map((card) => namingLines(session, steps, card));
+    const named = rowNames(session, names, namings);
+    const say = (words: string): void => {
+        store.set({ announcement: words });
+    };
+    const cardItems = (id: string): readonly SelectionMenuItem[] | undefined =>
+        // Read when a menu is drawn or a key pressed: the acts are defined further down.
+        joinCardItems(id, placed, joins, {
+            rename: setRenaming,
+            reorder: (card, to) => {
+                reorder(card, to);
+            },
+            remove: (card) => {
+                removeCard(card);
+            },
+            say,
+        });
+    const menuOf = (id: string, title: string): React.JSX.Element => (
+        <RowMore name={title} items={cardItems(id) ?? []} />
+    );
+    const editorProps = {
+        session,
+        draft,
+        names,
+        joins,
+        shows: listed,
+        picked,
+        onShows: setShows,
+        onLine: (line: number) => {
+            setShows(null);
+            // A filter picked on another card is not this one's.
+            setView({ card: openCard?.id ?? "", line, only: view.card === openCard?.id ? view.only : "all" });
+        },
+        onPicked: () => {
+            setPickedRows(null);
+        },
+    };
+    // The open card's first whole match, counted once, in its header; nothing while the card is off, which joins nothing.
+    const firstMatch = openCard === undefined ? undefined : wholeLines(openCard.lines).at(0);
+    const headCounts =
+        openCard === undefined || firstMatch === undefined || isOff(openCard)
+            ? null
+            : countsOf(draft, firstMatch, openCard, openCard.step?.index);
+    const placed: readonly PlacedCard[] = [
+        ...joins.addSteps.map((step): PlacedCard => {
+            const id = addCardId(step.index);
+            const title = `${nameOf(names, step.source)}, ${WORKSPACE_WORDS.added}`;
+            return {
+                at: step.index,
+                steps: [step.index],
+                id,
+                title,
+                className: "sel-card",
+                children:
+                    id === joins.open ? (
+                        <AddEditor session={session} draft={draft} names={names} joins={joins} step={step} />
+                    ) : null,
+            };
+        }),
+        ...joins.cards.map((card, at): PlacedCard => {
+            const title = named[at];
+            const open = openCard?.id === card.id;
+            const off = isOff(card);
+            const state = stateWords(card);
+            return {
+                at: card.step?.index ?? Number.POSITIVE_INFINITY,
+                steps: card.steps.map((step) => step.index).sort((x, y) => x - y),
+                id: card.id,
+                title,
+                color: colorOf(at),
+                className: "sel-card",
+                data: { "data-join-card": card.id },
+                off,
+                summary: (
+                    <Text size="sm" c="dimmed" truncate span className="sel-card-summary">
+                        {foldedSummary(namings[at].lines)}
+                    </Text>
+                ),
+                aside:
+                    state === null ? undefined : (
+                        <Text size="sm" c="dimmed" className="sel-state">
+                            {state}
+                        </Text>
+                    ),
+                header:
+                    // Short, as a Filters card's count is, so the card's name keeps its room: its words name it.
+                    open && headCounts !== null ? (
+                        <Tooltip label={matchWords(headCounts)}>
+                            <Button
+                                size="compact-xs"
+                                variant="subtle"
+                                className="sel-count"
+                                aria-label={matchWords(headCounts)}
+                                onClick={() => {
+                                    setShows(null);
+                                    setView({ card: card.id, line: 0, only: "matched" });
+                                }}
+                            >
+                                {matchShort(headCounts)}
+                            </Button>
+                        </Tooltip>
+                    ) : undefined,
+                children: open ? <CardEditor key={card.id} {...editorProps} card={openCard} /> : null,
+            };
+        }),
+    ].sort((x, y) => (x.at === y.at ? 0 : x.at - y.at));
+    const items = placed.map((item) => ({ ...item, menu: menuOf(item.id, item.title) }));
+
+    // A card moves in step order, its join's steps as one block; the element refuses a move that puts a
+    // join before what it reads.
+    const reorder = (id: string, to: number): void => {
+        try {
+            moveTo(draft, items, id, to, say);
+        } catch (error) {
+            joins.refuse("")(error);
         }
     };
-    if (shows.kind === "values") {
-        const card = cards.find((each) => each.id === shows.card);
-        const page = valuesPage(draft, card, shows.only, offset);
-        return (
-            <div className="jw-table">
-                <SegmentedControl
-                    size="xs"
-                    aria-label={PREVIEW_WORDS.valuesDiffer}
-                    value={shows.only}
-                    data={OVERLAP_FILTERS.map((each) => ({ ...each }))}
-                    onChange={(only) => {
-                        setOffset(0);
-                        onShows({ ...shows, only: only as typeof shows.only });
+    const rename = (id: string, typed: string): void => {
+        // Said only when the name changed: Enter on the name as it was renames nothing.
+        if (joins.rename(id, typed)) {
+            const name = typed.trim();
+            say(name === "" ? CARD_MENU_WORDS.nameCleared : CARD_MENU_WORDS.renamed(name));
+        }
+    };
+    const clear = (): void => {
+        const cleared = joins.clear();
+        if (cleared !== null) {
+            say(cleared === "final" ? WORKSPACE_WORDS.clearedForGood : WORKSPACE_WORDS.cleared);
+        }
+        box.current?.focus();
+    };
+    const toggleEdits = (): void => {
+        setEditsOpen((now) => !now);
+    };
+    const removeCard = (id: string): void => {
+        const title = items.find((each) => each.id === id)?.title;
+        joins.remove(id);
+        if (title !== undefined) {
+            say(CARD_MENU_WORDS.removed(title));
+        }
+        // The pressed button goes with its card: keys stay in the workspace.
+        box.current?.focus();
+    };
+    const remove = (): void => {
+        if (joins.open !== null) {
+            removeCard(joins.open);
+        }
+    };
+    const move = (way: "undo" | "redo"): void => {
+        joins.move(way);
+        setPickedRows(null);
+    };
+    const undo = (): void => {
+        move("undo");
+    };
+    const redo = (): void => {
+        move("redo");
+    };
+    const cancel = (): void => {
+        draft.dispose();
+        onClose();
+    };
+    const done = (): void => {
+        if (joins.stopsDone(unfinishedEnds)) {
+            return;
+        }
+        // Said before the commit: the draft it ends closes the workspace by itself.
+        onCommitted(changesOf(marks) > 0);
+        void commitWorkspace(store, session, draft, joins.refuse("")).then((ok) => {
+            if (ok) {
+                onClose();
+            } else {
+                onCommitted(false);
+            }
+        });
+    };
+    const frameMarked = (): void => {
+        const step = openCard?.step ?? null;
+        const query = step === null ? null : ({ step: step.index, bucket: "merged" } as const);
+        const what = marked.length > 0 ? { refs: marked } : query;
+        const ids = what === null ? null : draft.preview().ids(what);
+        if (ids !== null && ids.nodes.length > 0) {
+            void element?.zoomToNodes([...ids.nodes]);
+        } else {
+            element?.zoomToFit();
+        }
+    };
+    const keys = (event: React.KeyboardEvent<HTMLElement>): void => {
+        const target = event.target as HTMLElement;
+        if (event.key === "Escape") {
+            escape(event, box.current, cancel);
+            return;
+        }
+        // An open list takes its own keys; a key a list row answered is answered.
+        const own = target.matches("[aria-expanded=true][role=combobox], [data-expanded]");
+        if (event.defaultPrevented || typesText(target) || own) {
+            return;
+        }
+        const bound: readonly (readonly [string, () => void])[] = [
+            [WORKSPACE_UNDO_KEY, undo],
+            [WORKSPACE_REDO_KEY, redo],
+            [JOIN_WORKSPACE_KEY, joins.add],
+            [SIDE_KEY, () => void draft.show(draft.side === "after" ? "before" : "after")],
+            [DELETE_KEY, remove],
+            [READER_EDITS_KEY, toggleEdits],
+        ];
+        const run = bound.find(([combo]) => matchesKey(event, combo))?.[1];
+        if (run !== undefined) {
+            event.preventDefault();
+            event.stopPropagation();
+            run();
+        }
+    };
+
+    return createPortal(
+        <>
+            <div className="sel-ws-scrim" aria-hidden />
+            <dialog // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- only catches keys bubbling from its own controls
+                ref={box}
+                open
+                aria-modal="true"
+                aria-labelledby={titleId}
+                tabIndex={-1}
+                className="sel-ws sel-modal jw-modal"
+                onKeyDown={(event) => {
+                    // A card's own key comes first, and marks the press as answered for the rest.
+                    runCardKey(event, cardItems);
+                    tabWrap(event, box.current);
+                    keys(event);
+                }}
+            >
+                <JoinHead
+                    titleId={titleId}
+                    draft={draft}
+                    drawing={drawing}
+                    colors={colors}
+                    onColors={setColors}
+                    onSide={(side) => {
+                        void draft.show(side);
                     }}
+                    onCancel={cancel}
+                    onDone={done}
+                    menu={
+                        <RowMore
+                            name={WORKSPACE_WORDS.title}
+                            items={headItems(
+                                draft,
+                                {
+                                    table: hasTable,
+                                    shown: pane,
+                                    cards: items.length > 0,
+                                },
+                                {
+                                    undo,
+                                    redo,
+                                    frame: frameMarked,
+                                    table: () => {
+                                        setTableHiddenOf(pane ? joins.open : null);
+                                    },
+                                    edits: toggleEdits,
+                                    clear,
+                                },
+                            )}
+                        />
+                    }
                 />
-                <div ref={grid.ref} className="jw-table-grid">
-                    <DataTable<SourceMatchValue>
-                        key={`${shows.card}:${shows.only}`}
-                        label={JOIN_WORDS.values}
-                        rowHeight={PANEL_GRID.ROW_PITCH}
-                        headerHeight={PANEL_GRID.ROW_PITCH}
-                        data={page.values}
-                        rowCount={page.total}
-                        rowOffset={offset}
-                        onRangeChange={range}
-                        columns={MATCH_VALUE_COLUMNS}
-                        getRowId={(row) => `${typeof row.value}:${String(row.value)}`}
-                        height={height}
-                        selectionMode="none"
-                    />
+                <div className="sel-ws-body">
+                    <div className="sel-ws-cards">
+                        <CardList
+                            label={WORKSPACE_WORDS.joins}
+                            header={sources
+                                .filter((each) => each.state === "removed")
+                                .map(({ source }) => (
+                                    <RemoveStrip
+                                        key={source}
+                                        session={session}
+                                        names={names}
+                                        draft={draft}
+                                        source={source}
+                                    />
+                                ))}
+                            items={items}
+                            folded={new Set(items.flatMap(({ id }) => (id === joins.open ? [] : [id])))}
+                            autoFold={false}
+                            onFoldedChange={(next) => {
+                                // One card is open at a time: unfolding one opens it, folding the open one closes it.
+                                const unfolded = items.find(({ id }) => id !== joins.open && !next.has(id));
+                                if (unfolded !== undefined) {
+                                    joins.select(unfolded.id);
+                                } else if (joins.open !== null && next.has(joins.open)) {
+                                    joins.select(null);
+                                }
+                            }}
+                            onRemove={removeCard}
+                            renaming={renaming}
+                            onRenamingChange={setRenaming}
+                            onRename={rename}
+                            keyboardReorder
+                            // A card is dragged by its grip, as a selection card is: its join moves in step order.
+                            onReorder={reorder}
+                            add={<AddJoin onAdd={joins.add} />}
+                            footer={
+                                <>
+                                    <ReaderEdits
+                                        session={session}
+                                        draft={draft}
+                                        open={editsOpen}
+                                        onToggle={toggleEdits}
+                                        onError={joins.refuse("")}
+                                    />
+                                    {joins.errors[""] === undefined ? null : (
+                                        <Text size="xs" c="red" role="alert">
+                                            {joins.errors[""]}
+                                        </Text>
+                                    )}
+                                </>
+                            }
+                        />
+                    </div>
+                    <div className="sel-ws-center" {...(pane ? { "data-strip": "" } : {})}>
+                        <div className="sel-ws-preview" />
+                        <JoinKey marks={marks} rings={rings} colors={colors} />
+                        {pane ? (
+                            <JoinPane
+                                session={session}
+                                draft={draft}
+                                names={names}
+                                card={openCard}
+                                shows={listed}
+                                view={view}
+                                suggestions={joins.suggestions}
+                                picked={picked?.ids ?? []}
+                                onShows={(next) => {
+                                    setShows(next);
+                                    setPickedRows(null);
+                                }}
+                                onView={setView}
+                                onPick={(next) => {
+                                    setPickedRows({ ...next, list });
+                                }}
+                                onLines={joins.setLines}
+                            />
+                        ) : null}
+                    </div>
                 </div>
-            </div>
-        );
-    }
-    let rows: { total: number; rows: readonly SourceDraftRow[] } = { total: 0, rows: [] };
-    try {
-        rows = draft.preview().rows({ step: shows.step, bucket: shows.bucket as never, offset, limit: PAGE });
-    } catch {
-        // A count the step no longer keeps lists nothing.
-    }
-    const ids = rows.rows.map((row) => JSON.stringify([row.source, row.table, row.row, row.key, row.element]));
-    return (
-        <div className="jw-table">
-            <div ref={grid.ref} className="jw-table-grid">
-                <DataTable<SourceDraftRow>
-                    key={`${String(shows.step)}:${shows.bucket}`}
-                    label={WORKSPACE_WORDS.rows}
-                    rowHeight={PANEL_GRID.ROW_PITCH}
-                    headerHeight={PANEL_GRID.ROW_PITCH}
-                    data={rows.rows}
-                    rowCount={rows.total}
-                    rowOffset={offset}
-                    onRangeChange={range}
-                    columns={rowColumns(session, rows.rows)}
-                    getRowId={(_row, index) => ids[index - offset] ?? String(index)}
-                    height={height}
-                    rowColor={(row) => EFFECT_COLORS[row.effect]}
-                    selectionMode="multiple"
-                    onSelectionChange={(selected) => {
-                        const picked = rows.rows.filter((_row, at) => selected.includes(ids[at] ?? ""));
-                        onMark(picked.flatMap((row) => (row.element === null ? [] : [row.element])));
-                    }}
-                />
-            </div>
-        </div>
+            </dialog>
+        </>,
+        frame,
     );
 }
 
 /**
  * The join workspace (issue #9796, behind the source-steps experiment): a near-full-screen modal
- * built like the selection workspace, with one card per join on the left, the graph preview over
- * the data table on the right. One source draft holds every card; nothing reaches the graph until
- * Done, which commits them all as one undo step; Cancel (Esc) throws the draft away.
+ * built like the selection workspace: one colored card per join on the left (compact-mantine's CardList,
+ * as the selection workspace's cards are), each holding its own controls, and the graph preview over the
+ * two sources' rows on the right. One source draft holds every card;
+ * nothing reaches the graph until Done, which commits them all as one undo step; Cancel (Esc) throws the
+ * draft away.
  * @param props - Component props
  * @param props.session - the element's session
- * @param props.start - the incoming source the opener named, if any
+ * @param props.how - how it opened: the first card's source or node kind, a committed join, or a removal
  * @returns the modal, drawn over the canvas column
  */
 function JoinWorkspace({
     session,
-    start,
-}: Readonly<{ session: GraphSession; start?: string }>): React.JSX.Element | null {
-    const { store, element } = useWorkspace();
-    const titleId = useId();
+    how,
+}: Readonly<{ session: GraphSession; how: JoinWorkspaceOpen }>): React.JSX.Element | null {
+    const { store } = useWorkspace();
     const box = useRef<HTMLDialogElement>(null);
     // on reload: fresh: in flight: the draft being edited; autosave keeps it, and the next opening picks it up
-    const [opened, setOpened] = useState<{ readonly draft: SourceDraft | null } | null>(null);
+    const [opened, setOpened] = useState<{ readonly draft: SourceDraft; readonly first: FirstCards } | null>(null);
     const draft = opened?.draft ?? null;
-    const nextId = useRef(0);
-    // on reload: fresh: in flight: picks of cards with no step yet, which the closed workspace drops
-    const [pending, setPending] = useState<readonly PendingCard[]>([]);
-    // on reload: fresh: pointer: the card opened for a look
-    const [open, setOpen] = useState<string | null>(null);
-    // on reload: fresh: pointer: what the table lists for a look
-    const [shows, setShows] = useState<TableShows | null>(null);
     // Opened after the first render: opening a draft tells every listener, which must not happen while rendering.
+    // Once: StrictMode's development-only rerun must not open it a second time over the first.
+    const openedOnce = useRef(false);
     useEffect(() => {
-        if (opened !== null) {
+        if (openedOnce.current) {
             return;
         }
+        openedOnce.current = true;
         try {
-            const opening = session.data.currentDraft() ?? session.data.draft();
-            const source = start ?? session.data.staged().at(-1)?.key;
-            const first = source === undefined ? [] : [newCard(opening, "new:0", source)];
-            setPending(first);
-            setOpen(first[0]?.id ?? null);
-            setOpened({ draft: opening });
+            // An open draft (from any door, or brought back by a reload) is adopted; a new one asks
+            // the key-overlap question when a staged source is added as it is.
+            const adopted = session.data.currentDraft();
+            const opening = adopted ?? session.data.draft({ askOverlap: true });
+            // The draft holds the removal from here: a reload opens on the draft, undone or not.
+            if (how.remove !== undefined && opening.steps().some((step) => step.source === how.remove)) {
+                // A source its joins added goes with them: with nothing left to match, its rows wait again.
+                opening.removeSource(how.remove, { adds: "remove" });
+            }
+            const out = opening
+                .preview()
+                .steps.find((step) => step.committed !== null && step.committed === how.without);
+            const group = cardsOf(opening, []).find((card) => card.steps.some((step) => step.index === out?.index));
+            if (group !== undefined) {
+                // The join's card goes whole: every step it wrote.
+                opening.batch(() => {
+                    removeSteps(opening, group.steps);
+                });
+            }
+            setOpened({ draft: opening, first: firstCards(session, opening, how, adopted !== null) });
+            // The draft holds it from here: a reload opens the workspace on the draft as it is.
+            store.set({ joinWorkspace: {} });
         } catch (error) {
-            setOpened({ draft: null });
             store.set({ notice: { message: refusedWords(error), error: true }, joinWorkspace: false });
         }
-    }, [opened, session, start, store]);
-    // on reload: fresh: pointer: the rows picked for a look
-    const [marked, setMarked] = useState<readonly SourceElementRef[]>([]);
-    // on reload: fresh: pointer: the preview's look, picked for a look
-    const [colors, setColors] = useState(true);
+    }, [session, how, store]);
     // on reload: fresh: in flight: the first drawing of the draft
     const [drawing, setDrawing] = useState(true);
     const version = useSessionEvents(session, DRAFT_EVENTS);
     const frame = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(".ws-body");
-    usePreviewCanvas(draft !== null, box, frame);
+    // Done left another graph than the one the workspace opened on.
+    const changed = useRef(false);
+    const refit = useCallback(() => changed.current, []);
+    usePreviewCanvas(draft !== null, box, frame, refit, true);
 
-    // The draft is drawn After while the workspace is open; closing by any door throws it away.
+    // The draft is drawn After while the workspace is open, the reader's own graph held where it is;
+    // closing by any door throws it away.
     // Decided a microtask later: StrictMode's development-only rerun mounts the workspace again
     // first, and must find its draft still open (as the selection workspace does).
     const mounted = useRef(true);
@@ -838,7 +1160,7 @@ function JoinWorkspace({
         if (draft === null) {
             return undefined;
         }
-        void draft.display(true).then(() => {
+        void draft.display(true, { hold: true, keepCamera: true }).then(() => {
             setDrawing(false);
         });
         return () => {
@@ -851,10 +1173,8 @@ function JoinWorkspace({
         };
     }, [draft]);
 
-    const close = (): void => {
-        store.set({ joinWorkspace: false });
-    };
     const live = draft?.open === true;
+    useModalFocus(live, box);
     // A draft gone by another door (a project opened, the graph cleared) closes the workspace.
     useEffect(() => {
         if (draft !== null && !live) {
@@ -862,403 +1182,22 @@ function JoinWorkspace({
         }
     }, [draft, live, version, store]);
 
-    const cards = live ? cardsOf(draft, pending) : [];
-    // Cards never take the key's colors, so a color names either a card or what the commit does.
-    const palette = (session.scope.options.branchPalette ?? cardPalette(session.catalog.palettes())).filter(
-        (color) => !KEY_COLORS.has(color.toUpperCase()),
-    );
-    const colorOf = (at: number): string => palette[at % Math.max(1, palette.length)] ?? MERGED_COLOR;
-    // A card an undo took back is drawn again with its picks: it is the open one.
-    const openCard = cards.find((card) => card.id === open) ?? cards.find((card) => card.step === null);
-
-    // The preview: each card's step in its color, the open card or the picked rows at full strength.
-    useEffect(() => {
-        if (!live || !colors) {
-            return undefined;
-        }
-        const steps = cards.flatMap((card, at) =>
-            card.step === null ? [] : [{ step: card.step.index, color: colorOf(at) }],
-        );
-        const mark = marked.length > 0 ? { refs: marked } : stepMark(openCard);
-        const view = session.styles.showDraft({
-            merged: MERGED_COLOR,
-            new: NEW_COLOR,
-            untouched: UNTOUCHED_COLOR,
-            steps,
-            ...(mark === undefined ? {} : { mark }),
-        });
-        return () => {
-            view.end();
-        };
-        // The view reads the draft when shown: it is shown again after every draft change.
-    }, [live, colors, version, open, marked, session]); // eslint-disable-line react-hooks/exhaustive-deps -- cards and colors are read from the draft, which `version` follows
-
-    if (draft === null || !live || frame === null) {
-        return null;
-    }
-
-    const notice = (error: unknown): void => {
-        store.set({ notice: { message: refusedWords(error), error: true } });
-    };
-    const change: CardChange = (card, picks, result) => {
-        const at = card.step?.index ?? null;
-        const pair = pairOf(picks);
-        if (result === null || pair === null) {
-            // Only picks: a step card whose match is unpicked goes back to a pending card.
-            if (at !== null) {
-                try {
-                    draft.removeStep(at);
-                } catch (error) {
-                    notice(error);
-                    return;
-                }
-            }
-            const id = at === null ? card.id : `new:${String(++nextId.current)}`;
-            const next: PendingCard = { id, picks, guess: card.guess, suggested: false };
-            // A step card going back to picks takes the written card behind it along.
-            setPending((now) => [
-                ...now.filter((each) => each.id !== card.id && !(at !== null && writtenFor(each, card))),
-                next,
-            ]);
-            setOpen(id);
-            return;
-        }
-        try {
-            const step = writeCard(draft, at, picks, result);
-            if (step !== null) {
-                // The step reads back as the element names it (a staged source by its new space).
-                const made = cardsOf(draft, []).find((each) => each.step?.index === step)?.picks ?? picks;
-                // Kept, written: an undo that takes the step back draws the card again. A step card
-                // rewritten with other picks carries its written card's picks along, so that card
-                // is never drawn again beside it.
-                setPending((now) =>
-                    now.map((each) =>
-                        each.id === card.id || (at !== null && writtenFor(each, card))
-                            ? { ...each, picks, written: [...(each.written ?? []), picks, made] }
-                            : each,
-                    ),
-                );
-                setOpen(stepCardId(step));
-                setShows((now) =>
-                    now?.kind === "values" && now.card === card.id ? { ...now, card: stepCardId(step) } : now,
-                );
-            }
-        } catch (error) {
-            notice(error);
-        }
-    };
-    const patch = (step: number, edit: SourceStepPatch): void => {
-        try {
-            draft.editStep(step, edit);
-        } catch (error) {
-            notice(error);
-        }
-    };
-    const addCard = (): void => {
-        const id = `new:${String(++nextId.current)}`;
-        setPending((now) => [...now, newCard(draft, id, session.data.staged().at(-1)?.key)]);
-        setOpen(id);
-    };
-    const removeCard = (id: string): void => {
-        const card = cards.find((each) => each.id === id);
-        if (card?.step !== null && card?.step !== undefined) {
-            try {
-                draft.removeStep(card.step.index);
-            } catch (error) {
-                notice(error);
-                return;
-            }
-        }
-        // Only a step card takes the written card behind it along; unfinished cards stay.
-        setPending((now) => now.filter((each) => each.id !== id && !(card !== undefined && writtenFor(each, card))));
-    };
-    const undo = (): void => {
-        draft.undo();
-        setMarked([]);
-    };
-    const { side } = draft;
-    const toggleSide = (): void => {
-        void draft.show(side === "after" ? "before" : "after");
-    };
-    const cancel = (): void => {
-        draft.dispose();
-        close();
-    };
-    const done = (): void => {
-        void commitWorkspace(store, session, draft).then((ok) => {
-            if (ok) {
-                close();
-            }
-        });
-    };
-    const frameMarked = (): void => {
-        const step = stepMark(openCard)?.step;
-        let ids = null;
-        if (marked.length > 0) {
-            ids = draft.preview().ids({ refs: marked });
-        } else if (step !== undefined) {
-            ids = draft.preview().ids({ step, bucket: "merged" });
-        }
-        if (ids !== null && ids.nodes.length > 0) {
-            void element?.zoomToNodes([...ids.nodes]);
-        }
-    };
-
-    const keys = (event: React.KeyboardEvent<HTMLElement>): void => {
-        const target = event.target as HTMLElement;
-        if (event.key === "Escape") {
-            if (
-                event.defaultPrevented ||
-                target.closest(SELF_CLOSING) !== null ||
-                target.matches("[aria-expanded=true]")
-            ) {
-                return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            cancel();
-            return;
-        }
-        if (isTypingTarget(target)) {
-            return;
-        }
-        const bound: readonly (readonly [string, () => void])[] = [
-            [WORKSPACE_UNDO_KEY, undo],
-            [JOIN_WORKSPACE_KEY, addCard],
-            [SIDE_KEY, toggleSide],
-        ];
-        const run = bound.find(([combo]) => matchesKey(event, combo))?.[1] ?? null;
-        if (run !== null) {
-            event.preventDefault();
-            event.stopPropagation();
-            run();
-        }
-    };
-
-    const { marks } = draft.preview();
-    // The key names each effect by the mark the preview draws for it (a ring, a dashed border, a
-    // dotted border), in the color it takes outside a card's own color.
-    const keyItems = [
-        { id: "merged", color: MERGED_COLOR, label: WORKSPACE_WORDS.nodesMerged, count: marks.merged },
-        { id: "new", color: NEW_COLOR, label: WORKSPACE_WORDS.nodesNew, count: marks.new },
-        { id: "untouched", color: UNTOUCHED_COLOR, label: WORKSPACE_WORDS.untouched, count: marks.untouched },
-    ];
-    // The table lists what the reader asked for, else the open card's values.
-    const listed = shows?.kind === "values" && !cards.some((card) => card.id === shows.card) ? null : shows;
-    const tableShows: TableShows | null =
-        listed ?? (openCard === undefined ? null : { kind: "values", card: openCard.id, only: "all" });
-
-    const items: CardListItem[] = cards.map((card, at) => {
-        const { result } = card;
-        return {
-            id: card.id,
-            title: cardTitle(session, card),
-            ...(colors ? { color: colorOf(at) } : {}),
-            summary: (
-                <Text size="xs" c="dimmed" truncate>
-                    {cardSummary(session, card)}
-                </Text>
-            ),
-            data: { "data-join-card": card.id },
-            children: (
-                <Stack gap={6}>
-                    <Text size="xs" fw={600}>
-                        {WORKSPACE_WORDS.matches}
-                    </Text>
-                    <MatchRow
-                        session={session}
-                        draft={draft}
-                        card={card}
-                        onChange={change}
-                        onFocusValues={() => {
-                            if (tableShows?.kind !== "values" || tableShows.card !== card.id) {
-                                setShows({ kind: "values", card: card.id, only: "all" });
-                            }
-                        }}
-                    />
-                    <Radio.Group
-                        size="xs"
-                        label={WORKSPACE_WORDS.result}
-                        value={result?.result ?? null}
-                        onChange={(value) => {
-                            const next = value === "merge" ? "merge" : "connect";
-                            change(card, card.picks, { ...(result ?? DEFAULT_RESULT), result: next });
-                        }}
-                    >
-                        <Group gap={8} mt={4}>
-                            {(["merge", "connect"] as const).map((each) => (
-                                <Group key={each} gap={4} wrap="nowrap">
-                                    <Radio
-                                        size="xs"
-                                        value={each}
-                                        label={each === "merge" ? WORKSPACE_WORDS.merge : WORKSPACE_WORDS.connect}
-                                        disabled={
-                                            pairOf(card.picks) === null ||
-                                            (each === "merge" && toPairOf(card.picks) !== null)
-                                        }
-                                    />
-                                    {card.guess === each && result === null ? (
-                                        <Badge size="xs" variant="light">
-                                            {WORKSPACE_WORDS.suggested}
-                                        </Badge>
-                                    ) : null}
-                                </Group>
-                            ))}
-                        </Group>
-                    </Radio.Group>
-                    {result === null ? null : (
-                        <Options session={session} card={card} result={result} onChange={change} onPatch={patch} />
-                    )}
-                    {card.step === null ? null : (
-                        <StepCounts
-                            step={card.step}
-                            onShow={(bucket) => {
-                                if (card.step !== null) {
-                                    setShows({ kind: "rows", step: card.step.index, bucket });
-                                }
-                            }}
-                        />
-                    )}
-                </Stack>
-            ),
-        };
-    });
-
-    return createPortal(
-        <>
-            <div className="sel-ws-scrim" aria-hidden />
-            <dialog // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- only catches keys bubbling from its own controls
-                ref={box}
-                open
-                aria-modal="true"
-                aria-labelledby={titleId}
-                tabIndex={-1}
-                className="sel-ws sel-modal jw-modal"
-                onKeyDown={keys}
-            >
-                <header className="sel-ws-head">
-                    <Text size="sm" fw={600} className="sel-ws-title" id={titleId}>
-                        {WORKSPACE_WORDS.title}
-                    </Text>
-                    {keyItems.map((each) => (
-                        <Group key={each.id} gap={4} wrap="nowrap" aria-label={`${each.label} ${String(each.count)}`}>
-                            <span
-                                className="jw-key-mark"
-                                data-mark={each.id}
-                                style={{ color: each.color }}
-                                aria-hidden
-                            />
-                            <Text size="xs">{`${each.label} ${formatNumber(each.count)}`}</Text>
-                        </Group>
-                    ))}
-                    {drawing ? (
-                        <Group gap={4} wrap="nowrap" data-drawing="">
-                            <Loader size={12} aria-hidden />
-                            <Text size="sm" c="dimmed" span>
-                                {WORKSPACE_WORDS.drawing}
-                            </Text>
-                        </Group>
-                    ) : null}
-                    <span className="sel-spacer" />
-                    <SegmentedControl
-                        size="xs"
-                        aria-label={WORKSPACE_WORDS.preview}
-                        value={colors ? "colors" : "styled"}
-                        data={[
-                            { value: "colors", label: WORKSPACE_WORDS.cardColors },
-                            { value: "styled", label: WORKSPACE_WORDS.styled },
-                        ]}
-                        onChange={(value) => {
-                            setColors(value === "colors");
-                        }}
-                    />
-                    <SegmentedControl
-                        size="xs"
-                        aria-label={PREVIEW_WORDS.beforeAfter}
-                        aria-keyshortcuts={ariaKey(SIDE_KEY)}
-                        value={side}
-                        data={[
-                            { value: "before", label: PREVIEW_WORDS.before },
-                            { value: "after", label: `${PREVIEW_WORDS.after} ${formatKey(SIDE_KEY)}` },
-                        ]}
-                        onChange={(value) => {
-                            void draft.show(value === "before" ? "before" : "after");
-                        }}
-                    />
-                    <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        aria-keyshortcuts={ariaKey(WORKSPACE_UNDO_KEY)}
-                        rightSection={<Kbd size="xs">{formatKey(WORKSPACE_UNDO_KEY)}</Kbd>}
-                        onClick={undo}
-                    >
-                        {WORKSPACE_WORDS.undo}
-                    </Button>
-                    <span className="sel-ws-gap" />
-                    <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        aria-keyshortcuts="Escape"
-                        rightSection={<Kbd size="xs">Esc</Kbd>}
-                        onClick={cancel}
-                    >
-                        {WORKSPACE_WORDS.cancel}
-                    </Button>
-                    <Button size="compact-xs" onClick={done}>
-                        {WORKSPACE_WORDS.done}
-                    </Button>
-                </header>
-                <div className="sel-ws-body">
-                    <div className="sel-ws-cards">
-                        <CardList
-                            label={WORKSPACE_WORDS.matches}
-                            items={items}
-                            autoFold
-                            folded={new Set(cards.map((card) => card.id).filter((id) => id !== openCard?.id))}
-                            onFoldedChange={(folded) => {
-                                // The card the reader just unfolded, else whichever is left open.
-                                const unfolded = cards.filter((card) => !folded.has(card.id));
-                                setOpen(
-                                    (unfolded.find((card) => card.id !== openCard?.id) ?? unfolded.at(0))?.id ?? null,
-                                );
-                                setMarked([]);
-                            }}
-                            onRemove={removeCard}
-                            add={
-                                <Button
-                                    size="compact-xs"
-                                    variant="subtle"
-                                    aria-keyshortcuts={ariaKey(JOIN_WORKSPACE_KEY)}
-                                    rightSection={<Kbd size="xs">{formatKey(JOIN_WORKSPACE_KEY)}</Kbd>}
-                                    onClick={addCard}
-                                >
-                                    {`+ ${WORKSPACE_WORDS.addJoin}`}
-                                </Button>
-                            }
-                        />
-                    </div>
-                    <div className="sel-ws-center" data-strip="">
-                        <div className="sel-ws-preview" />
-                        <Stack gap={4} className="jw-lower">
-                            <Group gap={6} justify="flex-end">
-                                <Button size="compact-xs" variant="subtle" onClick={frameMarked}>
-                                    {WORKSPACE_WORDS.frame}
-                                </Button>
-                            </Group>
-                            <TablePane
-                                session={session}
-                                draft={draft}
-                                shows={tableShows}
-                                cards={cards}
-                                onShows={setShows}
-                                onMark={setMarked}
-                            />
-                        </Stack>
-                    </div>
-                </div>
-            </dialog>
-        </>,
-        frame,
+    return opened === null || !live || frame === null ? null : (
+        <WorkspaceBody
+            session={session}
+            draft={opened.draft}
+            first={opened.first}
+            box={box}
+            frame={frame}
+            drawing={drawing}
+            version={version}
+            onCommitted={(changes) => {
+                changed.current = changes;
+            }}
+            onClose={() => {
+                store.set({ joinWorkspace: false });
+            }}
+        />
     );
 }
 
@@ -1269,5 +1208,10 @@ function JoinWorkspace({
 export function JoinWorkspaceHost(): React.JSX.Element | null {
     const { session } = useWorkspace();
     const opened = useWorkspaceState((state) => state.joinWorkspace);
-    return opened && session !== null && sourceStepsOn(session) ? <JoinWorkspace session={session} /> : null;
+    return opened !== false && session !== null && sourceStepsOn(session) ? (
+        // The owner asked for no key text in this workspace (#10394): its menus name keys in tooltips.
+        <KeysInTooltips.Provider value>
+            <JoinWorkspace session={session} how={opened} />
+        </KeysInTooltips.Provider>
+    ) : null;
 }

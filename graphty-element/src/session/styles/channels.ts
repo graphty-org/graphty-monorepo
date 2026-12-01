@@ -318,6 +318,9 @@ type NodeImageAutoSizeValue = NonNullable<NonNullable<NodeStyleConfig["image"]>[
 type NodeImageClipValue = NonNullable<NonNullable<NodeStyleConfig["image"]>["clip"]>;
 /** Which way a node's stripes follow one another. */
 type NodeStripeDirectionValue = NonNullable<NonNullable<NodeStyleConfig["stripes"]>["direction"]>;
+/** Whether a node's chart is drawn over its shape or in place of it (`node.chartPlace`). */
+type NodeChartPlaceValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["place"]>;
+
 /** What a node's chart draws (`node.chartKind`). */
 type NodeChartKindValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["kind"]>;
 /** How a curved edge is drawn through its bends (`edge.bendCurve`): corners rounded, or through the midpoints. */
@@ -384,6 +387,7 @@ export interface ChannelValues {
     "node.labelFont": string;
     "node.labelWeight": LabelWeightValue;
     "node.labelItalic": boolean;
+    "node.labelUnderline": boolean;
     "node.labelTextAlign": LabelTextAlign;
     "node.labelLocation": LabelLocation;
     "node.labelWrapWidth": number;
@@ -452,6 +456,7 @@ export interface ChannelValues {
     "node.planar": boolean;
     "node.zIndex": number;
     "node.drawOrder": number;
+    "node.onTop": boolean;
     "node.borderColor": ColorValue;
     "node.borderWidth": number;
     "node.borderScreenWidth": number;
@@ -549,6 +554,7 @@ export interface ChannelValues {
     "node.stripeSize": number;
     "node.stripeFrame": string;
     "node.chartKind": NodeChartKindValue;
+    "node.chartPlace": NodeChartPlaceValue;
     "node.chartValues": string;
     "node.chartColors": string;
     "node.chartMin": number;
@@ -730,6 +736,7 @@ export interface ChannelValues {
     "edge.labelFont": string;
     "edge.labelWeight": LabelWeightValue;
     "edge.labelItalic": boolean;
+    "edge.labelUnderline": boolean;
     "node.shaders": readonly ShaderUse[];
     "edge.shaders": readonly ShaderUse[];
     "edge.taper": number;
@@ -1197,6 +1204,9 @@ const NODE_STRIPE_DIRECTION_VALUES: readonly NodeStripeDirectionValue[] = ["down
 /** What a node's chart draws. */
 const NODE_CHART_KIND_VALUES: readonly NodeChartKindValue[] = ["bar", "stacked-bar", "line", "box", "cells"];
 
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_VALUES: readonly NodeChartPlaceValue[] = ["over", "replace"];
+
 const NODE_GROUP_CAVEAT =
     "How a group drawn round its members (a node other nodes name as their parent, with no box of its own) is " +
     "sized, as a Cytoscape.js compound parent is: its members' box, their labels counted with " +
@@ -1220,6 +1230,13 @@ const NODE_CHART_CAVEAT =
     "`node.chartGap` between them, both shares of that side. `node.chartLineWidth` is a line's and a " +
     "whisker's width, `node.chartBorderWidth` and `node.chartBorderColor` a bar's and a box's outline, and " +
     "`node.chartBackgroundColor` at `node.chartBackgroundOpacity` fills the plot box under the chart (unset, none).";
+
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_CAVEAT =
+    '`node.chartPlace` "over" (the default) draws the chart over the node\'s shape; "replace" draws it in place ' +
+    "of the shape: the node becomes a rectangle the size of the chart's box (`node.chartSize`, `node.chartWidth`, " +
+    "`node.chartHeight` times the node's size), filled in the node's color under the chart, and its border, halo " +
+    "and edge ends follow that rectangle. `node.chartOffsetX` / `-Y` are not used, since the chart is the node.";
 
 const NODE_PIE_CAVEAT =
     "A pie chart over the node's face: `node.pieColors` are CSS colors separated by spaces, one slice " +
@@ -1628,7 +1645,7 @@ function arrowMidChannels<End extends "MiddleHead" | "MiddleTail">(
 
 /** The label channels that write one field of a label style. */
 type LabelFieldChannel<Target extends "node" | "edge"> =
-    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
+    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
 
 /** The field of a label style each label field channel writes, by the channel's suffix. */
 const LABEL_FIELD_OF_SUFFIX = {
@@ -1638,6 +1655,7 @@ const LABEL_FIELD_OF_SUFFIX = {
     Font: "font",
     Weight: "weight",
     Italic: "italic",
+    Underline: "underline",
     WrapWidth: "wrapWidth",
     WrapTrailingSpace: "wrapTrailingSpace",
     WrapSkipEndSpace: "wrapSkipEndSpace",
@@ -1830,6 +1848,10 @@ function labelFieldChannels<Target extends "node" | "edge">(
         row("Font", "Font", { accepts: "text" }),
         row("Weight", "Weight", { accepts: "enum", values: LABEL_WEIGHT_VALUES }),
         row("Italic", "Italic", { accepts: "boolean" }),
+        row("Underline", "Underline", {
+            accepts: "boolean",
+            caveat: "A line drawn under the words, in their color, as long as each line of them.",
+        }),
         row("WrapWidth", "Wrap Width", { accepts: "number", min: 0 }),
         row("WrapTrailingSpace", "Wrap Trailing Space", { accepts: "boolean" }),
         row("WrapSkipEndSpace", "Wrap Skip End Space", { accepts: "boolean" }),
@@ -2180,7 +2202,7 @@ export function labelFieldOf(channel: Channel): { readonly into: Channel; readon
     }
 
     const match =
-        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|Box)$/.exec(
+        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|Underline|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|Box)$/.exec(
             channel,
         );
 
@@ -2911,6 +2933,21 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "node with none; a node with none is drawn as it always was. Only nodes at z-index 0 " +
             "are ordered, and 3D views draw by real depth and ignore it. Each distinct value is its " +
             "own source mesh, so a few levels keep instancing cheap.",
+    },
+    "node.onTop": {
+        channel: "node.onTop",
+        target: "node",
+        plainName: "Node On Top",
+        shortName: "On top",
+        group: "shape",
+        default: false,
+        accepts: "boolean",
+        stylePath: "shape.onTop",
+        renderable: true,
+        caveat:
+            "Draws the node after the rest of the graph, in front of every edge and every node " +
+            "without it, in 2D and 3D views alike, so edges meeting at it never cover it. Nodes " +
+            "with it are drawn among themselves by depth. Each value is its own source mesh.",
     },
     "node.borderColor": {
         channel: "node.borderColor",
@@ -3645,6 +3682,19 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         renderable: true,
         caveat: NODE_CHART_CAVEAT,
     },
+    "node.chartPlace": {
+        channel: "node.chartPlace",
+        target: "node",
+        plainName: "Node Chart Place",
+        shortName: "Chart place",
+        group: "shape",
+        default: "over",
+        accepts: "enum",
+        values: NODE_CHART_PLACE_VALUES,
+        stylePath: "chart.place",
+        renderable: true,
+        caveat: NODE_CHART_PLACE_CAVEAT,
+    },
     "node.chartValues": {
         channel: "node.chartValues",
         target: "node",
@@ -4126,7 +4176,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "Lengths are in the units of `node.size`, a line's `text` in label markup. Drawn in place of the " +
             "label's words, in the label's font: each cell's outline a line in the border's color " +
             "(`node.shapeLineWidth` wide, else the cell's border), each text line in its place. With " +
-            "`node.labelFit` the table is the label's box the node grows round.",
+            "`node.labelFit` the table is the label's box the node grows round; without it the table is drawn at its own " +
+            "size, and a table giving `shrinkToNode: true` is drawn smaller, words and all, to fit inside the node.",
     },
     "node.shapeLineWidth": {
         channel: "node.shapeLineWidth",

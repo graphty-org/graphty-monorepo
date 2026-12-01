@@ -558,6 +558,72 @@ describe("OrbitCameraController", () => {
                 assert.isBelow(centeringWork.outlined, (count * 8 * 2) / 20);
             });
 
+            test("a moving graph's fit does the same work whatever the node count (issue #10154)", async () => {
+                await assertScalesLinearly(
+                    (count) => {
+                        const { spots, min, max } = ball(count);
+                        centeringWork.walked = 0;
+                        centeringWork.outlined = 0;
+                        centeringWork.corners = 0;
+                        controller.zoomToBoundingBox(min, max, spots, true);
+                        return centeringWork.walked + centeringWork.outlined + centeringWork.corners;
+                    },
+                    { sizes: [2_000, 8_000], growth: "constant", counter: "nodes and corners walked" },
+                );
+            });
+
+            test("the fit a moving graph settles on is the one it gets without moving first", () => {
+                const { spots, min, max } = shaped("blobs", 3_000, 10154);
+                controller.zoomToBoundingBox(min, max, spots);
+                const settled = [...controller.pivot.position.asArray(), controller.cameraDistance];
+
+                controller.zoomToBoundingBox(min, max, spots, true);
+                // the same distance while moving; the drawing is centered on its box instead
+                assert.strictEqual(controller.cameraDistance, settled[3]);
+                controller.zoomToBoundingBox(min, max, spots);
+                assert.deepEqual([...controller.pivot.position.asArray(), controller.cameraDistance], settled);
+            });
+
+            test("a flat layout seen face on outlines its rim only, and frames as before (issue #10638)", () => {
+                // Every node of a grid or a circle seen face on lies on the near and far edges of the polygon the
+                // prune finds, and keeping them all outlined every corner of every node: 1,600,000 at 100,000 nodes.
+                // The fits are the ones framed before, when every corner was outlined.
+                const count = 100_000;
+                const side = Math.ceil(Math.sqrt(count));
+                const flats = {
+                    grid: {
+                        at: (i: number) => new Vector3((i % side) * 2, Math.floor(i / side) * 2, 0),
+                        fit: [316, 315, 0, 784.0640571984563],
+                    },
+                    ring: {
+                        at: (i: number) =>
+                            new Vector3(
+                                Math.cos((i / count) * 2 * Math.PI) * 500,
+                                Math.sin((i / count) * 2 * Math.PI) * 500,
+                                0,
+                            ),
+                        fit: [-2.842170943040401e-14, -2.842170943040401e-14, 0, 1243.5085122910536],
+                    },
+                };
+                for (const [name, { at, fit }] of Object.entries(flats)) {
+                    const spots: FramingSpot[] = [];
+                    const min = new Vector3(Infinity, Infinity, Infinity);
+                    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+                    for (let i = 0; i < count; i++) {
+                        const pos = at(i);
+                        spots.push({ pos, half: 0.5 });
+                        min.minimizeInPlace(pos.subtractFromFloats(0.5, 0.5, 0.5));
+                        max.maximizeInPlace(pos.add(new Vector3(0.5, 0.5, 0.5)));
+                    }
+
+                    centeringWork.outlined = 0;
+                    controller.zoomToBoundingBox(min, max, spots);
+                    assert.deepEqual([...controller.pivot.position.asArray(), controller.cameraDistance], fit, name);
+                    // the rim: the grid's two outer columns on each axis, the circle's few extremes
+                    assert.isBelow(centeringWork.outlined, 16 * 4 * side, name);
+                }
+            });
+
             test("nodes well inside the others change the fit not at all", () => {
                 const { spots, min, max } = ball(500);
                 controller.zoomToBoundingBox(min, max, spots);

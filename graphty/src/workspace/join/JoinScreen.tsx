@@ -1,8 +1,8 @@
 import "./join.css";
 
-import { DataTable, type DataTableColumn, EntityChip, SegmentedControl } from "@graphty/compact-mantine";
+import { DataTable, type DataTableColumn, EntityChip } from "@graphty/compact-mantine";
 import type { GraphSession, JoinChoices, JoinReport, JoinRowFate } from "@graphty/graphty-element/session";
-import { Badge, Button, Checkbox, HoverCard, Menu } from "@mantine/core";
+import { Badge, Button, Checkbox, Menu, Select, Tabs, Tooltip } from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -10,6 +10,7 @@ import { GLYPHS } from "../glyphs";
 import { formatNumber } from "../inspector/words";
 import { errorWords } from "../project/words";
 import { TABLE_EVENTS, useSessionEvents } from "../sessionEvents";
+import type { WorkspaceState } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { columnChoices, headerIconsLabel, type RecordKind, type TableColumnChoice } from "../table/columns";
 import { HeaderIcons } from "../table/HeaderCell";
@@ -69,15 +70,25 @@ const CLASH_RULES = [
 ] as const;
 
 /**
- * Whether a key went to an open menu or dropdown, which keeps its own Esc: focus is in the menu,
- * or on a dropdown's field while it reads expanded.
+ * The clash rule in effect, in words.
+ * @param rule - the rule.
+ * @returns its words.
+ */
+function clashWords(rule: string): string {
+    return CLASH_RULES.find((each) => each.value === rule)?.label ?? rule;
+}
+
+/**
+ * Whether a key went to an open menu, dropdown or pop-over, which keeps its own Esc: focus is in
+ * the menu or the Match options pop-over, or on a dropdown's field while it reads expanded.
  * @param target - the key's target.
  * @returns true when an open menu or dropdown has it.
  */
 function inOpenPopup(target: EventTarget | null): boolean {
     return (
         target instanceof Element &&
-        (target.closest('[role="menu"], [role="listbox"]') !== null || target.getAttribute("aria-expanded") === "true")
+        (target.closest('[role="menu"], [role="listbox"], [role="dialog"]') !== null ||
+            target.getAttribute("aria-expanded") === "true")
     );
 }
 
@@ -160,19 +171,30 @@ function reportOf(subject: JoinSubject, choices: JoinChoices): JoinReport | stri
     }
 }
 
+/** The act tabs' words: short, as a strip of words reads. The button says the act in full. */
+const HOW_TABS: Readonly<Record<JoinHow, string>> = {
+    join: "Join",
+    rows: "Add rows",
+    replace: "Replace",
+    separate: "Separate graph",
+};
+
 /**
- * The top bar's Join button: its choice runs; the caret picks another.
+ * The top bar's acts: a tab strip of what the file can do (Join, Add rows, Replace, Separate
+ * graph; only Join shows the Match row and the counts), the source Replace replaces when it can
+ * replace more than one, and one button that does the act in effect.
  * @param props - Component props
- * @param props.how - the choice now
- * @param props.hows - the choices offered
- * @param props.onHow - takes another choice
- * @param props.onRun - runs the choice
+ * @param props.how - the act now
+ * @param props.hows - the acts offered
+ * @param props.onHow - takes another act
+ * @param props.onRun - does the act
  * @param props.disabled - whether the join cannot run now
- * @param props.targets - the sources Replace data can replace
+ * @param props.targets - the sources Replace can replace
  * @param props.target - the one picked, if any
- * @returns the button
+ * @param props.onTarget - picks another
+ * @returns the strip and the button
  */
-function JoinButton({
+function JoinActs({
     how,
     hows,
     onHow,
@@ -180,19 +202,56 @@ function JoinButton({
     disabled,
     targets,
     target,
+    onTarget,
 }: Readonly<{
     how: JoinHow;
     hows: readonly JoinHow[];
-    onHow: (how: JoinHow, target?: ReplaceTarget) => void;
+    onHow: (how: JoinHow) => void;
     onRun: (how: JoinHow, target: ReplaceTarget | undefined) => void;
     disabled: boolean;
     targets: readonly ReplaceTarget[];
     target: ReplaceTarget | undefined;
+    onTarget: (target: ReplaceTarget) => void;
 }>): React.JSX.Element {
-    const words = (each: JoinHow, to?: ReplaceTarget): string =>
-        each === "replace" && to !== undefined ? `Replace ${to.name}` : HOW_WORDS[each];
+    const words = how === "replace" && target !== undefined ? `Replace ${target.name}` : HOW_WORDS[how];
     return (
-        <Button.Group>
+        <>
+            {hows.length > 1 ? (
+                <Tabs
+                    value={how}
+                    onChange={(value) => {
+                        const next = hows.find((each) => each === value);
+                        if (next !== undefined) {
+                            onHow(next);
+                        }
+                    }}
+                >
+                    <Tabs.List aria-label="Join as">
+                        {hows.map((each) => (
+                            <Tabs.Tab key={each} value={each}>
+                                {HOW_TABS[each]}
+                            </Tabs.Tab>
+                        ))}
+                    </Tabs.List>
+                </Tabs>
+            ) : null}
+            {how === "replace" && targets.length > 1 ? (
+                <Select
+                    size="xs"
+                    w={180}
+                    aria-label="Source to replace"
+                    placeholder="Source"
+                    data={targets.map((each) => ({ value: each.key, label: each.name }))}
+                    value={target?.key ?? null}
+                    allowDeselect={false}
+                    onChange={(value) => {
+                        const picked = targets.find((each) => each.key === value);
+                        if (picked !== undefined) {
+                            onTarget(picked);
+                        }
+                    }}
+                />
+            ) : null}
             <Button
                 size="xs"
                 data-autofocus
@@ -201,37 +260,9 @@ function JoinButton({
                 }}
                 disabled={(disabled && how === "join") || (how === "replace" && target === undefined)}
             >
-                {words(how, target)}
+                {words}
             </Button>
-            {hows.length > 1 ? (
-                <Menu position="bottom-end" withinPortal>
-                    <Menu.Target>
-                        <Button size="xs" px={4} aria-label="Join choices">
-                            <GLYPHS.expand size={14} aria-hidden />
-                        </Button>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                        {hows.flatMap((each) =>
-                            // Replace data asks which source: one item per source it can replace.
-                            (each === "replace" ? targets : [undefined]).map((to) => (
-                                <Menu.Item
-                                    key={to === undefined ? each : `${each}:${to.key}`}
-                                    aria-checked={each === how && to?.key === target?.key}
-                                    leftSection={to === undefined ? undefined : <GLYPHS.data size={14} aria-hidden />}
-                                    // Choosing an act from the menu does it, as the button would.
-                                    onClick={() => {
-                                        onHow(each, to);
-                                        onRun(each, to);
-                                    }}
-                                >
-                                    {words(each, to)}
-                                </Menu.Item>
-                            )),
-                        )}
-                    </Menu.Dropdown>
-                </Menu>
-            ) : null}
-        </Button.Group>
+        </>
     );
 }
 
@@ -247,8 +278,8 @@ interface IncomingTableProps {
 
 /**
  * The incoming file's table: its graph match first, then each column with its include box, its
- * key icon, its clash icon (hover: Keep, Overwrite, Keep both) and a menu holding the same, plus
- * Match on this.
+ * key icon, its clash mark (its tooltip names the rule in effect) and a menu holding Match on
+ * this and the clash rule (Keep, Overwrite, Keep both).
  * @param props - Component props
  * @param props.subject - The table
  * @param props.rows - Its rows, narrowed by a count chip
@@ -325,32 +356,19 @@ function IncomingTable({
             headerEnd: (
                 <span className="jn-th-end">
                     {clashes.has(column) && brought.has(column) ? (
-                        <HoverCard openDelay={100} closeDelay={250} position="bottom-end" shadow="md">
-                            <HoverCard.Target>
-                                <span // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a glyph inside a hover target, named by aria-label; an <img> cannot hold the icon component
-                                    className="jn-clash"
-                                    role="img"
-                                    aria-label={`${column} is in the graph`}
-                                >
-                                    <GLYPHS.join size={14} aria-hidden />
-                                </span>
-                            </HoverCard.Target>
-                            <HoverCard.Dropdown>
-                                <SegmentedControl
-                                    size="xs"
-                                    aria-label={`When ${column} is in the graph`}
-                                    data={[...CLASH_RULES]}
-                                    value={rule}
-                                    onChange={(value) => {
-                                        setClash(column, value as "keep" | "overwrite" | "both");
-                                    }}
-                                />
-                            </HoverCard.Dropdown>
-                        </HoverCard>
+                        <Tooltip label={`${column} is in the graph: ${clashWords(rule)}`}>
+                            <span // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a glyph named by aria-label; an <img> cannot hold the icon component
+                                className="jn-clash"
+                                role="img"
+                                aria-label={`${column} is in the graph: ${clashWords(rule)}`}
+                            >
+                                <GLYPHS.join size={14} aria-hidden />
+                            </span>
+                        </Tooltip>
                     ) : null}
                     {isKey ? null : (
-                        // Out of the tab order like every header control (the grid has one tab
-                        // stop); the header's menu holds the same box: Alt+ArrowDown, Include.
+                        // The one way to bring a column in or leave it out. Out of the tab order like
+                        // every header control: the grid's header cells reach it from the keyboard.
                         <Checkbox
                             size="xs"
                             tabIndex={-1}
@@ -389,19 +407,6 @@ function IncomingTable({
                             }}
                         >
                             Match on this
-                        </Menu.Item>
-                    )}
-                    {isKey ? null : (
-                        <Menu.Item
-                            aria-checked={brought.has(column)}
-                            leftSection={
-                                <Checkbox size="xs" tabIndex={-1} readOnly checked={brought.has(column)} aria-hidden />
-                            }
-                            onClick={() => {
-                                setInclude(column, !brought.has(column));
-                            }}
-                        >
-                            Include
                         </Menu.Item>
                     )}
                     {clashes.has(column) && brought.has(column) ? (
@@ -460,6 +465,7 @@ interface GraphTableProps {
  * @returns The table
  */
 function GraphTable({ session, kind, choices, onChange, only, height }: Readonly<GraphTableProps>): React.JSX.Element {
+    // on reload: fresh: pointer: a column sorted for a look
     const [sort, setSort] = useState<{ id: string; desc: boolean } | null>(null);
     const columns = columnChoices(session, kind).filter(
         (column) => column.hidden !== true && column.group !== "result",
@@ -524,20 +530,50 @@ function GraphTable({ session, kind, choices, onChange, only, height }: Readonly
 function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session: GraphSession }>): React.JSX.Element {
     const workspace = useWorkspace();
     useSessionEvents(session, TABLE_EVENTS);
-    const [choices, setChoices] = useState<JoinChoices>(subject.initial);
-    const [how, setHow] = useState<JoinHow>(subject.how);
+    // What the reader chose is kept in the workspace's joinDraft as it changes, and read back as
+    // the screen opens on the same table, so a reload reopens the join as the reader left it.
+    const draftKey = subject.edit ?? subject.name;
+    const keptDraft = (): WorkspaceState["joinDraft"] => {
+        const kept = workspace.store.get().joinDraft;
+        return kept?.subject === draftKey ? kept : null;
+    };
+    // on reload: fresh: derived: read from the kept joinDraft as the screen opens
+    const [choices, setChoices] = useState<JoinChoices>(() => keptDraft()?.choices ?? subject.initial);
+    // on reload: fresh: derived: read from the kept joinDraft as the screen opens
+    const [how, setHow] = useState<JoinHow>(() => keptDraft()?.how ?? subject.how);
+    // on reload: fresh: pointer: a count chip narrowing the rows for a look
     const [chosenShow, setShow] = useState<JoinShow>(null);
     const chipsId = useId();
+    // on reload: fresh: read: read again from the table
     const [rows, setRows] = useState<readonly Readonly<Record<string, unknown>>[]>([]);
+    // on reload: fresh: in flight: a join under way
     const [busy, setBusy] = useState(false);
     const graph = useElementSize();
     const incoming = useElementSize();
     const screenRef = useRef<HTMLElement>(null);
     const targets = replaceTargets(workspace);
     // Replace data names the source it replaces: the one the file matches; with one there is nothing to pick.
-    const [target, setTarget] = useState<ReplaceTarget | undefined>(
-        targets.find((each) => each.key === subject.matches) ?? (targets.length === 1 ? targets[0] : undefined),
-    );
+    // on reload: fresh: derived: read from the kept joinDraft as the screen opens
+    const [target, setTarget] = useState<ReplaceTarget | undefined>(() => {
+        const kept = keptDraft()?.target;
+        return (
+            targets.find((each) => each.key === (kept ?? subject.matches)) ??
+            (targets.length === 1 ? targets[0] : undefined)
+        );
+    });
+    // Kept once the reader changes something: a screen opened and left as it was keeps nothing.
+    const changed = useRef(false);
+    const choose = (next: JoinChoices): void => {
+        changed.current = true;
+        setChoices(next);
+    };
+    useEffect(() => {
+        if (changed.current) {
+            workspace.store.set({
+                joinDraft: { subject: draftKey, choices, how, target: target?.key ?? null },
+            });
+        }
+    }, [workspace.store, draftKey, choices, how, target]);
     // The screen takes focus as it opens, on its Join button, so Esc and Tab work in it at once.
     useEffect(() => {
         const screenEl = screenRef.current;
@@ -630,17 +666,19 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
                     </Badge>
                 ))}
                 <span className="jn-spacer" />
-                <JoinButton
+                <JoinActs
                     how={how}
                     hows={hows}
-                    onHow={(next, to) => {
+                    onHow={(next) => {
+                        changed.current = true;
                         setHow(next);
-                        if (to !== undefined) {
-                            setTarget(to);
-                        }
                     }}
                     targets={targets}
                     target={target}
+                    onTarget={(to) => {
+                        changed.current = true;
+                        setTarget(to);
+                    }}
                     disabled={counts === null || busy}
                     onRun={(runHow, runTarget) => {
                         if (
@@ -675,7 +713,7 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
                         columns={subject.columns}
                         graphPaths={graphPaths}
                         mappings={mappings}
-                        onChange={setChoices}
+                        onChange={choose}
                         extra={{
                             ignoringCase: counts?.extraIgnoringCase ?? 0,
                             ignoringSpaces: counts?.extraIgnoringSpaces ?? 0,
@@ -694,12 +732,12 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
                             id={chipsId}
                             report={counts}
                             choices={choices}
-                            onChange={setChoices}
+                            onChange={choose}
                             show={show}
                             onShow={setShow}
                             repeatedIgnored={choices.ignore?.includes("repeatedKeys") === true}
                             onIgnoreRepeated={() => {
-                                setChoices({ ...choices, ignore: [...(choices.ignore ?? []), "repeatedKeys"] });
+                                choose({ ...choices, ignore: [...(choices.ignore ?? []), "repeatedKeys"] });
                             }}
                         />
                     )}
@@ -719,7 +757,7 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
                             session={session}
                             kind={kind}
                             choices={choices}
-                            onChange={setChoices}
+                            onChange={choose}
                             only={show === "without-value" ? (counts?.withoutValueIds ?? null) : matchedIds}
                             height={Math.max(MIN_TABLE_HEIGHT, graph.height)}
                         />
@@ -736,7 +774,7 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
                             rows={shown}
                             choices={choices}
                             report={counts}
-                            onChange={setChoices}
+                            onChange={choose}
                             height={Math.max(MIN_TABLE_HEIGHT, incoming.height)}
                         />
                     </div>

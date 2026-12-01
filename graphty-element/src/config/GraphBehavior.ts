@@ -205,9 +205,22 @@ const CameraBehaviorOpts = z
          * framing or `zoomToFit()` left it, so the picture is the same whenever the resize lands --
          * for a page whose own panels open beside the canvas and shrink it. A camera the reader
          * zoomed, turned or panned, or that was placed with `setCameraState`, is never moved; the
-         * next load or layout hands framing back. Nothing happens with `autoFrame` off.
+         * next load or layout hands framing back. While a draft drawn with
+         * `display(true, { keepCamera: true })` is shown, the box the camera last framed is framed
+         * again for the new canvas, without the draft's adds. Nothing happens with `autoFrame` off.
          */
         refitOnResize: z.boolean().default(false),
+        /**
+         * Whether nodes are hovered while the reader drags the camera (an orbit or a pan started on
+         * the canvas, by a mouse button or a touch).
+         *
+         * ON BY DEFAULT, so a drag hovers every node the pointer crosses, as it always has. Off, a
+         * camera drag hovers nothing: the hovered node stays as it was, no tooltip opens and no
+         * `node-hover` fires until the drag ends, and then the node under the pointer is hovered at
+         * once, without another move. Dragging a node is not a camera drag and is not affected. An
+         * edge is never hovered during any drag.
+         */
+        hoverWhileDragging: z.boolean().default(true),
     })
     .prefault({});
 

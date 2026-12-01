@@ -155,6 +155,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     name: "Chart",
                     main: ["node.chartKind", "node.chartValues", "node.chartColors"],
                     tail: [
+                        "node.chartPlace",
                         "node.chartMin",
                         "node.chartMax",
                         "node.chartHorizontal",
@@ -243,6 +244,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         Type: [
                             "node.labelWeight",
                             "node.labelItalic",
+                            "node.labelUnderline",
                             "node.labelLetterSize",
                             "node.labelLineHeight",
                             "node.labelLineBox",
@@ -378,7 +380,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
             id: "order",
             title: "Order and groups",
             items: [
-                { id: "order", name: "Order", tail: ["node.zIndex", "node.drawOrder"] },
+                { id: "order", name: "Order", tail: ["node.zIndex", "node.drawOrder", "node.onTop"] },
                 {
                     id: "group",
                     name: "Group",
@@ -527,6 +529,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         Type: [
                             "edge.labelWeight",
                             "edge.labelItalic",
+                            "edge.labelUnderline",
                             "edge.labelLetterSize",
                             "edge.labelLineHeight",
                             "edge.labelLineBox",

@@ -5,7 +5,7 @@
  * (`project.describe`, `project.inspect`, the save and open reports); the words are the app's.
  */
 
-import { ModalFooter, pickFiles, SegmentedControl, ToggleIconButton } from "@graphty/compact-mantine";
+import { FileSource, ModalFooter, SegmentedControl } from "@graphty/compact-mantine";
 import {
     DOCUMENT_SECTIONS,
     type DocumentSection,
@@ -22,11 +22,11 @@ import {
     Alert,
     Badge,
     Button,
-    Checkbox,
     Group,
+    Input,
     Modal,
+    MultiSelect,
     Select,
-    SimpleGrid,
     Stack,
     Switch,
     Table,
@@ -34,10 +34,11 @@ import {
 } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
-import { GLYPHS } from "../glyphs";
-import type { WorkspaceStore } from "../state/store";
+import { useSessionEvents } from "../sessionEvents";
+import type { WorkspaceState, WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import type { saveProjectAsV2 } from "./actions";
+import { type AdvancedGroup, AdvancedModal } from "./AdvancedModal";
 import { NameField } from "./NameField";
 import { OPEN_V2_DIALOG, openQuestion, REPORT_V2_DIALOG, shownReport } from "./saveV2";
 import {
@@ -49,6 +50,7 @@ import {
     refreshFailedWords,
     refusedWords,
     type ReportLine,
+    type SavePreset,
     savePresets,
     SECTION_LABELS,
     sectionSummary,
@@ -57,54 +59,78 @@ import {
 
 const SECONDARY = "var(--cm-text-secondary)";
 
+/** A preset's value in the Sections list, apart from the sections' own. */
+const PRESET = "preset:";
+
 /**
- * One checkbox per section, each with what it holds.
+ * The sections, as one drop-down of many: each with what it holds, and for Save as the presets
+ * first, a pick of one choosing its sections.
  * @param props - Component props
  * @param props.sections - the sections to list, with what graphty-element said each holds.
- * @param props.chosen - the sections checked.
+ * @param props.chosen - the sections chosen.
  * @param props.onChange - takes the new choice.
  * @param props.summary - a section's line, when not its plain summary.
- * @returns the list.
+ * @param props.presets - the presets listed first, if any.
+ * @returns the field.
  */
-function SectionChecks({
+function SectionsField({
     sections,
     chosen,
     onChange,
     summary = sectionSummary,
+    presets = [],
 }: Readonly<{
     sections: readonly DocumentSectionFacts[];
     chosen: readonly DocumentSection[];
     onChange: (next: DocumentSection[]) => void;
     summary?: (facts: DocumentSectionFacts) => string;
+    presets?: readonly SavePreset[];
 }>): React.JSX.Element {
+    const sectionItems = sections.map((facts) => ({ value: facts.section, label: SECTION_LABELS[facts.section] }));
+    const data =
+        presets.length === 0
+            ? sectionItems
+            : [
+                  {
+                      group: "Presets",
+                      items: presets.map(({ value, label }) => ({ value: `${PRESET}${value}`, label })),
+                  },
+                  { group: "Sections", items: sectionItems },
+              ];
     return (
-        <Checkbox.Group
+        <MultiSelect
             label="Sections"
+            data={data}
             value={[...chosen]}
-            onChange={(next) => {
-                onChange(DOCUMENT_SECTIONS.filter((section) => next.includes(section)));
+            renderOption={({ option }) => {
+                const facts = sections.find((each) => each.section === option.value);
+                return facts === undefined ? (
+                    option.label
+                ) : (
+                    <Stack gap={0}>
+                        <Group gap={6}>
+                            {option.label}
+                            {facts.held === undefined ? null : (
+                                <Badge size="xs" color="yellow" variant="light">
+                                    Held
+                                </Badge>
+                            )}
+                        </Group>
+                        <Text size="xs" c={SECONDARY}>
+                            {summary(facts)}
+                        </Text>
+                    </Stack>
+                );
             }}
-        >
-            <SimpleGrid cols={2} spacing="sm" verticalSpacing={6} mt={4}>
-                {sections.map((facts) => (
-                    <Checkbox
-                        key={facts.section}
-                        value={facts.section}
-                        label={
-                            <Group gap={6}>
-                                {SECTION_LABELS[facts.section]}
-                                {facts.held === undefined ? null : (
-                                    <Badge size="xs" color="yellow" variant="light">
-                                        Held
-                                    </Badge>
-                                )}
-                            </Group>
-                        }
-                        description={summary(facts)}
-                    />
-                ))}
-            </SimpleGrid>
-        </Checkbox.Group>
+            onChange={(next) => {
+                const preset = presets.find((each) => next.includes(`${PRESET}${each.value}`));
+                onChange(
+                    preset === undefined
+                        ? DOCUMENT_SECTIONS.filter((section) => next.includes(section))
+                        : [...preset.sections],
+                );
+            }}
+        />
     );
 }
 
@@ -127,6 +153,7 @@ export function ReportTable({
     onRefresh?: (source: string) => Promise<string | null>;
 }>): React.JSX.Element {
     // Each refreshed source: running, done, or why it failed.
+    // on reload: fresh: in flight: refreshes under way in a report, which a reload does not reopen
     const [refreshed, setRefreshed] = useState<ReadonlyMap<string, RefreshState>>(new Map());
     const refreshes = onRefresh !== undefined && lines.some((line) => line.refresh !== undefined);
     const refresh = (source: string): void => {
@@ -181,34 +208,6 @@ export function ReportTable({
 }
 
 /**
- * A row with a name, a detail line under it and a control at its end.
- * @param props - Component props
- * @param props.name - the row's name.
- * @param props.detail - the line under it.
- * @param props.children - the control.
- * @returns the row.
- */
-function ChoiceRow({
-    name,
-    detail,
-    children,
-}: Readonly<{ name: string; detail: string; children: React.ReactNode }>): React.JSX.Element {
-    return (
-        <Group justify="space-between" wrap="nowrap">
-            <Stack gap={0} style={{ minWidth: 0 }}>
-                <Text size="sm" truncate>
-                    {name}
-                </Text>
-                <Text size="xs" c={SECONDARY}>
-                    {detail}
-                </Text>
-            </Stack>
-            {children}
-        </Group>
-    );
-}
-
-/**
  * The file's form: a full file, or a section file, which only one section can be.
  * @param props - Component props
  * @param props.sectionFile - whether a section file is chosen.
@@ -226,104 +225,154 @@ export function FileForm({
     onChange: (form: "full" | "section") => void;
 }>): React.JSX.Element {
     return (
+        <Input.Wrapper label="File">
+            <SegmentedControl
+                value={sectionFile ? "section" : "full"}
+                data={[
+                    { value: "full", label: "Full file" },
+                    { value: "section", label: "Section file", disabled: !oneSection },
+                ]}
+                onChange={(value) => {
+                    onChange(value === "section" ? "section" : "full");
+                }}
+            />
+        </Input.Wrapper>
+    );
+}
+
+/** How every source is kept: one choice, with "..." for each source's own. */
+type Keep = "copy" | "reference";
+
+/**
+ * Copy or Reference, as grouped buttons named by the label around them.
+ * @param props - Component props
+ * @param props.value - the choice now.
+ * @param props.referable - whether Reference can be chosen.
+ * @param props.onChange - takes how the source is kept.
+ * @returns the control.
+ */
+function KeepChoice({
+    value,
+    referable,
+    onChange,
+}: Readonly<{ value: Keep; referable: boolean; onChange: (kept: SourceStorage) => void }>): React.JSX.Element {
+    return (
         <SegmentedControl
-            label="File"
-            value={sectionFile ? "section" : "full"}
+            value={value}
             data={[
-                { value: "full", label: "Full file" },
-                { value: "section", label: "Section file", disabled: !oneSection },
+                { value: "copy", label: "Copy" },
+                { value: "reference", label: "Reference", disabled: !referable },
             ]}
-            onChange={(value) => {
-                onChange(value === "section" ? "section" : "full");
+            onChange={(next) => {
+                onChange(next === "reference" ? "referenced" : "embedded");
             }}
         />
     );
 }
 
-/** How every source is kept: one choice, with a gear for each source's own. */
-type Keep = "copy" | "reference";
+/** What the sources' controls are given. */
+type SourcesProps = Readonly<{
+    /** What graphty-element said of each source. */
+    sources: readonly ProjectSourceChoice[];
+    /** Each source's choice, by record id. */
+    storage: Readonly<Record<string, SourceStorage>>;
+    /** Takes the new choices. */
+    onChange: (next: Record<string, SourceStorage>) => void;
+}>;
 
 /**
- * The sources' copy or reference choice: one switch for all, and a gear listing each source with
- * its own choice; a source graphty-element says cannot be referenced stays a copy, with why.
+ * The sources' copy or reference choice, one for all; a source graphty-element says cannot be
+ * referenced stays a copy, and a lone source says why.
  * @param props - Component props
  * @param props.sources - what graphty-element said of each source.
  * @param props.storage - each source's choice, by record id.
  * @param props.onChange - takes the new choices.
  * @returns the control.
  */
-function SourcesChoice({
-    sources,
-    storage,
-    onChange,
-}: Readonly<{
-    sources: readonly ProjectSourceChoice[];
-    storage: Readonly<Record<string, SourceStorage>>;
-    onChange: (next: Record<string, SourceStorage>) => void;
-}>): React.JSX.Element {
-    const [each, setEach] = useState(false);
+function SourcesChoice({ sources, storage, onChange }: SourcesProps): React.JSX.Element {
     const referable = sources.filter((source) => source.referable);
     const all: Keep =
         referable.length > 0 && referable.every((source) => storage[source.id] === "referenced") ? "reference" : "copy";
+    // One source has no "..." of its own: why it cannot be referenced is said here.
+    const only = sources.length === 1 ? sources[0] : undefined;
     return (
-        <Stack gap={6}>
-            <Text size="sm" fw={500}>
-                Sources
-            </Text>
-            <Group gap="xs" wrap="nowrap" align="flex-end">
-                <SegmentedControl
-                    size="xs"
-                    label="Sources"
-                    value={all}
-                    data={[
-                        { value: "copy", label: "Copy" },
-                        { value: "reference", label: "Reference", disabled: referable.length === 0 },
-                    ]}
-                    onChange={(value) => {
-                        const kept: SourceStorage = value === "reference" ? "referenced" : "embedded";
-                        onChange({ ...storage, ...Object.fromEntries(referable.map((source) => [source.id, kept])) });
-                    }}
-                />
-                <ToggleIconButton
-                    label="Each source"
-                    icon={<GLYPHS.settings size={14} aria-hidden />}
-                    checked={each}
-                    onChange={setEach}
-                />
-            </Group>
-            {each
-                ? sources.map((source) => {
-                      const refused = refusedWords(source);
-                      const name = source.kind === "reader" ? "Your changes" : source.name;
-                      return (
-                          <ChoiceRow
-                              key={source.id}
-                              name={name}
-                              detail={
-                                  refused === undefined ? sourceDetail(source) : `${sourceDetail(source)} . ${refused}`
-                              }
-                          >
-                              <SegmentedControl
-                                  size="xs"
-                                  label={`Keep ${name}`}
-                                  value={storage[source.id] === "referenced" ? "reference" : "copy"}
-                                  data={[
-                                      { value: "copy", label: "Copy" },
-                                      { value: "reference", label: "Reference", disabled: !source.referable },
-                                  ]}
-                                  onChange={(value) => {
-                                      onChange({
-                                          ...storage,
-                                          [source.id]: value === "reference" ? "referenced" : "embedded",
-                                      });
-                                  }}
-                              />
-                          </ChoiceRow>
-                      );
-                  })
-                : null}
+        <Input.Wrapper label="Sources" description={only === undefined ? undefined : refusedWords(only)}>
+            <KeepChoice
+                value={all}
+                referable={referable.length > 0}
+                onChange={(kept) => {
+                    onChange({ ...storage, ...Object.fromEntries(referable.map((source) => [source.id, kept])) });
+                }}
+            />
+        </Input.Wrapper>
+    );
+}
+
+/**
+ * Each source's own copy or reference choice, one line each, its name the label above: the
+ * pop-over beside Save as. A source graphty-element says cannot be referenced says why.
+ * @param props - Component props
+ * @param props.sources - what graphty-element said of each source.
+ * @param props.storage - each source's choice, by record id.
+ * @param props.onChange - takes the new choices.
+ * @returns the lines.
+ */
+function EachSource({ sources, storage, onChange }: SourcesProps): React.JSX.Element {
+    return (
+        <Stack gap="sm">
+            {sources.map((source) => {
+                const refused = refusedWords(source);
+                return (
+                    <Input.Wrapper
+                        key={source.id}
+                        label={source.kind === "reader" ? "Your changes" : source.name}
+                        description={
+                            refused === undefined ? sourceDetail(source) : `${sourceDetail(source)} . ${refused}`
+                        }
+                    >
+                        <KeepChoice
+                            value={storage[source.id] === "referenced" ? "reference" : "copy"}
+                            referable={source.referable}
+                            onChange={(kept) => {
+                                onChange({ ...storage, [source.id]: kept });
+                            }}
+                        />
+                    </Input.Wrapper>
+                );
+            })}
         </Stack>
     );
+}
+
+/**
+ * The sources Save as asks about: only when the data is saved.
+ * @param facts - what graphty-element said a save would write, or null before it answers.
+ * @param chosen - the sections chosen.
+ * @returns the sources.
+ */
+function savedSources(
+    facts: ProjectSaveFacts | null,
+    chosen: readonly DocumentSection[],
+): readonly ProjectSourceChoice[] {
+    return facts !== null && chosen.includes("data") ? facts.sources : [];
+}
+
+/**
+ * Save as's "..." group: each source's own choice, offered once there are two or more sources.
+ * @param sources - what graphty-element said of each source.
+ * @param storage - each source's choice, by record id.
+ * @param onChange - takes the new choices.
+ * @returns the group, or none.
+ */
+function eachSourceGroup(
+    sources: readonly ProjectSourceChoice[],
+    storage: Readonly<Record<string, SourceStorage>>,
+    onChange: (next: Record<string, SourceStorage>) => void,
+): AdvancedGroup[] {
+    if (sources.length < 2) {
+        return [];
+    }
+    return [{ label: "Each source", content: <EachSource sources={sources} storage={storage} onChange={onChange} /> }];
 }
 
 /**
@@ -348,6 +397,9 @@ function cannotDescribe(store: WorkspaceStore): void {
     });
 }
 
+/** The events after which Save as asks graphty-element again what a save would write. */
+const PROJECT_EVENTS = ["project:changed"] as const;
+
 /** What the workspace hands the lazily loaded dialogs, so they import nothing of actions.ts. */
 export interface SaveFilesV2DialogsProps {
     /** The dialog id Save as opens. */
@@ -357,8 +409,9 @@ export interface SaveFilesV2DialogsProps {
 }
 
 /**
- * Save as... (`#/project-menu/save-as`): the name, a preset per use case,
- * the sections with what each holds, copy or reference for the sources, and the file's form. The
+ * Save as... (`#/project-menu/save-as`): the name, the sections (a preset per use case first) with
+ * what each holds, copy or reference for the sources (each source's own behind "..."), and the
+ * file's form. The
  * whole project is kept in this browser, as Save as keeps it; anything else downloads as a copy.
  * @param props - the dialog id and the save.
  * @param props.saveAsDialog - the dialog id Save as opens.
@@ -370,17 +423,27 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
     const { session } = workspace;
     const opened = useWorkspaceState((state) => state.dialog === saveAsDialog);
     const current = useWorkspaceState((state) => state.project?.name ?? "");
+    // What the reader chose is kept in the workspace's saveAsDraft as it changes, and read back
+    // as the dialog opens, so a reload reopens Save as on it.
+    // on reload: fresh: derived: read from the kept saveAsDraft as the dialog opens
     const [name, setName] = useState(current);
+    // on reload: fresh: read: read again from graphty-element as the dialog opens
     const [facts, setFacts] = useState<ProjectSaveFacts | null>(null);
+    // on reload: fresh: derived: read from the kept saveAsDraft as the dialog opens
     const [chosen, setChosen] = useState<DocumentSection[]>([...DOCUMENT_SECTIONS]);
+    // on reload: fresh: derived: graphty-element's default for each source, under the kept saveAsDraft's
     const [storage, setStorage] = useState<Record<string, SourceStorage>>({});
+    // on reload: fresh: derived: read from the kept saveAsDraft as the dialog opens
     const [form, setForm] = useState<"full" | "section">("full");
+    // on reload: fresh: in flight: a save under way
     const [saving, setSaving] = useState(false);
     // Whether the reader asked to save (Save or Enter) before graphty-element answered: the save
     // then runs once it does, and Save shows it is waiting.
+    // on reload: fresh: in flight: a save asked for before graphty-element answered
     const [pending, setPending] = useState(false);
     // Whether the save chosen is the project or a copy, as graphty-element says, and for which
     // choice: a verdict for an earlier choice is no verdict, so Save waits for the current one.
+    // on reload: fresh: read: asked of graphty-element again for the choice now
     const [verdict, setVerdict] = useState<{
         readonly chosen: readonly DocumentSection[];
         readonly form: "full" | "section";
@@ -393,19 +456,28 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
     useEffect(() => {
         if (!opened || session === null) {
             left.current = true;
-            return undefined;
+            return;
         }
-        setName(workspace.store.get().project?.name ?? "");
-        setChosen([...DOCUMENT_SECTIONS]);
-        setForm("full");
+        const kept = workspace.store.get().saveAsDraft;
+        setName(kept?.name ?? workspace.store.get().project?.name ?? "");
+        setChosen([...(kept?.chosen ?? DOCUMENT_SECTIONS)]);
+        setForm(kept?.form ?? "full");
         setFacts(null);
         setPending(false);
+    }, [opened, session, workspace.store]);
+
+    // Asked again as the project changes: a reload reopens the dialog before its work is back in.
+    const changes = useSessionEvents(opened ? session : null, PROJECT_EVENTS, true);
+    useEffect(() => {
+        if (!opened || session === null) {
+            return undefined;
+        }
         let live = true;
         session.project.describe().then(
             (described) => {
                 if (live) {
                     setFacts(described);
-                    setStorage(storageOf(described));
+                    setStorage({ ...storageOf(described), ...workspace.store.get().saveAsDraft?.storage });
                 }
             },
             () => {
@@ -417,12 +489,9 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
         return () => {
             live = false;
         };
-    }, [opened, session, workspace.store]);
+    }, [opened, session, workspace.store, changes]);
 
     const presets = savePresets(DOCUMENT_SECTIONS);
-    const matched = presets.find(
-        (preset) => preset.sections.length === chosen.length && preset.sections.every((s) => chosen.includes(s)),
-    );
     const one = chosen.length === 1 ? chosen[0] : null;
     const sectionFile = one !== null && form === "section";
     const fileForm = sectionFile ? "section" : "full";
@@ -453,9 +522,18 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
     const whole = verdict?.chosen === chosen && verdict.form === fileForm ? verdict.project : null;
     const trimmed = name.trim();
     const close = (): void => {
-        workspace.store.set({ dialog: null });
+        workspace.store.set({ dialog: null, saveAsDraft: null });
+    };
+    // Each change is kept as the reader makes it, so a reload reopens Save as on it.
+    const keep = (next: Partial<NonNullable<WorkspaceState["saveAsDraft"]>>): void => {
+        workspace.store.set({ saveAsDraft: { name, chosen, form, storage, ...next } });
     };
     const blocked = trimmed === "" || chosen.length === 0;
+    const sources = savedSources(facts, chosen);
+    const writeStorage = (next: Record<string, SourceStorage>): void => {
+        setStorage(next);
+        keep({ storage: next });
+    };
     const ready = facts !== null && whole !== null;
     const save = async (): Promise<void> => {
         if (blocked || saving) {
@@ -487,7 +565,15 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
     });
 
     return (
-        <Modal opened={opened} onClose={close} title={`Save ${current} as`} size="lg">
+        <AdvancedModal
+            opened={opened}
+            onClose={close}
+            title={`Save ${current} as`}
+            size="lg"
+            centered={false}
+            advancedLabel="Each source"
+            advanced={eachSourceGroup(sources, storage, writeStorage)}
+        >
             <form
                 onSubmit={(event) => {
                     event.preventDefault();
@@ -495,24 +581,22 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
                 }}
             >
                 <Stack gap="sm">
-                    <NameField value={name} onChange={setName} />
-                    <Select
-                        label="Preset"
-                        placeholder="Custom"
-                        data={presets.map(({ value, label }) => ({ value, label }))}
-                        value={matched?.value ?? null}
-                        onChange={(value) => {
-                            const next = presets.find((preset) => preset.value === value);
-                            if (next !== undefined) {
-                                setChosen([...next.sections]);
-                            }
+                    <NameField
+                        value={name}
+                        onChange={(next) => {
+                            setName(next);
+                            keep({ name: next });
                         }}
                     />
                     {facts === null ? null : (
-                        <SectionChecks
+                        <SectionsField
                             sections={facts.sections}
+                            presets={presets}
                             chosen={chosen}
-                            onChange={setChosen}
+                            onChange={(next) => {
+                                setChosen(next);
+                                keep({ chosen: next });
+                            }}
                             summary={(section) =>
                                 facts.sections.find((each) => each.section === section.section)?.saved === false
                                     ? `${sectionSummary(section)} . off by default`
@@ -520,10 +604,17 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
                             }
                         />
                     )}
-                    {facts !== null && chosen.includes("data") && facts.sources.length > 0 ? (
-                        <SourcesChoice sources={facts.sources} storage={storage} onChange={setStorage} />
+                    {sources.length > 0 ? (
+                        <SourcesChoice sources={sources} storage={storage} onChange={writeStorage} />
                     ) : null}
-                    <FileForm sectionFile={sectionFile} oneSection={one !== null} onChange={setForm} />
+                    <FileForm
+                        sectionFile={sectionFile}
+                        oneSection={one !== null}
+                        onChange={(next) => {
+                            setForm(next);
+                            keep({ form: next });
+                        }}
+                    />
                     {whole === false ? (
                         <Text size="sm" ff="monospace" c={SECONDARY}>
                             {projectFileName(trimmed, sectionFile ? { section: one } : {})}
@@ -545,7 +636,7 @@ function SaveAsV2Dialog({ saveAsDialog, save: saveAs }: SaveFilesV2DialogsProps)
                     </Button>
                 </ModalFooter>
             </form>
-        </Modal>
+        </AdvancedModal>
     );
 }
 
@@ -575,18 +666,16 @@ function RunRow({
 }>): React.JSX.Element {
     if (!replayable) {
         return (
-            <ChoiceRow name={name} detail="">
-                <Text size="xs" c={SECONDARY}>
+            <Input.Wrapper label={name} labelElement="div">
+                <Text size="sm" c={SECONDARY}>
                     {restorable ? "Restores saved results" : "Not run: no saved results"}
                 </Text>
-            </ChoiceRow>
+            </Input.Wrapper>
         );
     }
     return (
-        <ChoiceRow name={name} detail="">
+        <Input.Wrapper label={name}>
             <SegmentedControl
-                size="xs"
-                label={`On open, ${name}`}
                 value={rerun || !restorable ? "rerun" : "restore"}
                 data={[
                     { value: "rerun", label: "Rerun" },
@@ -596,18 +685,19 @@ function RunRow({
                     onChange(value === "rerun");
                 }}
             />
-        </ChoiceRow>
+        </Input.Wrapper>
     );
 }
 
 /**
- * A referenced source in the Open dialog: where it is read from, and Locate... for a file.
+ * A referenced source in the Open dialog, its name the label above: where it is read from, and
+ * the file picker for a local file.
  * @param props - Component props
  * @param props.name - its name.
  * @param props.where - its address or path.
  * @param props.picked - the file the reader picked for it, if any.
  * @param props.onPick - takes the picked file; absent for a source read from the web.
- * @returns the row.
+ * @returns the line.
  */
 function ReferencedRow({
     name,
@@ -616,25 +706,20 @@ function ReferencedRow({
     onPick,
 }: Readonly<{ name: string; where: string; picked?: File; onPick?: (file: File) => void }>): React.JSX.Element {
     return (
-        <ChoiceRow name={name} detail={picked?.name ?? where}>
+        <Input.Wrapper label={name} labelElement="div" description={picked?.name ?? where}>
             {onPick === undefined ? null : (
-                <Button
-                    size="xs"
-                    variant="default"
-                    aria-label={`Locate ${name}`}
-                    onClick={() => {
-                        void pickFiles().then((files) => {
-                            const file = files.at(0);
-                            if (file !== undefined) {
-                                onPick(file);
-                            }
-                        });
+                <FileSource
+                    variant="button"
+                    label="Locate..."
+                    onFiles={(files) => {
+                        const file = files.at(0);
+                        if (file !== undefined) {
+                            onPick(file);
+                        }
                     }}
-                >
-                    Locate...
-                </Button>
+                />
             )}
-        </ChoiceRow>
+        </Input.Wrapper>
     );
 }
 
@@ -811,6 +896,7 @@ function AddSectionDialog({
     onCancel: () => void;
     onAdd: () => void;
 }>): React.JSX.Element {
+    // on reload: fresh: in flight: the open asked about, which a reload ends (its dialog is not reopened)
     const [mapping, setMapping] = useState(false);
     const label = SECTION_LABELS[adds.section];
     const addButton = (
@@ -888,14 +974,22 @@ function OpenV2Dialog(): React.JSX.Element {
     const opened = useWorkspaceState((state) => state.dialog === OPEN_V2_DIALOG);
     const question = opened ? openQuestion(store) : undefined;
     const facts = question?.facts;
+    // The Open dialog asks about a file being opened, which a reload ends: it is not reopened.
+    // on reload: fresh: in flight: the open asked about, which a reload ends
     const [chosen, setChosen] = useState<DocumentSection[]>([]);
+    // on reload: fresh: in flight: the open asked about, which a reload ends
     const [restore, setRestore] = useState<ReadonlySet<string>>(new Set());
+    // on reload: fresh: in flight: the open asked about, which a reload ends
     const [fetch, setFetch] = useState(false);
+    // on reload: fresh: in flight: the open asked about, which a reload ends
     const [bind, setBind] = useState(false);
+    // on reload: fresh: in flight: the open asked about, which a reload ends
     const [files, setFiles] = useState<Record<string, File>>({});
     // The column mapping of a section file added to the project.
+    // on reload: fresh: in flight: the open asked about, which a reload ends
     const [columns, setColumns] = useState<ColumnMap>({});
     // How each bound section would bind with the sections chosen, as graphty-element says.
+    // on reload: fresh: read: asked of graphty-element again
     const [bound, setBound] = useState<ProjectFileFacts | undefined>(undefined);
 
     useEffect(() => {
@@ -964,16 +1058,73 @@ function OpenV2Dialog(): React.JSX.Element {
     // Sections written on other data load only when the reader binds them by key.
     const bindChoice =
         other.length > 0 ? (
-            <ChoiceRow name={other.map((section) => SECTION_LABELS[section]).join(", ")} detail="Written on other data">
-                <Switch
-                    label="Bind to this data by key"
-                    checked={bind}
-                    onChange={(event) => {
-                        setBind(event.currentTarget.checked);
-                    }}
-                />
-            </ChoiceRow>
+            <Switch
+                label="Bind to this data by key"
+                description={`Written on other data: ${other.map((section) => SECTION_LABELS[section]).join(", ")}`}
+                checked={bind}
+                onChange={(event) => {
+                    setBind(event.currentTarget.checked);
+                }}
+            />
         ) : null;
+    // Its runs and its referenced sources are the less used choices, behind "...".
+    const showReferenced = chosen.includes("data") && referenced.length > 0;
+    const advanced: AdvancedGroup[] = [];
+    if (chosen.includes("view") && runs.length > 0) {
+        advanced.push({
+            label: "Runs",
+            changed: restore.size > 0,
+            content: (
+                <Stack gap="sm">
+                    {runs.map((run) => (
+                        <RunRow
+                            key={run.id}
+                            name={run.id === "layout" ? "Layout" : (run.name ?? run.algorithm ?? run.id)}
+                            replayable={run.replayable}
+                            restorable={results && run.restorable}
+                            rerun={!restore.has(run.id)}
+                            onChange={(rerun) => {
+                                setRestore((now) => {
+                                    const next = new Set(now);
+                                    if (rerun) {
+                                        next.delete(run.id);
+                                    } else {
+                                        next.add(run.id);
+                                    }
+                                    return next;
+                                });
+                            }}
+                        />
+                    ))}
+                </Stack>
+            ),
+        });
+    }
+    if (showReferenced) {
+        advanced.push({
+            label: "Referenced sources",
+            changed: Object.keys(files).length > 0,
+            content: (
+                <Stack gap="sm">
+                    {referenced.map((source) => (
+                        <ReferencedRow
+                            key={source.id}
+                            name={source.name}
+                            where={source.url ?? source.path ?? ""}
+                            picked={files[source.id]}
+                            {...(source.url === undefined
+                                ? {
+                                      onPick: (picked: File) => {
+                                          setFiles((now) => ({ ...now, [source.id]: picked }));
+                                      },
+                                  }
+                                : {})}
+                        />
+                    ))}
+                </Stack>
+            ),
+        });
+    }
     // A section file other than data is added to the project.
     const only = sections.at(0);
     const adds = facts?.form === "section" && only !== undefined && only.section !== "data" ? only : undefined;
@@ -995,7 +1146,15 @@ function OpenV2Dialog(): React.JSX.Element {
     }
 
     return (
-        <Modal opened={opened} onClose={cancel} title={`Open ${question?.fileName ?? ""}`} size="lg">
+        <AdvancedModal
+            opened={opened}
+            onClose={cancel}
+            title={`Open ${question?.fileName ?? ""}`}
+            size="lg"
+            centered={false}
+            advancedLabel="More for this file"
+            advanced={advanced}
+        >
             <Stack gap="sm">
                 {sections
                     .filter((section) => section.held !== undefined)
@@ -1008,7 +1167,7 @@ function OpenV2Dialog(): React.JSX.Element {
                             Kept as is; {SECTION_LABELS[section.section].toLowerCase()} changes are not saved.
                         </Alert>
                     ))}
-                <SectionChecks
+                <SectionsField
                     sections={sections}
                     chosen={chosen}
                     onChange={setChosen}
@@ -1018,63 +1177,14 @@ function OpenV2Dialog(): React.JSX.Element {
                             : sectionSummary(section)
                     }
                 />
-                {chosen.includes("data") && referenced.length > 0 ? (
-                    <Stack gap={6}>
-                        <Text size="sm" fw={500}>
-                            Referenced sources
-                        </Text>
-                        {referenced.map((source) => (
-                            <ReferencedRow
-                                key={source.id}
-                                name={source.name}
-                                where={source.url ?? source.path ?? ""}
-                                picked={files[source.id]}
-                                {...(source.url === undefined
-                                    ? {
-                                          onPick: (file: File) => {
-                                              setFiles((now) => ({ ...now, [source.id]: file }));
-                                          },
-                                      }
-                                    : {})}
-                            />
-                        ))}
-                        {referenced.some((source) => source.url !== undefined) ? (
-                            <Switch
-                                label="Fetch referenced sources"
-                                checked={fetch}
-                                onChange={(event) => {
-                                    setFetch(event.currentTarget.checked);
-                                }}
-                            />
-                        ) : null}
-                    </Stack>
-                ) : null}
-                {chosen.includes("view") && runs.length > 0 ? (
-                    <Stack gap={6}>
-                        <Text size="sm" fw={500}>
-                            Runs
-                        </Text>
-                        {runs.map((run) => (
-                            <RunRow
-                                key={run.id}
-                                name={run.id === "layout" ? "Layout" : (run.name ?? run.algorithm ?? run.id)}
-                                replayable={run.replayable}
-                                restorable={results && run.restorable}
-                                rerun={!restore.has(run.id)}
-                                onChange={(rerun) => {
-                                    setRestore((now) => {
-                                        const next = new Set(now);
-                                        if (rerun) {
-                                            next.delete(run.id);
-                                        } else {
-                                            next.add(run.id);
-                                        }
-                                        return next;
-                                    });
-                                }}
-                            />
-                        ))}
-                    </Stack>
+                {showReferenced && referenced.some((source) => source.url !== undefined) ? (
+                    <Switch
+                        label="Fetch referenced sources"
+                        checked={fetch}
+                        onChange={(event) => {
+                            setFetch(event.currentTarget.checked);
+                        }}
+                    />
                 ) : null}
                 {bindChoice}
             </Stack>
@@ -1091,7 +1201,7 @@ function OpenV2Dialog(): React.JSX.Element {
                     Open
                 </Button>
             </ModalFooter>
-        </Modal>
+        </AdvancedModal>
     );
 }
 

@@ -46,6 +46,7 @@ import type {
 } from "../../catalog/types";
 import { GraphtyError, isGraphtyError } from "../../errors";
 import { pathsRead } from "../sets/dependencies";
+import { TYPE_PATH } from "../sources/steps/paths";
 import {
     columnsFor,
     type CompiledSelector,
@@ -178,9 +179,6 @@ const KINDS_WITHOUT_TYPE = SELECTOR_KINDS.filter((kind) => kind !== "type");
 function kindsFor(sourceSteps: boolean): readonly string[] {
     return sourceSteps ? SELECTOR_KINDS : KINDS_WITHOUT_TYPE;
 }
-
-/** The readable path holding an element's one type under the source-steps experiment. */
-const TYPE_PATH = "graphty.type";
 
 /** What a `type` selector reads. */
 const TYPE_PATHS: readonly Path[] = Object.freeze([TYPE_PATH]);
@@ -636,6 +634,29 @@ function assertHoverSelector(selector: Extract<Selector, { match: "hover" }>): v
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * A compiled `{match:"state"}` selector, listing its rows when the session can.
+ * @param state - Which state.
+ * @param target - Nodes or edges.
+ * @param inState - Tests one element.
+ * @param inStateRows - Lists the rows in the state, when the session can.
+ * @returns The compiled selector.
+ */
+function stateSelector(
+    state: ElementState,
+    target: SelectorTarget,
+    inState: NonNullable<SelectorSource["inState"]>,
+    inStateRows: SelectorSource["inStateRows"],
+): CompiledSelector {
+    return {
+        match: "state",
+        target,
+        test: (index) => inState(state, target, index),
+        paths: EMPTY_PATHS,
+        ...(inStateRows === undefined ? {} : { members: () => inStateRows(state, target) }),
+    };
+}
+
+/**
  * Turn a selector into the predicate a repaint runs.
  *
  * Call it once, when a layer is added or updated, and hold what comes back on the layer. Calling
@@ -703,7 +724,7 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
                 });
             }
 
-            return { match: "state", target, test: (index) => inState(state, target, index), paths: EMPTY_PATHS };
+            return stateSelector(state, target, inState, source.inStateRows);
         }
         case "member":
         case "rule": {

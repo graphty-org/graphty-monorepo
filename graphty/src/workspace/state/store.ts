@@ -7,6 +7,7 @@
  * tests each get their own.
  */
 
+import type { DataTableSort } from "@graphty/compact-mantine";
 import type { AutosaveEntry, Graphty as GraphtyElement, Lighting } from "@graphty/graphty-element";
 import type { AiPointing } from "@graphty/graphty-element/ai";
 import type { AiResultCode, AiResultParams, GeneratorParams } from "@graphty/graphty-element/catalog";
@@ -592,6 +593,11 @@ export interface WorkspaceState {
      */
     readonly groupLists: Readonly<Record<string, KeptGroupList>>;
     /**
+     * The selection workspace's matches strip as the reader left it (`strip`): the search typed and
+     * the column it is sorted by.
+     */
+    readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -776,6 +782,7 @@ export const ON_RELOAD = {
     bindingDrafts: "kept",
     bulkBindings: "kept",
     groupLists: "kept",
+    matchesWork: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -967,6 +974,7 @@ const INITIAL: WorkspaceState = {
     bindingDrafts: {},
     bulkBindings: {},
     groupLists: {},
+    matchesWork: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

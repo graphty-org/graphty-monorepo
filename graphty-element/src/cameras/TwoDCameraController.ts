@@ -18,8 +18,6 @@ export interface TwoDCameraControlsConfigType {
     panDamping: number;
     zoomFactorPerFrame: number;
     zoomDamping: number;
-    zoomMin: number;
-    zoomMax: number;
     rotateSpeedPerFrame: number;
     rotateDamping: number;
     rotateMin: number | null;
@@ -27,8 +25,6 @@ export interface TwoDCameraControlsConfigType {
     mousePanScale: number;
     mouseWheelZoomSpeed: number;
     touchPanScale: number;
-    touchPinchMin: number;
-    touchPinchMax: number;
     initialOrthoSize: number;
     rotationEnabled: boolean;
     inertiaEnabled: boolean;

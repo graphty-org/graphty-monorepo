@@ -267,7 +267,7 @@ export function* columnBoxes(
  * @param row - The row.
  * @returns A new vector.
  */
-export function columnCenter(table: RowTable, row: number): Vector3 {
+function columnCenter(table: RowTable, row: number): Vector3 {
     // Where the lane puts it now: the table takes this frame's lane only when it is drawn, after
     // this measure, as a `Node` is placed before it. A row held off the lane is where it was put.
     const local = table.centerOf(row);

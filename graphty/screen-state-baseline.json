@@ -134,20 +134,7 @@
             "view"
         ],
         "src/workspace/state/store.ts": ["?"],
-        "src/workspace/style/BindingPopover.tsx": ["detail"],
         "src/workspace/style/BulkBinding.tsx": ["first", "held", "open", "opened"],
-        "src/workspace/style/Groups.tsx": [
-            "TextInput.defaultValue",
-            "TextInput.defaultValue",
-            "all",
-            "focusChannel",
-            "menuHost",
-            "opened",
-            "renaming",
-            "search",
-            "selected",
-            "sort"
-        ],
         "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],
         "src/workspace/style/ModelField.tsx": ["modelsOpen", "pictureOpen", "settingsOpen"],

@@ -865,6 +865,47 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             after.view.unmount();
         });
 
+        it("reopens a binding's group list as left: the whole list, its search, and a group's detail with its Name typed", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { session } = await elementNow();
+            await session.data.updateNodes(
+                session.data.nodes().map((node, at) => ({ id: node.id, values: { team: `t${String(at % 12)}` } })),
+            );
+            await session.data.setType({ kind: "node", name: "team" }, "category");
+            await openBusyText({}, { "node.shape": { by: "data.team" } });
+            const tab = await screen.findByTestId("style-tab");
+            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node shape: / }));
+            const popover = await screen.findByRole("dialog", { name: /^Shape by / });
+            await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "4 more", exact: true }));
+            await userEvent.type(page.elementLocator(popover).getByRole("textbox", { name: /groups$/ }), "t1");
+
+            const middle = await reload(before, { lostSession });
+            const list = await screen.findByRole("dialog", { name: /^Shape by / });
+            const search = await within(list).findByRole<HTMLInputElement>("textbox", { name: /groups$/ });
+            assert.strictEqual(search.value, "t1");
+            assert.isNotNull(within(list).queryByRole("button", { name: "Show the first 8" }), "the whole list");
+            assert.isNotNull(within(list).queryByRole("combobox", { name: "No value" }), "the list has No value");
+            await userEvent.click(page.elementLocator(list).getByCss('[data-group-row="t1"] [data-group-name]'));
+            const detail = await screen.findByRole("group", { name: "t1 properties" });
+            const name = page.elementLocator(detail).getByRole("textbox", { name: /^Name of .* t1$/ });
+            await userEvent.clear(name);
+            await userEvent.type(name, "Bishops");
+
+            const after = await reload(middle, { lostSession });
+            const back = await screen.findByRole("group", { name: "t1 properties" });
+            const typed = within(back).getByRole<HTMLInputElement>("textbox", { name: /^Name of .* t1$/ });
+            assert.strictEqual(typed.value, "Bishops");
+            assert.isNull(screen.queryByRole("combobox", { name: "No value" }), "the detail has the popover");
+            const reopened = (await elementNow()).session;
+            assert.isUndefined(reopened.data.valueLabels("data.team").get("t1"), "typing alone names nothing");
+            await userEvent.click(page.elementLocator(back).getByRole("textbox", { name: /^Name of .* t1$/ }));
+            await userEvent.keyboard("{Enter}");
+            await waitFor(() => {
+                assert.strictEqual(reopened.data.valueLabels("data.team").get("t1"), "Bishops");
+            });
+            after.view.unmount();
+        });
+
         it("reopens a selection step on the number the reader typed and the Edges where ... they picked", async () => {
             const before = await openAutosaved("Les Miserables");
             await newDegreeFilter();

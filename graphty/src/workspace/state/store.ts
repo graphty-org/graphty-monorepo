@@ -46,6 +46,7 @@ import {
 } from "../settings/preferences";
 import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
+import type { KeptGroupList } from "../style/Groups";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 
 /**
@@ -548,6 +549,13 @@ export interface WorkspaceState {
         Record<string, { readonly open?: true; readonly low?: number; readonly high?: number }>
     >;
     /**
+     * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
+     * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
+     * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
+     * (`name:<layer id>:<path>:<groups>`).
+     */
+    readonly groupLists: Readonly<Record<string, KeptGroupList>>;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -727,6 +735,7 @@ export const ON_RELOAD = {
     dataPageWork: "kept",
     textDrafts: "kept",
     bindingDrafts: "kept",
+    groupLists: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -906,6 +915,7 @@ const INITIAL: WorkspaceState = {
     dataPageWork: {},
     textDrafts: {},
     bindingDrafts: {},
+    groupLists: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

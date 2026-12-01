@@ -18,7 +18,7 @@ import { GLYPHS } from "../glyphs";
 import { count as countOf } from "../inspector/words";
 import { formatNumber } from "../settings/numberFormat";
 import { useKeptEntry } from "../state/useKeptEntry";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
@@ -175,16 +175,22 @@ type BindingPopoverProps = {
  */
 export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.Element | null {
     const { session } = useWorkspace();
-    // A group's detail takes the popover over: what belongs to the whole binding steps aside.
-    const [detail, setDetail] = useState(false);
+    const { descriptor, onSource } = props;
+    const { channel } = descriptor;
+    const writesTo = `${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`;
+    const groupsKept = `groups:${writesTo}`;
+    // A group's detail takes the popover over: what belongs to the whole binding steps aside. The
+    // group list keeps which groups are open in the workspace store.
+    const detail = useWorkspaceState(
+        (state) => groupsKept in state.groupLists && state.groupLists[groupsKept].opened !== undefined,
+    );
     if (session === null) {
         return null;
     }
-    const { descriptor, onSource } = props;
-    const { channel } = descriptor;
     const isNumber = descriptor.accepts === "number";
     const name = channelWord(channel);
-    const parts = props.layers === undefined ? dataParts(session, props, setDetail) : layerParts(session, props);
+    const parts =
+        props.layers === undefined ? dataParts(session, props, groupsKept) : layerParts(session, props, groupsKept);
     const { binding, patch } = parts;
     const numberParts = isNumber && !detail;
 
@@ -204,7 +210,7 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
             {numberParts ? (
                 <Range
                     key={String(binding.range)}
-                    keptAs={`range:${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`}
+                    keptAs={`range:${writesTo}`}
                     descriptor={descriptor}
                     range={binding.range}
                     patch={patch}
@@ -384,13 +390,13 @@ interface Parts {
  * groups.
  * @param session - the element's session.
  * @param props - the popover's props, for a value of the data.
- * @param onDetailChange - told when it opens or closes.
+ * @param keptAs - where the group list's state is kept.
  * @returns the parts.
  */
 function dataParts(
     session: GraphSession,
     props: Extract<BindingPopoverProps, { readonly layers?: undefined }>,
-    onDetailChange: (open: boolean) => void,
+    keptAs: string,
 ): Parts {
     const { descriptor, layerId, binding, source, held = false, onChange } = props;
     const { channel } = descriptor;
@@ -453,7 +459,7 @@ function dataParts(
                 layerId={layerId}
                 binding={binding}
                 source={source}
-                onDetailChange={onDetailChange}
+                keptAs={keptAs}
                 {...(held ? { onHeld: onChange } : {})}
             />
         ),
@@ -465,11 +471,13 @@ function dataParts(
  * The sections the selected layers fill as the source: each layer one group, always.
  * @param session - the element's session.
  * @param props - the popover's props, for Layer.
+ * @param keptAs - where the group list's state is kept.
  * @returns the parts.
  */
 function layerParts(
     session: GraphSession,
     props: Extract<BindingPopoverProps, { readonly layers: readonly LayerId[] }>,
+    keptAs: string,
 ): Parts {
     const { descriptor, layers, binding, onChange } = props;
     let palette: string | undefined;
@@ -499,6 +507,7 @@ function layerParts(
                 layers={layers}
                 binding={binding}
                 onChange={onChange}
+                keptAs={keptAs}
             />
         ),
         noValue: true,

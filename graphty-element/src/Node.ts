@@ -103,6 +103,7 @@ import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } fr
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
 import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
+import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
 import {
@@ -2302,6 +2303,11 @@ export class Node implements ModelUser {
             this.followRow();
         }
 
+        // Drawn from its row, or from its mesh again: `drawnPosition` reads the other one now.
+        if ((source === null) !== (this.batchSource === null)) {
+            nodeMeshMoves.count++;
+        }
+
         this.batchSource = source;
         this.followedMoves = -1;
         if (
@@ -4305,6 +4311,7 @@ export class Node implements ModelUser {
         }
 
         this.selected = selected;
+        sceneWrites.count++;
         this.applyRenderState();
         this.shaderStateChanged("selected", selected);
         if (!this.selectionShowsOnlyHalo) {

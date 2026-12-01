@@ -14,7 +14,7 @@ import { userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
-import { openGraph, openGroup, openShaderList, openStyle, sectionOf, switchView } from "./v2Harness";
+import { openGraph, openGroup, openShaderList, openStyle, plusItems, sectionOf, switchView } from "./v2Harness";
 
 /**
  * The tooltip of a dimmed line or item (or of the dimmed row around it), or null when it is not dimmed.
@@ -39,19 +39,6 @@ async function lineOf(root: ParentNode, channel: string): Promise<HTMLElement> {
     });
 }
 
-/**
- * The names a section's "+" menu offers, by real clicks; the menu is closed again.
- * @param section - the section.
- * @param plus - its "+" button's name.
- * @returns the items' names.
- */
-async function plusItems(section: HTMLElement, plus: RegExp): Promise<string[]> {
-    await userEvent.click(within(section).getByRole("button", { name: plus }));
-    const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim());
-    await userEvent.keyboard("{Escape}");
-    return names;
-}
-
 describe("Style panel v2 hides what draws only in the other view", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
@@ -63,11 +50,9 @@ describe("Style panel v2 hides what draws only in the other view", () => {
         await switchView("2D");
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
-        const fill = sectionOf(tab, "node-fill");
         const effectsPlus = /^Add to node effects/;
-        const fillPlus = /^Add to node fill/;
         assert.include(await plusItems(effects, effectsPlus), "Raised edge", "offered in 2D");
-        assert.notInclude(await plusItems(fill, fillPlus), "Finish", "not offered in 2D");
+        assert.notInclude(await plusItems(effects, effectsPlus), "Finish", "not offered in 2D");
 
         // In 2D, "+ Raised edge" adds it, by real clicks.
         await userEvent.click(within(effects).getByRole("button", { name: effectsPlus }));
@@ -85,7 +70,7 @@ describe("Style panel v2 hides what draws only in the other view", () => {
             assert.isNull(effects.querySelector('[data-thing="raised"]'), "the row is hidden in 3D");
         });
         assert.notInclude(await plusItems(effects, effectsPlus), "Raised edge", "not offered in 3D");
-        assert.include(await plusItems(fill, fillPlus), "Finish", "offered in 3D");
+        assert.include(await plusItems(effects, effectsPlus), "Finish", "offered in 3D");
         assert.strictEqual(
             session.styles.get(nodes)?.set?.["node.raisedBorderWidth"],
             width,
@@ -99,7 +84,7 @@ describe("Style panel v2 hides what draws only in the other view", () => {
             assert.isNull(line.closest("[data-dimmed]"), "and not dimmed");
         });
         assert.strictEqual(session.styles.get(nodes)?.set?.["node.raisedBorderWidth"], width, "unchanged");
-        assert.notInclude(await plusItems(fill, fillPlus), "Finish", "hidden again in 2D");
+        assert.notInclude(await plusItems(effects, effectsPlus), "Finish", "hidden again in 2D");
     });
 
     it("Lift draws only out of a flat layout in 3D: dimmed over a 3D layout, hidden in 2D", async () => {

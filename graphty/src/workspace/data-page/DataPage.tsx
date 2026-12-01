@@ -190,10 +190,12 @@ export function DataPage(): React.JSX.Element | null {
     const { store } = useWorkspace();
     // on reload: fresh: request: a count of restarts, each opening the page on the request just made
     const [opened, setOpened] = useState(0);
-    // A page a reload opened again on the reader's kept work waits for the work to reopen, so it
-    // reads the graph and the file graphty-element's autosave brings back.
-    const reopening = useWorkspaceState((state) =>
-        PAGE_WORK in state.dataPageWork && !dataPageRequested(store) ? state.opened : null,
+    // A page a reload opened again on the reader's kept work (kept work and no door's request as it
+    // mounts) waits for the work to reopen, so it reads the graph and the file graphty-element's
+    // autosave brings back. Decided once: a door's page writes kept work of its own as it opens.
+    // on reload: fresh: in flight: the open of the kept work this page waits for
+    const [reopening] = useState(() =>
+        PAGE_WORK in store.get().dataPageWork && !dataPageRequested(store) ? store.get().opened : null,
     );
     // on reload: fresh: in flight: an open of the kept work under way
     const [settled, setSettled] = useState<Promise<void> | null>(null);
@@ -479,8 +481,10 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
 
     // A file opened while the page is open (Open project or file..., Control+O) lands as a drop.
     const addFilesRef = useRef(addFiles);
+    const draftRef = useRef(page.draft);
     useEffect(() => {
         addFilesRef.current = addFiles;
+        draftRef.current = page.draft;
     });
     // The whole page takes a drop, which joins the table on the page as Tables "+" does.
     const onDrop = useCallback((files: File[]) => {
@@ -491,6 +495,9 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
         () =>
             whileDataPageOpen(store, (next) => {
                 if (next.intent === "replace") {
+                    // The page starts over with the workspace still on it, which keeps a draft for a
+                    // reload: this one is let go here.
+                    draftRef.current?.dispose();
                     onRestart();
                     return;
                 }

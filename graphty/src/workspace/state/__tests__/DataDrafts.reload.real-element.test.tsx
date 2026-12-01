@@ -198,6 +198,11 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 await waitFor(() => {
                     assert.isNull(screen.queryByRole("region", { name: "Data page" }));
                 });
+                // A door opened after that, with a file, opens the page on that file.
+                act(() => {
+                    openDataPage(after.store, { intent: "add", files: [new File([TIES], "more.csv")] });
+                });
+                await screen.findByRole("grid", { name: "Rows of more.csv" });
                 after.view.unmount();
             });
         });

@@ -2461,6 +2461,25 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Draw now a row its style hid when last drawn and its pending paint shows again, as its frame will: a fit
+     * right after a layer is shown measures it then, and until that frame came only a `Node` built for it could
+     * say where it is, which at 50,000 rows cost about half a second of `Node`s on every show (#10639).
+     * Its frame paints it again, as it would any row painted twice in a row.
+     * @param row - The node row.
+     * @returns False when the row is not such a row; else its new `Node` when the batches cannot draw it, or
+     *     undefined when they now do.
+     * @internal
+     */
+    paintShownAgain(row: number): Node | undefined | false {
+        const painter = this.graphContext.getStylePainter?.();
+        if (painter === undefined || !this.styleHiddenRows.has(row) || !this.endShownByPendingPaint(row)) {
+            return false;
+        }
+
+        return this.unbuiltPainted(painter, row);
+    }
+
+    /**
      * Take one batch of pending nodes and paint it, in row order.
      *
      * A row built here is painted at once; its rebuilt mesh goes with the batch's (#9184). A node

@@ -5,6 +5,7 @@ import { Menu, Text, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/co
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { ShaderPicture } from "./ShaderPicture";
 import { roveTiles } from "./tileRoving";
 import { shaderHidden } from "./v2/drawn";
 import {
@@ -281,7 +282,7 @@ export function ShaderGallery({
                 key={descriptor.id}
                 id={descriptor.id}
                 name={descriptor.plainName}
-                picture={descriptor.thumbnail}
+                picture={<ShaderPicture session={session} descriptor={descriptor} className="ws-gallery-picture" />}
                 // No place on a tile: a place is chosen only when creating a shader, never when choosing one (E368).
                 facts={bare ? undefined : <ShaderFacts descriptor={descriptor} />}
                 second={bare ? undefined : reason}
@@ -418,7 +419,7 @@ function GalleryTile({
     Omit<React.HTMLAttributes<HTMLButtonElement>, "id"> & {
         id: string;
         name: string;
-        picture?: string;
+        picture?: React.ReactNode;
         facts?: React.ReactNode;
         second?: string;
         description?: string;
@@ -460,11 +461,7 @@ function GalleryTile({
                 }
             }}
         >
-            {picture === undefined ? (
-                <span className="ws-gallery-picture" aria-hidden />
-            ) : (
-                <img className="ws-gallery-picture" src={picture} alt="" />
-            )}
+            {picture ?? <span className="ws-gallery-picture" aria-hidden />}
             <Text size="xs" truncate>
                 {name}
             </Text>

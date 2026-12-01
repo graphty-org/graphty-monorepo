@@ -45,7 +45,9 @@ import {
     flightPoses,
     follow,
     COOL,
+    edgeWatchProblems,
     GLOBE,
+    GLOBE_EDGE,
     GLOBE_ROUTES,
     GRAY,
     grown,
@@ -63,6 +65,7 @@ import {
     sweep,
     treeFraming,
     unfollow,
+    watchEdges,
 } from "./growth.js";
 
 /** Undercranking: the take runs this many times slower than it plays. */
@@ -927,7 +930,9 @@ export default {
                 // the dark lifted and the flight's line gone, here in the cut-away: the whole network is
                 // on the globe in its end look as the earth dissolves in, and nothing restyles a route
                 // as the camera pulls back
-                for (const id of [o.dimNodes, o.dimEdges, o.sfRoutes, o.routeEdges]) await styles.remove(id);
+                // the comets' layer too: emptied by the hush, it would still be the one place a shader
+                // could reach a globe route
+                for (const id of [o.dimNodes, o.dimEdges, o.sfRoutes, o.routeEdges, o.comets]) await styles.remove(id);
                 // the airports the globe draws on or under San Francisco stay hidden: they would
                 // crowd it in the close-up
                 await styles.add({
@@ -962,6 +967,7 @@ export default {
                 sfRoutes,
                 hidden: HIDDEN,
                 routeEdges: route.edges,
+                comets: h.routes,
                 under: h.steps.under,
                 glass: h.glass,
                 plain: PLAIN,
@@ -1014,6 +1020,9 @@ export default {
             },
             [arrows, GLOBE_ROUTES, Object.fromEntries(Object.entries(colors).map(([id, c]) => [id, muted(c, COOL)]))],
         );
+        // from here to the end every edge is watched, frame by frame, through the element: one that
+        // changes width on screen, color, see-through or glow, or appears or disappears, fails the take
+        await onElement(h, watchEdges, { minPx: GLOBE_EDGE });
         const pull = reveal(landed, h.steps.europe, atRest);
         await playPoses(h, { poses: pull.poses.slice(0, 1), hz: pull.hz });
         await h.app.frames(30);
@@ -1038,6 +1047,11 @@ export default {
         const look = (color) => ({ ...END_GLOBE, "node.color": color });
         await tween(h, route.end, look(ROUTE_RED), look(muted(endColor)), S(3000) * PULL_SLOW, 700 * PULL_SLOW);
         await ride;
+        const watched = await onElement(h, () => globalThis.__edgeWatch.stop());
+        console.log(`  growth-world: ${watched.edges} globe routes watched over ${watched.frames} frames`);
+        const moved = edgeWatchProblems(watched);
+        if (moved.length)
+            throw new Error(`growth-world: globe routes changed during the pull back: ${moved.join("; ")}`);
     },
     holdMs: 300,
 };

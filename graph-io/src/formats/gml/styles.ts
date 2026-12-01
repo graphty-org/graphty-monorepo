@@ -23,6 +23,7 @@ import {
     canonBends,
     canonNodeOffsets,
     nodeOffsetsToPoints,
+    routeMiddle,
 } from "../../styles/canon/bends.js";
 import { canonColor, colorOpacity } from "../../styles/canon/color.js";
 import { canonEnum, isBoldWeight } from "../../styles/canon/enums.js";
@@ -84,7 +85,6 @@ import {
     putOutline,
     putRaisedBorder,
     putYedEdgeLabel,
-    routeMiddle,
     typeOutline,
     YED_ARROWS,
     YED_LINES,
@@ -1738,7 +1738,7 @@ function readGv2gmlRoute(
  */
 function putEdgeLabelOffset(
     at: BendPoint,
-    middle: BendPoint,
+    middle: readonly number[],
     yUp: boolean,
     put: (property: string, value: StyleValue) => void,
 ): void {
@@ -1773,7 +1773,7 @@ function readGv2gmlLabelPlace(
         return;
     }
     const [s, t] = [centerOf(snapshot, snapshot.edgeSource(e)), centerOf(snapshot, snapshot.edgeTarget(e))];
-    putEdgeLabelOffset([Number(m[1]), Number(m[2])], routeMiddle([s, t]), true, put);
+    putEdgeLabelOffset([Number(m[1]), Number(m[2])], routeMiddle([...s, ...t]), true, put);
 }
 
 /**
@@ -1807,7 +1807,7 @@ function readOgdfLabelPlace(
     const route = [s, ...bends, t];
     putEdgeLabelOffset(
         [(route[0][0] + route[1][0]) / 2, (route[0][1] + route[1][1]) / 2],
-        routeMiddle(route),
+        routeMiddle(route.flat()),
         false,
         put,
     );

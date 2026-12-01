@@ -9687,7 +9687,7 @@ export class UpdateManager implements Manager {
     // @internal
     frozenListEpoch(): number | null;
     getRenderFrameCount(): number;
-    glideToCleared(nodes: readonly Node_2[]): void;
+    glideToCleared(ids: readonly NodeIdType_2[]): void;
     // @internal
     gpuFrames: {
         fenced: () => number;
@@ -9696,7 +9696,7 @@ export class UpdateManager implements Manager {
     get graphIsDrawn(): boolean;
     // @internal
     haloTouched(mesh: AbstractMesh, built: number): void;
-    holdSelectionFollow(following?: readonly Node_2[]): void;
+    holdSelectionFollow(followingIds?: readonly NodeIdType_2[]): void;
     // @internal
     holdsMesh(node: Node_2): void;
     init(): Promise<void>;

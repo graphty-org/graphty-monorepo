@@ -101,13 +101,16 @@ SHOULD be `<name>.graphty.json`.
    not know and writes it back. Each later entry's `sections` holds that graph's own `data`,
    `view`, `notes` and `results`, each exactly as a top-level section of that key, and, like the
    top-level `sections`, is open: a key the reader does not know is skipped, reported
-   `W_UNKNOWN_KIND` (params `{ section, graph }`) and written back. Style, recipe and settings
-   belong to the whole file. `id` is `graph_` plus a ULID
-   (3.3), unique in the file; `name` is the reader's words. A one-graph project has no graph name:
+   `W_UNKNOWN_KIND` (params `{ section, graph }`) and written back. The top-level `style`,
+   `recipe` and `settings` belong to the whole file; a later entry's `sections` MAY hold its own
+   `style`, `recipe` and `settings`, which that graph uses in place of the file's. `id` is `graph_`
+   plus a ULID (3.3), unique in the file; `name` is the reader's words, empty when the reader gave
+   none. A one-graph project has no graph name:
    its name is the project's. Every graph saves its own sources by their own embed or reference
-   choice, so no graph depends on another's. graphty-element opens the first graph and writes the
-   later ones back exactly as read, but for their file paths (8.1 rule 4), reporting each of their
-   sections `W_SECTION_KEPT` with `reason` `graphs` and `graph` its graph id. A reader cannot read
+   choice, so no graph depends on another's. graphty-element opens the first graph and holds the
+   later ones in `session.graphs`, building each when it is shown; a later graph never shown is
+   written back exactly as read, but for its file paths (8.1 rule 4). It saves every graph of the
+   session, the one shown first, each later one with all its own sections. A reader cannot read
    `graphs` when it is not a list of two or more objects, when an entry has no string `id` of the
    form `graph_` plus a ULID or no string `name`, when an id repeats, when the first entry has
    `sections`, or when a later entry's `sections` is not an object. It then MUST hold every graph

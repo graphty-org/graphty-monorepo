@@ -4,7 +4,8 @@
  * keep them. so far, I can't tell the difference visually"). The sweep covers every kind group the panel has
  * (`KIND_GROUPS`), so a new group, or a new kind in one, is held to the same rule: the row starts as its first kind,
  * each other kind is picked from the row's own Kind (or End, or Preset) drop-down, and each picture is compared,
- * pixel by pixel, with the picture of every kind before it.
+ * pixel by pixel, with the graph drawn without the thing and with the picture of every kind before it. "Apart" means
+ * apart enough to see: at least `VISIBLE` pixels, never one stray pixel of antialiasing.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -27,6 +28,34 @@ import {
     pixelsApart,
     switchView,
 } from "./v2Harness";
+
+/**
+ * The fewest pixels two pictures differ by for a reader to see the difference: about a 5 by 6 pixel patch, the size of
+ * the smallest mark (a word's letter, an arrowhead) a reader picks out in this test's graph.
+ */
+const VISIBLE = 30;
+
+/**
+ * Kinds known to draw too little to see, each with why: `<group>: <kind> vs <kind or "nothing">`. The test fails when
+ * one of these starts drawing apart too, so a fix removes its line here.
+ */
+const KNOWN_TOO_CLOSE: readonly string[] = [
+    // Arrowheads are sized from the line's width, under a pixel in this graph: an arrow draws a few pixels at most,
+    // and a target arrow, which ends at its node, none at all in the 2D view (graphty-element's edge rendering,
+    // EdgeMesh.calculateArrowLength; issue 10927).
+    "edge.arrow: Target vs nothing",
+    "edge.arrow: Middle to target vs nothing",
+    "edge.arrow: Middle to target vs Target",
+    "edge.arrow: Middle to source vs nothing",
+    "edge.arrow: Middle to source vs Target",
+    "edge.arrow: Middle to source vs Middle to target",
+    // An end caption draws at the arrow-text size, a few pixels tall here: the Source caption 18 pixels apart from no
+    // caption (issue 10927).
+    "edge.endCaption: Source vs nothing",
+    // A tooltip draws when the pointer is over its node or edge, never at rest: by design, not a defect.
+    "node.label: Tooltip vs nothing",
+    "edge.label: Tooltip vs nothing",
+];
 
 /** A row's one "..." settings button, whatever its kind. */
 const ROW_SETTINGS = /^.+ settings( |$)/;
@@ -64,6 +93,13 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
             const layer = group.side === "node" ? nodes : edges;
             // The 2D view draws every kind (a plate and an Over line are 2D only, and hidden in 3D).
             await switchView("2D");
+            const bare = await picture(element);
+            const tooClose: string[] = [];
+            const compare = (kind: string, pixels: ImageData, other: string, otherPixels: ImageData): void => {
+                if (pixelsApart(otherPixels, pixels) < VISIBLE) {
+                    tooClose.push(`${group.id}: ${kind} vs ${other}`);
+                }
+            };
             const [first, ...rest] = group.members;
             const start = first.start();
             // A text kind starts with no words, which draws nothing: give it words to draw.
@@ -71,8 +107,20 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
                 start[first.head] === undefined && channelDescriptor(first.head)?.accepts === "text"
                     ? { [first.head]: "Hi" }
                     : {};
+            // What "+" writes beside it: graphty-element's needs and starts, then the kind's own.
+            const head = channelDescriptor(first.head);
+            const added = Object.fromEntries(
+                [...(head?.needs ?? []), ...(head?.startsWith ?? [])].map((each) => [each.channel, each.value]),
+            );
             await session.styles.update(layer, {
-                set: { ...session.styles.get(layer)?.set, ...start, ...words, ...kindStarts(group, first) },
+                set: {
+                    ...session.styles.get(layer)?.set,
+                    ...start,
+                    ...words,
+                    ...added,
+                    ...first.plusStarts?.(undefined),
+                    ...kindStarts(group, first),
+                },
             });
             await session.styles.settled();
             const tab = await openStyle(group.side === "node" ? "Key people" : "Links");
@@ -86,6 +134,7 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
             const pictures: { readonly kind: string; readonly pixels: ImageData }[] = [
                 { kind: first.plainName, pixels: await picture(element) },
             ];
+            compare(first.plainName, pictures[0].pixels, "nothing", bare);
             for (const member of rest) {
                 const before = layersNow(session);
                 await pickKind(await rowNow(), ROW_SETTINGS, listedName(member));
@@ -101,15 +150,17 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
                 await closeSettings();
                 await session.styles.settled();
                 const pixels = await picture(element);
+                compare(member.plainName, pixels, "nothing", bare);
                 for (const before of pictures) {
-                    assert.isAbove(
-                        pixelsApart(before.pixels, pixels),
-                        0,
-                        `${group.plainName}: ${member.plainName} draws apart from ${before.kind}`,
-                    );
+                    compare(member.plainName, pixels, before.kind, before.pixels);
                 }
                 pictures.push({ kind: member.plainName, pixels });
             }
+            assert.sameMembers(
+                tooClose,
+                KNOWN_TOO_CLOSE.filter((each) => each.startsWith(`${group.id}: `)),
+                `kinds that draw too little to see, or too little apart: ${JSON.stringify(tooClose)}`,
+            );
         });
     }
 });

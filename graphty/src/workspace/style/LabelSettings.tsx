@@ -111,7 +111,7 @@ const LABEL_SETTINGS: readonly FieldGroup[] = [
                 number("sizePx", "Size"),
                 choice("sizeMode", "Size in", [
                     ["screen", "Screen pixels"],
-                    ["world", "Scene units"],
+                    ["world", "Graph units"],
                 ]),
             ],
             number("lineHeight", "Line height", 0.1),

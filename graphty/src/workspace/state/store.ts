@@ -166,6 +166,16 @@ export interface WorkspaceState {
     /** The tab last chosen per inspected kind. */
     readonly tabs: Readonly<Record<string, InspectorTab>>;
     /**
+     * The inspector tab the reader last picked and the item it was picked on (its identity), which
+     * wins over the tab that item opens on until a link opens a row on a tab of its own; null: none.
+     */
+    readonly inspectorPick: { readonly identity: string; readonly tab: InspectorTab } | null;
+    /**
+     * A run's settings as the reader changed them in the inspector and has not yet run again, by
+     * the run's id in graphty-element; null: none.
+     */
+    readonly runDraft: { readonly run: string; readonly values: Readonly<Record<string, unknown>> } | null;
+    /**
      * The Style tab's Node or Edge tab, one for the whole panel: kept while the next row styles
      * that kind, else the kind the row styles (combined Style panel, 2026-10-16).
      */
@@ -679,6 +689,8 @@ export const ON_RELOAD = {
     inspected: "kept: element-id",
     styleRow: "kept: element-id",
     tabs: "kept",
+    inspectorPick: "kept",
+    runDraft: "kept",
     styleSide: "kept",
     leftWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     assistantWidth: "this tab: changes on every drag step, too often to write to autosaved work",
@@ -861,6 +873,8 @@ const INITIAL: WorkspaceState = {
     inspected: null,
     styleRow: null,
     tabs: {},
+    inspectorPick: null,
+    runDraft: null,
     styleSide: "node",
     leftWidth: PANEL_MIN,
     assistantWidth: null,
@@ -1084,6 +1098,8 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                     : given;
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
+            // A link that opens a row on a tab of its own (a layer's look opens on Style) wins over the last pick.
+            const linked = fields.inspected?.tab !== undefined && !("inspectorPick" in fields);
             // Another project opening starts with nothing pinned, unless the write puts its kept pins back.
             const otherProject =
                 fields.project !== undefined && fields.project?.id !== state.project?.id && !("reportPins" in fields);
@@ -1100,6 +1116,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                 ...(otherProject ? { reportPins: [] } : {}),
                 ...fields,
                 ...(opened === undefined ? {} : { styleRow: opened }),
+                ...(linked ? { inspectorPick: null } : {}),
                 ...("announcement" in fields ? { announced: state.announced + 1 } : {}),
             };
             listeners.forEach((listener) => {

@@ -64,6 +64,7 @@ let refocusControl: string | null = null;
  * @returns The rows
  */
 function AttributeRows({ rows }: Readonly<{ rows: readonly (readonly [string, unknown])[] }>): React.JSX.Element {
+    // on reload: fresh: pointer: the rest of the attributes opened for a look
     const [all, setAll] = useState(false);
     const shown = all ? rows : rows.slice(0, ATTRIBUTES_SHOWN);
     return (

@@ -61,7 +61,7 @@ async function folderOfThree(session: GraphSession): Promise<string[]> {
                     name: `Story ${String(at + 1)}`,
                     target: "node",
                     selector: { match: "ids", nodes: ids.slice(at * 2, at * 2 + 2) },
-                    set: { "node.color": color, "node.shape": shapes[at] },
+                    set: { "node.color": color, "node.shape": shapes[at], "node.size": 2 },
                 }),
             ),
         );
@@ -123,7 +123,11 @@ async function close(popover: HTMLElement): Promise<void> {
  * @param channel - The channel.
  * @returns whether each holds a binding there.
  */
-function allBound(session: GraphSession, layers: readonly string[], channel: "node.color" | "node.shape"): boolean {
+function allBound(
+    session: GraphSession,
+    layers: readonly string[],
+    channel: "node.color" | "node.shape" | "node.size",
+): boolean {
     return layers.every((id) => {
         const binding = session.styles.get(id)?.encode?.[channel];
         return binding !== undefined && "by" in binding;
@@ -193,7 +197,7 @@ describe("the Style layers header", () => {
 });
 
 describe("several layers edited together", () => {
-    it("opens another property on the field last picked for them, and Change source goes back to Layer", async () => {
+    it("binds another property to the field last picked for them with one click on its vary glyph", async () => {
         const session = await openSample();
         const layers = await folderOfThree(session);
         await clickRow("Story");
@@ -202,34 +206,56 @@ describe("several layers edited together", () => {
         const color = await openPill("node.color");
         await userEvent.click(page.elementLocator(color).getByRole("button", { name: "Change source", exact: true }));
         await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
-        const byId = await screen.findByRole("dialog", { name: /by Node id$/ });
-        await close(byId);
+        await close(await screen.findByRole("dialog", { name: /by Node id$/ }));
         await waitFor(() => {
             assert.isTrue(allBound(session, layers, "node.color"), "each layer's color reads Node id");
         });
 
-        // Shape opens on Node id, and writes it at once.
-        const opened = await openPill("node.shape");
-        const shape = screen.queryByRole("dialog", { name: /by Node id$/ });
-        assert.strictEqual(opened, shape, "the pill opens on Node id");
-        if (shape === null) {
-            return;
-        }
+        // Size, the same on every layer: its vary glyph opens straight on Node id, no list to pick from.
+        const size = await line("node.size");
+        await userEvent.click(page.elementLocator(size).getByRole("button", { name: / by attribute$/ }));
+        const bySize = await screen.findByRole("dialog", { name: /by Node id$/ });
+        assert.isNull(screen.queryByRole("option", { name: /^Node id\b/ }), "no list of fields to pick from");
+        await close(bySize);
+        await waitFor(() => {
+            assert.isTrue(allBound(session, layers, "node.size"), "each layer's size reads Node id");
+        });
+    });
+
+    it("opens a property of different values on each layer's own, writing nothing until changed", async () => {
+        const session = await openSample();
+        const layers = await folderOfThree(session);
+        await clickRow("Story");
+        const color = await openPill("node.color");
+        await userEvent.click(page.elementLocator(color).getByRole("button", { name: "Change source", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
+        await close(await screen.findByRole("dialog", { name: /by Node id$/ }));
+        const shapes = layers.map((id) => session.styles.get(id)?.set?.["node.shape"]);
+
+        // Opening the shape pill to look changes nothing.
+        await close(await openPill("node.shape"));
+        assert.isFalse(allBound(session, layers, "node.shape"), "the shapes are each layer's own");
+        assert.deepEqual(
+            layers.map((id) => session.styles.get(id)?.set?.["node.shape"]),
+            shapes,
+        );
+
+        // Picked from Change source, and back with "Each layer's own value".
+        const shape = await openPill("node.shape");
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Change source", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
+        const byId = await screen.findByRole("dialog", { name: /by Node id$/ });
         await waitFor(() => {
             assert.isTrue(allBound(session, layers, "node.shape"), "each layer's shape reads Node id");
         });
-
-        // Change source > Layer puts each layer back on its own shape.
-        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Change source", exact: true }));
+        await userEvent.click(page.elementLocator(byId).getByRole("button", { name: "Change source", exact: true }));
         await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
-        const own = await screen.findByRole("dialog", { name: / from each layer$/ });
-        await close(own);
+        await close(await screen.findByRole("dialog", { name: / from each layer$/ }));
         await waitFor(() => {
-            assert.isFalse(allBound(session, layers, "node.shape"), "the shapes are each layer's own again");
-            assert.lengthOf(
-                new Set(layers.map((id) => session.styles.get(id)?.set?.["node.shape"])),
-                3,
-                "three shapes, one per layer",
+            assert.deepEqual(
+                layers.map((id) => session.styles.get(id)?.set?.["node.shape"]),
+                shapes,
+                "each layer's own shape again",
             );
         });
     });
@@ -262,7 +288,13 @@ describe("a palette of the reader's own", () => {
             );
         });
         const [harbor] = session.styles.savedPalettes();
+        assert.equal(harbor.kind, "categorical");
         assert.isAtLeast(harbor.colors.length, 2);
+        assert.include(
+            session.catalog.palettes().map((palette) => palette.id),
+            harbor.id,
+            "graphty-element lists it with its own palettes",
+        );
         await waitFor(() => {
             assert.equal(within(byId).getByRole<HTMLInputElement>("combobox", { name: "Palette" }).value, "Harbor");
         });
@@ -270,9 +302,7 @@ describe("a palette of the reader's own", () => {
         await waitFor(() => {
             for (const id of layers) {
                 const binding = session.styles.get(id)?.encode?.["node.color"];
-                assert.deepEqual(binding !== undefined && "by" in binding ? binding.colors : undefined, [
-                    ...harbor.colors,
-                ]);
+                assert.equal(binding !== undefined && "by" in binding ? binding.palette : undefined, harbor.id);
             }
         });
 
@@ -282,5 +312,43 @@ describe("a palette of the reader's own", () => {
         const again = await screen.findByRole("dialog", { name: /by Node id$/ });
         await userEvent.click(page.elementLocator(again).getByRole("combobox", { name: "Palette", exact: true }));
         await screen.findByRole("option", { name: "Harbor" });
+    });
+
+    it("keeps where the reader moved a gradient's stop", async () => {
+        const session = await openSample();
+        const ramp = await session.styles.add({
+            name: "Ramp",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.color": { by: "data.id" } },
+        });
+        await session.styles.settled();
+        await clickRow("Ramp");
+        const row = await line("node.color");
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node color: / }));
+        const popover = await screen.findByRole("dialog", { name: /by / });
+        await within(popover).findByRole("slider", { name: "Ramp start" });
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "New palette", exact: true }));
+        const maker = await screen.findByRole("dialog", { name: "New palette" });
+        const typed = within(maker).getByRole<HTMLInputElement>("textbox", { name: "Stop 2 color" }).value;
+        const moved = `#${typed.replace("#", "")}`.toLowerCase();
+        await userEvent.tripleClick(page.elementLocator(maker).getByRole("textbox", { name: "Stop 2 position" }));
+        await userEvent.keyboard("30{Enter}");
+        await userEvent.click(page.elementLocator(maker).getByRole("button", { name: "Save palette", exact: true }));
+
+        await waitFor(() => {
+            assert.lengthOf(session.styles.savedPalettes(), 1);
+        });
+        const [saved] = session.styles.savedPalettes();
+        assert.equal(saved.kind, "sequential");
+        // The evenly spread colors land a sample on 30%, and it is the moved stop's color.
+        const last = saved.colors.length - 1;
+        const at = Math.round(0.3 * last);
+        assert.closeTo(at / last, 0.3, 0.005);
+        assert.equal(saved.colors[at], moved);
+        await waitFor(() => {
+            const binding = session.styles.get(ramp.id)?.encode?.["node.color"];
+            assert.equal(binding !== undefined && "by" in binding ? binding.palette : undefined, saved.id);
+        });
     });
 });

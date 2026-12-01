@@ -50,6 +50,7 @@ export type {
     LayerSpec,
     LayerUnmatchedGroup,
     NodeId,
+    PaletteToSave,
     Path,
     PathKind,
     Query,

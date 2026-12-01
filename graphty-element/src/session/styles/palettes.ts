@@ -151,6 +151,53 @@ export function colorsProblem(stops: unknown): string | null {
         : `"${typeof bad === "string" ? bad : JSON.stringify(bad)}" is not a colour, so it cannot be one of a binding's own colors.`;
 }
 
+/** The most colors a gradient shaped by moved stops is sampled into. */
+const MOST_SAMPLES = 65;
+
+/** How far, as a share of the ramp, a sample may sit from a stop it stands for. */
+const SAMPLE_SLACK = 0.005;
+
+/**
+ * A gradient whose colors sit at given positions, as evenly spread colors that paint the same
+ * gradient: sampled at the fewest even steps that land on every stop (up to {@link MOST_SAMPLES}).
+ * A ramp always spreads its colors evenly, so this is how a gradient shaped by moving its stops
+ * keeps its shape.
+ * @param colors - The colors, `#rrggbb`, in position order.
+ * @param positions - Where each sits, 0 to 1, ascending.
+ * @returns The evenly spread colors; the given colors when they are spread evenly already.
+ */
+export function evenlySpread(colors: readonly string[], positions: readonly number[]): string[] {
+    const fits = (n: number): boolean =>
+        positions.every((at) => Math.abs(at - Math.round(at * (n - 1)) / (n - 1)) <= SAMPLE_SLACK);
+    const even = positions.every((at, index) => Math.abs(at - index / (colors.length - 1)) <= SAMPLE_SLACK);
+    if (even) {
+        return [...colors];
+    }
+
+    let count = MOST_SAMPLES;
+    for (let n = colors.length; n < MOST_SAMPLES; n++) {
+        if (fits(n)) {
+            count = n;
+            break;
+        }
+    }
+
+    const last = colors.length - 1;
+    return Array.from({ length: count }, (_, step) => {
+        const t = step / (count - 1);
+        if (t <= positions[0]) {
+            return colors[0];
+        }
+        if (t >= positions[last]) {
+            return colors[last];
+        }
+        const upper = positions.findIndex((at) => at > t);
+        const from = positions[upper - 1];
+        const span = positions[upper] - from;
+        return interpolatePalette(span === 0 ? 1 : (t - from) / span, [colors[upper - 1], colors[upper]]);
+    });
+}
+
 /** A color binding with everything knowable worked out, ready to be asked once per element. */
 export interface PreparedRamp {
     /** The palette the colors come from. */

@@ -554,7 +554,7 @@ const CASES: readonly Case[] = [
         prepare: async (session) => {
             await everyNodeLayer(session);
             return async () => {
-                await session.styles.savePalette("Saved", ["#000000", "#ffffff"]);
+                await session.styles.savePalette({ name: "Saved", colors: ["#000000", "#ffffff"] });
                 await session.styles.settled();
             };
         },
@@ -564,7 +564,7 @@ const CASES: readonly Case[] = [
         growth: "constant",
         prepare: async (session) => {
             await everyNodeLayer(session);
-            const saved = await session.styles.savePalette("Saved", ["#000000", "#ffffff"]);
+            const saved = await session.styles.savePalette({ name: "Saved", colors: ["#000000", "#ffffff"] });
             return async () => {
                 await session.styles.removeSavedPalette(saved.id);
                 await session.styles.settled();

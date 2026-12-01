@@ -1104,8 +1104,6 @@ export interface KeptBulk {
     readonly opened?: Prefill;
     /** The reader changed something in it: closing it writes, never cancels. */
     readonly changed?: true;
-    /** Opened on the field last picked for these layers: written as soon as it shows. */
-    readonly writeOnOpen?: true;
 }
 
 /**

@@ -1070,7 +1070,9 @@ function setIdsOf(session: GraphSession): (id: string) => string | undefined {
  * @returns `{ savedPalettes }`, or nothing when none is saved.
  */
 function savedPalettesMember(session: GraphSession): JsonObject {
-    const saved = session.styles.savedPalettes().map(({ id, name, colors }) => ({ id, name, colors: [...colors] }));
+    const saved = session.styles
+        .savedPalettes()
+        .map(({ id, name, kind, colors }) => ({ id, name, kind, colors: [...colors] }));
     return saved.length === 0 ? {} : { savedPalettes: saved };
 }
 
@@ -1088,7 +1090,8 @@ function savedPalettesOf(body: Readonly<JsonObject>): Pick<StyleDocument, "saved
 
 /**
  * Apply what a document carries beside its layers -- its shaders and saved palettes -- when its
- * layers are applied one by one.
+ * layers are applied one by one. Each layer carries the saved palettes again, so a layer that names
+ * one is renamed to the id it took here.
  * @param context - The open.
  * @param document - The document.
  */
@@ -1138,6 +1141,7 @@ async function apply(
                 layers: [spec],
                 ids: [document.ids?.[at]],
                 ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
+                ...(document.savedPalettes === undefined ? {} : { savedPalettes: document.savedPalettes }),
             });
         } catch (error) {
             if (!isGraphtyError(error)) {

@@ -89,6 +89,7 @@ export type {
     OptionUnsupportedCode,
     PaletteDescriptor,
     PaletteId,
+    PaletteToSave,
     Path,
     Query,
     QueryValidation,

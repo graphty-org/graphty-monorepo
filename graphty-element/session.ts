@@ -867,6 +867,7 @@ export type {
     MeasurementDeclaration,
     MeasurementSource,
     NodeId,
+    PaletteToSave,
     Path,
     PathKind,
     Query,

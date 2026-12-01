@@ -4725,6 +4725,14 @@ export interface PageColumn {
 }
 
 // @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
+
+// @public
 export type ParamEncodingSpec = (Omit<EncodingSpec, "channel"> | Omit<ColumnEncodingSpec, "channel">) & {
     readonly channel: ShaderParamAddress;
 };
@@ -6308,6 +6316,7 @@ export interface SameValueLeaf {
 export interface SavedPalette {
     readonly colors: readonly string[];
     readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
     readonly name: string;
 }
 
@@ -9452,7 +9461,7 @@ export interface StylesApi {
     replaceColor(rowIds: readonly StyleRowId[], from: string, to: string, options?: RunOptions): Run<readonly Layer[]>;
     resolveToStatic(id: LayerId, channel: Channel, at?: ExplainTarget, options?: RunOptions): Run<Layer>;
     savedPalettes(): readonly SavedPalette[];
-    savePalette(name: string, colors: readonly string[], options?: RunOptions): Run<SavedPalette>;
+    savePalette(palette: PaletteToSave, options?: RunOptions): Run<SavedPalette>;
     sequence(binding: Omit<RuleBinding, "by">, options: {
         readonly channel: Channel;
         readonly count: number;

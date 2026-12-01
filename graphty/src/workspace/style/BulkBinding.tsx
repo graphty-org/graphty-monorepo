@@ -146,22 +146,9 @@ export function BulkBinding({
         }
     };
     const setHeld = (next: Held): void => {
-        const { writeOnOpen: _done, ...rest } = kept;
-        onKeep({ ...rest, held: next, changed: true });
+        onKeep({ ...kept, held: next, changed: true });
         apply(next, false);
     };
-    // Opened on the field last picked for these layers: written as soon as it shows, as a pick is.
-    const writeOnOpen = kept.writeOnOpen === true;
-    const writeHeld = useRef<() => void>(() => undefined);
-    writeHeld.current = () => {
-        setHeld(held);
-    };
-    useEffect(() => {
-        // Clearing the flag in setHeld makes this run once.
-        if (writeOnOpen) {
-            writeHeld.current();
-        }
-    }, [writeOnOpen]);
     if (ids.length === 0) {
         return null;
     }

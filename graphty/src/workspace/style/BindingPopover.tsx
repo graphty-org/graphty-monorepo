@@ -23,7 +23,6 @@ import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
 import { NewPaletteButton } from "./NewPaletteButton";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
-import { colorsInForce, paletteChange, pickedPalette, savedOptions } from "./savedPalettes";
 import { focusLineNext } from "./useFocusLine";
 import { ValueField } from "./ValueField";
 import { ValuePicker } from "./ValuePicker";
@@ -606,8 +605,29 @@ function SourceHeader({
 }
 
 /**
- * The categorical palettes, then the project's saved palettes, each drawn as a strip, with the
- * "+" that saves a new one.
+ * The colors a binding paints with now: its own, else its palette's, else the one in force.
+ * @param session - the element's session
+ * @param binding - the binding's own colors and palette
+ * @param binding.colors - its own colors
+ * @param binding.palette - the palette it names
+ * @param inForce - the palette it paints with when it names none
+ * @returns the colors, lowest first
+ */
+function colorsInForce(
+    session: GraphSession,
+    binding: { readonly colors?: readonly string[]; readonly palette?: string },
+    inForce: string | undefined,
+): readonly string[] {
+    if (binding.colors !== undefined) {
+        return binding.colors;
+    }
+    const id = binding.palette ?? inForce;
+    return session.catalog.palettes().find((palette) => palette.id === id)?.colors ?? ["#ffffff", "#000000"];
+}
+
+/**
+ * The categorical palettes graphty-element lists (the project's saved ones among them), each drawn
+ * as a strip, with the "+" that saves a new one.
  * @param props - Component props
  * @param props.session - the element's session
  * @param props.channel - the property the palette paints, which its reset names
@@ -629,20 +649,15 @@ function PaletteSelect({
     shown: string | undefined;
     patch: (change: Partial<LayerBinding>) => void;
 }>): React.JSX.Element {
-    const value = pickedPalette(session, binding);
-    const palettes = [
-        ...session.catalog
-            .palettes()
-            .filter((p) => p.kind === "categorical")
-            .map((p) => ({ value: p.id, label: paletteWord(p.id), colors: p.colors })),
-        ...savedOptions(session),
-    ];
-    const inForce = shown ?? palettes.at(0)?.value;
+    const value = binding.palette;
+    const palettes = session.catalog.palettes().filter((p) => p.kind === "categorical");
+    const inForce = shown ?? palettes.at(0)?.id;
+    const nameOf = (id: string): string => paletteWord(id, palettes.find((p) => p.id === id)?.plainName);
     const strips = Object.fromEntries(
         palettes.map((p) => [
-            p.value,
+            p.id,
             <span
-                key={p.value}
+                key={p.id}
                 aria-hidden
                 style={{
                     display: "block",
@@ -657,7 +672,7 @@ function PaletteSelect({
     );
     // Unset, the field holds nothing: the palette in force is its placeholder and its name says
     // it is not set, so the open list checks no palette as if one were chosen.
-    const name = value === undefined && inForce !== undefined ? `Palette, not set, ${paletteWord(inForce)}` : "Palette";
+    const name = value === undefined && inForce !== undefined ? `Palette, not set, ${nameOf(inForce)}` : "Palette";
     return (
         <Stack gap={2}>
             <span className="cm-field-label" aria-hidden="true">
@@ -668,17 +683,18 @@ function PaletteSelect({
                     <>
                         <NewPaletteButton
                             session={session}
+                            kind="categorical"
                             colors={colorsInForce(session, binding, shown)}
                             onSaved={(saved) => {
-                                patch({ palette: undefined, colors: [...saved.colors] });
+                                patch({ palette: saved.id, colors: undefined });
                             }}
                         />
-                        {(binding.palette !== undefined || binding.colors !== undefined) && (
+                        {value !== undefined && (
                             <ResetButton
                                 label="Palette"
                                 fullLabel={`Reset the ${channelPhrase(channel)} palette to default`}
                                 onClick={() => {
-                                    patch({ palette: undefined, colors: undefined });
+                                    patch({ palette: undefined });
                                 }}
                             />
                         )}
@@ -689,13 +705,13 @@ function PaletteSelect({
                     label={name}
                     kind="select"
                     width="fill"
-                    data={palettes.map((p) => ({ value: p.value, label: p.label }))}
+                    data={palettes.map((p) => ({ value: p.id, label: nameOf(p.id) }))}
                     value={value ?? null}
-                    placeholder={value === undefined && inForce !== undefined ? paletteWord(inForce) : undefined}
+                    placeholder={value === undefined && inForce !== undefined ? nameOf(inForce) : undefined}
                     glyph={strips[value ?? inForce ?? ""]}
                     optionGlyphs={strips}
                     onChange={(palette) => {
-                        patch(paletteChange(session, String(palette)));
+                        patch({ palette: String(palette) });
                     }}
                 />
             </FieldRow>
@@ -878,22 +894,15 @@ function Ramp({
                 }}
                 {...(isColor
                     ? {
-                          palette: pickedPalette(session, binding),
+                          palette: binding.palette,
                           defaultPalette: preview.palette ?? shownPalette ?? palettes[0]?.id,
-                          palettes: [
-                              ...palettes.map((p) => ({
-                                  value: p.id,
-                                  label: paletteWord(p.id),
-                                  stops: [...p.colors],
-                              })),
-                              ...savedOptions(session).map((p) => ({
-                                  value: p.value,
-                                  label: p.label,
-                                  stops: [...p.colors],
-                              })),
-                          ],
+                          palettes: palettes.map((p) => ({
+                              value: p.id,
+                              label: paletteWord(p.id, p.plainName),
+                              stops: [...p.colors],
+                          })),
                           onPaletteChange: (palette: string | undefined) => {
-                              patch(paletteChange(session, palette));
+                              patch({ palette });
                           },
                           reverse: binding.reverse === true,
                           onReverseChange: (reverse: boolean) => {
@@ -911,9 +920,10 @@ function Ramp({
                 <Group gap={4} justify="flex-end">
                     <NewPaletteButton
                         session={session}
+                        kind={diverging ? "diverging" : "sequential"}
                         colors={colorsInForce(session, binding, shownPalette)}
                         onSaved={(saved) => {
-                            patch({ palette: undefined, colors: [...saved.colors] });
+                            patch({ palette: saved.id, colors: undefined });
                         }}
                     />
                 </Group>

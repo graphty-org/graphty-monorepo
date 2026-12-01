@@ -3548,6 +3548,14 @@ export const ORANGES_COLORS: readonly ["#fff5eb", "#fee6ce", "#fdd0a2", "#fdae6b
 export const OTHER_GROUP_COLOR = "#686868";
 
 // @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
+
+// @public
 export const PASTEL_COLORS: readonly ["#FFD699", "#A8D8F0", "#66C9B2", "#FFF099", "#669DD6", "#FF9980", "#EBB8D2", "#CCCCCC"];
 
 // @public
@@ -4001,6 +4009,7 @@ export type RunId = string;
 export interface SavedPalette {
     readonly colors: readonly string[];
     readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
     readonly name: string;
 }
 

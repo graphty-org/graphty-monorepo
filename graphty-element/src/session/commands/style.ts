@@ -13,7 +13,7 @@
  * columns and scales. This module says how each op behaves under undo.
  */
 
-import type { Channel, LayerId, LayerSpec, RunId, StyleDocument } from "../../catalog/types";
+import type { Channel, LayerId, LayerSpec, PaletteToSave, RunId, StyleDocument } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
 import type { UndoableDefinition } from "../project/Dispatcher";
 import type { Draft } from "../project/draft";
@@ -140,12 +140,7 @@ export type StylePatchCommand =
       }
     | { readonly op: "style.patch"; readonly action: "writeRow"; readonly id: LayerId; readonly write: RowWrite }
     /** Save a palette in the project; the stack's layers are unchanged. */
-    | {
-          readonly op: "style.patch";
-          readonly action: "savePalette";
-          readonly name: string;
-          readonly colors: readonly string[];
-      }
+    | { readonly op: "style.patch"; readonly action: "savePalette"; readonly palette: PaletteToSave }
     | { readonly op: "style.patch"; readonly action: "removeSavedPalette"; readonly id: string };
 
 /** `style.encode`: paint a run's measurement onto a channel. */
@@ -299,7 +294,7 @@ function patchFact(
         case "addDefaultRows":
             return { code: "style.add-default-rows", params: {} };
         case "savePalette":
-            return { code: "style.save-palette", params: { palette: command.name } };
+            return { code: "style.save-palette", params: { palette: command.palette.name } };
         case "removeSavedPalette":
             return { code: "style.remove-palette", params: { palette: paletteOf(state, command.id) } };
         case "pinRow":
@@ -413,7 +408,7 @@ function patchLabel(command: StylePatchCommand, state: ProjectState): string {
         case "addDefaultRows":
             return "Added the default layers";
         case "savePalette":
-            return `Saved the palette "${command.name}"`;
+            return `Saved the palette "${command.palette.name}"`;
         case "removeSavedPalette":
             return `Removed the palette "${paletteOf(state, command.id)}"`;
         default:

@@ -2370,6 +2370,14 @@ export type PaletteId = (typeof KNOWN_PALETTE_IDS)[number] | (string & {});
 export function palettesOfKind(kind: PaletteDescriptor["kind"]): readonly PaletteDescriptor[];
 
 // @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
+
+// @public
 export function parseScope(value: unknown): Scope;
 
 // @public
@@ -2624,6 +2632,7 @@ export interface SameValueLeaf {
 export interface SavedPalette {
     readonly colors: readonly string[];
     readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
     readonly name: string;
 }
 

@@ -202,6 +202,9 @@
                         "type": "string",
                         "minLength": 1
                     },
+                    "kind": {
+                        "enum": ["sequential", "diverging", "categorical"]
+                    },
                     "colors": {
                         "type": "array",
                         "minItems": 2,

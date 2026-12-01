@@ -759,10 +759,12 @@ A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `value
    informative, not part of the file's meaning, and may change with no version change. A file that
    wants a fixed look sets the channel in a layer; the starting rows a new project writes are such
    layers.
-10. `savedPalettes` lists the palettes a person saved in the project, `{ id, name, colors }` with
-    two or more colors, lowest first, in the order saved. No binding names one (a binding painted
-    from one carries its colors as its own `colors`), so it changes nothing drawn. A reader adds
-    each one it does not already hold with the same name and colors.
+10. `savedPalettes` lists the palettes a person saved in the project, `{ id, name, kind, colors }`
+    with two or more colors, lowest first and spread evenly, in the order saved; `kind` is
+    `sequential` (when absent), `diverging` or `categorical`. A binding names one by its `id` in
+    `palette`. A reader adds each one it does not already hold with the same name, kind and colors,
+    under its own `id` when that is free, else under a new one, and renames the section's bindings
+    to it.
 
 ### 4.3 recipe
 

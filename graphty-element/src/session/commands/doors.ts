@@ -1526,8 +1526,14 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     toFile: READ,
     savedPalettes: READ,
     savePalette: calls(
-        ["door palette", ["#000000", "#ffffff"]],
-        [{ op: "style.patch", action: "savePalette", name: "door palette", colors: ["#000000", "#ffffff"] }],
+        [{ name: "door palette", colors: ["#000000", "#ffffff"] }],
+        [
+            {
+                op: "style.patch",
+                action: "savePalette",
+                palette: { name: "door palette", colors: ["#000000", "#ffffff"] },
+            },
+        ],
     ),
     removeSavedPalette: calls(
         ["no-such-palette"],

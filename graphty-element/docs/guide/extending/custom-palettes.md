@@ -219,22 +219,35 @@ the document.
 ## Palettes a person saves in a project
 
 `definePalette` adds a palette to your build. A palette a reader makes while working belongs to
-the project instead: save it with the session, and it is undone, redone, saved and opened with the
-project and carried in a style file (`StyleDocument.savedPalettes`). Available from 3.40.
+the project instead: save it with the session, and it is listed in `session.catalog.palettes()`
+beside the built-in ones, named by its id in a binding like any palette, undone and redone, saved
+and opened with the project, and carried in a style file (`StyleDocument.savedPalettes`).
+Available from 3.40.
 
 ```ts
-const harbor = await session.styles.savePalette("Harbor", ["#0b1d51", "#1b7f79", "#f2a65a"]);
-session.styles.savedPalettes(); // [{ id: "palette-1", name: "Harbor", colors: [...] }]
+const harbor = await session.styles.savePalette({ name: "Harbor", colors: ["#0b1d51", "#1b7f79", "#f2a65a"] });
+session.styles.savedPalettes(); // [{ id: "palette-1", name: "Harbor", kind: "sequential", colors: [...] }]
 
-// Paint a binding with it: its colors become the binding's own.
 await session.styles.update(layerId, {
-    encode: { "node.color": { by: "data.group", colors: [...harbor.colors] } },
+    encode: { "node.color": { by: "data.score", palette: harbor.id } },
 });
-
-await session.styles.removeSavedPalette(harbor.id); // the binding keeps its colors
 ```
 
-A name that is blank, or fewer than two colors, is refused with `E_BAD_COMMAND`.
+`kind` is `"sequential"` unless you say `"diverging"` or `"categorical"`. A gradient whose stops
+were moved keeps its shape: pass where each color sits, and the element saves evenly spread colors
+sampled from it.
+
+```ts
+await session.styles.savePalette({
+    name: "Late sunset",
+    colors: ["#000000", "#ff0000", "#ffffff"],
+    positions: [0, 0.75, 1],
+}); // colors: ["#000000", "#550000", "#aa0000", "#ff0000", "#ffffff"]
+```
+
+`removeSavedPalette(id)` removes one. A blank name, fewer than two colors, positions that are not
+one number from 0 to 1 per color, or removing a palette a layer still paints with, is refused with
+`E_BAD_COMMAND`.
 
 ## How it is refused
 

@@ -1773,8 +1773,8 @@ export interface StyleDocument {
     tree?: readonly StyleDocumentRow[];
     /**
      * The palettes a person saved in the project (`styles.savePalette`), in the order saved, so
-     * they are offered again when the document is opened or applied. A layer never names one: a
-     * binding painted from a saved palette carries its colors (`colors`). Absent when none is saved.
+     * they are offered again when the document is opened or applied. A binding names one by its id
+     * (`palette`). Absent when none is saved.
      * @since 3.40.0
      */
     savedPalettes?: readonly SavedPalette[];
@@ -1803,17 +1803,40 @@ export interface StyleDocument {
 }
 
 /**
- * A palette a person saved in a project: a name and two or more colors, lowest first. Choosing it
- * for a binding writes its colors into the binding's own `colors`.
+ * A palette a person saved in a project: a name, a kind and two or more colors, lowest first. It is
+ * listed in `session.catalog.palettes()` beside the element's own, and a binding names it by its id
+ * (`palette`), as it names any palette.
  * @since 3.40.0
  */
 export interface SavedPalette {
-    /** Its id in the project, minted by the element. */
+    /** Its id in the project, minted by the element; the id a binding's `palette` names. */
     readonly id: string;
-    /** What a person calls it. */
+    /** What a person calls it: its `plainName` in the catalog. */
     readonly name: string;
-    /** Its colors, lowest first, as lowercase six-digit hex. */
+    /** A ramp for amounts, a ramp with a middle, or distinct colors for groups. */
+    readonly kind: PaletteDescriptor["kind"];
+    /** Its colors, lowest first and spread evenly, as lowercase six-digit hex. */
     readonly colors: readonly string[];
+}
+
+/**
+ * What `styles.savePalette` takes: a name and two or more colors, and optionally the kind and where
+ * along the gradient each color sits.
+ * @since 3.40.0
+ */
+export interface PaletteToSave {
+    /** What to call it. */
+    readonly name: string;
+    /** Two or more CSS colors, lowest first. */
+    readonly colors: readonly string[];
+    /** A ramp for amounts (the default), a ramp with a middle, or distinct colors for groups. */
+    readonly kind?: PaletteDescriptor["kind"];
+    /**
+     * Where each color sits along a ramp, 0 to 1, one per color: a gradient shaped by moving its
+     * stops. The ramp is saved as evenly spread colors sampled from it, so it paints the same
+     * gradient. Absent, the colors are spread evenly. A categorical palette reads only their order.
+     */
+    readonly positions?: readonly number[];
 }
 
 /** One row of a saved style tree: a layer, by its place in the document, or a folder. */

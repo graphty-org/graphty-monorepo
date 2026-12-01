@@ -32,7 +32,7 @@ import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
 import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
-import { DRAWN_POSITION_WRITES, drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
+import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
 import { sceneWrites } from "../render/sceneWrites";
@@ -5663,7 +5663,7 @@ export class UpdateManager implements Manager {
             return true;
         }
 
-        this.positionWritesSeen.set(writes);
+        this.positionWritesSeen = writes.slice();
 
         if (moved.length === 0) {
             return false;
@@ -5677,7 +5677,7 @@ export class UpdateManager implements Manager {
      * and the rows with no Node are noted as a walk would note them.
      * @returns Null when they are at rest; else the counts now, for the walk to note once it saw every node.
      */
-    private nodesAtRest(): Float64Array | null {
+    private nodesAtRest(): number[] | null {
         const writes = drawnPositionWrites(
             this.dataManager,
             this.graphContext.getRowTable?.(),
@@ -5696,10 +5696,10 @@ export class UpdateManager implements Manager {
     }
 
     /** {@link drawnPositionWrites} at the last walk of the nodes that saw every one, or NaN to walk again. */
-    private readonly positionWritesSeen = new Float64Array(DRAWN_POSITION_WRITES).fill(Number.NaN);
+    private positionWritesSeen: number[] = [Number.NaN];
 
     /** {@link drawnPositionWrites} now, reused each frame. */
-    private readonly positionWritesNow = new Float64Array(DRAWN_POSITION_WRITES);
+    private readonly positionWritesNow: number[] = [];
 
     /**
      * Record which rows with no Node moved since the last walk of the nodes, for {@link nodesMoved}.

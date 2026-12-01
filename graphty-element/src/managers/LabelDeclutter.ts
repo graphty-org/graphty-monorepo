@@ -1100,6 +1100,7 @@ export class LabelDeclutter {
             this.context.getRowTable?.(),
             this.context.getUpdateManager?.().nodesWithHeldMeshes() ?? [],
             this.writesNow,
+            1,
         );
         writes[DRAWN_POSITION_WRITES] = sceneWrites.count;
         if (sameWrites(writes, this.writesSeen)) {
@@ -1111,15 +1112,15 @@ export class LabelDeclutter {
             return true;
         }
 
-        this.writesSeen.set(writes);
+        this.writesSeen = writes.slice();
         return false;
     }
 
-    /** {@link labelsChanged}'s counts now, reused each frame: the drawn position writes, then `sceneWrites`. */
-    private readonly writesNow = new Float64Array(DRAWN_POSITION_WRITES + 1);
+    /** {@link labelsChanged}'s counts now, reused each frame: the drawn position writes with `sceneWrites` after them. */
+    private readonly writesNow: number[] = [];
 
     /** Those counts when a walk last found no label changed, or NaN to walk again. */
-    private readonly writesSeen = new Float64Array(DRAWN_POSITION_WRITES + 1).fill(Number.NaN);
+    private writesSeen: number[] = [Number.NaN];
 
     /**
      * Whether any label's node moved, its plane changed or was shown or hidden, or its node's selection changed.

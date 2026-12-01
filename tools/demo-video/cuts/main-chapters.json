@@ -1,13 +1,14 @@
 {
     "name": "main-chapters",
     "title": "Main video: chapters (no intro)",
-    "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately. Working in graphty comes first; bringing files from other programs is the last chapter. Chapters are numbered by their place.",
+    "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately.",
     "crossfadeMs": 400,
     "music": null,
     "sections": [
         {
             "marker": "The basics",
             "name": {
+                "number": 1,
                 "title": "The basics",
                 "subtitle": "Open a network, explore it, save it"
             },
@@ -59,6 +60,7 @@
         {
             "marker": "Style by your data",
             "name": {
+                "number": 2,
                 "title": "Style by your data",
                 "subtitle": "Let color, size and shape show meaning"
             },
@@ -121,6 +123,7 @@
         {
             "marker": "Arrange your network",
             "name": {
+                "number": 3,
                 "title": "Arrange your network",
                 "subtitle": "Layouts that reveal groups and structure"
             },
@@ -160,6 +163,7 @@
         {
             "marker": "Analyze",
             "name": {
+                "number": 4,
                 "title": "Analyze",
                 "subtitle": "Find key nodes, groups and paths"
             },
@@ -185,6 +189,7 @@
         {
             "marker": "Present and share",
             "name": {
+                "number": 5,
                 "title": "Present and share",
                 "subtitle": "Show others what you found"
             },
@@ -220,6 +225,7 @@
         {
             "marker": "Big graphs",
             "name": {
+                "number": 6,
                 "title": "Big graphs",
                 "subtitle": "Thousands of nodes, still readable"
             },
@@ -242,150 +248,9 @@
             ]
         },
         {
-            "marker": "Make it look your way",
-            "name": {
-                "title": "Make it look your way",
-                "subtitle": "Make it stand out for a talk"
-            },
-            "items": [
-                {
-                    "clip": "models-and-pictures",
-                    "at": ["figures", -0.8],
-                    "seconds": 2.5
-                },
-                {
-                    "clip": "advanced-own-model",
-                    "at": ["ducks", -2],
-                    "seconds": 3.5
-                },
-                {
-                    "clip": "advanced-shader-gallery",
-                    "at": ["holograms", -2.4],
-                    "seconds": 3.2
-                },
-                {
-                    "clip": "advanced-shader-layer",
-                    "at": ["comets", -2.2],
-                    "seconds": 3
-                },
-                {
-                    "clip": "advanced-background-light",
-                    "at": ["studio", -2],
-                    "seconds": 3
-                }
-            ]
-        },
-        {
-            "marker": "Ask AI",
-            "name": {
-                "title": "Ask AI",
-                "subtitle": "Change the graph by asking in words"
-            },
-            "items": [
-                {
-                    "clip": "advanced-ask",
-                    "at": ["sent", -0.8],
-                    "seconds": 4.4,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5]
-                },
-                {
-                    "clip": "advanced-ask-selected",
-                    "at": ["sent", -0.8],
-                    "seconds": 4.5,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5]
-                },
-                {
-                    "clip": "advanced-say-and-point",
-                    "dropMarks": ["heard", 0.8, "path", -0.8],
-                    "ramp": [
-                        [0.6, 2.5],
-                        [6.4, 2]
-                    ],
-                    "to": ["path", 1]
-                }
-            ]
-        },
-        {
-            "marker": "Maps and globes",
-            "name": {
-                "title": "Maps and globes",
-                "subtitle": "Put nodes where they are in the world"
-            },
-            "items": [
-                {
-                    "clip": "assign-location",
-                    "at": ["location set", -1.5],
-                    "seconds": 2.5
-                },
-                {
-                    "clip": "data-place-names",
-                    "at": ["applied", -1],
-                    "seconds": 3.5
-                },
-                {
-                    "clip": "fewest-flights",
-                    "at": ["route drawn", -1.4],
-                    "seconds": 4.4,
-                    "dropMarks": ["route drawn", 0.6, "bold", -1.6]
-                },
-                {
-                    "clip": "flat-map",
-                    "at": ["flat", -1],
-                    "seconds": 2.6,
-                    "caption": "One key flattens the globe"
-                },
-                {
-                    "clip": "map-styles",
-                    "at": ["NASA Blue Marble", -1],
-                    "seconds": 4,
-                    "dropMarks": ["NASA Blue Marble", 1, "OpenTopoMap", -1.2]
-                }
-            ]
-        },
-        {
-            "marker": "Keyboard and camera",
-            "name": {
-                "title": "Keyboard and camera",
-                "subtitle": "Move faster with keys and saved views"
-            },
-            "items": [
-                {
-                    "clip": "hotkeys-shortcuts",
-                    "at": ["dialog", -0.9],
-                    "seconds": 2.6
-                },
-                {
-                    "clip": "hotkeys-fly",
-                    "from": 0.6,
-                    "seconds": 3,
-                    "speed": 2
-                },
-                {
-                    "clip": "hotkeys-fit-frame",
-                    "at": ["fit", -1.4],
-                    "seconds": 4
-                },
-                {
-                    "clip": "hotkeys-save-camera",
-                    "at": ["saved", -1],
-                    "seconds": 5,
-                    "dropMarks": ["saved", 0.3, "keyed", 0]
-                },
-                {
-                    "clip": "hotkeys-neighbors",
-                    "at": ["neighbors", -2],
-                    "seconds": 3
-                },
-                {
-                    "clip": "hotkeys-auto-rotate",
-                    "at": ["turning", -1.7],
-                    "seconds": 2.6
-                }
-            ]
-        },
-        {
             "marker": "Your data",
             "name": {
+                "number": 7,
                 "title": "Your data",
                 "subtitle": "Open, clean, filter and export"
             },
@@ -442,6 +307,152 @@
                     "at": ["exported", -1.5],
                     "seconds": 2.5,
                     "zoomAfter": "dialog"
+                }
+            ]
+        },
+        {
+            "marker": "Make it look your way",
+            "name": {
+                "number": 8,
+                "title": "Make it look your way",
+                "subtitle": "Make it stand out for a talk"
+            },
+            "items": [
+                {
+                    "clip": "models-and-pictures",
+                    "at": ["figures", -0.8],
+                    "seconds": 2.5
+                },
+                {
+                    "clip": "advanced-own-model",
+                    "at": ["ducks", -2],
+                    "seconds": 3.5
+                },
+                {
+                    "clip": "advanced-shader-gallery",
+                    "at": ["holograms", -2.4],
+                    "seconds": 3.2
+                },
+                {
+                    "clip": "advanced-shader-layer",
+                    "at": ["comets", -2.2],
+                    "seconds": 3
+                },
+                {
+                    "clip": "advanced-background-light",
+                    "at": ["studio", -2],
+                    "seconds": 3
+                }
+            ]
+        },
+        {
+            "marker": "Ask AI",
+            "name": {
+                "number": 9,
+                "title": "Ask AI",
+                "subtitle": "Change the graph by asking in words"
+            },
+            "items": [
+                {
+                    "clip": "advanced-ask",
+                    "at": ["sent", -0.8],
+                    "seconds": 4.4,
+                    "dropMarks": ["sent", 0.5, "answered", -0.5]
+                },
+                {
+                    "clip": "advanced-ask-selected",
+                    "at": ["sent", -0.8],
+                    "seconds": 4.5,
+                    "dropMarks": ["sent", 0.5, "answered", -0.5]
+                },
+                {
+                    "clip": "advanced-say-and-point",
+                    "dropMarks": ["heard", 0.8, "path", -0.8],
+                    "ramp": [
+                        [0.6, 2.5],
+                        [6.4, 2]
+                    ],
+                    "to": ["path", 1]
+                }
+            ]
+        },
+        {
+            "marker": "Maps and globes",
+            "name": {
+                "number": 10,
+                "title": "Maps and globes",
+                "subtitle": "Put nodes where they are in the world"
+            },
+            "items": [
+                {
+                    "clip": "assign-location",
+                    "at": ["location set", -1.5],
+                    "seconds": 2.5
+                },
+                {
+                    "clip": "data-place-names",
+                    "at": ["applied", -1],
+                    "seconds": 3.5
+                },
+                {
+                    "clip": "fewest-flights",
+                    "at": ["route drawn", -1.4],
+                    "seconds": 4.4,
+                    "dropMarks": ["route drawn", 0.6, "bold", -1.6]
+                },
+                {
+                    "clip": "flat-map",
+                    "at": ["flat", -1],
+                    "seconds": 2.6,
+                    "caption": "One key flattens the globe"
+                },
+                {
+                    "clip": "map-styles",
+                    "at": ["NASA Blue Marble", -1],
+                    "seconds": 4,
+                    "dropMarks": ["NASA Blue Marble", 1, "OpenTopoMap", -1.2]
+                }
+            ]
+        },
+        {
+            "marker": "Keyboard and camera",
+            "name": {
+                "number": 11,
+                "title": "Keyboard and camera",
+                "subtitle": "Move faster with keys and saved views"
+            },
+            "items": [
+                {
+                    "clip": "hotkeys-shortcuts",
+                    "at": ["dialog", -0.9],
+                    "seconds": 2.6
+                },
+                {
+                    "clip": "hotkeys-fly",
+                    "from": 0.6,
+                    "seconds": 3,
+                    "speed": 2
+                },
+                {
+                    "clip": "hotkeys-fit-frame",
+                    "at": ["fit", -1.4],
+                    "seconds": 4
+                },
+                {
+                    "clip": "hotkeys-save-camera",
+                    "at": ["saved", -1],
+                    "seconds": 5,
+                    "dropMarks": ["saved", 0.3, "keyed", 0]
+                },
+                {
+                    "clip": "hotkeys-neighbors",
+                    "at": ["neighbors", -2],
+                    "seconds": 3
+                },
+                {
+                    "clip": "hotkeys-auto-rotate",
+                    "at": ["turning", -1.7],
+                    "seconds": 2.6
                 }
             ]
         },

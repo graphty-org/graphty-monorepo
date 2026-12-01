@@ -55,13 +55,6 @@ test("chapters are numbered by their place, and a stale number stops the build",
     assert.throws(() => numberNames([{ name: { title: "a", number: 2 } }]), /says number 2/);
 });
 
-test("the main video works in graphty first and brings in other programs' files last", () => {
-    const main = cuts.find((c) => c.file === "main-chapters.json");
-    const chapters = main.sections.filter((s) => s.name);
-    const importing = chapters.findIndex((s) => s.items.some((i) => /gephi|cytoscape/i.test(i.clip ?? "")));
-    assert.equal(importing, chapters.length - 1, `importing is chapter ${importing + 1} of ${chapters.length}`);
-});
-
 test("the openings sell understanding, not the shape of a network", () => {
     const main = cuts.find((c) => c.file === "main-chapters.json");
     const firstClip = main.sections[0].items.find((i) => i.clip).clip;

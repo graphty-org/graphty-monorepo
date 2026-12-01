@@ -813,7 +813,7 @@ async function fetchAttempt(attempt: URL, fetching: PartFetch): Promise<Uint8Arr
 
 /**
  * Fetch a part at one address: as written, then with the main URL's query once, when a signed
- * URL's companion is refused without it.
+ * URL's companion on the same origin is refused without it.
  * @param address - The address.
  * @param fetching - The shared state.
  * @param budget - The requests made for this part so far.
@@ -827,7 +827,9 @@ async function fetchAt(
 ): Promise<Uint8Array | undefined> {
     const signed = new URL(address);
     signed.search = fetching.url.search;
-    const attempts = fetching.url.search === "" ? [address] : [address, signed];
+    // The main URL's query (a signature) goes only to its own origin, never to another site.
+    const attempts =
+        fetching.url.search === "" || address.origin !== fetching.url.origin ? [address] : [address, signed];
     for (const attempt of attempts) {
         if (budget.requests > MAX_EXTRA_REQUESTS) {
             return undefined;

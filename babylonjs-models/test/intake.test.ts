@@ -337,6 +337,28 @@ describe("fetching a model by URL", () => {
         assert.strictEqual(checked.summary.textures, 1);
     });
 
+    it("never sends the main URL's signed query to a part on another origin that refuses it", async () => {
+        const json = JSON.parse(new TextDecoder().decode(fixture("gltf-textured", "cube.gltf"))) as {
+            images: { uri: string }[];
+        };
+        const picture = "https://pictures.example.org/cube.png";
+        json.images = [{ uri: picture }];
+        const asked = serve({
+            [`${BASE}cube.gltf?sig=SECRET`]: { bytes: new TextEncoder().encode(JSON.stringify(json)) },
+            [`${BASE}cube.bin`]: { bytes: fixture("gltf-textured", "cube.bin") },
+            [picture]: { status: 403 },
+        });
+        const main = new URL(`${BASE}cube.gltf?sig=SECRET`);
+        await refusal(
+            fetchModelSet(main, DEFAULT_MODEL_LIMITS, undefined, undefined, undefined, undefined, () => true),
+        );
+        assert.include(asked, picture);
+        assert.isEmpty(
+            asked.filter((url) => url.startsWith("https://pictures.example.org/") && url.includes("SECRET")),
+            asked.join("\n"),
+        );
+    });
+
     it("never asks about a part on a private host from a public model, or one with a login", async () => {
         const json = JSON.parse(new TextDecoder().decode(fixture("gltf-textured", "cube.gltf"))) as {
             images: { uri: string }[];

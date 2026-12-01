@@ -548,7 +548,7 @@ export function DataOutput({
             }
         };
         element
-            .exportGraph(choices.format, { ...asked, onProgress })
+            .exportGraph(choices.format, { ...asked, onProgress, reuse: true })
             .then(async (result) => {
                 ({ losses } = result);
                 const lines = binary ? `${formatName}: no preview` : await previewOf(result);
@@ -583,7 +583,12 @@ export function DataOutput({
         setBusy(true);
         let losses: readonly ExportLoss[] = [];
         try {
-            const result = await element.exportGraph(choices.format, { ...options, onProgress: setWaiting });
+            // The preview's export, when nothing has changed since it was made: the file is built once.
+            const result = await element.exportGraph(choices.format, {
+                ...options,
+                onProgress: setWaiting,
+                reuse: true,
+            });
             ({ losses } = result);
             // A refusal (an E_ code) means the file cannot be written: say why, never offer "Save anyway".
             if (losses.some((loss) => loss.code.startsWith("E_"))) {

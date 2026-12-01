@@ -3,7 +3,8 @@
  *
  * A node table writes no edge, yet the export built every edge record, painted every edge and
  * wrote both into the snapshot: at 10k nodes and 20k edges two thirds of the export's time went to
- * edges the file never holds. A node table now reads, paints and builds no edge at all.
+ * edges the file never holds. A node table now reads, paints and builds no edge at all. CSV writes no
+ * drawn color, size, shape or width either, so no node or edge is painted at all (issue #10804).
  */
 
 import { assert, describe, it } from "vitest";
@@ -70,18 +71,19 @@ async function counted(
 
 describe("CSV node table export cost", () => {
     for (const scope of ["all", "shown"] as const) {
-        it(`reads and paints no edge, and paints each node once (scope ${scope})`, async () => {
+        it(`reads and paints no edge, and paints no node (scope ${scope})`, async () => {
             const work = await counted("nodes", scope);
             assert.strictEqual(work.rows, NODES);
             assert.strictEqual(work.edgeReads, 0, "no edge record is built");
             assert.strictEqual(work.edgePaints, 0, "no edge is painted");
-            assert.strictEqual(work.nodePaints, NODES);
+            assert.strictEqual(work.nodePaints, 0, "no node is painted: CSV writes no drawn look");
         });
     }
 
-    it("an edge table still paints every edge it writes", async () => {
+    it("an edge table paints no edge, and builds the edge records once", async () => {
         const work = await counted("edges", "all");
-        assert.strictEqual(work.edgePaints, 2 * NODES);
+        assert.strictEqual(work.rows, 2 * NODES);
+        assert.strictEqual(work.edgePaints, 0, "no edge is painted: CSV writes no drawn look");
         assert.isAtMost(work.edgeReads, 1, "the edge records are built once");
     });
 });

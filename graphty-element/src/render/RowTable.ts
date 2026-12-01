@@ -28,6 +28,7 @@ import { batchUploadFrames } from "../meshes/FrameRoster";
 import type { Node } from "../Node";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { GpuBufferHandle, GpuDeviceHandle } from "./gpuHandles";
+import { NodeMoveLog } from "./NodeMoveLog";
 
 /** Texels across both textures: a shader reads texel `i` at `(i % 1024, i / 1024)`. */
 const ROW_TEXTURE_WIDTH = 1024;
@@ -356,11 +357,12 @@ export class RowTable {
      * clear. Unchanged, no row is drawn anywhere new, so a walk of the drawn positions skips the rows.
      */
     moves = 0;
-    /**
-     * {@link moves} less the writes of {@link place}, which moves only the row of a node with a mesh: unchanged, no
-     * row was moved but by its own `Node`, so a row with no `Node` is where it was.
-     */
-    unplacedMoves = 0;
+    /** What the edge walk reads to learn which rows were drawn somewhere new since it last read (issue #10871). */
+    readonly moveLog = new NodeMoveLog();
+    /** The lane's `relocations` when the table last followed it; see {@link RowTable.logLaneMoves}. */
+    private laneRelocations = -1;
+    /** The lane's `changes` when the table last logged its rows; see {@link RowTable.logLaneMoves}. */
+    private laneLogged = -1;
     /**
      * The float64 place of each row held off its lane, three a row ({@link RowTable.restingPlaceOf}); null until a row
      * is first held, so a table whose rows all stand on their lane keeps none.
@@ -674,7 +676,7 @@ export class RowTable {
         this.copiedAt = this.lane().changes;
         // The rows are drawn somewhere new, whether or not the lane follows them this frame.
         this.moves++;
-        this.unplacedMoves++;
+        this.moveLog.everyRowMoved();
         this.drawnWrites++;
         this.copies++;
         return true;
@@ -697,7 +699,7 @@ export class RowTable {
         this.positions.clean();
         this.copiedAt = this.lane().changes;
         this.moves++;
-        this.unplacedMoves++;
+        this.moveLog.everyRowMoved();
         this.drawnWrites++;
         this.landedUploads++;
         this.uploads++;
@@ -892,8 +894,9 @@ export class RowTable {
      * @param x - Drawn x.
      * @param y - Drawn y.
      * @param z - Drawn z.
+     * @param byNode - False when no `Node` draws the row (a transition's row): the edge walk is told the row.
      */
-    place(row: number, x: number, y: number, z: number): void {
+    place(row: number, x: number, y: number, z: number, byNode = true): void {
         if (row >= this.rows) {
             return;
         }
@@ -920,7 +923,9 @@ export class RowTable {
         this.ownRowWrites += next === flags ? 0 : 1;
         const base = row * POSITION_FLOATS;
         const { floats } = this.positions;
+        const { moves } = this;
         const unchanged = this.countPlace(base, flags, next, atLane, x, y, z);
+        this.logPlace(this.moves !== moves, row, byNode);
         const { bounds } = this;
         floats[base] = bounds[base] = x;
         floats[base + 1] = bounds[base + 1] = y;
@@ -947,6 +952,24 @@ export class RowTable {
         } else {
             this.positions.touch(row);
             this.mirror(row);
+        }
+    }
+
+    /**
+     * Tell the move log about a {@link RowTable.place} write.
+     * @param moved - Whether the write drew the row somewhere new.
+     * @param row - The row.
+     * @param byNode - Whether a `Node` draws it, whose own walk finds it.
+     */
+    private logPlace(moved: boolean, row: number, byNode: boolean): void {
+        if (!moved) {
+            return;
+        }
+
+        if (byNode) {
+            this.moveLog.nodeMoved();
+        } else {
+            this.moveLog.rowMoved(row);
         }
     }
 
@@ -1168,8 +1191,15 @@ export class RowTable {
             this.twoD === ((this.scene.metadata as GraphSceneMetadata | null)?.twoD === true);
         if (!kept) {
             this.moves++;
-            this.unplacedMoves++;
             this.drawnWrites++;
+        }
+
+        if (remap !== null) {
+            this.moveLog.renumber(remap);
+        }
+
+        if (!kept) {
+            this.logLaneMoves(lane);
         }
 
         this.keptChanges = kept ? lane.changes : -1;
@@ -1225,7 +1255,8 @@ export class RowTable {
     cleared(): void {
         this.turned = null;
         this.moves++;
-        this.unplacedMoves++;
+        this.moveLog.everyRowMoved();
+        this.laneLogged = -1;
         this.drawnWrites++;
         this.ownRowWrites++;
         this.flags.fill(0);
@@ -1280,11 +1311,45 @@ export class RowTable {
         }
 
         // a lane change that left every repacked row where it was (a drag's own row, written by place) moves none
-        if (this.repack(lane.view(Math.min(this.rows, lane.count)), this.copiedAt !== lane.changes) && !kept) {
-            this.unplacedMoves++;
+        const moved = this.repack(lane.view(Math.min(this.rows, lane.count)), this.copiedAt !== lane.changes);
+        if (kept) {
+            // nothing moved; the rows the lane lists up to here are drawn where they were
+            this.laneLogged = lane.changes;
+            this.laneRelocations = lane.relocations;
+        } else if (moved) {
+            this.logLaneMoves(lane);
+        } else {
+            this.moveLog.nodeMoved();
+            this.laneLogged = lane.changes;
+            this.laneRelocations = lane.relocations;
         }
 
         this.copiedAt = -1;
+    }
+
+    /**
+     * Tell the move log which rows the lane moved since the table last told it. Only a placed row drawn somewhere
+     * else moves an edge: a seeded new row, or a freeze that renumbered rows, leaves every other row where it was, and
+     * walking every placed edge for them was the cost of an add (issue #9164). A GPU landing owes the lane its
+     * publish (`ElementPositions.owe`): its rows moved, but `changes` waits for the publish, so the lane lists none of
+     * them, and the log is told every row (issue #9858).
+     * @param lane - The lane.
+     */
+    private logLaneMoves(lane: ElementPositions): void {
+        const { relocations } = lane;
+        if (relocations === this.laneRelocations) {
+            this.moveLog.nodeMoved();
+        } else {
+            const rows = this.laneLogged < 0 ? null : lane.rowsChangedSince(this.laneLogged);
+            if (rows === null || rows.length === 0) {
+                this.moveLog.everyRowMoved();
+            } else {
+                this.moveLog.rowsMoved(rows);
+            }
+        }
+
+        this.laneRelocations = relocations;
+        this.laneLogged = lane.changes;
     }
 
     /**
@@ -1315,9 +1380,9 @@ export class RowTable {
             moved = this.repackRowAt(row, at.x, at.y, at.z) || moved;
         }
 
-        // the repack after it finds these rows already where the lane put them, so they count here
+        // the repack after it finds these rows already where the lane put them, so they count here: a landing
         if (moved) {
-            this.unplacedMoves++;
+            this.moveLog.everyRowMoved();
         }
 
         this.owedRowsCaughtUp += Math.max(0, last - first);

@@ -2667,7 +2667,10 @@ export class Edge {
      */
     private paintMarked(paint: EdgePaint): void {
         edgeDrawChanges.count++;
-        this.paintFrom(paint.meshKey, paint.style);
+        if (!this.paintFirst(paint.meshKey, paint.style)) {
+            this.paintFrom(paint.meshKey, paint.style);
+        }
+
         this.paintHalo(paint.style);
         this.syncShading(paint.style);
 
@@ -2764,21 +2767,30 @@ export class Edge {
     }
 
     /**
+     * Build an edge that has drawn nothing yet from its first paint, once (see `placeholder`).
+     * @param meshKey - Which source mesh this edge is drawn from.
+     * @param style - The resolved style.
+     * @returns True when it built the edge; false when the edge was already built.
+     */
+    private paintFirst(meshKey: string, style: EdgeStyleConfig): boolean {
+        if (this.placeholder === null) {
+            return false;
+        }
+
+        this.placeholder = null;
+        this.meshKey = meshKey;
+        this.drawnStyle = style;
+        this.build(meshKey, style);
+        this.applyRenderState();
+        return true;
+    }
+
+    /**
      * Build the line, the arrow caps and the label one resolved style asks for.
      * @param meshKey - Which source mesh this edge is drawn from.
      * @param style - The resolved style everything below is built from.
      */
     private paintFrom(meshKey: string, style: EdgeStyleConfig): void {
-        // An edge that has drawn nothing yet is built from this paint, once (see `placeholder`).
-        if (this.placeholder !== null) {
-            this.placeholder = null;
-            this.meshKey = meshKey;
-            this.drawnStyle = style;
-            this.build(meshKey, style);
-            this.applyRenderState();
-            return;
-        }
-
         // Only skip update if the source mesh is the same AND mesh is not disposed
         // (mesh can be disposed when switching 2D/3D modes via meshCache.clear())
         // A patterned line answers as a mesh does (issue #7127). It used to be read as always

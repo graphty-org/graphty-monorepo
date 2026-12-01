@@ -23,7 +23,7 @@ export const MONEY_CLIP = { ...BANK_CLIP, chapter: 3 };
  * @param page - the Playwright page
  * @returns its locator
  */
-export const inspector = (page) => page.getByRole("complementary", { name: "Inspector" });
+const inspector = (page) => page.getByRole("complementary", { name: "Inspector" });
 
 /**
  * The bank case, built by the same steps chapter 1 films: settled flat, Louvain run and hidden, the
@@ -42,9 +42,9 @@ export async function bankCase(h) {
 }
 
 /** The collector's account in Riga, and the layer its transfers in from the five mules get. */
-export const COLLECTOR = "ACC-1493";
-export const TRAIL_LAYER = "Money trail";
-export const TRAIL_COLOR = "0072B2"; // blue: Betweenness colors nodes orange later in the chapter
+const COLLECTOR = "ACC-1493";
+const TRAIL_LAYER = "Money trail";
+const TRAIL_COLOR = "0072B2"; // blue: Betweenness colors nodes orange later in the chapter
 
 /**
  * Chapter 3's case: the bank case plus a "Money trail" layer, the collector in Riga and the five

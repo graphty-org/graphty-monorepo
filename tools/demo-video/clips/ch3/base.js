@@ -22,21 +22,6 @@ async function openLayout(page, row) {
 }
 
 /**
- * Apply a layout through its form and wait for the drawing to settle (setup pace).
- * @param h - the hand
- * @param row - the row's accessible name, from its start
- */
-export async function applyLayout(h, row) {
-    const { page } = h;
-    await openLayout(page, row);
-    await page.getByRole("button", { name: "Apply" }).click();
-    await page.getByRole("dialog", { name: "Layout", exact: true }).waitFor({ state: "hidden" });
-    await h.app.settled();
-    await h.app.camera("Fit");
-    await h.app.settled();
-}
-
-/**
  * Les Miserables in 2D, fitted, colored by Louvain group; the graph's layout Transition set to
  * Glide (a graph setting the Layout form writes at once, so nothing is applied here).
  * @param h - the hand

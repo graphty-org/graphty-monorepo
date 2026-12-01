@@ -10,9 +10,9 @@ import { onElement } from "../r4-intro/cine.js";
 export { FLIGHTS } from "../ch6/map.js";
 
 /** How many airports the network grows to: the busiest, so the globe still shows every continent. */
-export const AIRPORTS = 140;
+const AIRPORTS = 140;
 /** The airport the network starts from (Frankfurt, the busiest hub of the sample's top three). */
-export const SEED = "FRA";
+const SEED = "FRA";
 /** The airport the flight's route ends at (San Francisco); flightRoute picks where it starts. */
 export const PATH_END = "SFO";
 /**
@@ -34,9 +34,9 @@ const EASE = 0.3;
 /** How far the route turns in all once its middle airports glide onto their arc (arcRoute): 20 degrees at each. */
 const ROUTE_ARC = Math.PI / 3;
 /** The side of the route the flight rides (flightPoses' `side`: the angle round the way the route goes, 0 above). */
-export const FLIGHT_SIDE = 0.6;
+const FLIGHT_SIDE = 0.6;
 /** The airport the globe turns toward at the end, so Europe's network passes the camera. */
-export const EUROPE = "FRA";
+const EUROPE = "FRA";
 /** How wide the force layout's drawing is scaled to (scene units) before its communities are drawn apart. */
 const SPAN = 110;
 /** How wide the drawing the flat places are laid out from is (scene units): the 2D tree's scale. */
@@ -72,7 +72,7 @@ function routesAt(i) {
  * @param routes - [source, target] pairs
  * @returns [{ id, edges: [{ id, source, target }] }], SEED first
  */
-export function growthOrder(routes) {
+function growthOrder(routes) {
     const adj = new Map();
     const link = (x, y) => {
         if (!adj.has(x)) adj.set(x, new Set());

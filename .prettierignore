@@ -142,3 +142,7 @@ design/githerd/
 
 # Demo video data: written compact by tools/demo-video/data/make-*.mjs
 tools/demo-video/data/round2/*.json
+
+# Clickable design mocks: built HTML pages kept as a record of the design options, not hand-edited source.
+design/data/multiple-data-sources-mocks/
+design/data/node-data/mocks/

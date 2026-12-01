@@ -406,13 +406,62 @@ function conversionsOf(session: JsonObject | undefined): JsonObject[] {
 }
 
 /**
+ * A version 1 fixed issue as `issues.fixed` holds it (spec 4.1.7): its known members only, and the
+ * load it names, if any, as the migrated source.
+ * @param entry - The version 1 entry.
+ * @param source - The migrated source's id.
+ * @returns The entry, or undefined when it is not a whole record of a fixed issue.
+ */
+function fixedOf(entry: unknown, source: string): JsonObject | undefined {
+    if (
+        !isObject(entry) ||
+        typeof entry.id !== "string" ||
+        entry.id === "" ||
+        typeof entry.code !== "string" ||
+        entry.code === "" ||
+        typeof entry.fixedBy !== "string" ||
+        entry.fixedBy === "" ||
+        !Number.isSafeInteger(entry.count) ||
+        Number(entry.count) < 1 ||
+        !isObject(entry.params)
+    ) {
+        return undefined;
+    }
+
+    const { column } = entry;
+    const columnOk =
+        isObject(column) &&
+        (column.kind === "node" || column.kind === "edge") &&
+        typeof column.name === "string" &&
+        column.name !== "";
+    if (column !== undefined && !columnOk) {
+        return undefined;
+    }
+
+    return {
+        id: entry.id,
+        code: entry.code,
+        ...(columnOk ? { column: { kind: column.kind, name: column.name } } : {}),
+        ...(typeof entry.source === "string" && entry.source !== "" ? { source } : {}),
+        count: entry.count,
+        params: entry.params,
+        fixedBy: entry.fixedBy,
+    };
+}
+
+/**
  * The data issues (spec 4.1.7) of a session member's `issues`: the ignored issues by the parts of
  * their ids, the kept pairs as node references, the fixed issues as written.
  * @param inputs - The version 1 members.
  * @param nodeRef - A version 1 node id's reference.
+ * @param source - The migrated source's id, which a fix naming a load names now.
  * @returns The issues, or undefined when the file recorded none.
  */
-function issuesOf(inputs: DataInputs, nodeRef: (id: unknown) => NodeRef | undefined): JsonObject | undefined {
+function issuesOf(
+    inputs: DataInputs,
+    nodeRef: (id: unknown) => NodeRef | undefined,
+    source: string,
+): JsonObject | undefined {
     const issues = inputs.session?.issues;
     if (!isObject(issues)) {
         return undefined;
@@ -437,26 +486,20 @@ function issuesOf(inputs: DataInputs, nodeRef: (id: unknown) => NodeRef | undefi
         const [from, to] = [nodeRef(ends[0]), nodeRef(ends[1])];
         return from === undefined || to === undefined ? [] : [{ from, to }];
     });
-    // A fix is a record of what was done (the rows already show it), carried as written; one that
-    // is not a whole record of a fixed issue is reported.
+    // A fix is a record of what was done (the rows already show it), carried member by member: a
+    // load it names is the migrated source now. One that is not a whole record is reported.
     const fixedList = Array.isArray(issues.fixed) ? (issues.fixed as unknown[]) : [];
-    const fixed = fixedList.filter((entry, at): entry is JsonObject => {
-        const whole =
-            isObject(entry) &&
-            typeof entry.id === "string" &&
-            typeof entry.code === "string" &&
-            typeof entry.fixedBy === "string" &&
-            Number.isSafeInteger(entry.count) &&
-            Number(entry.count) >= 1 &&
-            isObject(entry.params);
-        if (!whole) {
+    const fixed = fixedList.flatMap((entry, at): JsonObject[] => {
+        const fix = fixedOf(entry, source);
+        if (fix === undefined) {
             inputs.problems.push({
                 code: "W_MEMBER_LEFT_OUT",
                 params: { kind: "graphty-session", pointer: `/issues/fixed/${String(at)}` },
             });
+            return [];
         }
 
-        return whole;
+        return [fix];
     });
     return ignored.length + kept.length + fixed.length === 0
         ? undefined
@@ -694,7 +737,7 @@ export function migrateData(inputs: DataInputs): MigratedData {
         copy: { operations: [] },
     };
     const conversions = conversionsOf(session);
-    const issues = issuesOf(inputs, nodeRef);
+    const issues = issuesOf(inputs, nodeRef, source);
     const section: JsonObject = {
         $schema: "https://graphty.app/schema/documents/graphty-data/v2.json",
         kind: "graphty-data",

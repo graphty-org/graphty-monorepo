@@ -1806,7 +1806,12 @@ function leftOutOfVersion2(
                 (Object.keys(columns.renamed).length > 0 || (columns.hidden.length > 0 && !written.includes("view"))),
         ],
         // The fixes are data's, and the steps are view's keep and exclude conditions.
-        ["issues", !written.includes("data") && (issues?.fixed ?? []).length > 0],
+        // What each load saw has no place in version 2, so the issues it gives are lost.
+        [
+            "issues",
+            Object.keys(issues?.facts ?? {}).length > 0 ||
+                (!written.includes("data") && (issues?.fixed ?? []).length > 0),
+        ],
         ["visibility.steps", !written.includes("view") && session.visibility.steps.length > 0],
         // The data is written expanded; the collapses are view's, so without view they are lost.
         ["groups", !written.includes("view") && session.groups.list().length > 0],

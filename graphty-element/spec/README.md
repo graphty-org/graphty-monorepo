@@ -1708,7 +1708,7 @@ operation `merge`.
 `selection`, `pinned` items, `groups` items and their `edges`, `timeline`, `framing`, a saved
 view's `positions` and `layout`; in results, a run's `bindsTo`, its `fields` items, its `nodes` and
 `edges` outputs, and `layout` with its `bindsTo`, `nodes` and `columns`; in data, `conversions`
-items, `issues` and its `ignored`, `kept` and `fixed` items; in style, `shaders` and `valueLabels` items;
+items, `issues` and its `ignored` and `kept` items; in style, `shaders` and `valueLabels` items;
 and `position`, `asset` and `assetFile` everywhere. A writer writes no member the schema does not
 list in one of these, and a later version may add one only as an additive change. A reader reads
 them as open objects (9 rule 3): it ignores a member it does not know and keeps it on re-save.

@@ -47,6 +47,7 @@ import { ELEMENT_VERSION } from "../runs/engine";
 import { rewriteOldPaths } from "../styles/fileStyles/oldLooks";
 import { renameRunInPath, v1Expression } from "../styles/predicate";
 import { conditionsOfSteps, readSavedConditions } from "../visibility/conditions";
+import { assertVisibility } from "../visibility/filter";
 import { assertSteps } from "../visibility/steps";
 import { addedColumns, canonicalJson, READER } from "./codecs/dataRefs";
 import { asName, PATH_MEMBERS, renameRuns, runsRead } from "./codecs/recipeCommands";
@@ -1213,7 +1214,9 @@ function conditionsOf(visibility: JsonObject, context: Context): JsonObject[] {
         visibility.conditions,
         steps,
         (rule) => rule,
-        () => undefined,
+        (rule) => {
+            assertVisibility(rule, null);
+        },
         Array.isArray(visibility.steps),
     );
     context.problems.push(...read.problems);

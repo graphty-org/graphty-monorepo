@@ -16,10 +16,12 @@ import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../../session";
 import { dispatcherOf } from "../../../src/session/GraphSession";
-import { ISSUES_VALUE, type IssueState } from "../../../src/session/issues";
 import { stateDigest } from "../../../src/session/project/digest";
 import type { ProjectState } from "../../../src/session/project/state";
 import { FIXTURE_EDGES, FIXTURE_NODES, SELF_CONTAINED_KINDS } from "../../saved-format/kinds";
+
+/** The session options a version 2 save needs. */
+const V2 = { features: ["save-files-v2"] };
 
 /** A filter step list: one keep step, one hide step and one switched off. */
 const STEPS = [
@@ -55,7 +57,8 @@ function fixture(name: string): string {
 /**
  * The version 1 files: what the saved-format tests save, files with filter steps (written by
  * this release, with conditions beside them, and by an older one, steps only, well formed and
- * not), and a file with a fixed data issue.
+ * not; only the older one has no conditions, so only it reads its steps as conditions), and
+ * files with a fixed data issue, one of a load's column.
  * @returns Each file by name.
  */
 async function corpus(): Promise<[string, string][]> {
@@ -78,6 +81,16 @@ async function corpus(): Promise<[string, string][]> {
     await fixedIssue.data.fix("repeated-edge:edge", "keep");
     files.push(["fixed issue", (await fixedIssue.project.save()).text]);
     fixedIssue.dispose();
+
+    const fixedColumn = createGraphSession();
+    await fixedColumn.data.import({
+        type: "csv",
+        config: { data: "source,target,name\nA,B,Acme \nB,C,Bolt\n" },
+        name: "named.csv",
+    });
+    await fixedColumn.data.fix("padded-space:edge:name", "trim");
+    files.push(["fixed column issue", (await fixedColumn.project.save()).text]);
+    fixedColumn.dispose();
 
     files.push(["master-steps", fixture("master-steps.project.json")]);
     files.push(["master-steps-malformed", fixture("master-steps-malformed.project.json")]);
@@ -106,6 +119,7 @@ function corpusOnce(): Promise<[string, string][]> {
 const STILL_DIFFERENT: Readonly<Record<string, string>> = {
     "default-settings 0": "config,graph,layout,rows",
     "defaultPalettes 0": "config,graph,layout,rows,styles",
+    "fixed column issue": "config,graph,layout,rows",
     "fixed issue": "config,graph,layout,rows",
     "labelLooks 0": "config,graph,layout,rows,styles",
     "master-steps": "config,graph,layout,rows",
@@ -122,7 +136,8 @@ interface Opened {
     readonly rows: string;
     readonly steps: string;
     readonly conditions: string;
-    readonly fixed: string;
+    /** Every issue, ignored and fixed ones too, each naming whether its load is one the session holds. */
+    readonly issues: string;
 }
 
 /**
@@ -132,19 +147,33 @@ interface Opened {
  * @returns What the session holds after.
  */
 async function open(text: string, migrate: boolean): Promise<Opened> {
-    const session = createGraphSession();
+    const session = createGraphSession(V2);
     await session.project.open(text, { migrate });
+    const opened = openedOf(session);
+    session.dispose();
+    return opened;
+}
+
+/**
+ * What a session holds now.
+ * @param session - The session.
+ * @returns What it holds.
+ */
+function openedOf(session: GraphSession): Opened {
     const { state } = dispatcherOf(session);
-    const issues = state.graph.values.get(ISSUES_VALUE) as IssueState | undefined;
-    const opened = {
+    const loads = new Set(session.data.sources().map((each) => each.key));
+    // The migration holds the data as one source of its own, so a load is compared by whether the
+    // session holds it, never by its key.
+    const issues = session.data
+        .issues({ includeFixed: true, includeIgnored: true })
+        .map(({ source, ...rest }) => ({ ...rest, load: source === undefined ? "none" : loads.has(source) }));
+    return {
         state,
         rows: stateDigest(state, { snapshot: session.snapshot() }),
         steps: JSON.stringify(session.visibility.steps),
         conditions: JSON.stringify(session.visibility.conditions),
-        fixed: JSON.stringify(issues?.fixed ?? []),
+        issues: JSON.stringify(issues),
     };
-    session.dispose();
-    return opened;
 }
 
 /**
@@ -162,12 +191,29 @@ function differing(a: Opened, b: Opened): string {
 }
 
 describe("a version 1 file opened through the migration", () => {
-    it("keeps its filter steps, its conditions and its fixed issues", async () => {
+    it("keeps its filter steps, its conditions and its data issues, fixed and ignored ones too", async () => {
         for (const [name, text] of await corpusOnce()) {
             const [a, b] = [await open(text, false), await open(text, true)];
             assert.strictEqual(b.steps, a.steps, `${name}: steps`);
             assert.strictEqual(b.conditions, a.conditions, `${name}: conditions`);
-            assert.strictEqual(b.fixed, a.fixed, `${name}: fixed issues`);
+            assert.strictEqual(b.issues, a.issues, `${name}: issues`);
+        }
+    });
+
+    it("keeps them through a version 2 save of the migrated session and a reopen", async () => {
+        for (const [name, text] of await corpusOnce()) {
+            const migrated = createGraphSession(V2);
+            await migrated.project.open(text, { migrate: true });
+            const before = openedOf(migrated);
+            const { text: saved } = await migrated.project.save({ format: 2 });
+            migrated.dispose();
+            const reopened = createGraphSession(V2);
+            await reopened.project.open(saved);
+            const after = openedOf(reopened);
+            reopened.dispose();
+            assert.strictEqual(after.steps, before.steps, `${name}: steps`);
+            assert.strictEqual(after.conditions, before.conditions, `${name}: conditions`);
+            assert.strictEqual(after.issues, before.issues, `${name}: issues`);
         }
     });
 
@@ -186,7 +232,10 @@ describe("a version 1 file opened through the migration", () => {
     it("holds a fixed issue the corpus file fixed and a steps list the corpus file set", async () => {
         const files = new Map(await corpusOnce());
         const fixed = await open(files.get("fixed issue") ?? "", true);
-        assert.include(fixed.fixed, "repeated-edge", "the corpus file holds a fix, so the comparison means something");
+        assert.include(fixed.issues, "repeated-edge", "the corpus file holds a fix, so the comparison means something");
+        const column = await open(files.get("fixed column issue") ?? "", true);
+        assert.include(column.issues, '"fixedBy":"trim"', "the corpus file holds a column fix");
+        assert.include(column.issues, '"load":true', "its fix names a load the session holds");
         const stepped = await open(files.get("steps") ?? "", true);
         assert.include(stepped.steps, "not-g2", "the corpus file holds steps, so the comparison means something");
     });

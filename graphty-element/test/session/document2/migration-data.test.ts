@@ -212,7 +212,16 @@ describe("a version 1 file's data, migrated and opened", () => {
                     kept: [JSON.stringify(["a", 2]), "a\u0000c", "[not json", JSON.stringify({ a: 1 }), 7],
                     fixed: [
                         { code: "W_SELF_LOOP" },
-                        { id: "repeated-edge:edge", code: "repeated-edge", count: 1, params: {}, fixedBy: "keep" },
+                        // A member version 2 does not hold is left out, never failing the data.
+                        {
+                            id: "repeated-edge:edge",
+                            code: "repeated-edge",
+                            count: 1,
+                            params: {},
+                            fixedBy: "keep",
+                            status: "fixed",
+                        },
+                        { id: "x", code: "x", count: 1, params: {}, fixedBy: "trim", column: { kind: "graph" } },
                     ],
                     facts: { checked: 3 },
                 },
@@ -221,6 +230,7 @@ describe("a version 1 file's data, migrated and opened", () => {
         const { session, problems } = await opened(file);
         assert.include(leftOut(problems), "graphty-session/issues/fixed/0");
         assert.notInclude(leftOut(problems), "graphty-session/issues/fixed/1");
+        assert.include(leftOut(problems), "graphty-session/issues/fixed/2");
         const data = await savedData(session);
         const space = `source:${String(sourceOf(data).id)}`;
         assert.deepStrictEqual(data.issues, {

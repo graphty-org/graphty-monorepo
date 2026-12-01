@@ -788,8 +788,9 @@ describe("a version 1 document of one kind, migrated", () => {
             conditions: {
                 version: 1,
                 list: [
-                    { id: "x", effect: "exclude", on: true, rule: { kind: "everything" } },
-                    { id: "y", effect: "keep", on: false, rule: { kind: "everything" } },
+                    // Rules a version 1 open can hold: one it refuses is skipped, as it skips it.
+                    { id: "x", effect: "exclude", on: true, rule: { kind: "degree", min: 1 } },
+                    { id: "y", effect: "keep", on: false, rule: { kind: "degree", min: 2 } },
                 ],
             },
         };

@@ -28,7 +28,7 @@ import { WRITABLE_LANE } from "../data/lane";
 import type { Edge } from "../Edge";
 import { GraphtyError, isGraphtyError } from "../errors";
 import type { GraphSnapshotReplacedEvent, LayoutChangedEvent, LayoutWarningEvent } from "../events";
-import { D3GraphEngine, type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
+import { type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
 import { FixedLayout } from "../layout/FixedLayoutEngine";
 import { ForceAtlas2Layout } from "../layout/ForceAtlas2LayoutEngine";
 import { laidGroupMargins } from "../layout/groupMargins";
@@ -2139,9 +2139,10 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private lateRowsOf(engine: LayoutEngine | undefined): ((ids: readonly NodeIdType[]) => void) | null {
-        if (engine instanceof D3GraphEngine || engine instanceof NGraphEngine) {
+        const bodies = engine?.rowTaker;
+        if (bodies) {
             return (ids) => {
-                engine.addRows(ids, {
+                bodies.addRows(ids, {
                     getSnapshot: () => wholeGraph(this.dataManager),
                     positions: this.dataManager[WRITABLE_LANE],
                     extentOf: (id) => this.rowExtent(wholeGraph(this.dataManager).ids.indexOf(id)),
@@ -2160,15 +2161,16 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private edgeRowsOf(engine: LayoutEngine | undefined): LayoutEdgeRows | null {
-        if (engine instanceof D3GraphEngine || engine instanceof NGraphEngine) {
+        const bodies = engine?.rowTaker;
+        if (bodies) {
             return {
                 add: (rows) => {
-                    engine.addEdgeRows(rows);
+                    bodies.addEdgeRows(rows);
                 },
                 remove: (keys) => {
-                    engine.removeEdgeRows(keys);
+                    bodies.removeEdgeRows(keys);
                 },
-                adopt: (key, e) => engine.adoptEdgeRow(key, e),
+                adopt: (key, e) => bodies.adoptEdgeRow(key, e),
             };
         }
 
@@ -2206,7 +2208,7 @@ export class LayoutManager implements Manager {
      * @returns The rows; none for any other engine.
      */
     private unbuiltEdgeRowsFor(engine: LayoutEngine): EdgeRow[] {
-        if (!(engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
+        if (!engine.rowTaker) {
             return [];
         }
 
@@ -2238,7 +2240,7 @@ export class LayoutManager implements Manager {
      * @returns The nodes.
      */
     private candidateNodes(engine: LayoutEngine): Node[] {
-        const byRow = engine instanceof D3GraphEngine || engine instanceof NGraphEngine || placesLateRows(engine);
+        const byRow = engine.rowTaker !== null || placesLateRows(engine);
         const nodes = byRow
             ? [...dataManagerInternals.builtNodes(this.dataManager)]
             : [...this.dataManager.nodes.values()];
@@ -2257,7 +2259,8 @@ export class LayoutManager implements Manager {
      */
     private addBodies(engine: LayoutEngine, nodes: Node[]): void {
         const rows = this.columnRows();
-        if (!(engine instanceof D3GraphEngine || engine instanceof NGraphEngine) || rows === null) {
+        const bodies = engine.rowTaker;
+        if (!bodies || rows === null) {
             layoutEngineInternals.addNodes(engine, nodes);
             return;
         }
@@ -2287,7 +2290,7 @@ export class LayoutManager implements Manager {
             const n = byRow.get(row);
             if (n !== undefined) {
                 if (ids.length > 0) {
-                    engine.addRows(ids, source);
+                    bodies.addRows(ids, source);
                     ids = [];
                 }
 
@@ -2298,7 +2301,7 @@ export class LayoutManager implements Manager {
         }
 
         if (ids.length > 0) {
-            engine.addRows(ids, source);
+            bodies.addRows(ids, source);
         }
 
         layoutEngineInternals.addNodes(engine, later);
@@ -2423,7 +2426,7 @@ export class LayoutManager implements Manager {
      * @returns True to load the arrangement and skip the pre-steps.
      */
     private flattens(engine: LayoutEngine, how: BuildOptions): boolean {
-        return how.flatten === true && (engine instanceof NGraphEngine || engine instanceof D3GraphEngine);
+        return how.flatten === true && engine.startsFromArrangement;
     }
 
     /**

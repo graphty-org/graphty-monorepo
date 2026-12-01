@@ -1,0 +1,25 @@
+/**
+ * The layout manager asks an engine what it can take, rather than checking its class: d3 and
+ * ngraph take rows as bodies and start from the arrangement on a 2D/3D switch, and an engine that
+ * does not say so (a static one here) gets neither.
+ */
+import { assert, describe, it } from "vitest";
+
+import { CircularLayout } from "../../src/layout/CircularLayoutEngine";
+import { D3GraphEngine } from "../../src/layout/D3GraphLayoutEngine";
+import { NGraphEngine } from "../../src/layout/NGraphLayoutEngine";
+
+describe("layout engine row capabilities", () => {
+    it("d3 and ngraph take rows and start from the arrangement", () => {
+        for (const engine of [new D3GraphEngine({}), new NGraphEngine({})]) {
+            assert.strictEqual(engine.rowTaker, engine);
+            assert.isTrue(engine.startsFromArrangement);
+        }
+    });
+
+    it("an engine that does not opt in takes no rows", () => {
+        const engine = new CircularLayout({});
+        assert.isNull(engine.rowTaker);
+        assert.isFalse(engine.startsFromArrangement);
+    });
+});

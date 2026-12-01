@@ -22,9 +22,7 @@ import type { ImportReport, LoadReport } from "../data/report";
 import { RowEdges, RowIdRecords } from "../data/RowMap";
 import { adoptEdgeRecord, Edge, edgeBuildSerial, placeEdgeRow, setEdgeBuildSerial } from "../Edge";
 import { GraphtyError } from "../errors/GraphtyError";
-import { D3GraphEngine } from "../layout/D3GraphLayoutEngine";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { disposeSwappedTogether } from "../meshes/handOverTogether";
@@ -3293,8 +3291,8 @@ export class DataManager implements Manager {
         this.graphContext?.getNodeBatches?.()?.unpaintRow(index);
         // A d3 or ngraph engine holds a body for the row; one left behind keeps pushing the rest.
         const engine = this.layoutEngine;
-        if (row !== undefined && (engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
-            engine.removeRows([row.id]);
+        if (row !== undefined) {
+            engine?.rowTaker?.removeRows([row.id]);
         }
     }
 

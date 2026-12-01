@@ -26,6 +26,7 @@ import {
     heldEdgeProblems,
     LayoutEngine,
     Position,
+    type RowBodies,
 } from "./LayoutEngine";
 import { nodeGapFrontOption, nodeGapOption } from "./nodeGapOptions";
 import { seedSchema } from "./seedOption";
@@ -179,7 +180,7 @@ const START_SPREAD_2D = 0.75;
 /**
  * NGraph force-directed layout engine using ngraph.forcelayout
  */
-export class NGraphEngine extends LayoutEngine {
+export class NGraphEngine extends LayoutEngine implements RowBodies {
     static readonly type: string = "ngraph";
     static readonly maxDimensions: number = 3;
     static readonly zodOptionsSchema: OptionsSchema = ngraphLayoutOptionsSchema;
@@ -676,6 +677,24 @@ export class NGraphEngine extends LayoutEngine {
      */
     override get spacesBySize(): boolean {
         return this.nodeGap !== null;
+    }
+
+    /**
+     * This engine holds a body for each row stored with no `Node`, and a link for each edge row.
+     * @returns The engine itself.
+     * @internal
+     */
+    override get rowTaker(): RowBodies {
+        return this;
+    }
+
+    /**
+     * A 2D/3D switch starts the simulation from the arrangement it replaces.
+     * @returns True.
+     * @internal
+     */
+    override get startsFromArrangement(): boolean {
+        return true;
     }
 
     /**

@@ -10,10 +10,12 @@ import { after, test } from "node:test";
 
 import { PNG } from "pngjs";
 
-import { H, W } from "./env.mjs";
-import { closeLook, html, INK, png, STAGE } from "./look.mjs";
-
 const dir = mkdtempSync(join(tmpdir(), "demo-look-"));
+// look.mjs writes each picture's page under OUT/look: keep it in this test's own folder, never the
+// main checkout's shared tmp/demo-video (env.mjs reads DEMO_VIDEO_OUT when it loads)
+process.env.DEMO_VIDEO_OUT = dir;
+const { H, W } = await import("./env.mjs");
+const { closeLook, html, INK, png, STAGE } = await import("./look.mjs");
 after(closeLook);
 
 const ink = [1, 3, 5].map((i) => Number.parseInt(INK.slice(i, i + 2), 16));

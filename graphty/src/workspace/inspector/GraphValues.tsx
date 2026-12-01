@@ -49,6 +49,7 @@ function DegreeSection({
     statistics,
     label,
 }: Readonly<{ statistics: GraphStatistics; label: string }>): React.JSX.Element {
+    // on reload: fresh: pointer: which degree the histogram shows, picked for a look
     const [kind, setKind] = useState<DegreeKind>("all");
     const directed = statistics.inDegreeHistogram !== undefined && statistics.outDegreeHistogram !== undefined;
     const histograms: Record<DegreeKind, Histogram | undefined> = {

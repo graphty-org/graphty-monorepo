@@ -268,6 +268,13 @@ type FetchLike = (
  */
 export type RedirectGate = (from: URL, to: URL) => Promise<ModelFact | undefined> | undefined;
 
+/**
+ * What {@link fetchModelSet} asks before it fetches a part the model names by an address on
+ * another origin: resolves true to fetch it, false to leave it missing. Asked only for a web
+ * address with no login that is not a private host reached from a public one.
+ */
+export type OtherOriginGate = (part: URL, kind: "model" | "texture") => Promise<boolean> | boolean;
+
 /** The most redirects to another host one fetch follows, each asked about again. */
 const MAX_REDIRECT_HOPS = 4;
 
@@ -671,16 +678,17 @@ export function webPageParams(url: URL, part?: string): Record<string, string> {
  * and the address it is fetched from. A part inside the main file's folder (design 12.2): beside
  * the main file, then for a picture its base name beside the main file and in `textures/` and
  * `Textures/` below it. A part outside the folder (its fact carries `url`, design 3.3): its own
- * address, only on the main file's origin; another origin is never asked for by itself.
+ * address, on the main file's origin or, once `otherOrigin` allows it, on another.
  * @param fact - The part's `E_MODEL_MISSING_FILE`.
  * @param main - The main file's URL.
+ * @param otherOrigin - Whether a part on another origin may be fetched, already asked.
  * @returns The keys and addresses, each once.
  */
-function triesFor(fact: ModelFact, main: URL): (readonly [string, URL])[] {
+function triesFor(fact: ModelFact, main: URL, otherOrigin: boolean): (readonly [string, URL])[] {
     const name = String(fact.params.name);
     if (typeof fact.params.url === "string") {
         const url = parseUrl(fact.params.url);
-        return url?.origin === main.origin ? [[name, url]] : [];
+        return url !== undefined && (url.origin === main.origin || otherOrigin) ? [[name, url]] : [];
     }
 
     const base = baseName(name);
@@ -696,6 +704,7 @@ interface PartFetch {
     readonly limits: ModelLimits;
     signal: AbortSignal | undefined;
     readonly gate: RedirectGate | undefined;
+    readonly otherOrigin: OtherOriginGate | undefined;
     readonly given: Map<string, Uint8Array>;
     /** The bytes fetched so far, misses included. */
     total: number;
@@ -849,7 +858,8 @@ async function fetchPart(fact: ModelFact, fetching: PartFetch, tried: Map<string
     const shown: string[] = [];
     tried.set(name, shown);
     const budget = { requests: 0 };
-    for (const [path, address] of triesFor(fact, fetching.url)) {
+    const allowed = await otherOriginAllowed(fact, fetching);
+    for (const [path, address] of triesFor(fact, fetching.url, allowed)) {
         if (fetching.given.size > fetching.limits.maxFiles) {
             refuse("E_MODEL_TOO_LARGE", {
                 what: "count",
@@ -878,13 +888,51 @@ async function fetchPart(fact: ModelFact, fetching: PartFetch, tried: Map<string
 }
 
 /**
+ * Whether a part named by an address on another origin may be fetched: never a scheme other than
+ * the web's, an address with a login, or a private host reached from a public one; else as
+ * `otherOrigin` answers, and never without one. A stop while it is asked leaves the part missing.
+ * @param fact - The part's `E_MODEL_MISSING_FILE`.
+ * @param fetching - The shared state.
+ * @returns True to fetch it.
+ */
+async function otherOriginAllowed(fact: ModelFact, fetching: PartFetch): Promise<boolean> {
+    const url = typeof fact.params.url === "string" ? parseUrl(fact.params.url) : undefined;
+    const gate = fetching.otherOrigin;
+    if (url === undefined || url.origin === fetching.url.origin || gate === undefined) {
+        return false;
+    }
+
+    if (redirectRefusal(fetching.url, url) !== undefined || url.username !== "" || url.password !== "") {
+        return false;
+    }
+
+    const kind = fact.params.role === "texture" ? "texture" : "model";
+    const { signal } = fetching;
+    if (signal?.aborted === true) {
+        return false;
+    }
+
+    const stopped = new Promise<false>((resolve) => {
+        signal?.addEventListener(
+            "abort",
+            () => {
+                resolve(false);
+            },
+            { once: true },
+        );
+    });
+    return await Promise.race([Promise.resolve(gate(url, kind)), stopped]);
+}
+
+/**
  * Fetch a model by URL with the files it references: a .gltf's .bin and images, an .obj's .mtl
  * and the images the .mtl names. Each is tried at the addresses of design 12.2, all on the main
  * file's origin: in its folder or below, or at the address a reference outside the folder names
  * (design 3.3); the set's total, misses included, is held to `maxBytes`, at most
  * `maxFiles` files are added and at most {@link MAX_EXTRA_REQUESTS} requests
- * beyond the first are made for one part. A reference to another origin is never fetched here: it
- * stays a missing part carrying its `url`, for the reader to supply. Every part still missing
+ * beyond the first are made for one part. A reference to another origin is fetched only once
+ * `otherOrigin` allows it; else it stays a missing part carrying its `url`, for the reader to
+ * supply. Every part still missing
  * after its tries is reported at once, with the addresses tried.
  * @param url - The main file's URL.
  * @param limits - The limits in force.
@@ -894,6 +942,8 @@ async function fetchPart(fact: ModelFact, fetching: PartFetch, tried: Map<string
  * @param pictures - Pictures may arrive last: `onWaiting` hears the set once only pictures are
  *     still to fetch (a copy, with the facts naming them), and `signal` stops fetching pictures:
  *     those not fetched are then reported missing, as if they had not been found.
+ * @param otherOrigin - What to ask before fetching a part named by an address on another origin;
+ *     none leaves every such part missing, with its `url`.
  * @returns The file set and its main file (none for a zip, whose main file is inside it).
  */
 export async function fetchModelSet(
@@ -903,6 +953,7 @@ export async function fetchModelSet(
     gate?: RedirectGate,
     onProgress?: ModelProgressListener,
     pictures?: PictureFetch,
+    otherOrigin?: OtherOriginGate,
 ): Promise<{ given: Map<string, Uint8Array>; main?: string }> {
     if (isKnownWebPage(url)) {
         refuse("E_MODEL_WEB_PAGE", webPageParams(url));
@@ -923,7 +974,7 @@ export async function fetchModelSet(
         return { given, main };
     }
 
-    const fetching: PartFetch = { url, limits, signal, gate, given, total: first.length, onProgress };
+    const fetching: PartFetch = { url, limits, signal, gate, otherOrigin, given, total: first.length, onProgress };
     const tried = new Map<string, string[]>();
     for (;;) {
         const facts = await problemsOf(given, main, limits, url.href);

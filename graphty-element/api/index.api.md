@@ -5981,7 +5981,7 @@ export abstract class LayoutEngine {
     // @internal
     rowRecord: ((row: number) => unknown) | null;
     // @internal
-    get rowTaker(): RowBodies | null;
+    protected get rowTaker(): RowBodies | null;
     static scoped: boolean;
     protected setFollowers(rows: ReadonlySet<number> | null, members?: ReadonlyMap<number, readonly number[]>): void;
     setHoldMask(mask: NodeMask | null, rows: number): void;

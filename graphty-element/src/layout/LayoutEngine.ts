@@ -58,7 +58,7 @@ export interface D3RowSource {
 
 /**
  * How an engine takes rows stored with no `Node` or `Edge` (renderPath "batched") as bodies of its
- * own: see {@link LayoutEngine.rowTaker}.
+ * own: see `LayoutEngine.rowTaker`.
  * @internal
  */
 export interface RowBodies {
@@ -417,6 +417,8 @@ export const layoutEngineInternals = {} as {
      * the whole graph's view when the whole graph was chosen by name. See `LayoutEngine.workingGraph`.
      */
     setWorkingSource(engine: LayoutEngine, source: () => WorkingView | null): void;
+    /** See `LayoutEngine.rowTaker`; null for no engine. */
+    rowTaker(engine: LayoutEngine | null | undefined): RowBodies | null;
     /** Whether the engine lays out this node: always, unless its working graph hides it. */
     takesNode(engine: LayoutEngine, n: Node): boolean;
     /** Whether the engine lays out this edge: always, unless its working graph hides it or an end. */
@@ -663,6 +665,7 @@ export abstract class LayoutEngine {
         layoutEngineInternals.setWorkingSource = (engine, source) => {
             engine.workingSource = source;
         };
+        layoutEngineInternals.rowTaker = (engine) => engine?.rowTaker ?? null;
         layoutEngineInternals.takesNode = (engine, n) => engine.takesNode(n);
         layoutEngineInternals.takesEdge = (engine, e) => engine.takesEdge(e);
         layoutEngineInternals.positionOf = (engine, n) => {
@@ -931,10 +934,11 @@ export abstract class LayoutEngine {
     /**
      * How this engine takes rows stored with no `Node` or `Edge` as bodies of its own, or null when
      * it lays out only what it is handed as `Node`s and `Edge`s, or reads every row from the snapshot.
+     * The element reaches it through `layoutEngineInternals.rowTaker`.
      * @returns The hand-over, or null.
      * @internal
      */
-    get rowTaker(): RowBodies | null {
+    protected get rowTaker(): RowBodies | null {
         return null;
     }
 

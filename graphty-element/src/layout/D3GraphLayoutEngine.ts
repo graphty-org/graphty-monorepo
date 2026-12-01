@@ -417,9 +417,8 @@ export class D3GraphEngine extends LayoutEngine implements RowBodies {
     /**
      * This engine holds a body for each row stored with no `Node`, and a link for each edge row.
      * @returns The engine itself.
-     * @internal
      */
-    override get rowTaker(): RowBodies {
+    protected override get rowTaker(): RowBodies {
         return this;
     }
 

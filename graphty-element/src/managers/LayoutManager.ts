@@ -2139,7 +2139,7 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private lateRowsOf(engine: LayoutEngine | undefined): ((ids: readonly NodeIdType[]) => void) | null {
-        const bodies = engine?.rowTaker;
+        const bodies = layoutEngineInternals.rowTaker(engine);
         if (bodies) {
             return (ids) => {
                 bodies.addRows(ids, {
@@ -2161,7 +2161,7 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private edgeRowsOf(engine: LayoutEngine | undefined): LayoutEdgeRows | null {
-        const bodies = engine?.rowTaker;
+        const bodies = layoutEngineInternals.rowTaker(engine);
         if (bodies) {
             return {
                 add: (rows) => {
@@ -2208,7 +2208,7 @@ export class LayoutManager implements Manager {
      * @returns The rows; none for any other engine.
      */
     private unbuiltEdgeRowsFor(engine: LayoutEngine): EdgeRow[] {
-        if (!engine.rowTaker) {
+        if (layoutEngineInternals.rowTaker(engine) === null) {
             return [];
         }
 
@@ -2240,7 +2240,7 @@ export class LayoutManager implements Manager {
      * @returns The nodes.
      */
     private candidateNodes(engine: LayoutEngine): Node[] {
-        const byRow = engine.rowTaker !== null || placesLateRows(engine);
+        const byRow = layoutEngineInternals.rowTaker(engine) !== null || placesLateRows(engine);
         const nodes = byRow
             ? [...dataManagerInternals.builtNodes(this.dataManager)]
             : [...this.dataManager.nodes.values()];
@@ -2259,7 +2259,7 @@ export class LayoutManager implements Manager {
      */
     private addBodies(engine: LayoutEngine, nodes: Node[]): void {
         const rows = this.columnRows();
-        const bodies = engine.rowTaker;
+        const bodies = layoutEngineInternals.rowTaker(engine);
         if (!bodies || rows === null) {
             layoutEngineInternals.addNodes(engine, nodes);
             return;

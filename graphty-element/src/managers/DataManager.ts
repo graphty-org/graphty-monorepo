@@ -3292,7 +3292,7 @@ export class DataManager implements Manager {
         // A d3 or ngraph engine holds a body for the row; one left behind keeps pushing the rest.
         const engine = this.layoutEngine;
         if (row !== undefined) {
-            engine?.rowTaker?.removeRows([row.id]);
+            layoutEngineInternals.rowTaker(engine)?.removeRows([row.id]);
         }
     }
 

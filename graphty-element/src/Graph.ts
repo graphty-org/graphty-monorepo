@@ -384,7 +384,7 @@ import {
     type RendererStatus,
 } from "./managers/RenderManager";
 import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter";
-import { columnCenter, type ColumnFraming } from "./managers/UpdateManager";
+import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
@@ -3420,7 +3420,8 @@ export class Graph implements GraphContext {
         const batches = this.#nodeBatches;
         for (const index of batches?.columnRowIndices() ?? []) {
             const row = batches?.columnRowOf(index);
-            if (row !== undefined && batches?.draws(row) === true) {
+            // A row the visibility filter hides stays in its batch, drawn as nothing.
+            if (row !== undefined && batches?.draws(row) === true && this.#rowTable?.isHidden(index) !== true) {
                 nodesDrawn++;
             }
         }
@@ -8439,12 +8440,9 @@ export class Graph implements GraphContext {
                 continue;
             }
 
-            // A batched row is never turned: its box is its half extents about its source's box center.
-            const local = columnCenter(table, row);
-            const half = column.drawnHalfExtents;
-            const off = column.drawnBoxCenter;
-            const corners = boxCorners(local.add(new Vector3(off.x, off.y, off.z)), half, world);
-            const centre = world === undefined ? local : Vector3.TransformCoordinates(local, world);
+            const { place, center, half } = columnRowBox(table, row, column.drawnBoxCenter);
+            const corners = boxCorners(center, half, world);
+            const centre = world === undefined ? place : Vector3.TransformCoordinates(place, world);
             const worldRadius = Math.max(half.x, half.y, half.z) * rootScale;
             // A row whose source is off its batch (an object row of that look) is drawn by nothing.
             const at = this.#screenSpot(centre, worldRadius, corners, batches.draws(column) && !table.isHidden(row));
@@ -11337,14 +11335,11 @@ export class Graph implements GraphContext {
         const boxes: { min: GraphBounds["min"]; max: GraphBounds["max"] }[] =
             extent === "drawn" ? nodes.map((node) => node.framingBounds()) : [];
 
-        // Each visible row drawn with no `Node` is a spot as wide as its widest half, as zoom-to-fit frames them.
-        for (const { pos, half } of columns ? (nodeFramingBox([], extent, columns)?.spots ?? []) : []) {
-            points.push(pos);
+        // Each visible row drawn with no `Node`, by the box zoom-to-fit and picking measure it by.
+        for (const box of columns === undefined ? [] : columnBoxes(columns, extent)) {
+            points.push(box.min.add(box.max).scaleInPlace(0.5));
             if (extent === "drawn") {
-                boxes.push({
-                    min: { x: pos.x - half, y: pos.y - half, z: pos.z - half },
-                    max: { x: pos.x + half, y: pos.y + half, z: pos.z + half },
-                });
+                boxes.push(box);
             }
         }
 

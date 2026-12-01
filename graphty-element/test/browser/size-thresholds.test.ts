@@ -93,6 +93,27 @@ describe("batchedAboveNodes", () => {
         element.batchedAboveNodes = 7;
         assert.strictEqual(element.renderPath, "batched");
     });
+
+    it("switches once: a renderPath the consumer sets afterwards survives later writes", async () => {
+        const element = await mount((e) => {
+            e.batchedAboveNodes = 5;
+        });
+        await element.session.data.addNodes(nodes(0, 10));
+        assert.strictEqual(element.renderPath, "batched");
+        element.renderPath = "objects";
+        await element.session.data.addNodes(nodes(10, 1));
+        await element.session.data.addEdges([{ src: 0, dst: 11 }]);
+        assert.strictEqual(element.renderPath, "objects");
+    });
+
+    it("reads an empty attribute as no threshold", async () => {
+        const element = await mount((e) => {
+            e.setAttribute("batched-above-nodes", "");
+        });
+        assert.isUndefined(element.batchedAboveNodes);
+        await element.session.data.addNodes(nodes(0, 3));
+        assert.strictEqual(element.renderPath, "objects");
+    });
 });
 
 describe("atRestAboveEdges", () => {
@@ -121,6 +142,20 @@ describe("atRestAboveEdges", () => {
         assert.strictEqual(element.antialias, "at-rest");
 
         await element.session.data.removeNodes([3]);
+        assert.strictEqual(element.antialias, true);
+    });
+
+    it("keeps following the edge count when the antialias it reads is written back", async () => {
+        const element = await mount((e) => {
+            e.atRestAboveEdges = 0;
+        });
+        await element.session.data.addNodes(nodes(0, 2));
+        await element.session.data.addEdges([{ src: 0, dst: 1 }]);
+        assert.strictEqual(element.antialias, "at-rest");
+        // A settings round-trip: write back what was read.
+        const read = element.antialias;
+        element.antialias = read;
+        await element.session.data.removeNodes([1]);
         assert.strictEqual(element.antialias, true);
     });
 

@@ -1535,13 +1535,17 @@ export class Graph implements GraphContext {
 
     /**
      * Change how the canvas multisamples, once the engine is built: between `true` and `"at-rest"`,
-     * on an engine built with either. Anything else needs a new engine.
+     * on an engine built with either. Anything else needs a new engine. Writing back the value
+     * {@link Graph.antialias} reads changes nothing.
      * @param value - The setting.
      * @returns Whether it was changed (or already was the setting).
      * @experimental cosmograph
      */
     setAntialias(value: Antialias): boolean {
-        if (value === this.#antialias) {
+        // Writing back what `antialias` reads changes nothing: past `atRestAboveEdges` it reads "at-rest" while the
+        // setting stays true, so a settings round-trip keeps following the edge count.
+        const reads = this.antialias;
+        if (value === this.#antialias || value === reads) {
             return true;
         }
 
@@ -5919,6 +5923,8 @@ export class Graph implements GraphContext {
 
     /** See {@link Graph.batchedAboveNodes}. */
     #batchedAboveNodes: number | undefined;
+    /** Whether {@link Graph.batchedAboveNodes} has switched the path: it does so once, never again. */
+    #batchedBySize = false;
 
     /**
      * The node count above which the graph moves itself to `"batched"`, or undefined for never.
@@ -5946,7 +5952,9 @@ export class Graph implements GraphContext {
      */
     #batchIfAbove(nodes: number): void {
         const above = this.#batchedAboveNodes;
-        if (above !== undefined && nodes > above && this.#renderPath === "objects") {
+        if (!this.#batchedBySize && above !== undefined && nodes > above && this.#renderPath === "objects") {
+            // Latched: a renderPath the consumer sets afterwards is theirs, and later writes leave it.
+            this.#batchedBySize = true;
             this.setRenderPath("batched");
         }
     }

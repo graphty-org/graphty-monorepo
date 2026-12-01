@@ -178,12 +178,12 @@ function antialiasFromAttribute(value: string | null): Antialias {
 }
 
 /**
- * A size threshold attribute's value: a count, or no attribute for none.
+ * A size threshold attribute's value: a count, or no attribute (or an empty one) for none.
  * @param value - The attribute, or null when there is none.
  * @returns The count, or undefined.
  */
 function sizeThresholdFromAttribute(value: string | null): number | undefined {
-    return value === null ? undefined : Number(value);
+    return value === null || value.trim() === "" ? undefined : Number(value);
 }
 
 /**

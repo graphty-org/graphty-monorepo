@@ -709,6 +709,7 @@ function ReferencedRow({
         <Input.Wrapper label={name} labelElement="div" description={picked?.name ?? where}>
             {onPick === undefined ? null : (
                 <FileSource
+                    chooseGlyph="fileUpload"
                     variant="button"
                     label="Locate..."
                     onFiles={(files) => {

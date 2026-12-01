@@ -274,7 +274,7 @@ The owner asked (2026-11-14): are Pie and Chart shapes, are some styles 2D only,
   writes `node.chartPlace` "replace", so the node is drawn as the chart's box instead of its shape (graphty-element's
   own default stays "over").
 - **2D only** (hidden in 3D): Raised edge, Plate (both kinds), and the edge Outline kind Over line. **3D only**
-  (hidden in 2D): Finish, Lift and the Graph settings' Light. Options a view cannot draw are hidden in that view,
+  (hidden in 2D): Finish, an edge route's lift and the Graph settings' Light. Options a view cannot draw are hidden in that view,
   never dimmed (owner, 2026-11-27).
 - **Where the Fill color (`node.color`) goes, by what the node draws:**
 

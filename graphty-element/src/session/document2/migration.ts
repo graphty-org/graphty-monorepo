@@ -3,25 +3,30 @@
  *
  * Called by `project.open` only with `migrate: true`; each function returns
  * undefined for anything it does not migrate, and the file is then read as before. Pure: it reads
- * the file it is given and nothing else, never a session.
+ * the file it is given, and what the open read beside it (its references read again, its
+ * catalogs), never a session.
  *
  * Known gaps -- what the migration leaves out, because a version 1 file does not hold it or holds
  * it in a form that cannot be carried over truthfully:
  *
- * - Data. The version 1 merged graph is one embedded `derived` source keyed by node id in its own
- *   `source:<id>` space, rows in version 1 order, beside an empty reader source; its edits are
- *   already in its rows. The source id, copy id and build stamp are ULIDs derived from the copy,
- *   so migrating one file twice writes the same ids. `kindIds`, `idPrefix` and `kind:` respellings
- *   stay in the key. The `edgeIdPath` known field and the weight, time and location known fields
- *   (codecs/roles.ts) become mapping roles where the copy holds the column; the whole `config.data`
- *   is carried as the data section's `dataSettings`, which an open applies as version 1 did. A `label`
- *   role is not written as a style layer. Declarations of a column no type carries are reported.
+ * - Data. Each version 1 load is an embedded `derived` source of its own, holding the rows it
+ *   supplied first, keyed by node id in the one space `source:reader`; rows no load supplied are
+ *   the reader's `add` operations; its edits are already in its rows. What the version 1 open
+ *   restores of each load (its key, record, provenance, facts, network record) and beside them
+ *   goes in the source's `metadata` and `version1Sources` (spec 4.1.12). The ids are ULIDs derived
+ *   from the file, so migrating one file twice writes the same ids. `kindIds`, `idPrefix` and
+ *   `kind:` respellings stay in the key. The `edgeIdPath` known field and the weight, time and
+ *   location known fields (codecs/roles.ts) become mapping roles where the rows hold the column;
+ *   the whole `config.data` is carried as the data section's `dataSettings`, which an open applies
+ *   as version 1 did. A `label` role is not written as a style layer. A file whose reader-added
+ *   rows come before a load's rows opens with the loads' rows first.
  * - Algorithm names. A run keeps the key version 1 wrote (`scc`); the version 2 read upgrades a
  *   former key or option name to the current one (spec 10.1 rule 2, `src/session/document2/algorithmNames.ts`).
- * - Runs. Every run becomes a view run record under the namespace `session` (element-minted) or
- *   `reader`, so style paths name it by `as`; its outputs go to results. A run over the selection
- *   or the visible graph is written over the whole graph and `"replayable": false`, reported; a
- *   filter- or window-narrowed run is `"replayable": false`. `engine` lists only the file's
+ * - Runs. Every run becomes a view run record; a hand-started run keeps its id, a recipe-made one
+ *   its namespace and name; its outputs go to results. A run started with no scope is written
+ *   `"defaultScope": true`; one saved over the selection or the visible graph is written over the
+ *   whole graph and `"replayable": false`, reported; a filter- or window-narrowed run is
+ *   `"replayable": false`. `engine` lists only the file's
  *   generator, at its version, with no accelerator (a seeded run record carries it too); a caveat
  *   member version 1 lacks takes a stated default; `shape`, `measured` and `sample` are dropped.
  * - Sets. Every set goes to the view; an element-minted `set_<slug>` id becomes `set_` plus a ULID
@@ -33,7 +38,9 @@
  * - Style. Edges a version 1 `ids` selector named (session edge ids) are dropped; built-in palettes
  *   are not carried (that needs the catalog); the style tree is not carried.
  * - Cameras. A saved view's camera is written as the neutral pose (spec 4.7 rule 2), with no
- *   `fov` when version 1 had none.
+ *   `fov` when version 1 had none, and the state the file saved beside it as `cameraState`.
+ * - Layer kind. A version 2 layer has no `kind` (spec 4.2 rule 1), so a layer an encoding or a
+ *   highlight made opens as `custom`.
  * - Bare members. A version 1 notes, results, arrangement, view-state, sources or assets member
  *   alone has no data to bind to and is not migrated; neither is a version 1 notes, results or
  *   view section met inside a version 2 file. A version 1 recipe snapshot (`session.recipe()`)

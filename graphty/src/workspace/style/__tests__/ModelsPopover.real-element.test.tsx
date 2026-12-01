@@ -314,6 +314,7 @@ describe("models in the Shape field, on the real element", () => {
             assert.isNull(screen.queryByRole("dialog", { name: /^Edit / }));
             assert.equal(session.assets.find(id)?.plainName, "plane");
         });
+        assert.equal(store.get().notice?.message, "plane saved");
         assert.deepEqual(projectModels(), [id], "editing adds no second model");
         assert.equal(written(session, "node.model"), id);
 

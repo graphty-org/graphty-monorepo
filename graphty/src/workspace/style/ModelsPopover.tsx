@@ -30,8 +30,6 @@ interface ModelsPopoverProps {
     readonly onPick: (ref: string) => void;
     /** Add custom model...: the Load custom model dialog opens in the pop-over's place. */
     readonly onCustom: () => void;
-    /** A project model's pencil: the Load custom model dialog opens on that model, by its asset id. */
-    readonly onEdit: (id: string) => void;
     /** Back to the Shape list. */
     readonly onBack: () => void;
     /** Closed, by Escape or its close button. */
@@ -182,7 +180,6 @@ export function SectionHeading({ children }: Readonly<{ children: string }>): Re
  * @param props.current - what `node.model` names now
  * @param props.onPick - called with what `node.model` should name
  * @param props.onCustom - opens the Load custom model dialog
- * @param props.onEdit - opens a project model in the Load custom model dialog
  * @param props.onBack - back to the Shape list
  * @param props.onClose - closed
  * @returns The pop-over
@@ -193,7 +190,6 @@ export function ModelsPopover({
     current,
     onPick,
     onCustom,
-    onEdit,
     onBack,
     onClose,
 }: Readonly<ModelsPopoverProps>): React.JSX.Element | null {
@@ -301,7 +297,20 @@ export function ModelsPopover({
                                             used={session.assets.usedBy(record.id).length > 0}
                                             tile={tile(record.id, ownStop)}
                                             onEdit={() => {
-                                                onEdit(record.id);
+                                                // The workspace's Load custom model dialog opens on the
+                                                // model, as a reload would reopen it, whatever field
+                                                // this pop-over was opened from.
+                                                onClose();
+                                                store.set({
+                                                    customModelDraft: {
+                                                        address: "",
+                                                        draft: {},
+                                                        models: {},
+                                                        added: [],
+                                                        editing: record.id,
+                                                    },
+                                                    dialog: "custom-model",
+                                                });
                                             }}
                                             onRemove={() => {
                                                 const name = modelName(session, record.id);

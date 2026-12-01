@@ -2404,6 +2404,12 @@ export const CUSTOM_MODEL = {
      */
     added: (name: string): string => `${name} added to the project`,
     /**
+     * Said once the dialog saves a model the project already holds, opened by its pencil.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    saved: (name: string): string => `${name} saved`,
+    /**
      * Said once the main menu's dialog added several models.
      * @param count - how many.
      * @returns the words.

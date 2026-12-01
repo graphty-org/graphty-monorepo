@@ -684,8 +684,8 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
     const empty = page.source === null;
     const paste = async (): Promise<void> => {
         const pasted = await readPasted();
-        if (pasted === null) {
-            store.set({ notice: { message: "Clipboard empty" } });
+        if (typeof pasted === "string") {
+            store.set({ notice: { message: pasted } });
         } else {
             page.setSource(pasted);
         }
@@ -747,7 +747,9 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                                         variant="row"
                                         url
                                         multiple
-                                        placeholder="Address"
+                                        placeholder="Address, or drop a file"
+                                        urlLabel="Address"
+                                        dropLabel="Drop to load"
                                         disabled={entryReading}
                                         progress={entryReading ? page.readProgress : undefined}
                                         onUrl={(url) => {

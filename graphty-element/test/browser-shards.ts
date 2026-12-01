@@ -12,8 +12,10 @@ import { balancedPart } from "../../tools/balanced-shard.mjs";
 
 /**
  * Each file's measured seconds on a CI runner, by project ("browser (chromium) test/browser/x.test.ts"): the
- * graphty-element-browser-N logs of full runs 46231552863 and 46266064746 (2026-11-29), written by
- * browser-file-seconds.mjs.
+ * graphty-element-browser-N logs of full run 46541554895 (2026-12-01), written by browser-file-seconds.mjs. The
+ * table before it (full runs 46231552863 and 46266064746, 2026-11-29) lacked 24 files, among them style-novel-matrix
+ * (120 s, counted as the median), and graphty-element-browser-5 ran 1,032 s of tests and reached its deadline
+ * (#10823).
  * ponytail: refreshed by hand; when a graphty-element-browser-N part drifts more than about 100 s from the others,
  * run browser-file-seconds.mjs on the newest full runs' logs.
  */

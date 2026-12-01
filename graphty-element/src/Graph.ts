@@ -3113,6 +3113,9 @@ export class Graph implements GraphContext {
         shadersControllerOf(this.session)?.attach(createLazyShaderHost(this.scene, this.renderManager.shaderGuard));
         this.bindRenderManager();
         this.renderManager.applyLighting(this.#lighting);
+        // The color scheme and a globe's background follow too, or the next background drawn is the light one.
+        this.renderManager.darkScheme = this.#darkScheme;
+        this.#lookOfFrame(this.#geoFrame());
         NodeEffects.setOutlineWidth(this.scene, this.styles.config.behavior.node.outlineWidth);
         this.scene.clearColor = background;
         this.scene.animationsEnabled = animates;

@@ -1,0 +1,154 @@
+/**
+ * @file A `Node` and a row drawn with no `Node` (`ColumnRow`) measure the same paint the same way: each measure is one
+ * pure function (`src/meshes/nodeMeasures.ts`) both call, and a repaint's effect is decided by one function for the
+ * objects path, the batched path and the hand-over between them (issue #10873).
+ */
+import { type Mesh, NullEngine, Scene } from "@babylonjs/core";
+import { afterEach, assert, describe, it } from "vitest";
+
+import type { NodeStyleConfig } from "../../src/config";
+import { SimpleLayoutEngine } from "../../src/layout/LayoutEngine";
+import { DataManager } from "../../src/managers/DataManager";
+import { EventManager } from "../../src/managers/EventManager";
+import { DefaultGraphContext } from "../../src/managers/GraphContext";
+import { LayoutManager, layoutManagerInternals } from "../../src/managers/LayoutManager";
+import { StatsManager } from "../../src/managers/StatsManager";
+import type { NodePaint } from "../../src/managers/StylePainter";
+import { MeshCache } from "../../src/meshes/MeshCache";
+import { ColumnRow } from "../../src/meshes/NodeBatch";
+import { type RepaintEffect, repaintEffect, type RepaintFacts, roundRadiusOf } from "../../src/meshes/nodeMeasures";
+import { Node } from "../../src/Node";
+import { Styles } from "../../src/Styles";
+
+/** A layout that keeps every node where it is. */
+class StillLayout extends SimpleLayoutEngine {
+    static override type = "still-test";
+
+    /** Nothing to lay out. */
+    doLayout(): void {
+        this.stale = false;
+    }
+}
+
+let dispose: (() => void) | null = null;
+
+afterEach(() => {
+    dispose?.();
+    dispose = null;
+});
+
+/**
+ * Build a `Node` for a style on a NullEngine scene, and a `ColumnRow` for the same paint drawn from the source mesh
+ * the node draws from.
+ * @param style - The style.
+ * @returns The two.
+ */
+function nodeAndRow(style: NodeStyleConfig): { node: Node; row: ColumnRow } {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const styles = Styles.default();
+    const events = new EventManager();
+    const data = new DataManager(events, styles);
+    const layout = new LayoutManager(events, data, styles);
+    layoutManagerInternals.setEngine(layout, new StillLayout());
+    const context = new DefaultGraphContext(
+        () => styles,
+        data,
+        layout,
+        new MeshCache(),
+        scene,
+        new StatsManager(events),
+        {},
+    );
+    dispose = (): void => {
+        scene.dispose();
+        engine.dispose();
+    };
+    const paint: NodePaint = { meshKey: `measure:${JSON.stringify(style)}`, style, color: null };
+    const node = new Node(context, "n", paint, { id: "n" });
+    return { node, row: new ColumnRow(0, paint, node.drawnSourceMesh as Mesh) };
+}
+
+const STYLES: Record<string, NodeStyleConfig> = {
+    sphere: { shape: { type: "sphere", size: 1.5 }, texture: { color: "#6366F1" } },
+    icosphere: { shape: { type: "icosphere", size: 1 }, texture: { color: "#6366F1" } },
+    box: { shape: { type: "box", size: 2 }, texture: { color: "#6366F1" } },
+    tetrahedron: { shape: { type: "tetrahedron", size: 1 }, texture: { color: "#6366F1" } },
+    cylinder: { shape: { type: "cylinder", size: 1 }, texture: { color: "#6366F1" } },
+    translucent: {
+        shape: { type: "sphere", size: 1 },
+        texture: { color: { colorType: "solid", value: "#6366F1", opacity: 0.5 } },
+    },
+    wireframe: { shape: { type: "box", size: 1 }, texture: { color: "#6366F1" }, effect: { wireframe: true } },
+};
+
+describe("a Node and a ColumnRow of one paint", () => {
+    for (const [name, style] of Object.entries(STYLES)) {
+        it(`measure a ${name} to the same doubles`, () => {
+            const { node, row } = nodeAndRow(style);
+            assert.strictEqual(row.roundRadius, node.roundRadius, "round radius");
+            assert.strictEqual(
+                node.roundRadius !== null,
+                name === "sphere" || name === "icosphere" || name === "translucent",
+            );
+            assert.isAbove(node.drawnBoundingRadius, 0);
+            assert.deepEqual({ ...row.drawnHalfExtents }, { ...node.drawnHalfExtents }, "half extents");
+            assert.strictEqual(row.drawnBoundingRadius, node.drawnBoundingRadius, "bounding radius");
+            assert.strictEqual(row.paintedOpacity, node.paintedOpacity, "painted opacity");
+            assert.strictEqual(row.batchLook, node.batchLook, "batch look");
+        });
+    }
+});
+
+describe("roundRadiusOf", () => {
+    const one = { x: 1, y: 1, z: 1 };
+    const box = (x: number, y: number, z: number, cz = 0): { extendSize: typeof one; center: typeof one } => ({
+        extendSize: { x, y, z },
+        center: { x: 0, y: 0, z: cz },
+    });
+
+    it("measures a round shape's box half-width under its scale", () => {
+        assert.strictEqual(roundRadiusOf("sphere", box(0.5, 0.5, 0.5), { x: 2, y: 2, z: 2 }), 1);
+    });
+
+    it("is null for a shape that is not round, a stretched box, an off-center box or an uneven scale", () => {
+        assert.isNull(roundRadiusOf("box", box(0.5, 0.5, 0.5), one));
+        assert.isNull(roundRadiusOf(undefined, box(0.5, 0.5, 0.5), one));
+        assert.isNull(roundRadiusOf("sphere", box(0.5, 0.6, 0.5), one));
+        assert.isNull(roundRadiusOf("sphere", box(0.5, 0.5, 0.5, 0.1), one));
+        assert.isNull(roundRadiusOf("sphere", box(0.5, 0.5, 0.5), { x: 1, y: 2, z: 1 }));
+        assert.isNull(roundRadiusOf("sphere", box(0, 0, 0), one));
+    });
+
+    it("ignores a depth scale that differs only when flat", () => {
+        const deep = { x: 1, y: 1, z: 3 };
+        assert.isNull(roundRadiusOf("icosphere", box(0.5, 0.5, 0.5), deep));
+        assert.strictEqual(roundRadiusOf("icosphere", box(0.5, 0.5, 0.5), deep, true), 0.5);
+    });
+});
+
+describe("repaintEffect", () => {
+    const star = { type: "star", size: 1 };
+    const cases: [string, RepaintFacts, RepaintFacts, RepaintEffect][] = [
+        ["nothing changed", { shape: star, opacity: 1 }, { shape: { ...star }, opacity: 1 }, "none"],
+        ["a new shape", { shape: star }, { shape: { type: "box", size: 1 } }, "resize"],
+        ["a new border", { border: { width: 1 } }, { border: { width: 2 } }, "resize"],
+        ["a new size", { size: { width: 1, height: 1 } }, { size: { width: 2, height: 1 } }, "resize"],
+        ["a new shape and opacity", { shape: star, opacity: 1 }, { shape: { type: "box" }, opacity: 0.5 }, "resize"],
+        ["opaque to translucent", { shape: star, opacity: 1 }, { shape: star, opacity: 0.5 }, "edgeEnds"],
+        ["translucent to opaque", { opacity: 0 }, {}, "edgeEnds"],
+        ["translucent to translucent", { opacity: 0.2 }, { opacity: 0.7 }, "none"],
+    ];
+    for (const [name, before, after, expected] of cases) {
+        it(name, () => {
+            assert.strictEqual(repaintEffect(before, after), expected);
+        });
+    }
+
+    it("compares with the equality it is handed", () => {
+        assert.strictEqual(
+            repaintEffect({ shape: star }, { shape: { ...star } }, (a, b) => a === b),
+            "resize",
+        );
+    });
+});

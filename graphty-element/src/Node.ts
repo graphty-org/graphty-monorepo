@@ -65,6 +65,14 @@ import {
     type TableDecoration,
 } from "./meshes/NodeDecorationMesh";
 import { NodeEffects } from "./meshes/NodeEffects";
+import {
+    batchLookOf,
+    boundingRadiusOf,
+    halfExtentsOf,
+    repaintEffect,
+    ROUND_SHAPES,
+    roundRadiusOf,
+} from "./meshes/nodeMeasures";
 import { NodeMesh, paintedBodyOpacity } from "./meshes/NodeMesh";
 import {
     NodeShaderDrawing,
@@ -488,6 +496,9 @@ export function nodeRebuildsFor(node: Node, paint: NodePaint): boolean {
 /** Tells a node its geometry changed; see {@link nodeResizedFrom}. */
 let resizeNode: (node: Node) => void;
 
+/** Tells a node's edges to measure their ends again; see {@link nodeResizedFrom}. */
+let endsOfNode: (node: Node) => void;
+
 /**
  * Tell the layout and a node's edges that it is drawn at another size or shape than its row was
  * drawn at before the node was built. A row a batch drew is built straight from the paint it is
@@ -503,12 +514,15 @@ export function nodeResizedFrom(node: Node, before: NodeStyleConfig, after: Node
         after.shape?.labelFit !== undefined ||
         after.shape?.labelTable !== undefined ||
         after.shape?.imageAspect === true;
-    if (
-        !isEqual(before.shape, after.shape) ||
-        !isEqual(before.border, after.border) ||
-        (fitsLabel && !isEqual(before.label, after.label))
-    ) {
+    const effect = repaintEffect(
+        { ...before, size: fitsLabel ? before.label : undefined, opacity: paintedBodyOpacity(before) },
+        { ...after, size: fitsLabel ? after.label : undefined, opacity: paintedBodyOpacity(after) },
+    );
+    if (effect === "resize") {
         resizeNode(node);
+    } else if (effect === "edgeEnds") {
+        // a translucent row built as an opaque node (or the other way): a plain line leaves it elsewhere (`Edge.bareEnd`)
+        endsOfNode(node);
     }
 }
 
@@ -564,14 +578,6 @@ export function collectResizedNodes(work: () => void): Set<Node> {
 
     return resized;
 }
-
-/**
- * Node shapes whose outline is a circle from every direction.
- *
- * Deliberately short. A cone, a box or a torus looks different from different sides, so there is
- * no single radius that describes where its surface is.
- */
-const ROUND_SHAPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
 
 /** The shapes whose mesh is its box, see {@link Node.surfaceIsClosedForm}. */
 const CLOSED_FORM_SHAPES: ReadonlySet<string> = new Set(["box", "rectangle"]);
@@ -674,6 +680,9 @@ export class Node implements ModelUser {
         ownAnchor = (node) => node.#anchor;
         keptOf = (node) => node.#kept;
         keepForDimension = (node) => node.keepForDimension();
+        endsOfNode = (node) => {
+            node.edgeEndsChanged();
+        };
         resizeNode = (node) => {
             node.geometryChanged();
         };
@@ -1835,44 +1844,14 @@ export class Node implements ModelUser {
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
-        // does not know, so a node that is drawn always has one.
+        // does not know, so a node that is drawn always has one. The box is read only for a round
+        // shape: a disposed mesh's bounds are not read for a box.
         if (this.shapeType === undefined || !ROUND_SHAPES.has(this.shapeType)) {
             return null;
         }
 
-        // THE BOX'S HALF-WIDTH, NOT THE BOUNDING SPHERE'S RADIUS. Babylon fits its bounding
-        // sphere around the bounding BOX, so for a node drawn at radius 0.75 it reads 1.299 --
-        // the half-diagonal. Trimming a line there stops it well outside its node with a visible
-        // gap, which is what the first version of this did.
-        const box = this.bounds().boundingBox;
-        const { extendSize } = box;
-        const radius = extendSize.x;
-
-        if (radius <= 0) {
-            return null;
-        }
-
-        const tolerance = radius * 0.01;
-
-        if (Math.abs(extendSize.y - radius) > tolerance || Math.abs(extendSize.z - radius) > tolerance) {
-            return null;
-        }
-
-        const { center } = box;
-
-        if (Math.abs(center.x) > tolerance || Math.abs(center.y) > tolerance || Math.abs(center.z) > tolerance) {
-            return null;
-        }
-
-        const { scaling } = this.#anchor;
-
         // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
-        const depthDiffers = !this.context.is2D() && Math.abs(scaling.x - scaling.z) > 1e-6;
-        if (Math.abs(scaling.x - scaling.y) > 1e-6 || depthDiffers) {
-            return null;
-        }
-
-        return radius * Math.abs(scaling.x);
+        return roundRadiusOf(this.shapeType, this.bounds().boundingBox, this.#anchor.scaling, this.context.is2D());
     }
 
     /**
@@ -2537,15 +2516,7 @@ export class Node implements ModelUser {
      * @internal
      */
     get batchLook(): string {
-        const style = this.drawnStyle;
-        // Whether the picture is drawn too: while it loads, or when it failed, the row draws the plain shape's material.
-        return JSON.stringify([
-            style?.shape?.type,
-            style?.shape?.detail,
-            style?.texture,
-            style?.effect,
-            this.drawnImage !== null,
-        ]);
+        return batchLookOf(this.drawnStyle, this.drawnImage !== null);
     }
 
     /**
@@ -2778,10 +2749,7 @@ export class Node implements ModelUser {
             return 0;
         }
 
-        const { boundingSphere } = this.bounds();
-        const { x, y, z } = this.#anchor.scaling;
-        const reach = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
-        return (boundingSphere.center.length() + boundingSphere.radius) * reach;
+        return boundingRadiusOf(this.bounds().boundingSphere, this.#anchor.scaling);
     }
 
     /**
@@ -3904,7 +3872,7 @@ export class Node implements ModelUser {
      */
     private paintFrom(meshKey: string, style: NodeStyleConfig, color: Rgba | null): void {
         this.drawnAsGroup = this.context.getLayoutManager().groupBox(this.id) !== undefined;
-        const seenThrough = this.paintedOpacity < 1;
+        const opacityBefore = this.paintedOpacity;
         if (this.drawnAsGroup) {
             const region = groupRegionPaint(meshKey, style);
             this.drawPaint(region.meshKey, region.style, color);
@@ -3914,8 +3882,8 @@ export class Node implements ModelUser {
 
         // A body turning translucent (or opaque) moves where a plain line leaves it (`Edge.bareEnd`, #8281) though
         // the node did not move, so its edges measure their ends again (issue #9875). Its size did not change, so a
-        // settled `nodeGap` layout is not woken.
-        if (seenThrough !== this.paintedOpacity < 1) {
+        // settled `nodeGap` layout is not woken. Its outline is decided where the mesh is rebuilt (`drawShadedPaint`).
+        if (repaintEffect({ opacity: opacityBefore }, { opacity: this.paintedOpacity }) === "edgeEnds") {
             this.edgeEndsChanged();
         }
 
@@ -4052,10 +4020,10 @@ export class Node implements ModelUser {
         const fittedBefore = this.fittedExtent;
         const fit = this.fitToLabel(meshKey, o);
         const geometryChanged =
-            !isEqual(this.drawnStyle?.shape, o.shape) ||
-            !isEqual(this.drawnStyle?.border, o.border) ||
-            !isEqual(fittedBefore, this.fittedExtent) ||
-            this.modelFor(o) !== this.drawnModel;
+            repaintEffect(
+                { shape: this.drawnStyle?.shape, border: this.drawnStyle?.border, size: fittedBefore },
+                { shape: o.shape, border: o.border, size: this.fittedExtent },
+            ) === "resize" || this.modelFor(o) !== this.drawnModel;
 
         this.meshKey = meshKey;
         this.drawnStyle = o;
@@ -4935,9 +4903,7 @@ export class Node implements ModelUser {
             seen.x = own.x;
             seen.y = own.y;
             seen.z = own.z;
-            value.x = (box?.x ?? extent?.x ?? 0) * Math.abs(own.x);
-            value.y = (box?.y ?? extent?.y ?? 0) * Math.abs(own.y);
-            value.z = extent ? extent.z * Math.abs(own.z) : 0;
+            halfExtentsOf({ x: box?.x ?? extent?.x ?? 0, y: box?.y ?? extent?.y ?? 0, z: extent?.z ?? 0 }, own, value);
         }
 
         if (value.x > 0 || value.y > 0 || value.z > 0) {

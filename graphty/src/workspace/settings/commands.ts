@@ -43,6 +43,17 @@ export const registration = defineRegistration({
             },
         },
         {
+            // The Timeline Hidden layer's starting look is a General setting; this finds it by the
+            // layer's name in Quick actions.
+            id: "settings.timeline-hidden",
+            label: "Timeline Hidden layer...",
+            group: "Settings and help",
+            keywords: ["timeline style", "ghost", "outside the time window"],
+            run: ({ workspace }) => {
+                workspace.set({ dialog: "settings" });
+            },
+        },
+        {
             id: "view.motion-off",
             label: MOTION_COMMAND_WORDS.off,
             group: "View",

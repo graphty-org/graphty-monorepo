@@ -85,7 +85,7 @@ function YourName(): React.JSX.Element {
 }
 
 /**
- * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Import
+ * General: Your name, Theme (the app's chrome only), Number format, Timeline Hidden layer, Import
  * styles from files and the map layout's node size rule.
  * @returns The section
  */
@@ -134,8 +134,8 @@ function General(): React.JSX.Element {
                 />
             </Input.Wrapper>
             <Input.Wrapper
-                label="Default timeline style"
-                description="How a new project draws what lies outside the time window. Hidden leaves it out; Ghost draws it nearly transparent."
+                label="Timeline Hidden layer"
+                description="How the Timeline Hidden layer starts in a new project: what lies outside the time window. Hidden leaves it out; Ghost draws it nearly transparent."
             >
                 <SegmentedControl
                     value={timelineStyle}

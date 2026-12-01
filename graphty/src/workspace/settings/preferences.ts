@@ -52,7 +52,7 @@ export const OPEN_PROJECT_URLS = {
 } as const;
 
 /**
- * Default timeline style (Settings > General): the look the
+ * Timeline Hidden layer (Settings > General): the look the
  * Timeline Hidden row starts with when a project's timeline first turns on, as graphty-element's
  * `timelineHiddenLook`. It never rewrites a row a project already has.
  */

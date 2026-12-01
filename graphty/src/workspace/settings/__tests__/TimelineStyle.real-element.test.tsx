@@ -1,5 +1,5 @@
 /**
- * Settings > General > Default timeline style, on the real graphty-element: the reader's choice
+ * Settings > General > Timeline Hidden layer, on the real graphty-element: the reader's choice
  * decides the look of the Timeline Hidden row a project gets when its timeline turns on, the row and the setting exist only
  * with the timeline experiment on, and moving the time window leaves the header's filter chip (what
  * is visible) as it was, since the window changes only the drawing. Real clicks throughout.
@@ -42,12 +42,12 @@ async function openSettings(): Promise<HTMLElement> {
 }
 
 /**
- * Picks a Default timeline style in Settings and closes it with Done.
+ * Picks a Timeline Hidden layer look in Settings and closes it with Done.
  * @param label - the choice's words.
  */
 async function chooseStyle(label: "Hidden" | "Ghost"): Promise<void> {
     const dialog = await openSettings();
-    await within(dialog).findByText("Default timeline style");
+    await within(dialog).findByText("Timeline Hidden layer");
     await userEvent.click(page.elementLocator(dialog).getByText(label, { exact: true }));
     await waitFor(() => {
         assert.isTrue(within(dialog).getByRole<HTMLInputElement>("radio", { name: label }).checked);
@@ -116,7 +116,19 @@ beforeAll(async () => {
     await page.viewport(1366, 768);
 });
 
-describe("Default timeline style", () => {
+describe("Timeline Hidden layer setting", () => {
+    it("is found by the layer's name in Quick actions and in Settings", async () => {
+        const store = mount();
+        await openBy(store, () => pickSample(MARVEL));
+        await userEvent.keyboard("{Control>}k{/Control}");
+        await screen.findByPlaceholderText("Search commands");
+        await userEvent.type(page.getByPlaceholder("Search commands", { exact: true }), "Timeline Hidden");
+        await userEvent.click(await screen.findByRole("option", { name: /^Timeline Hidden layer/ }));
+        const dialog = await screen.findByRole("dialog", { name: "Settings" });
+        await within(dialog).findByText("Timeline Hidden layer");
+        assert.isNotNull(within(dialog).queryByRole("radio", { name: "Ghost" }));
+    });
+
     it("gives a project a Timeline Hidden row drawn as a ghost with Ghost when its timeline turns on", async () => {
         const store = mount();
         await chooseStyle("Ghost");

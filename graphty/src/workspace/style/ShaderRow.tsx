@@ -10,6 +10,7 @@ import type { RowContext } from "./PropertyRow";
 import { type DataChoice, sourceName } from "./row";
 import type { PasteInit } from "./ShaderEditorDialog";
 import { ShaderParams } from "./ShaderParams";
+import { ShaderPicture } from "./ShaderPicture";
 import {
     bindingsOf,
     copyShaderText,
@@ -38,20 +39,6 @@ import {
 
 /** The width of a shader row's pop-outs: the settings, as every field's. */
 const POPOUT_WIDTH = 240;
-
-/**
- * A shader's still picture, or an empty box when it has none.
- * @param props - Component props
- * @param props.src - the picture's address, or undefined.
- * @returns The picture
- */
-function ShaderThumb({ src }: Readonly<{ src: string | undefined }>): React.JSX.Element {
-    return src === undefined ? (
-        <span className="ws-shader-thumb" aria-hidden />
-    ) : (
-        <img className="ws-shader-thumb" src={src} alt="" />
-    );
-}
 
 /** Posts a failed write's notice, given the verb of what failed. */
 type Fail = (verb: string) => (error: unknown) => void;
@@ -191,6 +178,9 @@ function SettingsPopout({
 function pathOf(ctx: RowContext, choice: DataChoice): string | undefined {
     if (choice.kind === "result") {
         return ctx.session.results.path(choice.runId, choice.field);
+    }
+    if (choice.kind === "value") {
+        return choice.value.path;
     }
     return ctx.session.data
         .attributes()
@@ -405,7 +395,7 @@ export function ShaderRow({ ctx, entry, count, onMove, onCode }: Readonly<Shader
                     </ActionIcon>
                 </Tooltip>
                 <span className="ws-shader-name">
-                    <ShaderThumb src={descriptor?.thumbnail} />
+                    <ShaderPicture session={ctx.session} descriptor={descriptor} className="ws-shader-thumb" />
                     <ControlLabel size="xs" truncate title={name}>
                         {name}
                     </ControlLabel>

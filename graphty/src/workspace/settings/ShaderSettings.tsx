@@ -10,6 +10,7 @@ import { useWorkspace } from "../state/WorkspaceContext";
 import { ShaderEditorDialog } from "../style/ShaderEditorDialog";
 import { ShaderGallery } from "../style/ShaderGallery";
 import { ShaderParams } from "../style/ShaderParams";
+import { ShaderPicture } from "../style/ShaderPicture";
 import { copyShaderText, pickedShader } from "../style/shaderSlots";
 import { headerBottom } from "../style/useFocusLine";
 import { useShaderEditorOn } from "../style/useShaderEditorOn";
@@ -87,11 +88,7 @@ export function BackgroundShader({
                         aria-haspopup="dialog"
                         aria-expanded={picking}
                     >
-                        {descriptor?.thumbnail === undefined ? (
-                            <span className="ws-shader-thumb" aria-hidden />
-                        ) : (
-                            <img className="ws-shader-thumb" src={descriptor.thumbnail} alt="" />
-                        )}
+                        <ShaderPicture session={session} descriptor={descriptor} className="ws-shader-thumb" />
                         <Text size="xs" truncate>
                             {name}
                         </Text>

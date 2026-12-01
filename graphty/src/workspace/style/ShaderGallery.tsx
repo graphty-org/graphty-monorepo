@@ -1,17 +1,17 @@
 import { ContextMenu } from "@graphty/compact-mantine";
 import { shaderAnimates, type ShaderDescriptor, type ShaderPlace } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Chip, Group, Menu, Text, TextInput, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
+import { Menu, Text, TextInput, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { ShaderPicture } from "./ShaderPicture";
 import { roveTiles } from "./tileRoving";
 import {
     GALLERY_WORDS,
     layersWord,
     matchesWordStart,
     OPTION_TILE_WORDS,
-    ORIGIN_FILTERS,
     placeWords,
     SHADER_FACT_WORDS,
     shaderMatches,
@@ -154,20 +154,6 @@ function onTab(descriptor: ShaderDescriptor, tab: ShaderTab): boolean {
 }
 
 /**
- * Whether a shader passes the origin filter.
- * @param descriptor - the catalog's entry.
- * @param origin - the chip picked.
- * @returns true when it shows.
- */
-function inOrigin(descriptor: ShaderDescriptor, origin: string): boolean {
-    const catalogId = catalogIdOf(descriptor);
-    if (origin === "builtIn") {
-        return catalogId !== undefined && !catalogId.includes("/");
-    }
-    return origin === "project" ? catalogId === undefined : true;
-}
-
-/**
  * The catalog entry a shader is filed with: a project copy's (`copyOf`), a catalog entry's own id,
  * nothing for the project's own text.
  * @param descriptor - the catalog's entry.
@@ -175,20 +161,6 @@ function inOrigin(descriptor: ShaderDescriptor, origin: string): boolean {
  */
 function catalogIdOf(descriptor: ShaderDescriptor): string | undefined {
     return descriptor.copyOf ?? (descriptor.origin === "pasted" ? undefined : descriptor.id);
-}
-
-/**
- * Where a shader that is not built in came from: "This project", or its registrant's namespace (a
- * registered id is `<namespace>/<name>`, a preset's is bare).
- * @param descriptor - the catalog's entry.
- * @returns the words, or undefined for a built-in shader.
- */
-function originWords(descriptor: ShaderDescriptor): string | undefined {
-    const catalogId = catalogIdOf(descriptor);
-    if (catalogId === undefined) {
-        return GALLERY_WORDS.project;
-    }
-    return catalogId.includes("/") ? catalogId.split("/")[0] : undefined;
 }
 
 /** Props for ShaderGallery. */
@@ -241,15 +213,12 @@ export function ShaderGallery({
     onDelete,
 }: Readonly<ShaderGalleryProps>): React.JSX.Element {
     const [query, setQuery] = useState("");
-    const [origin, setOrigin] = useState("all");
     const root = useRef<HTMLDivElement>(null);
     // The tile that is the gallery's one Tab stop: the last one focused, else the first.
     const [stop, setStop] = useState<string | null>(null);
     const shaders = session.catalog
         .shaders()
-        .filter(
-            (descriptor) => onTab(descriptor, tab) && inOrigin(descriptor, origin) && shaderMatches(descriptor, query),
-        );
+        .filter((descriptor) => onTab(descriptor, tab) && shaderMatches(descriptor, query));
     const found = query.trim() === "" ? [] : options.filter((option) => matchesWordStart(option.label, query));
     const reasons = new Map(
         shaders.map((descriptor) => {
@@ -298,7 +267,6 @@ export function ShaderGallery({
             used ? GALLERY_WORDS.inUse : undefined,
             tab === "background" ? undefined : placeWords(descriptor.place, tab),
             ...factsOf(descriptor).map((fact) => fact.words),
-            reason === undefined ? originWords(descriptor) : undefined,
         ]
             .filter((part) => part !== undefined)
             .join(", ");
@@ -307,7 +275,7 @@ export function ShaderGallery({
                 key={descriptor.id}
                 id={descriptor.id}
                 name={descriptor.plainName}
-                picture={descriptor.thumbnail}
+                picture={<ShaderPicture session={session} descriptor={descriptor} className="ws-gallery-picture" />}
                 badge={
                     tab === "background" ? undefined : (
                         <span className="ws-place-badge">
@@ -317,7 +285,7 @@ export function ShaderGallery({
                     )
                 }
                 facts={<ShaderFacts descriptor={descriptor} />}
-                second={reason ?? originWords(descriptor)}
+                second={reason}
                 description={description}
                 disabled={reason !== undefined}
                 marked={used}
@@ -387,20 +355,6 @@ export function ShaderGallery({
                     }
                 }}
             />
-            <Chip.Group
-                value={origin}
-                onChange={(value) => {
-                    setOrigin(typeof value === "string" ? value : "all");
-                }}
-            >
-                <Group gap={4} wrap="wrap" role="radiogroup" aria-label={GALLERY_WORDS.origin} data-filter="origin">
-                    {ORIGIN_FILTERS.map((each) => (
-                        <Chip key={each.key} value={each.key} size="xs" variant="outline">
-                            {each.label}
-                        </Chip>
-                    ))}
-                </Group>
-            </Chip.Group>
             <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- an ARIA group naming a two-column grid of tile buttons; a fieldset would draw its own border and legend
                 className="ws-gallery-grid"
                 role="group"
@@ -466,7 +420,7 @@ function GalleryTile({
     Omit<React.HTMLAttributes<HTMLButtonElement>, "id"> & {
         id: string;
         name: string;
-        picture?: string;
+        picture?: React.ReactNode;
         badge?: React.ReactNode;
         facts?: React.ReactNode;
         second?: string;
@@ -507,11 +461,7 @@ function GalleryTile({
                 }
             }}
         >
-            {picture === undefined ? (
-                <span className="ws-gallery-picture" aria-hidden />
-            ) : (
-                <img className="ws-gallery-picture" src={picture} alt="" />
-            )}
+            {picture ?? <span className="ws-gallery-picture" aria-hidden />}
             <Text size="xs" truncate>
                 {name}
             </Text>

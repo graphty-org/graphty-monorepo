@@ -1537,13 +1537,6 @@ export function placeWords(place: ShaderPlace | undefined, tab: ShaderTab = "nod
     }
 }
 
-/** The gallery's origin filter: every shader, the element's own, or those added to this project. */
-export const ORIGIN_FILTERS = [
-    { key: "all", label: "All" },
-    { key: "builtIn", label: "Built in" },
-    { key: "project", label: "This project" },
-] as const;
-
 /** The place a tab's "New shader..." starts at: the tab's first place. */
 export const FIRST_PLACE: Readonly<Record<ShaderTab, ShaderPlace | undefined>> = {
     node: "paint",
@@ -1697,8 +1690,6 @@ export const GALLERY_WORDS = {
     newShader: "New shader...",
     none: "No match",
     place: "Place",
-    origin: "Origin",
-    project: "This project",
     inUse: "In use",
 } as const;
 

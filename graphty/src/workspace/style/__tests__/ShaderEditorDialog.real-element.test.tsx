@@ -358,18 +358,45 @@ describe("the code dialog on the real element", () => {
         );
     });
 
+    it("a custom shader sits in the one list beside the built-ins, with a drawn picture like theirs", async () => {
+        const { session, id } = await mount();
+        const added = await session.shaders.add(FIXED_TEXT);
+        assert.isTrue(added.ok);
+
+        const gallery = await openGallery();
+        assert.isNull(within(gallery).queryByRole("radiogroup"), "no filter splits custom from built-in");
+        const tiles = (): HTMLElement[] =>
+            within(gallery)
+                .getAllByRole("button")
+                .filter((each) => each.classList.contains("ws-gallery-tile"));
+        const custom = await within(gallery).findByRole("button", { name: "Pulse ring" });
+        assert.isAbove(tiles().length, 1, "built-ins share the list");
+        // Every tile that can be picked, custom or built in, shows a picture.
+        await waitFor(() => {
+            const bare = tiles()
+                .filter((tile) => tile.getAttribute("aria-disabled") === null)
+                .filter((tile) => tile.querySelector("img.ws-gallery-picture[src]") === null)
+                .map((tile) => tile.getAttribute("aria-label"));
+            assert.deepEqual(bare, []);
+        });
+        assert.notInclude(custom.textContent ?? "", "This project", "no origin line sets it apart");
+
+        await userEvent.click(custom);
+        await waitFor(() => {
+            assert.lengthOf(usesOn(session, id), 1);
+        });
+        // Its row in the Shaders section shows the same picture a built-in's row does.
+        await waitFor(() => {
+            assert.isNotNull(section("node", "shaders").querySelector("img.ws-shader-thumb[src]"));
+        });
+    });
+
     it("Delete from project on a project tile removes it, undoably", async () => {
         const { session } = await mount();
         const added = await session.shaders.add(FIXED_TEXT);
         assert.isTrue(added.ok);
 
         const gallery = await openGallery();
-        await userEvent.click(
-            page
-                .elementLocator(gallery)
-                .getByRole("radiogroup", { name: "Origin", exact: true })
-                .getByText("This project", { exact: true }),
-        );
         const tile = (): Locator =>
             page.elementLocator(gallery).getByRole("button", { name: "Pulse ring", exact: true });
         await userEvent.click(tile(), { button: "right" });
@@ -390,12 +417,6 @@ describe("the code dialog on the real element", () => {
         assert.isTrue(added.ok);
 
         const gallery = await openGallery();
-        await userEvent.click(
-            page
-                .elementLocator(gallery)
-                .getByRole("radiogroup", { name: "Origin", exact: true })
-                .getByText("This project", { exact: true }),
-        );
         const tile = await within(gallery).findByRole("button", { name: "Pulse ring" });
         tile.focus();
         await userEvent.keyboard("{Shift>}{F10}{/Shift}");

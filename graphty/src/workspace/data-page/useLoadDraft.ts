@@ -108,6 +108,10 @@ export interface DataPageWork {
     readonly choices?: PageChoices;
     readonly tableId?: string;
     readonly filter?: RowFilter;
+    /** The From a URL pop-out is open. */
+    readonly urlEntry?: boolean;
+    /** File settings' Error limit as typed and not yet used. */
+    readonly errorLimitTyped?: string | number;
 }
 
 /** The page's kept work and what changes it, as `useKeptEntry` hands them over. */

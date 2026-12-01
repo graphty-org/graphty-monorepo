@@ -135,6 +135,30 @@ function keptRequest(work: DataPageWork): DataPageRequest {
     };
 }
 
+/**
+ * One part of the open page's kept work, in the workspace store, so a reload puts it back.
+ * @param part - the part.
+ * @returns its value, and what sets it.
+ */
+function usePagePart<K extends keyof DataPageWork>(
+    part: K,
+): readonly [DataPageWork[K], (value: DataPageWork[K]) => void] {
+    const { store } = useWorkspace();
+    const value = useWorkspaceState((state) => (state.dataPageWork[PAGE_WORK] as DataPageWork | undefined)?.[part]);
+    const set = useCallback(
+        (next: DataPageWork[K]) => {
+            store.set((state) => ({
+                dataPageWork: {
+                    ...state.dataPageWork,
+                    [PAGE_WORK]: { ...state.dataPageWork[PAGE_WORK], [part]: next },
+                },
+            }));
+        },
+        [store, part],
+    );
+    return [value, set];
+}
+
 /** An open menu, list or popover keeps its own Esc. */
 const OPEN_OVERLAY = '[role="menu"], [role="dialog"], [role="listbox"]';
 
@@ -636,7 +660,8 @@ interface PartProps {
  */
 function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => void }): React.JSX.Element {
     const { store } = useWorkspace();
-    const [entry, setEntry] = useState(false);
+    const [urlEntry, setEntry] = usePagePart("urlEntry");
+    const entry = urlEntry === true;
     // An address entered in "From a URL" keeps it open, with its bar, until the read ends.
     // on reload: fresh: in flight: a read the address started
     const [entryReading, setEntryReading] = useState(false);
@@ -652,7 +677,7 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
             setEntryReading(false);
             setEntry(false);
         }
-    }, [entryReading, page.reading]);
+    }, [entryReading, page.reading, setEntry]);
     const addButton = useRef<HTMLButtonElement>(null);
     const { draft } = page;
     // The empty page's drop area takes a file or an address; "+" then only pastes.
@@ -1200,9 +1225,11 @@ function PageMore({ page }: PartProps): React.JSX.Element {
  */
 function ErrorLimit({ page }: PartProps): React.JSX.Element {
     const { settings } = page;
-    const [typed, setTyped] = useState<string | number>(settings.errorLimit ?? "");
+    const [kept, setTyped] = usePagePart("errorLimitTyped");
+    const typed = kept ?? settings.errorLimit ?? "";
     const commit = (): void => {
         const errorLimit = typeof typed === "number" ? typed : undefined;
+        setTyped(undefined);
         if (errorLimit !== settings.errorLimit) {
             page.setSettings({ ...settings, errorLimit });
         }

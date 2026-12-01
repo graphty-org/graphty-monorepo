@@ -38,7 +38,6 @@
         "src/workspace/canvas/CanvasOverlays.tsx": ["reading"],
         "src/workspace/canvas/LegendCard.tsx": ["below", "scrolls", "src"],
         "src/workspace/canvas/models.ts": ["attempt", "attempt", "drawn", "pending", "state", "states"],
-        "src/workspace/data-page/DataPage.tsx": ["entry", "typed"],
         "src/workspace/export/CameraImageOutput.tsx": ["backgroundCheck"],
         "src/workspace/export/DocumentOutput.tsx": ["contents"],
         "src/workspace/export/ReportOutput.tsx": ["configs", "savedName"],
@@ -150,15 +149,6 @@
             "sort"
         ],
         "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
-        "src/workspace/style/LabelSection.tsx": [
-            "TextInput.defaultValue",
-            "picking",
-            "refocus",
-            "settingsOpen",
-            "sourceOpen",
-            "typing",
-            "typing"
-        ],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],
         "src/workspace/style/ModelField.tsx": ["modelsOpen", "pictureOpen", "settingsOpen"],
         "src/workspace/style/ModelProblems.tsx": ["open"],

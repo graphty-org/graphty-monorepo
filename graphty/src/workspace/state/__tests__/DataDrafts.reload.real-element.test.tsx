@@ -19,6 +19,7 @@ import { page, userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { forgetAutosave, reload } from "../../../test/reload";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { openGroup } from "../../data-page/__tests__/pageGroups";
 import { openDataPage } from "../../data-page/request";
 import {
     advanced,
@@ -74,6 +75,8 @@ const PEOPLE = "badge,name,dept\nB1,Ann,Ops\nB2,Bo,Lab\nB3,Cy,Sales";
 const ENTRIES = "entry,badge,door\nE1,B1,D1\nE2,B1,D2\nE3,B2,D1\nE4,B9,D1\nE5,b3,D3\nE6,B2,D2";
 /** Who badges in after whom. */
 const LINKS = "source,target\nB1,B2\nB2,B3";
+/** What the reader sees of the Data page's File settings pop-over. */
+const FILE_SETTINGS = ["dialog: File settings", "checked: Auto", "value: Error limit = 7"];
 /** Ties between the people, by badge. */
 const TIES = "source,target,weight\nB1,B2,2\nB2,B3,5";
 /** Floors by badge, to join onto the people the links name. */
@@ -203,6 +206,37 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                     openDataPage(after.store, { intent: "add", files: [new File([TIES], "more.csv")] });
                 });
                 await screen.findByRole("grid", { name: "Rows of more.csv" });
+                after.view.unmount();
+            });
+
+            it("reopens From a URL, and the Error limit on the number the reader was typing", async () => {
+                const { before, session } = await emptyKept("links");
+                await session.data.import({ type: "csv", config: { data: LINKS }, name: "links.csv" });
+                act(() => {
+                    openDataPage(before.store, { intent: "add" });
+                });
+                dropOn(await screen.findByRole("region", { name: "Data page" }), "ties.csv", TIES);
+                await screen.findByRole("grid", { name: "Rows of ties.csv" });
+                await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+                await userEvent.click(page.getByRole("menuitem", { name: "From a URL...", exact: true }));
+                await screen.findByRole("dialog", { name: "From a URL" });
+
+                const middle = await reload(before, { lostSession });
+                await screen.findByRole("dialog", { name: "From a URL" });
+                await userEvent.click(page.getByRole("button", { name: "Close From a URL", exact: true }));
+                await waitFor(() => {
+                    assert.isNull(screen.queryByRole("dialog", { name: "From a URL" }));
+                });
+                await openGroup("File settings");
+                await userEvent.click(page.getByRole("textbox", { name: "Error limit", exact: true }));
+                await userEvent.keyboard("7");
+
+                // File settings is a pop-over opened for a look, which a reload closes.
+                const after = await reload(middle, { lostSession, lost: FILE_SETTINGS });
+                await screen.findByRole("grid", { name: "Rows of ties.csv" });
+                await openGroup("File settings");
+                const limit = await screen.findByRole<HTMLInputElement>("textbox", { name: "Error limit" });
+                assert.strictEqual(limit.value, "7");
                 after.view.unmount();
             });
         });

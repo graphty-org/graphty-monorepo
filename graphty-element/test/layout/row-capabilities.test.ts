@@ -7,7 +7,7 @@ import { assert, describe, it } from "vitest";
 
 import { CircularLayout } from "../../src/layout/CircularLayoutEngine";
 import { D3GraphEngine } from "../../src/layout/D3GraphLayoutEngine";
-import { layoutEngineInternals } from "../../src/layout/LayoutEngine";
+import { layoutEngineInternals, type RowBodies } from "../../src/layout/LayoutEngine";
 import { NGraphEngine } from "../../src/layout/NGraphLayoutEngine";
 
 describe("layout engine row capabilities", () => {
@@ -22,5 +22,21 @@ describe("layout engine row capabilities", () => {
         const engine = new CircularLayout({});
         assert.isNull(layoutEngineInternals.rowTaker(engine));
         assert.isFalse(engine.startsFromArrangement);
+    });
+
+    it("an engine that overrides rowTaker reaches the manager's probe", () => {
+        const bodies: RowBodies = {
+            addRows: () => undefined,
+            removeRows: () => undefined,
+            addEdgeRows: () => undefined,
+            removeEdgeRows: () => undefined,
+            adoptEdgeRow: () => false,
+        };
+        class RowCircular extends CircularLayout {
+            protected override get rowTaker(): RowBodies {
+                return bodies;
+            }
+        }
+        assert.strictEqual(layoutEngineInternals.rowTaker(new RowCircular({})), bodies);
     });
 });

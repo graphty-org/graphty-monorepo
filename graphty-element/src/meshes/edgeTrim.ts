@@ -5,9 +5,9 @@
  *
  * `Edge.getInterceptPoints` answers from `trimEnds` on every path, and the line ends `Edge` draws without it (a bare
  * end, a group's outline, the arrow fallback, a bent line's stand-back) take its pieces: {@link outlineReach},
- * {@link groupEnd}, {@link endsMeet} and {@link standBack}. Both follow its order. Each end first meets its node's surface, then both move
- * out past their borders and gaps, a group's end replaces either, and the line stops short of the
- * arrow head.
+ * {@link groupEnd}, {@link endsMeet} and {@link standBack}. Both follow its order. Each end first meets its node's
+ * surface, then both move out past their borders and gaps, a group's end replaces either, and the line stops short of
+ * the arrow head.
  *
  * Plain numbers and strings, nothing from Babylon.js, as `edgeJoinShader.ts` is.
  */
@@ -186,7 +186,7 @@ function pastBorders(src: Xyz, dst: Xyz, srcReach: number, dstReach: number): [X
         return [src, dst];
     }
 
-    // scaled by the reciprocal, as `Edge.pastBorders` does
+    // scaled by the reciprocal, once per edge
     const dir = scaled(dx, dy, dz, 1 / span);
     return [along(src, dir, srcReach), along(dst, dir, -dstReach)];
 }

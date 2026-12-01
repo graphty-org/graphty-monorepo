@@ -2378,7 +2378,9 @@ export class Edge {
     private plateEnd(node: RowMeasure, centre: Vector3, toward: Vector3): Vector3 {
         // The region is a thin plate: the line leaves it through its outline across the view, never through its
         // face, so the crossing is found in the plane and the line's depth carried along to it.
-        const { x, y, z } = groupEnd(centre, toward, Edge.outlineOf(node));
+        // the border measured along the line between the centers, as `trimInput` measures it for `trimEnds`
+        const along = toward.subtract(centre).normalize();
+        const { x, y, z } = groupEnd(centre, toward, Edge.outlineOf(node, along));
         return new Vector3(x, y, z);
     }
 
@@ -5290,14 +5292,17 @@ export class Edge {
     /**
      * What a line leaving a node through its outline reads of it, for `meshes/edgeTrim.ts`.
      * @param node - The node, or the row that draws it.
+     * @param dir - The unit direction the line leaves in: a `Node`'s border is then measured along it
+     * ({@link Node.borderReachAlong}), the one rule `trimInput` gives `trimEnds`. A row has no inset border.
      * @returns Its measures.
      */
-    private static outlineOf(node: RowMeasure): OutlineEnd {
+    private static outlineOf(node: RowMeasure, dir?: Xyz): OutlineEnd {
+        const border = node.borderReach;
         return {
             half: node.drawnHalfExtents,
             radius: node.roundRadius,
             flat: node.shapeType === "ellipse" || (node.reachOutline ?? false),
-            border: node.borderReach,
+            border: dir !== undefined && border !== 0 && node instanceof Node ? node.borderReachAlong(dir) : border,
         };
     }
 
@@ -5913,7 +5918,7 @@ export class Edge {
         }
 
         dir.scaleInPlace(1 / span);
-        return centre.add(dir.scale(outlineReach(dir, Edge.outlineOf(node), span, gap)));
+        return centre.add(dir.scale(outlineReach(dir, Edge.outlineOf(node, dir), span, gap)));
     }
 
     /**

@@ -3,8 +3,9 @@
  * still (issue #10301).
  *
  * The first pick after the camera, a node or the edges changed puts every edge's two ends on screen once; each pick
- * after it, while nothing changed, measures only the edges near the pointer. It names the edge the walk over every
- * edge names.
+ * after it, while nothing changed, measures only the edges near the pointer. A curve is held as its box on screen,
+ * so it is measured point by point only when the pointer is inside the box (issue #10728). It names the edge the walk
+ * over every edge names.
  */
 
 import "../../src/graphty-element";
@@ -47,11 +48,12 @@ function seeded(seed: number): () => number {
 }
 
 /**
- * A graph of crossing edges drawn on the `"objects"` path, with one loop (a curve, measured whole every pick).
+ * A graph of crossing edges drawn on the `"objects"` path, with one loop (a curve).
  * @param viewMode - The view.
+ * @param curved - Curve every edge, as the heavy look does.
  * @returns The element.
  */
-async function edgeGraph(viewMode: "2d" | "3d"): Promise<Graphty> {
+async function edgeGraph(viewMode: "2d" | "3d", curved = false): Promise<Graphty> {
     const element = document.createElement("graphty-element");
     element.style.display = "block";
     element.style.width = `${String(WIDTH)}px`;
@@ -78,6 +80,15 @@ async function edgeGraph(viewMode: "2d" | "3d"): Promise<Graphty> {
         dst: `n${String((i * 7 + 3 + Math.floor(i / NODES)) % NODES)}`,
     })).filter((edge) => edge.src !== edge.dst);
     edges.push({ src: "n0", dst: "n0" });
+    if (curved) {
+        await element.session.styles.add({
+            name: "curves",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.arrowHead": "none", "edge.curvature": true },
+        });
+    }
+
     await element.session.data.addNodes(nodes);
     await element.session.data.addEdges(edges);
     await element.graph.setLayout("fixed", { dim: 3 });
@@ -167,7 +178,7 @@ describe("edge picking on the objects path", () => {
             const { measured } = edgePickWork;
             await hover(element, { x: 2, y: 2 });
             assert.strictEqual(edgePickWork.indexed - indexed, 0, "a still picture puts no edge on screen again");
-            assert.strictEqual(edgePickWork.measured - measured, 1, "over empty canvas only the loop is measured");
+            assert.strictEqual(edgePickWork.measured - measured, 0, "over empty canvas no edge is measured");
 
             const heard: unknown[] = [];
             element.addEventListener("graphty-edge-hover", (event) => {
@@ -180,56 +191,82 @@ describe("edge picking on the objects path", () => {
             assert.lengthOf(heard, 1, "one edge is hovered");
             assert.strictEqual(edgePickWork.indexed - indexed, 0, "still no edge put on screen again");
             const near = edgePickWork.measured - before;
-            assert.isAbove(near, 1, "the edge under the pointer is measured, with the loop");
+            assert.isAtLeast(near, 1, "the edge under the pointer is measured");
             assert.isBelow(near, total / 4, `only the edges near the pointer are measured, not all ${String(total)}`);
         });
     }
 
     it("reads the camera once per pointer move, not once per point of a curve (issue #10728)", async () => {
-        const element = await edgeGraph("3d");
+        const element = await edgeGraph("3d", true);
         await hover(element, { x: 1, y: 1 });
         await element.waitForStableFrame();
         await hover(element, { x: 1, y: 2 });
         await element.waitForStableFrame();
-        const loop = edgesOf(element).find((edge) => edge.srcId === edge.dstId);
-        const points = loop?.drawnCurve?.length ?? 0;
-        assert.isAbove(points, 8, "the loop is a curve of many points, measured whole every pick");
+        const at = middleOf(element, centralLine(element));
+        const points = Math.min(...edgesOf(element).map((edge) => edge.drawnCurve?.length ?? 0));
+        assert.isAtLeast(points, 4, "every edge is a curve of several points");
 
         const { measured, projections } = edgePickWork;
-        await hover(element, { x: 2, y: 2 });
-        assert.strictEqual(edgePickWork.measured - measured, 1, "the loop is measured");
+        await hover(element, at);
+        assert.isAtLeast(edgePickWork.measured - measured, 1, "the curves near the pointer are measured");
         const reads = edgePickWork.projections - projections;
-        assert.isBelow(reads, 3, `the camera is read ${String(reads)} times for a curve of ${String(points)} points`);
+        assert.isBelow(reads, 3, `the camera is read ${String(reads)} times for curves of ${String(points)} points`);
     });
 
-    it("names the edge the walk over every edge names", async () => {
-        const element = await edgeGraph("3d");
-        const { graph } = element;
+    it("measures only the curves whose box on screen holds the pointer (issue #10728)", async () => {
+        const element = await edgeGraph("3d", true);
+        const edges = edgesOf(element);
+        assert.isTrue(
+            edges.every((edge) => edge.drawnCurve !== null),
+            "every edge is drawn as a curve",
+        );
         await hover(element, { x: 1, y: 1 });
         await element.waitForStableFrame();
-        const edges = edgesOf(element);
-        const random = seeded(17);
-        let hits = 0;
-        const differ: string[] = [];
-        for (let i = 0; i < 300; i++) {
-            // Most points a few pixels off an edge's middle, the rest anywhere.
-            const edge = edges[Math.floor(random() * edges.length)];
-            const mid = i % 4 === 0 ? { x: random() * WIDTH, y: random() * HEIGHT } : middleOf(element, edge);
-            const x = mid.x + (random() - 0.5) * 12;
-            const y = mid.y + (random() - 0.5) * 12;
-            const toScreen = (p: Vector3): { x: number; y: number } => graph.worldToScreen(p);
-            const walked = pickEdgeAt(graph.scene, edgesOf(element), x, y, toScreen);
-            const hovered = hoverEdgeAt(graph.scene, () => edgesOf(element), x, y, toScreen);
-            assert.notInstanceOf(hovered, Promise, "the objects path answers now");
-            hits += walked === undefined ? 0 : 1;
-            if (walked !== hovered) {
-                differ.push(`(${x.toFixed(1)}, ${y.toFixed(1)}): ${String(walked)} vs ${String(hovered)}`);
-            }
-        }
+        await hover(element, { x: 1, y: 2 });
+        await element.waitForStableFrame();
 
-        assert.deepEqual(differ.slice(0, 5), [], `${String(differ.length)} differ`);
-        assert.isAbove(hits, 100, "enough points are on an edge");
+        const { indexed, measured } = edgePickWork;
+        await hover(element, { x: 2, y: 2 });
+        assert.strictEqual(edgePickWork.indexed - indexed, 0, "a still picture puts no curve on screen again");
+        assert.strictEqual(edgePickWork.measured - measured, 0, "over empty canvas no curve is measured");
+
+        const before = edgePickWork.measured;
+        await hover(element, middleOf(element, centralLine(element)));
+        const near = edgePickWork.measured - before;
+        assert.isAtLeast(near, 1, "the curves near the pointer are measured");
+        assert.isBelow(near, edges.length / 2, `only curves near the pointer, not all ${String(edges.length)}`);
     });
+
+    for (const curved of [false, true]) {
+        it(`names the edge the walk over every edge names${curved ? ", every edge curved" : ""}`, async () => {
+            const element = await edgeGraph("3d", curved);
+            const { graph } = element;
+            await hover(element, { x: 1, y: 1 });
+            await element.waitForStableFrame();
+            const edges = edgesOf(element);
+            const random = seeded(17);
+            let hits = 0;
+            const differ: string[] = [];
+            for (let i = 0; i < 300; i++) {
+                // Most points a few pixels off an edge's middle, the rest anywhere.
+                const edge = edges[Math.floor(random() * edges.length)];
+                const mid = i % 4 === 0 ? { x: random() * WIDTH, y: random() * HEIGHT } : middleOf(element, edge);
+                const x = mid.x + (random() - 0.5) * 12;
+                const y = mid.y + (random() - 0.5) * 12;
+                const toScreen = (p: Vector3): { x: number; y: number } => graph.worldToScreen(p);
+                const walked = pickEdgeAt(graph.scene, edgesOf(element), x, y, toScreen);
+                const hovered = hoverEdgeAt(graph.scene, () => edgesOf(element), x, y, toScreen);
+                assert.notInstanceOf(hovered, Promise, "the objects path answers now");
+                hits += walked === undefined ? 0 : 1;
+                if (walked !== hovered) {
+                    differ.push(`(${x.toFixed(1)}, ${y.toFixed(1)}): ${String(walked)} vs ${String(hovered)}`);
+                }
+            }
+
+            assert.deepEqual(differ.slice(0, 5), [], `${String(differ.length)} differ`);
+            assert.isAbove(hits, 100, "enough points are on an edge");
+        });
+    }
 
     it("finds an edge where it is drawn after the camera or a node moved", async () => {
         const element = await edgeGraph("2d");

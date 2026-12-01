@@ -51,7 +51,12 @@ describe("a Node built for a row a batch draws", () => {
         assert.isDefined(id, "a row has no Node");
         const updates = vi.spyOn(Edge.prototype, "update");
         const count = dataManagerInternals.nodesBuilt(manager);
+        const log = element.graph.getRowTable()?.moveLog;
+        assert.isDefined(log, "the batched path has a row table");
+        assert.isFalse(log.take().moved, "nothing moved at rest");
         assert.isDefined(element.graph.getNode(id), "the Node is built");
+        // the build itself marks a move: the place the Node is put at comes only on the next frame (#9739)
+        assert.isTrue(log.take().moved, "building the Node marks a move");
         assert.strictEqual(dataManagerInternals.nodesBuilt(manager), count + 1, "exactly that Node was built");
         assert.isAbove(element.rowCounts.batchedNodes, 0, "a batch still draws the other rows");
         await drawnFrames(element.graph.getScene(), 2);

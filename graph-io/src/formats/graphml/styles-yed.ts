@@ -2846,15 +2846,17 @@ function readEdgeRoute(
         Number(treeAttr(p, "x")),
         Number(treeAttr(p, "y")),
     ]);
+    const inside = (k: number, p: BendPoint): boolean =>
+        Math.abs(p[0] - at(k)[0]) < size(k)[0] / 2 - YED_PORT_SLACK &&
+        Math.abs(p[1] - at(k)[1]) < size(k)[1] / 2 - YED_PORT_SLACK;
     // a polyline from a port inside a box node is drawn from where its first leg leaves the box
     // (graphml-libcitygml-mapping e45, between two UML class boxes); a leg that stays inside is left as it is
     const leaves = (k: number, end: BendPoint, toward: BendPoint): BendPoint => {
-        const [w, h] = size(k);
-        const inside = (p: BendPoint): boolean =>
-            Math.abs(p[0] - at(k)[0]) < w / 2 - YED_PORT_SLACK && Math.abs(p[1] - at(k)[1]) < h / 2 - YED_PORT_SLACK;
         const centered = end[0] === at(k)[0] && end[1] === at(k)[1];
         const clipped = STRAIGHT_FROM_ENDS.has(real.type) && source !== target && boxed.has(k);
-        return clipped && !centered && inside(end) && !inside(toward) ? boxExit([...at(k), w, h], end, toward) : end;
+        return clipped && !centered && inside(k, end) && !inside(k, toward)
+            ? boxExit([...at(k), ...size(k)], end, toward)
+            : end;
     };
     const drawn: readonly [BendPoint, BendPoint] = [
         leaves(source, ends[0], stored[0] ?? ends[1]),
@@ -2864,6 +2866,17 @@ function readEdgeRoute(
         end[0] === at(k)[0] && end[1] === at(k)[1] ? null : canonNodeOffsets(at(k), size(k), [end], true);
     put("sourcePort", port(source, drawn[0]));
     put("targetPort", port(target, drawn[1]));
+    if (real.type === "PolyLineEdge") {
+        // yEd loses a head whose bend sits on its port, as in GML (`putLostYedHeads`), unless the port is inside its
+        // node: yEd clips the route to the outline first and draws the head there (yEd 3.25.1, issue #10881)
+        // ponytail: inside is judged by the node's box, so a port between a diamond's outline and its box keeps its head
+        putLostYedHeads(ends, stored, (property, value) => {
+            const end = property === "sourceArrow" ? 0 : 1;
+            if (!inside(end === 0 ? source : target, ends[end])) {
+                put(property, value);
+            }
+        });
+    }
     let points = treeChildren(path, "Point").map((p): BendPoint => [
         Number(treeAttr(p, "x")),
         Number(treeAttr(p, "y")),

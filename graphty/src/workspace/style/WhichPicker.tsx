@@ -44,6 +44,7 @@ import { layerSelection } from "../selection/values";
 import { INSPECTOR_EVENTS, useSessionEvents } from "../sessionEvents";
 import { formatCount } from "../settings/numberFormat";
 import { useAnnounceChange } from "../state/useAnnounceChange";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { barHeights } from "./barHeights";
 import {
@@ -75,6 +76,7 @@ import {
     type TextMode,
 } from "./cards";
 import { ControlLabel } from "./ControlLabel";
+import { DraftScope } from "./draftScope";
 import { DrawnSwatches } from "./drawnSwatches";
 import { keystrokeTarget } from "./useFocusLine";
 import { useStepWriter } from "./useStepWriter";
@@ -399,19 +401,30 @@ export function WhichPicker({
 }: WhichPickerProps): React.JSX.Element | null {
     const rows = pickRows(session, ids, side);
     const shown = shownOf(rows);
-    const [open, setOpen] = useState((autoOpen && shown.length === 0) || adding !== undefined);
+    // Whether the cards are open, kept in the workspace store so a reload opens them again.
+    const scope = `${side}:${ids.join(",")}`;
+    const [kept, keep] = useKeptEntry("conditionCardsOpen", scope);
+    // on reload: fresh: derived: read back from the kept conditionCardsOpen when the picker mounts
+    const [open, setOpen] = useState(
+        () => kept !== undefined || (autoOpen && shown.length === 0) || adding !== undefined,
+    );
     // One layer's own selector is edited as a selection (design/ui/selection-groups/spec.md);
     // several layers at once keep the cards. Cards opened stay until
     // they close, even when an edit there leaves a selector the selection editor reads (the last
     // card removed): swapping editors mid-edit would drop the cards and their notice's Undo.
     const editable = rows.length === 1 ? layerSelection(session, rows[0].layer.selector, side) : null;
-    const [onCards, setOnCards] = useState(() => open && editable === null);
+    // on reload: fresh: derived: read back from the kept conditionCardsOpen when the picker mounts
+    const [onCards, setOnCards] = useState(() => kept ?? (open && editable === null));
+    useEffect(() => {
+        keep(open ? onCards : undefined);
+    }, [open, onCards, keep]);
     const selection = open && onCards ? null : editable;
     // Opened on arrival, it starts on Add a condition -- unless the reader is moving between the
     // Node and Edge tabs with the arrow keys: focus stays on the tabs, which the arrows act on.
+    // Opened again by a reload, focus is left where the page puts it.
     // on reload: fresh: pointer: where focus starts in the cards
     const [focusKey, setFocusKey] = useState<string | null>(() =>
-        open && document.activeElement?.getAttribute("role") !== "tab" ? "add" : null,
+        open && kept === undefined && document.activeElement?.getAttribute("role") !== "tab" ? "add" : null,
     );
     const rowButton = useRef<HTMLButtonElement>(null);
     const regionId = useId();
@@ -446,63 +459,65 @@ export function WhichPicker({
         });
     };
     return (
-        <div className="ws-which" data-testid="which-picker" data-side={side}>
-            {selection !== null && (
-                // The outline is the layer's recipe at rest: it is always drawn, never folded.
-                <StyleSelection
-                    session={session}
-                    layer={rows[0].layer}
-                    name={rows[0].name}
-                    side={side}
-                    onWriting={setWriting}
-                />
-            )}
-            {selection === null && open && (
-                <Cards
-                    session={session}
-                    rows={rows}
-                    side={side}
-                    initial={shown}
-                    focusKey={focusKey}
-                    regionId={regionId}
-                    adding={adding}
-                    onElsewhere={onElsewhere}
-                    onClose={close}
-                    onWriting={setWriting}
-                    onLeave={() => {
-                        setOpen(false);
-                        setOnCards(false);
-                    }}
-                />
-            )}
-            {!open && selection === null && (
-                <WhichRow
-                    session={session}
-                    rows={rows}
-                    shown={shown}
-                    side={side}
-                    buttonRef={rowButton}
-                    regionId={regionId}
-                    line={
-                        // A card some layers hold and others do not is no rule of them all: each
-                        // chip says which layers hold it ("name by layer, 1 of 2 layers").
-                        summary === undefined || shown.some((each) => !each.shared)
-                            ? undefined
-                            : summary(
-                                  session,
-                                  shown.map((each) => each.card),
-                              ) || undefined
-                    }
-                    onOpen={(key) => {
-                        // With no card, focus lands on Add a condition, whose list opens on a
-                        // press: open already, the press would close it.
-                        setFocusKey(key ?? shown.at(0)?.key ?? "add");
-                        setOnCards(true);
-                        setOpen(true);
-                    }}
-                />
-            )}
-        </div>
+        <DraftScope.Provider value={scope}>
+            <div className="ws-which" data-testid="which-picker" data-side={side}>
+                {selection !== null && (
+                    // The outline is the layer's recipe at rest: it is always drawn, never folded.
+                    <StyleSelection
+                        session={session}
+                        layer={rows[0].layer}
+                        name={rows[0].name}
+                        side={side}
+                        onWriting={setWriting}
+                    />
+                )}
+                {selection === null && open && (
+                    <Cards
+                        session={session}
+                        rows={rows}
+                        side={side}
+                        initial={shown}
+                        focusKey={focusKey}
+                        regionId={regionId}
+                        adding={adding}
+                        onElsewhere={onElsewhere}
+                        onClose={close}
+                        onWriting={setWriting}
+                        onLeave={() => {
+                            setOpen(false);
+                            setOnCards(false);
+                        }}
+                    />
+                )}
+                {!open && selection === null && (
+                    <WhichRow
+                        session={session}
+                        rows={rows}
+                        shown={shown}
+                        side={side}
+                        buttonRef={rowButton}
+                        regionId={regionId}
+                        line={
+                            // A card some layers hold and others do not is no rule of them all: each
+                            // chip says which layers hold it ("name by layer, 1 of 2 layers").
+                            summary === undefined || shown.some((each) => !each.shared)
+                                ? undefined
+                                : summary(
+                                      session,
+                                      shown.map((each) => each.card),
+                                  ) || undefined
+                        }
+                        onOpen={(key) => {
+                            // With no card, focus lands on Add a condition, whose list opens on a
+                            // press: open already, the press would close it.
+                            setFocusKey(key ?? shown.at(0)?.key ?? "add");
+                            setOnCards(true);
+                            setOpen(true);
+                        }}
+                    />
+                )}
+            </div>
+        </DraftScope.Provider>
     );
 }
 
@@ -2507,7 +2522,9 @@ function NumberCard({
     const total = card.field.waiting?.of ?? (side === "node" ? stats.nodeCount : stats.edgeCount);
     const parse = useNumberParser();
     const { store } = useWorkspace();
-    const [drafts, setDrafts] = useState<Drafts>({});
+    // Kept in the workspace store while the card is open, so a reload puts the typed text back.
+    const [kept, setDrafts] = useKeptEntry("conditionDrafts", `${useContext(DraftScope)}|${card.key}|number`);
+    const drafts: Drafts = kept ?? {};
     // What the last commit refused. It changes only on a commit, so typing raises no message.
     // on reload: fresh: notice: what the last commit refused
     const [refused, setRefused] = useState<{
@@ -2966,7 +2983,9 @@ function DateCard({
     const { name, path, on, listed: given } = card.field;
     const body = useRef<HTMLDivElement>(null);
     useFocusAfterMode(body, card.match);
-    const [drafts, setDrafts] = useState<Partial<Record<DateBox, string>>>({});
+    // Kept in the workspace store while the card is open, so a reload puts the typed text back.
+    const [kept, setDrafts] = useKeptEntry("conditionDrafts", `${useContext(DraftScope)}|${card.key}|date`);
+    const drafts: Partial<Record<DateBox, string>> = kept ?? {};
     // on reload: fresh: notice: the box the last commit refused
     const [refused, setRefused] = useState<DateBox | null>(null);
     const messageId = useId();
@@ -3008,7 +3027,8 @@ function DateCard({
             setRefused(box);
             return;
         }
-        setDrafts((now) => ({ ...now, [box]: undefined }));
+        const { [box]: _committed, ...rest } = drafts;
+        setDrafts(rest);
     };
     const box = (key: DateBox, label: string): React.JSX.Element => {
         const typed = (drafts[key] ?? "").trim().toLowerCase();
@@ -3260,7 +3280,12 @@ function CategoryCard({
             });
         };
     }, [session, swatches]);
-    const [search, setSearch] = useState("");
+    // Kept in the workspace store while the card is open, so a reload puts the search back.
+    const [kept, keep] = useKeptEntry("conditionDrafts", `${useContext(DraftScope)}|${card.key}|search`);
+    const search = kept?.search ?? "";
+    const setSearch = (text: string): void => {
+        keep(text === "" ? undefined : { search: text });
+    };
     const typed = search.trim().toLowerCase();
     const named = useMemo(
         () =>

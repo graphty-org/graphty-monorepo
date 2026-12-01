@@ -5,7 +5,8 @@
  * name, the Notes place's Sort and a selection workspace's folded card, Preview and new step
  * (issue #10356), Load custom model's address and Name, and the shader editor opened from a layer's
  * Shaders or the Background (issue #10430), a source's or a chat's name being renamed (issue
- * #10479), and the find box's text (issue #10519). Safari ends
+ * #10479), the find box's text (issue #10519), and a layer's open condition cards and a selection
+ * step with what the reader typed in them before committing it (issue #10549). Safari ends
  * a background tab and loads it again, often with its session storage emptied, so each case runs
  * with that storage kept and with it emptied. Real element, real autosave, real input.
  */
@@ -21,6 +22,7 @@ import { type Locator, page, userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { forgetAutosave, openAutosaved, reload } from "../../../test/reload";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { selectWithTwin } from "../../../test/twin-layer";
 import { scriptEnable } from "../../assistant/__tests__/script-enable";
 import { writeAssistantChoice } from "../../assistant-door/provider";
 import { setUsageSenderForTests } from "../../privacy/usageData";
@@ -200,6 +202,23 @@ function cardA(): HTMLElement {
     const ws = document.querySelector<HTMLElement>(".sel-ws");
     assert.isNotNull(ws, "the workspace is open");
     return within(ws).getAllByRole("region", { name: /^A, / })[0];
+}
+
+/**
+ * Adds a condition on a field to the open Which nodes cards and waits for its card.
+ * @param region - the Which nodes group.
+ * @param name - the field's name.
+ * @returns the card.
+ */
+async function addCondition(region: HTMLElement, name: string): Promise<HTMLElement> {
+    if (screen.queryByRole("listbox") === null) {
+        await userEvent.click(
+            page.elementLocator(region).getByRole("button", { name: "Add a condition", exact: true }),
+        );
+    }
+    await screen.findByRole("listbox");
+    await userEvent.keyboard(`${name}{Enter}`);
+    return waitFor(() => within(region).getByRole("group", { name: new RegExp(`^${name}(,|$)`) }));
 }
 
 const LINKS = "source,target\nB1,B2\nB2,B3";
@@ -638,6 +657,93 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await userEvent.keyboard("{Enter}");
             await waitFor(() => {
                 assert.lengthOf(session.selection.nodes, 1);
+            });
+            after.view.unmount();
+        });
+        it("reopens a layer's condition cards on the number, date and value search the reader typed", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { session } = await elementNow();
+            const ids = session.data.nodes().map((node) => node.id);
+            await session.data.updateNodes(
+                ids.map((id, at) => ({
+                    id,
+                    values: { score: at, joined: `${String(2000 + (at % 20))}-01-01`, team: `t${String(at % 12)}` },
+                })),
+            );
+            await session.data.setType({ kind: "node", name: "joined" }, "date");
+            await session.data.setType({ kind: "node", name: "team" }, "category");
+            await session.styles.add({
+                name: "Busy",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.color": "#d55e00" },
+            });
+            await session.styles.settled();
+            await selectWithTwin(session, "Busy");
+            await userEvent.click(page.getByRole("button", { name: /^Which nodes, / }));
+            const region = await screen.findByRole("group", { name: "Which nodes" });
+            await addCondition(region, "score");
+            await addCondition(region, "joined");
+            await addCondition(region, "team");
+            // Looked up on the page each time: an edit draws the cards again.
+            // Each card holds a value first: a card with none yet is not written to the layer.
+            const before2005 = page.getByRole("combobox", { name: "joined before, a date or a year", exact: true });
+            await userEvent.click(before2005);
+            // Leaving the box commits it; Enter would close the cards.
+            await userEvent.keyboard("2005");
+            await userEvent.click(page.getByRole("checkbox", { name: /^t0, / }));
+            // Text that names no date stays in its box, refused when focus leaves it.
+            await userEvent.click(before2005);
+            await userEvent.keyboard("{Control>}a{/Control}Spring");
+            await userEvent.click(page.getByRole("textbox", { name: "Search team", exact: true }));
+            await userEvent.keyboard("t1");
+            // Typed and not committed: neither Enter nor leaving the box.
+            await userEvent.click(page.getByRole("textbox", { name: "score from, number", exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}5");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole("group", { name: "Which nodes" });
+            const card = (name: string): HTMLElement =>
+                within(back).getByRole("group", { name: new RegExp(`^${name}(,|$)`) });
+            await waitFor(() => {
+                assert.strictEqual(
+                    within(card("score")).getByRole<HTMLInputElement>("textbox", { name: "score from, number" }).value,
+                    "5",
+                );
+            });
+            assert.strictEqual(
+                within(card("joined")).getByRole<HTMLInputElement>("combobox", {
+                    name: "joined before, a date or a year",
+                }).value,
+                "Spring",
+            );
+            assert.strictEqual(
+                within(card("team")).getByRole<HTMLInputElement>("textbox", { name: "Search team" }).value,
+                "t1",
+            );
+            after.view.unmount();
+        });
+
+        it("reopens a selection step on the number the reader typed and the Edges where ... they picked", async () => {
+            const before = await openAutosaved("Les Miserables");
+            await newDegreeFilter();
+            await userEvent.click(page.getByRole("button", { name: "Settings for Degree", exact: true }));
+            const settings = await screen.findByRole("dialog", { name: "Degree" });
+            await userEvent.click(page.elementLocator(settings).getByText("Edges where ...", { exact: true }));
+            await screen.findByRole("button", { name: "Edge value: none" });
+            const from = page
+                .elementLocator(cardA())
+                .getByRole("textbox", { name: "Degree from, number", exact: true });
+            await userEvent.click(from);
+            await userEvent.keyboard("{Control>}a{/Control}7");
+
+            const after = await reload(before, { lostSession });
+            await screen.findByRole("button", { name: "Edge value: none" });
+            await waitFor(() => {
+                assert.strictEqual(
+                    within(cardA()).getByRole<HTMLInputElement>("textbox", { name: "Degree from, number" }).value,
+                    "7",
+                );
             });
             after.view.unmount();
         });

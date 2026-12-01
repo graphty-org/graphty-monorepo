@@ -540,6 +540,14 @@ export interface WorkspaceState {
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
     >;
     /**
+     * A bound property's binding pop-out as the reader left it: open, by side, layer rows and
+     * channel (`node:<row ids>:<channel>`); and a Range with one end typed and the other not yet,
+     * by the layers it writes to and channel (`range:<layer ids>:<channel>`).
+     */
+    readonly bindingDrafts: Readonly<
+        Record<string, { readonly open?: true; readonly low?: number; readonly high?: number }>
+    >;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -718,6 +726,7 @@ export const ON_RELOAD = {
     linksWhere: "kept",
     dataPageWork: "kept",
     textDrafts: "kept",
+    bindingDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -896,6 +905,7 @@ const INITIAL: WorkspaceState = {
     linksWhere: {},
     dataPageWork: {},
     textDrafts: {},
+    bindingDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

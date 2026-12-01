@@ -9,6 +9,7 @@ import { factSentence, paintWords, swatchName } from "../canvas/legendWords";
 import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { count } from "../inspector/words";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
@@ -1204,6 +1205,7 @@ export function Field({
     const { channel } = descriptor;
     // "=" in a field opens the value picker, as Figma's "apply variable" does (a typed text keeps
     // its "="). A Tooltip just added opens it at once: an empty tooltip says nothing.
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [varyOpen, setVaryOpen] = useState(() => listOpensNext(channel));
     // Several layers: the value picked in Vary ("layer" for Layer), held in the binding popover
     // until it closes.
@@ -1432,6 +1434,7 @@ export function VarySlot({
     onFail?: (error: unknown) => void;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [open, setOpen] = useState(false);
     const bind = (choice: DataChoice): void => {
         const proposal = propose(ctx.session, choice, to);
@@ -1615,7 +1618,12 @@ function BoundValue({
     source,
 }: Readonly<{ ctx: RowContext; descriptor: ChannelDescriptor; source: BoundSource }>): React.JSX.Element {
     const { session } = ctx;
-    const [open, setOpen] = useState(false);
+    // The binding pop-out is open, kept in the workspace store so a reload opens it again.
+    const [kept, keep] = useKeptEntry("bindingDrafts", `${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`);
+    const open = kept?.open === true;
+    const setOpen = (next: boolean): void => {
+        keep(next ? { open: true } : undefined);
+    };
     // Several layers: the popover holds its edits, and closing it writes them to every layer.
     const [draft, setDraft] = useState<DataBinding | null>(null);
     const pill = useRef<HTMLDivElement>(null);

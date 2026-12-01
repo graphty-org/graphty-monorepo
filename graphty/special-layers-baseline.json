@@ -184,7 +184,7 @@
             "rule": "template-id",
             "detail": "templateId",
             "count": 3,
-            "reason": "editableBase's legend finds the Everything row by its template id",
+            "reason": "records and reads the template a layer was applied from (applyTemplate's templateId), for any template",
             "issue": "#5905"
         },
         {

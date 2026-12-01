@@ -38,7 +38,7 @@ import { fontFamilies, noteLabelFont } from "./labelFonts";
 import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelScreenFit";
 import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
 import { LabelTexture } from "./LabelTexture";
-import { fitTexturesToScreen } from "./labelTextureFit";
+import { fitTexturesToScreen, noteUploadOwed } from "./labelTextureFit";
 import { labelBoxOf } from "./NodeShapeGeometry";
 import { drawablePicture } from "./pictureSize";
 import { type ContentArea as PointerContentArea, type PointerDirection, PointerRenderer } from "./PointerRenderer";
@@ -1587,6 +1587,7 @@ export class RichTextLabel {
             (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true
         ) {
             this.uploadOwed = true;
+            noteUploadOwed(this.scene);
             return;
         }
 

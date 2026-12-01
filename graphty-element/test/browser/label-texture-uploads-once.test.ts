@@ -11,8 +11,12 @@
  * camera's starting place, 50,000 labels came out at 117 texels each, filled the label atlas, uploaded 4 GB of textures
  * of their own beside it, and the first frame lost the WebGL context.
  *
- * Counted, on both render paths: the uploads of each label's texture, and the most texture bytes the labels held at
- * once, from the style call to the stable frame. Read from the scene: each label's uploaded texture against the
+ * Those still owed once the framing is done are uploaded together, in the frame after it: spread over the sweep's frames, the
+ * labels uploaded last had no texture while the rest were drawn, and the picture settled a whole walk of the sweep
+ * later (on SwiftShader, an 868-label file took ten seconds longer and missed its 30 s wait).
+ *
+ * Counted, on both render paths: the uploads of each label's texture, the frames they fell in, and the most texture
+ * bytes the labels held at once, from the style call to the stable frame. Read from the scene: each label's uploaded texture against the
  * pixels its plane covers, and the two paths' pictures against each other.
  */
 
@@ -21,6 +25,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { LabelTexture } from "../../src/meshes/LabelTexture";
+import { TEXTURE_FIT_CHECKS_PER_FRAME } from "../../src/meshes/labelTextureFit";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
 import { type CanvasFrame, pixelsOverBar, readCanvas } from "../helpers/whole-canvas";
 
@@ -32,6 +37,8 @@ interface Uploads {
     count: Map<LabelTexture, number>;
     live: Map<LabelTexture, number>;
     peak: number;
+    /** The engine frames during which a label texture was uploaded. */
+    frames: Set<number>;
 }
 
 const { update, dispose } = LabelTexture.prototype;
@@ -47,7 +54,7 @@ afterEach(() => {
  * @returns The running counts.
  */
 function countUploads(): Uploads {
-    const uploads: Uploads = { count: new Map(), live: new Map(), peak: 0 };
+    const uploads: Uploads = { count: new Map(), live: new Map(), peak: 0, frames: new Set() };
     const total = (): number => [...uploads.live.values()].reduce((sum, bytes) => sum + bytes, 0);
     LabelTexture.prototype.update = function (this: LabelTexture, ...args: Parameters<LabelTexture["update"]>) {
         update.apply(this, args);
@@ -55,6 +62,10 @@ function countUploads(): Uploads {
         uploads.count.set(this, (uploads.count.get(this) ?? 0) + 1);
         uploads.live.set(this, uploaded ? uploaded.width * uploaded.height * 4 : 0);
         uploads.peak = Math.max(uploads.peak, total());
+        const engine = this.getScene()?.getEngine();
+        if (engine) {
+            uploads.frames.add(engine.frameId);
+        }
     };
     LabelTexture.prototype.dispose = function (this: LabelTexture) {
         uploads.live.delete(this);
@@ -159,6 +170,15 @@ describe("a new label's texture", () => {
             assert.strictEqual(again, 0, `${path}: labels whose texture was uploaded more than once`);
             // Never more at once than the fitted textures the picture ends with.
             assert.isAtMost(uploads.peak, bytes, `${path}: the most label texture bytes held at once`);
+            if (withLoad) {
+                // At the sweep's own pace a walk of COUNT labels takes three frames; the labels still owed once the
+                // framing is done are uploaded together in the frame after it.
+                assert.isBelow(
+                    uploads.frames.size,
+                    Math.ceil(COUNT / TEXTURE_FIT_CHECKS_PER_FRAME),
+                    `${path}: frames the labels made with the graph were uploaded in`,
+                );
+            }
         }
 
         const [objects, batched] = frames;

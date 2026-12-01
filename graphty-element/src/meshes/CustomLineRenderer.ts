@@ -755,10 +755,10 @@ void main(void) {
     }
 
     /**
-     * Give a curve run's mesh (`curveRun`) the template a slot draws a whole curve from: copies of the join template,
-     * each vertex carrying its copy's number. A batch fits the count to the most pieces its whole curves draw, at each
-     * upload (`EdgeLineBatch.flush`): a batch of straight lines keeps the one-piece template, and every slot of a batch
-     * holding curves runs as many copies as its longest curve needs, up to {@link MAX_PIECES} (#10423).
+     * Give a curve's mesh the template a slot draws pieces of a curve from: copies of the join template, each vertex
+     * carrying its copy's number. A curve run's batch (`curveRun`) sets it at each upload (`EdgeLineBatch.flush`):
+     * `CURVE_RUN_COPIES` copies while it holds a curve, whose parts take a slot each, and the one-piece template when
+     * it holds none (#10423); a pulled curve batch takes {@link MAX_PIECES}.
      * @param mesh - A mesh from {@link CustomLineRenderer.createJoinedLineMesh} with `curveRun`.
      * @param copies - How many copies, 1 for the one-piece template.
      */

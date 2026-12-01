@@ -17,6 +17,7 @@ import React, { useState } from "react";
 import { GLYPHS } from "../glyphs";
 import { count as countOf } from "../inspector/words";
 import { formatNumber } from "../settings/numberFormat";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
@@ -201,7 +202,13 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
                 <GroupsSection session={session} descriptor={descriptor} parts={parts} detail={detail} />
             ) : null}
             {numberParts ? (
-                <Range key={String(binding.range)} descriptor={descriptor} range={binding.range} patch={patch} />
+                <Range
+                    key={String(binding.range)}
+                    keptAs={`range:${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`}
+                    descriptor={descriptor}
+                    range={binding.range}
+                    patch={patch}
+                />
             ) : null}
             {detail || !parts.noValue ? null : (
                 <NoValue session={session} descriptor={descriptor} missing={binding.missing ?? "skip"} patch={patch} />
@@ -521,6 +528,7 @@ function SourceHeader({
     inUse: readonly string[];
     onSource: (choice: DataChoice) => void;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [choosing, setChoosing] = useState(false);
     return (
         <>
@@ -1107,30 +1115,36 @@ function QuietButton({
  * with no range on the binding (a run's result, #915) one end alone would leave the other to be
  * made up here.
  * @param props - Component props
+ * @param props.keptAs - where the end typed alone is kept in the workspace store, so a reload keeps it
  * @param props.descriptor - the bound property
  * @param props.range - the binding's range, if it has one
  * @param props.patch - writes a change
  * @returns The two fields
  */
 function Range({
+    keptAs,
     descriptor,
     range,
     patch,
 }: Readonly<{
+    keptAs: string;
     descriptor: ChannelDescriptor;
     range: DataBinding["range"];
     patch: (change: Partial<DataBinding>) => void;
 }>): React.JSX.Element {
-    const [draft, setDraft] = useState<readonly [number | undefined, number | undefined]>(
-        range ?? [undefined, undefined],
-    );
+    const [kept, keep] = useKeptEntry("bindingDrafts", keptAs);
+    const draft: readonly [number | undefined, number | undefined] =
+        kept === undefined ? (range ?? [undefined, undefined]) : [kept.low, kept.high];
     const set = (index: 0 | 1, value: string | number): void => {
         const next: [number | undefined, number | undefined] = [draft[0], draft[1]];
         next[index] = typeof value === "number" ? value : undefined;
-        setDraft(next);
         const [low, high] = next;
         if (low !== undefined && high !== undefined) {
+            // Both ends given: the binding holds them now, and nothing is left to keep.
+            keep(undefined);
             patch({ range: [low, high] });
+        } else {
+            keep({ low, high });
         }
     };
     return (

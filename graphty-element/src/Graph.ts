@@ -373,6 +373,7 @@ import {
     type NodeLabelCounts,
 } from "./managers/LabelDeclutter";
 import { layoutManagerInternals } from "./managers/LayoutManager";
+import { afterNextFrame } from "./managers/loadFrames";
 import type { PendingWork } from "./managers/PendingWork";
 import { RecoveringWebGPUEngine } from "./managers/RecoveringWebGPUEngine";
 import {
@@ -11812,17 +11813,31 @@ export class Graph implements GraphContext {
             stop?.();
         }
         if (reuse !== true) {
+            await this.#frameFirst();
             return this.#exportNow(format, writeOptions);
         }
         const asked = JSON.stringify([format, writeOptions]);
-        const at = exportRevision(this.session, this.#projectChanges);
         const kept = this.#keptExport;
-        if (kept?.asked === asked && kept.at.every((part, i) => Object.is(part, at[i]))) {
+        const before = exportRevision(this.session, this.#projectChanges);
+        if (kept?.asked === asked && kept.at.every((part, i) => Object.is(part, before[i]))) {
             return kept.result;
         }
+        await this.#frameFirst();
+        // Read again after the frame: what it drew may have moved the revision.
+        const at = exportRevision(this.session, this.#projectChanges);
         const result = this.#exportNow(format, writeOptions);
         this.#keptExport = { asked, at, result };
         return result;
+    }
+
+    /**
+     * Let the frame the caller's own input asked for be drawn before an export takes the thread: a
+     * whole export at 100,000 nodes takes about 200 ms, and asked for as a dialog opens (a preview),
+     * it held the dialog's first frame back that long (#10801). Nothing to wait for where no frame
+     * is coming (no render loop, a hidden page).
+     */
+    async #frameFirst(): Promise<void> {
+        await afterNextFrame(this.engine.activeRenderLoops.length > 0);
     }
 
     /**

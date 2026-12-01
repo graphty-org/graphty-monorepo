@@ -335,3 +335,40 @@ describe("reusing an export", () => {
         assert.include(await last.text(), "added");
     });
 });
+
+describe("an export asked for as a dialog opens", () => {
+    // A whole export of 100,000 nodes takes about 200 ms; asked for in the same task as the input
+    // that opened a dialog (its preview), it held the dialog's first frame back that long (#10801).
+    // Counted, never timed: the frames drawn between the call and the export reading the graph.
+    it("lets the next frame be drawn before it builds", async () => {
+        const graph = await loaded("graphml", graphml);
+        // a drawing graph: its render loop runs
+        await graph.init();
+        await operationQueueOf(graph).waitForCompletion();
+        // The frames drawn, and whether one is being drawn now: a frame reads the painter too.
+        let frames = 0;
+        let drawing = false;
+        const starts = graph.engine.onBeginFrameObservable.add(() => {
+            drawing = true;
+        });
+        const ends = graph.engine.onEndFrameObservable.add(() => {
+            drawing = false;
+            frames++;
+        });
+        let framesAtBuild = -1;
+        const painter = graph.getStylePainter.bind(graph);
+        graph.getStylePainter = (...args: Parameters<Graph["getStylePainter"]>) => {
+            if (!drawing && framesAtBuild === -1) {
+                framesAtBuild = frames;
+            }
+            return painter(...args);
+        };
+        try {
+            await graph.exportGraph("json");
+        } finally {
+            starts.remove();
+            ends.remove();
+        }
+        assert.isAtLeast(framesAtBuild, 1, "a frame was drawn before the export read the graph");
+    });
+});

@@ -604,9 +604,18 @@ function placesFraming(state: import("./screenshot/types.js").CameraState): bool
  * A batched line is not disposed here: clearing the cache disposed the batch it belongs to, and
  * `edge.mesh` then points at that disposed mesh, which is what tells `updateStyle()` to build the
  * line again. A line the cache does not track (Simple2DLineRenderer, a patterned line) is.
+ *
+ * An edge not painted yet has built nothing, and is left so: reading its line or its head builds its placeholder,
+ * which here, after the cache was cleared and before the scene's dimension is written, built a line of the old
+ * dimension into a live batch that its repaint below then kept. 3D lines drawn under the 2D camera filled the
+ * whole graph (issue #10725). Its first paint builds it in the new dimension.
  * @param edge - The edge.
  */
 function disposeEdgeMeshes(edge: Edge): void {
+    if (edge.builtMesh === undefined) {
+        return;
+    }
+
     if (!edge.drawnInBatch && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
         edge.mesh.dispose();
     }

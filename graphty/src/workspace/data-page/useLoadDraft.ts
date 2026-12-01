@@ -17,10 +17,12 @@ import type {
     RecordPage,
     SourceKey,
 } from "@graphty/graphty-element/session";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fileStylesOn } from "../features";
+import { useWorkspace } from "../state/WorkspaceContext";
 import { carriedChoices, initialChoices as freshChoices, loadChoices, type PageChoices } from "./choices";
+import type { DataPageRequest } from "./request";
 
 /** What the reader handed over. */
 export type PageSource =
@@ -37,6 +39,9 @@ interface ReadSettings {
     /** How many bad rows the source reads past before it stops. */
     readonly errorLimit?: number;
 }
+
+/** No file settings: the element detects them all. */
+const NO_SETTINGS: ReadSettings = {};
 
 /** How many rows the sample grid shows. */
 const SAMPLE_ROWS = 50;
@@ -88,6 +93,52 @@ export function sourceInput(source: PageSource, settings: ReadSettings): DataSou
 /** Which rows the grid shows. */
 export type RowFilter = "all" | "unmatched" | "rejected";
 
+/**
+ * What the reader made on the open Data page, kept in the workspace store (`dataPageWork`) so a
+ * reload puts it back; each part absent is the page's default.
+ */
+export interface DataPageWork {
+    /** The door the page was opened from. */
+    readonly intent?: DataPageRequest["intent"];
+    /** With `intent: "replace"`, the load the page's Load replaces. */
+    readonly replaces?: SourceKey;
+    /** The choices the load being replaced was read with. */
+    readonly carried?: LoadedChoices;
+    readonly settings?: ReadSettings;
+    readonly choices?: PageChoices;
+    readonly tableId?: string;
+    readonly filter?: RowFilter;
+}
+
+/** The page's kept work and what changes it, as `useKeptEntry` hands them over. */
+export type KeptWork = readonly [
+    DataPageWork | undefined,
+    (change: (was: DataPageWork | undefined) => DataPageWork | undefined) => void,
+];
+
+/**
+ * The page's source from the source graphty-element's autosave kept for the last draft read.
+ * @param input - what `prepare` was given.
+ * @returns the source, or null when it is none the page reads.
+ */
+export function pageSourceOf(input: DataSourceInput): PageSource | null {
+    const { file, nodeFile, edgeFile, url, data } = input.config;
+    if (file instanceof File) {
+        return { kind: "files", files: [file] };
+    }
+    if (nodeFile instanceof File && edgeFile instanceof File) {
+        return { kind: "files", files: [nodeFile, edgeFile] };
+    }
+    if (typeof url === "string") {
+        return { kind: "url", url };
+    }
+    if (data instanceof Uint8Array) {
+        // A file graphty-element's autosave kept as its bytes.
+        return { kind: "files", files: [new File([data.slice()], input.name ?? "data")] };
+    }
+    return typeof data === "string" ? { kind: "text", text: data } : null;
+}
+
 /** What the page reads. */
 export interface LoadDraftState {
     readonly source: PageSource | null;
@@ -116,6 +167,12 @@ export interface LoadDraftState {
     setTableId: (id: string) => void;
     setFilter: (filter: RowFilter) => void;
     /**
+     * Reads again the source a reload left, keeping the reader's kept settings, roles, table and
+     * rows shown rather than starting them over.
+     * @param source - the source graphty-element's autosave kept.
+     */
+    restore: (source: PageSource) => void;
+    /**
      * Loads the draft with the reader's choices.
      * @param history - "start" when the load makes a new graph, which starts its history.
      * @returns true once the rows are in the graph; false when the element refused the load,
@@ -132,52 +189,116 @@ export interface LoadDraftState {
  * @param carried - the choices the load being replaced was read with (`LoadedSource.choices`),
  *     laid onto the draft while the page reads the source the door handed over with no file settings.
  * @param replacing - the load a Load replaces (`data.replaceSource`), when the page replaces one.
+ * @param kept - the reader's kept work on the page (its settings, roles, table and rows shown).
+ * @param restoring - whether the page opened on kept work a reload left, whose source
+ *     {@link LoadDraftState.restore} hands over once graphty-element has it back.
  * @returns the page's state and setters.
  */
 export function useLoadDraft(
     session: GraphSession | null,
     mode: "replace" | "merge",
     initial: PageSource | null,
-    carried?: LoadedChoices,
-    replacing?: SourceKey,
+    carried: LoadedChoices | undefined,
+    replacing: SourceKey | undefined,
+    kept: KeptWork,
+    restoring: boolean,
 ): LoadDraftState {
+    // on reload: fresh: read: graphty-element's autosave keeps the file, which the page reads again (restore)
     const [source, setSource] = useState<PageSource | null>(initial);
-    const [settings, setSettings] = useState<ReadSettings>({});
+    // on reload: fresh: read: read again from graphty-element (prepare) once the source is back
     const [draft, setDraft] = useState<LoadDraft | null>(null);
+    // on reload: fresh: in flight: a read under way
     const [reading, setReading] = useState(false);
+    // on reload: fresh: in flight: how far a read under way has come
     const [readProgress, setReadProgress] = useState<number | null>(null);
+    // on reload: fresh: read: what graphty-element's prepare refuses with, read again with the source
     const [readError, setReadError] = useState<unknown>(null);
-    const [choices, setChoices] = useState<PageChoices>(() => freshChoices(fileStylesOn(session)));
+    // on reload: fresh: read: graphty-element's report, read again for the kept choices
     const [report, setReport] = useState<LoadReport | null>(null);
+    // on reload: fresh: read: what graphty-element's report refuses with, read again
     const [reportError, setReportError] = useState<unknown>(null);
-    const [tableId, setTableId] = useState<string | null>(null);
-    const [filter, setFilter] = useState<RowFilter>("all");
+    // on reload: fresh: read: the grid's rows, read again from graphty-element's draft
     const [rows, setRows] = useState<RecordPage<DraftRow> | null>(null);
+    // on reload: fresh: in flight: a load under way, which a reload ends
     const [loading, setLoading] = useState(false);
+    // on reload: fresh: notice: a refused load, said until the reader changes something
     const [loadError, setLoadError] = useState<unknown>(null);
     /** The draft a load was started on: leaving the page must not dispose it mid-load. */
     const loadingDraft = useRef<LoadDraft | null>(null);
     /** Whether loads carry a file's styles: a boolean, so the hooks below re-run only when it flips. */
     const fileStyles = fileStylesOn(session);
+    // The reader's settings, roles, table and rows shown live in the workspace store, so a reload
+    // puts them back; until a reload's source is read again they are not started over.
+    const [work, change] = kept;
+    const restored = useRef(restoring);
+    const fresh = useMemo(() => freshChoices(fileStyles), [fileStyles]);
+    const settings = work?.settings ?? NO_SETTINGS;
+    const choices = work?.choices ?? fresh;
+    const tableId = work?.tableId ?? null;
+    const filter = work?.filter ?? "all";
+    const setSettings = useCallback(
+        (next: ReadSettings) => {
+            change((was) => ({ ...was, settings: next }));
+        },
+        [change],
+    );
+    const setChoices = useCallback(
+        (next: PageChoices) => {
+            change((was) => ({ ...was, choices: next }));
+        },
+        [change],
+    );
+    const setTableId = useCallback(
+        (next: string) => {
+            change((was) => ({ ...was, tableId: next }));
+        },
+        [change],
+    );
+    const setFilter = useCallback(
+        (next: RowFilter) => {
+            change((was) => ({ ...was, filter: next }));
+        },
+        [change],
+    );
 
     // A new source or new file settings say "reading" in the same render that takes away the
     // control that chose them, so the footer hands focus to Load in that commit: a frame later the
     // workspace's focus guard would find focus lost and send it back to "+" (#9005).
     const chooseSource = useCallback(
         (next: PageSource | null) => {
+            restored.current = false;
             setSource(next);
-            setSettings({});
+            change((was) => ({ ...was, settings: undefined }));
             setReading(session !== null && next !== null);
+        },
+        [session, change],
+    );
+    const restore = useCallback(
+        (next: PageSource) => {
+            setSource(next);
+            setReading(session !== null);
         },
         [session],
     );
     const chooseSettings = useCallback(
         (next: ReadSettings) => {
+            restored.current = false;
             setSettings(next);
             setReading(session !== null && source !== null);
         },
-        [session, source],
+        [session, source, setSettings],
     );
+
+    // Whether the page is going away: with the workspace still on the Data page (a reload, which
+    // ends the whole workspace), the draft stays with graphty-element, whose autosave keeps it.
+    const { store } = useWorkspace();
+    const ending = useRef(false);
+    useEffect(() => {
+        ending.current = false;
+        return () => {
+            ending.current = true;
+        };
+    }, []);
 
     // Read the source once per source and file settings; the element drops the draft before.
     useEffect(() => {
@@ -189,9 +310,12 @@ export function useLoadDraft(
         // The choices a door handed over hold for its own source, once its draft is read; any
         // other starts from the reader's preferences (whether a file's styles are imported).
         const carry = source === initial && Object.keys(settings).length === 0 ? carried : undefined;
-        setChoices(freshChoices(fileStylesOn(session)));
+        // A read a reload asked for keeps the reader's roles, table and rows shown.
+        const keep = restored.current;
+        if (!keep) {
+            change((was) => ({ ...was, choices: undefined, filter: undefined }));
+        }
         setLoadError(null);
-        setFilter("all");
         if (session === null || source === null) {
             setReading(false);
             return undefined;
@@ -212,11 +336,16 @@ export function useLoadDraft(
                     return;
                 }
                 held = next;
-                if (carry !== undefined) {
-                    setChoices(carriedChoices(next, carry, fileStylesOn(session)));
-                }
+                restored.current = false;
+                change((was) => ({
+                    ...was,
+                    ...(carry === undefined ? {} : { choices: carriedChoices(next, carry, fileStylesOn(session)) }),
+                    tableId:
+                        keep && next.tables.some((table) => table.id === was?.tableId)
+                            ? was?.tableId
+                            : next.tables[0]?.id,
+                }));
                 setDraft(next);
-                setTableId(next.tables[0]?.id ?? null);
                 setReading(false);
             },
             (error: unknown) => {
@@ -228,11 +357,12 @@ export function useLoadDraft(
         );
         return () => {
             abort.abort();
-            if (held !== null && held !== loadingDraft.current) {
+            const kept = ending.current && store.get().page === "data-page";
+            if (held !== null && held !== loadingDraft.current && !kept) {
                 held.dispose();
             }
         };
-    }, [session, source, settings, initial, carried]);
+    }, [session, source, settings, initial, carried, change, store]);
 
     // What a load with these choices would do: recomputed on the held rows, no I/O.
     useEffect(() => {
@@ -334,6 +464,7 @@ export function useLoadDraft(
         setChoices,
         setTableId,
         setFilter,
+        restore,
         load,
     };
 }

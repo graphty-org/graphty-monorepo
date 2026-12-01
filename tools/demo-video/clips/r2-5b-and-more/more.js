@@ -18,16 +18,6 @@ export const REST = { x: 1460, y: 900, width: 100, height: 60 };
 export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout", exact: true });
 
 /**
- * Esc until the Layout popover is gone (a form steps back to the list first).
- * @param page - the Playwright page
- */
-async function closeLayout(page) {
-    const panel = layoutPanel(page);
-    while (await panel.isVisible()) await page.keyboard.press("Escape");
-    await panel.waitFor({ state: "hidden" });
-}
-
-/**
  * Toolbar Layout, a layout's form (setup pace).
  * @param page - the Playwright page
  * @param row - the row's accessible name, from its start

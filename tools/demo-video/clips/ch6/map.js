@@ -19,7 +19,7 @@ export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout", 
  * @param page - the Playwright page
  * @returns its locator
  */
-export const mapForm = (page) => page.getByRole("dialog", { name: "Map" });
+const mapForm = (page) => page.getByRole("dialog", { name: "Map" });
 
 /**
  * Toolbar Layout, then the Map entry: the Map layout's form is open.
@@ -57,7 +57,7 @@ export async function mapOnCamera(h) {
  * @param field - the list's label
  * @param value - the entry to pick
  */
-export async function pick(page, field, value) {
+async function pick(page, field, value) {
     await mapForm(page).getByRole("combobox", { name: field }).click();
     const option = page.getByRole("option", { name: value, exact: true });
     await option.scrollIntoViewIfNeeded();

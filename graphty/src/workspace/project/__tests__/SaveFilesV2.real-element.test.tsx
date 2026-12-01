@@ -362,7 +362,7 @@ describe("version 2 save files, a style file on other data", () => {
 });
 
 describe("version 2 save files, a recipe file on new data", () => {
-    it("applies a saved recipe's runs to the open data when the reader asks", async () => {
+    it("applies a saved recipe's runs to the open data unless the reader says not to", async () => {
         const { session } = await openSample();
         await session.runs.start("degree", undefined, { as: "lab__deg", style: false });
         await waitFor(() => {
@@ -382,7 +382,8 @@ describe("version 2 save files, a recipe file on new data", () => {
         await commands.chooseNextFile("steps.graphty-recipe.json", "application/json", text);
         await userEvent.keyboard("{Control>}o{/Control}");
         const add = await screen.findByRole("dialog", { name: "Add steps.graphty-recipe.json" });
-        await userEvent.click(page.elementLocator(add).getByRole("switch", { name: "Apply recipe to this data" }));
+        const name = "Apply recipe to this data";
+        assert.isTrue(within(add).getByRole<HTMLInputElement>("switch", { name }).checked);
         await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add recipe", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.runs.get("lab__deg"), "the recipe's run ran on the open data");

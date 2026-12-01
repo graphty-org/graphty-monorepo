@@ -351,6 +351,30 @@ afterAll(() => {
     vi.useRealTimers();
 });
 
+describe("a migrated version 1 file saved as version 2", () => {
+    it("keeps a starting view the reader removed removed, after a reopen", async () => {
+        const starting = [
+            { name: "Top", follows: "topView" },
+            { name: "Side", follows: "sideView" },
+        ] as const;
+        const files = new Map(await corpusOnce());
+        const migrated = createGraphSession(V2);
+        await migrated.views.setStartingCameras(starting);
+        await migrated.project.open(files.get("steps") ?? "", { migrate: true });
+        assert.deepEqual([...migrated.views.keys()], ["Top", "Side"], "the file had not written them, so the open did");
+        await migrated.views.remove(["Side"]);
+        const { text } = await migrated.project.save({ format: 2 });
+        migrated.dispose();
+
+        const reopened = createGraphSession(V2);
+        await reopened.views.setStartingCameras(starting);
+        await reopened.project.open(text);
+        assert.deepEqual([...reopened.views.keys()], ["Top"], "written once, never again");
+        assert.notInclude(text, "writtenOnce", "what only an open reads is never saved");
+        reopened.dispose();
+    });
+});
+
 describe("a version 1 file opened through the migration", () => {
     it("keeps its filter steps, its conditions and its data issues, fixed and ignored ones too", async () => {
         for (const [name, text] of await corpusOnce()) {
@@ -394,11 +418,18 @@ describe("a version 1 file opened through the migration", () => {
 
     it("holds a fixed issue the corpus file fixed and a steps list the corpus file set", async () => {
         const files = new Map(await corpusOnce());
-        const fixed = await open(files.get("fixed issue") ?? "", true);
-        assert.include(fixed.issues, "repeated-edge", "the corpus file holds a fix, so the comparison means something");
-        const column = await open(files.get("fixed column issue") ?? "", true);
-        assert.include(column.issues, '"fixedBy":"trim"', "the corpus file holds a column fix");
-        assert.include(column.issues, '"load":true', "its fix names a load the session holds");
+        type Issue = { code: string; status?: string; fixedBy?: string; load: boolean | string };
+        const fixed = JSON.parse((await open(files.get("fixed issue") ?? "", true)).issues) as Issue[];
+        assert.isTrue(
+            fixed.some(
+                (issue) => issue.code === "repeated-edge" && issue.status === "fixed" && issue.fixedBy === "keep",
+            ),
+            "the corpus file holds a fix, so the comparison means something",
+        );
+        const column = JSON.parse((await open(files.get("fixed column issue") ?? "", true)).issues) as Issue[];
+        const trimmed = column.find((issue) => issue.fixedBy === "trim");
+        assert.isDefined(trimmed, "the corpus file holds a column fix");
+        assert.strictEqual(trimmed?.load, true, "its fix names a load the session holds");
         const stepped = await open(files.get("steps") ?? "", true);
         assert.include(stepped.steps, "not-g2", "the corpus file holds steps, so the comparison means something");
         // Each file of what a session holds beside its data holds it, opened both ways.

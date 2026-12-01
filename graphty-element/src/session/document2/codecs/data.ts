@@ -100,6 +100,7 @@ import {
 import { flushHandles } from "./fileHandles";
 import { configOf, readsOption } from "./parseOptions";
 import { knownOf, rolesAsRead, type TableRoles } from "./roles";
+import { DATA_SETTINGS } from "./settings";
 import { mintUlid } from "./viewParts";
 
 // ---------------------------------------------------------------------------------------------
@@ -2636,7 +2637,12 @@ async function setDataSettings(
     };
     // A migrated version 1 file's own data settings (`dataSettings`, spec 4.1.11) win over the
     // roles' view, as its version 1 open set them; settings the session refuses are reported.
-    const own = isPlainObject(dataSettings) ? dataSettings : {};
+    if (!isPlainObject(dataSettings)) {
+        await tx.config.set({ data: { knownFields: view } });
+        return;
+    }
+
+    const own = dataSettings;
     const ownFields = isPlainObject(own.knownFields) ? own.knownFields : {};
     try {
         await tx.config.set({ data: { ...own, knownFields: { ...view, ...ownFields } } });
@@ -2875,13 +2881,6 @@ function saveChoicesOf(context: WriteContext): Parameters<typeof dataBodyOf>[1] 
 const CHANGED = new WeakSet();
 
 /** The `graphty-data` section, version 2. */
-/**
- * The data section member a version 1 migration writes: the version 1 file's own data settings
- * (`config.data`: `directed`, `algorithms` and `knownFields`) as it saved them, which an open
- * applies over the roles' view (spec 4.1.11). No save writes it.
- */
-export const DATA_SETTINGS = "dataSettings";
-
 export const dataCodec: SectionCodec = {
     section: "data",
     version: 2,

@@ -424,6 +424,14 @@ async function readPlayback(playback: unknown, at: string, context: ReadContext,
 export const WRITTEN_ONCE = "writtenOnce";
 
 /**
+ * The data section member a version 1 migration writes: the version 1 file's own data settings
+ * (`config.data`: `directed`, `algorithms` and `knownFields`) as it saved them, which an open
+ * applies over the roles' view (spec 4.1.11; codecs/data.ts). No save writes it. Kept here, beside
+ * `writtenOnce`, so what reads it needs not load the data codec.
+ */
+export const DATA_SETTINGS = "dataSettings";
+
+/**
  * A settings section's `writtenOnce` member, its well-formed flags only.
  * @param body - The section's body, if any.
  * @returns Each flag the member holds as a boolean.

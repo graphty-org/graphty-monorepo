@@ -12,9 +12,9 @@ import { withAddedDefaults } from "../project/addedSettings";
 import { keylessEdgeKeys } from "../sources/rowKeys";
 import { oldLookColumns } from "../styles/fileStyles/oldLooks";
 import { DTYPES } from "./basics";
-import { DATA_SETTINGS } from "./codecs/data";
 import { canonicalJson as sharedCanonicalJson } from "./codecs/dataRefs";
 import { ROLE_FIELDS, rolesOf } from "./codecs/roles";
+import { DATA_SETTINGS } from "./codecs/settings";
 import type { DocumentProblem, EdgeRef, JsonObject, NodeRef } from "./types";
 
 // ---------------------------------------------------------------------------------------------

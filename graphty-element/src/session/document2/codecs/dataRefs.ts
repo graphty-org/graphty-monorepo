@@ -2000,6 +2000,9 @@ function conversionsOf(session: GraphSession): JsonObject[] {
     });
 }
 
+/** The members of a fixed issue (spec 4.1.7). */
+const FIXED_MEMBERS = ["id", "code", "column", "source", "count", "params", "fixedBy"] as const;
+
 /**
  * The data issues (spec 4.1.7): the ignored issues by the parts of their ids, and the kept pairs
  * as node references, and the fixed issues as recorded.
@@ -2032,10 +2035,19 @@ function issuesOf(model: DataModel): JsonObject | undefined {
         const b = refs[1] === undefined ? undefined : model.nodeRefs.get(refs[1].id);
         return a === undefined || b === undefined ? [] : [{ from: a, to: b }];
     });
-    const fixed = state?.fixed ?? [];
+    // Each fix as the format holds it (spec 4.1.7): a member a version 1 file carried beside them
+    // is not written, since a reader refuses an entry holding one.
+    const fixed = (state?.fixed ?? []).map((entry) =>
+        Object.fromEntries(
+            FIXED_MEMBERS.flatMap((name) => {
+                const value = (entry as unknown as JsonObject)[name];
+                return value === undefined ? [] : [[name, value]];
+            }),
+        ),
+    );
     return ignored.length + kept.length + fixed.length === 0
         ? undefined
-        : { ignored, kept, ...(fixed.length === 0 ? {} : { fixed: fixed as unknown as JsonObject[] }) };
+        : { ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) };
 }
 
 /** The node-link handles: a working column of one of these names is written `<name> (column)`. */

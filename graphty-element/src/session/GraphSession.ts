@@ -3930,7 +3930,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             slice,
             measure: async (command, config) => {
                 // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
-                const scratch = scratchSessionOf(settleFeatures(), { data: config, limits: ceilings.effective });
+                // Read without settling, like the other experiment checks here: measuring a draft must
+                // not fix the session's experiments before its first load does.
+                const scratch = scratchSessionOf(settledFeatures ?? resolveFeatures(requested()), {
+                    data: config,
+                    limits: ceilings.effective,
+                });
                 try {
                     await dispatcherOf(scratch).dispatch(command);
                     const report = scratch.data.lastImport();

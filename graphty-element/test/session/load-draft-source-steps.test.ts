@@ -1,7 +1,9 @@
 /**
- * @file A draft's measured report under the source-steps experiment: the scratch session that
- * measures it carries the experiment and the session's limits together (#10879), and the report
- * keeps the file's own facts, as it does with the experiment off.
+ * @file A guard that a draft's measured report under the source-steps experiment is unchanged now
+ * that the scratch session measuring it carries the experiments with the limits (#10879): the
+ * report keeps the file's own facts and its tooLarge. The measure still dispatches past the steps
+ * compile step, so the experiment cannot show in the report yet; routing the measure through the
+ * steps pipeline (#10905) is expected to replace the first test.
  */
 
 import { assert, describe, it } from "vitest";
@@ -43,14 +45,14 @@ async function reportOf(
     }
 }
 
-describe("a measured report under source-steps", () => {
-    it("is the report the experiment-off session measures", async () => {
+describe("a measured report under source-steps (guard: unchanged)", () => {
+    it("is still the report the experiment-off session measures", async () => {
         for (const source of [CSV, JSON_WITH_STRAY]) {
             assert.deepEqual(await reportOf(["source-steps"], source), await reportOf([], source));
         }
     });
 
-    it("is held to the session's limits as well", async () => {
+    it("is still held to the session's limits", async () => {
         const report = (await reportOf(["source-steps"], CSV, { renderCeiling: 2 })) as { tooLarge: unknown };
         assert.deepEqual(report.tooLarge, { limit: 2, count: 3, of: "nodes", graph: { nodes: 0, edges: 0 } });
     });

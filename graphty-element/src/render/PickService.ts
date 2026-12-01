@@ -2006,7 +2006,10 @@ function wholeWalk(scene: Scene, edges: () => Iterable<Edge>, x: number, y: numb
  * pointer move then puts on screen only the edges near it, not every edge's two ends (issue #10301). It holds what
  * it was built from, and is rebuilt when any of it changed: the camera, the canvas, graph-root, any node's place
  * ({@link nodeMeshMoves}) or any edge added, removed, shown, hidden or changed between straight and bent
- * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too).
+ * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too). Each curve's box on screen is cached
+ * here too, and the same key keeps it fresh when a curve changes shape without turning straight or bent: a node
+ * size change bumps {@link nodeMeshMoves}, and a curvature change or restyle goes through paintMarked, which bumps
+ * {@link edgeDrawChanges}.
  * ponytail: a typed walk over every edge per move, with no object or projection per edge; a grid of cells if
  * millions of edges on the objects path need it.
  */

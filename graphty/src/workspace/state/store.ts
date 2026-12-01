@@ -47,6 +47,7 @@ import {
 import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
 import type { KeptGroupList } from "../style/Groups";
+import type { DataBinding, KeptBulk } from "../style/row";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 
 /**
@@ -542,12 +543,27 @@ export interface WorkspaceState {
     >;
     /**
      * A bound property's binding pop-out as the reader left it: open, by side, layer rows and
-     * channel (`node:<row ids>:<channel>`); and a Range with one end typed and the other not yet,
-     * by the layers it writes to and channel (`range:<layer ids>:<channel>`).
+     * channel (`node:<row ids>:<channel>`), with, for several layers, the binding it holds until it
+     * closes; and a Range with one end typed and the other not yet, by the layers it writes to and
+     * channel (`range:<layer ids>:<channel>`).
      */
     readonly bindingDrafts: Readonly<
-        Record<string, { readonly open?: true; readonly low?: number; readonly high?: number }>
+        Record<
+            string,
+            {
+                readonly open?: true;
+                readonly draft?: DataBinding;
+                readonly low?: number;
+                readonly high?: number;
+            }
+        >
     >;
+    /**
+     * A property's binding pop-out for several layers, open, by side, layer rows and channel
+     * (`node:<row ids>:<channel>`): the binding it holds, each layer's value when it opened, and
+     * whether the reader changed anything in it.
+     */
+    readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
     /**
      * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
      * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
@@ -735,6 +751,7 @@ export const ON_RELOAD = {
     dataPageWork: "kept",
     textDrafts: "kept",
     bindingDrafts: "kept",
+    bulkBindings: "kept",
     groupLists: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
@@ -915,6 +932,7 @@ const INITIAL: WorkspaceState = {
     dataPageWork: {},
     textDrafts: {},
     bindingDrafts: {},
+    bulkBindings: {},
     groupLists: {},
     customModelDraft: null,
     customModelOn: null,

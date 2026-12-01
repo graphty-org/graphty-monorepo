@@ -13,6 +13,7 @@ type EntryField =
     | "dataPageWork"
     | "textDrafts"
     | "bindingDrafts"
+    | "bulkBindings"
     | "groupLists";
 
 /** What one entry of such a record holds. */

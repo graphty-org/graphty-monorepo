@@ -510,3 +510,17 @@ export async function plusItems(section: HTMLElement, plus: RegExp): Promise<str
     await userEvent.keyboard("{Escape}");
     return names;
 }
+
+/**
+ * Makes a value calculated from its link, as a reader does: clicks the link icon after its control and picks where
+ * the value comes from ("Field", "Graph value") or "Unlink".
+ * @param name - the link's name ("Node stripes by data").
+ * @param source - the menu row to pick.
+ */
+export async function linkTo(name: string, source: string): Promise<void> {
+    await userEvent.click(page.getByRole("button", { name, exact: true }));
+    await screen.findByRole("menu", { name });
+    await userEvent.click(
+        page.getByRole("menu", { name, exact: true }).getByRole("menuitem", { name: source, exact: true }),
+    );
+}

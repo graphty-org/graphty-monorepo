@@ -706,6 +706,13 @@ function twoPaths(paths: Readonly<Record<string, string[]>> | undefined): string
  * Closes every open pop-out from its close button, the last opened first.
  */
 async function closeAll(): Promise<void> {
+    // A menu (a link's sources) closes on Escape, as a reader closes it.
+    if ([...document.querySelectorAll('[role="menu"]')].some(laidOut)) {
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isFalse([...document.querySelectorAll('[role="menu"]')].some(laidOut), "the menu closed");
+        });
+    }
     for (const panel of [...document.querySelectorAll<HTMLElement>("[data-popout-id]")].reverse()) {
         // The header's right-most button: its close.
         const close = [...panel.querySelectorAll<HTMLElement>('[data-testid="popout-header"] button')].at(-1);

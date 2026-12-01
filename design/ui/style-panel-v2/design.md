@@ -263,6 +263,32 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
   (`node.overlay*`).
 - No table lists a built-in shader by name. Membership in any list is decided by a shader's declared place,
   never by its id.
+
+#### Which things are shapes, which are 2D or 3D only, and where the Fill color goes
+
+The owner asked (2026-11-14): are Pie and Chart shapes, are some styles 2D only, and do all shapes take a color
+(textured models, pie, chart)? The answers, in one place:
+
+- **Shapes** are only the Shape row's kinds: a Basic shape, a Model, or a shader that declares place "replace".
+  Image, Stripes, Pie and Chart are **Fill** things drawn on the node's face, never shapes. A chart the panel adds
+  writes `node.chartPlace` "replace", so the node is drawn as the chart's box instead of its shape (graphty-element's
+  own default stays "over").
+- **2D only** (hidden in 3D): Raised edge, Plate (both kinds), and the edge Outline kind Over line. **3D only**
+  (hidden in 2D): Finish, an edge route's lift and the Graph settings' Light. Options a view cannot draw are hidden in that view,
+  never dimmed (owner, 2026-11-27).
+- **Where the Fill color (`node.color`) goes, by what the node draws:**
+
+| What the node draws                  | The Fill color                                                                                                                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Basic shape                          | Paints the shape.                                                                                                                                                                                                                                                              |
+| Replace shader                       | Whatever the shader does with its color input; the shader's own parameters are its pop-over's.                                                                                                                                                                                 |
+| Model without pictures               | Ignored unless the model's Tint (`node.modelTint`) says otherwise: true multiplies the model's base color by it, "untextured" paints the parts with no picture, "replace" paints every part. A part the file leaves at the default white material takes it whatever Tint says. |
+| Model with pictures (textures)       | The same Tint setting: with Tint off the pictures are the color and graphty-element reports `W_MODEL_COLOR_IGNORED` when a color is set and not drawn; "untextured" leaves the pictured parts alone; "replace" paints over them.                                               |
+| Wrap-around picture (`node.texture`) | Multiplies the picture only with Tint on.                                                                                                                                                                                                                                      |
+| Image (`node.image`)                 | Paints the shape under the picture; a picture that covers the face hides it (`x-picture-hides-fill` dims the Solid row).                                                                                                                                                       |
+| Stripes, Pie                         | Paints the shape; the bands or slices are drawn over it in their own color list (`node.stripeColors`, `node.pieColors`), so the Fill shows only where they leave the face bare (a pie's hole, a stripe frame).                                                                 |
+| Chart                                | Not drawn: the chart replaces the shape and draws in its own colors (`node.chartColors`, one per item, and `node.chartBackgroundColor` for its box).                                                                                                                           |
+
 - **Multiples are named by what tells them apart**: Label rows by their text (7.4), shader uses by preset,
   kind rows by their kind.
 

@@ -15,7 +15,7 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { openGroup, openProject, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
+import { linkTo, openGroup, openProject, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
 /**
  * The project with gene facts on each node, named by its label.
@@ -96,7 +96,7 @@ describe("Style panel v2's record from data", () => {
         assert.strictEqual(line.querySelector("[data-field-type]")?.getAttribute("data-field-type"), "string");
     });
 
-    it('opens an entry from its "...", keeps it open on a tab pick, and signs a value from Format', async () => {
+    it('opens an entry from its "...", signs a value from Format, and Unlink on its link makes it fixed', async () => {
         const { session, layer } = await withGenes();
         const tab = await openStyle("Key people");
         await recordOf(tab, ["logFC"]);
@@ -113,13 +113,16 @@ describe("Style panel v2's record from data", () => {
             const spec = written(session, layer, "node.recordData") as { entries: { format?: unknown }[] };
             assert.deepEqual(spec.entries[0].format, { signDisplay: "exceptZero" });
         });
-        await userEvent.click(within(pop).getByText("Text"));
+        await userEvent.keyboard("{Escape}");
+        await userEvent.keyboard("{Escape}");
+        // Calculated is the entry's link, never a tab of its pop-over: Unlink makes it fixed Text.
+        await linkTo("logFC by data", "Unlink");
         await waitFor(() => {
             const spec = written(session, layer, "node.recordData") as { entries: Record<string, unknown>[] };
             assert.strictEqual(spec.entries[0].text, "Text");
         });
-        // Its name follows its source; the line keeps its place, so its pop-over stays open.
-        await openFrom("Text settings");
+        // Its name follows its source, on the same line.
+        await screen.findByRole("button", { name: "Text settings" });
     });
 
     it("lays rows out as points, names the sample by its label, and moves a row with Alt+ArrowDown", async () => {

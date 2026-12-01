@@ -34,8 +34,8 @@ interface Naming {
     offset: [number, number, number];
     /** The name plane's drawn height. */
     height: number;
-    /** The arrow head's drawn width. */
-    capSpan: number;
+    /** The arrow head's drawn width, or null for an edge with no arrow head. */
+    capSpan: number | null;
 }
 
 const cleanups: (() => void)[] = [];
@@ -47,9 +47,9 @@ afterEach(() => {
 });
 
 /**
- * Draw a grid story's nodes, edges and layers in an element of its own and read every capped edge's naming.
+ * Draw a grid story's nodes, edges and layers in an element of its own and read every edge's naming.
  * @param args - The story's args.
- * @returns One reading per edge with an arrow head.
+ * @returns One reading per edge.
  */
 async function namings(args: GridArgs): Promise<Naming[]> {
     const element = document.createElement("graphty-element");
@@ -76,11 +76,8 @@ async function namings(args: GridArgs): Promise<Naming[]> {
     );
     const edges: Edge[] = [...element.graph.getDataManager().edges.values()];
 
-    return edges.flatMap((edge) => {
+    return edges.map((edge) => {
         const head = edge.drawnCaps.find((cap) => cap.end === "arrowHead");
-        if (head === undefined) {
-            return [];
-        }
 
         const plane = (edge.arrowHeadText ?? edge.label)?.labelMesh ?? null;
         const target = nodeAt.get(String(edge.dstId));
@@ -90,14 +87,12 @@ async function namings(args: GridArgs): Promise<Naming[]> {
         const at = plane.getBoundingInfo().boundingBox.centerWorld.subtract(target);
         const box = plane.getBoundingInfo().boundingBox.extendSizeWorld;
 
-        return [
-            {
-                edge: `${String(edge.srcId)}->${String(edge.dstId)}`,
-                offset: [at.x, at.y, at.z] as [number, number, number],
-                height: box.y * 2,
-                capSpan: head.span,
-            },
-        ];
+        return {
+            edge: `${String(edge.srcId)}->${String(edge.dstId)}`,
+            offset: [at.x, at.y, at.z] as [number, number, number],
+            height: box.y * 2,
+            capSpan: head?.span ?? null,
+        };
     });
 }
 
@@ -115,7 +110,7 @@ describe("the All Arrows and All Lines grids name their edges alike", () => {
             assert.isDefined(reference, "the arrow grid draws its normal arrow");
 
             const drawn = await namings(lines.args as unknown as GridArgs);
-            assert.lengthOf(drawn, 9, "every line edge has an arrow head");
+            assert.lengthOf(drawn, 9, "the line grid draws nine edges");
 
             for (const naming of drawn) {
                 naming.offset.forEach((value, axis) => {
@@ -129,7 +124,26 @@ describe("the All Arrows and All Lines grids name their edges alike", () => {
                     );
                 });
                 assert.closeTo(naming.height, reference.height, SAME, `${naming.edge}: name height`);
-                assert.closeTo(naming.capSpan, reference.capSpan, SAME, `${naming.edge}: arrow head size`);
+                assert.isNotNull(naming.capSpan, `${naming.edge}: has an arrow head`);
+                assert.closeTo(naming.capSpan ?? 0, reference.capSpan ?? 0, SAME, `${naming.edge}: arrow head size`);
+            }
+        });
+
+        it(`in ${mode}: every arrow type's caption, and the arrowless edge's label, is the normal arrow's height`, async () => {
+            const drawn = await namings(arrows.args as unknown as GridArgs);
+            assert.lengthOf(drawn, 14, "the arrow grid draws fourteen edges");
+            const reference = drawn.find((naming) => naming.edge === "normal-src->normal-dst");
+            assert.isDefined(reference, "the arrow grid draws its normal arrow");
+
+            for (const naming of drawn) {
+                assert.closeTo(naming.height, reference.height, SAME, `${naming.edge}: name height`);
+                // ponytail: where a caption sits against its cap still depends on the cap's shape (issue #10945);
+                // its place is asserted here once that is fixed in the element
+                if (naming.edge === "none-src->none-dst") {
+                    assert.isNull(naming.capSpan, "the none edge draws no arrow head");
+                } else {
+                    assert.isNotNull(naming.capSpan, `${naming.edge}: draws its arrow head`);
+                }
             }
         });
     }

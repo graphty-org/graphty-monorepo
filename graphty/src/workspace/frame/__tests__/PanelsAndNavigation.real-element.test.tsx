@@ -1,7 +1,7 @@
 /**
  * The frame's panels and the canvas's navigation, on the REAL graphty-element, by real input:
  * - one button (and its key) hides and shows both side panels together, nothing else in the app
- *   hides a panel, and going to a place brings them back (owner, 2026-09-14);
+ *   hides a panel, and every way to a place brings them back (owner, 2026-09-14);
  * - the canvas shows a navigation button for every key graphty-element's camera answers in the
  *   drawing's view, 3D and 2D, and each press moves the camera (owner, 2026-09-04).
  */
@@ -11,7 +11,7 @@ import "@graphty/graphty-element";
 
 import { CANVAS_KEY_DESCRIPTORS } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { render, screen, waitFor, within } from "../../../test/test-utils";
@@ -54,6 +54,10 @@ function shows(name: "Left panel" | "Inspector"): boolean {
 }
 
 describe("panels and navigation", () => {
+    afterEach(async () => {
+        await page.viewport(1280, 800);
+    });
+
     it("hides and shows both side panels with one button and its key, and a place brings them back", async () => {
         const { element } = await open();
         const canvas = screen.getByTestId("canvas");
@@ -98,6 +102,32 @@ describe("panels and navigation", () => {
         await waitFor(() => {
             assert.isTrue(shows("Left panel") && shows("Inspector"), "a place brings both back");
         });
+    });
+
+    it("brings both panels back from every place's rail button", async () => {
+        await open();
+        const hide = async (): Promise<void> => {
+            await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));
+            await waitFor(() => {
+                assert.isFalse(shows("Left panel") || shows("Inspector"));
+            });
+        };
+        // Every button on the rail that goes to a place, read from the rail, so a new place is swept too.
+        const rail = screen.getByRole("toolbar", { name: "Places" });
+        const names = within(rail)
+            .getAllByRole("button")
+            .map((button) => button.getAttribute("aria-label") ?? "")
+            .filter((name) => !/settings|help|account/i.test(name));
+        assert.isAtLeast(names.length, 4, `the rail's places: ${names.join(", ")}`);
+        for (const name of names) {
+            await hide();
+            await userEvent.click(
+                page.getByRole("toolbar", { name: "Places" }).getByRole("button", { name, exact: true }),
+            );
+            await waitFor(() => {
+                assert.isTrue(shows("Left panel") && shows("Inspector"), `${name} brings both back`);
+            });
+        }
     });
 
     it("has a navigation button for every camera key of the view, 3D and 2D, and each press moves the camera", async () => {

@@ -290,28 +290,27 @@ describe("the timeline on a phone", () => {
         await page.viewport(390, 844);
     });
 
-    /**
-     * Opens the project saved with the timeline, with the dock asked for.
-     * @returns the session.
-     */
-    async function openOnPhone(): Promise<GraphSession> {
-        const store = createWorkspaceStore({ project: { name: "Phone", id: 1 }, place: "graph", timelineOpen: true });
+    it("hides the side panels for the dock through Hide panels' own state, and Show panels brings them back", async () => {
+        const store = createWorkspaceStore({ project: { name: "Phone", id: 1 }, place: "graph" });
         const session = await mount("graph", store);
         await session.project.open(await timedProject(), { discard: true });
-        // The saved window is back (it narrows only the drawing).
-        await waitFor(() => {
-            assert.strictEqual(session.data.statistics().edgeCount, 4);
-            assert.isNotNull(session.visibility.window);
-        });
-        return session;
-    }
+        await screen.findByRole("complementary", { name: "Left panel" });
 
-    it("moves the side panels aside for a saved project's dock", async () => {
-        await openOnPhone();
-
+        // Opening the dock on a phone (T, on the drawing: the canvas tools sit past the panels)
+        // hides both panels, and the one panels button says so.
+        document.querySelector("graphty-element")?.focus();
+        await userEvent.keyboard("t");
         await screen.findByRole("region", { name: "Timeline" });
-
         assert.isNotNull(document.querySelector(".tl-phone"));
-        assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+            assert.isNull(screen.queryByRole("complementary", { name: "Inspector" }));
+        });
+
+        // Show panels brings both back, and the dock they leave no room for closes.
+        await userEvent.click(page.getByRole("button", { name: "Show panels", exact: true }));
+        await screen.findByRole("complementary", { name: "Left panel" });
+        await screen.findByRole("complementary", { name: "Inspector" });
+        assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
     });
 });

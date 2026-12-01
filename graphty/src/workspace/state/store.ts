@@ -211,7 +211,11 @@ export interface WorkspaceState {
     readonly rightWidth: number;
     readonly dockHeight: number;
     readonly dockOpen: boolean;
-    /** Whether the reader hid both side panels (the left panel and the inspector) with Hide panels. */
+    /**
+     * Whether both side panels (the left panel and the inspector) are hidden. Only Hide panels hides
+     * them, except on a phone, where opening the timeline's dock hides them so the dock and the canvas
+     * fit; Show panels, going to any place, or closing that dock brings them back (panelsRule).
+     */
     readonly panelsHidden: boolean;
     /** How fast the timeline plays: 1, 2 or 4 steps a second. The reader's choice, not saved with the project. */
     readonly timeSpeed: 1 | 2 | 4;
@@ -428,7 +432,7 @@ export interface WorkspaceState {
     /** Camera > Auto-rotate: whether the 3D view turns on its own. A view preference, never saved. */
     readonly autoRotate: boolean;
     /**
-     * Camera > Focus selected: the camera glides to the selection and keeps it centered while it
+     * Views > Cameras > Focus selected: the camera glides to the selection and keeps it centered while it
      * moves (graphty-element's `camera.pivotOnSelection`). On by default; a view preference, never saved.
      */
     readonly followSelection: boolean;
@@ -1000,6 +1004,34 @@ export function startOpening(entry: Omit<Opening, "settle">): Pick<WorkspaceStat
     return { opening: { ...entry, settle }, opened };
 }
 
+/** Where the workspace folds for a phone: frame.css's narrow width. */
+export const PHONE_WIDTH = "(max-width: 720px)";
+
+/**
+ * What a write does to the side panels besides what it names, for every writer at once (owner,
+ * 2026-09-14: the panels are always open unless the reader hides them, with one button for both):
+ * going to a place shows them; on a phone, where they leave no room for the timeline's dock, opening
+ * the dock hides them, closing it shows them, and showing them closes it.
+ * @param state - the state before the write.
+ * @param fields - the write.
+ * @returns the fields to merge in besides the write's own.
+ */
+function panelsRule(state: WorkspaceState, fields: Partial<WorkspaceState>): Partial<WorkspaceState> {
+    const phone = globalThis.matchMedia(PHONE_WIDTH).matches;
+    let { panelsHidden } = fields;
+    if (panelsHidden === undefined && "place" in fields) {
+        panelsHidden = false;
+    }
+    if (panelsHidden === undefined && phone && fields.timelineOpen !== undefined) {
+        panelsHidden = fields.timelineOpen;
+    }
+    const extra: Partial<WorkspaceState> = panelsHidden === undefined ? {} : { panelsHidden };
+    if (phone && panelsHidden === false && fields.timelineOpen === undefined && state.timelineOpen) {
+        return { ...extra, timelineOpen: false };
+    }
+    return extra;
+}
+
 /** The store. */
 export interface WorkspaceStore {
     /**
@@ -1048,6 +1080,10 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
         ...(initial.autosave === true ? readWorkspaceLayout() : {}),
         ...initial,
     };
+    // On a phone, a dock kept open hides the panels, as opening it does (panelsRule).
+    if (state.timelineOpen && globalThis.matchMedia(PHONE_WIDTH).matches) {
+        state = { ...state, panelsHidden: true };
+    }
     const listeners = new Set<() => void>();
     return {
         get: () => state,
@@ -1062,13 +1098,14 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
             // A notice that is not a failure is spoken once, politely, by the status line (its
             // toast is not an alert); a failure's toast is its own alert. A write that says its
             // own words keeps them.
-            const fields =
+            const spoken =
                 given.notice !== undefined &&
                 given.notice !== null &&
                 given.notice.error !== true &&
                 !("announcement" in given)
                     ? { ...given, announcement: given.notice.message }
                     : given;
+            const fields = { ...spoken, ...panelsRule(state, spoken) };
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
             // Another project opening starts with nothing pinned, unless the write puts its kept pins back.

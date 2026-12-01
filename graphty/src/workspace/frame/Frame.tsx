@@ -54,23 +54,17 @@ interface FrameProps {
  * Whether the side panels show: Hide panels takes both away together (the rail stays, and going
  * to a place brings them back), and the control that had focus in one hands it to the drawing.
  * @param panels - Whether the panels page is showing.
- * @param leftFills - Whether the left panel would fill the area right of the rail (a narrow window's Assistant).
  * @param element - The element, which takes focus.
- * @returns Whether both side panels show, and whether the left one fills the area.
+ * @returns Whether both side panels show.
  */
-function useSidePanels(
-    panels: boolean,
-    leftFills: boolean,
-    element: GraphtyElement | null,
-): { sides: boolean; fills: boolean } {
+function useSidePanels(panels: boolean, element: GraphtyElement | null): boolean {
     const panelsHidden = useWorkspaceState((state) => state.panelsHidden);
     useEffect(() => {
         if (panelsHidden && focusIsLost()) {
             element?.focus();
         }
     }, [panelsHidden, element]);
-    const sides = panels && !panelsHidden;
-    return { sides, fills: leftFills && sides };
+    return panels && !panelsHidden;
 }
 
 /** The project each store holds its drafts for (a note, a message, a source card being made). */
@@ -100,7 +94,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
     // The full-screen selection workspace covers both side panels: they take no focus under it.
     const covered = useWorkspaceState((state) => state.selectionWorkspace?.host ?? null);
     const panels = page === "panels";
-    const { sides, fills } = useSidePanels(panels, left.fills, element);
+    const sides = useSidePanels(panels, element);
     // Leaving the Data page (Load, Cancel, Esc) takes away the control that had focus; focus goes
     // to the graph's heading, or the open place's list while the inspector shows something else
     // (focusOpenedGraph), not the page or the drawing's outline.
@@ -163,31 +157,23 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                 }
             >
                 <Rail />
-                <aside
-                    className="ws-left"
-                    aria-label="Left panel"
-                    hidden={!sides}
-                    data-fills={left.fills ? "" : undefined}
-                    inert={covered !== null}
-                >
+                <aside className="ws-left" aria-label="Left panel" hidden={!sides} inert={covered !== null}>
                     <div className="ws-panel-body">
                         <PanelBoundary key={place} name="Place">
                             {PLACES[place]}
                         </PanelBoundary>
                     </div>
-                    {left.fills ? null : (
-                        <ResizeHandle
-                            edge="end"
-                            label="Resize left panel"
-                            value={left.width}
-                            defaultValue={left.defaultWidth}
-                            min={PANEL_MIN}
-                            max={left.max}
-                            onChange={left.setWidth}
-                        />
-                    )}
+                    <ResizeHandle
+                        edge="end"
+                        label="Resize left panel"
+                        value={left.width}
+                        defaultValue={left.defaultWidth}
+                        min={PANEL_MIN}
+                        max={left.max}
+                        onChange={left.setWidth}
+                    />
                 </aside>
-                <main className="ws-main" hidden={!panels || fills} inert={fills}>
+                <main className="ws-main" hidden={!panels}>
                     {/* A region named for the drawing, holding it and its key, so a screen reader can
                         land on it and read it as one place. */}
                     {/* Under the maximized table, the canvas and its tools take no input or focus. */}
@@ -247,12 +233,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                     level with the row that opened it (Figma's right panel). */}
                 <PopoutRegion id="inspector" placement="left" alignment="start">
                     <Popout.Anchor>
-                        <aside
-                            className="ws-right"
-                            aria-label="Inspector"
-                            hidden={!sides || fills}
-                            inert={fills || covered !== null}
-                        >
+                        <aside className="ws-right" aria-label="Inspector" hidden={!sides} inert={covered !== null}>
                             <div className="ws-panel-body">
                                 <PanelBoundary name="Inspector">
                                     <Inspector />

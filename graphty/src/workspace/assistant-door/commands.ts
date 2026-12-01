@@ -51,8 +51,6 @@ export function goToComposer(store: WorkspaceStore): void {
         place: "assistant",
         assistantFrom: { ...from, focus: inPanel ? from.focus : active },
         composerCalls: composerCalls + 1,
-        // The left panel it opens in comes back if the reader hid the panels.
-        panelsHidden: false,
     });
 }
 

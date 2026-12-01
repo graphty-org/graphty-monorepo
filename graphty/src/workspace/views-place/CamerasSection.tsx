@@ -6,10 +6,10 @@
  * which is being renamed.
  */
 
-import { ActionRow, CardList, type CardListItem, ControlSection, DataRow } from "@graphty/compact-mantine";
+import { ActionRow, CardList, type CardListItem, ControlSection, DataRow, FieldRow } from "@graphty/compact-mantine";
 import type { CameraState, Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { GraphSession, SavedView } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Select, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Checkbox, Select, Text, Tooltip } from "@mantine/core";
 import React, { useEffect } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -169,6 +169,8 @@ function keyChoices(session: GraphSession, name: string): { value: string; label
 export function CamerasSection({ session, element, store }: CamerasProps): React.JSX.Element {
     const workspace = useWorkspace();
     const save = useCommand("camera.save");
+    const follow = useCommand("view.follow-selection");
+    const followSelection = useWorkspaceState((state) => state.followSelection);
     const opened = useWorkspaceState((state) => state.viewsCamerasOpen);
     const lastView = useWorkspaceState((state) => state.lastView);
     const asked = useWorkspaceState((state) => state.viewsRename);
@@ -348,6 +350,20 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
                             {...drag.listProps}
                         />
                     </div>
+                )}
+                {/* Focus selected is camera management, so it lives here and not on the toolbar's
+                    Camera menu (owner, 2026-11-18). */}
+                {follow === null ? null : (
+                    <FieldRow>
+                        <Checkbox
+                            size="xs"
+                            label={follow.command.label}
+                            checked={followSelection}
+                            disabled={follow.disabledReason !== null}
+                            aria-description={follow.disabledReason ?? undefined}
+                            onChange={follow.run}
+                        />
+                    </FieldRow>
                 )}
             </ControlSection>
         </div>

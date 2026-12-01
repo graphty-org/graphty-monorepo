@@ -92,21 +92,6 @@
     }
 }
 
-/* The workspace's side panels take a phone's whole width, and the dock lives beside them, so while
-   the phone's dock is open the panels step aside for it and the canvas. */
-.ws-body:has(.tl-phone) {
-    grid-template-columns: auto minmax(0, 1fr);
-}
-
-.ws-body:has(.tl-phone) > .ws-left,
-.ws-body:has(.tl-phone) > .ws-right {
-    display: none;
-}
-
-.ws-body:has(.tl-phone) > .ws-main {
-    grid-column: 2;
-}
-
 /* A phone: one 44px row over the 32px sparkline, and nothing else, so the canvas keeps its height.
    Its targets take the full 44px whatever the pointer. The edge is a shadow, which adds no height. */
 .tl-phone {

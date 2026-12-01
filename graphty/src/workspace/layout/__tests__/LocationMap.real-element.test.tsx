@@ -575,13 +575,19 @@ describe("the location map", () => {
         });
     });
 
-    it("opens Data from the Map form's Location", async () => {
+    it("opens Data from the Map form's Location, bringing back panels the reader hid", async () => {
         await openAirports(false, CITIES);
+        await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(document.querySelector<HTMLElement>('aside[aria-label="Left panel"]')?.hidden);
+        });
         const popover = await openMapForm();
         const location = within(popover).getByRole("button", { name: "Location" });
         assert.strictEqual(location.textContent, "lat, lng");
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Location", exact: true }));
-        await screen.findByRole("region", { name: "Data place" });
+        const place = await screen.findByRole("region", { name: "Data place" });
+        assert.isAbove(place.getBoundingClientRect().width, 0);
+        assert.isFalse(document.querySelector<HTMLElement>('aside[aria-label="Inspector"]')?.hidden ?? true);
     });
 
     it("says once, under Location, what the locations held", async () => {

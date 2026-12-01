@@ -78,6 +78,8 @@ function reopen(
         project: { name, id: newProjectId(state) },
         page: "panels",
         place: "graph",
+        // Reopening work is not going to a place: panels the reader hid stay hidden.
+        panelsHidden: state.panelsHidden,
         inspected: null,
         dialog: null,
         ...startOpening({
@@ -129,7 +131,7 @@ export function restoreRecovered(store: WorkspaceStore, entry: AutosaveEntry): v
     logger.info("restore pressed", { entry: entry.id, nodes: entry.nodes, edges: entry.edges });
     reopen(store, entry, (_name, place) => {
         count("project_reopened", { from: "kept" });
-        store.set({ ...place, notice: { message: reopenedSentence(entry) } });
+        store.set({ ...place, panelsHidden: store.get().panelsHidden, notice: { message: reopenedSentence(entry) } });
     });
 }
 
@@ -161,7 +163,12 @@ export function reopenOwn(store: WorkspaceStore, entry: AutosaveEntry): void {
                     selectionWorkspace: now.selectionWorkspace,
                     joinWorkspace: now.joinWorkspace,
                 };
-                store.set({ ...stashed, ...(moved ? stays : {}), announcement: reopenedTabSentence(name) });
+                store.set({
+                    ...stashed,
+                    ...(moved ? stays : {}),
+                    panelsHidden: store.get().panelsHidden,
+                    announcement: reopenedTabSentence(name),
+                });
                 return;
             }
             // The row and the join workspace are put back once the data is in, so the row and the
@@ -181,7 +188,7 @@ export function reopenOwn(store: WorkspaceStore, entry: AutosaveEntry): void {
     // The page, place and tabs need no data: they are back at once, so the frame never shows the
     // Graph place first and a place the reader left open (the Assistant) is open from the start,
     // never flipped on under a click that meant to open it.
-    store.set(where);
+    store.set({ ...where, panelsHidden: store.get().panelsHidden });
 }
 
 /**

@@ -443,6 +443,7 @@ function BackgroundImage({
     const { store } = useWorkspace();
     return (
         <FileSource
+            chooseGlyph="fileUpload"
             submitOnBlur
             variant="row"
             defaultValue={address}

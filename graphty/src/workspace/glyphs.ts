@@ -51,6 +51,7 @@ import {
     EyeOff,
     FilePlus,
     FileText,
+    FileUp,
     FlaskConical,
     Folder,
     FolderOpen,
@@ -141,7 +142,6 @@ import {
     Undo2,
     Ungroup,
     Unlink2,
-    Upload,
     Waypoints,
     Weight,
     X,
@@ -263,7 +263,8 @@ export const GLYPHS = {
     sample: Network,
     newFile: FilePlus,
     open: FolderOpen,
-    upload: Upload,
+    // A file taken from this device: a page with an arrow rising in it, never a bare up arrow.
+    upload: FileUp,
     settings: Settings,
     // A part's settings page in the Style panel by part.
     sliders: SlidersHorizontal,

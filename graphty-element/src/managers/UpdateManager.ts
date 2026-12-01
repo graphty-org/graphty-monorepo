@@ -7029,6 +7029,18 @@ function drawHalosIntoFrozenList(
             return false;
         }
 
+        // A source in the frozen list stays dispatched to its rendering group, and one whose halos all went hidden
+        // would still be drawn: its instanced buffers make Babylon draw it instanced with no instance listed, and a
+        // draw of no instances is drawn as one, at the last halo's place (#10827). Only a thaw takes it out of the list.
+        // ponytail: a thaw when a look's last halo hides (deselecting the only selected node); take the source out of
+        // its rendering group instead if that thaw shows up in input latency at large graphs.
+        if (
+            (frozenSources.has(source) || patched.has(source)) &&
+            !source.instances.some((instance) => shownMesh(instance))
+        ) {
+            return false;
+        }
+
         sources.add(source);
     }
 

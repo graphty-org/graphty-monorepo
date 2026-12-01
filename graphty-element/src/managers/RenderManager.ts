@@ -846,7 +846,10 @@ export class RenderManager implements Manager {
      * {@link WEBGL_FRAMES_IN_FLIGHT}; see {@link gpuBehind}.
      */
     private readonly frameFences: { sync: WebGLSync; frame: number }[] = [];
-    /** How many WebGL frames have been fenced, so a fence's number in {@link frameFences}. */
+    /**
+     * How many frames have been fenced, so a fence's number in {@link frameFences} or
+     * {@link webGpuFramesInFlight}.
+     */
     private framesFenced = 0;
     /** The number of the newest fenced frame the GPU is known to have finished. */
     private framesFinished = 0;
@@ -855,8 +858,6 @@ export class RenderManager implements Manager {
      * `onSubmittedWorkDone` is unresolved, oldest first, at most {@link WEBGPU_FRAMES_IN_FLIGHT}.
      */
     private webGpuFramesInFlight: number[] = [];
-    /** How many WebGPU frames have been paced, so a frame's number in {@link webGpuFramesInFlight}. */
-    private webGpuFramesPaced = 0;
     /**
      * The frame number {@link webGpuFramesInFlight} gave the frame just drawn, until its end-frame
      * asks the queue; see {@link RenderManager.fenceWebGpuFrame}.
@@ -1727,9 +1728,10 @@ export class RenderManager implements Manager {
     }
 
     /**
-     * How many WebGL frames have been fenced so far: the number the next fence follows. Taken
-     * before a frame is drawn, the frame's own fence, when it gets one, is this plus one.
-     * @returns The count; it stays 0 on WebGPU and Babylon's NullEngine, which fence nothing.
+     * How many frames have been fenced so far: the number the next fence follows. Taken before a
+     * frame is drawn, the frame's own fence, when it gets one, is this plus one. On WebGPU a frame's
+     * fence is its `queue.onSubmittedWorkDone()` (issue #10886).
+     * @returns The count; it stays 0 on Babylon's NullEngine, which fences nothing.
      * @internal
      */
     fencedFrames(): number {
@@ -1737,7 +1739,7 @@ export class RenderManager implements Manager {
     }
 
     /**
-     * Whether the GPU has finished the fenced WebGL frame of this number and every one before it.
+     * Whether the GPU has finished the fenced frame of this number and every one before it.
      * With {@link WEBGL_FRAMES_IN_FLIGHT} frames allowed in flight, a frame can be drawn, and the
      * picture called final, while an older frame is still on the GPU; a wait for the final picture
      * asks this so it ends only once that frame is done (issues #8344, #8346).
@@ -1793,7 +1795,7 @@ export class RenderManager implements Manager {
      * @param engine - The WebGPU engine that drew the frame.
      */
     private fenceWebGpuFrame(engine: WebGPUEngine): void {
-        const frame = ++this.webGpuFramesPaced;
+        const frame = ++this.framesFenced;
         if (this.webGpuFramesInFlight.length >= WEBGPU_FRAMES_IN_FLIGHT) {
             this.webGpuFramesInFlight.shift();
         }
@@ -1818,6 +1820,8 @@ export class RenderManager implements Manager {
             this.webGpuFrameToFence = null;
             const done = (): void => {
                 this.webGpuFramesInFlight = this.webGpuFramesInFlight.filter((pending) => pending > fenced);
+                // The queue finishes work in order: every frame up to this one is done.
+                this.framesFinished = Math.max(this.framesFinished, fenced);
             };
             engine._device.queue.onSubmittedWorkDone().then(done, done);
         });

@@ -3372,7 +3372,7 @@ export class UpdateManager implements Manager {
     operationsPending: (() => boolean) | null = null;
 
     /**
-     * The renderer's count of fenced WebGL frames and whether the GPU has finished one, so a wait
+     * The renderer's count of fenced frames and whether the GPU has finished one, so a wait
      * for the final picture ends only once the GPU has finished the frame that drew it; see
      * `RenderManager.gpuFinishedFrame`. Null when nothing fences frames.
      * @internal

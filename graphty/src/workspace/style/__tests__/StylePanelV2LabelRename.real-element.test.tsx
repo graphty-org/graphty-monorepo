@@ -252,7 +252,7 @@ describe("renaming the main label", () => {
         });
 
         const { rows, names } = await openTextPlus(tab);
-        assert.deepEqual(names.slice(0, 3), ["Edit TITLE", "Edit Label 2", "-"], "the main label is listed first");
+        assert.deepEqual(names.slice(0, 2), ["Edit TITLE", "Edit Label 2"], "the main label is listed first");
         assert.isNotNull(rows[0]?.querySelector("svg.lucide-pencil"), "with a pencil");
         await userEvent.click(screen.getByRole("menuitem", { name: "Edit TITLE" }));
         await waitFor(() => {
@@ -276,7 +276,7 @@ function entryList(session: GraphSession, layer: string): readonly LabelEntry[] 
 describe('the Text "+" menu', () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("lists the labels already drawn first, each with a pencil, a divider, then new labels", async () => {
+    it("lists the labels already drawn first, each with a pencil, then new labels", async () => {
         const { session, id } = await openProject();
         await twoLabels(session, id);
         await session.styles.update(id, {
@@ -297,11 +297,12 @@ describe('the Text "+" menu', () => {
         await session.styles.settled();
         const tab = await openStyle("Hubs");
         const { rows, names } = await openTextPlus(tab);
-        assert.deepEqual(names.slice(0, 4), ["Edit Price", "Edit Label 3", "-", "Label"], "existing first, apart");
+        // No divider sets them apart (owner, 2026-12-01): the pencil does.
+        assert.deepEqual(names.slice(0, 3), ["Edit Price", "Edit Label 3", "Fixed text"], "existing first");
         for (const each of rows.slice(0, 2)) {
             assert.isNotNull(each.querySelector("svg.lucide-pencil"), `${each.textContent ?? ""} has a pencil`);
         }
-        assert.isNull(rows[3]?.querySelector("svg"), "a new label has none");
+        assert.isNull(rows[2]?.querySelector("svg"), "a new label has none");
 
         await userEvent.click(screen.getByRole("menuitem", { name: "Edit Price" }));
         await rowOf(tab, "l2");

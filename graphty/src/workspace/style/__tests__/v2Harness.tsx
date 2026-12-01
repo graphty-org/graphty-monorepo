@@ -497,3 +497,16 @@ export async function popoverLine(pop: HTMLElement, selector: string): Promise<H
     }
     throw new Error(`${selector} is in neither the pop-over nor one of its groups`);
 }
+
+/**
+ * The names a section's "+" menu offers, by real clicks; the menu is closed again.
+ * @param section - the section.
+ * @param plus - its "+" button's name.
+ * @returns the items' names.
+ */
+export async function plusItems(section: HTMLElement, plus: RegExp): Promise<string[]> {
+    await userEvent.click(within(section).getByRole("button", { name: plus }));
+    const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim());
+    await userEvent.keyboard("{Escape}");
+    return names;
+}

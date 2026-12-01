@@ -662,7 +662,7 @@ function addName(kind: string, title: string): string {
  * @param props.disabledReason - why it adds nothing on this graph, which disables it as a full one is
  * @param props.expanded - whether the pop-out its one item opens is open (a shader gallery)
  * @param props.inRow - a style's own "+" on its row ("Add to node glow"), which adds its settings
- * @param props.groups - what it can add in groups, a divider between each two; in place of `options`
+ * @param props.groups - what it can add in groups, drawn as one list in group order; in place of `options`
  * @param props.opened - whether its menu is open, when the caller drives it
  * @param props.onOpenChange - called when its menu opens or closes
  * @param props.alwaysMenu - opens its menu even for one item (Style panel v2)
@@ -765,7 +765,7 @@ function menuGroups(
 }
 
 /**
- * A "+" menu, a divider between each two groups. Without a target it opens from a zero-width
+ * A "+" menu, its groups drawn as one list. Without a target it opens from a zero-width
  * anchor at the header's end, beside the "+" an empty section carries; with nothing pickable it
  * draws nothing.
  * @param props - Component props
@@ -823,10 +823,8 @@ function AddMenu({
         <Menu position="bottom-end" opened={isOpen} onChange={change}>
             <Menu.Target>{target}</Menu.Target>
             <Menu.Dropdown ref={dropdown}>
-                {groups.flatMap((group, at) => [
-                    ...(at === 0 ? [] : [<Menu.Divider key={`divider-${String(at)}`} />]),
-                    ...group.map((option) => menuItem(option, onAdd)),
-                ])}
+                {/* One list, no lines between its groups (owner, 2026-12-01). */}
+                {groups.flat().map((option) => menuItem(option, onAdd))}
             </Menu.Dropdown>
         </Menu>
     );

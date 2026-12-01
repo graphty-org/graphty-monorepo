@@ -39,35 +39,37 @@ const SECTION_ORDER = {
 } as const;
 
 /**
- * Each tab's Effects "+" items, "|" where a divider sits: Border and Visibility first (owner, 2026-11-22), and
- * every shader is the one Shader item (E668).
+ * Each tab's Effects "+" items, with no divider (owner, 2026-12-01): Border and Visibility first (owner, 2026-11-22),
+ * every shader is the one Shader item (E668), and Finish is here, not in Fill (owner, 2026-12-01).
  */
 const EFFECTS_ITEMS = {
-    // In 2D; in 3D Raised edge and Plate, drawn only in 2D, are not offered (EFFECTS_2D_ONLY).
+    // Raised edge and Plate are drawn only in 2D (EFFECTS_2D_ONLY), Finish only in 3D (EFFECTS_3D_ONLY).
     node: [
         "Border",
         "Visibility",
-        "|",
         "Ring",
         "Shader",
         "Glow",
         "Wireframe",
-        "|",
+        "Finish",
         "Drop shadow",
         "Raised edge",
         "Plate",
     ],
-    edge: ["Visibility", "|", "Shader", "Animation"],
+    edge: ["Visibility", "Shader", "Animation"],
 } as const;
 
 /** The Effects "+" items graphty-element draws only in 2D, hidden in 3D (design "Input rules", 2026-11-27). */
 const EFFECTS_2D_ONLY: readonly string[] = ["Raised edge", "Plate"];
 
+/** The Effects "+" items graphty-element draws only in 3D, hidden in 2D. */
+const EFFECTS_3D_ONLY: readonly string[] = ["Finish"];
+
 /**
- * The edge Line section's "+" items on a layer that sets the line's color, "|" where a divider sits: every band
+ * The edge Line section's "+" items on a layer that sets the line's color, with no divider: every band
  * along the line is the one Outline item (C7, ia-design 2).
  */
-const EDGE_LINE_ITEMS = ["Pattern", "|", "Outline"] as const;
+const EDGE_LINE_ITEMS = ["Pattern", "Outline"] as const;
 
 /**
  * A tab's section headings and its separator, top to bottom, as a reader sees them.
@@ -115,7 +117,9 @@ describe("Style panel v2 on", () => {
                 );
                 assert.deepEqual(
                     menuOrder(await screen.findByRole("menu")),
-                    EFFECTS_ITEMS[side].filter((item) => view === "2D" || !EFFECTS_2D_ONLY.includes(item)),
+                    EFFECTS_ITEMS[side].filter((item) =>
+                        view === "2D" ? !EFFECTS_3D_ONLY.includes(item) : !EFFECTS_2D_ONLY.includes(item),
+                    ),
                     `${view} ${side}`,
                 );
                 await userEvent.keyboard("{Escape}");
@@ -210,7 +214,7 @@ describe("Style panel v2 on", () => {
         });
     });
 
-    it("an empty section's '+' opens its menu in groups, and Ring is added from it", async () => {
+    it("an empty section's '+' opens its menu in group order, and Ring is added from it", async () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
@@ -219,14 +223,14 @@ describe("Style panel v2 on", () => {
         await userEvent.click(plus);
         const menu = await screen.findByRole("menu");
         // Border and Visibility, then every look around the node (owner, 2026-11-22; ia-design 2, E675); in the 3D
-        // view a project opens in, without Raised edge and Plate, which are drawn only in 2D.
+        // view a project opens in, with Finish (owner, 2026-12-01) and without Raised edge and Plate, drawn only in 2D.
         assert.deepEqual(
             within(menu)
                 .getAllByRole("menuitem")
                 .map((item) => item.textContent),
-            ["Border", "Visibility", "Ring", "Shader", "Glow", "Wireframe", "Drop shadow"],
+            ["Border", "Visibility", "Ring", "Shader", "Glow", "Wireframe", "Finish", "Drop shadow"],
         );
-        assert.lengthOf(menu.querySelectorAll(".mantine-Menu-divider"), 2, "a divider between each two groups");
+        assert.lengthOf(menu.querySelectorAll(".mantine-Menu-divider"), 0, "no divider (owner, 2026-12-01)");
         await userEvent.click(within(menu).getByRole("menuitem", { name: "Ring" }));
         await waitFor(() => {
             assert.isDefined(written(session, id, "node.outerBorderColor"), "Ring starts with its color");

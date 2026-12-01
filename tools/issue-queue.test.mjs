@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { claimsCommand, heldBy, heldEntry, main, namedIssues, sweepClaims } from "./issue-queue.mjs";
+import { claimsCommand, fetchLabeled, heldBy, heldEntry, main, namedIssues, sweepClaims } from "./issue-queue.mjs";
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const user = (login) => ({ __typename: "User", login });
@@ -821,6 +821,20 @@ describe("claims judged by the work that names them (2026-11-18: 18 live claims 
         assert.deepEqual(mutations, []);
     });
 
+    it("lets a fresh taken marker hold its branch though other work names the issue, a stale one only the issue (#10777)", () => {
+        const fresh = {
+            ...taken7284,
+            comments: {
+                nodes: [{ ...taken7284.comments.nodes[0], createdAt: new Date(NOW - 5 * 60 * 1000).toISOString() }],
+            },
+        };
+        const facts = { ...deadFacts, namedBy: () => "open pull request #8757 names it" };
+        const [now] = sweepClaims([fresh], facts, NOW).claims;
+        assert.deepEqual([now.live, now.byWork, now.why], [true, undefined, "taken 5 min ago"]);
+        const [later] = sweepClaims([fresh], facts, NOW + 2 * HOUR).claims;
+        assert.deepEqual([later.live, later.byWork], [true, true]);
+    });
+
     it("names an issue by Fixes/Refs/Closes lines or a branch number, never by a longer number or a date", () => {
         const named = namedIssues({
             prs: [{ number: 1, headRefName: "fix/42-x", title: "closes #7", body: "Refs #86040" }],
@@ -1003,5 +1017,74 @@ describe("held", () => {
                 [3, true],
             ],
         );
+    });
+});
+
+/**
+ * The conflicts GitHub rejects: one response key (alias or field name) selected twice in a selection set with
+ * different arguments (#10851: `comments(last: 10)` beside `comments(last: 30)`).
+ * @param query a GraphQL document
+ * @returns `key: args1 vs args2` lines
+ */
+const fieldConflicts = (query) => {
+    const tokens = query.match(/\.\.\.|[A-Za-z_]\w*|\([^)]*\)|[{}:]/g);
+    const out = [];
+    const scopes = [new Map()];
+    for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (t === "{") scopes.push(new Map());
+        else if (t === "}") scopes.pop();
+        else if (t === "...")
+            i += 2; // `... on Type`: its `{` opens a scope of its own
+        else if (/^[A-Za-z_]/.test(t)) {
+            const key = t;
+            if (tokens[i + 1] === ":") i += 2; // `alias: field`
+            const args = tokens[i + 1]?.startsWith("(") ? tokens[i + 1].replace(/\s+/g, " ") : "";
+            const field = `${tokens[i]}${args}`;
+            if (args) i++;
+            const scope = scopes.at(-1);
+            if (scope.has(key) && scope.get(key) !== field) out.push(`${key}: ${scope.get(key)} vs ${field}`);
+            scope.set(key, field);
+        }
+    }
+    return out;
+};
+
+describe("GraphQL queries", () => {
+    const capture = () => {
+        const queries = [];
+        const empty = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
+        const run = (query, vars) => {
+            queries.push(query);
+            return {
+                repository:
+                    vars.number === undefined
+                        ? { issues: empty }
+                        : {
+                              issue: issue(1, "one", [], {
+                                  comments: { totalCount: 0, nodes: [] },
+                                  newest: { nodes: [] },
+                              }),
+                          },
+            };
+        };
+        return { queries, run };
+    };
+
+    it("the conflict check catches an unaliased field selected twice with different arguments", () => {
+        assert.deepEqual(fieldConflicts("{ a { comments(last: 10) { x } comments(last: 30) { x } } }"), [
+            "comments: comments(last: 10) vs comments(last: 30)",
+        ]);
+        assert.deepEqual(fieldConflicts("{ a { comments(last: 10) { x } newest: comments(last: 30) { x } } }"), []);
+    });
+
+    it("list, list --held, show and the labeled fetch build queries with no conflicting fields", () => {
+        const { queries, run } = capture();
+        main(["list", "--json"], run, NOW);
+        main(["list", "--held", "--json"], run, NOW, undefined, { guard: () => /$^/ });
+        main(["show", "1"], run, NOW);
+        fetchLabeled("blocked", run);
+        assert.equal(queries.length, 4);
+        for (const q of queries) assert.deepEqual(fieldConflicts(q), [], q);
     });
 });

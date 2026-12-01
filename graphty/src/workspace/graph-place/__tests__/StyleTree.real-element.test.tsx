@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
+import { ownTooltip } from "../../style/__tests__/tooltip";
 import { Workspace } from "../../Workspace";
 import { findTreeRow } from "../rows";
 
@@ -115,7 +116,8 @@ describe("the style tree on the real element", () => {
         await waitFor(() => {
             assert.equal(findTreeRow(session.styles.tree(), key)?.folders.at(-1)?.name, "Annotations");
         });
-        assert.match((await row("Annotations")).getAttribute("aria-label") ?? "", /, folder, 1 layer$/);
+        // The tree redraws after the frame that shows the move (`afterFrame`).
+        await within(tree()).findByRole("treeitem", { name: /^Annotations, folder, 1 layer$/ });
     });
 
     it("refuses a drop into a pinned band, and Alt+ArrowUp moves the focused row up one", async () => {
@@ -211,7 +213,7 @@ describe("the style tree on the real element", () => {
         assert.strictEqual(document.activeElement, lock, "the lock just clicked keeps focus");
     });
 
-    it("leaves the toggles out of Tab, and reaches Hide and Lock by row keys and the row menu", async () => {
+    it("leaves the toggles out of Tab, and reaches Hide and Lock by row keys and the row's toggles", async () => {
         const { session, key } = await openTree();
         const keyRow = await row("Key people");
         assert.equal(within(keyRow).getByRole("button", { name: "Hide Key people" }).tabIndex, -1);
@@ -223,11 +225,20 @@ describe("the style tree on the real element", () => {
             assert.isTrue(findTreeRow(session.styles.tree(), key)?.row.hidden);
         });
 
+        // The row menu offers neither: one path to each, the row's own toggle, which shows its key.
         await userEvent.click(await row("Key people"), { button: "right" });
-        const lock = await screen.findByRole("menuitem", { name: /^Lock\b/ });
-        assert.equal(lock.getAttribute("aria-keyshortcuts"), "Shift+Control+L");
         assert.equal((await screen.findByRole("menuitem", { name: "Rename" })).getAttribute("aria-keyshortcuts"), "F2");
-        await userEvent.click(page.getByRole("menuitem", { name: /^Lock\b/ }));
+        assert.isNull(screen.queryByRole("menuitem", { name: /^(Lock|Unlock|Hide|Show)\b/ }));
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("menu"));
+        });
+        const lockedRow = await row("Key people");
+        const lock = within(lockedRow).getByRole("button", { name: "Lock Key people" });
+        assert.equal(lock.getAttribute("aria-keyshortcuts"), "Shift+Control+L");
+        await userEvent.click(
+            page.elementLocator(lockedRow).getByRole("button", { name: "Lock Key people", exact: true }),
+        );
         await waitFor(() => {
             assert.isTrue(findTreeRow(session.styles.tree(), key)?.row.locked);
         });
@@ -286,20 +297,25 @@ describe("the style tree on the real element", () => {
         });
     });
 
-    it("+ > Analyze... opens the toolbar's Analyze, and Escape gives focus back to +", async () => {
+    it("+ only adds rows (Layer, Folder); Analyze is the toolbar's button, showing Shift+A", async () => {
         await openTree();
-        const plus = screen.getByRole("button", { name: "Add a layer or a folder" });
         await userEvent.click(page.getByRole("button", { name: "Add a layer or a folder", exact: true }));
-        const item = await screen.findByRole("menuitem", { name: /^Analyze\.\.\./ });
-        assert.equal(item.getAttribute("aria-keyshortcuts"), "Shift+A");
-        await userEvent.click(page.getByRole("menuitem", { name: /^Analyze\.\.\./ }));
-        const popover = await screen.findByRole("dialog", { name: "Analyze" });
-        assert.isNotNull(popover);
+        const menu = await screen.findByRole("menu");
+        assert.deepEqual(
+            within(menu)
+                .getAllByRole("menuitem")
+                .map((item) => item.textContent.trim()),
+            ["Layer", "Folder"],
+        );
         await userEvent.keyboard("{Escape}");
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Analyze" }));
-            assert.equal(document.activeElement, plus);
+        const analyze = within(screen.getByRole("toolbar", { name: "Canvas tools" })).getByRole("button", {
+            name: "Analyze",
         });
+        assert.equal(analyze.getAttribute("aria-keyshortcuts"), "Shift+A");
+        await userEvent.click(
+            page.getByRole("toolbar", { name: "Canvas tools" }).getByRole("button", { name: "Analyze", exact: true }),
+        );
+        assert.isNotNull(await screen.findByRole("dialog", { name: "Analyze" }));
     });
 
     it("tells a layer's kind by its glyph's tooltip and in the row's name, never where it came from", async () => {
@@ -314,8 +330,10 @@ describe("the style tree on the real element", () => {
         const glyph = item.querySelector<HTMLElement>("[data-kind-glyph]");
         assert.isNotNull(glyph);
         await userEvent.hover(page.elementLocator(item).getByCss("[data-kind-glyph]").first());
-        // The tooltip opens after the theme's open delay.
-        assert.equal((await screen.findByRole("tooltip", {})).textContent, "Paints edges");
+        // The glyph's own tooltip, after the theme's open delay: the toolbar's Analyze button, which
+        // the previous test clicked, lies under the pointer when this test's workspace draws, and
+        // its tooltip can still be showing as the pointer leaves it.
+        assert.equal((await ownTooltip(glyph)).textContent, "Paints edges");
         // The inspector's header writes the kind in words under the name.
         await userEvent.click(page.elementLocator(tree()).getByRole("treeitem", { name: /^Rims, edge layer, / }));
         const inspector = screen.getByRole("complementary", { name: "Inspector" });

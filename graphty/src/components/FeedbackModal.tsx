@@ -1,7 +1,7 @@
-import { ModalFooter } from "@graphty/compact-mantine";
-import { Alert, Button, FileInput, Modal, Stack, Textarea, TextInput } from "@mantine/core";
-import { AlertTriangle, CheckCircle, Paperclip, Send } from "lucide-react";
-import { useState } from "react";
+import { FileSource, ModalFooter } from "@graphty/compact-mantine";
+import { Alert, Button, Group, Input, Modal, Pill, Stack, Textarea, TextInput } from "@mantine/core";
+import { AlertTriangle, CheckCircle, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { type AttachmentData, captureUserFeedback, type FeedbackResult } from "../lib/sentry";
 
@@ -27,6 +27,8 @@ interface FeedbackModalProps {
     draft?: FeedbackDraft;
     /** Takes what is typed, with `draft`. */
     onDraftChange?: (draft: FeedbackDraft) => void;
+    /** The Name field's default, shown when the modal opens with no name typed (the reader's Settings name). */
+    defaultName?: string;
 }
 
 /**
@@ -51,6 +53,7 @@ async function fileToAttachment(file: File): Promise<AttachmentData> {
  * @param root0.send - Sends the feedback; Sentry's by default
  * @param root0.draft - What is typed, when the caller keeps it
  * @param root0.onDraftChange - Takes what is typed, with `draft`
+ * @param root0.defaultName - The Name field's default, shown when it opens with no name typed
  * @returns The feedback modal component
  */
 export function FeedbackModal({
@@ -59,6 +62,7 @@ export function FeedbackModal({
     send = captureUserFeedback,
     draft,
     onDraftChange,
+    defaultName = "",
 }: Readonly<FeedbackModalProps>): React.JSX.Element {
     // on reload: fresh: derived: used only without `draft`; the workspace passes its kept feedbackDraft
     const [own, setOwn] = useState(EMPTY_DRAFT);
@@ -73,6 +77,23 @@ export function FeedbackModal({
     const [loading, setLoading] = useState(false);
     // on reload: fresh: notice: why the last send failed
     const [result, setResult] = useState<FeedbackResult | null>(null);
+    // A field with a default shows it (the input rules): opened with no name typed, Name starts at the
+    // reader's Settings name, and stays as the reader edits it, emptied included.
+    // on reload: fresh: derived: whether this opening has seeded Name
+    const seeded = useRef(false);
+    useEffect(() => {
+        if (!opened) {
+            seeded.current = false;
+            return;
+        }
+        // Once per opening: an emptied field stays empty.
+        if (!seeded.current) {
+            seeded.current = true;
+            if (name === "" && defaultName !== "") {
+                setTyped({ ...typed, name: defaultName });
+            }
+        }
+    });
 
     const handleClose = (): void => {
         // Reset form on close
@@ -142,32 +163,35 @@ export function FeedbackModal({
                             {result.message}
                         </Alert>
                     )}
-                    <TextInput
-                        label="Name (optional)"
-                        placeholder="Your name"
-                        name="feedback-search-sender"
-                        value={name}
-                        autoComplete="off"
-                        data-1p-ignore
-                        data-lpignore="true"
-                        onChange={(e) => {
-                            setTyped({ ...typed, name: e.currentTarget.value });
-                        }}
-                    />
-                    <TextInput
-                        label="Email (optional)"
-                        placeholder="your.email@example.com"
-                        name="feedback-search-contact"
-                        autoComplete="off"
-                        data-1p-ignore
-                        data-lpignore="true"
-                        value={email}
-                        onChange={(e) => {
-                            setTyped({ ...typed, email: e.currentTarget.value });
-                        }}
-                    />
+                    {/* Name and Email belong together: who to answer. */}
+                    <Group gap="sm" grow align="flex-start">
+                        <TextInput
+                            label="Name (optional)"
+                            placeholder="Your name"
+                            name="feedback-search-sender"
+                            value={name}
+                            autoComplete="off"
+                            data-1p-ignore
+                            data-lpignore="true"
+                            onChange={(e) => {
+                                setTyped({ ...typed, name: e.currentTarget.value });
+                            }}
+                        />
+                        <TextInput
+                            label="Email (optional)"
+                            placeholder="your.email@example.com"
+                            name="feedback-search-contact"
+                            autoComplete="off"
+                            data-1p-ignore
+                            data-lpignore="true"
+                            value={email}
+                            onChange={(e) => {
+                                setTyped({ ...typed, email: e.currentTarget.value });
+                            }}
+                        />
+                    </Group>
                     <Textarea
-                        label="What happened? *"
+                        label="What happened?"
                         placeholder="Describe the issue or feedback..."
                         required
                         minRows={4}
@@ -176,15 +200,33 @@ export function FeedbackModal({
                             setTyped({ ...typed, message: e.currentTarget.value });
                         }}
                     />
-                    <FileInput
-                        label="Attachments (optional)"
-                        placeholder="Click to attach files"
-                        leftSection={<Paperclip size={16} />}
-                        multiple
-                        value={files}
-                        onChange={setFiles}
-                        clearable
-                    />
+                    <Input.Wrapper label="Attachments (optional)">
+                        <Stack gap={4}>
+                            <FileSource
+                                variant="button"
+                                multiple
+                                onFiles={(picked) => {
+                                    setFiles([...files, ...picked]);
+                                }}
+                            />
+                            {files.length === 0 ? null : (
+                                <Group gap={4}>
+                                    {files.map((file, index) => (
+                                        <Pill
+                                            key={`${String(index)}:${file.name}`}
+                                            withRemoveButton
+                                            removeButtonProps={{ "aria-label": `Remove ${file.name}` }}
+                                            onRemove={() => {
+                                                setFiles(files.filter((_, at) => at !== index));
+                                            }}
+                                        >
+                                            {file.name}
+                                        </Pill>
+                                    ))}
+                                </Group>
+                            )}
+                        </Stack>
+                    </Input.Wrapper>
                     <ModalFooter>
                         <Button variant="subtle" onClick={handleClose} type="button">
                             Cancel

@@ -257,7 +257,8 @@ describe("web addresses in the Style tab, with node models", () => {
         await userEvent.click(page.elementLocator(saveAs).getByRole("button", { name: "Save", exact: true }));
         const keep = await screen.findByRole("dialog", { name: "Save files from the web" });
         assert.isNotNull(within(keep).getByTitle(MODEL), "the full address is the row's title");
-        assert.isNotNull(within(keep).getByRole("radiogroup", { name: "Keep panel" }));
+        // The model's name is the small label above its choice.
+        assert.isNotNull(within(keep).getByRole("radiogroup", { name: /^panel/ }));
         await userEvent.click(page.elementLocator(keep).getByText("Use URL", { exact: true }));
         await userEvent.click(page.elementLocator(keep).getByRole("button", { name: "Save", exact: true }));
 

@@ -17,7 +17,8 @@ import React, { useState } from "react";
 import { GLYPHS } from "../glyphs";
 import { count as countOf } from "../inspector/words";
 import { formatNumber } from "../settings/numberFormat";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useKeptEntry } from "../state/useKeptEntry";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
@@ -174,16 +175,22 @@ type BindingPopoverProps = {
  */
 export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.Element | null {
     const { session } = useWorkspace();
-    // A group's detail takes the popover over: what belongs to the whole binding steps aside.
-    const [detail, setDetail] = useState(false);
+    const { descriptor, onSource } = props;
+    const { channel } = descriptor;
+    const writesTo = `${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`;
+    const groupsKept = `groups:${writesTo}`;
+    // A group's detail takes the popover over: what belongs to the whole binding steps aside. The
+    // group list keeps which groups are open in the workspace store.
+    const detail = useWorkspaceState(
+        (state) => groupsKept in state.groupLists && state.groupLists[groupsKept].opened !== undefined,
+    );
     if (session === null) {
         return null;
     }
-    const { descriptor, onSource } = props;
-    const { channel } = descriptor;
     const isNumber = descriptor.accepts === "number";
     const name = channelWord(channel);
-    const parts = props.layers === undefined ? dataParts(session, props, setDetail) : layerParts(session, props);
+    const parts =
+        props.layers === undefined ? dataParts(session, props, groupsKept) : layerParts(session, props, groupsKept);
     const { binding, patch } = parts;
     const numberParts = isNumber && !detail;
 
@@ -201,7 +208,13 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
                 <GroupsSection session={session} descriptor={descriptor} parts={parts} detail={detail} />
             ) : null}
             {numberParts ? (
-                <Range key={String(binding.range)} descriptor={descriptor} range={binding.range} patch={patch} />
+                <Range
+                    key={String(binding.range)}
+                    keptAs={`range:${writesTo}`}
+                    descriptor={descriptor}
+                    range={binding.range}
+                    patch={patch}
+                />
             ) : null}
             {detail || !parts.noValue ? null : (
                 <NoValue session={session} descriptor={descriptor} missing={binding.missing ?? "skip"} patch={patch} />
@@ -377,13 +390,13 @@ interface Parts {
  * groups.
  * @param session - the element's session.
  * @param props - the popover's props, for a value of the data.
- * @param onDetailChange - told when it opens or closes.
+ * @param keptAs - where the group list's state is kept.
  * @returns the parts.
  */
 function dataParts(
     session: GraphSession,
     props: Extract<BindingPopoverProps, { readonly layers?: undefined }>,
-    onDetailChange: (open: boolean) => void,
+    keptAs: string,
 ): Parts {
     const { descriptor, layerId, binding, source, held = false, onChange } = props;
     const { channel } = descriptor;
@@ -446,7 +459,7 @@ function dataParts(
                 layerId={layerId}
                 binding={binding}
                 source={source}
-                onDetailChange={onDetailChange}
+                keptAs={keptAs}
                 {...(held ? { onHeld: onChange } : {})}
             />
         ),
@@ -458,11 +471,13 @@ function dataParts(
  * The sections the selected layers fill as the source: each layer one group, always.
  * @param session - the element's session.
  * @param props - the popover's props, for Layer.
+ * @param keptAs - where the group list's state is kept.
  * @returns the parts.
  */
 function layerParts(
     session: GraphSession,
     props: Extract<BindingPopoverProps, { readonly layers: readonly LayerId[] }>,
+    keptAs: string,
 ): Parts {
     const { descriptor, layers, binding, onChange } = props;
     let palette: string | undefined;
@@ -492,6 +507,7 @@ function layerParts(
                 layers={layers}
                 binding={binding}
                 onChange={onChange}
+                keptAs={keptAs}
             />
         ),
         noValue: true,
@@ -521,6 +537,7 @@ function SourceHeader({
     inUse: readonly string[];
     onSource: (choice: DataChoice) => void;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [choosing, setChoosing] = useState(false);
     return (
         <>
@@ -1107,30 +1124,36 @@ function QuietButton({
  * with no range on the binding (a run's result, #915) one end alone would leave the other to be
  * made up here.
  * @param props - Component props
+ * @param props.keptAs - where the end typed alone is kept in the workspace store, so a reload keeps it
  * @param props.descriptor - the bound property
  * @param props.range - the binding's range, if it has one
  * @param props.patch - writes a change
  * @returns The two fields
  */
 function Range({
+    keptAs,
     descriptor,
     range,
     patch,
 }: Readonly<{
+    keptAs: string;
     descriptor: ChannelDescriptor;
     range: DataBinding["range"];
     patch: (change: Partial<DataBinding>) => void;
 }>): React.JSX.Element {
-    const [draft, setDraft] = useState<readonly [number | undefined, number | undefined]>(
-        range ?? [undefined, undefined],
-    );
+    const [kept, keep] = useKeptEntry("bindingDrafts", keptAs);
+    const draft: readonly [number | undefined, number | undefined] =
+        kept === undefined ? (range ?? [undefined, undefined]) : [kept.low, kept.high];
     const set = (index: 0 | 1, value: string | number): void => {
         const next: [number | undefined, number | undefined] = [draft[0], draft[1]];
         next[index] = typeof value === "number" ? value : undefined;
-        setDraft(next);
         const [low, high] = next;
         if (low !== undefined && high !== undefined) {
+            // Both ends given: the binding holds them now, and nothing is left to keep.
+            keep(undefined);
             patch({ range: [low, high] });
+        } else {
+            keep({ low, high });
         }
     };
     return (

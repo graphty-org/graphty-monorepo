@@ -140,6 +140,21 @@ export function parentFails(sha, parent, r) {
     return `the first bad landing is ${short(sha)}, but its parent ${short(parent)}, not a landing, fails it too (in ${worst} of ${r.runs} runs)`;
 }
 
+/**
+ * Why the first merge of the range is not the culprit: the last good commit, run here as the bisect's other end,
+ * fails too. The test cannot pass in the bisect's environment (it errors, or its build output or data is missing),
+ * so every point reads as bad and the first merge would be blamed for an error at both ends (#10652).
+ * @param sha the first bad merge
+ * @param good the last good commit, its parent
+ * @param r the good commit's result
+ * @returns the reason, or null when the good commit passed every run (the merge is the culprit)
+ */
+export function goodFails(sha, good, r) {
+    const worst = Math.max(0, ...Object.values(r.failed));
+    if (!worst) return null;
+    return `cannot reproduce at good: the last good commit ${short(good)} fails it too here (in ${worst} of ${r.runs} runs), so the bisect cannot judge ${short(sha)}`;
+}
+
 // ---------------------------------------------------------------- replay
 
 // A check that reads its runs from a recording: `queues` is sha -> [[failed ids] per run], consumed in order.

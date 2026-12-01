@@ -243,6 +243,18 @@ export function isBlue(d: Uint8ClampedArray, i: number): boolean {
 }
 
 /**
+ * Whether a pixel holds any of the nodes' blue: by hue, not by how strong, as {@link isMagenta}. A node smaller than a
+ * pixel is drawn only as a pale blend over the background (#c0c7f5 over #f5f5f5, issue #10190), which {@link isBlue}
+ * misses; neither the neutral background nor the magenta edges lean blue past red and green.
+ * @param d - The pixels.
+ * @param i - The byte offset.
+ * @returns True when blue leads red and green.
+ */
+function hasBlue(d: Uint8ClampedArray, i: number): boolean {
+    return d[i + 2] > d[i] + 15 && d[i + 2] > d[i + 1] + 15;
+}
+
+/**
  * How many pixels differ from the corner pixel, the background: zero for a blank frame.
  * @param frame - The frame.
  * @returns The count.
@@ -347,7 +359,7 @@ export function frameFaults(
     const shown = placed.filter(([, c]) => c.visible);
 
     const nodesOff = shown
-        .filter(([id, c]) => !near(c.x, c.y, own.has(id) ? anyInk : (i) => isBlue(d, i) || isMagenta(d, i)))
+        .filter(([id, c]) => !near(c.x, c.y, own.has(id) ? anyInk : (i) => hasBlue(d, i) || isMagenta(d, i)))
         .map(([id]) => id);
     // A center may show edge ink: an edge drawn over a node it passes. The stray check below still needs node ink
     // there, so a node drawn elsewhere fails one of the two.
@@ -451,9 +463,11 @@ function toSegment(x: number, y: number, a: { x: number; y: number }, b: { x: nu
     return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
 }
 
-/** `VITE_FRAME_DUMP=1` prints the first faulty frame (`all`: every frame) of each recording as a PNG data URL, with the centers. */
+/**
+ * `VITE_FRAME_DUMP=all` prints every frame of each recording as a PNG data URL, with the centers. The first faulty
+ * frame of each recording is always printed, with its centers and its `state`, so a failure on CI carries its picture.
+ */
 const DUMP_MODE = (import.meta.env as Record<string, string | undefined>).VITE_FRAME_DUMP ?? "";
-const DUMP = DUMP_MODE !== "";
 
 /**
  * A frame as a PNG data URL, for a failure to be looked at.
@@ -475,6 +489,8 @@ export interface FrameReport extends FrameFaults {
     readonly index: number;
     /** The largest move of any node since the previous recorded frame, in CSS pixels. */
     readonly moved: number;
+    /** For a faulty frame: where the element said each node it found off was, and the recording's `state` read in the frame. */
+    readonly evidence?: { readonly off: Record<string, FrameCenter | undefined>; readonly state: unknown };
 }
 
 /**
@@ -488,13 +504,15 @@ export function faulty(r: FrameFaults): boolean {
 
 /**
  * Records drawn frames, checking each with {@link frameFaults}, until `want` frames in which some node moved
- * were checked, or `until` says to stop. Every recorded frame is checked, moving or not.
+ * were checked (or that `counts` counted), or `until` says to stop. Every recorded frame is checked, moving or not.
  * @param graph - The graph.
  * @param ids - Every node.
  * @param pairs - Every edge.
  * @param want - Moving frames to check.
  * @param options - `until` ends the recording early when it returns true, read each frame and between frames; `faults` the per-frame check options,
- *     read each frame; `max` caps the frames recorded (default 400), counted work and not time.
+ *     read each frame; `max` caps the frames recorded (default 400), counted work and not time; `state` is read in
+ *     each frame's task and reported, with the frame's picture, only for a faulty frame: keep it to a few reads;
+ *     `counts`, read in each frame's task, says whether that frame counts toward `want` in place of its motion.
  * @returns Every frame's report.
  */
 export async function checkDrawnFrames(
@@ -502,7 +520,13 @@ export async function checkDrawnFrames(
     ids: readonly string[],
     pairs: readonly (readonly [string, string])[],
     want: number,
-    options: { until?: () => boolean; faults?: () => FaultOptions; max?: number } = {},
+    options: {
+        until?: () => boolean;
+        faults?: () => FaultOptions;
+        max?: number;
+        state?: () => unknown;
+        counts?: () => boolean;
+    } = {},
 ): Promise<FrameReport[]> {
     const reports: FrameReport[] = [];
     let last: Map<string, FrameCenter | undefined> | undefined;
@@ -510,7 +534,7 @@ export async function checkDrawnFrames(
     const max = options.max ?? 400;
     const { done, stop } = recordDrawnFrames(
         graph,
-        (frame, index, centers) => {
+        (frame, index, { centers, state, counts }) => {
             let moved = 0;
             if (last !== undefined) {
                 for (const [id, c] of centers) {
@@ -522,21 +546,25 @@ export async function checkDrawnFrames(
             }
 
             last = centers;
-            if (moved > 0.25) {
+            if (counts ?? moved > 0.25) {
                 moving++;
             }
 
-            const report = { index, moved, ...frameFaults(frame, centers, pairs, options.faults?.()) };
+            const faults = frameFaults(frame, centers, pairs, options.faults?.());
+            const bad = faulty(faults);
+            const off = Object.fromEntries(faults.nodesOff.slice(0, 8).map((id) => [id, centers.get(id)]));
+            const report: FrameReport = { index, moved, ...faults, ...(bad ? { evidence: { off, state } } : {}) };
+            const first = bad && !reports.some(faulty);
             reports.push(report);
-            if (DUMP && (DUMP_MODE === "all" || (faulty(report) && !reports.slice(0, -1).some(faulty)))) {
+            if (DUMP_MODE === "all" || first) {
                 console.log(
-                    `[frame-dump] #${String(index)} ${pictureUrl(frame)} centers ${JSON.stringify([...centers])}`,
+                    `[frame-dump] #${String(index)} ${pictureUrl(frame)} centers ${JSON.stringify([...centers])} state ${JSON.stringify(state)}`,
                 );
             }
 
             return moving < want && reports.length < max && options.until?.() !== true;
         },
-        () => centersNow(graph, ids),
+        () => ({ centers: centersNow(graph, ids), state: options.state?.(), counts: options.counts?.() }),
     );
     const { until } = options;
     if (until === undefined) {
@@ -577,7 +605,7 @@ export function describeFrames(reports: readonly FrameReport[]): string {
     return `${String(reports.length)} frames, ${String(reports.filter((r) => r.moved > 0.25).length)} moving, ${String(bad.length)} faulty${
         first === undefined
             ? ""
-            : `; first faulty frame #${String(first.index)}: nodes off ${JSON.stringify(first.nodesOff.slice(0, 8))}, edges off ${JSON.stringify(first.edgesOff.slice(0, 8))}, stray ink at ${JSON.stringify(first.stray)}, node ink ${String(first.nodeInk)} px`
+            : `; first faulty frame #${String(first.index)}: nodes off ${JSON.stringify(first.nodesOff.slice(0, 8))}, edges off ${JSON.stringify(first.edgesOff.slice(0, 8))}, stray ink at ${JSON.stringify(first.stray)}, node ink ${String(first.nodeInk)} px; evidence ${JSON.stringify(first.evidence)} (its picture is the [frame-dump] line logged above)`
     }`;
 }
 

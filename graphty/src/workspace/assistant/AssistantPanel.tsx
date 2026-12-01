@@ -1,15 +1,15 @@
 import "./assistant.css";
 
-import { TooltipShortcut } from "@graphty/compact-mantine";
+import { Popout, PopoutManager, TooltipShortcut } from "@graphty/compact-mantine";
 import { ActionIcon, Button, Stack, Text, Tooltip } from "@mantine/core";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef } from "react";
 
 import { closeAssistant } from "../assistant-door/commands";
 import { type AssistantChoice, providerDescriptor, useAssistantChoice } from "../assistant-door/provider";
 import { GLYPHS } from "../glyphs";
 import { ariaKey, formatKey } from "../keys/keys";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { type ChatRow, chatTitle, useChatRows } from "./chats";
+import { chatTitle, useChatRows } from "./chats";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationList } from "./ConversationList";
@@ -153,45 +153,20 @@ function CopyChat({ choice, view }: Readonly<{ choice: AssistantChoice; view: As
 interface ReadyProps {
     readonly choice: AssistantChoice;
     readonly view: AssistantView;
-    readonly listing: boolean;
-    readonly listId: string;
-    readonly rows: readonly ChatRow[];
-    readonly reload: () => void;
-    readonly onCloseList: () => void;
 }
 
 /**
- * The panel with a provider set up: the log or the conversation list, and the composer.
+ * The panel with a provider set up: the log and the composer.
  * @param props - Component props
  * @param props.choice - the provider and model
  * @param props.view - what the element reports
- * @param props.listing - whether the list shows in place of the log
- * @param props.listId - the list's id
- * @param props.rows - the chats the list shows
- * @param props.reload - lists the chats again
- * @param props.onCloseList - returns to the log
  * @returns The panel's body
  */
-function Ready({ choice, view, listing, listId, rows, reload, onCloseList }: Readonly<ReadyProps>): React.JSX.Element {
+function Ready({ choice, view }: Readonly<ReadyProps>): React.JSX.Element {
     const ended = useWorkspaceState((state) => state.assistantEnded);
     const { models } = providerDescriptor(choice.provider);
     const model = models.find((entry) => entry.id === choice.model)?.plainName ?? choice.model;
     const empty = (view.conversation?.messages ?? []).length === 0 && ended === null;
-    if (listing) {
-        return (
-            <>
-                <ConversationList
-                    id={listId}
-                    rows={rows}
-                    openId={view.conversation?.id ?? null}
-                    reload={reload}
-                    onClose={onCloseList}
-                />
-                <Waiting view={view} choice={choice} />
-                <Composer choice={choice} view={view} model={model} />
-            </>
-        );
-    }
     return (
         <>
             {empty ? (
@@ -221,7 +196,14 @@ export default function AssistantPanel(): React.JSX.Element {
     const { store, element } = useWorkspace();
     const choice = useAssistantChoice();
     const view = useAssistantView(choice);
-    const [listing, setListing] = useState(false);
+    // Kept in the store, so a reload comes back to the list (and a rename open in it).
+    const listing = useWorkspaceState((state) => state.assistantListing);
+    const setListing = useCallback(
+        (next: boolean) => {
+            store.set({ assistantListing: next });
+        },
+        [store],
+    );
     const setUp = choice !== null && !view.keyMissing;
     const asked = useWorkspaceState((state) => state.assistantTalkPress);
     useEffect(() => {
@@ -236,7 +218,7 @@ export default function AssistantPanel(): React.JSX.Element {
         if (running) {
             setListing(false);
         }
-    }, [running]);
+    }, [running, setListing]);
     // Every chat opens asking about the whole graph: opening another, or a new one, drops Selection.
     const chatId = view.conversation?.id ?? null;
     const lastChat = useRef(chatId);
@@ -268,27 +250,46 @@ export default function AssistantPanel(): React.JSX.Element {
         <section className="ws-assistant" aria-label={WORDS["assistant.name"]}>
             <header className="ws-assistant-head">
                 {setUp ? (
-                    <Tooltip label={listing ? WORDS["assistant.title.tooltip"] : title}>
-                        <Button
-                            variant="subtle"
-                            color="gray"
-                            size="compact-xs"
-                            className="ws-assistant-switch"
-                            aria-label={switchName}
-                            aria-expanded={listing}
-                            aria-controls={listing ? listId : undefined}
-                            rightSection={<GLYPHS.expand size={12} aria-hidden />}
-                            onClick={() => {
-                                if (listing) {
-                                    backToLog();
-                                } else {
-                                    setListing(true);
-                                }
-                            }}
-                        >
-                            {shown}
-                        </Button>
-                    </Tooltip>
+                    // The chats open in a pop-over under the switch; the log stays drawn beneath them.
+                    <PopoutManager>
+                        <Popout opened={listing} onOpenChange={setListing}>
+                            <Popout.Trigger>
+                                <Tooltip
+                                    label={
+                                        listing
+                                            ? WORDS["assistant.title.tooltip"]
+                                            : `${WORDS["assistant.title.tooltip"]}: ${title}`
+                                    }
+                                >
+                                    <Button
+                                        variant="subtle"
+                                        color="gray"
+                                        size="compact-xs"
+                                        className="ws-assistant-switch"
+                                        aria-label={switchName}
+                                        rightSection={<GLYPHS.expand size={12} aria-hidden />}
+                                    >
+                                        {shown}
+                                    </Button>
+                                </Tooltip>
+                            </Popout.Trigger>
+                            <Popout.Panel
+                                width={280}
+                                placement="bottom"
+                                alignment="start"
+                                header={{ variant: "title", title: WORDS["assistant.list.name"] }}
+                                closeLabel={WORDS["assistant.close"]}
+                            >
+                                <ConversationList
+                                    id={listId}
+                                    rows={rows}
+                                    openId={view.conversation?.id ?? null}
+                                    reload={reload}
+                                    onClose={backToLog}
+                                />
+                            </Popout.Panel>
+                        </Popout>
+                    </PopoutManager>
                 ) : (
                     <h2 className="ws-assistant-title">{WORDS["assistant.name"]}</h2>
                 )}
@@ -336,19 +337,7 @@ export default function AssistantPanel(): React.JSX.Element {
                     </Tooltip>
                 </span>
             </header>
-            {setUp ? (
-                <Ready
-                    choice={choice}
-                    view={view}
-                    listing={listing}
-                    listId={listId}
-                    rows={rows}
-                    reload={reload}
-                    onCloseList={backToLog}
-                />
-            ) : (
-                <NoProvider />
-            )}
+            {setUp ? <Ready choice={choice} view={view} /> : <NoProvider />}
         </section>
     );
 }

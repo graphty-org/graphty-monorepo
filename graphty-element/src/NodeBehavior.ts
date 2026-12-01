@@ -20,7 +20,14 @@ import { SimulationLayoutEngine } from "./layout/SimulationLayoutEngine";
 import type { GraphContext } from "./managers/GraphContext";
 import type { Node as GraphNode, NodeIdType } from "./Node";
 import { HOVER_RADIUS_PX } from "./render/NodeIdTarget";
-import { filterPointerPicks, hoverNodeId, type HoverPick, pickNodeId, pickPressedNodeId } from "./render/PickService";
+import {
+    filterPointerPicks,
+    hoverNodeId,
+    type HoverPick,
+    pickNodeId,
+    pickPressedNodeId,
+    rowUnderPoint,
+} from "./render/PickService";
 import { dispatcherOf } from "./session/GraphSession";
 import {
     cancelReasonOf,
@@ -126,6 +133,15 @@ export interface NodePointerRoster {
     pressed: { readonly id: NodeIdType | undefined; readonly x: number; readonly y: number } | null;
     /** A press on no node is held: a camera drag, during which Babylon makes no pick of its own on a move. */
     cameraDrag: boolean;
+    /** The pointer is over the canvas: it moved there and has not left. */
+    pointerIn: boolean;
+    /** Frames since the pointer last moved or the still pointer was last checked; see {@link hoverUnderStillPointer}. */
+    stillFrames: number;
+    /**
+     * The node the last check found under the still pointer, null for none, undefined when not checked since the move.
+     * An id, not a row: a removal or its undo renumbers the rows under a pointer that never moved.
+     */
+    stillId: NodeIdType | null | undefined;
 }
 
 /**
@@ -179,6 +195,35 @@ function tappedNode(scene: Scene, roster: NodePointerRoster, pointerInfo: Pointe
     return id === undefined ? undefined : roster.byId.get(id);
 }
 
+/**
+ * Deliver a press to the node under it.
+ *
+ * A SECOND FINGER MAKES IT A PINCH. A press on a node switches the camera's input off, its pinch
+ * recognizer with it, so a pinch whose first finger landed on a node moved nothing at all. A press
+ * by a later finger drops every press that has not started dragging, which gives the camera its
+ * input back (see {@link NodeDragHandler.cancelPress}), and presses no node.
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ * @param pointerInfo - The press.
+ */
+function deliverPress(scene: Scene, roster: NodePointerRoster, pointerInfo: PointerInfoPre): void {
+    if ((pointerInfo.event as Partial<PointerEvent>).isPrimary === false) {
+        for (const handler of roster.engaged) {
+            handler.cancelPress();
+        }
+
+        return;
+    }
+
+    // nodeId from mesh metadata works with both regular and instanced meshes
+    const pickedId = pickPressedNodeId(scene);
+    roster.pressed = { id: pickedId, x: scene.pointerX, y: scene.pointerY };
+    roster.cameraDrag = pickedId === undefined;
+    if (pickedId !== undefined) {
+        roster.byId.get(pickedId)?.dragHandler?.onPointerDown(pointerInfo);
+    }
+}
+
 /** The roster of each scene; see {@link nodePointerRosterOf}. */
 const nodePointerRosters = new WeakMap<Scene, NodePointerRoster>();
 
@@ -197,20 +242,15 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
     }
 
     switch (pointerInfo.type) {
-        case PointerEventTypes.POINTERDOWN: {
-            // nodeId from mesh metadata works with both regular and instanced meshes
-            const pickedId = pickPressedNodeId(scene);
-            roster.pressed = { id: pickedId, x: scene.pointerX, y: scene.pointerY };
-            roster.cameraDrag = pickedId === undefined;
-            if (pickedId !== undefined) {
-                roster.byId.get(pickedId)?.dragHandler?.onPointerDown(pointerInfo);
-            }
-
+        case PointerEventTypes.POINTERDOWN:
+            deliverPress(scene, roster, pointerInfo);
             break;
-        }
         case PointerEventTypes.POINTERMOVE: {
             // A release the element never heard (outside the page) ends the camera drag at the next move.
             roster.cameraDrag &&= pointerInfo.event.buttons !== 0;
+            roster.pointerIn = true;
+            roster.stillFrames = 0;
+            roster.stillId = undefined;
             for (const handler of roster.engaged) {
                 handler.onPointerMove();
             }
@@ -276,6 +316,52 @@ function pickHover(scene: Scene, roster: NodePointerRoster): void {
     }
 }
 
+/** How many frames apart a still pointer is checked while a layout moves the nodes. */
+const STILL_POINTER_FRAMES = 3;
+
+/** The work {@link hoverUnderStillPointer} did: `checks` walks for what is under the still pointer. */
+export const stillHoverWork = { checks: 0 };
+
+/**
+ * Hover what a running layout moved under a pointer held still (issue #10553).
+ *
+ * Hover is picked on a pointer move, so a node that drifted under a pointer at rest was never hovered, nor left when
+ * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it finds
+ * what a click there would land on from the rows' bounds and the label planes ({@link rowUnderPoint}: no Babylon pick
+ * over every mesh, no read of the node ID target), and hovers it when that changed, or at the first check after a
+ * move. The frame the nodes come to rest is checked whatever the count, so hover ends on what lies under the pointer
+ * where they stopped. A pointer outside the canvas or a press or drag in progress checks nothing.
+ * @param scene - The scene.
+ * @param last - The nodes have stopped moving: check now, not on the frame count.
+ * @returns Whether the hover was delivered again.
+ */
+export function hoverUnderStillPointer(scene: Scene, last = false): boolean {
+    const roster = nodePointerRosters.get(scene);
+    if (
+        roster === undefined ||
+        !roster.pointerIn ||
+        roster.engaged.size > 0 ||
+        roster.dragHoldsHover ||
+        roster.cameraDrag ||
+        (++roster.stillFrames < STILL_POINTER_FRAMES && !last) ||
+        inXR(scene)
+    ) {
+        return false;
+    }
+
+    roster.stillFrames = 0;
+    stillHoverWork.checks++;
+    const under = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
+    // The first check after a move answers too: the layout may have moved the nodes since the move's own pick.
+    if (under === undefined || (under.id ?? null) === roster.stillId) {
+        return false;
+    }
+
+    roster.stillId = under.id ?? null;
+    hearHover(roster, ++roster.moves, { id: under.id });
+    return true;
+}
+
 /**
  * Deliver a move's hover answer unless a newer move's answer was already delivered.
  * @param roster - The scene's nodes.
@@ -310,6 +396,15 @@ function deliverHover(roster: NodePointerRoster, pick: HoverPick): void {
 }
 
 /**
+ * The nodes a drop left drawn at the pointer's exact place, which the 32-bit position lane holds only rounded: the
+ * layout's redraw of such a node at the rounded place is no move (`Node.followLayout`). Moved by the rounding error,
+ * it counted as one and redrew every mesh of the scene on the frame after the drop, about 150 ms at 100,000 nodes
+ * (issue #10729). Only a drop: every other place is drawn as the layout gives it, so a node is drawn the same however
+ * its places arrived.
+ */
+export const droppedOffLane = new WeakSet<GraphNode>();
+
+/**
  * The roster of a scene's nodes, created with its one `onPrePointerObservable` observer on first
  * use. The graph creates it when it sets up its scene, so the shared observer sits where the
  * first node's own observers used to.
@@ -329,6 +424,9 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             heard: 0,
             dragHoldsHover: false,
             cameraDrag: false,
+            pointerIn: false,
+            stillFrames: 0,
+            stillId: undefined,
         };
         scene.onPrePointerObservable.add((pointerInfo) => {
             deliverPointerEvent(scene, created, pointerInfo);
@@ -342,6 +440,7 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             }
         }, PointerEventTypes.POINTERTAP);
         listenForDoubleClicks(scene, created);
+        listenForLeaving(scene, created);
         // And says it can be clicked, as Babylon says over a mesh with actions. Babylon has just
         // put back its default cursor on this move.
         scene.onPointerObservable.add((pointerInfo) => {
@@ -382,6 +481,26 @@ function skipMovePicksInCameraDrags(scene: Scene, roster: NodePointerRoster): vo
         set: (skip: boolean) => {
             held = skip;
         },
+    });
+}
+
+/**
+ * Note when the pointer leaves the canvas, so a still-pointer check ({@link hoverUnderStillPointer}) stops there.
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ */
+function listenForLeaving(scene: Scene, roster: NodePointerRoster): void {
+    const canvas = scene.getEngine().getInputElement();
+    if (!canvas) {
+        return;
+    }
+
+    const onLeave = (): void => {
+        roster.pointerIn = false;
+    };
+    canvas.addEventListener("pointerleave", onLeave);
+    scene.onDisposeObservable.addOnce(() => {
+        canvas.removeEventListener("pointerleave", onLeave);
     });
 }
 
@@ -932,6 +1051,7 @@ export class NodeDragHandler {
 
         if (gesture.moved) {
             const { x, y, z } = this.node.drawnPosition;
+            droppedOffLane.add(this.node);
             scope
                 .dispatch({ op: "positions.set", entries: [{ id: this.node.id, x, y, z }] })
                 .catch((error: unknown) => {
@@ -1024,6 +1144,21 @@ export class NodeDragHandler {
         this.pressed = true;
         this.roster.engaged.add(this);
         (this.scene.metadata as { cameraManager?: CameraManager } | null)?.cameraManager?.temporarilyDisableInput();
+    }
+
+    /**
+     * Drop a press that has not started dragging, as if it never happened: no click, no drag, and
+     * the camera has its input back. A drag already under way carries on.
+     */
+    public cancelPress(): void {
+        if (!this.pressed) {
+            return;
+        }
+
+        this.pressed = false;
+        this.clickState = null;
+        this.releaseCamera();
+        this.settle();
     }
 
     /** A move: carry this node along while it is being dragged. Called for engaged handlers. */

@@ -301,6 +301,29 @@ describe("ingest: benchmarks", () => {
         const after = await mem.get({ pk: "BENCH", sk: "algorithms: PageRank n=1000" });
         expect((after?.points as { input?: string }[]).at(-1)?.input).toBe("3fa2c1d0e9b8");
     });
+
+    it("takes the input latency suite's results from this machine, with the run they name, and nothing else", async () => {
+        const h = await ingest();
+        // tools/interaction-latency.mjs's body, through tools/results/client.mjs postBenchmarks
+        const latency = {
+            source: "interaction-latency",
+            unit: "ms",
+            sha: "abc",
+            machine: "i9 | Chrome 143 | RTX 4070",
+            run: 1764167769273,
+            rows: [{ name: "full | hover-node-cold", value: 20 }],
+        };
+        expect((await h(event("/v1/local/benchmarks", latency))).statusCode).toBe(401);
+        expect((await h(event("/v1/local/benchmarks", latency, { auth: TOKEN }))).statusCode).toBe(200);
+        const item = await mem.get({ pk: "BENCH", sk: "interaction-latency: full | hover-node-cold" });
+        expect(item?.points).toEqual([
+            { at: NOW, v: 20, run: 1764167769273, sha: "abc", machine: "i9 | Chrome 143 | RTX 4070" },
+        ]);
+        // never CI's sources, which only master's workflows post, and never without the run it names
+        expect((await h(event("/v1/local/benchmarks", { ...body(4), run: 1 }, { auth: TOKEN }))).statusCode).toBe(403);
+        const { run: _run, ...noRun } = latency;
+        expect((await h(event("/v1/local/benchmarks", noRun, { auth: TOKEN }))).statusCode).toBe(400);
+    });
 });
 
 describe("ingest: what it stores", () => {
@@ -971,6 +994,11 @@ describe("results service routes (#3607)", () => {
         const res = await h({ rawPath: path, rawQueryString: new URLSearchParams(query).toString() } as never);
         return { status: res.statusCode, body: JSON.parse(String(res.body)) };
     };
+    const localPost =
+        (h: Awaited<ReturnType<typeof ingest>>) => async (route: string, body: unknown, auth?: string) => {
+            const res = await h(event(`/v1/local/results/${route}`, body, { auth }));
+            return { status: res.statusCode, body: JSON.parse(String(res.body)) };
+        };
     const VARIANT = "layout|flags=off";
     const BASE = "b".repeat(40);
     const fail = { file: "a.test.ts", name: "draws", message: "expected 1\n at x" };
@@ -1334,6 +1362,27 @@ describe("results service routes (#3607)", () => {
         });
         expect(got.body.notified).toEqual({ queue: NOW, slot: null });
         expect(got.body.units).toEqual([{ project: "graphty", unit: "panels", sha: s3, at: NOW }]);
+        // kept in arrival order, as the Worker keeps it: a late older slice does not count, a new tree starts afresh
+        const story = (sha: string, status: string, run: string, baselinesTree = tree) =>
+            send(
+                "POST",
+                "/v1/story-captures",
+                { sha, baselinesTree, artifact: "a", captures: [{ project: "graphty", story: "Late", status }] },
+                slices(run),
+            );
+        const [s4, s5, s6] = ["4", "5", "6"].map((x) => x.repeat(40));
+        const late = async () =>
+            (await read("/v1/story-captures", {})).body.captures.find((c: { story: string }) => c.story === "Late")
+                .firstUnapprovedSha;
+        await story(s1, "unchanged", "20");
+        await story(s5, "new", "22");
+        await story(s4, "changed", "21");
+        expect(await late()).toBe(s5);
+        await story(s6, "changed", "23", "8".repeat(40));
+        expect(await late()).toBe(s6);
+        await story(s1, "unchanged", "24", "8".repeat(40));
+        await story(s4, "changed", "25", "8".repeat(40));
+        expect(await late()).toBe(s4);
         expect((await post(s1, "bogus", "13")).status).toBe(400);
         expect((await send("POST", "/v1/story-captures", {}, master("14"))).status).toBe(403);
 
@@ -1380,5 +1429,50 @@ describe("results service routes (#3607)", () => {
             expect.objectContaining({ family: "layout", file: "a.test.ts", issue: 7, since: NOW }),
         ]);
         expect((await read("/v1/nowhere", {})).status).toBe(404);
+    });
+
+    it("takes a local token's test records and failures under local. only, as the Worker does", async () => {
+        const h = await ingest();
+        const post = localPost(h);
+        const run = invocation({ id: "local.1.host.2.layout", variant: VARIANT, outcome: "passed", failures: [] });
+        expect(await post("invocations", run, TOKEN)).toEqual({
+            status: 200,
+            body: { stored: true, kind: "local", flaky: [] },
+        });
+        expect(await post("failures", { invocation: "local.1.host.2.layout", ...fail }, TOKEN)).toEqual({
+            status: 200,
+            body: { stored: 1 },
+        });
+        // a local record is never evidence: the plan has no durations from it
+        expect((await read("/v1/plan", { variants: VARIANT, inputs: "-" })).body.variants[VARIANT].fileMs).toEqual({});
+        // reads are public, so a local token's GET is answered like any other
+        const results = (await import("../src/handlers/results.ts")).handler;
+        const get = await results({
+            rawPath: "/v1/quarantine",
+            rawQueryString: "",
+            headers: { authorization: `Bearer ${TOKEN}` },
+        } as never);
+        expect(get.statusCode).toBe(200);
+    });
+
+    it("refuses a local write without the token, under another run's id, or on a route the Worker kept from it", async () => {
+        const h = await ingest();
+        const post = localPost(h);
+        const run = invocation({ id: "local.1.host.2.layout", variant: VARIANT, failures: [] });
+        for (const auth of [undefined, "forged"]) {
+            expect(await post("invocations", run, auth)).toEqual({
+                status: 401,
+                body: { error: "unknown local token" },
+            });
+        }
+        expect((await post("invocations", invocation({ id: "500.1.layout" }), TOKEN)).status).toBe(403);
+        expect((await post("failures", { invocation: "500.1.layout", ...fail }, TOKEN)).status).toBe(403);
+        const others = ["durations", "verdicts", "sites", "issues", "hold", "base-checks", "story-captures"];
+        for (const route of others) {
+            expect((await post(route, { sha: "abc" }, TOKEN)).status, route).toBe(403);
+        }
+        // CI's own paths stay CI's: a local token reaching the ingest Lambda there is checked as a CI token
+        expect((await h(event("/v1/invocations", run, { claims: {}, auth: TOKEN }))).statusCode).toBe(403);
+        expect(mem.items.size).toBe(0);
     });
 });

@@ -77,10 +77,12 @@ async function openElement(): Promise<ElementUnderTest> {
  */
 async function loadSample(store: WorkspaceStore, name: string): Promise<ElementUnderTest> {
     const element = await openElement();
-    await userEvent.click(await screen.findByRole("button", { name: "Add source" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Samples..." }));
+    await userEvent.click(page.getByRole("button", { name: "Add source", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Samples...", exact: true }));
     const samples = await screen.findByRole("dialog", { name: "Samples" });
-    await openBy(store, () => userEvent.click(within(samples).getByRole("button", { name: new RegExp(`^${name}`) })));
+    await openBy(store, () =>
+        userEvent.click(page.elementLocator(samples).getByRole("button", { name: new RegExp(`^${name}`) })),
+    );
     // A real click waits behind every frame drawn while the layout moves: start clicking once the
     // picture is at rest, as a reader would.
     await element.waitForStableFrame();
@@ -98,8 +100,27 @@ async function fields(): Promise<Within> {
     // Exact, so "Data place" (the region) does not also match.
     await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
     const place = await screen.findByRole("region", { name: "Data place" });
-    const sections = place.querySelector<HTMLElement>(".dp-source-sections");
-    return within(sections ?? within(place).getByRole("group", { name: "Attributes" }));
+    // The place draws a load's sections after the frame that shows the load (`afterFrame`): with a
+    // graph in, read them once drawn, not the empty Attributes section shown before.
+    const loaded = [...document.querySelectorAll<ElementUnderTest>("graphty-element")].some(
+        (element) => (element.session?.data.statistics().nodeCount ?? 0) > 0,
+    );
+    return loaded ? loadedSections(place) : within(within(place).getByRole("group", { name: "Attributes" }));
+}
+
+/**
+ * The open Data place's sections for the loaded sources, read once drawn.
+ * @param place - the Data place.
+ * @returns queries inside them.
+ */
+async function loadedSections(place: HTMLElement): Promise<Within> {
+    return within(
+        await waitFor(() => {
+            const found = place.querySelector<HTMLElement>(".dp-source-sections");
+            assert.exists(found?.querySelector("[data-source]"), "the loaded source's entry");
+            return found;
+        }),
+    );
 }
 
 /**
@@ -123,8 +144,8 @@ function entries(section: Within, side: "nodes" | "edges"): string[] {
  * @param column - the column, a menu item of the submenu.
  */
 async function pickFromSubmenu(kind: string, column: string | RegExp): Promise<void> {
-    await userEvent.hover(await screen.findByRole("menuitem", { name: kind }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: column }));
+    await userEvent.hover(page.getByRole("menuitem", { name: kind, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: column, exact: true }));
 }
 
 /**
@@ -135,6 +156,42 @@ async function pickFromSubmenu(kind: string, column: string | RegExp): Promise<v
  */
 const shown = (section: Within, name: string): string =>
     section.getByRole<HTMLInputElement>("combobox", { name }).value;
+
+/**
+ * The choice a Fields grouped-buttons row shows.
+ * @param section - the Fields section.
+ * @param name - the group's name.
+ * @returns the chosen value.
+ */
+const chosen = (section: Within, name: string): string | undefined =>
+    section.getByRole("radiogroup", { name }).querySelector<HTMLInputElement>("input:checked")?.value;
+
+/**
+ * Picks a choice of a grouped-buttons row by clicking its button.
+ * @param section - the Fields section.
+ * @param name - the group's name.
+ * @param option - the choice's words.
+ */
+async function chooseButton(section: Within, name: string, option: string): Promise<void> {
+    section.getByRole("radiogroup", { name });
+    await userEvent.click(page.getByRole("radiogroup", { name, exact: true }).getByText(option, { exact: true }));
+}
+
+/**
+ * Opens the open entry's Read as pop-over from its "...", as a reader does.
+ * @returns queries inside the pop-over.
+ */
+async function readAs(): Promise<Within> {
+    const entry = document.querySelector<HTMLElement>(".dp-source-entry");
+    const name = entry?.getAttribute("aria-label") ?? "";
+    if (entry === null) {
+        throw new Error("no source entry");
+    }
+    await userEvent.hover(page.getByRole("listitem", { name, exact: true }));
+    await userEvent.click(page.elementLocator(entry).getByRole("button", { name: `${name} menu`, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Read as...", exact: true }));
+    return within(await screen.findByRole("dialog", { name: `Read ${name} as` }));
+}
 
 /**
  * Drops files as the browser does, on the window. A synthetic DragEvent, the one exception to
@@ -188,15 +245,17 @@ describe("Data > Fields as a + list on the real element", () => {
         render(<Workspace store={store} />);
         const element = await openElement();
         await fields();
-        await userEvent.click(await screen.findByRole("button", { name: "Add source" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Samples..." }));
+        await userEvent.click(page.getByRole("button", { name: "Add source", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Samples...", exact: true }));
         const samples = await screen.findByRole("dialog", { name: "Samples" });
         await openBy(store, () =>
-            userEvent.click(within(samples).getByRole("button", { name: /^OpenFlights airline routes/ })),
+            userEvent.click(page.elementLocator(samples).getByRole("button", { name: /^OpenFlights airline routes/ })),
         );
         assert.equal(element.session.data.statistics().nodeCount, 3214);
-        // The load is a section of its own on the Sources tab.
-        const section = await fields();
+        // The load is a section of its own on the Sources tab, shown in the Data place already open,
+        // with no click: a click now would wait behind every frame of the airline's 36,906 edges
+        // laying out, about twenty frames of up to 2 s each on a software GPU (issue #10839).
+        const section = await loadedSections(await screen.findByRole("region", { name: "Data place" }));
         await waitFor(() => {
             assert.includeMembers(entries(section, "nodes"), ["label", "latitude", "longitude"]);
             assert.include(entries(section, "edges"), "weight");
@@ -255,7 +314,7 @@ describe("Data > Fields as a + list on the real element", () => {
         const plus = section.getByRole("button", { name: "Add to edge attributes" });
         await userEvent.click(plus);
         // Time asks for its column, as Weight does, the one the element reads as time first.
-        await userEvent.hover(await screen.findByRole("menuitem", { name: "Time" }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Time", exact: true }));
         const released = await screen.findByRole("menuitem", { name: /^released/ });
         const submenu = released.closest<HTMLElement>('[role="menu"]');
         assert.isNotNull(submenu);
@@ -298,7 +357,7 @@ describe("Data > Fields as a + list on the real element", () => {
         });
 
         await userEvent.click(plus);
-        await userEvent.hover(await screen.findByRole("menuitem", { name: "Label" }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Label", exact: true }));
         await screen.findByRole("menuitem", { name: "colour" });
         assert.deepEqual(entries(section, "nodes"), [], "no entry while the submenu is open");
         await userEvent.keyboard("{Escape}");
@@ -335,8 +394,8 @@ describe("Data > Fields as a + list on the real element", () => {
             const pills = [...grid.querySelectorAll<HTMLElement>(".ws-th-role")].map((each) => each.textContent);
             assert.includeMembers(pills, ["Latitude", "Longitude"]);
         });
-        await userEvent.click(await screen.findByRole("button", { name: "Options for lat" }));
-        await userEvent.hover(await screen.findByRole("menuitem", { name: "Role" }));
+        await userEvent.click(page.getByRole("button", { name: "Options for lat", exact: true }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Role", exact: true }));
         const latitude = await screen.findByRole("menuitemradio", { name: "Latitude" });
         assert.equal(latitude.getAttribute("aria-checked"), "true");
         assert.equal(screen.getByRole("menuitemradio", { name: "None" }).getAttribute("aria-checked"), "false");
@@ -491,7 +550,7 @@ describe("Data > Fields as a + list on the real element", () => {
 
         // Leaving a submenu with no pick adds nothing, and focus goes back to "+".
         await userEvent.click(plus);
-        await userEvent.hover(await screen.findByRole("menuitem", { name: "Region" }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Region", exact: true }));
         await screen.findByRole("menuitem", { name: "north" });
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
@@ -532,25 +591,25 @@ describe("Data > Fields' settings rows on the real element", () => {
      */
     async function choose(section: Within, name: string, option: string | RegExp): Promise<void> {
         await userEvent.click(section.getByRole("combobox", { name }));
-        await userEvent.click(await screen.findByRole("option", { name: option }));
+        await userEvent.click(page.getByRole("option", { name: option, exact: true }));
     }
 
     it("Direction writes the graph's direction, and Auto gives it back to the file", async () => {
         const session = await dropCsv(SPELLS);
         const section = await fields();
         await waitFor(() => {
-            assert.equal(shown(section, "Direction"), "Auto");
+            assert.equal(chosen(section, "Direction"), "auto");
         });
-        await choose(section, "Direction", "Directed");
+        await chooseButton(section, "Direction", "Directed");
         await waitFor(() => {
             assert.isTrue(session.config.data.directed);
-            assert.equal(shown(section, "Direction"), "Directed");
+            assert.equal(chosen(section, "Direction"), "true");
         });
-        await choose(section, "Direction", "Undirected");
+        await chooseButton(section, "Direction", "Undirected");
         await waitFor(() => {
             assert.isFalse(session.config.data.directed);
         });
-        await choose(section, "Direction", "Auto");
+        await chooseButton(section, "Direction", "Auto");
         await waitFor(() => {
             assert.equal(session.config.data.directed, "auto");
         });
@@ -566,14 +625,17 @@ describe("Data > Fields' settings rows on the real element", () => {
             assert.equal(shown(section, "Edge time"), "year");
         });
 
-        await choose(section, "Edge time unit", "Year");
+        await chooseButton(section, "Edge time unit", "Year");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "year", unit: "year" } });
-            assert.equal(shown(section, "Edge time unit"), "Year");
+            assert.equal(chosen(section, "Edge time unit"), "year");
         });
         await choose(section, "Edge time end", "until");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "year", unit: "year", end: "until" } });
+            // The entry redraws after the frame that shows the end (`afterFrame`): None is picked once
+            // the box shows until, or it would pick what the box already shows.
+            assert.equal(shown(section, "Edge time end"), "until");
         });
         await choose(section, "Edge time end", "None");
         await waitFor(() => {
@@ -605,11 +667,13 @@ describe("Data > Fields' settings rows on the real element", () => {
             assert.strictEqual(document.activeElement, section.getByRole("button", { name: "Add to edge attributes" }));
         });
 
-        assert.equal(shown(section, "Target"), "target");
-        await choose(section, "Target", "group");
-        // Fields shows the load's mapping, so Target names group once the load is read again.
+        // How the rows are read is in the entry's Read as pop-over.
+        const panel = await readAs();
+        assert.equal(shown(panel, "Target"), "target");
+        await choose(panel, "Target", "group");
+        // Read as shows the load's mapping, so Target names group once the load is read again.
         await waitFor(() => {
-            assert.equal(shown(section, "Target"), "group");
+            assert.equal(shown(panel, "Target"), "group");
         });
         // a, b and c, then the groups x and y as the edges' other ends.
         assert.equal(session.data.statistics().nodeCount, 5);
@@ -626,14 +690,15 @@ describe("Data > Fields' settings rows on the real element", () => {
             },
         });
         await draft.load();
-        const section = await fields();
+        await fields();
+        const panel = await readAs();
         await waitFor(() => {
-            assert.equal(shown(section, "Target"), "to");
+            assert.equal(shown(panel, "Target"), "to");
         });
 
-        await choose(section, "Target", "group");
+        await choose(panel, "Target", "group");
         await waitFor(() => {
-            assert.equal(shown(section, "Target"), "group");
+            assert.equal(shown(panel, "Target"), "group");
         });
         // a, b and c from the node file, then the groups x and y as the edges' other ends.
         assert.equal(session.data.statistics().nodeCount, 5);
@@ -650,9 +715,9 @@ describe("Data > Fields' settings rows on the real element", () => {
 
         await userEvent.keyboard("{Shift>}T{/Shift}");
         const grid = await screen.findByRole("grid", { name: "Nodes" });
-        await userEvent.click(within(grid).getByRole("button", { name: "Options for id" }));
-        await userEvent.hover(await screen.findByRole("menuitem", { name: "Role" }));
-        await userEvent.click(await screen.findByRole("menuitemradio", { name: "Kind" }));
+        await userEvent.click(page.elementLocator(grid).getByRole("button", { name: "Options for id", exact: true }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Role", exact: true }));
+        await userEvent.click(page.getByRole("menuitemradio", { name: "Kind", exact: true }));
 
         await waitFor(() => {
             assert.equal(session.history.steps.length, steps + 1);

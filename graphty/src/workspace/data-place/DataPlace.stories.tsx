@@ -101,11 +101,26 @@ export const PlainJson: Story = {
     },
 };
 
-/** An event table: Fields shows its fixed rows (Source, Target, Direction) and an empty list of fields. */
+/** An event table: Fields shows the graph's Direction and an empty list of fields. */
 export const EventTable: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {
         await loadLog(canvasElement);
+    },
+};
+
+/** An event table's Read as pop-over, opened beside the sidebar from its "...": Rows are, Source and Target. */
+export const ReadAs: Story = {
+    args: { initialState: OPEN },
+    play: async ({ canvasElement }) => {
+        const element = await loadLog(canvasElement);
+        const place = within(canvasElement).getByRole("region", { name: "Data place" });
+        const row = await within(place).findByRole("listitem", { name: "auth-log.csv" });
+        await userEvent.hover(row);
+        await userEvent.click(within(row).getByRole("button", { name: "auth-log.csv menu" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: "Read as..." }));
+        await within(document.body).findByRole("dialog", { name: "Read auth-log.csv as" });
+        await element.waitForStableFrame();
     },
 };
 
@@ -149,8 +164,8 @@ export const FieldEntries: Story = {
         await addField(canvasElement, "edge", "Kind of source", "user");
         await addField(canvasElement, "edge", "Weight", "bytes");
         const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
-        await userEvent.click(await place.findByRole("combobox", { name: "Higher means, edge weight" }));
-        await userEvent.click(await within(document.body).findByRole("option", { name: "farther" }));
+        const meaning = await place.findByRole("radiogroup", { name: "Higher means, edge weight" });
+        await userEvent.click(within(meaning).getByText("farther", { exact: true }));
         await waitFor(() => {
             if (element.session.config.data.knownFields.edgeWeightMeaning !== "distance") {
                 throw new Error("the meaning is not written yet");
@@ -188,6 +203,14 @@ export const TwoSources: Story = {
         const element = await loadLog(canvasElement);
         await element.session.data.import({ config: { file: new File([HOSTS_CSV], "hosts.csv") } }, { mode: "merge" });
         await element.waitForStableFrame();
+        // The second load's "+" (its entry's, and with two loads the one for every load) comes after the
+        // first load's, which is closing: wait for it before openPicker takes the last.
+        const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
+        await waitFor(() => {
+            if (place.queryAllByRole("button", { name: "Add filter" }).length < 2) {
+                throw new Error("waiting for the second load's Add filter");
+            }
+        });
         await openPicker(canvasElement);
         await within(document.body).findByRole("option", { name: "Data source" });
     },
@@ -238,9 +261,13 @@ async function workspace(): Promise<HTMLElement> {
  */
 async function openPicker(canvasElement: HTMLElement): Promise<void> {
     const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
-    // With two loads, each load's section on the Sources tab has its own "+" too: the first is the
-    // one under Data sources, for the filters of every load.
-    const [plus] = await place.findAllByRole("button", { name: "Add filter" });
+    // Each entry under Data sources has its own "+", and they come first: the last "+" is the one
+    // for the filters of every load (two loads), or else the newest entry's, the open one. An older
+    // entry closes when a new load comes, and its "+" goes hidden.
+    const plus = (await place.findAllByRole("button", { name: "Add filter" })).at(-1);
+    if (plus === undefined) {
+        throw new Error("no Add filter");
+    }
     await userEvent.click(plus);
     // The new card opens in the selection workspace on the Card list: Value turns its picker to the
     // attributes, as a reader picks one.

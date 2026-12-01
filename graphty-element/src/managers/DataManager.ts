@@ -52,6 +52,7 @@ import {
     replaceNodesCommand,
 } from "../session/commands/data";
 import type { FreezeFollower, LaneStore } from "../session/GraphSession";
+import { fullDetailOverBudget } from "../session/limits";
 import { loadLineOf, supersededError } from "../session/loadLine";
 import type { SessionCommand } from "../session/planning";
 import type { Dispatcher, UndoableContext } from "../session/project/Dispatcher";
@@ -74,6 +75,7 @@ import type { Styles } from "../Styles";
 import type { EventManager } from "./EventManager";
 import type { GraphContext } from "./GraphContext";
 import type { Manager } from "./interfaces";
+import { loadSlicer } from "./loadFrames";
 import { RowRenumbering } from "./RowRenumbering";
 import { bootstrapEdgePaint, bootstrapNodePaint, type EdgePaint, type NodePaint } from "./StylePainter";
 
@@ -1142,6 +1144,11 @@ export class DataManager implements Manager {
     nodeVersion = 0;
     /** See `dataManagerInternals.lateNodeVersions`. */
     private lateNodeVersions = 0;
+    /**
+     * The graph's nodes by id, as render objects. It also answers for nodes stored without one yet,
+     * building a node's object the first time it is read, so `get(id)` always finds a node the graph
+     * holds. Read it; add and remove nodes through the data API, never through this map.
+     */
     nodeCache: Map<NodeIdType, Node> = new LazyView<NodeIdType, Node>().lazy(this.unbuiltRows);
     /** See `dataManagerInternals.setLayoutRows`; no engine yet needs no hand-over. */
     private layoutRows: ((ids: readonly NodeIdType[]) => void) | null = noLayoutRows;
@@ -1240,11 +1247,17 @@ export class DataManager implements Manager {
         scope.graph(this.graph.slice.values)[GRAPH_RESULTS] = value;
     }
 
-    // Mesh cache for performance
+    /**
+     * The meshes shared between nodes and edges that look the same, keyed by their appearance, so
+     * a graph of many alike elements builds each geometry once. Emptied when the graph is cleared.
+     */
     meshCache: MeshCache;
 
     // GraphContext for creating nodes and edges
     private graphContext: GraphContext | null = null;
+
+    /** The pause a load takes between chunks, so its first nodes are drawn before it ends. */
+    private readonly loadPause = loadSlicer();
 
     // State management flags
     private shouldStartLayout = false;
@@ -1281,7 +1294,15 @@ export class DataManager implements Manager {
         objectEdges?(): number;
         /** Rows past a budget are drawn plain: `wanted` rows asked for an object, `cap` were given one. */
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
+        fullDetailTriangleBudget?(): number;
     } | null = null;
+
+    /**
+     * How many nodes the graph holds once the batch being stored is in, while one is; 0 otherwise. A node of that
+     * batch is built at the detail the pass after it paints the whole graph at, or that pass rebuilds every one.
+     */
+    private nodesOnceArrived = 0;
 
     /**
      * The graph primitives every write goes through. A data manager on its own has nothing to
@@ -1747,7 +1768,16 @@ export class DataManager implements Manager {
      * @param cause - What moved the state, for the events.
      * @returns How many rows were built and torn down.
      */
-    reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): { added: number; removed: number } {
+    reconcile(
+        slice: GraphSlice,
+        dirty: ReadonlySet<string>,
+        cause: HistoryCause,
+    ): {
+        /** How many nodes and edges were built. */
+        added: number;
+        /** How many nodes and edges were torn down. */
+        removed: number;
+    } {
         const removedNodes: NodeIdType[] = [];
         const removedEdges: EdgeId[] = [];
         let addedNodes = 0;
@@ -2325,9 +2355,13 @@ export class DataManager implements Manager {
                     armPoolReserve(this.graphContext.getScene(), count, ["caps"]);
                 }
             },
+            nodesArriving: (count) => {
+                this.nodesOnceArrived = this.nodes.size + count;
+            },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
             nodesArrived: (count) => {
+                this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();
 
                 // Request layout start and zoom to fit
@@ -2378,6 +2412,15 @@ export class DataManager implements Manager {
                 }
             },
             progress: (change) => this.dispatcher?.services.progress?.(change),
+            betweenChunks: (chunks) => {
+                const engine = this.graphContext?.getScene().getEngine();
+                const lane = this.dispatcher?.lane;
+                return this.loadPause(chunks, {
+                    rendering: (engine?.activeRenderLoops.length ?? 0) > 0,
+                    ...(lane === undefined ? {} : { painted: () => lane.settled() }),
+                    held: () => this.drawHeld,
+                });
+            },
             loadFailed: (format, error, progress) => {
                 if (this.graphContext) {
                     const { loadId } = this;
@@ -3037,7 +3080,7 @@ export class DataManager implements Manager {
         const n = new Node(
             this.graphContext,
             nodeId,
-            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(),
+            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(this.arrivesAtLowDetail()),
             node as AdHocData,
             {
                 pinOnDrag: this.graphContext.getConfig().pinOnDrag,
@@ -3073,6 +3116,16 @@ export class DataManager implements Manager {
         }
 
         return n;
+    }
+
+    /**
+     * Whether a node built now is drawn at low detail by the pass that first paints it: the graph's nodes, the batch
+     * being stored included, pass `limits.fullDetailTriangleBudget` (`StylePainter`'s `coarsened`).
+     * @returns True to build it from the low-detail bootstrap paint.
+     */
+    private arrivesAtLowDetail(): boolean {
+        const budget = this.renderLimits?.fullDetailTriangleBudget?.();
+        return budget !== undefined && fullDetailOverBudget(Math.max(this.nodes.size, this.nodesOnceArrived), budget);
     }
 
     /**
@@ -4268,7 +4321,12 @@ export class DataManager implements Manager {
      * counted, and so is an edge still waiting for an endpoint.
      * @returns the node and edge counts the graph holds
      */
-    heldCounts(): { nodes: number; edges: number } {
+    heldCounts(): {
+        /** How many nodes the graph holds. */
+        nodes: number;
+        /** How many edges the graph holds. */
+        edges: number;
+    } {
         return this.ingest.heldCounts();
     }
 
@@ -4508,8 +4566,11 @@ export class DataManager implements Manager {
      *     stats panel give -- and the cached mesh count
      */
     getStats(): {
+        /** How many nodes the graph holds. */
         nodeCount: number;
+        /** How many edges the graph holds. */
         edgeCount: number;
+        /** How many shared meshes the mesh cache holds. */
         cachedMeshes: number;
     } {
         const { nodes, edges } = this.heldCounts();

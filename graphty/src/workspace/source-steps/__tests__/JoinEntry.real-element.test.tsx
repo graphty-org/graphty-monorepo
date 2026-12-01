@@ -11,21 +11,22 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import type { WorkspaceStore } from "../../state/store";
 import {
     addMatch,
+    cardCount,
     done,
-    drop,
     emptyProject,
     joinAs,
     joinLines,
     openJoins,
     pickFields,
     pickSources,
+    stageFile,
 } from "./sourceSteps";
 
 withFeatures(["source-steps"]);
@@ -46,7 +47,7 @@ async function foundingProject(): Promise<{ store: WorkspaceStore; session: Grap
         { key: "badge", type: "person" },
     );
     store.set({ dockOpen: false, dockMaximized: false });
-    drop("entries.csv", ENTRIES);
+    await stageFile("entries.csv", ENTRIES);
     await screen.findByRole("listitem", { name: "entries.csv" });
     return { store, session };
 }
@@ -76,7 +77,7 @@ describe("the doors into the join workspace (source-steps)", () => {
         const plus = await joinPlus();
         assert.strictEqual(plus.getAttribute("aria-keyshortcuts"), "Shift+J");
         const row = plus.closest("[data-join-plus]");
-        assert.include(row?.textContent ?? "", "J", "the key is drawn beside the +");
+        assert.include(row?.textContent ?? "", "Shift+J", "the key is drawn beside the +");
         const list = screen.getByRole("list", { name: "Data sources" });
         assert.isTrue(
             (list.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
@@ -99,7 +100,7 @@ describe("the doors into the join workspace (source-steps)", () => {
         assert.isNull(within(place).queryByText("Steps"));
         assert.isNull(within(place).queryByRole("button", { name: /Edit joins/ }));
         assert.lengthOf(within(place).getAllByRole("button", { name: "Join" }), 1, "only Join +");
-        drop("buildings.csv", BUILDINGS);
+        await stageFile("buildings.csv", BUILDINGS);
         const staged = await within(place).findByRole("listitem", { name: "buildings.csv" });
         assert.isNull(
             within(staged).queryByRole("button", { name: /^(Add( as is)?|Join)$/ }),
@@ -117,21 +118,25 @@ describe("the doors into the join workspace (source-steps)", () => {
             (plus.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
             "the list is under the Join header",
         );
-        await userEvent.click(within(grid).getByRole("gridcell", { name: "people + entries" }));
+        await userEvent.click(
+            page.elementLocator(grid).getByRole("gridcell", { name: "people + entries", exact: true }),
+        );
         let modal = await screen.findByRole("dialog", { name: "Join" });
         assert.deepStrictEqual(joinLines(modal), ["people + entries"], "that join, and no blank card");
         await within(modal).findByRole("radio", { name: "Node per entries row, linked to people", checked: true });
-        await userEvent.click(within(modal).getByRole("button", { name: /^Cancel/ }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Cancel/ }));
 
-        await userEvent.click(within(place).getByRole("button", { name: "people + entries menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Open" }));
+        await userEvent.click(
+            page.elementLocator(place).getByRole("button", { name: "people + entries menu", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Open", exact: true }));
         modal = await screen.findByRole("dialog", { name: "Join" });
         await within(modal).findByRole("radio", { name: "Node per entries row, linked to people", checked: true });
     });
 
     it("a card of three sources is one line naming all three, cut by an ellipsis only where it does not fit, never a count", async () => {
         const { session } = await foundingProject();
-        drop("doors.csv", "door,name\nD1,North\nD2,South");
+        await stageFile("doors.csv", "door,name\nD1,North\nD2,South");
         await screen.findByRole("listitem", { name: "doors.csv" });
         const modal = await openJoins();
         await pickSources(modal, "people", "entries");
@@ -156,8 +161,9 @@ describe("the doors into the join workspace (source-steps)", () => {
         assert.deepStrictEqual(joinLines(place), ["people + entries + doors"], "one line, in the order picked");
         assert.strictEqual(grid.querySelector(".cm-page-name")?.textContent, "people + entries + doors");
         assert.notMatch(grid.textContent ?? "", /\+\d/, "no count stands in for a name");
-        const cell = within(grid).getByRole("gridcell", { name: "people + entries + doors" });
-        await userEvent.click(cell);
+        const cell = (): Locator =>
+            page.elementLocator(grid).getByRole("gridcell", { name: "people + entries + doors", exact: true });
+        await userEvent.click(cell());
         const again = await screen.findByRole("dialog", { name: "Join" });
         assert.deepStrictEqual(joinLines(again), ["people + entries + doors"], "it reopens as that one card");
         await within(again).findByRole("radio", { name: fields, checked: true });
@@ -165,7 +171,7 @@ describe("the doors into the join workspace (source-steps)", () => {
 
     it("a committed join reopened counts what Done would add to the graph, as the key does, left as it is or changed", async () => {
         const { session } = await foundingProject();
-        drop("doors.csv", BUILDINGS);
+        await stageFile("doors.csv", BUILDINGS);
         await screen.findByRole("listitem", { name: "doors.csv" });
         const modal = await openJoins();
         await pickSources(modal, "people", "entries");
@@ -175,11 +181,13 @@ describe("the doors into the join workspace (source-steps)", () => {
         await done(modal);
         const place = await screen.findByRole("region", { name: "Data place" });
         const grid = await within(place).findByRole("grid", { name: "Joins" });
-        await userEvent.click(within(grid).getByRole("gridcell", { name: "people + entries + doors" }));
+        await userEvent.click(
+            page.elementLocator(grid).getByRole("gridcell", { name: "people + entries + doors", exact: true }),
+        );
         const again = await screen.findByRole("dialog", { name: "Join" });
         const counts = (): string => again.querySelector(".jw-counts")?.textContent ?? "";
         await waitFor(() => {
-            assert.include(counts(), "matched", "its counts are drawn");
+            assert.include(cardCount(again) ?? "", "rows matched", "its count is drawn, in the card's header");
         });
         assert.notMatch(counts(), /new (node|edge)/, "left as it is, it adds nothing the graph lacks");
         await joinAs(again, "Node per entries row, linked to people and doors");
@@ -192,7 +200,7 @@ describe("the doors into the join workspace (source-steps)", () => {
 
     it("a card of three sources stays one card in the order picked after a save and a reopen", async () => {
         const { session } = await foundingProject();
-        drop("doors.csv", "door,name\nD1,North\nD2,South");
+        await stageFile("doors.csv", "door,name\nD1,North\nD2,South");
         await screen.findByRole("listitem", { name: "doors.csv" });
         const modal = await openJoins();
         // Picked entries first: the name keeps that order, not the order loaded.
@@ -212,7 +220,9 @@ describe("the doors into the join workspace (source-steps)", () => {
             assert.deepStrictEqual(joinLines(place), ["entries + people + doors"], "one line, in the order picked");
         });
         const grid = await within(place).findByRole("grid", { name: "Joins" });
-        await userEvent.click(within(grid).getByRole("gridcell", { name: "entries + people + doors" }));
+        await userEvent.click(
+            page.elementLocator(grid).getByRole("gridcell", { name: "entries + people + doors", exact: true }),
+        );
         const again = await screen.findByRole("dialog", { name: "Join" });
         assert.deepStrictEqual(joinLines(again), ["entries + people + doors"], "it reopens as that one card");
         await within(again).findByRole("radio", { name: fields, checked: true });
@@ -223,16 +233,18 @@ describe("the doors into the join workspace (source-steps)", () => {
         );
     });
 
-    it("its menu's Remove opens the workspace with the join taken out, and Done takes it out in one step", async () => {
+    it("its menu's Delete opens the workspace with the join taken out, and Done takes it out in one step", async () => {
         const { session } = await foundingProject();
         await joinEntries(session);
         assert.isAbove(session.data.edges().length, 0);
         const place = await screen.findByRole("region", { name: "Data place" });
-        await userEvent.click(await within(place).findByRole("button", { name: "people + entries menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+        await userEvent.click(
+            page.elementLocator(place).getByRole("button", { name: "people + entries menu", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Delete", exact: true }));
         const modal = await screen.findByRole("dialog", { name: "Join" });
         assert.deepStrictEqual(joinLines(modal), []);
-        await within(modal).findByText("edges removed 3");
+        await within(modal.querySelector<HTMLElement>(".jw-key") ?? modal).findByLabelText("3 removed edges");
         assert.isTrue(
             session.data.steps().some((row) => row.op === "join.edges"),
             "nothing is committed before Done",
@@ -246,7 +258,10 @@ describe("the doors into the join workspace (source-steps)", () => {
         const [undo] = screen.getAllByRole("button", { name: "Undo" });
         assert.isNull(undo.closest("[inert]"), "the notice offers Undo, reachable as soon as it shows (issue #10279)");
         assert.isNull(screen.queryByText("Joined"), "the notice names the removal, not a join (issue #10217)");
-        assert.isNull(within(place).queryByRole("grid", { name: "Joins" }), "and its line went with it");
+        // The place redraws after the frame that shows the removal (`afterFrame`).
+        await waitFor(() => {
+            assert.isNull(within(place).queryByRole("grid", { name: "Joins" }), "and its line went with it");
+        });
         await within(place).findByRole("listitem", { name: "entries.csv" });
         assert.deepStrictEqual(
             session.data.staged().map((each) => each.name),
@@ -257,7 +272,7 @@ describe("the doors into the join workspace (source-steps)", () => {
 
     it("two sources and an open draft: Join + still opens the workspace, which adopts the draft", async () => {
         const { session } = await foundingProject();
-        drop("buildings.csv", BUILDINGS);
+        await stageFile("buildings.csv", BUILDINGS);
         await screen.findByRole("listitem", { name: "buildings.csv" });
         const draft = session.data.draft();
         const plus = await joinPlus();
@@ -282,7 +297,7 @@ describe("the doors into the join workspace (source-steps)", () => {
         const { session } = await foundingProject();
         await session.selection.apply({ nodes: ["B1"] });
         const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(await within(inspector).findByRole("button", { name: "Join" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("button", { name: "Join", exact: true }));
         const modal = await screen.findByRole("dialog", { name: "Join" });
         await waitFor(() => {
             assert.strictEqual(

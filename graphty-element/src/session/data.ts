@@ -168,12 +168,13 @@ import {
 } from "./join";
 import type { RenderLimits } from "./limits";
 import { historyMark, type LoadLine, type LoadTurn, supersededError } from "./loadLine";
+import { nextTask } from "./nextTask";
 import { overRepresentedValues } from "./overRepresented";
 import type { SessionCommand } from "./planning";
 import type { Dispatcher } from "./project/Dispatcher";
 import { frozenRecord } from "./project/draft";
 import { columnsEligible, failedEnd, HELD_KINDS, Ingest, progressSource } from "./project/ingest";
-import { recordsSource, rowsView } from "./project/recordMap";
+import { RecordMap, recordsSource, rowsView } from "./project/recordMap";
 import type { GraphRecord, GraphSlice, RunEntry, VisibilityState } from "./project/state";
 import type { SearchAnswer, SearchRequest } from "./query";
 import { readableValues } from "./readable";
@@ -1012,16 +1013,6 @@ function* rankFirst(
     const place = { exact: 0, "starts-with": 1, contains: 2 } as const;
     const rankOf = (row: number): number => place[ranked(row)?.rank ?? "contains"];
     return Uint32Array.from(Array.from(rows).sort((a, b) => rankOf(a) - rankOf(b)));
-}
-
-/**
- * Hand the thread back to the host for one task, so input and drawing run between two slices.
- * @returns settles on the next task
- */
-function nextTask(): Promise<void> {
-    return new Promise((resolve) => {
-        setTimeout(resolve, 0);
-    });
 }
 
 /**
@@ -10251,7 +10242,12 @@ export function sliceRecords(
         nodeAttributes: (index, id) => slice().nodes.get(id) ?? fallback?.nodeAttributes(index, id),
         edgeAttributes: (index) => {
             const column = snapshot().edges.value(EDGE_ID_COLUMN, index);
-            const record = typeof column === "number" ? slice().edges.get(edgeIdOf(column)) : undefined;
+            const { edges } = slice();
+            // By counter where the map can, so a pass over every edge prints and parses no id (issue #10556).
+            let record: GraphRecord | undefined;
+            if (typeof column === "number") {
+                record = edges instanceof RecordMap ? edges.atCounter(column) : edges.get(edgeIdOf(column));
+            }
             return record === undefined ? fallback?.edgeAttributes(index) : withoutEndpointKeys(record, lastImport());
         },
         column: (kind, key) => {

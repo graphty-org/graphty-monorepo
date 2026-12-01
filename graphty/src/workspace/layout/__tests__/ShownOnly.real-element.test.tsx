@@ -67,6 +67,16 @@ function placesOf(session: GraphSession, ids: readonly string[]): number[][] {
     });
 }
 
+/**
+ * Opens Layout settings from the "..." on the Layout list's Layouts line.
+ * @param list - the open Layout list.
+ * @returns the Layout settings pop-over.
+ */
+async function openLayoutSettings(list: HTMLElement): Promise<HTMLElement> {
+    await userEvent.click(page.elementLocator(list).getByRole("button", { name: "Layout settings", exact: true }));
+    return screen.findByRole("dialog", { name: "Layout settings" });
+}
+
 describe("the layout form's Shown nodes only", () => {
     beforeAll(async () => {
         await page.viewport(1024, 768);
@@ -77,12 +87,18 @@ describe("the layout form's Shown nodes only", () => {
         // The app turns off hover under a camera drag (#10221).
         assert.isFalse(element.layoutBehavior?.camera?.hoverWhileDragging);
 
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
-        await userEvent.click(within(popover).getByRole("option", { name: /^Circle(?!s)/ }));
-        const shownOnly = await within(popover).findByRole("checkbox", { name: "Shown nodes only" });
+        // Shown nodes only has one place: Layout settings, from the "..." on the list's Layouts line.
+        const settings = await openLayoutSettings(popover);
+        const shownOnly = within(settings).getByRole("checkbox", { name: "Shown nodes only" });
         assert.isTrue((shownOnly as HTMLInputElement).checked, "on by default");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Circle(?!s)/ }));
+        assert.isNull(
+            screen.queryByRole("checkbox", { name: "Shown nodes only" }),
+            "the layout's form does not repeat it",
+        );
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.layout.id, "circular");
         });
@@ -95,10 +111,12 @@ describe("the layout form's Shown nodes only", () => {
         assert.notDeepEqual(placesOf(session, SHOWN), shownBefore, "the shown nodes are laid out again");
         assert.deepEqual(placesOf(session, HIDDEN), hiddenBefore, "the hidden nodes stay where they were");
 
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const again = await screen.findByRole("dialog", { name: "Layout" });
-        await userEvent.click(within(again).getByRole("option", { name: /^Circle(?!s)/ }));
-        await userEvent.click(await within(again).findByRole("checkbox", { name: "Shown nodes only" }));
+        const settingsAgain = await openLayoutSettings(again);
+        await userEvent.click(
+            page.elementLocator(settingsAgain).getByRole("checkbox", { name: "Shown nodes only", exact: true }),
+        );
         await waitFor(() => {
             assert.isFalse(element.layoutBehavior?.layout?.visibleOnly ?? false);
         });

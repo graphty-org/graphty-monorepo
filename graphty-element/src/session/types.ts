@@ -3745,6 +3745,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly named?: number;
     /**
+     * How many of `counts.nodes` no source's rows hold: nodes it supplied only as an edge end,
+     * such as the node a join adds for a row naming one no file holds (`unmatched: "add"`).
+     * `counts.nodes` minus this is how many it supplied by its rows. Present only under the
+     * source-steps experiment.
+     * @experimental source-steps
+     */
+    readonly endNodes?: number;
+    /**
      * Its rows the build left out, by reason. `"left-out:repeated-key"` counts node rows whose key
      * an earlier row of the source gave: the node keeps the first row's values. Present only under
      * the source-steps experiment.
@@ -4906,10 +4914,10 @@ export interface SourceDraftPreview {
     readonly marks: SourceDraftMarkCounts;
     /**
      * How many elements some steps make, each counted once however many of the steps reach it: the
-     * nodes and edges they add and those they fold rows into. What a join written as several steps,
-     * with the staged sources it adds for itself, makes as a whole. Added counts only what the commit
-     * adds, as `marks` does: an element the graph holds already, a committed join's own included, is
-     * not new.
+     * nodes and edges they add, those they fold rows into, and the nodes they take out. What a join
+     * written as several steps, with the staged sources it adds for itself, makes as a whole. Added
+     * counts only what the commit adds, as `marks` does: an element the graph holds already, a
+     * committed join's own included, is not new.
      * Experimental: may change or be removed in a minor release.
      * @param steps - The steps' places, as `draft.steps()` lists them; a place the draft does not
      *   hold makes nothing.
@@ -4978,6 +4986,12 @@ export interface SourceDraftMadeCounts {
         readonly new: number;
         /** Nodes the steps merge a row or a node into. */
         readonly merged: number;
+        /**
+         * Nodes the graph holds that the steps take out (a row nothing links under `unlinked: "remove"`,
+         * a node a merge leaves out under `unmatchedFrom: "drop"`), as `marks.nodes.removed` counts them.
+         * @since 3.40.0
+         */
+        readonly removed: number;
     };
     /** The edges. */
     readonly edges: {
@@ -5714,6 +5728,12 @@ export interface SourceJoinTag {
     readonly id: string;
     /** The join's matches, in the order given. */
     readonly matches: readonly SourceJoinMatch[];
+    /**
+     * The consumer's name for the join, as `UnionBranch.name` is. It is kept on every step the join
+     * wrote and saved with them (`draft.renameJoin` sets it later); absent, the consumer names the
+     * join itself.
+     */
+    readonly name?: string;
 }
 
 /**
@@ -6747,6 +6767,17 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
      */
     editStep(index: number, patch: SourceStepPatch): void;
     /**
+     * Name, or take the name off, one join: every step whose `join.id` is `id` gets the name, as one
+     * undo step.
+     * @param id - The join's id (`SourceJoinTag.id`).
+     * @param name - The name, trimmed, or `null` (or a blank name) to take it off. A name the join
+     *   already has changes nothing and adds no undo step.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND`: reason `no-join` when no step carries that join
+     *   id, `bad-name` when `name` is neither text nor `null`.
+     * @experimental source-steps
+     */
+    renameJoin(id: string, name: string | null): void;
+    /**
      * Delete one step (as `data.removeStep` does).
      * @param index - The step's place.
      * @param options - What becomes of the sources the step's act added for itself.
@@ -7743,6 +7774,26 @@ export interface HoverDrawn {
      * farther out, up to 1.5 device pixels from its center, and a hover found there reports 1.5.
      */
     readonly radius: number;
+}
+
+/**
+ * How a listener hears a session event; see {@link ElementSession.on}.
+ * @since 3.62.0
+ */
+export interface SessionListenOptions {
+    /**
+     * Hear the event once a frame has drawn the repaint queued, rather than as it fires. A listener
+     * that re-reads the picture -- `styles.legend()`, `styles.counts()` -- on `style:batch-changed`
+     * or `project:derived` runs in the same task as the repaint it announces, so its work holds
+     * back the frame that shows that repaint. With this set, the frames that apply it are drawn
+     * first (a long repaint is applied over several) and the listener runs right after. Any event
+     * may be heard this way: one that fires before its repaint has run (`history:changed` at an
+     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
+     * delivered in the next task.
+     * @defaultValue false
+     */
+    readonly afterFrame?: boolean;
 }
 
 /**
@@ -9955,9 +10006,31 @@ export interface GraphSession {
      * Watch the session.
      * @param event - Which event.
      * @param handler - Called with the event's detail.
+     * @param options - How the handler hears it: `{ afterFrame: true }` holds each detail until a
+     *     frame has drawn the repaint, so the handler's work never delays the frame showing what it announces.
      * @returns A function that stops the subscription. There is no `off` to learn.
      */
-    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void): () => void;
+    on<K extends keyof SessionEventMap>(
+        event: K,
+        handler: (detail: SessionEventMap[K]) => void,
+        options?: SessionListenOptions,
+    ): () => void;
+    /**
+     * Wait until every style change made so far is on the screen: settles in a task of its own,
+     * right after the frame that draws the last of it. Work that follows a write -- reading
+     * `styles.counts()` for a receipt, re-rendering a panel -- awaits this so it never holds back
+     * the frame that shows the change. With no frame coming (a hidden page, a stopped render loop,
+     * a session that draws nothing) it settles in the next task. Every `{ afterFrame: true }`
+     * listener has heard the events told before the call by the time it settles. Never rejects.
+     * @example
+     * ```ts
+     * await session.styles.update(id, { set: { "node.color": "red" } });
+     * await session.afterFrame();
+     * status.textContent = "Node color now red";
+     * ```
+     * @returns Settles as above.
+     */
+    afterFrame(): Promise<void>;
     /**
      * Release what this session owns: the accelerator it attached, the store it built, and every
      * run still in flight.

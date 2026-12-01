@@ -9,12 +9,13 @@
  * (test/helpers/frame-recorder.ts) in the frame's own task, which on WebGPU is the only time it can be read.
  *
  * Runs in the full run's graphty-element-gpu-loss shard. By hand: npx vitest run --project=gpu-loss
- * test/gpu-loss/landings-drawn.test.ts (VITE_FRAME_DUMP=1 prints each recording's first faulty frame as a PNG).
+ * test/gpu-loss/landings-drawn.test.ts (each recording's first faulty frame is logged as a PNG; VITE_FRAME_DUMP=all logs every frame).
  */
 
 import { assert, describe, it } from "vitest";
 
-import type { Graph } from "../../src/Graph";
+import { type Graph, renderManagerOf } from "../../src/Graph";
+import { dataManagerInternals } from "../../src/managers/DataManager";
 import {
     checkDrawnFrames,
     describeFrames,
@@ -133,10 +134,26 @@ describe("GPU landings as drawn", () => {
             const pairs = PAIRS.filter((pair) => !pair.includes("n0"));
             assert.strictEqual(session.data.snapshot().edgeCount, pairs.length, "n0's edges went with it");
             await landed(graph);
-            assertGoodFrames(
-                await checkDrawnFrames(graph, ids, pairs, 20),
-                `${String(maxInFlight)} in flight after a removal`,
+            // Counted by the landings drawn, not by how far they move a node: the removal only nudges an arrangement
+            // that has nearly settled, and the motion it sets off dies away within about twenty landings, so a frame
+            // drawing a landing may move no node 0.25 px (issue #10775). A landing copied over the wrong rows puts
+            // nodes on each other's places however little it moves them.
+            let published = layoutOf(graph).landedBatchesPublished;
+            let landingFrames = 0;
+            const drewLanding = (): boolean => {
+                const now = layoutOf(graph).landedBatchesPublished;
+                const drew = now > published;
+                published = now;
+                landingFrames += drew ? 1 : 0;
+                return drew;
+            };
+            const afterRemoval = await checkDrawnFrames(graph, ids, pairs, 20, { counts: drewLanding });
+            const what = `${String(maxInFlight)} in flight after a removal`;
+            assertGoodFrames(afterRemoval, what, 1);
+            assert.isAtLeast(
+                landingFrames,
                 20,
+                `${what}: frames drawing a new landing: ${describeFrames(afterRemoval)}`,
             );
             // undo stops the layout and puts back the arrangement the history holds (design/undo/undo-design.md
             // section 6.2): no batch in flight at the undo may land on the rows it brought back
@@ -180,7 +197,23 @@ describe("GPU landings as drawn", () => {
         await landed(graph);
         const copiedAfter = table.copies - copies;
         const uploadedAfter = table.positionUploads - uploads;
-        assertGoodFrames(await checkDrawnFrames(graph, [...IDS, "late"], PAIRS, 10), "after a node-only add", 10);
+        // Read in each frame, reported only for a faulty one (issue #10190): whether a resize drew the frame outside the
+        // loop (drawNow), which landing the row table and the position reads each hold, and the new row as it stands.
+        const { ticks } = renderManagerOf(graph);
+        // the data manager's own lookup, not the public snapshot, which would write the owed publish
+        const lateRow = dataManagerInternals.rowOf(graph.getDataManager(), "late");
+        const state = (): unknown => ({
+            drawnNow: ticks.drawnNow,
+            landings: layoutOf(graph).landingState,
+            copies: table.copies,
+            uploads: table.positionUploads,
+            late: { row: lateRow, ...table.rawRow(lateRow) },
+        });
+        assertGoodFrames(
+            await checkDrawnFrames(graph, [...IDS, "late"], PAIRS, 10, { state }),
+            "after a node-only add",
+            10,
+        );
         assert.isAtLeast(copiedAfter, 2, `landings copied after the add (uploads ${String(uploadedAfter)})`);
         assert.strictEqual(uploadedAfter, 0, "no landing went up by upload after the add");
     });

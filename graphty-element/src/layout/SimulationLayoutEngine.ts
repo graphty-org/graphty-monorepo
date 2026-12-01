@@ -75,7 +75,13 @@ import type { DrawnTarget } from "../render/RowTable";
 import { wholeGraph } from "../session/working/graphs";
 import { readCommunities, readRowCommunities, sameCommunities } from "./clusterForce";
 import { forceAtlas2MaxIterFor } from "./forceAtlas2Iterations";
-import { edgeEndsFollowNodes, type EdgePosition, LayoutEngine, type Position } from "./LayoutEngine";
+import {
+    edgeEndsAreNodeRows,
+    edgeEndsFollowNodes,
+    type EdgePosition,
+    LayoutEngine,
+    type Position,
+} from "./LayoutEngine";
 
 /**
  * Above this many nodes the automatic `iterationsPerStep` is raised, because a frame that
@@ -1095,6 +1101,22 @@ export class SimulationLayoutEngine extends LayoutEngine {
      */
     get landedBatches(): number {
         return this.#landed;
+    }
+
+    /**
+     * Which landing each reader holds now, for a test that finds a frame drawn from one landing while a position
+     * read answered another: the newest landed, the last published, the one last copied into the row table (-1 for
+     * none), and the one an owed publish answers position reads from (null when no publish is owed).
+     * @returns The landing counts.
+     * @internal
+     */
+    get landingState(): { landed: number; published: number; copied: number; owed: number | null } {
+        return {
+            landed: this.#landed,
+            published: this.#landedPublished,
+            copied: this.#copiedLanded,
+            owed: this.#owedTransform === null ? null : this.#owedLanded,
+        };
     }
 
     /**
@@ -3157,3 +3179,4 @@ export class SimulationLayoutEngine extends LayoutEngine {
 }
 
 edgeEndsFollowNodes(SimulationLayoutEngine);
+edgeEndsAreNodeRows(SimulationLayoutEngine);

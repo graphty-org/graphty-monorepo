@@ -26,7 +26,7 @@ import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
 import { blendsRows, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
-import { NodeMesh, styleOpacity } from "./NodeMesh";
+import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
 
@@ -79,6 +79,36 @@ const TO_BATCH = new Matrix();
 const SCALE = new Matrix();
 const WORLD = new Matrix();
 const OWN = new Matrix();
+
+/** The last few pairs {@link sameDeep} compared, and its answer for each. */
+const SAME_DEEP: { a: unknown; b: unknown; same: boolean }[] = [];
+/** How many pairs {@link SAME_DEEP} keeps: a row's paint compares its style, color, shape and border. */
+const SAME_DEEP_KEPT = 4;
+
+/**
+ * Deep equality of two parts of a paint, remembered for the last few pairs of objects. A restyle
+ * paints every row of a look from the same paint objects, so 50,000 rows ask the same few
+ * questions, and a deep compare per row was about 35 ms of a 50,000-node resize (issue #10557).
+ * A paint is not changed once made, so an answer for the same two objects stands.
+ * @param a - One part.
+ * @param b - The other.
+ * @returns True when they are deep-equal.
+ */
+function sameDeep(a: unknown, b: unknown): boolean {
+    if (a === b) {
+        return true;
+    }
+
+    const kept = SAME_DEEP.find((pair) => pair.a === a && pair.b === b);
+    if (kept !== undefined) {
+        return kept.same;
+    }
+
+    const same = isEqual(a, b);
+    SAME_DEEP.unshift({ a, b, same });
+    SAME_DEEP.length = Math.min(SAME_DEEP.length, SAME_DEEP_KEPT);
+    return same;
+}
 
 /** The rows a batch reads its places from. */
 interface RowPlaces {
@@ -176,8 +206,9 @@ export class NodeBatch {
      * @param rank - Where its source draws among the sources the batch draws, which the objects
      *   path draws one after another: a depth tie between two rows goes to the later draw.
      * @param matrix - Its matrix against its table place, 16 floats, in place of `scale`: a halo's stretch and lift.
+     * @param depth - Its scale along z, when not `scale`: a 2D view leaves the view's scale out of it.
      */
-    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>): void {
+    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>, depth = scale): void {
         let slot = this.slotOfRow(row);
         if (slot === NO_SLOT) {
             slot = this.slots;
@@ -226,10 +257,12 @@ export class NodeBatch {
             return;
         }
 
-        const matrices = this.matrices ?? (Math.fround(scale) === 1 ? undefined : this.scaleRows());
-        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale)) {
+        const unit = Math.fround(scale) === 1 && Math.fround(depth) === 1;
+        const matrices = this.matrices ?? (unit ? undefined : this.scaleRows());
+        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale, depth)) {
             matrices.fill(0, m, m + MATRIX_FLOATS);
-            matrices[m] = matrices[m + 5] = matrices[m + 10] = scale;
+            matrices[m] = matrices[m + 5] = scale;
+            matrices[m + 10] = depth;
             matrices[m + 15] = 1;
             this.matricesDirty = true;
         }
@@ -564,17 +597,20 @@ function backToFront(
 }
 
 /**
- * Whether a slot's matrix is a uniform scale alone.
+ * Whether a slot's matrix is a scale alone: `scale` across, `depth` along z.
  * @param matrices - The matrices.
  * @param m - Where the slot's starts.
  * @param scale - The scale.
+ * @param depth - The scale along z.
  * @returns True when it is.
  */
-function isScale(matrices: Float32Array, m: number, scale: number): boolean {
+function isScale(matrices: Float32Array, m: number, scale: number, depth = scale): boolean {
     const s = Math.fround(scale);
+    const d = Math.fround(depth);
     for (let i = 0; i < MATRIX_FLOATS; i++) {
-        // the diagonal is the scale, but for its last entry
-        const wanted = i % 5 === 0 ? s : 0;
+        // the diagonal is the scale, its depth entry the depth's, but for its last entry
+        const diagonal = i === 10 ? d : s;
+        const wanted = i % 5 === 0 ? diagonal : 0;
         if (matrices[m + i] !== (i === MATRIX_FLOATS - 1 ? 1 : wanted)) {
             return false;
         }
@@ -738,6 +774,14 @@ export class ColumnRow implements RowMeasure {
      * @returns 1.
      */
     get wholeScale(): number {
+        return 1;
+    }
+
+    /**
+     * As {@link ColumnRow.wholeScale}.
+     * @returns 1.
+     */
+    get wholeDepthScale(): number {
         return 1;
     }
 
@@ -906,7 +950,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The opacity.
      */
     get paintedOpacity(): number {
-        return styleOpacity(this.paint.style.texture);
+        return paintedBodyOpacity(this.paint.style);
     }
 
     /**
@@ -1299,7 +1343,14 @@ export class NodeBatches {
         }
 
         if (group.batched && !object) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
             this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
@@ -1358,6 +1409,15 @@ export class NodeBatches {
     }
 
     /**
+     * The rows drawn with no `Node` whose halo a batch draws, each with the batch mesh that draws it.
+     * @returns Row number and mesh pairs.
+     * @internal
+     */
+    haloMeshes(): [number, Mesh][] {
+        return [...this.haloRows].map(([row, batch]) => [row, batch.mesh]);
+    }
+
+    /**
      * Upload the halo batches written since the last flush.
      * @returns Whether one started or stopped drawing.
      */
@@ -1380,7 +1440,14 @@ export class NodeBatches {
     rescale(node: BatchRow): void {
         const group = this.groupOf(node);
         if (group?.batched === true && !this.objectRows.has(node)) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             this.dirty.add(group);
         }
     }
@@ -1468,8 +1535,8 @@ export class NodeBatches {
             !drawn.source.isDisposed() &&
             (drawn.paint.meshKey === paint.meshKey ||
                 (shaderPartOf(drawn.paint.meshKey) === shaderPartOf(paint.meshKey) &&
-                    isEqual(drawn.paint.style, paint.style) &&
-                    isEqual(drawn.paint.color, paint.color)))
+                    sameDeep(drawn.paint.style, paint.style) &&
+                    sameDeep(drawn.paint.color, paint.color)))
         );
     }
 
@@ -1525,8 +1592,8 @@ export class NodeBatches {
         if (
             had === undefined ||
             !sameSize(had, row) ||
-            !isEqual(had.paint.style.shape, paint.style.shape) ||
-            !isEqual(had.paint.style.border, paint.style.border)
+            !sameDeep(had.paint.style.shape, paint.style.shape) ||
+            !sameDeep(had.paint.style.border, paint.style.border)
         ) {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
             this.host.resized?.(index);
@@ -2037,7 +2104,14 @@ export class NodeBatches {
 
             rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
             for (const { node, group } of rows) {
-                family.batch.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+                family.batch.put(
+                    node.index,
+                    node.drawnInstanceColor,
+                    group.scale * node.wholeScale,
+                    group.rank,
+                    undefined,
+                    group.scale * node.wholeDepthScale,
+                );
             }
         }
 

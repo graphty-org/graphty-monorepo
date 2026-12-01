@@ -797,10 +797,9 @@ const labeledQuery = `query($owner: String!, $name: String!, $after: String, $la
     }
   }
 }`;
-const HELD_QUERY = LIST_QUERY.replace(
-    "labels(first: 30) { nodes { name } }",
-    `labels(first: 30) { nodes { name } } ${PAGE_TEXT}`,
-);
+// One comments selection, the larger: a second unaliased `comments(last: 10)` beside it is a GraphQL argument
+// conflict GitHub rejects (#10851). heldEntry reads the 30; skipReason's `stays owner's` check reads a superset of 10.
+const HELD_QUERY = LIST_QUERY.replace(`comments(last: 10) { nodes { ${TEXT} } }`, PAGE_TEXT);
 const OPEN_PR_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { number headRefName title body mergeable

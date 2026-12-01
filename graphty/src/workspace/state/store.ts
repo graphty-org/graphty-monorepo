@@ -508,6 +508,11 @@ export interface WorkspaceState {
      */
     readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
     /**
+     * The open condition cards of a Which nodes or Which edges row, in the reader's order, by its
+     * side and layer rows: a card with no value yet is in no layer's selector, so only this keeps it.
+     */
+    readonly conditionCards: Readonly<Record<string, readonly Card[]>>;
+    /**
      * Text typed in an open condition card and not yet committed (its number or date boxes, its
      * value search), by the card's place and key and what holds the text.
      */
@@ -692,6 +697,7 @@ export const ON_RELOAD = {
     assistantListing: "kept",
     findText: "kept",
     conditionCardsOpen: "kept",
+    conditionCards: "kept",
     conditionDrafts: "kept",
     stepDrafts: "kept",
     linksWhere: "kept",
@@ -867,6 +873,7 @@ const INITIAL: WorkspaceState = {
     assistantListing: false,
     findText: "",
     conditionCardsOpen: {},
+    conditionCards: {},
     conditionDrafts: {},
     stepDrafts: {},
     linksWhere: {},

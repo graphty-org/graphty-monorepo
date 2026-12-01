@@ -221,6 +221,34 @@ async function addCondition(region: HTMLElement, name: string): Promise<HTMLElem
     return waitFor(() => within(region).getByRole("group", { name: new RegExp(`^${name}(,|$)`) }));
 }
 
+/**
+ * Gives the open project's nodes a number score, a date joined and a category team, adds the layer
+ * Busy on every node, selects it and opens its Which nodes cards.
+ * @returns the Which nodes group.
+ */
+async function openWhichNodes(): Promise<HTMLElement> {
+    const { session } = await elementNow();
+    const ids = session.data.nodes().map((node) => node.id);
+    await session.data.updateNodes(
+        ids.map((id, at) => ({
+            id,
+            values: { score: at, joined: `${String(2000 + (at % 20))}-01-01`, team: `t${String(at % 12)}` },
+        })),
+    );
+    await session.data.setType({ kind: "node", name: "joined" }, "date");
+    await session.data.setType({ kind: "node", name: "team" }, "category");
+    await session.styles.add({
+        name: "Busy",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.color": "#d55e00" },
+    });
+    await session.styles.settled();
+    await selectWithTwin(session, "Busy");
+    await userEvent.click(page.getByRole("button", { name: /^Which nodes, / }));
+    return screen.findByRole("group", { name: "Which nodes" });
+}
+
 const LINKS = "source,target\nB1,B2\nB2,B3";
 /** Floors by badge, to join onto the people the links name. */
 const DEPTS = "badge,floor\nB1,1\nB2,2\nb3,3";
@@ -662,26 +690,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
         });
         it("reopens a layer's condition cards on the number, date and value search the reader typed", async () => {
             const before = await openAutosaved("Les Miserables");
-            const { session } = await elementNow();
-            const ids = session.data.nodes().map((node) => node.id);
-            await session.data.updateNodes(
-                ids.map((id, at) => ({
-                    id,
-                    values: { score: at, joined: `${String(2000 + (at % 20))}-01-01`, team: `t${String(at % 12)}` },
-                })),
-            );
-            await session.data.setType({ kind: "node", name: "joined" }, "date");
-            await session.data.setType({ kind: "node", name: "team" }, "category");
-            await session.styles.add({
-                name: "Busy",
-                target: "node",
-                selector: { match: "everything" },
-                set: { "node.color": "#d55e00" },
-            });
-            await session.styles.settled();
-            await selectWithTwin(session, "Busy");
-            await userEvent.click(page.getByRole("button", { name: /^Which nodes, / }));
-            const region = await screen.findByRole("group", { name: "Which nodes" });
+            const region = await openWhichNodes();
             await addCondition(region, "score");
             await addCondition(region, "joined");
             await addCondition(region, "team");
@@ -721,6 +730,24 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 within(card("team")).getByRole<HTMLInputElement>("textbox", { name: "Search team" }).value,
                 "t1",
             );
+            after.view.unmount();
+        });
+
+        it("reopens a layer's condition cards with the cards that have no value yet, in their order", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const region = await openWhichNodes();
+            // Neither card is given a value, so neither is written to the layer.
+            await addCondition(region, "joined");
+            await addCondition(region, "score");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole("group", { name: "Which nodes" });
+            // Both cards, in the order they were added: joined, then score.
+            await waitFor(() => {
+                const cards = within(back).getAllByRole("group", { name: /^(joined|score)(,|$)/ });
+                assert.lengthOf(cards, 2);
+                assert.strictEqual(cards[0], within(back).getByRole("group", { name: /^joined(,|$)/ }));
+            });
             after.view.unmount();
         });
 

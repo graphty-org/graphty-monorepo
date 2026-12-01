@@ -178,6 +178,15 @@ function antialiasFromAttribute(value: string | null): Antialias {
 }
 
 /**
+ * A size threshold attribute's value: a count, or no attribute for none.
+ * @param value - The attribute, or null when there is none.
+ * @returns The count, or undefined.
+ */
+function sizeThresholdFromAttribute(value: string | null): number | undefined {
+    return value === null ? undefined : Number(value);
+}
+
+/**
  * The `preserve-drawing-buffer` attribute's value: only `"false"` turns it off, and no attribute
  * leaves it on.
  * @param value - The attribute, or null when there is none.
@@ -7476,6 +7485,8 @@ export class Graphty extends LitElement {
      * `"batched"` needs WebGL2 or WebGPU. On a WebGL1 context every node is drawn as an object, as
      * under `"objects"`: `rowCounts.batchedNodes` stays 0, and `limits` are not in force
      * (`W_LIMITS_IGNORED`).
+     *
+     * To switch to `"batched"` by graph size, set `batchedAboveNodes`.
      * @returns The path asked for.
      * @example
      * ```html
@@ -7503,6 +7514,72 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * The node count above which the element draws on renderPath `"batched"` by itself, or
+     * undefined (the default) for never. Past it, `renderPath` becomes `"batched"` before the nodes
+     * that cross it are stored, whether they arrive in one write or over many; it does not go back
+     * when the graph shrinks, which draws the same picture. Set `renderPath` yourself to leave it.
+     * @returns The threshold.
+     * @example
+     * ```html
+     * <graphty-element batched-above-nodes="10000"></graphty-element>
+     * ```
+     */
+    @property({ attribute: "batched-above-nodes", converter: { fromAttribute: sizeThresholdFromAttribute } })
+    get batchedAboveNodes(): number | undefined {
+        return this.#graph.batchedAboveNodes;
+    }
+    /**
+     * Sets the node threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    set batchedAboveNodes(value: number | undefined) {
+        const oldValue = this.#graph.batchedAboveNodes;
+
+        try {
+            this.#graph.setBatchedAboveNodes(value);
+        } catch (error) {
+            elementLogger.error(
+                `${error instanceof Error ? error.message : String(error)}. Keeping ${String(oldValue)}.`,
+            );
+            return;
+        }
+
+        this.requestUpdate("batchedAboveNodes", oldValue);
+    }
+
+    /**
+     * The edge count above which an `antialias` of `true` draws as `"at-rest"`, or undefined (the
+     * default) for never. Followed every frame, both ways: while the graph holds more edges,
+     * `antialias` reads `"at-rest"`, and `true` again once it holds no more than this. Any other
+     * `antialias` setting is left as it is.
+     * @returns The threshold.
+     * @example
+     * ```html
+     * <graphty-element at-rest-above-edges="100000"></graphty-element>
+     * ```
+     */
+    @property({ attribute: "at-rest-above-edges", converter: { fromAttribute: sizeThresholdFromAttribute } })
+    get atRestAboveEdges(): number | undefined {
+        return this.#graph.atRestAboveEdges;
+    }
+    /**
+     * Sets the edge threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    set atRestAboveEdges(value: number | undefined) {
+        const oldValue = this.#graph.atRestAboveEdges;
+
+        try {
+            this.#graph.setAtRestAboveEdges(value);
+        } catch (error) {
+            elementLogger.error(
+                `${error instanceof Error ? error.message : String(error)}. Keeping ${String(oldValue)}.`,
+            );
+            return;
+        }
+
+        this.requestUpdate("atRestAboveEdges", oldValue);
+    }
+
+    /**
      * Whether the canvas is drawn with multisampling (4x), which smooths the edges of lines and
      * nodes. `false` turns it off: harder edges, and faster frames when there are very many edges.
      * Nothing else about the picture changes. Under renderPath "batched" it also draws plain straight
@@ -7527,6 +7604,9 @@ export class Graphty extends LitElement {
      * an element built with `true` or `"at-rest"` switches between those two at any time; any
      * other change takes effect only on a new element and raises the warning `W_ANTIALIAS_LATE`,
      * as a `graphty-warning` event.
+     *
+     * With `atRestAboveEdges` set, a `true` reads and draws as `"at-rest"` while the graph holds
+     * more edges than that.
      * @experimental cosmograph
      * @example
      * ```html

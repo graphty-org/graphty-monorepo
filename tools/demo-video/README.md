@@ -19,12 +19,13 @@ Everything generated goes to `tmp/demo-video/` in the main checkout (never into 
 From the repository root:
 
 ```bash
-# the app the clips film is the recording build (below); DEMO_DIST=<dist> films another
+# the app the clips film is this checkout's graphty/dist (below); DEMO_DIST=<dist> films another
 node tools/demo-video/record.mjs --list                    # every clip
 node tools/demo-video/record.mjs --only find-groups        # record clips (--chapter 2, --all)
 node tools/demo-video/frames.mjs find-groups               # a frame every 0.5 s + sheet.jpg, to check a take
 node tools/demo-video/assemble.mjs tools/demo-video/cuts/tour.json    # tour.mp4 (also highlight.json, proof.json)
 node --test tools/demo-video/lib/path.test.mjs             # self-check of the mouse and typing math
+node --test tools/demo-video/lib/chapters.test.mjs         # chapter names held long enough to read, numbered by place
 node tools/demo-video/data/make-data.mjs                   # re-make the prepared files from the sample
 node tools/demo-video/data/round2/make-fraud.mjs           # the bank, transfers.csv, watchlist.csv
 node tools/demo-video/data/round2/export-from-app.mjs      # alzheimer-network.gexf, by the app's own Export
@@ -32,24 +33,8 @@ node tools/demo-video/data/round2/export-from-app.mjs      # alzheimer-network.g
 
 ## The recording build
 
-Round 2 films a throwaway build, not this worktree's `graphty/dist`: `origin/master` with the
-in-flight app fixes the video needs merged in, in the worktree `.worktrees/demo-video-rec-build`
-(branch `demo-video/rec-build`, never pushed). `round2.json`'s `dist` points the recorder at it
-(relative to the main checkout); `DEMO_DIST` overrides it, and the experiment list is read from the
-checkout the build came from. Built 2026-11-20 from master 297f793668 with these merged:
-`fix/9223-2d-edges` (2D edges vanish after a 2D/3D switch with cosmograph on),
-`fix/9222-edges-follow-glide` (plain edges jump ahead of nodes during a layout glide),
-`fix/9224-table-last-column` (the table's last column pushed far right),
-`fix/9226-selection-hides-nodes-2d` (selecting a node in 2D hides nodes). To refresh it:
-
-```bash
-git -C .worktrees/demo-video-rec-build fetch origin
-git -C .worktrees/demo-video-rec-build merge --no-edit origin/master origin/fix/<branch> ...
-cd .worktrees/demo-video-rec-build && ../../tools/low-priority.sh pnpm install --frozen-lockfile \
-  && ../../tools/low-priority.sh pnpm exec nx run graphty:build
-```
-
-Once those fixes are on master, a plain master build does the same job.
+The clips film this checkout's `graphty/dist` (`pnpm exec nx run graphty:build`); `DEMO_DIST`
+films another build, and the experiment list is read from the checkout the build came from.
 
 `record.mjs` and `assemble.mjs` run themselves inside a recording slot (a lock under
 `tmp/demo-video/rec-slots`) and the machine's browser gate, on the NVIDIA card; they refuse to run
@@ -250,9 +235,11 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
 
 `marker` makes a chapter mark (mp4 chapters and the chapter list). `chapter` (`number`, `title`,
 optional `sub`; no `number` for "And more") adds a card over the blurred first frame of the section.
-A section's `name` (`number`, `title`, optional `subtitle`, a second line under the large name only, and optional `bigSeconds`, default 2) shows the chapter's name
-without a card: large in the lower third over the section's first part for `bigSeconds`, then small
-at the top right of the caption band (above any tag) for the rest of the section.
+A section's `name` (`title`, optional `subtitle`, a second line under the large name only, and optional `bigSeconds`) shows the chapter's name
+without a card: large in the lower third from the section's start for as long as a chapter card would
+hold it (its reading time, at least 4 s; `bigSeconds` can only lengthen that), over as many parts as
+that takes, then small at the top right of the caption band (above any tag) for the rest of the
+section. Names are numbered by their place in the cut; a `number` that disagrees stops the build.
 Cards hold `1.0 s + 0.33 s a word + 0.8 s` at full opacity (a web address counts three words), with
 the two crossfades on top: a chapter card at least 4 s, the title 3-3.4 s (it follows the cold open),
 the end card 6 s; a chapter's `short: true` makes a 2 s mini card (the highlight's change of

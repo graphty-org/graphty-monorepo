@@ -44,16 +44,6 @@ export async function styled(h, { size = true } = {}) {
 }
 
 /**
- * Main menu, then one of its items.
- * @param page - the Playwright page
- * @param item - the menu item's name
- */
-export async function mainMenu(page, item) {
-    await page.getByRole("button", { name: "Main menu" }).click();
-    await page.getByRole("menuitem", { name: item, exact: true }).click();
-}
-
-/**
  * Views, Save camera, renamed; its card folded so the list stays short. Leaves the Views place open.
  * @param page - the Playwright page
  * @param name - the camera's name

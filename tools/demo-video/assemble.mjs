@@ -22,7 +22,7 @@
  *                                         "duck"?: [ { "at" | "onBeat", "seconds", "gain"? } ] },
  *     "bpm"?, "offset"?, "sfx"?: [ { "file", "at" | "onBeat", "gain"? } ],
  *     "sections": [ { "marker": "Intro" | null, "chapter": { "number": 1, "title": "...", "seconds": 2 }?,
- *                     "name": { "number"?: 1, "title": "...", "subtitle"?: "<second line, large name only>", "bigSeconds"?: 2 }?,
+ *                     "name": { "title": "...", "subtitle"?: "<second line, large name only>", "bigSeconds"?: 5 }?,
  *                     "items": [ { "clip": "<id>", "seconds": 5?, "caption": "<used if not recorded>"?,
  *                                  "ramp": [[t | [mark, s], speed], ...]?, "to": [mark, s]?, "onBeat": n?, "sfx": [ { "file", "at"?, "gain"? } ]? }
  *                              | { "card": "title" | "end" | "placeholder", "seconds": 3, ...card fields } ] } ] }
@@ -31,6 +31,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { basename, join, resolve } from "node:path";
 
 import { FPS, mkdirp, OUT } from "./lib/env.mjs";
+import { bigNameFade, nameHoldSeconds, numberNames, readingSeconds } from "./lib/chapters.mjs";
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
 import { cutProblems } from "./lib/cut-rules.mjs";
@@ -60,6 +61,7 @@ gated(); // cards and captions are drawn by a (gated) browser
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
 const broken = cutProblems(cut, await allClips());
 if (broken.length) throw new Error(`the cut breaks the clip rules (lib/cut-rules.mjs):\n  ${broken.join("\n  ")}`);
+cut.sections = numberNames(cut.sections);
 // every length and cut point is a whole number of frames, so chapter marks never drift
 const toFrames = (sec) => Math.round(sec * FPS);
 const snap = (sec) => toFrames(sec) / FPS;
@@ -127,10 +129,8 @@ function cardSeconds(kind, item) {
         ...(item.lines ?? []),
         ...(item.laterLines ?? []),
     ].join(" ");
-    const words = text.split(/\s+/).filter((w) => /\w/.test(w));
-    const count = words.length + 2 * words.filter((w) => /\w\.\w{2,}/.test(w)).length;
     const later = item.laterLines?.length ? (item.laterSec ?? 1.5) : 0;
-    const read = item.short ? 2 : Math.max(1 + 0.33 * count + 0.8 + later, CARD_FLOOR[kind]);
+    const read = item.short ? 2 : Math.max(readingSeconds(text) + later, CARD_FLOOR[kind]);
     // `hold`: seconds at full opacity, set by the cut (a title cut to the music), instead of the reading time
     const full = item.hold ?? Math.min(read, CARD_CAP[kind] ?? Infinity);
     return snap(Math.max(full + 2 * XF, item.seconds ?? 0));
@@ -745,24 +745,27 @@ async function overFrame(frame, card, seconds, later = null, blur = true) {
 }
 
 /**
- * A section's `name` laid over a part: large over the section's first part for `bigSeconds` (2),
- * then small at the top right for the rest of the section (no full-screen chapter card).
+ * A section's `name` laid over a part: large from the section's start for its reading time (at
+ * least 4 s, however short the first part: it stays up over the parts after it), then small at the
+ * top right for the rest of the section (no full-screen chapter card).
  * @param part - the part ({ file, seconds, ... })
- * @param name - { number?, title, bigSeconds? }
- * @param first - true for the section's first part
+ * @param name - { number, title, subtitle?, bigSeconds? }
+ * @param offset - when this part starts, s after the section's first part starts
  * @returns the part, its file replaced
  */
-async function withName(part, name, first) {
+async function withName(part, name, offset) {
     const small = await png("chapterName", { ...name, big: false }, next("png"));
     const loop = (f) => ["-loop", "1", "-framerate", String(FPS), "-i", f];
-    const bigSec = Math.min(name.bigSeconds ?? 2, part.seconds - 0.4);
+    const fade = bigNameFade(nameHoldSeconds(name), offset);
     let graph;
     let inputs = [...loop(small)];
-    if (first) {
+    if (fade) {
+        const st = fade.st.toFixed(3);
+        const d = fade.d.toFixed(3);
         inputs = [...inputs, ...loop(await png("chapterName", { ...name, big: true }, next("png")))];
         graph =
-            `[1]format=rgba,fade=in:st=${(bigSec - 0.4).toFixed(3)}:d=0.4:alpha=1[s];` +
-            `[2]format=rgba,fade=out:st=${(bigSec - 0.4).toFixed(3)}:d=0.4:alpha=1[b];` +
+            `[1]format=rgba,fade=in:st=${st}:d=${d}:alpha=1[s];` +
+            `[2]format=rgba,fade=out:st=${st}:d=${d}:alpha=1[b];` +
             "[0][s]overlay=format=auto[a];[a][b]overlay=format=auto,format=yuv420p";
     } else graph = "[0][1]overlay=format=auto,format=yuv420p";
     const mp4 = next("mp4");
@@ -857,7 +860,13 @@ for (const section of cut.sections) {
         playhead += items.at(-1).seconds - XF;
     }
     // `name`: the chapter's name over its footage instead of a chapter card
-    if (section.name) for (const [i, p] of items.entries()) items[i] = await withName(p, section.name, i === 0);
+    if (section.name) {
+        let offset = 0;
+        for (const [i, p] of items.entries()) {
+            items[i] = await withName(p, section.name, offset);
+            offset += p.seconds - (items[i + 1]?.cut ? 0 : XF);
+        }
+    }
     const head = section.chapter ? [await chapterSegment(section.chapter, items[0])] : [];
     if (section.marker) marks.push({ title: section.marker, index: segments.length });
     segments.push(...head, ...items);

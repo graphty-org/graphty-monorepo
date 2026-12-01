@@ -30,29 +30,5 @@ export async function stage(h) {
     await h.app.settled();
 }
 
-/**
- * Names on the canvas: a Label (the node's name, size 110) on each given style layer, set through the
- * Style panel (setup only), then the Everything layer back in the inspector.
- * @param h - the hand
- * @param layers - style layer names, e.g. ["Hovered", "Selected"]
- */
-export async function labelNames(h, layers) {
-    const { page } = h;
-    for (const layer of layers) {
-        await page.getByRole("treeitem", { name: new RegExp(`^${layer},`) }).click();
-        await page.getByRole("button", { name: "Add to node text" }).click();
-        await page.getByRole("menuitem", { name: "Label" }).click();
-        await page.getByRole("dialog", { name: "Label" }).getByRole("option", { name: "name", exact: true }).click();
-        await page.getByRole("button", { name: "Node text settings" }).click();
-        const text = page.getByRole("dialog", { name: "Node text" });
-        await text.getByRole("button", { name: "Add node label size" }).click();
-        await text.getByRole("spinbutton", { name: "Node label size" }).fill("110");
-        await text.getByRole("spinbutton", { name: "Node label size" }).press("Enter");
-        await page.getByRole("button", { name: "Close Node text" }).click();
-        await text.waitFor({ state: "hidden" });
-    }
-    await page.getByRole("treeitem", { name: /^Everything,/ }).click();
-}
-
 // nodeBox and analyze are round 2's (analyze here is runAnalysis: it does not wait for a settle)
 export { nodeBox, runAnalysis as analyze } from "../r2-1-fraud-ring/bank.js";

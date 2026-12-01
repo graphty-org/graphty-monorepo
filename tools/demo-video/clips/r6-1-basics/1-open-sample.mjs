@@ -6,7 +6,7 @@ export default {
     id: "basics-open-sample",
     forceOnCamera: "Les Miserables", // the sample opens into its force layout and settles on camera (lib/cut-rules.mjs)
     ...BASICS_CLIP,
-    caption: "Open a network and see its shape",
+    caption: "Open a network and see what stands out",
     async setup(h) {
         const { page } = h;
         await page.getByRole("button", { name: "Samples", exact: true }).click();

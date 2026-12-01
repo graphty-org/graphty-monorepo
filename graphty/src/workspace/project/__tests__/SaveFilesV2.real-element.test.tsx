@@ -360,3 +360,32 @@ describe("version 2 save files, a style file on other data", () => {
         });
     });
 });
+
+describe("version 2 save files, a recipe file on new data", () => {
+    it("applies a saved recipe's runs to the open data when the reader asks", async () => {
+        const { session } = await openSample();
+        await session.runs.start("degree", undefined, { as: "lab__deg", style: false });
+        await waitFor(() => {
+            assert.isDefined(session.runs.get("lab__deg"));
+        });
+        const { text } = await session.project.save({
+            format: 2,
+            sections: ["recipe"],
+            form: "section",
+            markSaved: false,
+        });
+        await session.undo();
+        await waitFor(() => {
+            assert.isUndefined(session.runs.get("lab__deg"), "the run is gone before the recipe opens");
+        });
+
+        await commands.chooseNextFile("steps.graphty-recipe.json", "application/json", text);
+        await userEvent.keyboard("{Control>}o{/Control}");
+        const add = await screen.findByRole("dialog", { name: "Add steps.graphty-recipe.json" });
+        await userEvent.click(page.elementLocator(add).getByRole("switch", { name: "Apply recipe to this data" }));
+        await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add recipe", exact: true }));
+        await waitFor(() => {
+            assert.isDefined(session.runs.get("lab__deg"), "the recipe's run ran on the open data");
+        });
+    });
+});

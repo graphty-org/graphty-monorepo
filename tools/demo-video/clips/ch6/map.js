@@ -108,53 +108,6 @@ export async function onMap(h, { map, flat = false } = {}) {
 }
 
 /**
- * A full-viewport picture of the page, never clipped: a clipped Page.captureScreenshot makes
- * Chromium lay the page out again for the clip, and the screencast films that relaid page (the side
- * panels vanish for a few frames).
- * @param cdp - a CDP session on the page
- * @returns the decoded PNG
- */
-async function viewport(cdp) {
-    const { PNG } = await import("pngjs");
-    const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
-    return PNG.sync.read(Buffer.from(data, "base64"));
-}
-
-/**
- * Wait until the graph shows on the canvas: inside the canvas's box, well over a thousand sampled
- * pixels are unlike its corner (the empty background). A condition a viewer can see, not a clock.
- * @param page - the Playwright page
- */
-export async function drawn(page) {
-    const canvas = page.getByRole("region", { name: "Graph drawing" });
-    const cdp = await page.context().newCDPSession(page);
-    try {
-        for (;;) {
-            const b = await canvas.boundingBox();
-            const png = await viewport(cdp);
-            const at = (x, y) => (Math.round(y) * png.width + Math.round(x)) * 4;
-            const px = png.data;
-            const c = at(b.x + 4, b.y + 4);
-            let unlike = 0;
-            for (let y = b.y; y < b.y + b.height; y += 10) {
-                for (let x = b.x; x < b.x + b.width; x += 10) {
-                    const i = at(x, y);
-                    if (
-                        Math.abs(px[i] - px[c]) + Math.abs(px[i + 1] - px[c + 1]) + Math.abs(px[i + 2] - px[c + 2]) >
-                        60
-                    )
-                        unlike++;
-                }
-            }
-            if (unlike > 1500) return; // more than the toolbar and a notice can make
-            await page.evaluate(() => new Promise((ok) => globalThis.requestAnimationFrame(() => ok())));
-        }
-    } finally {
-        await cdp.detach();
-    }
-}
-
-/**
  * Wait until the whole page stops changing: three full-viewport pictures 20 frames apart are the same
  * (a base map's tiles have all come in). Safe while recording: the pictures are never clipped.
  * Keep the hand still meanwhile; its cursor is in the picture.

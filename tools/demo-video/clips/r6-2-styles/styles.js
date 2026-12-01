@@ -5,8 +5,6 @@
 import { closeToasts, nodeBox, runAnalysis } from "../r2-1-fraud-ring/bank.js";
 import { fitWide, labelPixels } from "../r2-2-alzheimer/alz.js";
 
-export { fitWide } from "../r2-2-alzheimer/alz.js";
-
 /** Every chapter 2 and 3 clip on Les Miserables. */
 export const STYLES_CLIP = { chapter: 2, dataset: "Les Miserables" };
 
@@ -44,7 +42,7 @@ export const inspector = (page) => page.getByRole("complementary", { name: "Insp
  * @param layer - the layer's name ("Everything", "Group 1")
  * @param kind - "Node" or "Edge"
  */
-export async function onLayer(h, layer, kind = "Node") {
+async function onLayer(h, layer, kind = "Node") {
     const { page } = h;
     await page.getByRole("treeitem", { name: new RegExp(`^${layer}, `) }).click();
     await inspector(page).getByRole("tab", { name: "Style" }).click();
@@ -142,7 +140,7 @@ export async function withLabels(h) {
  * Where the color clip ends: Everything's node color follows the Louvain community.
  * @param h - the hand
  */
-export async function withColor(h) {
+async function withColor(h) {
     const { page } = h;
     await withLabels(h);
     await inspector(page).getByRole("button", { name: "Node color by attribute" }).click();
@@ -161,7 +159,7 @@ export async function withColor(h) {
  * color each community the same as Everything's Louvain palette.
  * @param h - the hand
  */
-export async function louvainOpen(h) {
+async function louvainOpen(h) {
     const { page } = h;
     await page.getByRole("button", { name: "Show Louvain", exact: true }).click();
     await page.getByRole("treeitem", { name: /^Louvain, / }).click();
@@ -193,7 +191,7 @@ export async function groupShape(h) {
  * the inspector back on Everything.
  * @param h - the hand
  */
-export async function withHexagons(h) {
+async function withHexagons(h) {
     const { page } = h;
     await groupShape(h);
     await inspector(page)
@@ -223,7 +221,7 @@ export async function withShapes(h) {
  * Everything; still in 2D.
  * @param h - the hand
  */
-export async function withSpheres(h) {
+async function withSpheres(h) {
     const { page } = h;
     await withShapes(h);
     await inspector(page)
@@ -237,7 +235,7 @@ export async function withSpheres(h) {
  * Where the 3D shapes clip ends: spheres, and the largest community torus knots.
  * @param h - the hand
  */
-export async function withShapes3D(h) {
+async function withShapes3D(h) {
     const { page } = h;
     await withSpheres(h);
     await onLayer(h, "Group 1");
@@ -267,7 +265,7 @@ export async function edgesReady(h) {
  * @param words - what to type in the picker's search
  * @param option - the pattern ("Dashed")
  */
-export async function edgePattern(h, words, option) {
+async function edgePattern(h, words, option) {
     await inspector(h.page)
         .getByRole("button", { name: /^Edge pattern, / })
         .click();
@@ -280,7 +278,7 @@ export async function edgePattern(h, words, option) {
  * @param h - the hand
  * @param arrow - the end's option name
  */
-export async function arrowEnds(h, arrow) {
+async function arrowEnds(h, arrow) {
     const { page } = h;
     await inspector(page).getByRole("button", { name: "Edge ends settings" }).click();
     const ends = page.getByRole("dialog", { name: "Edge ends" });

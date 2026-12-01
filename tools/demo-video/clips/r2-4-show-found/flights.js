@@ -26,21 +26,3 @@ export async function flightsMap(h) {
     await page.mouse.wheel(0, -100);
     await h.app.settled();
 }
-
-/**
- * Where clip 4.2 ends: Path between... from Sydney to Keflavik, found (setup only).
- * @param h - the hand
- */
-export async function sydneyToKeflavik(h) {
-    const { page } = h;
-    await page.keyboard.press("p");
-    const form = page.getByRole("form", { name: "Shortest path" });
-    await form.waitFor();
-    await page.keyboard.type("Sydney");
-    await form.getByRole("option", { name: /^Sydney Kingsford Smith/ }).click();
-    await page.keyboard.type("Keflavik");
-    await form.getByRole("option", { name: /^Keflavik International/ }).click();
-    await form.getByRole("button", { name: "Find path" }).click();
-    await page.getByRole("treeitem", { name: /^Shortest path, / }).waitFor();
-    await h.app.settled();
-}

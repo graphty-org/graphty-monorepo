@@ -20,10 +20,10 @@ export const BIG_CLIP = { chapter: 5 };
  * network is still a ball; LinLog mode with more iterations pulls the protein complexes apart, as
  * Gephi users run it.
  */
-export const FA2 = { numbers: { "Max iterations": 1000 }, checks: ["LinLog mode"] };
+const FA2 = { numbers: { "Max iterations": 1000 }, checks: ["LinLog mode"] };
 
 /** Wheel notches in from Fit (none: Fit frames the LinLog drawing well). */
-export const ZOOM_IN = 0;
+const ZOOM_IN = 0;
 
 /** Where the hand rests: the canvas's empty lower right, off the network. */
 export const REST = { x: 1460, y: 900, width: 100, height: 60 };

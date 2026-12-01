@@ -1,9 +1,10 @@
 import { Popout, PopoutManager } from "@graphty/compact-mantine";
 import type { DataIssue } from "@graphty/graphty-element/session";
 import { TextInput, Tooltip, VisuallyHidden } from "@mantine/core";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { issueLabel, rolePill, type TableColumnChoice } from "./columns";
 import { TYPE_ICONS } from "./typeIcons";
 
@@ -78,7 +79,12 @@ export function RenamePopover({
     name,
     onDone,
 }: Readonly<{ name: string; onDone: (name: string | null) => void }>): React.JSX.Element {
-    const [text, setText] = useState(name);
+    // Kept while the pop-over is open, so a reload reopens it on the name being typed.
+    const [kept, keep] = useKeptEntry("textDrafts", "dock:rename:words");
+    const text = kept?.words ?? name;
+    const setText = (words: string): void => {
+        keep({ words });
+    };
     const input = useRef<HTMLInputElement>(null);
     const anchor = useRef<HTMLSpanElement>(null);
     // Focused once the menu that opened it has closed and handed focus back to its header, so the

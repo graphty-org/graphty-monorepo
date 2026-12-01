@@ -49,6 +49,7 @@ import type { KeptCustomModel } from "../style/CustomModelDialog";
 import type { KeptGroupList } from "../style/Groups";
 import type { DataBinding, KeptBulk } from "../style/row";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
+import type { KeptArrangement } from "../table/TableDock";
 
 /**
  * How the open project was opened, when opening it again gives the same project: one of the app's
@@ -218,6 +219,12 @@ export interface WorkspaceState {
      * is closed, and set by whatever opens the dock on a table (the Data place's source rows).
      */
     readonly dockTab: string;
+    /**
+     * The reader's arrangement of the table dock, kept while it is closed: each table's sort,
+     * column order and hidden keys and results, the members chip, Shown / All, and the issue its
+     * rows are narrowed to.
+     */
+    readonly dockArrangement: KeptArrangement;
     /**
      * A table column to bring into view once the dock shows it (`a:<attribute>`), set by Show in
      * table and cleared by the dock; null when none is asked for.
@@ -538,7 +545,8 @@ export interface WorkspaceState {
      * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
      * so far, and whether its settings are open. Also the words typed and not yet written in a
      * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
-     * field (`field:<channel>:<field name>`).
+     * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
+     * its id as `typing`) with the name typed so far (`dock:rename:words`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
@@ -690,6 +698,7 @@ export const ON_RELOAD = {
     dockOpen: "kept",
     timeSpeed: "kept",
     dockTab: "kept",
+    dockArrangement: "kept",
     dockColumn: "fresh: request: a one-time request the dock clears",
     dockIssue: "fresh: request: a one-time request the dock clears",
     dockRows: "fresh: request: a one-time request the dock clears",
@@ -870,6 +879,14 @@ const INITIAL: WorkspaceState = {
     dockOpen: false,
     timeSpeed: 1,
     dockTab: "nodes",
+    dockArrangement: {
+        views: {
+            node: { hidden: [], order: [], sort: null, issue: null },
+            edge: { hidden: [], order: [], sort: null, issue: null },
+        },
+        members: null,
+        all: false,
+    },
     dockColumn: null,
     dockIssue: null,
     dockRows: null,

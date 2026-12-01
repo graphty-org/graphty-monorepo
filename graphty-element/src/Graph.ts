@@ -18,9 +18,9 @@ import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { Observable } from "@babylonjs/core/Misc/observable.js";
-import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import type { WebXRDefaultExperience } from "@babylonjs/core/XR/webXRDefaultExperience.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
@@ -421,7 +421,14 @@ import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
 import { TextureCache } from "./models/TextureCache";
-import { keepNodeMeshForDimension, Node, type NodeIdType, nodeInternals, releaseNodeMesh } from "./Node";
+import {
+    keepNodeMeshForDimension,
+    Node,
+    type NodeIdType,
+    nodeInternals,
+    releaseNodeMesh,
+    SELECTION_HALO_MESH,
+} from "./Node";
 import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
 import { NodeIdTarget } from "./render/NodeIdTarget";
@@ -2140,13 +2147,7 @@ export class Graph implements GraphContext {
                 autoZoomToFit: true,
             },
         );
-        // While the list of what is drawn is frozen nothing moves, so a pick on the "objects" path, which keeps no row
-        // table, reads the nodes from a table made once per freeze instead of every node's mesh (issue #10128).
-        useFrozenRows(this.scene, {
-            epoch: () => this.updateManager.frozenListEpoch(),
-            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
-            root: () => this.renderManager.graphRoot,
-        });
+        this.#tellPicksTheRows();
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
         // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
         this.updateManager.fitAnnotations = () => {
@@ -2169,6 +2170,15 @@ export class Graph implements GraphContext {
             fenced: () => this.renderManager.fencedFrames(),
             finished: (frame) => this.renderManager.gpuFinishedFrame(frame),
         };
+        // Under antialias "at-rest" the finished picture is first drawn fast and multisampled a tick
+        // or two later: a wait for the final picture waits for that frame (issue #10687). `wait`
+        // scope, so the loop's own rest, which draws that frame, does not wait for itself.
+        this.updateManager.pending.watch(
+            "antialias",
+            "the multisampled frame a still scene rests on has not been drawn",
+            () => this.renderManager.smoothFrameOwed(),
+            "wait",
+        );
         this.layoutManager.drawArrivedPaint = () => {
             this.#notingAppliedPaint(() => {
                 this.updateManager.drawArrivedPaint();
@@ -3085,6 +3095,7 @@ export class Graph implements GraphContext {
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
         this.#notePaintDrawnOnFrames();
+        this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
         this.camera.setViewInsets(this.#viewInsets);
@@ -3127,6 +3138,26 @@ export class Graph implements GraphContext {
             drawing: true,
             layoutDevice: this.layoutDeviceFor(opened.sharesDevice),
         };
+    }
+
+    /**
+     * Tell the scene's picks this graph's nodes: while the list of what is drawn is frozen nothing moves, so a pick on
+     * the "objects" path, which keeps no row table, reads the nodes from a table made once per freeze instead of every
+     * node's mesh (issue #10128); and a still pointer's hover check names a batched row's node from them. Called again
+     * for the scene WebGPU opens: without it a still pointer there hovered nothing over every row (issue #10810).
+     */
+    #tellPicksTheRows(): void {
+        useFrozenRows(this.scene, {
+            epoch: () => this.updateManager.frozenListEpoch(),
+            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
+            root: () => this.renderManager.graphRoot,
+            positions: () => {
+                const lane = this.dataManager[WRITABLE_LANE];
+                return lane.view(lane.count);
+            },
+            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
+            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+        });
     }
 
     /**
@@ -7214,12 +7245,8 @@ export class Graph implements GraphContext {
             return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
-        this.scene.setRenderingOrder(
-            0,
-            opaque,
-            opaque,
-            mapped ? byRank((a, b) => RenderingGroup.defaultTransparentSortCompare(a, b)) : null,
-        );
+        const transparent = transparentOrder(this.scene);
+        this.scene.setRenderingOrder(0, opaque, opaque, mapped ? byRank(transparent) : transparent);
         this.renderManager.requestFrame();
     }
 
@@ -11264,8 +11291,12 @@ export class Graph implements GraphContext {
 
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             for (const row of unbuilt) {
+                // A row its style hides is unpainted, not unpainted yet: it has no extent to measure, and building
+                // its `Node` turned the whole batched graph into objects on the first fit after hiding a layer (#10639).
+                // The note of it is written only when a frame paints the row, so it is checked against the paint now:
+                // a row shown again, or a new row at a hidden row's number, is measured until its frame comes.
                 const id =
-                    batches?.columnRowOf(row) === undefined
+                    batches?.columnRowOf(row) === undefined && !this.#hiddenByStyleNow(row)
                         ? dataManagerInternals.unbuiltAt(this.dataManager, row)
                         : undefined;
                 const node = id === undefined ? undefined : dataManagerInternals.buildRow(this.dataManager, id);
@@ -11276,6 +11307,15 @@ export class Graph implements GraphContext {
         });
 
         return nodes;
+    }
+
+    /**
+     * Whether a row is hidden by its style both as last painted and as its paint now reads.
+     * @param row - The node row.
+     * @returns True when it is.
+     */
+    #hiddenByStyleNow(row: number): boolean {
+        return this.updateManager.rowHiddenByStyle(row) && this.stylePainter.nodePaint(row)?.style.visible === false;
     }
 
     /**
@@ -13081,4 +13121,43 @@ function tourRefusal(problem: CodedFact): GraphtyError {
         source: "view",
         details: { ...problem.params },
     });
+}
+
+/**
+ * Babylon's order for blended meshes -- alpha index, then back to front -- but with a selection halo's source placed
+ * where its halos are. A halo is an instance of a source mesh parked out of view (`MeshCache`), and Babylon sorts a
+ * source drawn through its instances by the source's own bounds: every halo source sat at one distance, so translucent
+ * halos blended in the order they happened to be built, and the same selection drew differently after its layers were
+ * removed and added again (#10745). A halo source is placed at its farthest shown halo, so it is drawn back to front
+ * with the rest; a source's halos are still drawn together, in one call.
+ * @param scene - The scene, whose render id stamps each distance for its frame.
+ * @returns The comparison.
+ */
+function transparentOrder(scene: Scene): (a: SubMesh, b: SubMesh) => number {
+    const placed = new WeakMap<SubMesh, { renderId: number; distance: number }>();
+    const distanceOf = (subMesh: SubMesh): number => {
+        const mesh = subMesh.getMesh();
+        if (!mesh.name.startsWith(SELECTION_HALO_MESH) || mesh.isAnInstance) {
+            return subMesh._distanceToCamera;
+        }
+
+        const renderId = scene.getRenderId();
+        const known = placed.get(subMesh);
+        if (known?.renderId === renderId) {
+            return known.distance;
+        }
+
+        const eye = scene.activeCamera?.globalPosition ?? Vector3.ZeroReadOnly;
+        let distance = -1;
+        for (const halo of (mesh as Mesh).instances) {
+            if (halo.isEnabled() && halo.isVisible) {
+                distance = Math.max(distance, Vector3.Distance(halo.getBoundingInfo().boundingSphere.centerWorld, eye));
+            }
+        }
+
+        distance = distance < 0 ? subMesh._distanceToCamera : distance;
+        placed.set(subMesh, { renderId, distance });
+        return distance;
+    };
+    return (a, b) => a._alphaIndex - b._alphaIndex || distanceOf(b) - distanceOf(a);
 }

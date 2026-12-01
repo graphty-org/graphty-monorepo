@@ -44,6 +44,7 @@ import { layerSelection } from "../selection/values";
 import { INSPECTOR_EVENTS, useSessionEvents } from "../sessionEvents";
 import { formatCount } from "../settings/numberFormat";
 import { useAnnounceChange } from "../state/useAnnounceChange";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { barHeights } from "./barHeights";
 import {
@@ -75,6 +76,7 @@ import {
     type TextMode,
 } from "./cards";
 import { ControlLabel } from "./ControlLabel";
+import { DraftScope } from "./draftScope";
 import { DrawnSwatches } from "./drawnSwatches";
 import { keystrokeTarget } from "./useFocusLine";
 import { useStepWriter } from "./useStepWriter";
@@ -185,6 +187,28 @@ function shownOf(rows: readonly PickRow[]): Shown[] {
         const shared = per.every((card) => card !== undefined && JSON.stringify(card) === JSON.stringify(first));
         return { key, card: first as Card, per, shared };
     });
+}
+
+/**
+ * The cards to open on: those kept before a reload, in their order, each read back from the layers
+ * where they hold it (a card with a value they no longer hold is dropped, one with none is kept as it
+ * was); then any other card the layers hold.
+ * @param initial - the cards the layers' selectors hold.
+ * @param kept - the cards kept before a reload, if any.
+ * @param rows - how many rows the cards edit.
+ * @returns the cards.
+ */
+function restoredOf(initial: readonly Shown[], kept: readonly Card[] | undefined, rows: number): readonly Shown[] {
+    if (kept === undefined) {
+        return initial;
+    }
+    const back = kept.flatMap((card): Shown[] => {
+        const held = initial.filter((each) => each.key === card.key);
+        return held.length > 0 || isFinished(card)
+            ? held
+            : [{ key: card.key, card, shared: true, per: Array.from({ length: rows }, () => card) }];
+    });
+    return [...back, ...initial.filter((each) => !back.some((one) => one.key === each.key))];
 }
 
 /**
@@ -304,6 +328,7 @@ function useLeafCount(
     // The history moves for changes the count does not read (the layout settling, a color), and
     // each one counts again: the same rule keeps saying its last count until the new one lands,
     // rather than blinking out of the card's header and name (#6331).
+    // on reload: fresh: read: the last count the element gave, which it counts again
     const [kept, setKept] = useState(counted);
     if (counted !== undefined && counted !== kept) {
         setKept(counted);
@@ -398,18 +423,30 @@ export function WhichPicker({
 }: WhichPickerProps): React.JSX.Element | null {
     const rows = pickRows(session, ids, side);
     const shown = shownOf(rows);
-    const [open, setOpen] = useState((autoOpen && shown.length === 0) || adding !== undefined);
+    // Whether the cards are open, kept in the workspace store so a reload opens them again.
+    const scope = `${side}:${ids.join(",")}`;
+    const [kept, keep] = useKeptEntry("conditionCardsOpen", scope);
+    // on reload: fresh: derived: read back from the kept conditionCardsOpen when the picker mounts
+    const [open, setOpen] = useState(
+        () => kept !== undefined || (autoOpen && shown.length === 0) || adding !== undefined,
+    );
     // One layer's own selector is edited as a selection (design/ui/selection-groups/spec.md);
     // several layers at once keep the cards. Cards opened stay until
     // they close, even when an edit there leaves a selector the selection editor reads (the last
     // card removed): swapping editors mid-edit would drop the cards and their notice's Undo.
     const editable = rows.length === 1 ? layerSelection(session, rows[0].layer.selector, side) : null;
-    const [onCards, setOnCards] = useState(() => open && editable === null);
+    // on reload: fresh: derived: read back from the kept conditionCardsOpen when the picker mounts
+    const [onCards, setOnCards] = useState(() => kept ?? (open && editable === null));
+    useEffect(() => {
+        keep(open ? onCards : undefined);
+    }, [open, onCards, keep]);
     const selection = open && onCards ? null : editable;
     // Opened on arrival, it starts on Add a condition -- unless the reader is moving between the
     // Node and Edge tabs with the arrow keys: focus stays on the tabs, which the arrows act on.
+    // Opened again by a reload, focus is left where the page puts it.
+    // on reload: fresh: pointer: where focus starts in the cards
     const [focusKey, setFocusKey] = useState<string | null>(() =>
-        open && document.activeElement?.getAttribute("role") !== "tab" ? "add" : null,
+        open && kept === undefined && document.activeElement?.getAttribute("role") !== "tab" ? "add" : null,
     );
     const rowButton = useRef<HTMLButtonElement>(null);
     const regionId = useId();
@@ -419,6 +456,7 @@ export function WhichPicker({
     // spoken once, when typing pauses. While a keystroke's write is on its way the count is still the
     // old text's, so it waits: each keystroke starts the pause again, however slow the machine.
     const head = useHead(session, rows, side);
+    // on reload: fresh: in flight: a keystroke's write on its way
     const [writing, setWriting] = useState(false);
     const [settled] = useDebouncedValue(writing ? "" : head, SPEAK_AFTER_MS);
     // Under an open selection workspace only the workspace says its count: this row is covered (or
@@ -443,63 +481,65 @@ export function WhichPicker({
         });
     };
     return (
-        <div className="ws-which" data-testid="which-picker" data-side={side}>
-            {selection !== null && (
-                // The outline is the layer's recipe at rest: it is always drawn, never folded.
-                <StyleSelection
-                    session={session}
-                    layer={rows[0].layer}
-                    name={rows[0].name}
-                    side={side}
-                    onWriting={setWriting}
-                />
-            )}
-            {selection === null && open && (
-                <Cards
-                    session={session}
-                    rows={rows}
-                    side={side}
-                    initial={shown}
-                    focusKey={focusKey}
-                    regionId={regionId}
-                    adding={adding}
-                    onElsewhere={onElsewhere}
-                    onClose={close}
-                    onWriting={setWriting}
-                    onLeave={() => {
-                        setOpen(false);
-                        setOnCards(false);
-                    }}
-                />
-            )}
-            {!open && selection === null && (
-                <WhichRow
-                    session={session}
-                    rows={rows}
-                    shown={shown}
-                    side={side}
-                    buttonRef={rowButton}
-                    regionId={regionId}
-                    line={
-                        // A card some layers hold and others do not is no rule of them all: each
-                        // chip says which layers hold it ("name by layer, 1 of 2 layers").
-                        summary === undefined || shown.some((each) => !each.shared)
-                            ? undefined
-                            : summary(
-                                  session,
-                                  shown.map((each) => each.card),
-                              ) || undefined
-                    }
-                    onOpen={(key) => {
-                        // With no card, focus lands on Add a condition, whose list opens on a
-                        // press: open already, the press would close it.
-                        setFocusKey(key ?? shown.at(0)?.key ?? "add");
-                        setOnCards(true);
-                        setOpen(true);
-                    }}
-                />
-            )}
-        </div>
+        <DraftScope.Provider value={scope}>
+            <div className="ws-which" data-testid="which-picker" data-side={side}>
+                {selection !== null && (
+                    // The outline is the layer's recipe at rest: it is always drawn, never folded.
+                    <StyleSelection
+                        session={session}
+                        layer={rows[0].layer}
+                        name={rows[0].name}
+                        side={side}
+                        onWriting={setWriting}
+                    />
+                )}
+                {selection === null && open && (
+                    <Cards
+                        session={session}
+                        rows={rows}
+                        side={side}
+                        initial={shown}
+                        focusKey={focusKey}
+                        regionId={regionId}
+                        adding={adding}
+                        onElsewhere={onElsewhere}
+                        onClose={close}
+                        onWriting={setWriting}
+                        onLeave={() => {
+                            setOpen(false);
+                            setOnCards(false);
+                        }}
+                    />
+                )}
+                {!open && selection === null && (
+                    <WhichRow
+                        session={session}
+                        rows={rows}
+                        shown={shown}
+                        side={side}
+                        buttonRef={rowButton}
+                        regionId={regionId}
+                        line={
+                            // A card some layers hold and others do not is no rule of them all: each
+                            // chip says which layers hold it ("name by layer, 1 of 2 layers").
+                            summary === undefined || shown.some((each) => !each.shared)
+                                ? undefined
+                                : summary(
+                                      session,
+                                      shown.map((each) => each.card),
+                                  ) || undefined
+                        }
+                        onOpen={(key) => {
+                            // With no card, focus lands on Add a condition, whose list opens on a
+                            // press: open already, the press would close it.
+                            setFocusKey(key ?? shown.at(0)?.key ?? "add");
+                            setOnCards(true);
+                            setOpen(true);
+                        }}
+                    />
+                )}
+            </div>
+        </DraftScope.Provider>
     );
 }
 
@@ -542,6 +582,7 @@ function WhichRow({
     const head = useHead(session, rows, side);
     const words = shown.map((each) => chipWords(session, each, rows.length));
     // Each chip's own count, as it draws it, so the row's name says it too (after Done as before).
+    // on reload: fresh: read: each chip counts again from the element's session
     const [counts, setCounts] = useState<CardCountMap>({});
     const spoken = shown.map((each, at) => {
         const count = counts[each.key];
@@ -782,9 +823,17 @@ function Cards({
         },
         [],
     );
-    const [list, setList] = useState<readonly Shown[]>(initial);
+    // The cards in the reader's order, kept in the workspace store while they are open: a card with
+    // no value yet is written to no selector, so a reload finds it only there.
+    const [keptCards, keepCards] = useKeptEntry("conditionCards", useContext(DraftScope));
+    // on reload: fresh: derived: the layers' selectors and the kept conditionCards, read when the cards mount
+    const [list, setList] = useState<readonly Shown[]>(() => restoredOf(initial, keptCards, rows.length));
+    useEffect(() => {
+        keepCards(list.map((each) => each.card));
+    }, [list, keepCards]);
     // How each row's edges followed its node cards when the picker opened.
     const endsAt = useRef(new Map(rows.map((row) => [row.id, row.ends])));
+    // on reload: fresh: pointer: the card that has focus
     const [focus, setFocus] = useState<string | null>(focusKey);
     const box = useRef<HTMLDivElement>(null);
     // Each row's selector as the layer held it after this open's last write landed: a layer that
@@ -1316,9 +1365,12 @@ export function AddCondition({
     seed?: string;
     listWidth?: number;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the field list's search, cleared whenever the list closes
     const [search, setSearch] = useState("");
     // The option Enter takes, which the search names as its active descendant.
+    // on reload: fresh: pointer: the option Enter takes
     const [active, setActive] = useState<string | null>(null);
+    // on reload: fresh: read: measured again from the drawn anchor
     const [width, setWidth] = useState(220);
     const listId = useId();
     const button = useRef<HTMLButtonElement>(null);
@@ -1766,6 +1818,7 @@ function ValueBrush({
             }),
         [session, path, within, linksKey, given],
     );
+    // on reload: fresh: pointer: a drag of the range's ends
     const [moving, setMoving] = useState<[number, number] | null>(null);
     if (spread.kind !== "numeric" || spread.bins.length === 0 || high <= low) {
         return null;
@@ -2138,6 +2191,7 @@ function MatchSelect({
     // A match picked hands focus to the card's value box, where the next keystroke belongs, once
     // the card draws it with that match; a match with no box (Has a value, Yes) keeps focus here.
     const input = useRef<HTMLInputElement>(null);
+    // on reload: fresh: pointer: focus handed to the value box once it draws
     const [picked, setPicked] = useState<string | null>(null);
     useEffect(() => {
         if (picked !== null && picked === value) {
@@ -2240,6 +2294,7 @@ function NumberBox({
 }>): React.JSX.Element {
     const justFocused = useRef(false);
     // At rest a long number shows a few digits; the whole number comes back when the box is focused.
+    // on reload: fresh: pointer: whether the box has focus
     const [focused, setFocused] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     useEffect(() => {
@@ -2495,8 +2550,11 @@ function NumberCard({
     const total = card.field.waiting?.of ?? (side === "node" ? stats.nodeCount : stats.edgeCount);
     const parse = useNumberParser();
     const { store } = useWorkspace();
-    const [drafts, setDrafts] = useState<Drafts>({});
+    // Kept in the workspace store while the card is open, so a reload puts the typed text back.
+    const [kept, setDrafts] = useKeptEntry("conditionDrafts", `${useContext(DraftScope)}|${card.key}|number`);
+    const drafts: Drafts = kept ?? {};
     // What the last commit refused. It changes only on a commit, so typing raises no message.
+    // on reload: fresh: notice: what the last commit refused
     const [refused, setRefused] = useState<{
         bad: readonly (keyof Drafts)[];
         why: string;
@@ -2953,7 +3011,10 @@ function DateCard({
     const { name, path, on, listed: given } = card.field;
     const body = useRef<HTMLDivElement>(null);
     useFocusAfterMode(body, card.match);
-    const [drafts, setDrafts] = useState<Partial<Record<DateBox, string>>>({});
+    // Kept in the workspace store while the card is open, so a reload puts the typed text back.
+    const [kept, setDrafts] = useKeptEntry("conditionDrafts", `${useContext(DraftScope)}|${card.key}|date`);
+    const drafts: Partial<Record<DateBox, string>> = kept ?? {};
+    // on reload: fresh: notice: the box the last commit refused
     const [refused, setRefused] = useState<DateBox | null>(null);
     const messageId = useId();
     const counts = useMemo(
@@ -2994,7 +3055,8 @@ function DateCard({
             setRefused(box);
             return;
         }
-        setDrafts((now) => ({ ...now, [box]: undefined }));
+        const { [box]: _committed, ...rest } = drafts;
+        setDrafts(rest);
     };
     const box = (key: DateBox, label: string): React.JSX.Element => {
         const typed = (drafts[key] ?? "").trim().toLowerCase();
@@ -3208,6 +3270,7 @@ function CategoryCard({
     // A run re-run under the same id (Analyze tuning it, the data moving) keeps this path but not
     // its values, so the groups and counts are read again when a run or the data changes (never on
     // a style change: the card's own edits are style changes, and its values do not move with them).
+    // on reload: fresh: read: the values are read again from the element at start
     const [version, setVersion] = useState(0);
     useEffect(() => {
         const bump = (): void => {
@@ -3228,6 +3291,7 @@ function CategoryCard({
     );
     // Each value's drawn color, read again when a layer or a run changes what the graph paints.
     const swatches = useContext(DrawnSwatches) && variant === "step";
+    // on reload: fresh: read: the drawn colors are read again at start
     const [painted, setPainted] = useState(0);
     useEffect(() => {
         if (!swatches) {
@@ -3244,7 +3308,12 @@ function CategoryCard({
             });
         };
     }, [session, swatches]);
-    const [search, setSearch] = useState("");
+    // Kept in the workspace store while the card is open, so a reload puts the search back.
+    const [kept, keep] = useKeptEntry("conditionDrafts", `${useContext(DraftScope)}|${card.key}|search`);
+    const search = kept?.search ?? "";
+    const setSearch = (text: string): void => {
+        keep(text === "" ? undefined : { search: text });
+    };
     const typed = search.trim().toLowerCase();
     const named = useMemo(
         () =>
@@ -3476,6 +3545,7 @@ function TextCard({
     ];
     const selected = session.selection.nodes;
     // The column's values that hold the typed text, those that start with it first, in natural order.
+    // on reload: fresh: pointer: the values list opened for a look
     const [opened, setOpened] = useState(false);
     const values = useMemo(
         () =>
@@ -3630,6 +3700,7 @@ function LayerCard({
     onRemove: () => void;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: each layer's line opened for a look
     const [open, setOpen] = useState(false);
     const { card } = shown;
     const name = cardName(card);

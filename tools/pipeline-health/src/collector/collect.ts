@@ -3,7 +3,7 @@
 // the stress run, the host matrix, npm and coverage; daily the costs. Everything is written through the model's
 // raw writers (idempotent), with cursors in the table and each source's health for the Data sources page.
 
-import { readBenches, trend } from "../model/benchmarks.js";
+import { readBenches, slowestInput, trend } from "../model/benchmarks.js";
 import {
     type CostItem,
     DAY,
@@ -1900,6 +1900,11 @@ export async function collect(d: Deps): Promise<CycleReport> {
     await c.part("benchmarks", undefined, async () => {
         const benches = await readBenches(d.store, d.now);
         c.o("ci.bench_regressions", benches.filter((b) => trend(b.points).regressed).length);
+        // no recorded input latency run: no observation, so the member reads "no data", never green
+        const slowest = slowestInput(benches);
+        if (slowest !== undefined) {
+            c.o("ci.input_latency_ms", slowest);
+        }
     });
     const { gh } = d;
     if (gh) {

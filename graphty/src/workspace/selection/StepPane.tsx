@@ -37,7 +37,9 @@ import { formatNumber } from "../inspector/words";
 import { isTypingTarget, printable } from "../keys/keys";
 import { OptionsForm } from "../options/OptionsForm";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { type Card, cardFields, cardOf, leafOf, type Side } from "../style/cards";
+import { DraftScope } from "../style/draftScope";
 import { AddCondition, CardBody } from "../style/WhichPicker";
 import { ReferencePicker } from "./ReferencePicker";
 import {
@@ -297,8 +299,10 @@ function ValueField({
     perAlgorithm?: boolean;
     glyph?: React.ReactNode;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the picker's list opened for a look
     const [open, setOpen] = useState(false);
     // A letter typed on the field opens the picker with it in the search (ws-polish 3).
+    // on reload: fresh: pointer: the letter that opened the picker
     const [seed, setSeed] = useState("");
     const choose = (stepRule: RuleTree): void => {
         setOpen(false);
@@ -414,6 +418,7 @@ function LinksChoice({
  * @param props.step - the step
  * @param props.within - the selection's base
  * @param props.toField - the field takes focus as it is drawn
+ * @param props.place - the step's place, which its kept draft is filed under
  * @param props.onLinks - takes the edge condition, or undefined for every link
  * @returns The rows
  */
@@ -422,14 +427,17 @@ function LinksCondition({
     step,
     within,
     toField,
+    place,
     onLinks,
 }: Readonly<{
     session: GraphSession;
     step: UnionStep;
     within: UnionLeaf["within"];
     toField: boolean;
+    place: string;
     onLinks: (links: RuleTree | undefined) => void;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the edge field list opened for a look
     const [picking, setPicking] = useState(false);
     // Choosing "Links where ..." hands focus to the edge value's field, where Enter opens its list.
     const field = useRef<HTMLButtonElement>(null);
@@ -460,7 +468,11 @@ function LinksCondition({
     );
     // An edge test that makes no condition yet (By position before its count is typed) writes none,
     // so every link counts, but its card stays drawn for the count that comes next.
-    const [draft, setDraft] = useState<Card | null>(null);
+    // Kept in the workspace store while the step is drawn, so a reload puts it back.
+    const [draft = null, keepDraft] = useKeptEntry("stepDrafts", `links:${place}`);
+    const setDraft = (next: Card | null): void => {
+        keepDraft(next ?? undefined);
+    };
     const card = draft ?? (step.links === undefined ? null : cardOf(session, step.links, fields, 0));
     const shown = card === null || card.type === "fixed" ? null : card;
     const name = shown !== null && "field" in shown ? shown.field.name : "";
@@ -506,17 +518,19 @@ function LinksCondition({
             />
             {shown !== null && (
                 <div ref={testBox}>
-                    <CardBody
-                        session={session}
-                        card={shown}
-                        side="edge"
-                        onChange={(next) => {
-                            const leaf = leafOf(next);
-                            setDraft(leaf === null ? next : null);
-                            onLinks(leaf ?? undefined);
-                        }}
-                        variant="step"
-                    />
+                    <DraftScope.Provider value={`links:${place}`}>
+                        <CardBody
+                            session={session}
+                            card={shown}
+                            side="edge"
+                            onChange={(next) => {
+                                const leaf = leafOf(next);
+                                setDraft(leaf === null ? next : null);
+                                onLinks(leaf ?? undefined);
+                            }}
+                            variant="step"
+                        />
+                    </DraftScope.Provider>
                 </div>
             )}
         </>
@@ -589,7 +603,12 @@ export function StepPane({
     const waiting = waitingSource(session, rule);
     const { value } = rowWords(session, step, side, reading, waiting);
     // Typing in a box is held and written when committed (Enter, leaving the box): one undo step.
-    const [draft, setDraft] = useState<Card | null>(null);
+    // Held in the workspace store while the step is drawn, so a reload puts it back.
+    const place = `${host}:${side}:${branch.id ?? ""}/${step.id ?? ""}`;
+    const [draft = null, keepDraft] = useKeptEntry("stepDrafts", place);
+    const setDraft = (next: Card | null): void => {
+        keepDraft(next ?? undefined);
+    };
     // Read once per reading, never per render: it reads the step's values and their spread.
     const read = useMemo(
         () => stepCard(session, step, reading, side, rule.within, waiting),
@@ -730,6 +749,7 @@ export function StepPane({
     };
     // On a card: the settings popover's state (a changed setting's chip opens it), the measure, and
     // the nodes the algorithm reads (node-id options), chosen on the card.
+    // on reload: fresh: pointer: the settings popover opened for a look
     const [settingsOpen, setSettingsOpen] = useState(false);
     const measure = step.rule.kind === "measure" ? step.rule : undefined;
     const references = algorithm?.options.filter((o) => o.internal !== true && o.type === "node-id") ?? [];
@@ -757,14 +777,16 @@ export function StepPane({
                 <>
                     <RunButton session={session} rule={rule} step={step} reading={reading} />
                     {card !== null && (
-                        <CardBody
-                            session={session}
-                            card={card}
-                            side={"field" in card ? card.field.on : side}
-                            onChange={onCard}
-                            variant="step"
-                            bare
-                        />
+                        <DraftScope.Provider value={`step:${place}`}>
+                            <CardBody
+                                session={session}
+                                card={card}
+                                side={"field" in card ? card.field.on : side}
+                                onChange={onCard}
+                                variant="step"
+                                bare
+                            />
+                        </DraftScope.Provider>
                     )}
                     {tieWords !== null && (
                         <Text size="sm" c="dimmed" data-ties="">
@@ -776,7 +798,11 @@ export function StepPane({
         </div>
     );
     // Links: the choice in Advanced; the condition under it in a pane, on the card itself in a card.
-    const [linksWhere, setLinksWhere] = useState(step.links !== undefined);
+    // Links where... picked before its condition is written is kept in the workspace store while
+    // the step is drawn, so a reload puts it back.
+    const [keptWhere, setLinksWhere] = useKeptEntry("linksWhere", place);
+    const linksWhere = keptWhere ?? step.links !== undefined;
+    // on reload: fresh: pointer: focus handed to the links field once
     const [toLinks, setToLinks] = useState(false);
     const chooseLinks = (where: boolean): void => {
         setLinksWhere(where);
@@ -793,6 +819,7 @@ export function StepPane({
             step={step}
             within={rule.within}
             toField={toLinks}
+            place={place}
             onLinks={(links) => {
                 onStep({ links });
             }}

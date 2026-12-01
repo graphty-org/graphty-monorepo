@@ -536,7 +536,9 @@ export interface WorkspaceState {
     /**
      * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
      * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
-     * so far, and whether its settings are open.
+     * so far, and whether its settings are open. Also the words typed and not yet written in a
+     * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
+     * field (`field:<channel>:<field name>`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>

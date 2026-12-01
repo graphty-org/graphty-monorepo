@@ -113,7 +113,6 @@
             "url"
         ],
         "src/workspace/style/PicturePopover.tsx": ["busy", "focused", "model", "problem", "url"],
-        "src/workspace/style/PropertyRow.tsx": ["TextInput.defaultValue"],
         "src/workspace/style/Section.tsx": ["element", "gallery", "hidden", "waiting"],
         "src/workspace/style/ShaderCodeEditor.tsx": ["extensions", "view"],
         "src/workspace/style/ShaderGallery.tsx": ["origin", "query", "stop"],
@@ -121,7 +120,6 @@
         "src/workspace/style/ShaderParams.tsx": ["live"],
         "src/workspace/style/ShaderRow.tsx": ["dragging", "open", "open", "why"],
         "src/workspace/style/StylePanel.tsx": ["adding", "justOn", "tab"],
-        "src/workspace/style/ValueField.tsx": ["TextInput.defaultValue"],
         "src/workspace/style/ValuePicker.tsx": ["query", "unfolded"],
         "src/workspace/style/parts/GradientRow.tsx": ["opened"],
         "src/workspace/style/parts/PartPage.tsx": ["page", "waiting"],

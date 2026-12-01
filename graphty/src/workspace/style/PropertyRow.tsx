@@ -42,6 +42,7 @@ import {
     openListNext,
     useFocusOnRemoval,
 } from "./useFocusLine";
+import { useTypedWords } from "./useTypedWords";
 import { ModelNameField, ValueField } from "./ValueField";
 import { ValuePicker } from "./ValuePicker";
 import {
@@ -840,7 +841,14 @@ function OneValue({
     if (descriptor.channel === "node.model") {
         return <ModelNameField label={name} value={value} />;
     }
-    return <TextValue name={name} value={value} writeValue={writeValue} />;
+    return (
+        <TextValue
+            keptAs={`${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`}
+            name={name}
+            value={value}
+            writeValue={writeValue}
+        />
+    );
 }
 
 /** What a color box just added with "+" says it takes, in place of a color nobody chose. */
@@ -964,38 +972,46 @@ function NumberValue({
 }
 
 /**
- * Typed words a layer sets.
+ * Typed words a layer sets. The words typed and not yet written are kept in the workspace store, so
+ * a reload puts them back in the field.
  * @param props - Component props
+ * @param props.keptAs - the key its typed words are kept under (`node:<row ids>:<channel>`)
  * @param props.name - the property's name
  * @param props.value - the value it sets
  * @param props.writeValue - writes a new value
  * @returns The field
  */
 function TextValue({
+    keptAs,
     name,
     value,
     writeValue,
-}: Readonly<{ name: string; value: unknown; writeValue: (value: ChannelValue) => void }>): React.JSX.Element {
+}: Readonly<{
+    keptAs: string;
+    name: string;
+    value: unknown;
+    writeValue: (value: ChannelValue) => void;
+}>): React.JSX.Element {
     const text = typeof value === "string" ? value : "";
+    // The words typed and not yet written, kept in the workspace store until the field is left.
+    const typed = useTypedWords(keptAs, text, writeValue);
     return (
         <TextInput
             // Keyed by the value, so Undo, Redo or another edit shows the new text.
             key={text}
             size="xs"
             aria-label={name}
-            defaultValue={text}
+            // on reload: fresh: derived: the kept words typed, else the words the layer sets
+            defaultValue={typed.kept ?? text}
+            onChange={typed.onChange}
             onBlur={(event) => {
-                const next = event.currentTarget.value;
-                if (next !== "" && next !== text) {
-                    writeValue(next);
-                }
+                typed.commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
                 // Enter commits and keeps focus in the field (drawn again with the new text,
                 // it takes focus back), never on the page.
-                const next = event.currentTarget.value;
-                if (event.key === "Enter" && next !== "" && next !== text) {
-                    writeValue(next);
+                if (event.key === "Enter") {
+                    typed.commit(event.currentTarget.value);
                 }
             }}
         />

@@ -180,6 +180,19 @@
                     "minLength": 1
                 }
             }
+        },
+        "writtenOnce": {
+            "type": "object",
+            "description": "Optional, written only by the version 1 migration (spec 9.1): whether the version 1 file had already written the two things a project gets once. Absent, or a flag absent, the open works it out (spec 8.2 rule 2).",
+            "additionalProperties": false,
+            "properties": {
+                "timelineHiddenAdded": {
+                    "type": "boolean"
+                },
+                "startingCamerasWritten": {
+                    "type": "boolean"
+                }
+            }
         }
     },
     "$defs": {

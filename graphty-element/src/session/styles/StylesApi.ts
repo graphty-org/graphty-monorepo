@@ -210,6 +210,7 @@ import {
 import {
     checkLayerSpec,
     type CompiledLayer,
+    documentLayerIds,
     isElementSource,
     type Layer,
     type LayerCheck,
@@ -221,6 +222,7 @@ import {
     type RepaintContext,
     type RepaintReason,
     type RepaintReport,
+    SAVED_LAYER_ID,
     sourceOf,
     specOf,
     type ValidationResult,
@@ -2175,9 +2177,6 @@ const NOTHING_PAINTED: RepaintReport = Object.freeze({ nodes: 0, edges: 0 });
 /** What every folder id starts with, which no layer id can (a layer id has no colon). */
 const FOLDER = "folder:";
 
-/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
-const SAVED_ID = /^[a-z][a-z0-9_-]*$/;
-
 /** The tree a consumer reads, per stack, so the same array comes back until the stack changes. */
 const treeCache = new WeakMap<readonly CompiledLayer[], readonly StyleRow[]>();
 
@@ -3224,29 +3223,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @returns The ids, by place.
      */
-    const documentIds = (document: StyleDocument): LayerId[] => {
-        const taken = new Set(byId().keys());
-        const kept = document.layers.map((_spec, index) => {
-            const saved = document.ids?.[index];
-            if (typeof saved !== "string" || !SAVED_ID.test(saved) || taken.has(saved)) {
-                return undefined;
-            }
-
-            taken.add(saved);
-            return saved;
-        });
-
-        return document.layers.map((spec, index) => {
-            const own = kept[index];
-            if (own !== undefined) {
-                return own;
-            }
-
-            const id = mintLayerId(typeof spec.name === "string" ? spec.name : "", taken);
-            taken.add(id);
-            return id;
-        });
-    };
+    const documentIds = (document: StyleDocument): LayerId[] =>
+        documentLayerIds(
+            document.layers.map((spec) => spec.name),
+            document.ids,
+            new Set(byId().keys()),
+        );
 
     /**
      * The id a new layer gets, which is free of every id the stack already holds.
@@ -4275,7 +4257,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const taken = new Set(folderIdsOf(rows).map((id) => id.slice(FOLDER.length)));
         return (name: string, saved?: string): StyleRowId => {
             const own = typeof saved === "string" && saved.startsWith(FOLDER) ? saved.slice(FOLDER.length) : "";
-            const id = SAVED_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
+            const id = SAVED_LAYER_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
             taken.add(id);
             return `${FOLDER}${id}`;
         };

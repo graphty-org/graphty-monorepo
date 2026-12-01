@@ -97,6 +97,26 @@
                 }
             }
         },
+        "tours": {
+            "type": "array",
+            "description": "Saved camera tours, in project order (spec 4.7): each graphty-element's tour with its name, { name, stops, ... }, its stops naming saved views.",
+            "items": {
+                "type": "object",
+                "required": ["name", "stops"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "stops": {
+                        "type": "array",
+                        "items": {
+                            "type": "object"
+                        }
+                    }
+                }
+            }
+        },
         "selection": {
             "type": "object",
             "properties": {

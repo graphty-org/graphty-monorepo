@@ -50,7 +50,7 @@ import type { DuplicatePolicy } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId } from "../../../catalog/types";
 import { EDGE_ID_CEILING, edgeCounterOf } from "../../../data/edgeIdentity";
-import { GraphtyError } from "../../../errors/GraphtyError";
+import { GraphtyError, isGraphtyError } from "../../../errors/GraphtyError";
 import type { ColumnSettings } from "../../commands/data";
 import type { SessionData } from "../../data";
 import type { IssueState } from "../../issues";
@@ -2610,28 +2610,63 @@ function keepSourceChoices(session: GraphSession, built: Built, ledgers: Readonl
 }
 
 /**
+ * Set the graph-wide data settings an open gives: the view of the sources' roles (spec 4.1.3 rule
+ * 7), set before the rows go in so they read as a load with those roles reads them (the x, y and z
+ * roles place the nodes), with a migrated version 1 file's own data settings over it.
+ * @param built - The build.
+ * @param context - The open's context.
+ * @param dataSettings - The section's `dataSettings`, if any.
+ */
+async function setDataSettings(
+    built: Built,
+    context: Pick<ReadContext, "tx" | "problems">,
+    dataSettings: unknown,
+): Promise<void> {
+    const { tx } = context;
+    // A role no source names leaves a setting that holds nothing unset, rather than writing null
+    // into it, as a version 1 open leaves the settings its file did not name.
+    const now = (tx.config.data?.knownFields ?? {}) as Readonly<Record<string, unknown>>;
+    const roles = Object.fromEntries(
+        Object.entries(built.roles.patch).filter(([field, value]) => value !== null || (now[field] ?? null) !== null),
+    );
+    const view = {
+        ...roles,
+        // Always: a file with none builds as keep, whatever the session held before.
+        repeatedEdges: built.repeatedEdges,
+    };
+    // A migrated version 1 file's own data settings (`dataSettings`, spec 4.1.11) win over the
+    // roles' view, as its version 1 open set them; settings the session refuses are reported.
+    const own = isPlainObject(dataSettings) ? dataSettings : {};
+    const ownFields = isPlainObject(own.knownFields) ? own.knownFields : {};
+    try {
+        await tx.config.set({ data: { ...own, knownFields: { ...view, ...ownFields } } });
+    } catch (error) {
+        if (!isGraphtyError(error)) {
+            throw error;
+        }
+
+        context.problems.push({ code: "W_UNKNOWN_MEMBER", params: { section: "data", pointer: `/${DATA_SETTINGS}` } });
+        await tx.config.set({ data: { knownFields: view } });
+    }
+}
+
+/**
  * Put a build into the session through the open's transaction, replacing the open data.
  * @param built - The build.
  * @param context - The open's context.
+ * @param dataSettings - The section's `dataSettings`, if any.
  */
 async function apply(
     built: Built,
     context: Pick<ReadContext, "session" | "tx" | "problems" | "restored">,
+    dataSettings?: unknown,
 ): Promise<void> {
     const { tx } = context;
     await tx.data.clear();
     // The role settings are the view of the sources' roles (spec 4.1.3 rule 7), set before the
     // rows go in so they read as a load with those roles reads them (the x, y and z roles place
     // the nodes).
-    await tx.config.set({
-        data: {
-            knownFields: {
-                ...built.roles.patch,
-                // Always: a file with none builds as keep, whatever the session held before.
-                repeatedEdges: built.repeatedEdges,
-            },
-        },
-    });
+    await setDataSettings(built, context, dataSettings);
     assignIds(built.nodes);
     // A network source's nodes name its load, as a load the session made does, so `data.refresh`
     // replays the request history its record keeps (spec 4.1.2 rule 7).
@@ -2840,6 +2875,13 @@ function saveChoicesOf(context: WriteContext): Parameters<typeof dataBodyOf>[1] 
 const CHANGED = new WeakSet();
 
 /** The `graphty-data` section, version 2. */
+/**
+ * The data section member a version 1 migration writes: the version 1 file's own data settings
+ * (`config.data`: `directed`, `algorithms` and `knownFields`) as it saved them, which an open
+ * applies over the roles' view (spec 4.1.11). No save writes it.
+ */
+export const DATA_SETTINGS = "dataSettings";
+
 export const dataCodec: SectionCodec = {
     section: "data",
     version: 2,
@@ -2856,6 +2898,7 @@ export const dataCodec: SectionCodec = {
         "joins",
         "edgeIds",
         "graph",
+        DATA_SETTINGS,
     ],
     async write(context: WriteContext) {
         const { body } = dataBodyOf(context.session, saveChoicesOf(context), context.problems);
@@ -2915,7 +2958,7 @@ export const dataCodec: SectionCodec = {
             CHANGED.add(section.body);
         }
 
-        await apply(built, context);
+        await apply(built, context, section.body[DATA_SETTINGS]);
     },
     standsAsRead(section: ReadSection) {
         return !CHANGED.has(section.body);

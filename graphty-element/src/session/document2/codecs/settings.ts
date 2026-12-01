@@ -416,13 +416,39 @@ async function readPlayback(playback: unknown, at: string, context: ReadContext,
     }
 }
 
+/**
+ * The settings section member a version 1 migration writes: whether the two things a project gets
+ * once (spec 8.2 rule 2) were already written when the version 1 file was saved, which version 1
+ * saved and version 2 works out on open. The open reads it (document.ts); no save writes it.
+ */
+export const WRITTEN_ONCE = "writtenOnce";
+
+/**
+ * A settings section's `writtenOnce` member, its well-formed flags only.
+ * @param body - The section's body, if any.
+ * @returns Each flag the member holds as a boolean.
+ */
+export function writtenOnceOf(body: Readonly<JsonObject> | undefined): {
+    readonly timelineHiddenAdded?: boolean;
+    readonly startingCamerasWritten?: boolean;
+} {
+    const member = body?.[WRITTEN_ONCE];
+    if (!isObject(member)) {
+        return {};
+    }
+
+    const flag = (name: string): { [name: string]: boolean } =>
+        typeof member[name] === "boolean" ? { [name]: member[name] } : {};
+    return { ...flag("timelineHiddenAdded"), ...flag("startingCamerasWritten") };
+}
+
 /** The `graphty-settings` section, version 1. */
 export const settingsCodec: SectionCodec = {
     section: "settings",
     version: 1,
     reads: [1],
     bound: false,
-    members: ["settings", "playback"],
+    members: ["settings", "playback", WRITTEN_ONCE],
     write,
     read,
 };

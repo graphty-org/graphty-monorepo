@@ -8,9 +8,11 @@
 import { sha256HexSync } from "@graphty/graph-io";
 
 import { GraphtyError } from "../../errors/GraphtyError";
+import { withAddedDefaults } from "../project/addedSettings";
 import { keylessEdgeKeys } from "../sources/rowKeys";
 import { oldLookColumns } from "../styles/fileStyles/oldLooks";
 import { DTYPES } from "./basics";
+import { DATA_SETTINGS } from "./codecs/data";
 import { canonicalJson as sharedCanonicalJson } from "./codecs/dataRefs";
 import { ROLE_FIELDS, rolesOf } from "./codecs/roles";
 import type { DocumentProblem, EdgeRef, JsonObject, NodeRef } from "./types";
@@ -632,6 +634,17 @@ function versionOneLoadsOf(inputs: DataInputs): JsonObject {
 }
 
 /**
+ * The version 1 file's own data settings (`config.data`), as its version 1 open sets them, a
+ * setting an older file left out at its default read as that default's value then.
+ * @param session - The `graphty-session` member, if any.
+ * @returns The settings, or undefined when the file saved none.
+ */
+function dataSettingsOf(session: JsonObject | undefined): JsonObject | undefined {
+    const config = withAddedDefaults(session?.config);
+    return isObject(config.data) ? config.data : undefined;
+}
+
+/**
  * Find a migrated edge's reference by its ends: by the file's id; else by position among the edges
  * between those ends; else, for an id the element minted in a session (`graphty:e<n>`, never in
  * the file), the one edge between those ends.
@@ -738,6 +751,7 @@ export function migrateData(inputs: DataInputs): MigratedData {
     };
     const conversions = conversionsOf(session);
     const issues = issuesOf(inputs, nodeRef, source);
+    const dataSettings = dataSettingsOf(session);
     const section: JsonObject = {
         $schema: "https://graphty.app/schema/documents/graphty-data/v2.json",
         kind: "graphty-data",
@@ -751,6 +765,7 @@ export function migrateData(inputs: DataInputs): MigratedData {
         ...(conversions.length === 0 ? {} : { conversions }),
         ...(issues === undefined ? {} : { issues }),
         joins: [{ op: "join.add", source }],
+        ...(dataSettings === undefined ? {} : { [DATA_SETTINGS]: dataSettings }),
         graph: mergedGraph({
             nodes: nodeRows,
             edges: edgeRows,

@@ -1122,6 +1122,21 @@
                     }
                 }
             }
+        },
+        "dataSettings": {
+            "type": "object",
+            "description": "Optional, written only by the version 1 migration (spec 4.1.11, 9.1): the version 1 file's own config.data (directed, algorithms, knownFields) as saved, applied on open over the roles' view. No build input.",
+            "properties": {
+                "directed": {
+                    "enum": [true, false, "auto"]
+                },
+                "algorithms": {
+                    "type": "array"
+                },
+                "knownFields": {
+                    "type": "object"
+                }
+            }
         }
     },
     "$defs": {

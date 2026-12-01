@@ -8,6 +8,8 @@
 
 import type { RunId } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
+import { startingCamerasOf } from "../commands/view";
+import { dispatcherOf } from "../dispatchers";
 import type { TransactionOptions } from "../project/Dispatcher";
 import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import { ELEMENT_VERSION } from "../runs";
@@ -16,6 +18,7 @@ import { newDocumentId } from "./basics";
 import { refetchOptionsOf } from "./codecs/dataFetch";
 import { dataBindingOf, elementRefsOf, rebasedRecord } from "./codecs/dataRefs";
 import type { ProjectFileHandle } from "./codecs/fileHandles";
+import { writtenOnceOf } from "./codecs/settings";
 import {
     assembleSection,
     assembleWrapper,
@@ -617,6 +620,29 @@ function bindChosen(
 }
 
 /**
+ * After an open's sections are in: a style tree that never had the Timeline Hidden row keeps its
+ * record false, as its migrated version 1 file said, and a project whose starting cameras are not
+ * written yet gets them after its own views, as a new project does.
+ * @param session - The session.
+ * @param tx - The open's transaction.
+ * @param once - The settings section's `writtenOnce` flags.
+ */
+async function writeOnceRows(
+    session: GraphSession,
+    tx: TransactionScope,
+    once: ReturnType<typeof writtenOnceOf>,
+): Promise<void> {
+    if (once.timelineHiddenAdded === false) {
+        await tx.config.set({ timelineHiddenAdded: false });
+    }
+
+    const starting = startingCamerasOf(dispatcherOf(session));
+    if (starting !== null && !tx.config.startingCamerasWritten) {
+        await tx.execute({ op: "view.starting", views: starting });
+    }
+}
+
+/**
  * Apply a parsed version 2 document to the session: every chosen section through its codec, in
  * apply order, as one transaction. A data section in replace mode, loaded or held, opens a project
  * and starts the history; a held one clears the old data and holds the sections bound to it.
@@ -679,6 +705,7 @@ async function applyDocument(
         // The file's commands, not the reader's, as a version 1 open's are.
         trigger: "project",
     };
+    const once = writtenOnceOf(chosen.get("settings")?.body);
     await session.transaction(
         replaced ? "Open project" : "Open document",
         async (tx) => {
@@ -691,10 +718,11 @@ async function applyDocument(
                 // the data brings a time field, so the Timeline Hidden row is written at most once.
                 const carries = (name: DocumentSection): boolean =>
                     chosen.has(name) || parsed.held.has(name) || heldBound.has(name);
+                // A migrated version 1 file says what its own file said (settings `writtenOnce`).
                 await tx.config.set({
                     name: hooks.name,
-                    timelineHiddenAdded: carries("style"),
-                    startingCamerasWritten: carries("view"),
+                    timelineHiddenAdded: carries("style") || once.timelineHiddenAdded === true,
+                    startingCamerasWritten: once.startingCamerasWritten ?? carries("view"),
                 });
             }
 
@@ -726,6 +754,10 @@ async function applyDocument(
                 };
                 await codec.read(section, context);
                 rememberUnknownMembers(state, name, section, codec);
+            }
+
+            if (replaced) {
+                await writeOnceRows(session, tx, once);
             }
         },
         options,

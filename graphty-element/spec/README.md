@@ -272,6 +272,7 @@ rule 10.
 | `joins`         | yes      | the join history (4.1.8)                                                                      |
 | `edgeIds`       | no       | each edge's element-assigned id, by load and key (6.2)                                        |
 | `graph`         | yes      | the merged graph as NetworkX node-link JSON (4.1.9)                                           |
+| `dataSettings`  | no       | a migrated version 1 file's own data settings (4.1.11)                                        |
 
 #### 4.1.1 The build stamp and direction
 
@@ -716,6 +717,14 @@ member in them fails only that source's refresh. An embedded source is built fro
 not refreshable (`W_UNKNOWN_MEMBER`); a referenced one is held (`W_SOURCE_UNAVAILABLE`, reason
 `options` or `ledger`).
 
+#### 4.1.11 A migrated version 1 file's data settings
+
+`dataSettings` (optional) holds a version 1 file's own `config.data` as it saved it: `directed`,
+`algorithms` and `knownFields`, graphty-element's names. Only the version 1 migration writes it
+(9.1); a writer never does. An open applies it over the view the sources' roles give (4.1.3 rule 7),
+so the settings read are the ones the version 1 file held; settings graphty-element refuses are
+reported (`W_UNKNOWN_MEMBER`) and the roles' view stands. It is no build input.
+
 ### 4.2 style
 
 A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `valueLabels` and
@@ -812,7 +821,7 @@ Every command MAY also carry `narrows` (only `false` is ever written), `extensio
 
 ### 4.4 settings
 
-A settings section holds `settings` and `playback`.
+A settings section holds `settings`, `playback` and, from a migrated version 1 file only, `writtenOnce`.
 
 1. `settings` holds the settings in the table below, by the table's names. The names belong to
    this spec, not to graphty-element's config paths, and a reader maps them to its own settings. A
@@ -850,6 +859,10 @@ A settings section holds `settings` and `playback`.
 4. Loading a settings section onto an open project sets only the keys it holds. An absent key
    means the reader's own default, and only when a file is opened as a new session. A writer
    writes every key this section holds that has a value in force (9 rule 10).
+5. `writtenOnce` (optional, closed: `timelineHiddenAdded` and `startingCamerasWritten`, each a
+   boolean) says whether the version 1 file it was migrated from had already written the two
+   things a project gets once (8.2 rule 2). Only the version 1 migration writes it; a writer never
+   does. An open of a new project reads each flag it holds in place of working that flag out.
 
 ### 4.5 results
 
@@ -922,6 +935,7 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `camera`        | the pose the file opens at: `dimension`, the pose for that dimension, and optionally `controller` and `controllers` (rule 2)         |
 | `views`         | saved views: `{ "name", "camera", "follows", "key", "filters", "layers", "hidden", "positions", "legend" }`, `camera` or `follows`   |
+| `tours`         | saved camera tours, in project order: `{ "name", "stops", ... }`, graphty-element's tour with its name, its stops naming `views`     |
 | `selection`     | `{ "nodes": [...], "edges": [...] }` element references                                                                              |
 | `pinned`        | the pinned nodes only: `{ "node", "position": { "x", "y", "z" } }`                                                                   |
 | `groups`        | the collapsed groups, in the order they are collapsed again: `{ "groupBy", "group", "position", "pinned", "edges" }` (rule 8)        |
@@ -1444,7 +1458,9 @@ be a new major version of the view section.
       or loaded;
     - the starting views count as already written when the file carries a view section.
 
-    A section loaded onto an open project changes neither.
+    A settings section's `writtenOnce` (4.4 rule 5) overrides either. A project whose starting
+    views are not written gets them after its own views. A section loaded onto an open project
+    changes neither.
 
 3. **Runs.** Each run is rerun (the default) or its saved results are restored, the caller's
    choice per run. A run recorded `"replayable": false` is not rerun: its saved results are
@@ -1631,6 +1647,12 @@ kind) is opened through a migration into the sections above:
   position: its id when it has one, else its row's keyless key (6.1), counted over the version 1
   links in order;
 - element-naming layers go into view's `layers`, and every layer's `kind` is dropped;
+- the session member's `tours` (version 1) go into view's `tours`;
+- the session member's `config.data` goes into the data section's `dataSettings` (4.1.11), with
+  `knownFields.edgeWeightMeaning` null when a saved `knownFields` lacks it;
+- the session member's `timelineHiddenAdded` (absent: whether the file has a style member) and
+  `startingCamerasWritten` (absent: false) go into settings' `writtenOnce`; style layers keep the
+  ids a version 1 open gives them (their saved `ids`, else one minted from the name);
 - the session's visibility goes into view (its filter steps as the keep conditions they are, when
   the file holds no conditions it can read) and its playback into settings; each saved run becomes a
   view run record and its outputs results; pinned nodes become `pinned`, other coordinates the

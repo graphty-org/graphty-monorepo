@@ -13,8 +13,8 @@
  *   already in its rows. The source id, copy id and build stamp are ULIDs derived from the copy,
  *   so migrating one file twice writes the same ids. `kindIds`, `idPrefix` and `kind:` respellings
  *   stay in the key. The `edgeIdPath` known field and the weight, time and location known fields
- *   (codecs/roles.ts) become mapping roles where the copy holds the column; every other `data.`
- *   config key is reported. A `label`
+ *   (codecs/roles.ts) become mapping roles where the copy holds the column; the whole `config.data`
+ *   is carried as the data section's `dataSettings`, which an open applies as version 1 did. A `label`
  *   role is not written as a style layer. Declarations of a column no type carries are reported.
  * - Algorithm names. A run keeps the key version 1 wrote (`scc`); the version 2 read upgrades a
  *   former key or option name to the current one (spec 10.1 rule 2, `src/session/document2/algorithmNames.ts`).
@@ -43,16 +43,17 @@
 import { layoutAlias, layoutDescriptor, layoutIdForEngine, savedLayoutOptions } from "../../catalog/layouts";
 import type { FilterStep } from "../../catalog/types";
 import { withParentIds } from "../parentIds";
+import { withAddedDefaults } from "../project/addedSettings";
 import { ELEMENT_VERSION } from "../runs/engine";
 import { rewriteOldPaths } from "../styles/fileStyles/oldLooks";
+import { documentLayerIds } from "../styles/Layer";
 import { renameRunInPath, v1Expression } from "../styles/predicate";
 import { conditionsOfSteps, readSavedConditions } from "../visibility/conditions";
 import { assertVisibility } from "../visibility/filter";
 import { assertSteps } from "../visibility/steps";
 import { addedColumns, canonicalJson, READER } from "./codecs/dataRefs";
 import { asName, PATH_MEMBERS, renameRuns, runsRead } from "./codecs/recipeCommands";
-import { ROLE_FIELDS } from "./codecs/roles";
-import { NOT_SETTINGS, SETTINGS } from "./codecs/settings";
+import { NOT_SETTINGS, SETTINGS, WRITTEN_ONCE } from "./codecs/settings";
 import { cameraJson } from "./codecs/viewParts";
 import {
     decodeColumn,
@@ -467,7 +468,6 @@ function migrateStyle(
     context: Context,
 ): { section: JsonObject; viewLayers: JsonObject[]; order: string[] } {
     const { data, sets, problems } = context;
-    const used = new Set<string>();
     const asName = (id: string): string => runKey(id, context.derived.get(id) ?? false).as;
     const asRunId = (id: string): string => {
         const { namespace, as } = runKey(id, context.derived.get(id) ?? false);
@@ -479,14 +479,17 @@ function migrateStyle(
     const results = new Set<string>();
     // A layer that read an older load's looks reads the columns they are carried into.
     const paths = data?.lookPaths ?? new Map<string, string>();
-    objectsOf(style.layers).forEach((read, at) => {
+    const read1 = objectsOf(style.layers);
+    // Each layer keeps the id a version 1 open gives it: its saved id (beside it in `ids`), else
+    // one minted from its name.
+    const ids = documentLayerIds(
+        read1.map((layer) => layer.name),
+        Array.isArray(style.ids) ? style.ids : read1.map((layer) => layer.id),
+        new Set(),
+    );
+    read1.forEach((read, at) => {
         const layer = v1Paths(rewriteOldPaths(read, paths));
-        let id = typeof layer.id === "string" && layer.id !== "" ? layer.id : `layer-${String(at + 1)}`;
-        while (used.has(id)) {
-            id = `${id}-${String(at + 1)}`;
-        }
-
-        used.add(id);
+        const id = ids[at];
         const { id: _id, name, kind: _kind, fileStyle: _fileStyle, ...withSource } = layer;
         const rest = withoutReaderSource(withSource);
         const named = layerNames(layer, sets);
@@ -928,11 +931,6 @@ function migrateNotes(notes: JsonObject, context: Context, data: MigratedData): 
 /** Each settings name (spec 4.4 rule 1), by the version 1 config path it is read from. */
 const NAME_OF: ReadonlyMap<string, string> = new Map(SETTINGS.map(([name, path]) => [path, name]));
 
-/** The `data` config keys the data section's mapping carries (migrationParts.ts `mappingOf`). */
-const MAPPED_FIELDS = new Set(
-    ["edgeIdPath", ...ROLE_FIELDS.map(({ field }) => field)].map((field) => `data.knownFields.${field}`),
-);
-
 /**
  * What a migration could not carry over, for a caller to tell the reader before the version 2
  * file replaces the version 1 one.
@@ -1058,17 +1056,17 @@ function migrateSettings(session: JsonObject, context: Context): JsonObject {
                 flatten(`${prefix}.${key}`, entry);
             }
         } else if (prefix.startsWith("data.")) {
-            if (!(
-                context.data?.carried.has(prefix.slice("data.knownFields.".length)) === true &&
-                MAPPED_FIELDS.has(prefix)
-            )) {
+            // The data section carries every one as the file saved it (`dataSettings`).
+            if (context.data === undefined) {
                 context.problems.push(leftOut("graphty-session", `/config/${prefix.replaceAll(".", "/")}`));
             }
         } else {
             context.problems.push(leftOut("graphty-session", `/config/${prefix.replaceAll(".", "/")}`));
         }
     };
-    for (const [key, value] of Object.entries(isObject(session.config) ? session.config : {})) {
+    // Read as a version 1 open reads them: a setting an older file left out at its default is
+    // that default's value then.
+    for (const [key, value] of Object.entries(withAddedDefaults(session.config))) {
         if (!NOT_SETTINGS.has(key)) {
             flatten(key, value);
         }
@@ -1076,7 +1074,22 @@ function migrateSettings(session: JsonObject, context: Context): JsonObject {
 
     const visibility = isObject(session.visibility) ? session.visibility : {};
     const playback = isObject(visibility.playback) ? pick(visibility.playback, PLAYBACK_MEMBERS) : undefined;
-    return { ...header("settings", context), settings, ...(playback === undefined ? {} : { playback }) };
+    // What version 1 saved of the two things a project gets once: the Timeline Hidden row counts as
+    // written as the file says, else when it has a style member; the starting cameras only when it
+    // says so.
+    const writtenOnce = {
+        timelineHiddenAdded:
+            typeof session.timelineHiddenAdded === "boolean"
+                ? session.timelineHiddenAdded
+                : context.members.has("graphty-style"),
+        startingCamerasWritten: session.startingCamerasWritten === true,
+    };
+    return {
+        ...header("settings", context),
+        settings,
+        ...(playback === undefined ? {} : { playback }),
+        [WRITTEN_ONCE]: writtenOnce,
+    };
 }
 
 /**
@@ -1372,32 +1385,71 @@ function migrateView(
     const config = isObject(session?.config) ? session.config : undefined;
     const viewState = context.members.get("graphty-view-state");
     const selection = isObject(viewState?.selection) ? viewState.selection : undefined;
-    const views = objectsOf(session?.views).flatMap((view) => {
-        const camera = isObject(view.camera) ? cameraJson(view.camera) : undefined;
-        return camera === undefined ? [] : [{ name: typeof view.name === "string" ? view.name : "", camera }];
-    });
+    const views = savedViewsOf(session);
     const pinned = parts.placed
         .filter((each) => each.pinned)
         .map((each) => ({ node: each.node, position: { x: each.x, y: each.y, z: each.z } }));
     const hiddenColumns = hiddenColumnsOf(session);
     const groups = groupsOf(session, context);
     const layout = layoutOf(session, context);
+    const tours = toursOf(session, context);
+    // Each member in its written order; an empty list or an absent value is not written.
+    const members: JsonObject = {
+        views,
+        tours,
+        selection: selection === undefined ? undefined : selectionOf(selection, data),
+        pinned,
+        groups,
+        sets: parts.sets,
+        visibility: isObject(session?.visibility) ? visibilityOf(session.visibility, context, data) : undefined,
+        viewRotation: config?.viewRotation,
+        framing: config?.framing,
+        hiddenColumns,
+        order: parts.order,
+        layers: parts.layers,
+        runs: parts.runs,
+        layout,
+    };
     return {
         ...header("view", context, { bindsTo: { data: data.dataId } }),
-        ...(views.length === 0 ? {} : { views }),
-        ...(selection === undefined ? {} : { selection: selectionOf(selection, data) }),
-        ...(pinned.length === 0 ? {} : { pinned }),
-        ...(groups.length === 0 ? {} : { groups }),
-        ...(parts.sets.length === 0 ? {} : { sets: parts.sets }),
-        ...(isObject(session?.visibility) ? { visibility: visibilityOf(session.visibility, context, data) } : {}),
-        ...(config?.viewRotation === undefined ? {} : { viewRotation: config.viewRotation }),
-        ...(config?.framing === undefined ? {} : { framing: config.framing }),
-        ...(hiddenColumns.length === 0 ? {} : { hiddenColumns }),
-        ...(parts.order.length === 0 ? {} : { order: parts.order }),
-        ...(parts.layers.length === 0 ? {} : { layers: parts.layers }),
-        ...(parts.runs.length === 0 ? {} : { runs: parts.runs }),
-        ...(layout === undefined ? {} : { layout }),
+        ...Object.fromEntries(
+            Object.entries(members).filter(
+                ([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0),
+            ),
+        ),
     };
+}
+
+/**
+ * The saved views, each camera as the neutral pose (spec 4.7 rule 2).
+ * @param session - The session member, if any.
+ * @returns The views.
+ */
+function savedViewsOf(session: JsonObject | undefined): JsonObject[] {
+    return objectsOf(session?.views).flatMap((view) => {
+        const camera = isObject(view.camera) ? cameraJson(view.camera) : undefined;
+        return camera === undefined ? [] : [{ name: typeof view.name === "string" ? view.name : "", camera }];
+    });
+}
+
+/**
+ * The tours as version 1's `tours` field (version 1) lists them, each `{ name, ...tour }`; a field
+ * of another version is left out and reported, as a version 1 open skips it.
+ * @param session - The session member, if any.
+ * @param context - The file.
+ * @returns The tours.
+ */
+function toursOf(session: JsonObject | undefined, context: Context): JsonObject[] {
+    if (!isObject(session?.tours)) {
+        return [];
+    }
+
+    if (session.tours.version !== 1) {
+        context.problems.push(leftOut("graphty-session", "/tours"));
+        return [];
+    }
+
+    return objectsOf(session.tours.list);
 }
 
 /**

@@ -370,7 +370,7 @@ describe("a version 1 session member's view, migrated", () => {
 });
 
 describe("version 1 layers and value labels, migrated", () => {
-    it("names a layer with no id by its place and keeps run and data value labels", async () => {
+    it("names a layer with no id as a version 1 open does, and keeps run and data value labels", async () => {
         const file = await v1File();
         member(file, "graphty-style").layers = [
             { target: "node", selector: { match: "everything" }, set: { "node.size": 2 } },
@@ -387,8 +387,9 @@ describe("version 1 layers and value labels, migrated", () => {
         assert.deepStrictEqual(
             layers.map((layer) => [layer.id, layer.name]),
             [
-                ["layer-1", ""],
-                ["layer-2", ""],
+                // Minted from the name, as a version 1 open mints it; neither has a name.
+                ["layer_1", ""],
+                ["layer_2", ""],
             ],
         );
         assert.deepStrictEqual(sections.style.valueLabels, [

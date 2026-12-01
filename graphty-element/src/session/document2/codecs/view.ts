@@ -73,6 +73,7 @@ const UPGRADABLE = new Set(["runs", "layers"]);
 const MEMBER_HELD_ONLY = {
     camera: true,
     views: false,
+    tours: false,
     selection: false,
     pinned: false,
     groups: false,
@@ -608,6 +609,7 @@ function freshBody(w: Writer): JsonObject {
     return compact({
         camera: liveCamera(session),
         views: savedViewsJson(w),
+        tours: [...session.tours].map(([name, tour]) => ({ name, ...tour })),
         selection: compact(selection as JsonObject),
         pinned: pinnedJson(w),
         groups: groupsJson(w),
@@ -1119,6 +1121,21 @@ async function readCameraAndSettings(r: Reader, body: Readonly<JsonObject>): Pro
         });
     }
 
+    // After the views their stops name.
+    if (Array.isArray(body.tours)) {
+        const tours = body.tours.flatMap((entry: unknown) => {
+            if (!isObject(entry) || typeof entry.name !== "string") {
+                return [];
+            }
+
+            const { name, ...tour } = entry;
+            return [{ name, tour: tour as never }];
+        });
+        if (tours.length > 0) {
+            await attempt(r, "tours", () => tx.tours.save(tours));
+        }
+    }
+
     const { viewRotation, framing } = body;
     if (typeof viewRotation === "number" || isObject(framing)) {
         await attempt(r, "framing", () =>
@@ -1161,8 +1178,11 @@ async function readLayout(r: Reader, layout: JsonObject): Promise<void> {
     const request = layoutRequest(layout, (code, params) => {
         r.context.problems.push({ code, params: { section: SECTION, ...params } });
     });
-    // Compared resolved, so a file that spells out the defaults in force adds no layout step.
+    // Compared resolved, so a file that spells out the defaults in force adds no layout step; a
+    // session that has chosen no layout yet takes the file's all the same, so it is the file's
+    // choice, not the session default, that a later save writes.
     const same =
+        dispatcherOf(r.context.session).state.layout !== null &&
         now.id === request?.id &&
         (request.engine === undefined || now.engine === request.engine) &&
         canonical(resolvedLayoutOptions(r.context.session, now)) ===

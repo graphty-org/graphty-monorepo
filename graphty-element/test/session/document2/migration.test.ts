@@ -804,9 +804,13 @@ describe("a version 1 document of one kind, migrated", () => {
         assert.isDefined(migrated);
         const sections = migrated.sections as Record<string, JsonObject>;
 
-        // No data key is a setting: a known field naming no column of the data is reported.
+        // No data key is a setting: the data settings travel with the data section, as saved.
         const settings = sections.settings.settings as JsonObject;
         assert.isFalse(Object.keys(settings).some((key) => key.startsWith("data.")));
+        assert.deepInclude((sections.data.dataSettings as JsonObject).knownFields as JsonObject, {
+            timePath: "year",
+            edgeWeightPath: "w",
+        });
         assert.deepStrictEqual(invalid(sections.settings), []);
         // The first data member, and an explicit null kept as a json null rather than unset.
         const copy = ((sections.data.sources as JsonObject[])[1].copy as JsonObject).nodes as JsonObject;
@@ -824,9 +828,8 @@ describe("a version 1 document of one kind, migrated", () => {
         const leftOut = problems
             .filter((problem) => problem.code === "W_MEMBER_LEFT_OUT")
             .map((problem) => `${String(problem.params.kind)}${String(problem.params.pointer)}`);
+        assert.notInclude(leftOut, "graphty-session/config/data/knownFields/timePath");
         assert.includeMembers(leftOut, [
-            "graphty-session/config/data/knownFields/timePath",
-            "graphty-session/config/data/knownFields/edgeWeightPath",
             "graphty-session/valueLabels/0",
             `graphty-data/members/${String(members.length - 2)}`,
             `org.example.lab/members/${String(members.length - 1)}`,
@@ -835,7 +838,7 @@ describe("a version 1 document of one kind, migrated", () => {
 });
 
 describe("version 1 weight, time and location settings", () => {
-    it("become the migrated source's roles where its rows carry the column, unreported", async () => {
+    it("become the migrated source's roles where its rows carry the column, and are carried as saved", async () => {
         const session = createGraphSession();
         await session.data.addNodes([
             { id: "a", year: 1990, until: 2000, lat: 1, lon: 2 },
@@ -869,8 +872,11 @@ describe("version 1 weight, time and location settings", () => {
         });
         assert.deepInclude(mapping.edges as JsonObject, { weight: "cost", weightMeaning: "distance" });
         assert.notProperty(mapping.edges as JsonObject, "time", "no column, no role");
+        // A setting naming no column is no role, and is carried with the rest of the file's own
+        // data settings, as its version 1 open sets it.
+        assert.strictEqual(((data.dataSettings as JsonObject).knownFields as JsonObject).edgeTimePath, "missing");
         const leftOut = problems.map((problem) => String(problem.params.pointer));
-        assert.include(leftOut, "/config/data/knownFields/edgeTimePath");
+        assert.notInclude(leftOut, "/config/data/knownFields/edgeTimePath");
         assert.notInclude(leftOut, "/config/data/knownFields/nodeTimePath");
         assert.notInclude(leftOut, "/config/data/knownFields/edgeWeightMeaning");
         session.dispose();

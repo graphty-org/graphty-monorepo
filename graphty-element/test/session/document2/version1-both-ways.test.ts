@@ -12,16 +12,18 @@
 
 import { readFileSync } from "node:fs";
 
-import { assert, describe, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, it, vi } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../../session";
+import type { RunId } from "../../../src/catalog/types";
 import { dispatcherOf } from "../../../src/session/GraphSession";
 import { stateDigest } from "../../../src/session/project/digest";
 import type { ProjectState } from "../../../src/session/project/state";
+import { baseSession, sessionWithRuns } from "../../helpers/project-session";
 import { FIXTURE_EDGES, FIXTURE_NODES, SELF_CONTAINED_KINDS } from "../../saved-format/kinds";
 
-/** The session options a version 2 save needs. */
-const V2 = { features: ["save-files-v2"] };
+/** The session options a version 2 save needs, and a version 1 reference read again. */
+const V2 = { features: ["save-files-v2", "source-references"] };
 
 /** A filter step list: one keep step, one hide step and one switched off. */
 const STEPS = [
@@ -57,8 +59,9 @@ function fixture(name: string): string {
 /**
  * The version 1 files: what the saved-format tests save, files with filter steps (written by
  * this release, with conditions beside them, and by an older one, steps only, well formed and
- * not; only the older one has no conditions, so only it reads its steps as conditions), and
- * files with a fixed data issue, one of a load's column.
+ * not; only the older one has no conditions, so only it reads its steps as conditions), files
+ * with a fixed data issue, one of a load's column, files of what a session holds beside its data
+ * (a run, notes, tours, a filter), a collapsed group, and a load saved as a reference.
  * @returns Each file by name.
  */
 async function corpus(): Promise<[string, string][]> {
@@ -94,7 +97,130 @@ async function corpus(): Promise<[string, string][]> {
 
     files.push(["master-steps", fixture("master-steps.project.json")]);
     files.push(["master-steps-malformed", fixture("master-steps-malformed.project.json")]);
+    files.push(...(await sessionFiles()));
+    files.push(["groups", await groupsFile()]);
+    files.push(["reference", await referenceFile()]);
     return files;
+}
+
+/**
+ * A version 1 file of the small run-ready graph, after a change to it.
+ * @param change - What to do to the graph before saving.
+ * @returns Its text.
+ */
+async function savedAfter(change: (session: GraphSession) => Promise<void>): Promise<string> {
+    const session = await baseSession();
+    await change(session);
+    const { text } = await session.project.save();
+    session.dispose();
+    return text;
+}
+
+/**
+ * The version 1 files of things a session holds beside its data: a run and the layer reading it;
+ * a set, notes on a node and an edge, a pin and a selection; saved views and a tour; a filter.
+ * @returns Each file by name.
+ */
+async function sessionFiles(): Promise<[string, string][]> {
+    return [
+        [
+            "run",
+            await savedAfter(async (session) => {
+                await session.runs.start("degree", undefined, { as: "links", style: false });
+                await session.styles.encode({ run: "links" as RunId, channel: "node.color" });
+            }),
+        ],
+        [
+            "notes",
+            await savedAfter(async (session) => {
+                session.sets.create({ kind: "fixed", nodes: ["a", "b"], reading: "induced" }, { name: "Core" });
+                session.notes.add({ text: "b is the hub", targets: [{ node: "b" }] });
+                session.notes.add({ text: "the second link", targets: [{ edge: session.data.edges()[1].id }] });
+                await session.positions.set([{ id: "a", x: 1, y: 2, z: 3 }]);
+                await session.positions.pin(["a"]);
+                await session.selection.apply({ nodes: ["c"], edges: [] });
+            }),
+        ],
+        [
+            "tours",
+            await savedAfter(async (session) => {
+                await session.views.save([
+                    {
+                        name: "overview",
+                        camera: { mode: "3d", position: { x: 0, y: 0, z: 10 }, target: { x: 0, y: 0, z: 0 } },
+                    },
+                    {
+                        name: "hub",
+                        camera: { mode: "3d", position: { x: 5, y: 0, z: 5 }, target: { x: 0, y: 0, z: 0 } },
+                    },
+                ]);
+                await session.tours.save([
+                    {
+                        name: "intro",
+                        tour: {
+                            stops: [
+                                { view: "overview", hold: 2000 },
+                                { view: "hub", duration: 1500 },
+                            ],
+                        },
+                    },
+                ]);
+            }),
+        ],
+        [
+            "filter",
+            await savedAfter(async (session) => {
+                await session.visibility.set({ kind: "expression", where: "data.dept >= `2`" });
+            }),
+        ],
+    ];
+}
+
+/**
+ * A version 1 file holding a collapsed group.
+ * @returns Its text.
+ */
+async function groupsFile(): Promise<string> {
+    const session = createGraphSession();
+    await session.data.addNodes([
+        { id: "a", team: "x" },
+        { id: "b", team: "x" },
+        { id: "c", team: "y" },
+    ]);
+    await session.data.addEdges([
+        { source: "a", target: "b" },
+        { source: "b", target: "c" },
+    ]);
+    await session.groups.collapse({ groupBy: "data.team", group: "x" });
+    const { text } = await session.project.save();
+    session.dispose();
+    return text;
+}
+
+/** The address the reference file's load reads from. */
+const REFERENCED = "https://data.example.com/graph.json";
+
+/** What it answers. */
+const REFERENCED_GRAPH = JSON.stringify({
+    nodes: [{ id: "a" }, { id: "b" }, { id: "c" }],
+    edges: [
+        { source: "a", target: "b" },
+        { source: "b", target: "c" },
+    ],
+});
+
+/**
+ * A version 1 file whose load is saved as a reference, read again on open.
+ * @returns Its text.
+ */
+async function referenceFile(): Promise<string> {
+    const session = createGraphSession({ features: ["source-references"] });
+    session.network.setPolicy("allow");
+    await session.data.import({ type: "json", config: { url: REFERENCED } });
+    session.data.setCopy(session.data.sources()[0]?.key ?? "", "reference");
+    const { text } = await session.project.save();
+    session.dispose();
+    return text;
 }
 
 let built: Promise<[string, string][]> | undefined;
@@ -110,24 +236,33 @@ function corpusOnce(): Promise<[string, string][]> {
 
 /**
  * The slices still opened differently by the migration, per file; see the file comment. Why, today:
- * `graph` and `rows` hold the migrated data as one derived source ("Version 1 data") with a
- * `version-1-loads` column, where version 1 kept its own load records; `config` gains every
- * unmapped known field as null, loses the ones the migration reports left out, and sets
- * `timelineHiddenAdded` and `startingCamerasWritten`; `layout` stays unset when the file's layout
- * is the session's own default, which version 1 sets explicitly; `styles` mints new layer ids.
+ * - `graph` and `rows`, every file: the migration holds the data as one derived source ("Version 1
+ *   data", a `version-1-loads` column) where version 1 keeps its own load records under their own
+ *   keys ("s1"), or no load at all for rows the reader added; a reference is not read again as a
+ *   reference, and a load's facts have no place in version 2.
+ * - `runs` and `styles`, the run file: the run is renamed `reader__links` and not run again
+ *   (`W_RUN_NOT_RUN`), so the layer reading it is switched off.
+ * - `views`, the tours file: a saved view's camera comes back as an orbit state (pivot and
+ *   distance, no `mode`) where version 1 keeps the camera state it saved.
  */
 const STILL_DIFFERENT: Readonly<Record<string, string>> = {
-    "default-settings 0": "config,graph,layout,rows",
-    "defaultPalettes 0": "config,graph,layout,rows,styles",
-    "fixed column issue": "config,graph,layout,rows",
-    "fixed issue": "config,graph,layout,rows",
-    "labelLooks 0": "config,graph,layout,rows,styles",
-    "master-steps": "config,graph,layout,rows",
-    "master-steps-malformed": "config,graph,layout,rows",
-    "palettes 0": "config,graph,layout,rows,styles",
-    "shaders 0": "config,graph,layout,rows,styles",
-    "shaders 1": "config,graph,layout,rows,styles",
-    steps: "config,graph,layout,rows",
+    "default-settings 0": "graph,rows",
+    "defaultPalettes 0": "graph,rows",
+    filter: "graph,rows",
+    "fixed column issue": "graph,rows",
+    "fixed issue": "graph,rows",
+    groups: "graph,rows",
+    "labelLooks 0": "graph,rows",
+    "master-steps": "graph,rows",
+    "master-steps-malformed": "graph,rows",
+    notes: "graph,rows",
+    "palettes 0": "graph,rows",
+    reference: "graph,rows",
+    run: "graph,rows,runs,styles",
+    "shaders 0": "graph,rows",
+    "shaders 1": "graph,rows",
+    steps: "graph,rows",
+    tours: "graph,rows,views",
 };
 
 /** What one open left. */
@@ -147,8 +282,11 @@ interface Opened {
  * @returns What the session holds after.
  */
 async function open(text: string, migrate: boolean): Promise<Opened> {
-    const session = createGraphSession(V2);
-    await session.project.open(text, { migrate });
+    // A session that can run the corpus's runs again, so a run is compared by what it computes.
+    const session = sessionWithRuns(V2.features);
+    session.network.setPolicy("allow");
+    vi.setSystemTime(OPENED_AT);
+    await session.project.open(text, { migrate, fetchSources: true });
     const opened = openedOf(session);
     session.dispose();
     return opened;
@@ -190,6 +328,29 @@ function differing(a: Opened, b: Opened): string {
     return [...slices, ...(a.rows === b.rows ? [] : ["rows"])].sort().join(",");
 }
 
+/** How many times the reference file's load has been read. */
+let fetched = 0;
+
+/** The time every open happens at, so what an open stamps with its time (a note's `opened`) compares. */
+const OPENED_AT = new Date("2026-12-01T00:00:00Z");
+
+beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // The reference file's load, read again by every open.
+    vi.stubGlobal("fetch", (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        fetched += url === REFERENCED ? 1 : 0;
+        return Promise.resolve(
+            url === REFERENCED ? new Response(REFERENCED_GRAPH, { status: 200 }) : new Response("", { status: 404 }),
+        );
+    });
+});
+
+afterAll(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
 describe("a version 1 file opened through the migration", () => {
     it("keeps its filter steps, its conditions and its data issues, fixed and ignored ones too", async () => {
         for (const [name, text] of await corpusOnce()) {
@@ -203,12 +364,14 @@ describe("a version 1 file opened through the migration", () => {
     it("keeps them through a version 2 save of the migrated session and a reopen", async () => {
         for (const [name, text] of await corpusOnce()) {
             const migrated = createGraphSession(V2);
-            await migrated.project.open(text, { migrate: true });
+            migrated.network.setPolicy("allow");
+            await migrated.project.open(text, { migrate: true, fetchSources: true });
             const before = openedOf(migrated);
             const { text: saved } = await migrated.project.save({ format: 2 });
             migrated.dispose();
             const reopened = createGraphSession(V2);
-            await reopened.project.open(saved);
+            reopened.network.setPolicy("allow");
+            await reopened.project.open(saved, { fetchSources: true });
             const after = openedOf(reopened);
             reopened.dispose();
             assert.strictEqual(after.steps, before.steps, `${name}: steps`);
@@ -238,5 +401,19 @@ describe("a version 1 file opened through the migration", () => {
         assert.include(column.issues, '"load":true', "its fix names a load the session holds");
         const stepped = await open(files.get("steps") ?? "", true);
         assert.include(stepped.steps, "not-g2", "the corpus file holds steps, so the comparison means something");
+        // Each file of what a session holds beside its data holds it, opened both ways.
+        for (const migrate of [false, true]) {
+            const { state } = await open(files.get("tours") ?? "", migrate);
+            assert.lengthOf(state.tours, 1, "the tours file holds a tour");
+            assert.strictEqual(state.views.size, 2, "and the views its stops name");
+            assert.strictEqual((await open(files.get("notes") ?? "", migrate)).state.notes.size, 2, "two notes");
+            assert.strictEqual((await open(files.get("groups") ?? "", migrate)).state.graph.nodes.size, 2, "a group");
+        }
+
+        // The reference file holds a reference: its version 1 open reads the load again. (The
+        // migrated open does not yet: see `STILL_DIFFERENT`.)
+        const before = fetched;
+        await open(files.get("reference") ?? "", false);
+        assert.isAbove(fetched, before, "the reference file's load is read again on open");
     });
 });

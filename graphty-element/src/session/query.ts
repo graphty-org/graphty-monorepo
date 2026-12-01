@@ -493,8 +493,16 @@ export interface SearchRequest {
     readonly limit: number;
     /** What to list. */
     readonly kinds: ReadonlySet<FindKind>;
-    /** The elements in scope, or null for the whole graph. */
-    readonly scope: { readonly nodes: ReadonlySet<NodeId>; readonly edges: ReadonlySet<EdgeId> } | null;
+    /**
+     * The elements in scope, or null for the whole graph. With its counts, a scope that holds
+     * every element of a kind is read as the whole graph, and its member set is never built.
+     */
+    readonly scope: {
+        readonly nodes: ReadonlySet<NodeId>;
+        readonly edges: ReadonlySet<EdgeId>;
+        readonly nodeCount?: number;
+        readonly edgeCount?: number;
+    } | null;
     /** `FindOptions.edgeNameJoiner`: absent, an edge is not found by its name. */
     readonly edgeNameJoiner?: string;
     /** The scope as the caller named it, carried on a row's `atLeast` target. */
@@ -698,7 +706,7 @@ function matchKind(
         return best;
     }
 
-    const inScope = scopeOf(request, kind);
+    const inScope = scopeOf(request, kind, index);
     const searched = find.only.has(kind) ? columns.filter((c) => c.path === find.only.get(kind)) : columns;
     for (const column of searched) {
         for (const entry of column.values) {
@@ -718,14 +726,22 @@ function matchKind(
  * The scope's members of one kind.
  * @param request - The request.
  * @param kind - The kind.
+ * @param index - The index for this revision: a scope holding as many of the kind as it does is
+ *     the whole graph, so no member set is built or tested (#10801: a "visible" scope with every
+ *     node shown built a 100,000-id set on each keystroke).
  * @returns Its members, or undefined for the whole graph.
  */
-function scopeOf(request: SearchRequest, kind: FindKind): ReadonlySet<NodeId | EdgeId> | undefined {
-    if (request.scope === null) {
+function scopeOf(request: SearchRequest, kind: FindKind, index: FindIndex): ReadonlySet<NodeId | EdgeId> | undefined {
+    const { scope } = request;
+    if (scope === null) {
         return undefined;
     }
 
-    return kind === "node" ? request.scope.nodes : request.scope.edges;
+    if ((kind === "node" ? scope.nodeCount : scope.edgeCount) === index[kind].ids.length) {
+        return undefined;
+    }
+
+    return kind === "node" ? scope.nodes : scope.edges;
 }
 
 /**
@@ -836,7 +852,7 @@ function search(parts: QueryEngineParts, index: FindIndex, text: string, request
     const sorted = Float64Array.from(keys).sort();
     rows.sort((a, b) => b.members.length - a.members.length);
     // Two rows holding the same elements are one offer: the first, the commonest, is kept.
-    const offered = new Set<string>();
+    const offered: Offered = new Map();
     const values = rows.filter((row) => firstOffer(offered, row.kind, row.members)).slice(0, VALUE_ROWS);
 
     const records = Array.from(sorted.subarray(request.offset, request.offset + request.limit), (key): FindHit => {
@@ -859,21 +875,35 @@ function search(parts: QueryEngineParts, index: FindIndex, text: string, request
     };
 }
 
+/** The sets of elements offered so far, by a short key; the sets under one key are compared whole. */
+type Offered = Map<string, (readonly number[])[]>;
+
 /**
  * Whether a set of elements is offered for the first time, recording it.
- * @param offered - The sets offered so far, as keys.
+ * @param offered - The sets offered so far.
  * @param kind - The elements' kind.
  * @param members - Their dense indices, ascending.
  * @returns True the first time a kind's set is seen.
  */
-function firstOffer(offered: Set<string>, kind: FindKind, members: readonly number[]): boolean {
-    // ponytail: a key as long as the set; hash it if a find over a 50,000-node value shows up in a profile.
-    const key = `${kind}:${members.join(",")}`;
-    if (offered.has(key)) {
+function firstOffer(offered: Offered, kind: FindKind, members: readonly number[]): boolean {
+    // A key of numbers, not of the whole set: joining a 100,000-member set into a string took
+    // 70 ms of a keystroke (#10801). Sets sharing a key are compared member by member.
+    let sum = 0;
+    for (const at of members) {
+        sum = (sum + at) % 2147483647;
+    }
+    const key = `${kind}:${String(members.length)}:${String(members[0])}:${String(members.at(-1))}:${String(sum)}`;
+    const seen = offered.get(key);
+    if (seen === undefined) {
+        offered.set(key, [members]);
+        return true;
+    }
+
+    if (seen.some((other) => other.every((at, i) => at === members[i]))) {
         return false;
     }
 
-    offered.add(key);
+    seen.push(members);
     return true;
 }
 
@@ -954,12 +984,7 @@ function topQuarterOf(values: readonly IndexedValue[]): number | undefined {
  * @param offered - The sets the value rows already offer; a row holding one of them is left out.
  * @returns At most {@link VALUE_ROWS} rows, no two holding the same elements.
  */
-function containsRows(
-    index: FindIndex,
-    find: ParsedFind,
-    request: SearchRequest,
-    offered: Set<string>,
-): FindContainsRow[] {
+function containsRows(index: FindIndex, find: ParsedFind, request: SearchRequest, offered: Offered): FindContainsRow[] {
     const rows: (FindContainsRow & { readonly members: number[] })[] = [];
     for (const kind of ["node", "edge"] as const) {
         if (!request.kinds.has(kind)) {
@@ -967,7 +992,7 @@ function containsRows(
         }
 
         const { ids } = index[kind];
-        const inScope = scopeOf(request, kind);
+        const inScope = scopeOf(request, kind, index);
         const only = find.only.get(kind);
         for (const column of index[kind].columns) {
             if ((find.only.has(kind) && column.path !== only) || column.values.some((entry) => entry.wholeOnly)) {
@@ -1145,7 +1170,7 @@ function atLeastOf(
 ): NonNullable<FindValueRow["atLeast"]> {
     let count = 0;
     for (const kind of ["node", "edge"] as const) {
-        const inScope = scopeOf(request, kind);
+        const inScope = scopeOf(request, kind, index);
         for (const entry of index[kind].columns.find((c) => c.path === path)?.values ?? []) {
             if (typeof entry.value === "number" && entry.value >= value) {
                 count += inScopeOnly(entry.members, index[kind].ids, inScope).length;

@@ -1702,6 +1702,33 @@ export class ForceSimulation<
         this.drawnStage?.write(index, output.rows.subarray(4 * index, 4 * index + 4));
     }
 
+    /**
+     * Writes consecutive nodes' drawn rows into every slot of the ring, one queue write a slot (queue-ordered before
+     * the next submit): what {@link ForceSimulation.writeDrawn} does a row, for many rows at once.
+     * @param first - the first node index
+     * @param rows - x, y, z and w per node, for nodes `first` onward (`first + rows.length / 4 <= n`)
+     */
+    writeDrawnRows(first: number, rows: Float32Array): void {
+        const output = this.drawnRows;
+        const count = rows.length / 4;
+        if (
+            output === null ||
+            !Number.isInteger(first) ||
+            first < 0 ||
+            !Number.isInteger(count) ||
+            first + count > this.n
+        ) {
+            throw invalidArgument(
+                "first",
+                first,
+                `rows of four floats within [0, ${this.n}) with a drawn ring`,
+                "writeDrawnRows",
+            );
+        }
+        output.rows.set(rows, 4 * first);
+        this.drawnStage?.write(first, output.rows.subarray(4 * first, 4 * (first + count)));
+    }
+
     // ---------------------------------------------------------------- dispose and device loss
 
     /**
@@ -2720,7 +2747,7 @@ export class ForceSimulation<
             return;
         }
         this.drawnStage = stage;
-        stage.write(0, output.rows);
+        stage.write(0, output.rows, false);
         if (this.drawnTransform !== null) {
             stage.transform(this.drawnTransform);
         }

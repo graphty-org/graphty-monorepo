@@ -184,6 +184,8 @@ export interface GpuLayoutSimulation<Options, Stats extends LayoutStatsBase> ext
     setDrawnSkip?(mask: NodeMask): void;
     /** Writes one node's drawn row into every slot of the ring. */
     writeDrawn?(index: number, x: number, y: number, z: number, w: number): void;
+    /** Writes consecutive nodes' drawn rows (x, y, z, w each) into every slot of the ring, from node `first`. */
+    writeDrawnRows?(first: number, rows: Float32Array): void;
 }
 
 /**

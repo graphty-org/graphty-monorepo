@@ -18,13 +18,13 @@ import { showKind } from "./kindTab";
 import { closeSettings, openGraph, openStyle, pickKind, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
 /**
- * Each tab's Text "+" items, "|" where a divider sits: a label as each kind of text (never a Glyph), and the edge tab
+ * Each tab's Text "+" items, with no divider (owner, 2026-12-01): a label as each kind of text (never a Glyph), and the edge tab
  * adds End caption, an edge's own text.
  */
 const TEXT_ITEMS = {
     // A label's looks and its Tooltip are its Preset line's, not "+" items (owner, 2026-11-24, 2026-11-28).
-    node: ["Fixed text", "Calculated", "Formatted string", "|", "Record", "External label"],
-    edge: ["Fixed text", "Calculated", "Formatted string", "|", "End caption", "Record", "External label"],
+    node: ["Fixed text", "Calculated", "Formatted string", "Record", "External label"],
+    edge: ["Fixed text", "Calculated", "Formatted string", "End caption", "Record", "External label"],
 } as const;
 
 /**

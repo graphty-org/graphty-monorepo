@@ -40,7 +40,7 @@ const MEMBER_RUBRICS: Readonly<Record<string, Readonly<Record<string, ThingRubri
  * @returns the channels its main color carries.
  */
 function carried(family: string, member: string): readonly Channel[] {
-    // A node's size settings are the Size row's, its shading Fill's Finish row's and its wireframe Effects' Wireframe
+    // A node's size settings are the Size row's, its shading Effects' Finish row's and its wireframe Effects' Wireframe
     // row's, beside every Shape member's row (ia-design 2, E189).
     if (family === "node.shape") {
         return [

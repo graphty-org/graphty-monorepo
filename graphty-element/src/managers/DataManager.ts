@@ -3932,6 +3932,12 @@ export class DataManager implements Manager {
         // A row a style hides draws no line to pull, but its `Edge` must not read as drawn until the next frame.
         if (queue && !owed && paint !== null && (lined || paint.style.visible === false)) {
             edge.applySessionPaint(paint);
+        } else if (queue && !lined && paint === null && painter?.isPainting === true) {
+            // Mid-pass, a row with no row line was not on screen (a row a style hides draws none), and the pass's paint
+            // cannot say yet whether it is hidden: its `Edge` stays hidden until the frame after the pass paints it.
+            // Shown with the defaults, a row a style hides drew as a plain line until then.
+            const placeholder = bootstrapEdgePaint();
+            edge.applySessionPaint({ ...placeholder, style: { ...placeholder.style, visible: false } });
         }
 
         this.graphContext?.getUpdateManager?.().adoptBuiltEdge(edge);

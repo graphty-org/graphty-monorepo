@@ -51,7 +51,19 @@ const NODES = ["a", "b", "c"].map((id, at) => ({ id, position: { x: at * 3, y: 0
 const EDGES = [
     { src: "a", dst: "b" },
     { src: "b", dst: "c" },
+    // A row a style hides, which an `Edge` built mid-pass must not draw before the pass ends.
+    { src: "c", dst: "a", hidden: true },
 ];
+
+/**
+ * Whether an edge is one of the rows no layer hides.
+ * @param edge - The edge.
+ * @param edge.srcId - Its source node's id.
+ * @returns True for every edge but the one from "c".
+ */
+function shown(edge: { srcId: unknown }): boolean {
+    return edge.srcId !== "c";
+}
 
 describe("an edge built while a style pass is painting", () => {
     afterEach(() => {
@@ -82,6 +94,13 @@ describe("an edge built while a style pass is painting", () => {
             set: { "edge.arrowHead": "normal", "edge.labelColor": "#ff0000" },
         });
 
+        await session.styles.add({
+            name: "Hidden",
+            target: "edge",
+            selector: { match: "expression", where: "data.hidden == `true`" },
+            set: { "edge.visible": false },
+        });
+
         await session.data.addNodes(NODES);
         await session.data.addEdges(EDGES);
         await operationQueueOf(graph).waitForCompletion();
@@ -109,12 +128,15 @@ describe("an edge built while a style pass is painting", () => {
 
         let builtMidPass = false;
         let midPassCaps: string[] = [];
+        let midPassHiddenDrawn: boolean | undefined;
         while (!finished) {
             await new Promise((resolve) => setTimeout(resolve, 0));
             if (!builtMidPass && painter.isPainting && painter.edgePaint(0)?.style.arrowHead?.type !== "normal") {
                 builtMidPass = true;
                 dataManagerInternals.buildAll(manager);
-                midPassCaps = graph.getEdges().flatMap((edge) => edge.drawnCaps.map((cap) => cap.name));
+                const built = graph.getEdges();
+                midPassCaps = built.filter(shown).flatMap((edge) => edge.drawnCaps.map((cap) => cap.name));
+                midPassHiddenDrawn = built.find((edge) => !shown(edge))?.isRenderVisible();
             }
         }
 
@@ -128,10 +150,21 @@ describe("an edge built while a style pass is painting", () => {
             "diamond",
             "no edge built mid-pass takes the bottom layer's new head without the top layer over it",
         );
+        assert.isFalse(midPassHiddenDrawn, "an edge a style hides, built mid-pass, is not drawn before the pass ends");
         assert.deepStrictEqual(
-            graph.getEdges().map((edge) => edge.drawnCaps.map((cap) => cap.name)),
+            graph
+                .getEdges()
+                .filter(shown)
+                .map((edge) => edge.drawnCaps.map((cap) => cap.name)),
             [["filled-triangle-arrow"], ["filled-triangle-arrow"]],
             "every edge is drawn as the top layer asks",
+        );
+        assert.isFalse(
+            graph
+                .getEdges()
+                .find((edge) => !shown(edge))
+                ?.isRenderVisible(),
+            "the hidden edge stays hidden after the pass",
         );
     });
 });

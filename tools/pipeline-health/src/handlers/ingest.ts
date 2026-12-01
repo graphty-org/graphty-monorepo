@@ -93,6 +93,12 @@ const MAX_BENCH_ROWS = 1000;
 const MAX_BENCH_NAME = 200;
 const LOCAL_ROUTES = new Set(["invocations", "push-runs", "waits", "grouping", "benchmarks"]);
 /**
+ * What a local token writes to the results service (#3607), under /v1/local/results/: as the Worker takes it, only
+ * `local.` test records and their failures. The JWT authorizer guards CI's own paths, so a local token cannot use them.
+ */
+const LOCAL_RESULTS = "/v1/local/results/";
+const LOCAL_RESULTS_ROUTES = new Set(["invocations", "failures"]);
+/**
  * The one benchmark source this machine may post (tools/interaction-latency.mjs, POST /v1/local/benchmarks): its
  * input latency suite runs here, on the GPU, never in CI. Any other source is CI's and stays master's workflows'.
  */
@@ -163,6 +169,9 @@ export async function handler(
 }
 
 async function ingest(event: APIGatewayProxyEventV2WithJWTAuthorizer, now: number): Promise<unknown> {
+    if (event.rawPath.startsWith(LOCAL_RESULTS)) {
+        return localResults(event, now);
+    }
     const { raw, size, local, route, name } = requestOf(event);
     if (local && !(await localTokenOk(event.headers?.authorization, now))) {
         refuse(401, "unauthorized");
@@ -198,6 +207,27 @@ async function ingest(event: APIGatewayProxyEventV2WithJWTAuthorizer, now: numbe
         log({ route: event.rawPath, dashboard: error.code });
         return answer;
     }
+}
+
+/**
+ * A local token's results-service write (POST /v1/local/results/{invocations,failures}), answered and refused in the
+ * Worker's shapes: kind `local`, ids under `local.` only, the results service's copy alone (as the Worker stored it).
+ * @param event - the HTTP API request
+ * @param now - the current time, in ms
+ * @returns the Worker's answer
+ */
+async function localResults(event: APIGatewayProxyEventV2WithJWTAuthorizer, now: number): Promise<unknown> {
+    const route = event.rawPath.slice(LOCAL_RESULTS.length);
+    if (!(await localTokenOk(event.headers?.authorization, now))) {
+        throw new ResultsRefused(401, "unknown local token");
+    }
+    if (!LOCAL_RESULTS_ROUTES.has(route)) {
+        throw new ResultsRefused(403, "a local token writes only invocations and failures");
+    }
+    // the CI route's own 1 MB body cap
+    const { raw } = requestOf({ ...event, rawPath: `/v1/${route}` });
+    const db = (store ??= dynamoStore(process.env.TABLE_NAME ?? "graphty-health"));
+    return recordResults(route, bodyOf(raw, event.isBase64Encoded), { kind: "local", claims: {} }, db, now);
 }
 
 function stored(

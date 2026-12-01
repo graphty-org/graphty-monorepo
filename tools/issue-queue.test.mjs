@@ -821,6 +821,20 @@ describe("claims judged by the work that names them (2026-11-18: 18 live claims 
         assert.deepEqual(mutations, []);
     });
 
+    it("lets a fresh taken marker hold its branch though other work names the issue, a stale one only the issue (#10777)", () => {
+        const fresh = {
+            ...taken7284,
+            comments: {
+                nodes: [{ ...taken7284.comments.nodes[0], createdAt: new Date(NOW - 5 * 60 * 1000).toISOString() }],
+            },
+        };
+        const facts = { ...deadFacts, namedBy: () => "open pull request #8757 names it" };
+        const [now] = sweepClaims([fresh], facts, NOW).claims;
+        assert.deepEqual([now.live, now.byWork, now.why], [true, undefined, "taken 5 min ago"]);
+        const [later] = sweepClaims([fresh], facts, NOW + 2 * HOUR).claims;
+        assert.deepEqual([later.live, later.byWork], [true, true]);
+    });
+
     it("names an issue by Fixes/Refs/Closes lines or a branch number, never by a longer number or a date", () => {
         const named = namedIssues({
             prs: [{ number: 1, headRefName: "fix/42-x", title: "closes #7", body: "Refs #86040" }],

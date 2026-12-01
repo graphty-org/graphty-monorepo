@@ -1,10 +1,18 @@
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
 import type { captureUserFeedback } from "../lib/sentry";
+import { measureSurface } from "../test/input-rules";
 import { render, screen, waitFor } from "../test/test-utils";
 import { FeedbackModal } from "./FeedbackModal";
+
+declare module "vitest/browser" {
+    interface BrowserCommands {
+        /** Answers the next file picker with this file (graphty/vitest.config.ts). */
+        chooseNextFile: (name: string, mimeType: string, text: string) => Promise<void>;
+    }
+}
 
 /** Where the modal sends the feedback, in place of Sentry. */
 const mockCaptureUserFeedback = vi.fn<typeof captureUserFeedback>();
@@ -61,12 +69,38 @@ describe("FeedbackModal", () => {
         expect(screen.getByText(/What happened\?/)).toBeInTheDocument();
     });
 
-    it("renders file attachment field", () => {
+    it("attaches files through the file picker button and sends them", async () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} />);
         expect(screen.getByText("Attachments (optional)")).toBeInTheDocument();
-        // FileInput renders a hidden file input
-        const fileInput = document.querySelector("input[type='file']");
-        expect(fileInput).toBeInTheDocument();
+        await commands.chooseNextFile("steps.txt", "text/plain", "1. open\n");
+        await userEvent.click(page.getByRole("button", { name: "Choose file", exact: true }));
+        await waitFor(() => {
+            expect(screen.getByText("steps.txt")).toBeInTheDocument();
+        });
+        await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "With a file");
+        await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
+        await waitFor(() => {
+            expect(mockCaptureUserFeedback).toHaveBeenCalled();
+        });
+        const sent = mockCaptureUserFeedback.mock.calls[0][0];
+        assert.deepEqual(
+            sent.attachments?.map((file) => file.filename),
+            ["steps.txt"],
+        );
+    });
+
+    it("meets the input rules: Name and Email on one line, labels above, the file picker", () => {
+        render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} defaultName="Ada" />);
+        const dialog = screen.getByRole("dialog");
+        const measured = measureSurface(dialog, { ignore: ".mantine-Modal-close" });
+        // Name and Email, What happened?, Choose file, Cancel and Send.
+        assert.strictEqual(measured.rows, 4);
+        assert.lengthOf(measured.labelsLeftOfInput, 0);
+        assert.deepEqual(measured.rawMantine, []);
+        assert.isNull(document.querySelector(".mantine-FileInput-root"));
+        // The default name is shown; the label carries one required mark.
+        expect(screen.getByRole("textbox", { name: "Name (optional)" })).toHaveValue("Ada");
+        assert.strictEqual(screen.getByText(/What happened\?/).closest("label")?.textContent, "What happened? *");
     });
 
     it("updates name field when typed into", async () => {

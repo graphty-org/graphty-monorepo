@@ -596,10 +596,9 @@ describe.skipIf(!GPU_LANE)(`work started before WebGPU opens (${ADAPTER})`, () =
         assertSamePoint(graph.getCameraState().target, target, "a point followed with no glide");
     });
 
-    it("keeps a dark color scheme set before WebGPU opens, through a background change after it", async () => {
-        const { graph, finish } = await holdWebGPUOpening((early) => {
-            early.setColorScheme("dark");
-        });
+    it("keeps a dark color scheme set while WebGPU opens, through a background change after it", async () => {
+        const { graph, finish } = await holdWebGPUOpening();
+        graph.setColorScheme("dark");
         await finish();
         graph.setBackground({ backgroundType: "color", color: "#FFFFFF", darkColor: "#202030" });
         await operationQueueOf(graph).waitForCompletion();

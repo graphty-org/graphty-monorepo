@@ -3,7 +3,7 @@
  * pure function (`src/meshes/nodeMeasures.ts`) both call, and a repaint's effect is decided by one function for the
  * objects path, the batched path and the hand-over between them (issue #10873).
  */
-import { type Mesh, NullEngine, Scene } from "@babylonjs/core";
+import { type Mesh, NullEngine, RawTexture, Scene } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { NodeStyleConfig } from "../../src/config";
@@ -15,14 +15,25 @@ import { LayoutManager, layoutManagerInternals } from "../../src/managers/Layout
 import { StatsManager } from "../../src/managers/StatsManager";
 import type { NodePaint } from "../../src/managers/StylePainter";
 import { MeshCache } from "../../src/meshes/MeshCache";
-import { ColumnRow } from "../../src/meshes/NodeBatch";
+import { ColumnRow, NodeBatches } from "../../src/meshes/NodeBatch";
 import { type RepaintEffect, repaintEffect, type RepaintFacts, roundRadiusOf } from "../../src/meshes/nodeMeasures";
-import { Node } from "../../src/Node";
+import { NodeMesh } from "../../src/meshes/NodeMesh";
+import { collectResizedNodes, Node, nodeResizedFrom } from "../../src/Node";
 import { Styles } from "../../src/Styles";
 
-/** A layout that keeps every node where it is. */
+/** A layout that keeps every node where it is, and counts how often a resize woke it. */
 class StillLayout extends SimpleLayoutEngine {
     static override type = "still-test";
+    wakes = 0;
+
+    /**
+     * Count a wake.
+     * @returns False: it stays settled.
+     */
+    override wakeForResize(): boolean {
+        this.wakes++;
+        return false;
+    }
 
     /** Nothing to lay out. */
     doLayout(): void {
@@ -43,14 +54,15 @@ afterEach(() => {
  * @param style - The style.
  * @returns The two.
  */
-function nodeAndRow(style: NodeStyleConfig): { node: Node; row: ColumnRow } {
+function nodeAndRow(style: NodeStyleConfig): { node: Node; row: ColumnRow; layout: StillLayout } {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     const styles = Styles.default();
     const events = new EventManager();
     const data = new DataManager(events, styles);
     const layout = new LayoutManager(events, data, styles);
-    layoutManagerInternals.setEngine(layout, new StillLayout());
+    const still = new StillLayout();
+    layoutManagerInternals.setEngine(layout, still);
     const context = new DefaultGraphContext(
         () => styles,
         data,
@@ -66,7 +78,7 @@ function nodeAndRow(style: NodeStyleConfig): { node: Node; row: ColumnRow } {
     };
     const paint: NodePaint = { meshKey: `measure:${JSON.stringify(style)}`, style, color: null };
     const node = new Node(context, "n", paint, { id: "n" });
-    return { node, row: new ColumnRow(0, paint, node.drawnSourceMesh as Mesh) };
+    return { node, row: new ColumnRow(0, paint, node.drawnSourceMesh as Mesh), layout: still };
 }
 
 const STYLES: Record<string, NodeStyleConfig> = {
@@ -150,5 +162,116 @@ describe("repaintEffect", () => {
             repaintEffect({ shape: star }, { shape: { ...star } }, (a, b) => a === b),
             "resize",
         );
+    });
+});
+
+const OPAQUE: NodeStyleConfig = { shape: { type: "sphere", size: 1 }, texture: { color: "#6366F1" } };
+const TRANSLUCENT: NodeStyleConfig = {
+    shape: { type: "sphere", size: 1 },
+    texture: { color: { colorType: "solid", value: "#6366F1", opacity: 0.5 } },
+};
+const RECOLORED: NodeStyleConfig = { shape: { type: "sphere", size: 1 }, texture: { color: "#22C55E" } };
+
+describe("a batched row repainted at the same size", () => {
+    /**
+     * A `NodeBatches` over a NullEngine scene whose host counts what `paintRow` tells it.
+     * @returns The batches and the counts.
+     */
+    function countingBatches(): { batches: NodeBatches; resized: number[]; edgeEnds: number[] } {
+        const engine = new NullEngine();
+        const scene = new Scene(engine);
+        const cache = new MeshCache();
+        const resized: number[] = [];
+        const edgeEnds: number[] = [];
+        const rows = 4;
+        const batches = new NodeBatches(
+            {
+                cache,
+                places: {
+                    positionTexture: RawTexture.CreateRGBATexture(new Float32Array(4 * rows), rows, 1, scene),
+                    rows,
+                    rowPosition: new Float32Array(4 * rows),
+                    measure: () => undefined,
+                },
+                root: () => null,
+                view: () => ({ flatOutline: false, sizeSpace: "scene" }),
+                nodes: () => [],
+                sourceOf: ({ meshKey, style }) =>
+                    NodeMesh.source(
+                        cache,
+                        { styleId: meshKey, is2D: false, size: style.shape?.size ?? 0 },
+                        {
+                            shape: style.shape,
+                            texture: style.texture,
+                            effect: style.effect,
+                            border: style.border,
+                            picture: null,
+                        },
+                        scene,
+                    ),
+                meshesChanged: () => undefined,
+                resized: (row) => resized.push(row),
+                edgeEndsChanged: (row) => edgeEnds.push(row),
+            },
+            scene,
+        );
+        dispose = (): void => {
+            batches.dispose();
+            scene.dispose();
+            engine.dispose();
+        };
+        return { batches, resized, edgeEnds };
+    }
+
+    const paint = (name: string, style: NodeStyleConfig): NodePaint => ({ meshKey: name, style, color: null });
+
+    it("tells the edges to measure their ends when it turns translucent, and wakes no layout", () => {
+        const { batches, resized, edgeEnds } = countingBatches();
+        assert.isTrue(batches.paintRow(0, paint("opaque", OPAQUE)));
+        resized.length = 0;
+        assert.isTrue(batches.paintRow(0, paint("translucent", TRANSLUCENT)));
+        assert.deepEqual(edgeEnds, [0]);
+        assert.deepEqual(resized, []);
+        assert.isTrue(batches.paintRow(0, paint("opaque", OPAQUE)));
+        assert.deepEqual(edgeEnds, [0, 0], "turning opaque again");
+        assert.deepEqual(resized, []);
+    });
+
+    it("tells no one when only its color changed", () => {
+        const { batches, resized, edgeEnds } = countingBatches();
+        assert.isTrue(batches.paintRow(0, paint("opaque", OPAQUE)));
+        resized.length = 0;
+        assert.isTrue(batches.paintRow(0, paint("recolored", RECOLORED)));
+        assert.deepEqual(edgeEnds, []);
+        assert.deepEqual(resized, []);
+    });
+});
+
+describe("nodeResizedFrom, a batched row handed over to a Node", () => {
+    it("re-measures the node's edge ends when the row was translucent and the node is opaque, waking no layout", () => {
+        const { node, layout } = nodeAndRow(OPAQUE);
+        const touched = collectResizedNodes(() => {
+            nodeResizedFrom(node, TRANSLUCENT, OPAQUE);
+        });
+        assert.isTrue(touched.has(node));
+        assert.strictEqual(layout.wakes, 0);
+    });
+
+    it("tells no one when the row and the node are both opaque at one shape", () => {
+        const { node, layout } = nodeAndRow(OPAQUE);
+        const touched = collectResizedNodes(() => {
+            nodeResizedFrom(node, RECOLORED, OPAQUE);
+        });
+        assert.strictEqual(touched.size, 0);
+        assert.strictEqual(layout.wakes, 0);
+    });
+
+    it("wakes the layout when the shape changed", () => {
+        const { node, layout } = nodeAndRow(OPAQUE);
+        const touched = collectResizedNodes(() => {
+            nodeResizedFrom(node, { ...OPAQUE, shape: { type: "box", size: 1 } }, OPAQUE);
+        });
+        assert.isTrue(touched.has(node));
+        assert.strictEqual(layout.wakes, 1);
     });
 });

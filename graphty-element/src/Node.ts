@@ -515,8 +515,18 @@ export function nodeResizedFrom(node: Node, before: NodeStyleConfig, after: Node
         after.shape?.labelTable !== undefined ||
         after.shape?.imageAspect === true;
     const effect = repaintEffect(
-        { ...before, size: fitsLabel ? before.label : undefined, opacity: paintedBodyOpacity(before) },
-        { ...after, size: fitsLabel ? after.label : undefined, opacity: paintedBodyOpacity(after) },
+        {
+            shape: before.shape,
+            border: before.border,
+            size: fitsLabel ? before.label : undefined,
+            opacity: paintedBodyOpacity(before),
+        },
+        {
+            shape: after.shape,
+            border: after.border,
+            size: fitsLabel ? after.label : undefined,
+            opacity: paintedBodyOpacity(after),
+        },
     );
     if (effect === "resize") {
         resizeNode(node);
@@ -4903,7 +4913,11 @@ export class Node implements ModelUser {
             seen.x = own.x;
             seen.y = own.y;
             seen.z = own.z;
-            halfExtentsOf({ x: box?.x ?? extent?.x ?? 0, y: box?.y ?? extent?.y ?? 0, z: extent?.z ?? 0 }, own, value);
+            // measured into `value` in place: no object per recompute, which a node measured 0 wide does on every read
+            value.x = box?.x ?? extent?.x ?? 0;
+            value.y = box?.y ?? extent?.y ?? 0;
+            value.z = extent?.z ?? 0;
+            halfExtentsOf(value, own, value);
         }
 
         if (value.x > 0 || value.y > 0 || value.z > 0) {

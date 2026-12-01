@@ -110,7 +110,7 @@ export function boundingRadiusOf(sphere: Sphere, scaling: Xyz): number {
 
 /**
  * A mesh's half-size on each axis: its local box's half-size under its scaling. Written into `out`, so a caller that
- * keeps the answer allocates nothing.
+ * keeps the answer allocates nothing. `out` may be `extend` itself.
  * @param extend - The local box's half-size.
  * @param scaling - The mesh's scaling.
  * @param out - Where to write it.

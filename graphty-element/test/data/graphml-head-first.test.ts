@@ -8,6 +8,7 @@ import { assert, describe, test } from "vitest";
 
 import type { DataSourceChunk } from "../../src/data/DataSource.js";
 import { GraphMLDataSource } from "../../src/data/GraphMLDataSource.js";
+import { allowEarlyRecords } from "../../src/data/lateRecords.js";
 import { createGraphSession } from "../../src/session";
 
 /**
@@ -36,10 +37,12 @@ function chain(count: number, after = ""): string {
 
 /**
  * Every chunk a reader yields, and whether it had declared the file's direction when it yielded each.
- * @param source - The reader.
+ * @param source - The reader, allowed to yield early as a load allows it.
  * @returns The chunks and, per chunk, whether the whole file had been read (its direction declared).
  */
 async function read(source: GraphMLDataSource): Promise<{ chunks: DataSourceChunk[]; whole: boolean[] }> {
+    // As a load does, which writes the late records once the reader ends.
+    allowEarlyRecords(source);
     const chunks: DataSourceChunk[] = [];
     const whole: boolean[] = [];
     for await (const chunk of source.getData()) {
@@ -127,5 +130,25 @@ describe("a large GraphML file's head is read first", () => {
         assert.strictEqual(session.data.edges().length, 1499);
         session.dispose();
         whole.dispose();
+    });
+
+    test("a draft and a plain getData() read the whole file once, so a repeated node keeps the repeat's values", async () => {
+        const xml = chain(1500, `<node id="n3"><data key="name">Renamed</data></node>`);
+        const session = createGraphSession();
+        const draft = await session.data.prepare({ type: "graphml", config: { data: xml } });
+        await draft.load();
+        const n3 = session.data.nodes().find((node) => node.id === "n3") as Record<string, unknown> | undefined;
+        assert.strictEqual(n3?.name, "Renamed");
+        assert.strictEqual(session.data.nodes().length, 1500);
+        session.dispose();
+
+        const chunks: DataSourceChunk[] = [];
+        for await (const chunk of new GraphMLDataSource({ data: xml }).getData()) {
+            chunks.push(chunk);
+        }
+        assert.isTrue(chunks.every((chunk) => chunk.moreToRead === undefined));
+        const records = chunks.flatMap((chunk) => chunk.nodes);
+        assert.strictEqual(records.length, 1500);
+        assert.strictEqual(records.find((record) => record.id === "n3")?.name, "Renamed");
     });
 });

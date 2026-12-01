@@ -39,7 +39,7 @@ import { keepSourceMetaExtra, readerMetaExtra } from "../../data/graph-io-import
 import type { GraphStore } from "../../data/GraphStore";
 import { containersOf, GROUPS_VALUE, RANK_SETS_VALUE, readGroups, readRankSets, withMembers } from "../../data/groups";
 import { JsonDataSource, setKnownEnds } from "../../data/JsonDataSource";
-import { lateRecordsOf } from "../../data/lateRecords";
+import { allowEarlyRecords, lateRecordsOf } from "../../data/lateRecords";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import {
     type ImportReport,
@@ -2569,6 +2569,9 @@ export class Ingest<K extends KnownEdge> {
         let directionSettled = false;
         // Whether the pause before this chunk was taken already, after the chunk before it.
         let paused = false;
+        // The caller writes the late records once the reader ends (writeLateRecords), so the
+        // reader may yield its first nodes before it has read the whole file.
+        allowEarlyRecords(reader);
 
         for await (const chunk of untilAborted(reader.getData(), signal)) {
             // Nothing is written once the load has been canceled: its writes are being

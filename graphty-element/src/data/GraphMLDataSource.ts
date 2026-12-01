@@ -12,7 +12,7 @@ import {
     type RecordMapping,
     toRecords,
 } from "./graph-io-import.js";
-import { noteLateRecords } from "./lateRecords.js";
+import { earlyRecordsAllowed, noteLateRecords } from "./lateRecords.js";
 import type { SourceInput } from "./source-bytes.js";
 
 // GraphML has no additional config currently, so just use the base config
@@ -161,7 +161,10 @@ export class GraphMLDataSource extends DataSource {
         const input = await this.getInput();
         const options = { errorLimit: this.config.errorLimit ?? 100 };
         // The first nodes, read from the head of the file and drawn while the rest is read.
-        const early = this.config.styles === "file" ? null : await headNodes(input, this.chunkSize, options);
+        const early =
+            this.config.styles === "file" || !earlyRecordsAllowed(this)
+                ? null
+                : await headNodes(input, this.chunkSize, options);
         if (early !== null) {
             yield { nodes: early, edges: [], moreToRead: true };
         }

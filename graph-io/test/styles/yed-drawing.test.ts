@@ -169,11 +169,13 @@ describe("yEd GraphML heads on a bend that sits on its port", () => {
             // both ports outside the boxes; a diamond's bottom vertex
             ["t", "0 30 0 30", "0,30 0,60 110,60 110,30"],
             ["d", "-20 0 0 20", "0,60 110,60 110,20"],
-            // kept: bends 10 off the ports; centered ports; ports inside the boxes; an arc, whose points are no bends
+            // kept: bends 10 off the ports; centered ports; ports inside the boxes; an arc, whose points are no bends;
+            // a generic edge, which the rule does not cover
             ["t", "0 20 0 20", "0,30 0,60 110,60 110,30"],
             ["t", "0 0 0 0", "0,0 0,60 110,60 110,0"],
             ["t", "0 10 0 10", "0,10 0,60 110,60 110,10"],
             ["t", "0 30 0 30", "0,30 0,60 110,60 110,30", "ArcEdge"],
+            ["t", "0 30 0 30", "0,30 0,60 110,60 110,30", "GenericEdge"],
         ];
         const node = (id: string, x: number, w: number, shape: string): string =>
             `<node id="${id}"><data key="d6"><y:ShapeNode><y:Geometry x="${x - w / 2}" y="-20" width="${w}" height="40"/><y:Shape type="${shape}"/></y:ShapeNode></data></node>`;
@@ -196,7 +198,7 @@ ${edges.map(edge).join("\n")}
         }
         const drawn = (property: "sourceArrow" | "targetArrow"): boolean[] =>
             [...resolveStyles(styles, "edge", property, r.snapshot)].map((v) => v !== "none");
-        expect(drawn("sourceArrow")).toEqual([true, false, false, true, true, true, true, true]);
-        expect(drawn("targetArrow")).toEqual([false, true, false, false, true, true, true, true]);
+        expect(drawn("sourceArrow")).toEqual([true, false, false, true, true, true, true, true, true]);
+        expect(drawn("targetArrow")).toEqual([false, true, false, false, true, true, true, true, true]);
     });
 });

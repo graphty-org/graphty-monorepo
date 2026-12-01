@@ -557,8 +557,9 @@ try {
                             y: at.y,
                             r,
                             label: shown.has(key) ? (d.label ?? null) : null,
-                            // the px tall sigma draws the label: its display data's labelSize, else the label program's
-                            // own default (sigma 4.0.6 sigma.esm.js: defaultLabelSize 14)
+                            // the px tall sigma draws the label: its display data's labelSize, which sigma's style
+                            // evaluation always fills (sigma 4.0.6 DEFAULT_NODE_DISPLAY_DATA.labelSize 12, so 12 unless
+                            // the file sets one); the label program's own default 14 is only a guard
                             ...(shown.has(key) ? { labelSize: d.labelSize ?? 14 } : {}),
                             ...paint(d.color),
                         },
@@ -657,7 +658,7 @@ const meta = {
               drawn: {
                   about:
                       result.drawnAbout ??
-                      "sigma's own account of its drawing, for a raster oracle: each node it drew, at sigma.framedGraphToViewport(display data) with radius sigma.scaleSize(size) in the PNG's pixels, and the label text of each node in sigma.getNodeDisplayedLabels() with the px tall it draws it (labelSize: its display data's labelSize, else sigma's default 14); each edge it drew, with its display color and size, its width in the PNG's pixels (max(sigma.scaleSize(size), minEdgeThickness) * sigma.correctionRatio * the pixels one framed graph unit spans, as sigma's edge shader draws it) its display type, and its label when renderEdgeLabels is on; each node's and edge's fill and alpha as sigma's own parseColor reads the display color (sigma blends with that alpha)",
+                      "sigma's own account of its drawing, for a raster oracle: each node it drew, at sigma.framedGraphToViewport(display data) with radius sigma.scaleSize(size) in the PNG's pixels, and the label text of each node in sigma.getNodeDisplayedLabels() with the px tall it draws it (labelSize: its display data's labelSize, which sigma's style evaluation fills from DEFAULT_NODE_DISPLAY_DATA, 12, where the file sets none); each edge it drew, with its display color and size, its width in the PNG's pixels (max(sigma.scaleSize(size), minEdgeThickness) * sigma.correctionRatio * the pixels one framed graph unit spans, as sigma's edge shader draws it) its display type, and its label when renderEdgeLabels is on; each node's and edge's fill and alpha as sigma's own parseColor reads the display color (sigma blends with that alpha)",
                   nodes: result.drawn.nodes,
                   edges: result.drawn.edges,
               },

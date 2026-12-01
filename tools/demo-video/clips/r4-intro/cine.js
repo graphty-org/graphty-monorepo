@@ -7,7 +7,7 @@
 // settings, exactly as a third-party page would.
 import { DARK, INTRO_CLIP } from "../r3-intro/intro.js";
 
-export { bankIntro, canvasColor, DARK, everythingSize } from "../r3-intro/intro.js";
+export { bankIntro, canvasColor, everythingSize } from "../r3-intro/intro.js";
 
 /** Spread into a cinematic clip: the intro's experiments off, no still lead-in. */
 export const CINE_CLIP = { ...INTRO_CLIP, leadMs: 0 };
@@ -17,7 +17,7 @@ export const CINE_CLIP = { ...INTRO_CLIP, leadMs: 0 };
  * @param h - the hand
  * @returns its locator
  */
-export const element = (h) => h.page.getByRole("region", { name: "Graph drawing" }).locator("graphty-element");
+const element = (h) => h.page.getByRole("region", { name: "Graph drawing" }).locator("graphty-element");
 
 /**
  * Run a function in the page on the workspace's graphty-element.
@@ -107,14 +107,6 @@ export async function fly(h, keys) {
  * @returns the camera state
  */
 export const camera = (h) => onElement(h, (el) => el.getCameraState());
-
-/**
- * A node's drawn position, to aim keys at.
- * @param h - the hand
- * @param id - the node's id
- * @returns its x, y and z, or null for no such node
- */
-export const nodePosition = (h, id) => onElement(h, (el, n) => el.getNode(n)?.getPosition() ?? null, id);
 
 /**
  * Slow motion, shot in the app: how nodes travel to a new layout (the project setting
@@ -355,35 +347,6 @@ export const edgesAmong = (h, nodes) =>
         },
         nodes,
     );
-
-/**
- * Keys that circle a node: from azimuth `from` to `to` (radians) at `distance`, in `steps` linear
- * moves of equal length, so the camera arcs round it instead of cutting a chord. Ease the first and
- * last yourself if the orbit starts or ends the shot.
- * @param o - the orbit
- * @param o.node - the node circled
- * @param o.distance - how far from it (world units), or [start, end] to spiral in or out
- * @param o.from - start azimuth
- * @param o.to - end azimuth
- * @param o.ms - how long, in all
- * @param [o.elevation] - the lift (radians), or [start, end]
- * @param [o.steps] - how many moves (default 6)
- * @returns fly keys
- */
-export function orbit({ node, distance, from, to, ms, elevation = 0.3, steps = 6 }) {
-    const lerp = (v, k) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * k : v);
-    return Array.from({ length: steps }, (_, i) => {
-        const k = (i + 1) / steps;
-        return {
-            node,
-            distance: lerp(distance, k),
-            azimuth: from + (to - from) * k,
-            elevation: lerp(elevation, k),
-            ms: ms / steps,
-            easing: "linear",
-        };
-    });
-}
 
 /**
  * Animate one numeric parameter of a shade layer's first shader, in the page, as fast as the

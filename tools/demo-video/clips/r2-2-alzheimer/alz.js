@@ -3,7 +3,7 @@
 // Playwright clicks straight through the app's own UI, unpaced.
 import { analyze, clearSelection, closeToasts, everythingNodes } from "../r2-1-fraud-ring/bank.js";
 
-export { everythingNodes, nodeBox } from "../r2-1-fraud-ring/bank.js";
+export { nodeBox } from "../r2-1-fraud-ring/bank.js";
 
 /** The network's file: Open Targets' Alzheimer's targets with STRING links (real data). */
 export const ALZ = "round2/alzheimer-network.json";
@@ -19,7 +19,7 @@ export const ALZ_CLIP = { chapter: 2, featuresOff: ["file-styles"] };
 export const TARGET_COLOR = "magenta";
 export const TARGET_SIZE = "3";
 /** The bold path's edges: near-black, a color no community outline uses. */
-export const PATH_COLOR = "1F2328";
+const PATH_COLOR = "1F2328";
 
 const insp = (page) => page.getByRole("complementary", { name: "Inspector" });
 

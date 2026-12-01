@@ -4,7 +4,7 @@ import { nodeBox } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend } from "../r2-5b-and-more/more.js";
 
 export { nodeBox } from "../r2-1-fraud-ring/bank.js";
-export { closeLayout, hideLegend, inspector, layoutPanel, pickLayout, setTransition } from "../r2-5b-and-more/more.js";
+export { inspector, layoutPanel, pickLayout, setTransition } from "../r2-5b-and-more/more.js";
 
 /** Where the hand rests after a beat: the canvas's empty lower right, off the graph. */
 export const REST = { x: 1460, y: 900, width: 100, height: 60 };

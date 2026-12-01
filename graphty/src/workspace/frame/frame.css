@@ -119,7 +119,11 @@
     border-inline-end: 1px solid var(--cm-border);
 }
 
+/* The canvas and the inspector are placed in their own columns, so the canvas keeps its column
+   while Hide panels takes the side panels out of the grid (else it would flow into the left
+   panel's empty column). */
 .ws-right {
+    grid-column: 4;
     border-inline-start: 1px solid var(--cm-border);
 }
 
@@ -133,6 +137,7 @@
 .ws-main {
     position: relative;
     display: grid;
+    grid-column: 3;
     /* One column no wider than the main area: a wide table scrolls inside the dock instead of
        widening the frame past the window. */
     grid-template-columns: minmax(0, 1fr);

@@ -343,13 +343,18 @@ describe("the Layout popover", () => {
         // Every layout's form in the Layout popover.
         await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
-        const names = within(popover)
-            .getAllByRole("option")
-            .map((row) => row.getAttribute("aria-label") ?? row.textContent ?? "");
-        assert.isAbove(names.length, 5, "the layouts are listed");
-        for (const [at] of names.entries()) {
+        const rows = within(popover).getAllByRole("option");
+        assert.isAbove(rows.length, 5, "the layouts are listed");
+        let opened = 0;
+        for (const [at, row] of rows.entries()) {
+            // A layout this graph cannot use opens no form.
+            if (row.getAttribute("aria-disabled") === "true") {
+                continue;
+            }
             await userEvent.click(page.elementLocator(popover).getByRole("option").nth(at));
-            assert.deepEqual(strays(document.body), [], `form of ${names[at]}`);
+            assert.deepEqual(strays(document.body), [], `form of ${row.textContent ?? ""}`);
+            opened++;
         }
+        assert.isAbove(opened, 5, "the forms were opened");
     });
 });

@@ -103,6 +103,10 @@
     display: none;
 }
 
+.ws-body:has(.tl-phone) > .ws-main {
+    grid-column: 2;
+}
+
 /* A phone: one 44px row over the 32px sparkline, and nothing else, so the canvas keeps its height.
    Its targets take the full 44px whatever the pointer. The edge is a shadow, which adds no height. */
 .tl-phone {

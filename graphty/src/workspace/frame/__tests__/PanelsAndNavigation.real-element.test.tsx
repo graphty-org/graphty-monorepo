@@ -55,7 +55,7 @@ function shows(name: "Left panel" | "Inspector"): boolean {
 
 describe("panels and navigation", () => {
     it("hides and shows both side panels with one button and its key, and a place brings them back", async () => {
-        await open();
+        const { element } = await open();
         const canvas = screen.getByTestId("canvas");
         const wide = canvas.getBoundingClientRect().width;
         assert.isTrue(shows("Left panel") && shows("Inspector"), "both panels show at the start");
@@ -82,16 +82,19 @@ describe("panels and navigation", () => {
             assert.isTrue(shows("Left panel") && shows("Inspector"), "both come back together");
         });
 
-        // The key shown on the button does the same.
+        // The key shown on the button does the same, pressed on the drawing.
         const key = screen.getByRole("button", { name: "Hide panels" }).getAttribute("aria-keyshortcuts");
         assert.match(key ?? "", /\+\\$/, "the button names its key");
+        element.focus();
         await userEvent.keyboard(navigator.userAgent.includes("Mac") ? "{Meta>}\\{/Meta}" : "{Control>}\\{/Control}");
         await waitFor(() => {
             assert.isFalse(shows("Left panel") || shows("Inspector"), "the key hides both");
         });
 
         // Going to a place shows the panel it is drawn in, and the inspector with it.
-        await userEvent.click(page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: "Data" }));
+        await userEvent.click(
+            page.getByRole("toolbar", { name: "Places" }).getByRole("button", { name: "Data", exact: true }),
+        );
         await waitFor(() => {
             assert.isTrue(shows("Left panel") && shows("Inspector"), "a place brings both back");
         });
@@ -99,25 +102,23 @@ describe("panels and navigation", () => {
 
     it("has a navigation button for every camera key of the view, 3D and 2D, and each press moves the camera", async () => {
         const { element, session } = await open();
+        // A phone-wide window has no room for the canvas beside both panels: the reader hides them.
+        await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));
         for (const view of ["3d", "2d"] as const) {
             if (session.layout.dimension !== view) {
-                // The Mode tool's key.
-                element.focus();
-                await userEvent.keyboard("5");
-                await waitFor(() => {
-                    assert.strictEqual(session.layout.dimension, view);
-                });
+                await session.layout.setDimension(view);
                 await element.waitForStableFrame();
             }
             const pad = await screen.findByRole("group", { name: "Navigation" });
-            const padLocator = page.getByRole("group", { name: "Navigation" });
             const wanted = CANVAS_KEY_DESCRIPTORS.filter((entry) => entry.view === view);
             assert.lengthOf(within(pad).getAllByRole("button"), wanted.length, `${view}: one button per key action`);
             for (const entry of wanted) {
                 const button = within(pad).getByRole("button", { name: entry.plainName });
                 assert.strictEqual(button.getAttribute("aria-keyshortcuts"), entry.keys.join(" "), entry.plainName);
                 const start = JSON.stringify(element.getCameraState());
-                await userEvent.click(padLocator.getByRole("button", { name: entry.plainName, exact: true }));
+                await userEvent.click(
+                    page.elementLocator(pad).getByRole("button", { name: entry.plainName, exact: true }),
+                );
                 await waitFor(() => {
                     assert.notStrictEqual(
                         JSON.stringify(element.getCameraState()),

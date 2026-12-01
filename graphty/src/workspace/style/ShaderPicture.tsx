@@ -23,6 +23,7 @@ export function ShaderPicture({
 }>): React.JSX.Element {
     const id = descriptor?.id;
     const supplied = descriptor?.thumbnail;
+    // on reload: fresh: read: drawn again by graphty-element
     const [drawn, setDrawn] = useState<{ id: string; url: string } | undefined>(undefined);
     useEffect(() => {
         // A supplied picture is what the element would hand back; only a shader without one is drawn.

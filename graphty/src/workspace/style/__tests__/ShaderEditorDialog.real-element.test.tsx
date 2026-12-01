@@ -381,7 +381,7 @@ describe("the code dialog on the real element", () => {
         });
         assert.notInclude(custom.textContent ?? "", "This project", "no origin line sets it apart");
 
-        await userEvent.click(custom);
+        await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "Pulse ring", exact: true }));
         await waitFor(() => {
             assert.lengthOf(usesOn(session, id), 1);
         });

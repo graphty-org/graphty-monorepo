@@ -123,7 +123,8 @@ describe("Timeline Hidden layer setting", () => {
         await userEvent.keyboard("{Control>}k{/Control}");
         await screen.findByPlaceholderText("Search commands");
         await userEvent.type(page.getByPlaceholder("Search commands", { exact: true }), "Timeline Hidden");
-        await userEvent.click(await screen.findByRole("option", { name: /^Timeline Hidden layer/ }));
+        await screen.findByRole("option", { name: /^Timeline Hidden layer/ });
+        await userEvent.click(page.getByRole("option", { name: /^Timeline Hidden layer/ }));
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
         await within(dialog).findByText("Timeline Hidden layer");
         assert.isNotNull(within(dialog).queryByRole("radio", { name: "Ghost" }));

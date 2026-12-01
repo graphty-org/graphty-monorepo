@@ -42,12 +42,12 @@ function sceneTexts(file: string): string[] {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const found: string[] = [];
     const visit = (node: ts.Node): void => {
-        const words =
-            ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node)
-                ? node.text
-                : ts.isJsxText(node)
-                  ? node.text
-                  : undefined;
+        const isText =
+            ts.isStringLiteral(node) ||
+            ts.isNoSubstitutionTemplateLiteral(node) ||
+            ts.isTemplateLiteralToken(node) ||
+            ts.isJsxText(node);
+        const words = isText ? node.text : undefined;
         if (words !== undefined && SCENE.test(words)) {
             const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
             found.push(`${file}:${line + 1}: ${words.trim()}`);

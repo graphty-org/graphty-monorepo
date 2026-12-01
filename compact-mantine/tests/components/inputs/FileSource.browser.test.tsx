@@ -3,8 +3,8 @@
  * `onFiles`, a URL typed and entered reaches `onUrl` only when it is one, and `variant="auto"`
  * follows the width of its container.
  */
-import { screen } from "@testing-library/react";
 import { Modal } from "@mantine/core";
+import { screen } from "@testing-library/react";
 import React, { useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";

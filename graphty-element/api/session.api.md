@@ -637,7 +637,7 @@ export const COLUMN_ROLES: Readonly<Record<"node" | "edge", {
 
 // @public
 export interface ColumnEncodingSpec extends EncodingOptions {
-    readonly column: ColumnRef;
+    readonly column: ColumnRef | ValueRef;
     readonly values?: Readonly<Record<string, string | number>>;
 }
 
@@ -10115,6 +10115,12 @@ export interface ValueHistogramOptions extends HistogramOptions {
 
 // @beta
 export type ValueKind = "number" | "time" | "ordered" | "category" | "tags" | "flag" | "text";
+
+// @public
+export interface ValueRef {
+    readonly on: "node" | "edge";
+    readonly path: Path;
+}
 
 // @public
 export type ValueType = "text" | "number" | "boolean" | "date" | "category";

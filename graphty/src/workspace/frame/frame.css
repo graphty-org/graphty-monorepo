@@ -42,6 +42,12 @@
    layer, an open main menu's blurred shadow reaches over the logo's lower half, and Chromium then
    repaints only the shadow's rectangle, cutting through the logo: the cut part's anti-aliasing came out
    slightly different from render to render, depending on which repaint came last (#5701). */
+/* The header's far end: the button that hides and shows both side panels. */
+.ws-header-end {
+    display: flex;
+    margin-inline-start: auto;
+}
+
 .ws-header-mark {
     flex: none;
     padding: 0 4px;

@@ -251,3 +251,21 @@ export function printable(event: React.KeyboardEvent): boolean {
         !event.nativeEvent.isComposing
     );
 }
+
+/** How a canvas key is printed on its key cap, where its own name would not read. */
+const CANVAS_KEY_CAPS: Readonly<Record<string, string>> = {
+    arrowup: "Up",
+    arrowdown: "Down",
+    arrowleft: "Left",
+    arrowright: "Right",
+};
+
+/**
+ * A key graphty-element's canvas answers (`CANVAS_KEY_DESCRIPTORS`, `KeyboardEvent.key` in lower
+ * case) as its key cap reads: "W", "+", "Left".
+ * @param key - the key.
+ * @returns the key cap.
+ */
+export function canvasKeyCap(key: string): string {
+    return CANVAS_KEY_CAPS[key] ?? key.toUpperCase();
+}

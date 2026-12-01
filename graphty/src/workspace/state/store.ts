@@ -211,6 +211,8 @@ export interface WorkspaceState {
     readonly rightWidth: number;
     readonly dockHeight: number;
     readonly dockOpen: boolean;
+    /** Whether the reader hid both side panels (the left panel and the inspector) with Hide panels. */
+    readonly panelsHidden: boolean;
     /** How fast the timeline plays: 1, 2 or 4 steps a second. The reader's choice, not saved with the project. */
     readonly timeSpeed: 1 | 2 | 4;
     /**
@@ -688,6 +690,7 @@ export const ON_RELOAD = {
     rightWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     dockHeight: "this tab: changes on every drag step, too often to write to autosaved work",
     dockOpen: "kept",
+    panelsHidden: "kept",
     timeSpeed: "kept",
     dockTab: "kept",
     dockColumn: "fresh: request: a one-time request the dock clears",
@@ -868,6 +871,7 @@ const INITIAL: WorkspaceState = {
     rightWidth: PANEL_MIN,
     dockHeight: DOCK_DEFAULT,
     dockOpen: false,
+    panelsHidden: false,
     timeSpeed: 1,
     dockTab: "nodes",
     dockColumn: null,

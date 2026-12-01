@@ -299,12 +299,12 @@ function onPhone(): boolean {
 }
 
 /**
- * What going to a place writes besides the place: a phone's open dock hides the panels the place
- * shows in, so it closes.
+ * What going to a place writes besides the place: the side panels the place shows in come back if
+ * the reader hid them (Hide panels), and a phone's open dock, which hides those panels, closes.
  * @returns the store's change.
  */
-export function panelsInView(): { readonly timelineOpen?: boolean } {
-    return onPhone() ? { timelineOpen: false } : {};
+export function panelsInView(): { readonly panelsHidden: false; readonly timelineOpen?: boolean } {
+    return onPhone() ? { panelsHidden: false, timelineOpen: false } : { panelsHidden: false };
 }
 
 /** Puts focus on the brush, at the window's start. */

@@ -32,8 +32,8 @@ export function closeAssistant(store: WorkspaceStore): void {
  * @returns true when it is.
  */
 export function assistantShown(store: WorkspaceStore): boolean {
-    const { page, place } = store.get();
-    return page === "panels" && place === "assistant";
+    const { page, place, panelsHidden } = store.get();
+    return page === "panels" && place === "assistant" && !panelsHidden;
 }
 
 /**
@@ -51,6 +51,8 @@ export function goToComposer(store: WorkspaceStore): void {
         place: "assistant",
         assistantFrom: { ...from, focus: inPanel ? from.focus : active },
         composerCalls: composerCalls + 1,
+        // The left panel it opens in comes back if the reader hid the panels.
+        panelsHidden: false,
     });
 }
 

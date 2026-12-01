@@ -213,8 +213,8 @@ export function rememberProjectHost(projectId: string, host: string): void {
 }
 
 /**
- * How the reader arranged the workspace (the panel widths, the table dock's height and whether it
- * is open, the legend switch), kept in this browser so the next visit opens the same way. Each
+ * How the reader arranged the workspace (the panel widths, whether the side panels are hidden,
+ * the table dock's height and whether it is open, the legend switch), kept in this browser so the next visit opens the same way. Each
  * field names the workspace state field it restores and the type it must hold.
  */
 export const WORKSPACE_LAYOUT = {
@@ -225,6 +225,7 @@ export const WORKSPACE_LAYOUT = {
         rightWidth: "number",
         dockHeight: "number",
         dockOpen: "boolean",
+        panelsHidden: "boolean",
         legendShown: "boolean",
         legendAsked: "boolean",
     },

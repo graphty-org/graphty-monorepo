@@ -1,7 +1,8 @@
 /**
  * The Layout popover and the inspector's Layout group on the REAL graphty-element: the list of
- * every layout, a form that runs nothing until Apply, and Shape, which draws Force flat in the
- * 3D view through the element's published `dim`.
+ * every layout, a form that runs nothing until Apply, and Flat, which draws Force flat in the
+ * 3D view through the element's published `dim`. The Mode tool is the one 2D | 3D control: no
+ * layout's form offers another.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -148,7 +149,7 @@ describe("the Layout popover", () => {
         assert.strictEqual((await groupBy()).value, "Louvain");
     });
 
-    it("lists every layout, opens a form that runs nothing until Apply, and draws Force flat with Shape 2D", async () => {
+    it("lists every layout, opens a form that runs nothing until Apply, and draws Force flat with Flat", async () => {
         const session = await openK5();
         assert.strictEqual(session.layout.id, "force", "the app starts on the force layout by id");
 
@@ -189,14 +190,14 @@ describe("the Layout popover", () => {
         // The list stays open beside the form: the next layout is picked from it, with no Back.
         assert.isNull(within(popover).queryByRole("button", { name: "Back to layouts" }));
 
-        // Force: Shape reads what is drawn, and nothing differs yet.
+        // Force: Flat reads what is drawn, and nothing differs yet.
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
-        const shape = within(popover).getByRole("radiogroup", { name: "Shape" });
-        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "3D" }).checked);
+        const flat = within(popover).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
+        assert.isFalse(flat.checked);
         const applied = within(popover).getByRole("button", { name: "Applied" });
         assert.isTrue(applied.hasAttribute("disabled"));
 
-        await userEvent.click(page.elementLocator(shape).getByText("2D", { exact: true }));
+        await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat" }));
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.layout.arrangedDimension, "2d");
@@ -206,18 +207,14 @@ describe("the Layout popover", () => {
         });
         assert.strictEqual(session.layout.dimension, "3d", "the view stays 3D");
 
-        // Reopened, Shape reads 2D.
+        // Reopened, Flat is ticked.
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Layout" }));
         });
         await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         popover = await screen.findByRole("dialog", { name: "Layout" });
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
-        assert.isTrue(
-            within(within(popover).getByRole("radiogroup", { name: "Shape" })).getByRole<HTMLInputElement>("radio", {
-                name: "2D",
-            }).checked,
-        );
+        assert.isTrue(within(popover).getByRole<HTMLInputElement>("checkbox", { name: "Flat" }).checked);
 
         // Reshuffle applies a new seed at once.
         const before = session.layout.options.seed;
@@ -229,7 +226,7 @@ describe("the Layout popover", () => {
         });
     });
 
-    it("reads a project saved with the old flat force as Shape 2D", async () => {
+    it("reads a project saved with the old flat force as Flat", async () => {
         const session = await openK5();
         await session.layout.set("force-2d");
         assert.strictEqual(session.layout.arrangedDimension, "2d");
@@ -240,10 +237,10 @@ describe("the Layout popover", () => {
         const arf = within(popover).getByRole("option", { name: /^ARF/ });
         assert.strictEqual(arf.getAttribute("aria-selected"), "true");
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ARF/ }));
-        // A layout that only draws flat shows Shape dimmed at 2D, and says so on hover.
-        const shape = within(popover).getByRole("radiogroup", { name: "Shape" });
-        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "2D" }).checked);
-        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "3D" }).disabled);
+        // A layout that only draws flat shows Flat ticked and dimmed, and says so.
+        const flat = within(popover).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
+        assert.isTrue(flat.checked);
+        assert.isTrue(flat.disabled);
         assert.isNotNull(popover.querySelector('[aria-description="Draws flat"]'));
     });
 
@@ -313,5 +310,46 @@ describe("the Layout popover", () => {
         });
         assert.isTrue(form.isConnected, "the form is still open");
         assert.isTrue(group.isConnected, "and the group beside it");
+    });
+
+    it("offers 2D and 3D only in the Mode tool: no layout's form and no side panel has its own", async () => {
+        await openK5();
+        /**
+         * Every control in a region named 2D or 3D outside the Mode tool.
+         * @param region - where to look.
+         * @returns each such control's name.
+         */
+        const strays = (region: ParentNode): string[] =>
+            [...region.querySelectorAll<HTMLElement>("button, input, [role=radio], [role=menuitem], [role=option]")]
+                .filter((control) => control.closest('[aria-label="Mode"]') === null)
+                .map((control) => {
+                    const label = control.id === "" ? null : document.querySelector(`label[for="${control.id}"]`);
+                    return (
+                        control.getAttribute("aria-label") ??
+                        label?.textContent ??
+                        control.textContent ??
+                        ""
+                    ).trim();
+                })
+                .filter((name) => /^(2D|3D)$/i.test(name));
+        // Every place in the left panel, with the inspector beside it.
+        for (const place of ["Graph", "Data", "Views", "Notes"]) {
+            if (screen.queryByRole("button", { name: place }) === null) {
+                continue;
+            }
+            await userEvent.click(page.getByRole("button", { name: place, exact: true }));
+            assert.deepEqual(strays(document.body), [], `${place} place and inspector`);
+        }
+        // Every layout's form in the Layout popover.
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+        const popover = await screen.findByRole("dialog", { name: "Layout" });
+        const names = within(popover)
+            .getAllByRole("option")
+            .map((row) => row.getAttribute("aria-label") ?? row.textContent ?? "");
+        assert.isAbove(names.length, 5, "the layouts are listed");
+        for (const [at] of names.entries()) {
+            await userEvent.click(page.elementLocator(popover).getByRole("option").nth(at));
+            assert.deepEqual(strays(document.body), [], `form of ${names[at]}`);
+        }
     });
 });

@@ -71,6 +71,14 @@ export class InputController implements GestureEndHooks {
     };
 
     /**
+     * One step of a camera action, as one tap of its key gives.
+     * @param action - The action; one the 2D camera has no key for does nothing.
+     */
+    public tap(action: CanvasKeyAction): void {
+        this.tapped.add(action);
+    }
+
+    /**
      * A drag or a touch gesture ended: report it once, if it moved the camera. A mouse drag ends
      * both the pointer and the touch recognizer, and only the first end counts.
      */

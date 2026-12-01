@@ -393,7 +393,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         // Each standard view shows its key on its row.
         assert.include(within(menu).getByRole("menuitem", { name: /^Front/ }).textContent, "1");
         assert.include(within(menu).getByRole("menuitem", { name: /^Top/ }).textContent, "7");
-        // Zoom is a 2D move.
+        // Zoom is the canvas's navigation buttons, never a Camera row.
         assert.isNull(within(menu).queryByRole("menuitem", { name: /^Zoom in/ }));
         const rotate = within(menu).getByRole("menuitemcheckbox", { name: /^Auto-rotate/ });
         assert.equal(rotate.getAttribute("aria-checked"), "false");
@@ -426,14 +426,13 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         await session.layout.setDimension("2d");
         menu = await open();
         // In 2D the starting cameras that follow 3D-only views, and Auto-rotate, are not listed;
-        // Top works in 2D; zoom is offered.
+        // Top works in 2D. Zoom is the canvas's navigation buttons, never a Camera row.
         assert.notEqual(within(menu).getByRole("menuitem", { name: /^Top/ }).getAttribute("aria-disabled"), "true");
         for (const name of [/^Front/, /^Side/, /^Isometric/]) {
             assert.isNull(within(menu).queryByRole("menuitem", { name }));
         }
         assert.isNull(within(menu).queryByRole("menuitemcheckbox", { name: /^Auto-rotate/ }));
-        assert.isNotNull(within(menu).getByRole("menuitem", { name: /^Zoom in/ }));
-        assert.isNotNull(within(menu).getByRole("menuitem", { name: /^Zoom out/ }));
+        assert.isNull(within(menu).queryByRole("menuitem", { name: /^Zoom/ }));
     });
 
     it("turns Focus selected off, leaving the camera where it is on a pick", async () => {

@@ -50,6 +50,29 @@ interface FrameProps {
     onElementReady: (element: GraphtyElement | null, session: GraphSession | null) => void;
 }
 
+/**
+ * Whether the side panels show: Hide panels takes both away together (the rail stays, and going
+ * to a place brings them back), and the control that had focus in one hands it to the drawing.
+ * @param panels - Whether the panels page is showing.
+ * @param leftFills - Whether the left panel would fill the area right of the rail (a narrow window's Assistant).
+ * @param element - The element, which takes focus.
+ * @returns Whether both side panels show, and whether the left one fills the area.
+ */
+function useSidePanels(
+    panels: boolean,
+    leftFills: boolean,
+    element: GraphtyElement | null,
+): { sides: boolean; fills: boolean } {
+    const panelsHidden = useWorkspaceState((state) => state.panelsHidden);
+    useEffect(() => {
+        if (panelsHidden && focusIsLost()) {
+            element?.focus();
+        }
+    }, [panelsHidden, element]);
+    const sides = panels && !panelsHidden;
+    return { sides, fills: leftFills && sides };
+}
+
 /** The project each store holds its drafts for (a note, a message, a source card being made). */
 const draftsFor = new WeakMap<WorkspaceStore, number>();
 
@@ -77,6 +100,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
     // The full-screen selection workspace covers both side panels: they take no focus under it.
     const covered = useWorkspaceState((state) => state.selectionWorkspace?.host ?? null);
     const panels = page === "panels";
+    const { sides, fills } = useSidePanels(panels, left.fills, element);
     // Leaving the Data page (Load, Cancel, Esc) takes away the control that had focus; focus goes
     // to the graph's heading, or the open place's list while the inspector shows something else
     // (focusOpenedGraph), not the page or the drawing's outline.
@@ -133,8 +157,8 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                 className="ws-body"
                 style={
                     {
-                        "--ws-left": `${String(left.width)}px`,
-                        "--ws-right": `${String(rightWidth)}px`,
+                        "--ws-left": `${String(sides ? left.width : 0)}px`,
+                        "--ws-right": `${String(sides ? rightWidth : 0)}px`,
                     } as React.CSSProperties
                 }
             >
@@ -142,7 +166,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                 <aside
                     className="ws-left"
                     aria-label="Left panel"
-                    hidden={!panels}
+                    hidden={!sides}
                     data-fills={left.fills ? "" : undefined}
                     inert={covered !== null}
                 >
@@ -163,7 +187,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                         />
                     )}
                 </aside>
-                <main className="ws-main" hidden={!panels || left.fills} inert={left.fills}>
+                <main className="ws-main" hidden={!panels || fills} inert={fills}>
                     {/* A region named for the drawing, holding it and its key, so a screen reader can
                         land on it and read it as one place. */}
                     {/* Under the maximized table, the canvas and its tools take no input or focus. */}
@@ -226,8 +250,8 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                         <aside
                             className="ws-right"
                             aria-label="Inspector"
-                            hidden={!panels || left.fills}
-                            inert={left.fills || covered !== null}
+                            hidden={!sides || fills}
+                            inert={fills || covered !== null}
                         >
                             <div className="ws-panel-body">
                                 <PanelBoundary name="Inspector">

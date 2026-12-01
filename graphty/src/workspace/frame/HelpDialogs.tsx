@@ -5,7 +5,7 @@ import React, { useState } from "react";
 
 import { BrandLogo } from "../../components/BrandLogo";
 import { switchedOff } from "../commands/registry";
-import { formatKey } from "../keys/keys";
+import { canvasKeyCap, formatKey } from "../keys/keys";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { readBuildStamp } from "./buildStamp";
 
@@ -36,14 +36,6 @@ function AboutDialog(): React.JSX.Element {
     );
 }
 
-/** How a canvas key is printed on its key cap. */
-const KEY_CAPS: Readonly<Record<string, string>> = {
-    arrowup: "Up",
-    arrowdown: "Down",
-    arrowleft: "Left",
-    arrowright: "Right",
-};
-
 /** The group the drawing's own keys are listed under: they work while the drawing has focus. */
 const CANVAS_GROUP = "Drawing";
 
@@ -55,7 +47,7 @@ const CANVAS_GROUP = "Drawing";
 function canvasRows(): { label: string; keys: string[] }[] {
     return CANVAS_KEY_DESCRIPTORS.map((entry) => ({
         label: `${entry.plainName}, ${entry.view.toUpperCase()}`,
-        keys: entry.keys.map((key) => KEY_CAPS[key] ?? key.toUpperCase()),
+        keys: entry.keys.map((key) => canvasKeyCap(key)),
     }));
 }
 
@@ -79,7 +71,7 @@ function ShortcutsDialog(): React.JSX.Element {
             command.feature !== undefined && session?.features.enabled.includes(command.feature) !== true;
         if (keys.length > 0 && !featureOff && !switchedOff(command, workspace)) {
             const rows = groups.get(command.group) ?? [];
-            rows.push({ label: command.label, keys: keys.map(formatKey) });
+            rows.push({ label: command.label, keys: keys.map((key) => formatKey(key)) });
             groups.set(command.group, rows);
         }
     }

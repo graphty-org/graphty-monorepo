@@ -301,20 +301,18 @@ function CameraSwitchRows(): React.JSX.Element {
 
 /**
  * The Camera menu (design/ui/camera-views-tours-and-capture.md,
- * section 3.2): every camera, Fit and Fit selection, Zoom in and Zoom out in 2D, then the
- * Auto-rotate and Focus selected switches.
+ * section 3.2): every camera, Fit and Fit selection, then the Auto-rotate and Focus selected
+ * switches. Nothing else: cameras are managed in the Views place, and zooming, turning and
+ * panning are the canvas's navigation buttons (owner, 2026-11-18).
  * @param props - Component props
  * @param props.session - The element's session, or null
  * @returns The menu's rows
  */
 function CameraViewsMenuRows({ session }: Readonly<{ session: GraphSession | null }>): React.JSX.Element {
-    const flat = session?.layout.dimension === "2d";
     return (
         <>
             {session === null ? null : <CameraRows />}
-            <Sections
-                sections={[["view.fit", "view.frame-selection", ...(flat ? ["view.zoom-in", "view.zoom-out"] : [])]]}
-            />
+            <Sections sections={[["view.fit", "view.frame-selection"]]} />
             <Menu.Divider />
             <CameraSwitchRows />
         </>

@@ -121,6 +121,18 @@ export const registration = defineRegistration({
             },
         },
         {
+            // One button and one key hide and show both side panels together (owner, 2026-09-14:
+            // no locks, no autohide, no button per panel).
+            id: "view.toggle-panels",
+            label: "Hide or show panels",
+            group: "View",
+            keys: ["Mod+\\"],
+            tooltip: ({ workspace }) => (workspace.get().panelsHidden ? "Show panels" : "Hide panels"),
+            run: ({ workspace }) => {
+                workspace.set((state) => ({ panelsHidden: !state.panelsHidden }));
+            },
+        },
+        {
             // F6 and Shift+F6 move between the panels, as in a desktop application, so a
             // keyboard reader crosses from the layer list to the inspector in one press.
             id: "focus.next-panel",

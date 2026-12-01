@@ -1693,6 +1693,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             setCameraPan: CAMERA,
             resetCamera: CAMERA,
             zoomStep: CAMERA,
+            cameraStep: CAMERA,
             zoomToSelection: CAMERA,
             zoomToNodes: CAMERA,
             saveCameraPreset: calls(
@@ -2082,6 +2083,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             setCameraPan: CAMERA,
             resetCamera: CAMERA,
             zoomStep: CAMERA,
+            cameraStep: CAMERA,
             zoomToSelection: CAMERA,
             zoomToNodes: CAMERA,
             resolveCameraPreset: READ,

@@ -1,6 +1,6 @@
 /**
- * A reload of this tab puts back the Data page's join work the reader was in the middle of (issues
- * #9660, #9846): the join screen for a second file dropped and not yet joined, the join screen
+ * A reload of this tab puts back the Data page's work the reader was in the middle of (issues
+ * #9660, #9846, #10519): the Data page on the file chosen, with its roles and table, the join screen for a second file dropped and not yet joined, the join screen
  * editing a joined table's join, and, with sources and steps on, the join workspace with its draft,
  * drawn on the side the reader left it. The draft is
  * graphty-element's, which its autosave keeps. Safari ends a background tab and loads it again,
@@ -12,12 +12,14 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
+import { act } from "react";
 import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { forgetAutosave, reload } from "../../../test/reload";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { openDataPage } from "../../data-page/request";
 import {
     advanced,
     drop,
@@ -31,6 +33,21 @@ import {
 } from "../../source-steps/__tests__/sourceSteps";
 import { Workspace } from "../../Workspace";
 import { createWorkspaceStore } from "../store";
+
+/**
+ * Drops a file on the Data page as the browser does: a page cannot start a drag of a file from the
+ * operating system, so the drop is the one synthetic event.
+ * @param target - the page.
+ * @param name - the file's name.
+ * @param text - its contents.
+ */
+function dropOn(target: HTMLElement, name: string, text: string): void {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([text], name, { type: "text/csv" }));
+    for (const type of ["dragenter", "dragover", "drop"]) {
+        target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+    }
+}
 
 /** Starts with nothing kept: no autosaved work and nothing in this tab's session storage. */
 async function forget(): Promise<void> {
@@ -57,16 +74,19 @@ const PEOPLE = "badge,name,dept\nB1,Ann,Ops\nB2,Bo,Lab\nB3,Cy,Sales";
 const ENTRIES = "entry,badge,door\nE1,B1,D1\nE2,B1,D2\nE3,B2,D1\nE4,B9,D1\nE5,b3,D3\nE6,B2,D2";
 /** Who badges in after whom. */
 const LINKS = "source,target\nB1,B2\nB2,B3";
+/** Ties between the people, by badge. */
+const TIES = "source,target,weight\nB1,B2,2\nB2,B3,5";
 /** Floors by badge, to join onto the people the links name. */
 const DEPTS = "badge,floor\nB1,1\nB2,2\nB3,3";
 
 /**
  * An empty project autosave keeps, on the Data place.
+ * @param name - the project's name.
  * @returns the workspace and its session.
  */
-async function emptyKept(): Promise<{ before: Parameters<typeof reload>[0]; session: GraphSession }> {
+async function emptyKept(name = "Doors"): Promise<{ before: Parameters<typeof reload>[0]; session: GraphSession }> {
     await page.viewport(1440, 900);
-    const store = createWorkspaceStore({ autosave: true, project: { name: "Doors", id: 1 }, place: "data" });
+    const store = createWorkspaceStore({ autosave: true, project: { name, id: 1 }, place: "data" });
     const view = render(<Workspace store={store} />);
     store.set({ dockOpen: false, dockMaximized: false });
     return { before: { store, view }, session: await sessionNow() };
@@ -141,6 +161,48 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 });
                 // The join screen itself, with what it matched on, is checked by reload().
                 await screen.findByRole("region", { name: "Join depts.csv" });
+                after.view.unmount();
+            });
+        });
+
+        describe("the Data page", () => {
+            withFeatures([]);
+
+            it("reopens on the file the reader chose, with the roles, table and rows they picked", async () => {
+                // Named as its data names it, as a project the reader never renamed reopens.
+                const { before, session } = await emptyKept("links");
+                await session.data.import({ type: "csv", config: { data: LINKS }, name: "links.csv" });
+                act(() => {
+                    openDataPage(before.store, { intent: "add" });
+                });
+                const dataPage = await screen.findByRole("region", { name: "Data page" });
+                dropOn(dataPage, "ties.csv", TIES);
+                await screen.findByRole("grid", { name: "Rows of ties.csv" });
+                await userEvent.click(page.getByRole("combobox", { name: "Role of weight", exact: true }));
+                await userEvent.click(page.getByRole("option", { name: "Attribute", exact: true }));
+                await waitFor(() => {
+                    assert.strictEqual(
+                        screen.getByRole<HTMLInputElement>("combobox", { name: "Role of weight" }).value,
+                        "Attribute",
+                    );
+                });
+
+                const after = await reload(before, { lostSession });
+                await screen.findByRole("grid", { name: "Rows of ties.csv" });
+                assert.strictEqual(
+                    screen.getByRole<HTMLInputElement>("combobox", { name: "Role of weight" }).value,
+                    "Attribute",
+                );
+                // Cancel leaves the page, which lets the file go.
+                await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+                await waitFor(() => {
+                    assert.isNull(screen.queryByRole("region", { name: "Data page" }));
+                });
+                // A door opened after that, with a file, opens the page on that file.
+                act(() => {
+                    openDataPage(after.store, { intent: "add", files: [new File([TIES], "more.csv")] });
+                });
+                await screen.findByRole("grid", { name: "Rows of more.csv" });
                 after.view.unmount();
             });
         });

@@ -37,10 +37,6 @@
         "src/workspace/frame/HelpDialogs.tsx": ["current"],
         "src/workspace/graph-place/StyleTree.tsx": ["?", "?", "selecting"],
         "src/workspace/inspector/GraphSettings.tsx": ["FileSource.defaultValue", "hidden", "waiting"],
-        "src/workspace/inspector/GraphValues.tsx": ["kind"],
-        "src/workspace/inspector/Inspector.tsx": ["draft", "picked", "seen"],
-        "src/workspace/inspector/LayerValues.tsx": ["all"],
-        "src/workspace/inspector/NodeValues.tsx": ["all"],
         "src/workspace/layout/LayoutForm.tsx": ["error", "start", "values"],
         "src/workspace/layout/LayoutPopover.tsx": ["focusKey", "picked"],
         "src/workspace/layout/MapSourceFields.tsx": [

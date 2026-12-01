@@ -155,7 +155,7 @@ describe("version 1 sets, migrated to the view", () => {
 });
 
 describe("version 1 runs, migrated", () => {
-    it("names runs by their namespace, keeps name, params and seed, and marks narrowed runs unreplayable", async () => {
+    it("keeps a hand-started run's id and a recipe-made one's namespace, keeps name, params and seed, and marks narrowed runs unreplayable", async () => {
         const file = await v1File();
         const results = member(file, "graphty-results");
         results.runs = [
@@ -179,10 +179,13 @@ describe("version 1 runs, migrated", () => {
             runs.map((run) => [run.namespace, run.id]),
             [
                 ["lab", "lab__deg"],
-                ["session", "session__made"],
+                // A hand-started run keeps its own id and names no namespace (spec 4.5 rule 1).
+                [undefined, "made"],
                 ["reader", `reader__${String(runs[2].as)}`],
             ],
         );
+        assert.strictEqual(runs[1].derived, true, "the element minted its id");
+        assert.notProperty(runs[1], "as");
         assert.notStrictEqual(runs[2].as, "Bad Name!");
 
         const [first, second, third] = runs;
@@ -209,7 +212,7 @@ describe("version 1 runs, migrated", () => {
         assert.strictEqual(entries.lab__deg.durationMs, 12);
         assert.deepStrictEqual(entries.lab__deg.graph, { nodes: 3, edges: 2 });
         assert.isNull(entries.lab__deg.seed);
-        assert.strictEqual(entries.session__made.seed, 3);
+        assert.strictEqual(entries.made.seed, 3);
         const thirdEntry = entries[String(third.id)];
         assert.notProperty(thirdEntry, "durationMs");
         assert.notProperty(thirdEntry, "graph");
@@ -245,10 +248,11 @@ describe("version 1 notes, migrated", () => {
         );
         assert.deepStrictEqual(targets[1], { "version-1": { node: null } });
         assert.deepStrictEqual(targets[3], { "version-1": { edge: { source: "a", target: "c" } } });
-        assert.strictEqual(targets[4].result, "reader__links");
-        assert.deepStrictEqual(targets[5].item, { result: "reader__links", key: { node: "a" } });
-        assert.deepStrictEqual(targets[6].item, { result: "reader__links", key: { node: "b" } });
-        assert.deepStrictEqual(note.cites, [{ result: "reader__links" }, { result: "lab__x" }]);
+        // A hand-started run is named by its own id.
+        assert.strictEqual(targets[4].result, "links");
+        assert.deepStrictEqual(targets[5].item, { result: "links", key: { node: "a" } });
+        assert.deepStrictEqual(targets[6].item, { result: "links", key: { node: "b" } });
+        assert.deepStrictEqual(note.cites, [{ result: "links" }, { result: "lab__x" }]);
     });
 });
 

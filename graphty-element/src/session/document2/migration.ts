@@ -53,7 +53,7 @@ import { assertVisibility } from "../visibility/filter";
 import { assertSteps } from "../visibility/steps";
 import { addedColumns, canonicalJson, READER } from "./codecs/dataRefs";
 import { asName, PATH_MEMBERS, renameRuns, runsRead } from "./codecs/recipeCommands";
-import { NOT_SETTINGS, SETTINGS, WRITTEN_ONCE } from "./codecs/settings";
+import { DERIVED_COLUMNS, NOT_SETTINGS, SETTINGS, WRITTEN_ONCE } from "./codecs/settings";
 import { cameraJson } from "./codecs/viewParts";
 import {
     decodeColumn,
@@ -64,6 +64,7 @@ import {
     type MigratedData,
     objectsOf,
     ulidOf,
+    type Version1Opened,
 } from "./migrationParts";
 import type { DocumentProblem, DocumentSection, EdgeRef, JsonObject, NodeRef } from "./types";
 
@@ -166,20 +167,57 @@ function identityOf(value: JsonObject, versionKey: string, kind: string, problem
     };
 }
 
+/** A run id the schema takes (common `runId`). */
+const RUN_ID = /^[A-Za-z0-9_:-]{1,128}$/;
+
 /**
- * A run's namespace and name in a version 2 file (spec 4.3 rule 1), as the results codec spells
- * them (codecs/results.ts `runNameOf`): an id holding `__` splits there; else the element's own
- * runs take `session` and the reader's `reader`. A name the schema rejects is made a valid one.
+ * A run's id in a version 2 file, and a recipe-made run's namespace and name (spec 4.3 rule 1,
+ * 4.5 rule 1), as the results codec spells them (codecs/results.ts `runNameOf`): an id holding
+ * `__` that splits into a valid namespace and name is a recipe-made run's; any other id the
+ * schema takes is a hand-started run's, kept as it is, with no namespace or name. An id the schema
+ * rejects becomes a valid recipe-style one: the element's own runs under `session`, the reader's
+ * under `reader`.
  * @param id - The version 1 run id.
  * @param derived - Whether the element minted it.
- * @returns The namespace and name.
+ * @returns The id, and the namespace and name of a recipe-style one.
  */
-function runKey(id: string, derived: boolean): { namespace: string; as: string } {
+function runKey(id: string, derived: boolean): { id: string; namespace?: string; as?: string } {
     const at = id.indexOf("__");
     const [namespace, as] = at < 0 ? [derived ? "session" : "reader", id] : [id.slice(0, at), id.slice(at + 2)];
     const nsFits = namespace.length <= 32 && NAMESPACE.test(namespace) && !namespace.endsWith("_");
     const asFits = as.length <= 64 && RUN_NAME.test(as) && !as.includes("__");
-    return { namespace: nsFits ? namespace : "reader", as: asFits ? as : asName(as) };
+    if (at >= 0 && nsFits && asFits) {
+        return { id, namespace, as };
+    }
+
+    if (at < 0 && RUN_ID.test(id)) {
+        return { id };
+    }
+
+    const name = { namespace: nsFits ? namespace : "reader", as: asFits ? as : asName(as) };
+    return { id: `${name.namespace}__${name.as}`, ...name };
+}
+
+/**
+ * The name a style layer reads a run by: a recipe-made run's `as`, else its id.
+ * @param id - The version 1 run id.
+ * @param derived - Whether the element minted it.
+ * @returns The name.
+ */
+function runAs(id: string, derived: boolean): string {
+    const key = runKey(id, derived);
+    return key.as ?? key.id;
+}
+
+/**
+ * The members naming a run in a version 2 record: a recipe-made run's `namespace` and `as`.
+ * @param key - The run's key.
+ * @param key.namespace - Its namespace, if recipe-made.
+ * @param key.as - Its name, if recipe-made.
+ * @returns The members.
+ */
+function namedRun(key: { namespace?: string; as?: string }): JsonObject {
+    return key.namespace === undefined ? {} : { namespace: key.namespace, as: key.as };
 }
 
 /** The roots a version 2 path starts with (spec 4.8.1 rule 1). */
@@ -468,11 +506,8 @@ function migrateStyle(
     context: Context,
 ): { section: JsonObject; viewLayers: JsonObject[]; order: string[] } {
     const { data, sets, problems } = context;
-    const asName = (id: string): string => runKey(id, context.derived.get(id) ?? false).as;
-    const asRunId = (id: string): string => {
-        const { namespace, as } = runKey(id, context.derived.get(id) ?? false);
-        return `${namespace}__${as}`;
-    };
+    const asName = (id: string): string => runAs(id, context.derived.get(id) ?? false);
+    const asRunId = (id: string): string => runKey(id, context.derived.get(id) ?? false).id;
     const layers: JsonObject[] = [];
     const viewLayers: JsonObject[] = [];
     const order: string[] = [];
@@ -492,7 +527,12 @@ function migrateStyle(
         const id = ids[at];
         const { id: _id, name, kind: _kind, fileStyle: _fileStyle, ...withSource } = layer;
         const rest = withoutReaderSource(withSource);
-        const named = layerNames(layer, sets);
+        // A layer reading a run sits in view's layers: no recipe step makes a project's runs (spec 5 rule 5).
+        const named =
+            layerNames(layer, sets) ||
+            (data !== undefined &&
+                (runsRead([layer.selector, layer.encode]).length > 0 ||
+                    (isObject(layer.source) && typeof layer.source.runId === "string")));
         const rename = named ? asRunId : asName;
         const source = isObject(rest.source) && typeof rest.source.runId === "string" ? rest.source : undefined;
         const v2: JsonObject = renameSets(
@@ -664,7 +704,7 @@ function definitionOf(definition: JsonObject, data: MigratedData, reading: strin
  */
 function migrateRuns(runs: readonly JsonObject[], context: Context, data: MigratedData): JsonObject[] {
     return runs.map((run, at) => {
-        const { namespace, as } = runKey(String(run.id), run.derived === true);
+        const key = runKey(String(run.id), run.derived === true);
         const caveats = isObject(run.caveats) ? run.caveats : {};
         const bare = run.scope === "selection" || run.scope === "visible";
         const narrowed = bare || caveats.filterScope === true || caveats.windowScope === true;
@@ -676,14 +716,16 @@ function migrateRuns(runs: readonly JsonObject[], context: Context, data: Migrat
         const scope =
             run.scope === undefined || bare ? "graph" : renameSets(boundScope(v1Paths(run.scope), data), context);
         return {
-            id: `${namespace}__${as}`,
-            namespace,
-            as,
+            id: key.id,
+            ...namedRun(key),
             ...(typeof run.name === "string" ? { name: run.name } : {}),
             algorithm: run.algorithm,
             ...(isObject(run.params) && Object.keys(run.params).length > 0 ? { params: run.params } : {}),
             ...(Number.isInteger(seed) && (seed as number) >= 0 ? { seed, engine: engineOf(context) } : {}),
             scope,
+            // Started with no scope: over the session's default run scope, as its version 1 open runs it.
+            ...(run.scope === undefined ? { defaultScope: true } : {}),
+            ...(run.derived === true ? { derived: true } : {}),
             ...(narrowed ? { replayable: false } : {}),
         };
     });
@@ -777,13 +819,12 @@ function resultEntry(
     data: MigratedData,
     edgeRefs: readonly (EdgeRef | undefined)[],
 ): JsonObject {
-    const { namespace, as } = runKey(String(run.id), run.derived === true);
+    const key = runKey(String(run.id), run.derived === true);
     const nodes = isObject(run.nodes) ? run.nodes : {};
     const caveats = isObject(run.caveats) ? run.caveats : {};
     const seed = Number.isInteger(caveats.seed) ? caveats.seed : null;
     return {
-        namespace,
-        as,
+        ...namedRun(key),
         algorithm: run.algorithm,
         ...(isObject(run.params) ? { params: run.params } : {}),
         engine: engineOf(context),
@@ -849,8 +890,7 @@ function migrateResults(
     const edgeRefs = Array.from({ length: edgeCount }, (_, at) => data.edgeAt(at));
     const out: JsonObject = {};
     for (const run of runs) {
-        const { namespace, as } = runKey(String(run.id), run.derived === true);
-        out[`${namespace}__${as}`] = resultEntry(run, context, data, edgeRefs);
+        out[runKey(String(run.id), run.derived === true).id] = resultEntry(run, context, data, edgeRefs);
     }
 
     return {
@@ -873,10 +913,7 @@ function migrateResults(
  * @returns The target.
  */
 function noteTarget(target: JsonObject, data: MigratedData, context: Context): JsonObject {
-    const runId = (id: unknown): string => {
-        const { namespace, as } = runKey(String(id), context.derived.get(String(id)) ?? false);
-        return `${namespace}__${as}`;
-    };
+    const runId = (id: unknown): string => runKey(String(id), context.derived.get(String(id)) ?? false).id;
     if (target.node !== undefined) {
         const node = data.nodeRef(target.node);
         return node === undefined ? { "version-1": target } : { node };
@@ -915,8 +952,7 @@ function migrateNotes(notes: JsonObject, context: Context, data: MigratedData): 
                 ? {
                       cites: objectsOf(note.cites).map((cite) => {
                           const id = String(cite.run ?? cite.result);
-                          const { namespace, as } = runKey(id, context.derived.get(id) ?? false);
-                          return { result: `${namespace}__${as}` };
+                          return { result: runKey(id, context.derived.get(id) ?? false).id };
                       }),
                   }
                 : {}),
@@ -1385,7 +1421,7 @@ function migrateView(
     const config = isObject(session?.config) ? session.config : undefined;
     const viewState = context.members.get("graphty-view-state");
     const selection = isObject(viewState?.selection) ? viewState.selection : undefined;
-    const views = savedViewsOf(session);
+    const views = savedViewsOf(session, context, data);
     const pinned = parts.placed
         .filter((each) => each.pinned)
         .map((each) => ({ node: each.node, position: { x: each.x, y: each.y, z: each.z } }));
@@ -1393,6 +1429,7 @@ function migrateView(
     const groups = groupsOf(session, context);
     const layout = layoutOf(session, context);
     const tours = toursOf(session, context);
+    const derived = derivedColumnsOf(session, context);
     // Each member in its written order; an empty list or an absent value is not written.
     const members: JsonObject = {
         views,
@@ -1409,6 +1446,7 @@ function migrateView(
         layers: parts.layers,
         runs: parts.runs,
         layout,
+        [DERIVED_COLUMNS]: derived,
     };
     return {
         ...header("view", context, { bindsTo: { data: data.dataId } }),
@@ -1421,14 +1459,106 @@ function migrateView(
 }
 
 /**
- * The saved views, each camera as the neutral pose (spec 4.7 rule 2).
+ * The computed columns a version 1 session kept (`derived`, version 1), as its open adds them back;
+ * a field of another version is left out and reported, as a version 1 open skips it.
  * @param session - The session member, if any.
+ * @param context - The file.
+ * @returns The columns.
+ */
+function derivedColumnsOf(session: JsonObject | undefined, context: Context): JsonObject[] {
+    const derived = session?.derived;
+    if (!isObject(derived)) {
+        return [];
+    }
+
+    if (derived.version !== 1) {
+        context.problems.push(leftOut("graphty-session", "/derived"));
+        return [];
+    }
+
+    return objectsOf(derived.columns);
+}
+
+/**
+ * A version 1 saved view's positions, each node by its reference and null for one nothing placed.
+ * @param positions - The view's `positions`.
+ * @param data - The data.
+ * @returns The positions, or undefined when the member is malformed.
+ */
+function viewPositionsOf(positions: unknown, data: MigratedData): JsonObject | undefined {
+    if (!isObject(positions) || !Array.isArray(positions.order) || !Array.isArray(positions.xyz)) {
+        return undefined;
+    }
+
+    const xyz = positions.xyz as unknown[];
+    const order: NodeRef[] = [];
+    const at: unknown[] = [];
+    (positions.order as unknown[]).forEach((id, n) => {
+        const ref = data.nodeRef(id);
+        if (ref !== undefined) {
+            order.push(ref);
+            at.push(...xyz.slice(n * 3, n * 3 + 3).map((value) => (typeof value === "number" ? value : null)));
+        }
+    });
+    return { order, xyz: at };
+}
+
+/**
+ * What a version 1 saved view keeps beside its camera, as a version 1 open restores it: its key,
+ * its filters and layers (element leaves as references), its hidden nodes, positions and legend.
+ * @param view - The view.
+ * @param context - The file.
+ * @param data - The data.
+ * @returns The members.
+ */
+function viewPartsOf(view: JsonObject, context: Context, data: MigratedData): JsonObject {
+    const positions = viewPositionsOf(view.positions, data);
+    const filters = objectsOf(view.filters).map((condition) =>
+        renameSets({ ...condition, rule: boundRule(v1Paths(condition.rule), data) }, context),
+    );
+    const layers = isObject(view.layers)
+        ? {
+              ...view.layers,
+              layers: objectsOf(view.layers.layers).map((layer) => {
+                  const read = v1Paths(layer);
+                  return renameSets({ ...read, selector: boundSelector(read.selector, data) }, context);
+              }),
+          }
+        : undefined;
+    return {
+        ...(typeof view.key === "string" && view.key !== "" ? { key: view.key } : {}),
+        ...(Array.isArray(view.filters) ? { filters } : {}),
+        ...(layers === undefined ? {} : { layers }),
+        ...(Array.isArray(view.hidden) ? { hidden: nodeRefs(view.hidden, data) } : {}),
+        ...(positions === undefined ? {} : { positions }),
+        ...(typeof view.legend === "boolean" ? { legend: view.legend } : {}),
+    };
+}
+
+/**
+ * The saved views, each camera as the neutral pose (spec 4.7 rule 2) with the camera state the
+ * version 1 file saved beside it, and what each keeps beside its camera.
+ * @param session - The session member, if any.
+ * @param context - The file.
+ * @param data - The data.
  * @returns The views.
  */
-function savedViewsOf(session: JsonObject | undefined): JsonObject[] {
+function savedViewsOf(session: JsonObject | undefined, context: Context, data: MigratedData): JsonObject[] {
     return objectsOf(session?.views).flatMap((view) => {
         const camera = isObject(view.camera) ? cameraJson(view.camera) : undefined;
-        return camera === undefined ? [] : [{ name: typeof view.name === "string" ? view.name : "", camera }];
+        const follows = typeof view.follows === "string" ? view.follows : undefined;
+        if (camera === undefined && follows === undefined) {
+            return [];
+        }
+
+        return [
+            {
+                name: typeof view.name === "string" ? view.name : "",
+                ...(camera === undefined ? {} : { camera, cameraState: view.camera }),
+                ...(follows === undefined ? {} : { follows }),
+                ...viewPartsOf(view, context, data),
+            },
+        ];
     });
 }
 
@@ -1617,12 +1747,14 @@ function looksWithoutData(session: JsonObject | undefined): DocumentProblem[] {
  * @param members - The members by kind.
  * @param generator - The generator.
  * @param problems - Collects what could not be carried over.
+ * @param opened - What a session's open read beside the file, if a session opens it.
  * @returns The sections, in file order.
  */
 function sectionsOf(
     members: ReadonlyMap<string, JsonObject>,
     generator: JsonObject,
     problems: DocumentProblem[],
+    opened?: Version1Opened,
 ): Partial<Record<DocumentSection, JsonObject>> {
     const session = members.get("graphty-session");
     const dataMember = members.get("graphty-data");
@@ -1635,6 +1767,7 @@ function sectionsOf(
                   sources: members.get("graphty-sources"),
                   generator,
                   problems,
+                  ...(opened === undefined ? {} : { opened }),
               });
     const runs = objectsOf(members.get("graphty-results")?.runs);
     const context = contextOf(members, generator, data, runs, problems);
@@ -1688,16 +1821,22 @@ function sectionsOf(
  * version 1 member, or the kind-less style graphty-element 2.x wrote.
  * @param value - The parsed file.
  * @param problems - Collects `W_SECTION_UPGRADED` and what could not be carried over.
+ * @param opened - What a session's open read beside the file (its references read again, its
+ *     catalogs); without it the file is read alone.
  * @returns The version 2 full file, or undefined to read the file as before.
  */
-export function migrateDocument1(value: JsonObject, problems: DocumentProblem[]): JsonObject | undefined {
+export function migrateDocument1(
+    value: JsonObject,
+    problems: DocumentProblem[],
+    opened?: Version1Opened,
+): JsonObject | undefined {
     const members = membersOf(value);
     if (members === undefined) {
         return undefined;
     }
 
     const found: DocumentProblem[] = [...membersLeftOut(value, members)];
-    const sections = sectionsOf(outsideWindowMembers(members), generatorOf(value), found);
+    const sections = sectionsOf(outsideWindowMembers(members), generatorOf(value), found, opened);
     const written = ORDER.filter((section) => sections[section] !== undefined);
     if (written.length === 0) {
         return undefined;

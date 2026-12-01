@@ -9,4 +9,5 @@ export { openDocument2, saveDocument2 } from "./document";
 export { describeFile, describeSave, isWholeSave } from "./facts";
 export { assertIJson, isJsonObject, isVersion2, parseDocument } from "./framing";
 export { migrateDocument1 } from "./migration";
+export { version1SourcesRead } from "./migrationParts";
 export { SECTION_CODECS } from "./registry";

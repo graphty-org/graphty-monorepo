@@ -11,6 +11,7 @@
  * session gives back unchanged is written exactly as it was read.
  */
 
+import { withStateMode } from "../../../camera/mode";
 import { isCameraViewName } from "../../../camera/names";
 import type { CameraState } from "../../../camera/types";
 import type { AlgorithmKey, LayerSpec, NodeId, RuleTree, ScopeInput } from "../../../catalog/types";
@@ -19,7 +20,7 @@ import { dispatcherOf } from "../../dispatchers";
 import { expandedGraph, type GroupValue, type SavedCollapse } from "../../groups";
 import type { Run } from "../../runs/types";
 import type { Layer } from "../../styles/Layer";
-import type { GraphSession, SavedView, SavedViewInput, TransactionScope } from "../../types";
+import type { GraphSession, SavedView, SavedViewInput, ScoreTerm, TransactionScope } from "../../types";
 import type { TimeWindow } from "../../visibility/filter";
 import type { SessionVisibilityApi } from "../../visibility/VisibilityApi";
 import { markUpgraded, upgradeRun, wasUpgraded } from "../algorithmNames";
@@ -40,6 +41,7 @@ import { layerNamesElements } from "./elementNaming";
 import { reportEngineChanges } from "./engine";
 import { filterRule, refusedIn, unansweredPath } from "./recipeCommands";
 import { engineInForce, layoutEngineInForce, markRecipeRun, recipeRunName, restoredPositions } from "./results";
+import { DERIVED_COLUMNS } from "./settings";
 import { heldTypeSelector } from "./style";
 import {
     cameraJson,
@@ -1039,6 +1041,17 @@ function cameraRead(r: Reader, camera: unknown): CameraState | undefined {
 }
 
 /**
+ * The camera a saved view opens at: a migrated version 1 view's camera state as that file saved it
+ * (spec 4.7 rule 2), else its pose.
+ * @param r - The reader.
+ * @param view - The entry.
+ * @returns The state, or undefined when it has none.
+ */
+function savedCameraOf(r: Reader, view: JsonObject): CameraState | undefined {
+    return isObject(view.cameraState) ? withStateMode(view.cameraState) : cameraRead(r, view.camera);
+}
+
+/**
  * One saved view a file holds, as `views.save` takes it. A file from before a view kept more than
  * its camera has only the name and the camera; a `follows` this release knows no camera view for
  * opens at the camera written beside it.
@@ -1053,7 +1066,7 @@ function savedViewIn(r: Reader, view: JsonObject, pointer: string): SavedViewInp
     }
 
     const follows = typeof view.follows === "string" && isCameraViewName(view.follows) ? view.follows : undefined;
-    const camera = follows === undefined ? cameraRead(r, view.camera) : undefined;
+    const camera = follows === undefined ? savedCameraOf(r, view) : undefined;
     if (follows === undefined && camera === undefined) {
         return [];
     }
@@ -1357,6 +1370,27 @@ function currentRecord(r: Reader, record: unknown, pointer: string): unknown {
 }
 
 /**
+ * The options a view run starts again with: its id, its scope, unless it was started with none
+ * (`defaultScope`, spec 4.7 rule 5), which leaves the session's default, and its seed.
+ * @param id - The run id.
+ * @param record - The run record.
+ * @param scope - Its scope as read.
+ * @returns The options.
+ */
+function startOptionsOf(
+    id: string,
+    record: JsonObject,
+    scope: ScopeInput,
+): Parameters<TransactionScope["runs"]["start"]>[2] {
+    return {
+        as: id,
+        style: false,
+        ...(record.defaultScope === true ? {} : { scope }),
+        ...(typeof record.seed === "number" ? { seed: record.seed } : {}),
+    };
+}
+
+/**
  * Rerun or restore one view run, or report it not run and keep it.
  * @param r - The reader.
  * @param record - The run record.
@@ -1403,12 +1437,7 @@ async function readRun(r: Reader, record: unknown, at: number): Promise<void> {
 
     const stop = compareEngineWhenEnded(r, id, current, reruns);
     try {
-        await context.tx.runs.start(current.algorithm, params, {
-            as: id,
-            style: false,
-            scope,
-            ...(typeof current.seed === "number" ? { seed: current.seed } : {}),
-        });
+        await context.tx.runs.start(current.algorithm, params, startOptionsOf(id, current, scope));
         if (typeof current.name === "string") {
             await context.tx.runs.rename(id, current.name);
         }
@@ -1800,7 +1829,8 @@ function rememberRead(r: Reader, body: Readonly<JsonObject>): void {
             continue;
         }
 
-        const original = body[name];
+        // A migrated version 1 view's camera state is only read: a save writes the pose.
+        const original = name === "views" ? withoutCameraState(body[name]) : body[name];
         if (HELD_ONLY.has(name)) {
             memory.heldOnly.set(name, original);
         }
@@ -1812,6 +1842,43 @@ function rememberRead(r: Reader, body: Readonly<JsonObject>): void {
 
         const now = withHeld(name, fresh, memory);
         memory.kept.set(name, { applied: canonical(now), original });
+    }
+}
+
+/**
+ * The saved views as a save writes them back: without a migrated version 1 view's `cameraState`.
+ * @param views - The `views` member as read.
+ * @returns The member.
+ */
+function withoutCameraState(views: unknown): unknown {
+    return Array.isArray(views)
+        ? views.map((view: unknown) => {
+              if (!isObject(view)) {
+                  return view;
+              }
+
+              const { cameraState: _state, ...rest } = view;
+              return rest;
+          })
+        : views;
+}
+
+/**
+ * Add back the computed columns a migrated version 1 file kept, each as its version 1 open adds it:
+ * one the session refuses (its run did not come back) is reported and the open goes on.
+ * @param r - The reader.
+ * @param columns - The `derivedColumns` member, if any.
+ */
+async function readDerivedColumns(r: Reader, columns: unknown): Promise<void> {
+    const { tx } = r.context;
+    for (const [at, column] of (Array.isArray(columns) ? columns : []).entries()) {
+        const { kind, name, expression, score } = isObject(column) ? column : {};
+        const options = { kind: kind as "node" | "edge" };
+        await attempt(r, `${DERIVED_COLUMNS}/${String(at)}`, () =>
+            score === undefined
+                ? tx.data.derive(name as string, expression as string, options)
+                : tx.data.deriveScore(name as string, score as ScoreTerm[], options),
+        );
     }
 }
 
@@ -1854,6 +1921,9 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
         await readRun(r, record, at);
     }
 
+    // After the runs, whose results a computed column may read.
+    await readDerivedColumns(r, body[DERIVED_COLUMNS]);
+
     // A set naming an edge added to a collapse waits for the collapse to be made again.
     const late = createSets(r, waiting);
     if (Array.isArray(body.groups)) {
@@ -1883,7 +1953,7 @@ export const viewCodec: SectionCodec = {
     version: 1,
     reads: [1],
     bound: true,
-    members: [...MEMBERS],
+    members: [...MEMBERS, DERIVED_COLUMNS],
     write(context: WriteContext) {
         const memory = memoryOf(context.session);
         const fresh = freshBody(

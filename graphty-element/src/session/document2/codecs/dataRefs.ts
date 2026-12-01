@@ -329,6 +329,8 @@ interface ReducedEdge {
 /** What a data section read leaves the session to remember. */
 export interface DataRead {
     readonly build: string;
+    /** Each load key that is not a source id (a migrated version 1 load's), and its source id. */
+    readonly sourceIds?: readonly (readonly [string, string])[];
     /** Each source's copy id as read. */
     readonly copies: Readonly<Record<string, string>>;
     readonly types: readonly JsonObject[];
@@ -379,6 +381,17 @@ export interface DataRead {
 }
 
 /**
+ * Remember each load key that is not a source id (a migrated version 1 load's) as its source's.
+ * @param memory - The memory.
+ * @param sourceIds - Each key and its source id.
+ */
+function seedSourceIds(memory: DataMemory, sourceIds: readonly (readonly [string, string])[]): void {
+    for (const [key, id] of sourceIds) {
+        memory.sourceIds.set(key, id);
+    }
+}
+
+/**
  * Remember what a data section read named, once its build is in the session: the record keys,
  * the types and the sources it could not fetch, and its build stamp and copy ids for the data as
  * the session now holds it, so a save that changes nothing writes them back unchanged.
@@ -388,6 +401,7 @@ export interface DataRead {
 export function rememberRead(session: GraphSession, read: DataRead): void {
     MEMORY.delete(session);
     const memory = memoryOf(session);
+    seedSourceIds(memory, read.sourceIds ?? []);
     for (const [id, ref] of read.nodeRefs) {
         memory.nodeRefs.set(id, ref);
     }

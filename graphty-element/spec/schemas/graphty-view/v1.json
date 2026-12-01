@@ -43,6 +43,10 @@
                     "name": {
                         "type": "string"
                     },
+                    "cameraState": {
+                        "type": "object",
+                        "description": "The camera state a version 1 file saved for the view (graphty-element's CameraState, its mode among it), which an open restores as saved; camera holds the same view as a neutral pose. Written by the version 1 migration only (spec 4.7 rule 3)."
+                    },
                     "follows": {
                         "type": "string",
                         "minLength": 1,
@@ -95,6 +99,14 @@
                         "$ref": "#/$defs/camera"
                     }
                 }
+            }
+        },
+        "derivedColumns": {
+            "type": "array",
+            "description": "Optional, written only by the version 1 migration (spec 4.7, 9.1): the computed columns the version 1 file kept, each { kind, name, expression } or { kind, name, score }, added back once the runs are. No save writes it.",
+            "items": {
+                "type": "object",
+                "required": ["kind", "name"]
             }
         },
         "tours": {
@@ -893,6 +905,10 @@
                     "derived": {
                         "const": true,
                         "description": "graphty-element minted the run's id, as version 1 records it."
+                    },
+                    "defaultScope": {
+                        "const": true,
+                        "description": "The run was started with no scope, over the session's default run scope (the visible graph), as a version 1 file records it; scope holds that scope resolved. A reader that runs it again leaves its scope to the session's default (spec 4.7 rule 5)."
                     }
                 },
                 "dependentRequired": {

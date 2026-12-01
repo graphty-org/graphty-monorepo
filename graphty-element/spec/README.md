@@ -259,20 +259,21 @@ rule 10.
 
 ### 4.1 data
 
-| Member          | Required | Holds                                                                                         |
-| --------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `id`            | yes      | the dataset's id (3.3)                                                                        |
-| `build`         | yes      | the build stamp, a ULID (4.1.1)                                                               |
-| `directed`      | yes      | the only direction input                                                                      |
-| `repeatedEdges` | no       | one value for the whole graph (`keep` default, `error`, `first`, `last`, `sum`, `min`, `max`) |
-| `sources`       | yes      | one record per source (4.1.2), the reader source among them (4.1.4)                           |
-| `types`         | yes      | the type registry, in registry order (4.1.5)                                                  |
-| `conversions`   | no       | type conversions (4.1.6)                                                                      |
-| `issues`        | no       | `ignored`, `kept` and `fixed` (4.1.7)                                                         |
-| `joins`         | yes      | the join history (4.1.8)                                                                      |
-| `edgeIds`       | no       | each edge's element-assigned id, by load and key (6.2)                                        |
-| `graph`         | yes      | the merged graph as NetworkX node-link JSON (4.1.9)                                           |
-| `dataSettings`  | no       | a migrated version 1 file's own data settings (4.1.11)                                        |
+| Member            | Required | Holds                                                                                         |
+| ----------------- | -------- | --------------------------------------------------------------------------------------------- |
+| `id`              | yes      | the dataset's id (3.3)                                                                        |
+| `build`           | yes      | the build stamp, a ULID (4.1.1)                                                               |
+| `directed`        | yes      | the only direction input                                                                      |
+| `repeatedEdges`   | no       | one value for the whole graph (`keep` default, `error`, `first`, `last`, `sum`, `min`, `max`) |
+| `sources`         | yes      | one record per source (4.1.2), the reader source among them (4.1.4)                           |
+| `types`           | yes      | the type registry, in registry order (4.1.5)                                                  |
+| `conversions`     | no       | type conversions (4.1.6)                                                                      |
+| `issues`          | no       | `ignored`, `kept` and `fixed` (4.1.7)                                                         |
+| `joins`           | yes      | the join history (4.1.8)                                                                      |
+| `edgeIds`         | no       | each edge's element-assigned id, by load and key (6.2)                                        |
+| `graph`           | yes      | the merged graph as NetworkX node-link JSON (4.1.9)                                           |
+| `dataSettings`    | no       | a migrated version 1 file's own data settings (4.1.11)                                        |
+| `version1Sources` | no       | what a migrated version 1 file's open restores beside its loads (4.1.12)                      |
 
 #### 4.1.1 The build stamp and direction
 
@@ -725,6 +726,23 @@ not refreshable (`W_UNKNOWN_MEMBER`); a referenced one is held (`W_SOURCE_UNAVAI
 so the settings read are the ones the version 1 file held; settings graphty-element refuses are
 reported (`W_UNKNOWN_MEMBER`) and the roles' view stands. It is no build input.
 
+#### 4.1.12 A migrated version 1 file's loads
+
+Only the version 1 migration (9.1) writes these; a writer never does, and they are no build input.
+Each version 1 load is a source of its own, its `metadata` member `version-1` holding what the
+version 1 open restores of it: `key` (its version 1 key, which the session keeps as the load's key,
+the source id standing for it in what a save writes), `load` (its record as `data.sources()`
+lists it), `provenance` (what it supplied: node ids, edges as references, the nodes it found
+held), `facts` (what the session keeps beside the listed load), `record` (a network load's request
+history), `waiting: true` (a network load still waiting to be run when the file was saved) and
+`issueFacts` (what it saw, for its issues). `version1Sources` holds the rest: `source` (the graph's
+source, set only when the file names one), `loads: true` and `provenance: true` (the file listed
+every load, and said what each supplied), `member: true` (the file held a sources member) and
+`skipped` (that member, when it was skipped), `directed: null` (the file named no direction: the
+session's own setting stands), `columns` (its column settings: `hidden`, `types`, `renamed`) and
+`declarations` (its column declarations, each `{ kind, name, ...declaration }`). Rows a migrated
+file holds are its version 1 rows: no conversion applies to them again.
+
 ### 4.2 style
 
 A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `valueLabels` and
@@ -931,24 +949,25 @@ does not know reads as unsupported and is kept. A cite is `{ "result": <run id> 
 
 View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of:
 
-| Member          | Holds                                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `camera`        | the pose the file opens at: `dimension`, the pose for that dimension, and optionally `controller` and `controllers` (rule 2)         |
-| `views`         | saved views: `{ "name", "camera", "follows", "key", "filters", "layers", "hidden", "positions", "legend" }`, `camera` or `follows`   |
-| `tours`         | saved camera tours, in project order: `{ "name", "stops", ... }`, graphty-element's tour with its name, its stops naming `views`     |
-| `selection`     | `{ "nodes": [...], "edges": [...] }` element references                                                                              |
-| `pinned`        | the pinned nodes only: `{ "node", "position": { "x", "y", "z" } }`                                                                   |
-| `groups`        | the collapsed groups, in the order they are collapsed again: `{ "groupBy", "group", "position", "pinned", "edges" }` (rule 8)        |
-| `sets`          | every set: `{ "id", "name", "definition" }`                                                                                          |
-| `visibility`    | `filter`, `window`, `showContext`, `conditions`, `hidden` (rule 4)                                                                   |
-| `timeline`      | `{ "at" }`, the timeline's playhead, as version 1 spells it                                                                          |
-| `viewRotation`  | degrees, -360 to 360: the project setting a new or reset 2D view starts at. The turn in force is the 2D camera's `rotation` (rule 2) |
-| `framing`       | `{ "extent", "padding" }`, `extent` being `drawn` or `centers`                                                                       |
-| `hiddenColumns` | `{ "kind", "name" }` working columns hidden from the table view                                                                      |
-| `order`         | one list of layer ids for the whole stack, bottom first, style and view layers alike                                                 |
-| `layers`        | the layers that name elements or a dataset (section 5 rule 5)                                                                        |
-| `runs`          | the single ordered list of every run record, in the order made (rule 5)                                                              |
-| `layout`        | the layout record in force: `{ id, options, dimension, drawnBy, engine }` (rule 7; `engine` 4.5 rule 6)                              |
+| Member           | Holds                                                                                                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `camera`         | the pose the file opens at: `dimension`, the pose for that dimension, and optionally `controller` and `controllers` (rule 2)                                         |
+| `views`          | saved views: `{ "name", "camera", "follows", "key", "filters", "layers", "hidden", "positions", "legend" }`, `camera` or `follows`                                   |
+| `tours`          | saved camera tours, in project order: `{ "name", "stops", ... }`, graphty-element's tour with its name, its stops naming `views`                                     |
+| `selection`      | `{ "nodes": [...], "edges": [...] }` element references                                                                                                              |
+| `pinned`         | the pinned nodes only: `{ "node", "position": { "x", "y", "z" } }`                                                                                                   |
+| `groups`         | the collapsed groups, in the order they are collapsed again: `{ "groupBy", "group", "position", "pinned", "edges" }` (rule 8)                                        |
+| `sets`           | every set: `{ "id", "name", "definition" }`                                                                                                                          |
+| `visibility`     | `filter`, `window`, `showContext`, `conditions`, `hidden` (rule 4)                                                                                                   |
+| `timeline`       | `{ "at" }`, the timeline's playhead, as version 1 spells it                                                                                                          |
+| `viewRotation`   | degrees, -360 to 360: the project setting a new or reset 2D view starts at. The turn in force is the 2D camera's `rotation` (rule 2)                                 |
+| `framing`        | `{ "extent", "padding" }`, `extent` being `drawn` or `centers`                                                                                                       |
+| `hiddenColumns`  | `{ "kind", "name" }` working columns hidden from the table view                                                                                                      |
+| `order`          | one list of layer ids for the whole stack, bottom first, style and view layers alike                                                                                 |
+| `layers`         | the layers that name elements or a dataset (section 5 rule 5)                                                                                                        |
+| `runs`           | the single ordered list of every run record, in the order made (rule 5)                                                                                              |
+| `layout`         | the layout record in force: `{ id, options, dimension, drawnBy, engine }` (rule 7; `engine` 4.5 rule 6)                                                              |
+| `derivedColumns` | a migrated version 1 file's computed columns, `{ kind, name, expression }` or `{ kind, name, score }`, added back after the runs; only the migration writes it (9.1) |
 
 1. Positions and cameras are in the frame of section 7. Every other position is layout output.
 2. **Camera.** A camera is one neutral pose per dimension, in the frame of section 7, and every
@@ -985,6 +1004,9 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
     - When a 2D file holds both `viewRotation` and a camera `rotation`, the reader applies
       `viewRotation` first and then the camera, so the camera's `rotation` is the turn the file
       opens at.
+    - A saved view the version 1 migration writes may also hold `cameraState`: the camera state
+      that version 1 file saved (graphty-element's `CameraState`, its `mode` among it), which an
+      open restores as saved instead of the pose. No save writes it.
 3. **Sets.** `definition` is graphty-element's set definition (`fixed`, `rule` or `path`), its node
    and edge members written as element references and its source leaves by source id. View holds
    every set in force, rule sets included whatever their rule names.
@@ -1005,7 +1027,10 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
    reader's `name` when it has one; `algorithm`; `params` (every declared option's value as it
    ran, 9 rule 10; element-naming options as element references: a node as `{ "space", "key" }`);
    `seed`; with a seed, its `engine` when it ran (4.5 rule 6); `scope`; `"derived": true` when graphty-element minted the run's id, as
-   version 1 records it; and, when it cannot be replayed exactly, `"replayable": false`.
+   version 1 records it; `"defaultScope": true` when the run was started with no scope, over the
+   session's default run scope (the visible graph), as a version 1 file records it, `scope` then
+   holding that scope resolved and a reader that runs it again leaving its scope to the session's
+   default; and, when it cannot be replayed exactly, `"replayable": false`.
    A view run record has no `style`. `scope` is one of graphty-element's `Scope` forms:
    `"graph"`, `"largest-component"`, `{ "set" }`, `{ "where" }`, `{ "nodes": [<node ref>] }`,
    `{ "define" }` or `{ "types" }`. A run over the selection is written resolved as
@@ -1625,11 +1650,14 @@ A version 1 file (the nine-member `graphty-document` version 1, or a version 1 d
 kind) is opened through a migration into the sections above:
 
 - the nine members are regrouped into the seven sections and the session member is split;
-- the data becomes one embedded source of kind `derived` holding the merged graph as tables, one
-  `join.add`, its node ids as the key column in the space `source:<id>`, its types carried as a
-  column under a type rule, and an empty reader source; its `metadata` holds the version 1
-  `sources` member verbatim, and each node's original `_source.loads` is the copy column
-  `version-1-loads`; the per-element values a session member's `fileStyles` (or `styleValues`)
+- each version 1 load becomes an embedded source of kind `derived` of its own, holding the rows it
+  supplied first, in version 1 order, with one `join.add` each in load order; the rows no load
+  supplied become the reader source's `add` operations; every row is keyed by its id in the one
+  space `source:reader`, so a row two loads supplied is one node; a row keeps the `_source.loads`
+  a version 1 open keeps (the network loads that can run); its types are carried as a column under
+  a type rule per source; what the version 1 open restores of each load and beside them goes in
+  each source's `metadata` and in `version1Sources` (4.1.12), and its references are read again
+  first; the per-element values a session member's `fileStyles` (or `styleValues`)
   holds outside the data are carried into the derived copy as ordinary columns, named as a load
   names them (`<key>`, or `<key> (<format>)` beside a column the data already holds), and every
   layer path that read them (`graphty.style.<set>.<kind>.<key>`) reads that column; an element the
@@ -1640,8 +1668,17 @@ kind) is opened through a migration into the sections above:
   where its layers and rule sets read `"ghosted"`, and its playback's `outside` is written to the
   layers selecting that state (a new layer for a kind none selects), never to `playback`;
 - hidden columns go into view, `columns.types` into `conversions`, declared measurements and
-  ordinal orders into the type schemas (one on a column no type carries is reported as dropped),
-  ignored issues unchanged, kept pairs into `issues.kept`, fixed issues into `issues.fixed`;
+  ordinal orders into the type schemas, and the column settings and declarations as the version 1
+  open restores them into `version1Sources` (4.1.12); ignored issues unchanged, kept pairs into
+  `issues.kept`, fixed issues into `issues.fixed`, a fix naming a load naming its source; a
+  session member's `columns`, `declarations`, `issues` or `derived` of a version other than 1 is
+  left out and reported, as a version 1 open skips it;
+- the session member's `derived` (computed columns) goes into view's `derivedColumns`;
+- a hand-started run keeps its id (4.5 rule 1) and a recipe-made one its namespace and name; a run
+  started with no scope is written `"defaultScope": true` (4.7 rule 5); a layer reading a run goes
+  into view's `layers`, since no recipe step makes a project's runs (5 rule 5);
+- each saved view keeps its `follows`, `key`, `filters`, `layers`, `hidden`, `positions` and
+  `legend`, and its camera state as saved in `cameraState` (4.7 rule 2) beside the pose;
 - the `label` role becomes a style layer reading that column;
 - each positional edge reference becomes `{ load, key }` with the key of the edge at that
   position: its id when it has one, else its row's keyless key (6.1), counted over the version 1
@@ -1674,7 +1711,7 @@ kind) is opened through a migration into the sections above:
 - `styleVersion` and `recipeVersion` are dropped, reported; notes version 1 targets become element
   references; base64 positions and results become plain numbers.
 
-A migrated project cannot refresh one of its original sources separately. A version 1 section
+A version 1 section
 document migrated without its project file keeps its edge targets unbound, since it does not hold the edges its positions name.
 
 ## 10. Open vocabularies and closed objects

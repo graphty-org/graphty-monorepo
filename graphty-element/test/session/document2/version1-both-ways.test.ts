@@ -7,18 +7,21 @@
  * Issue #10876 routes every version 1 open through the migration once the two agree. Until then
  * `STILL_DIFFERENT` lists, per file, the slices that still differ: the test fails when a slice
  * starts differing (a regression) and when one stops (shrink the list). Filter steps, filter
- * conditions and fixed data issues already open alike, and are compared on their own.
+ * conditions, data issues and what the session keeps of the loads beside the graph (each load's
+ * key and record, the network loads' records and which wait) are not in the digest, and are
+ * compared on their own. Each run's execution token is left out: every session mints its own.
  */
 
 import { readFileSync } from "node:fs";
 
+import type { GraphSnapshot } from "@graphty/graph-format";
 import { afterAll, assert, beforeAll, describe, it, vi } from "vitest";
 
-import { createGraphSession, type GraphSession } from "../../../session";
+import { createGraphSession, defineSource, type GraphSession, registerSource } from "../../../session";
 import type { RunId } from "../../../src/catalog/types";
 import { dispatcherOf } from "../../../src/session/GraphSession";
 import { stateDigest } from "../../../src/session/project/digest";
-import type { ProjectState } from "../../../src/session/project/state";
+import type { ProjectState, RunEntry } from "../../../src/session/project/state";
 import { baseSession, sessionWithRuns } from "../../helpers/project-session";
 import { FIXTURE_EDGES, FIXTURE_NODES, SELF_CONTAINED_KINDS } from "../../saved-format/kinds";
 
@@ -100,6 +103,7 @@ async function corpus(): Promise<[string, string][]> {
     files.push(...(await sessionFiles()));
     files.push(["groups", await groupsFile()]);
     files.push(["reference", await referenceFile()]);
+    files.push(["network", await networkFile()]);
     return files;
 }
 
@@ -173,7 +177,59 @@ async function sessionFiles(): Promise<[string, string][]> {
                 await session.visibility.set({ kind: "expression", where: "data.dept >= `2`" });
             }),
         ],
+        [
+            "declarations",
+            await savedAfter(async (session) => {
+                // A column no type carries: the file's loads used no kinds.
+                await session.data.declare({ kind: "node", name: "dept" }, { measurement: "categorical" });
+                await session.data.declare({ kind: "edge", name: "weight" }, { measurement: "quantitative" });
+            }),
+        ],
+        [
+            "derived",
+            await savedAfter(async (session) => {
+                await session.runs.start("degree", undefined, { as: "links", style: false });
+                await session.data.derive("double", "data.dept * `2`");
+                await session.data.deriveScore("score", [
+                    { path: "data.dept", weight: 1 },
+                    { path: "results.links.value", weight: 2 },
+                ]);
+            }),
+        ],
     ];
+}
+
+/** The registered source the network file loads from. */
+const NETWORK_SOURCE = "both-ways-people";
+
+registerSource(
+    defineSource({
+        id: NETWORK_SOURCE,
+        descriptor: { plainName: "People", params: [] },
+        records: () =>
+            Promise.resolve({
+                nodes: [
+                    { id: "p1", team: "x" },
+                    { id: "p2", team: "y" },
+                ],
+                edges: [{ source: "p1", target: "p2" }],
+            }),
+    }),
+);
+
+/**
+ * A version 1 file holding a network load beside a file load and a node the reader added: its
+ * record waits to be run again on open.
+ * @returns Its text.
+ */
+async function networkFile(): Promise<string> {
+    const session = createGraphSession();
+    await session.data.import({ type: "csv", config: { data: "source,target\nA,B\n" }, name: "e.csv" });
+    await session.data.import({ source: NETWORK_SOURCE, config: {} }, { mode: "merge" });
+    await session.data.addNodes([{ id: "Z" }]);
+    const { text } = await session.project.save();
+    session.dispose();
+    return text;
 }
 
 /**
@@ -236,43 +292,33 @@ function corpusOnce(): Promise<[string, string][]> {
 
 /**
  * The slices still opened differently by the migration, per file; see the file comment. Why, today:
- * - `graph` and `rows`, every file: the migration holds the data as one derived source ("Version 1
- *   data", a `version-1-loads` column) where version 1 keeps its own load records under their own
- *   keys ("s1"), or no load at all for rows the reader added; a reference is not read again as a
- *   reference, and a load's facts have no place in version 2.
- * - `runs` and `styles`, the run file: the run is renamed `reader__links` and not run again
- *   (`W_RUN_NOT_RUN`), so the layer reading it is switched off.
- * - `views`, the tours file: a saved view's camera comes back as an orbit state (pivot and
- *   distance, no `mode`) where version 1 keeps the camera state it saved.
+ * - `styles` (and so `rows`, which digests the whole state), the run file: the layer the run's
+ *   encoding made keeps `kind: "encoding"` in a version 1 open, and comes back `custom` from the
+ *   migration. A version 2 layer has no `kind` (spec 4.2 rule 1, "there are no special layers"),
+ *   so carrying it needs a decision on the format, not a migration fix.
  */
 const STILL_DIFFERENT: Readonly<Record<string, string>> = {
-    "default-settings 0": "graph,rows",
-    "defaultPalettes 0": "graph,rows",
-    filter: "graph,rows",
-    "fixed column issue": "graph,rows",
-    "fixed issue": "graph,rows",
-    groups: "graph,rows",
-    "labelLooks 0": "graph,rows",
-    "master-steps": "graph,rows",
-    "master-steps-malformed": "graph,rows",
-    notes: "graph,rows",
-    "palettes 0": "graph,rows",
-    reference: "graph,rows",
-    run: "graph,rows,runs,styles",
-    "shaders 0": "graph,rows",
-    "shaders 1": "graph,rows",
-    steps: "graph,rows",
-    tours: "graph,rows,views",
+    run: "rows,styles",
 };
 
 /** What one open left. */
 interface Opened {
     readonly state: ProjectState;
-    readonly rows: string;
+    /** The rows behind the graph. */
+    readonly snapshot: GraphSnapshot;
     readonly steps: string;
     readonly conditions: string;
     /** Every issue, ignored and fixed ones too, each naming whether its load is one the session holds. */
     readonly issues: string;
+    /** The same, each load named only by whether the session holds it: a version 2 save names it by its source id. */
+    readonly issuesHeld: string;
+    /** The computed columns, by name. */
+    readonly derived: readonly string[];
+    /**
+     * What the session keeps of the loads beside the graph: each load as `data.sources()` lists it
+     * (its key among it), the network loads' records and which of them wait to be run.
+     */
+    readonly loads: string;
 }
 
 /**
@@ -300,17 +346,22 @@ async function open(text: string, migrate: boolean): Promise<Opened> {
 function openedOf(session: GraphSession): Opened {
     const { state } = dispatcherOf(session);
     const loads = new Set(session.data.sources().map((each) => each.key));
-    // The migration holds the data as one source of its own, so a load is compared by whether the
-    // session holds it, never by its key.
     const issues = session.data
         .issues({ includeFixed: true, includeIgnored: true })
-        .map(({ source, ...rest }) => ({ ...rest, load: source === undefined ? "none" : loads.has(source) }));
+        .map((issue) => ({ ...issue, load: issue.source === undefined ? "none" : loads.has(issue.source) }));
     return {
         state,
-        rows: stateDigest(state, { snapshot: session.snapshot() }),
+        snapshot: session.snapshot(),
         steps: JSON.stringify(session.visibility.steps),
         conditions: JSON.stringify(session.visibility.conditions),
         issues: JSON.stringify(issues),
+        issuesHeld: JSON.stringify(issues.map(({ source: _source, ...rest }) => rest)),
+        derived: session.data.derivedColumns().map((column) => column.name),
+        loads: JSON.stringify({
+            sources: session.data.sources(),
+            records: session.data.loads(),
+            pending: session.data.pendingSourceLoads().map((load) => load.id),
+        }),
     };
 }
 
@@ -321,11 +372,30 @@ function openedOf(session: GraphSession): Opened {
  * @returns The slice names, sorted, with `rows` when the rows differ.
  */
 function differing(a: Opened, b: Opened): string {
-    const base = stateDigest(a.state);
-    const slices = (Object.keys(a.state) as (keyof ProjectState)[]).filter(
-        (key) => stateDigest({ ...a.state, [key]: b.state[key] }) !== base,
+    const [left, right] = [comparable(a.state), comparable(b.state)];
+    const base = stateDigest(left);
+    const slices = (Object.keys(left) as (keyof ProjectState)[]).filter(
+        (key) => stateDigest({ ...left, [key]: right[key] }) !== base,
     );
-    return [...slices, ...(a.rows === b.rows ? [] : ["rows"])].sort().join(",");
+    const rows = stateDigest(left, { snapshot: a.snapshot }) === stateDigest(right, { snapshot: b.snapshot });
+    return [...slices, ...(rows ? [] : ["rows"])].sort().join(",");
+}
+
+/**
+ * A state as two opens of one file can hold it alike: each run's execution token, which every
+ * session mints afresh from a counter of its own (design/sets 5.2), and how long it took, which
+ * the clock decides, left out.
+ * @param state - The state.
+ * @returns The state to compare.
+ */
+function comparable(state: ProjectState): ProjectState {
+    const runs = new Map<RunId, RunEntry>(
+        [...state.runs].map(([id, entry]) => [
+            id,
+            { ...entry, execution: undefined, record: { ...entry.record, durationMs: 0 } },
+        ]),
+    );
+    return { ...state, runs };
 }
 
 /** How many times the reference file's load has been read. */
@@ -376,12 +446,13 @@ describe("a migrated version 1 file saved as version 2", () => {
 });
 
 describe("a version 1 file opened through the migration", () => {
-    it("keeps its filter steps, its conditions and its data issues, fixed and ignored ones too", async () => {
+    it("keeps its filter steps, its conditions, its data issues and its loads, keys, records and waiting ones too", async () => {
         for (const [name, text] of await corpusOnce()) {
             const [a, b] = [await open(text, false), await open(text, true)];
             assert.strictEqual(b.steps, a.steps, `${name}: steps`);
             assert.strictEqual(b.conditions, a.conditions, `${name}: conditions`);
             assert.strictEqual(b.issues, a.issues, `${name}: issues`);
+            assert.strictEqual(b.loads, a.loads, `${name}: loads`);
         }
     });
 
@@ -400,7 +471,7 @@ describe("a version 1 file opened through the migration", () => {
             reopened.dispose();
             assert.strictEqual(after.steps, before.steps, `${name}: steps`);
             assert.strictEqual(after.conditions, before.conditions, `${name}: conditions`);
-            assert.strictEqual(after.issues, before.issues, `${name}: issues`);
+            assert.strictEqual(after.issuesHeld, before.issuesHeld, `${name}: issues`);
         }
     });
 
@@ -441,10 +512,37 @@ describe("a version 1 file opened through the migration", () => {
             assert.strictEqual((await open(files.get("groups") ?? "", migrate)).state.graph.nodes.size, 2, "a group");
         }
 
-        // The reference file holds a reference: its version 1 open reads the load again. (The
-        // migrated open does not yet: see `STILL_DIFFERENT`.)
-        const before = fetched;
-        await open(files.get("reference") ?? "", false);
-        assert.isAbove(fetched, before, "the reference file's load is read again on open");
+        // The reference file holds a reference: both opens read the load again.
+        for (const migrate of [false, true]) {
+            const before = fetched;
+            await open(files.get("reference") ?? "", migrate);
+            assert.isAbove(
+                fetched,
+                before,
+                `the reference file's load is read again on open (migrate: ${String(migrate)})`,
+            );
+        }
+
+        // Each file of what the data holds beside its rows holds it, opened both ways, so the
+        // comparisons above mean something.
+        for (const migrate of [false, true]) {
+            const network = await open(files.get("network") ?? "", migrate);
+            const loads = JSON.parse(network.loads) as {
+                sources: { key: string }[];
+                records: unknown[];
+                pending: string[];
+            };
+            assert.deepEqual(
+                loads.sources.map((load) => load.key),
+                ["s1", "s2"],
+                "the network file lists a file load and a network load, by their version 1 keys",
+            );
+            assert.lengthOf(loads.records, 1, "the network load's record");
+            assert.deepEqual(loads.pending, ["s2"], "which waits to be run");
+            const declared = await open(files.get("declarations") ?? "", migrate);
+            assert.sameMembers([...declared.state.attributes.keys()].map(String), ["node:dept", "edge:weight"]);
+            const derived = await open(files.get("derived") ?? "", migrate);
+            assert.deepEqual(derived.derived, ["double", "score"], "the derived file's computed columns are back");
+        }
     });
 });

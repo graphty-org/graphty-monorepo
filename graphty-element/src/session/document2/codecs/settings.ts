@@ -432,6 +432,28 @@ export const WRITTEN_ONCE = "writtenOnce";
 export const DATA_SETTINGS = "dataSettings";
 
 /**
+ * The data section member a version 1 migration writes: what a version 1 open restores beside the
+ * loads (the graph's source, whether the file listed its loads and what each supplied, its sources
+ * member's presence and what of it was skipped, and whether it named the edges' direction), which
+ * the data codec applies (spec 4.1.12). No save writes it.
+ */
+export const VERSION_1_SOURCES = "version1Sources";
+
+/**
+ * The member of a migrated source's `metadata` holding what a version 1 open restores of that load:
+ * its version 1 key, its listed record, what it supplied, its facts, its network record and its
+ * issue facts (spec 4.1.12). No save writes `metadata`.
+ */
+export const VERSION_1 = "version-1";
+
+/**
+ * The view section member a version 1 migration writes: the computed columns the version 1 file
+ * kept (`{ kind, name, expression }` or `{ kind, name, score }`), which an open adds back once the
+ * runs they may read are back (spec 4.7). No save writes it.
+ */
+export const DERIVED_COLUMNS = "derivedColumns";
+
+/**
  * A settings section's `writtenOnce` member, its well-formed flags only.
  * @param body - The section's body, if any.
  * @returns Each flag the member holds as a boolean.

@@ -100,7 +100,7 @@ import {
 import { flushHandles } from "./fileHandles";
 import { configOf, readsOption } from "./parseOptions";
 import { knownOf, rolesAsRead, type TableRoles } from "./roles";
-import { DATA_SETTINGS } from "./settings";
+import { DATA_SETTINGS, VERSION_1, VERSION_1_SOURCES } from "./settings";
 import { mintUlid } from "./viewParts";
 
 // ---------------------------------------------------------------------------------------------
@@ -1375,6 +1375,35 @@ interface Built {
     readonly extras: readonly (readonly [string, SourceExtras])[];
     /** What the reader source and its `add`s carry besides their members (`readerAddKey`). */
     readonly readerAdds: ReadonlyMap<string, JsonObject>;
+    /** A migrated version 1 file's: what its open restores beside the loads, and of each load (spec 4.1.12). */
+    readonly version1?: Version1Restores;
+}
+
+/** What a migrated version 1 file's open restores (spec 4.1.12). */
+interface Version1Restores {
+    /** The section's `version1Sources`. */
+    readonly sources: Readonly<JsonObject>;
+    /** Each source's `metadata["version-1"]`, by source id, in source order. */
+    readonly loads: ReadonlyMap<string, Readonly<JsonObject>>;
+}
+
+/**
+ * What a migrated version 1 file's open restores, when the section is one.
+ * @param body - The section's body.
+ * @param sources - Its sources as read.
+ * @returns What it restores, or undefined for a section no migration wrote.
+ */
+function version1Of(body: Readonly<JsonObject>, sources: Iterable<ReadSource>): Version1Restores | undefined {
+    const own = body[VERSION_1_SOURCES];
+    if (!isPlainObject(own)) {
+        return undefined;
+    }
+
+    const loads = [...sources].flatMap(({ id, record }) => {
+        const restores = isPlainObject(record.metadata) ? record.metadata[VERSION_1] : undefined;
+        return isPlainObject(restores) && typeof restores.key === "string" ? [[id, restores] as const] : [];
+    });
+    return { sources: own, loads: new Map(loads) };
 }
 
 /** Saved edge ids, by load and then key. */
@@ -2425,13 +2454,19 @@ function build(body: Readonly<JsonObject>, problems: DocumentProblem[]): Built {
     };
 
     const { loads, unavailable, copies, referenced, changed, edgeIdColumn } = buildJoins(section, into);
+    const version1 = version1Of(body, section.sources.values());
     const edgeIds = savedEdgeIds(body.edgeIds, problems);
     settleEnds(into);
     const repeatedEdges = (body.repeatedEdges ?? "keep") as DuplicatePolicy;
     const { roles, sourceRoles } = rolesRead(section, problems);
     reduceRepeats(into, section, { policy: repeatedEdges, directed: body.directed === true });
     creditNamed(into);
-    convert(into, section.conversions);
+    // A migrated version 1 file's rows hold the values as its version 1 open reads them, converted
+    // when the session converted them.
+    if (version1 === undefined) {
+        convert(into, section.conversions);
+    }
+
     const shared = sharedNodes(into.nodes.values());
     if (section.reader !== undefined) {
         applyOperations(section.reader.operations, into);
@@ -2473,6 +2508,7 @@ function build(body: Readonly<JsonObject>, problems: DocumentProblem[]): Built {
         shared,
         extras: [...section.sources.values()].map(({ id, extras }) => [id, extras] as const),
         readerAdds: section.readerAdds,
+        ...(version1 === undefined ? {} : { version1 }),
         ...joinsKept(section),
         refused: problems
             .slice(before)
@@ -2515,8 +2551,9 @@ function assignIds(nodes: readonly BuiltNode[]): void {
  * settings, once the nodes have their session ids.
  * @param built - The build.
  * @param tx - The open's transaction.
+ * @param problems - Collects what the session refuses.
  */
-async function restoreSettings(built: Built, tx: TransactionScope): Promise<void> {
+async function restoreSettings(built: Built, tx: TransactionScope, problems: DocumentProblem[]): Promise<void> {
     const byRef = new Map(built.nodes.map((node) => [recordKey(node.ref.space, node.ref.key), node.id]));
     const idOf = (ref: unknown): NodeId | undefined => {
         const checked = nodeRefOf(ref);
@@ -2537,16 +2574,42 @@ async function restoreSettings(built: Built, tx: TransactionScope): Promise<void
 
         return [JSON.stringify(ends)];
     });
-    // The fixes are a record of what was done (the graph already shows them), carried as written.
-    const fixed = (built.issues.fixed ?? []) as unknown as NonNullable<IssueState["fixed"]>;
-    if (ignored.length + kept.length + fixed.length > 0) {
+    // The fixes are a record of what was done (the graph already shows them), carried as written,
+    // a migrated load named by its version 1 key.
+    const keyOf = version1KeyOf(built);
+    const fixed = ((built.issues.fixed ?? []) as JsonObject[]).map((fix) =>
+        typeof fix.source === "string" ? { ...fix, source: keyOf(fix.source) } : fix,
+    ) as unknown as NonNullable<IssueState["fixed"]>;
+    // What each migrated load saw, by its version 1 key, for the issues it gives.
+    const facts = Object.fromEntries(
+        [...(built.version1?.loads.values() ?? [])].flatMap((load) =>
+            load.issueFacts === undefined ? [] : [[String(load.key), load.issueFacts]],
+        ),
+    ) as IssueState["facts"];
+    if (ignored.length + kept.length + fixed.length + Object.keys(facts).length > 0) {
         await tx.execute({
             op: "data.issues",
-            state: { facts: {}, ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) },
+            state: { facts, ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) },
         });
     }
 
-    if (built.conversions.length > 0) {
+    const v1Columns = built.version1?.sources.columns;
+    if (isPlainObject(v1Columns)) {
+        // A migrated version 1 file's column settings, as its version 1 open restores them: ones the
+        // session refuses are reported, and the open goes on.
+        try {
+            await tx.execute({ op: "data.columns", settings: v1Columns as unknown as ColumnSettings });
+        } catch (error) {
+            if (!isGraphtyError(error)) {
+                throw error;
+            }
+
+            problems.push({
+                code: "W_MEMBER_LEFT_OUT",
+                params: { section: "data", pointer: `/${VERSION_1_SOURCES}/columns` },
+            });
+        }
+    } else if (built.conversions.length > 0) {
         const types = Object.fromEntries(
             built.conversions.map((conversion) => [
                 `${String(conversion.kind)}:${String(conversion.name)}`,
@@ -2558,6 +2621,93 @@ async function restoreSettings(built: Built, tx: TransactionScope): Promise<void
             settings: { hidden: [], types, renamed: {} } as unknown as ColumnSettings,
         });
     }
+}
+
+/**
+ * Declare the columns a migrated version 1 file declared, as its version 1 open declares them; a
+ * declaration the session refuses is reported and the open goes on.
+ * @param built - The build.
+ * @param context - The open's context.
+ */
+async function declareVersion1(built: Built, context: Pick<ReadContext, "tx" | "problems">): Promise<void> {
+    const declarations = built.version1?.sources.declarations;
+    for (const [at, column] of (Array.isArray(declarations) ? declarations : []).entries()) {
+        const { kind, name, ...declaration } = isPlainObject(column) ? column : {};
+        try {
+            await context.tx.data.declare({ kind, name } as never, declaration as never);
+        } catch (error) {
+            if (!isGraphtyError(error)) {
+                throw error;
+            }
+
+            context.problems.push({
+                code: "W_MEMBER_LEFT_OUT",
+                params: { section: "data", pointer: `/${VERSION_1_SOURCES}/declarations/${String(at)}` },
+            });
+        }
+    }
+}
+
+/**
+ * The load key of each source: a migrated load's version 1 key, else its id.
+ * @param built - The build.
+ * @returns The key of a source id.
+ */
+function version1KeyOf(built: Built): (id: string) => string {
+    return (id) => {
+        const key = built.version1?.loads.get(id)?.key;
+        return typeof key === "string" ? key : id;
+    };
+}
+
+/**
+ * Set the graph's source, its listed loads and what each supplied as a migrated version 1 file's
+ * open sets them (spec 4.1.12): only when the file names its source, its loads only when it listed
+ * every one, what they supplied only then, each edge named by the id this open gave it.
+ * @param built - The build.
+ * @param tx - The open's transaction.
+ * @param edgeIdOf - The id this open gave the edge a reference names.
+ */
+async function setVersion1Source(
+    built: Built,
+    tx: TransactionScope,
+    edgeIdOf: (ref: unknown) => EdgeId | undefined,
+): Promise<void> {
+    const v1 = built.version1 as Version1Restores;
+    const { source } = v1.sources;
+    if (!isPlainObject(source)) {
+        return;
+    }
+
+    const loads = [...v1.loads.values()];
+    const provenance = Object.fromEntries(
+        loads.flatMap((load) => {
+            const supplied = load.provenance;
+            if (!isPlainObject(supplied)) {
+                return [];
+            }
+
+            const edges = (Array.isArray(supplied.edges) ? supplied.edges : []).flatMap((ref) => edgeIdOf(ref) ?? []);
+            return [
+                [
+                    String(load.key),
+                    {
+                        nodes: Array.isArray(supplied.nodes) ? supplied.nodes : [],
+                        edges,
+                        ...(Array.isArray(supplied.held) ? { held: supplied.held } : {}),
+                    },
+                ],
+            ];
+        }),
+    );
+    // The file's own records, as the version 1 open hands them over unchecked.
+    const listed = loads.flatMap((load) => (isPlainObject(load.load) ? [load.load as unknown as LoadedSource] : []));
+    await tx.execute({
+        op: "data.setSource",
+        source: source as unknown as LoadedSource,
+        ...(v1.sources.loads === true ? { sources: listed } : {}),
+        ...(v1.sources.provenance === true ? { provenance: provenance } : {}),
+    });
 }
 
 /**
@@ -2712,7 +2862,8 @@ async function apply(
             })),
             source: "source",
             target: "target",
-            directed: built.directed,
+            // A migrated version 1 file that named no direction leaves it to the session, as its open did.
+            ...(built.version1?.sources.directed === null ? {} : { directed: built.directed }),
             // The build reduced repeats by the file's own repeatedEdges; the session's never applies.
             repeated: "keep",
             ...(wanted.some((id) => id !== undefined) ? { ids: wanted } : {}),
@@ -2801,7 +2952,13 @@ async function apply(
     });
 
     const last = built.loads.at(-1);
-    if (last !== undefined) {
+    if (built.version1 !== undefined) {
+        const byRef = new Map(built.edges.map((edge, at) => [edgeKey(edge.ref), edgeIds[at]]));
+        await setVersion1Source(built, tx, (ref) => {
+            const checked = edgeRefOf(ref);
+            return checked === undefined ? undefined : byRef.get(edgeKey(checked));
+        });
+    } else if (last !== undefined) {
         await tx.execute({
             op: "data.setSource",
             source: {
@@ -2814,7 +2971,8 @@ async function apply(
         });
     }
 
-    await restoreSettings(built, tx);
+    await declareVersion1(built, context);
+    await restoreSettings(built, tx, context.problems);
     keepSourceChoices(context.session, built, ledgers);
     rememberRead(context.session, {
         build: built.build,
@@ -2849,6 +3007,8 @@ async function apply(
             return own === undefined ? [] : [[node.id, { baseline: { ...own.baseline, id: node.id }, rows: own.rows }]];
         }),
         ...(built.edgeIdColumn === undefined ? {} : { edgeIdColumn: built.edgeIdColumn }),
+        // A migrated load keeps its version 1 key, and a save its source id.
+        sourceIds: [...(built.version1?.loads ?? [])].map(([id, load]) => [String(load.key), id] as const),
     });
     context.restored.add("graph");
 }
@@ -2898,6 +3058,7 @@ export const dataCodec: SectionCodec = {
         "edgeIds",
         "graph",
         DATA_SETTINGS,
+        VERSION_1_SOURCES,
     ],
     async write(context: WriteContext) {
         const { body } = dataBodyOf(context.session, saveChoicesOf(context), context.problems);

@@ -34,6 +34,39 @@ function v1File(graph: unknown, session?: JsonObject, more: JsonObject[] = []): 
 }
 
 /**
+ * A version 1 file whose rows one file load supplied, keyed `s1`: the migration holds them in that
+ * load's own source.
+ * @param graph - The `graphty-data` member's graph.
+ * @param session - The `graphty-session` member's members besides its kind and version.
+ * @returns The file.
+ */
+function v1LoadFile(graph: JsonObject, session?: JsonObject): JsonObject {
+    const tag = (rows: unknown): unknown =>
+        Array.isArray(rows)
+            ? rows.map((row: unknown) =>
+                  typeof row === "object" && row !== null ? { ...row, "_source.loads": ["s1"] } : row,
+              )
+            : rows;
+    const file = v1File({ ...graph, nodes: tag(graph.nodes), links: tag(graph.links) }, session);
+    const data = (file.members as JsonObject[])[0];
+    const load = { type: "json", name: "g.json", config: {} };
+    data.source = load;
+    data.sources = [
+        {
+            ...load,
+            key: "s1",
+            kind: "file",
+            tables: ["g.json"],
+            added: {
+                nodes: Array.isArray(graph.nodes) ? graph.nodes.length : 0,
+                edges: Array.isArray(graph.links) ? graph.links.length : 0,
+            },
+        },
+    ];
+    return file;
+}
+
+/**
  * Open a version 1 file through its migration in a new session.
  * @param file - The file.
  * @returns The session and what the open reported.
@@ -75,7 +108,7 @@ const leftOut = (problems: readonly DocumentProblem[]): string[] =>
 
 describe("a version 1 file's data, migrated and opened", () => {
     it("gives each kind its node type when the loads used kinds, its schema the declared columns", async () => {
-        const file = v1File(
+        const file = v1LoadFile(
             {
                 nodes: [
                     { id: "a", kind: "person", age: 30 },
@@ -90,22 +123,21 @@ describe("a version 1 file's data, migrated and opened", () => {
             },
             {
                 declarations: {
+                    version: 1,
                     columns: [
                         { kind: "node", name: "age", measurement: "ratio", unit: "years", order: [30, 40] },
                         { kind: "node", name: "kind" },
-                        // An edge column, and a node column no typed node carries, have nowhere to go.
+                        // An edge column, and a node column no typed node carries: in no type's schema.
                         { kind: "edge", name: "weight", measurement: "ratio" },
                         { kind: "node", name: "nobody" },
                     ],
                 },
             },
         );
-        (file.members as JsonObject[])[0].sources = [{ mapping: { nodes: { kind: "kind" } } }];
+        ((file.members as JsonObject[])[0].sources as JsonObject[])[0].mapping = { nodes: { kind: "kind" } };
         const { session, problems } = await opened(file);
-        assert.deepStrictEqual(leftOut(problems), [
-            "graphty-session/declarations/columns/2",
-            "graphty-session/declarations/columns/3",
-        ]);
+        // Every declaration is declared as the version 1 open declares it; none is left out unread.
+        assert.notInclude(leftOut(problems).join(" "), "declarations/columns");
         assert.strictEqual(session.status.counts.nodes, 6);
 
         const data = await savedData(session);
@@ -151,7 +183,7 @@ describe("a version 1 file's data, migrated and opened", () => {
         session.dispose();
     });
 
-    it("converts the columns version 1 typed, as the session reads them back", async () => {
+    it("keeps the rows as version 1 saved them, and the column types it set, as its open reads them", async () => {
         const file = v1File(
             {
                 nodes: [
@@ -165,6 +197,7 @@ describe("a version 1 file's data, migrated and opened", () => {
             },
             {
                 columns: {
+                    version: 1,
                     types: {
                         "node:n": "number",
                         "node:flag": "boolean",
@@ -178,15 +211,22 @@ describe("a version 1 file's data, migrated and opened", () => {
                 },
             },
         );
-        const { session } = await opened(file);
+        const { session, problems } = await opened(file);
         const values = (name: string): unknown[] => session.data.nodes().map((node) => node[name]);
-        assert.deepStrictEqual(values("n"), [3.5, null, null, null, 4]);
-        assert.deepStrictEqual(values("flag"), [true, false, true, null, false]);
-        assert.deepStrictEqual(values("label"), ["7", "true", "C", null, undefined]);
-        assert.strictEqual(session.data.edges()[0].w, 2);
+        // A version 1 file's rows hold what its session read; the types are settings, applied to
+        // what is read next, never to the saved rows again.
+        assert.deepStrictEqual(values("n"), ["3.5", "", "many", true, 4]);
+        assert.deepStrictEqual(values("flag"), ["yes", "No", "1", "maybe", 0]);
+        assert.strictEqual(session.data.edges()[0].w, "2");
 
-        const data = await savedData(session);
-        assert.deepStrictEqual(data.conversions, [
+        // Settings naming a type the session has no such name for are refused whole, as the
+        // version 1 open refuses them, and reported; the open goes on.
+        assert.include(
+            problems.map((problem) => String(problem.params.pointer)),
+            "/version1Sources/columns",
+        );
+        const migrated = migrateDocument1(file, [])?.sections as Record<string, JsonObject>;
+        assert.deepStrictEqual(migrated.data.conversions, [
             { kind: "node", name: "n", type: "number" },
             { kind: "node", name: "flag", type: "boolean" },
             { kind: "node", name: "label", type: "text" },
@@ -201,6 +241,7 @@ describe("a version 1 file's data, migrated and opened", () => {
             { nodes: [{ id: "a" }, { id: 2 }, { id: "c" }], links: [] },
             {
                 issues: {
+                    version: 1,
                     ignored: [
                         "W_SELF_LOOP:node:a:b",
                         "W_ORPHAN:edge",
@@ -223,7 +264,7 @@ describe("a version 1 file's data, migrated and opened", () => {
                         },
                         { id: "x", code: "x", count: 1, params: {}, fixedBy: "trim", column: { kind: "graph" } },
                     ],
-                    facts: { checked: 3 },
+                    facts: { s1: { checked: 3 } },
                 },
             },
         );
@@ -231,8 +272,10 @@ describe("a version 1 file's data, migrated and opened", () => {
         assert.include(leftOut(problems), "graphty-session/issues/fixed/0");
         assert.notInclude(leftOut(problems), "graphty-session/issues/fixed/1");
         assert.include(leftOut(problems), "graphty-session/issues/fixed/2");
+        const migrated = migrateDocument1(file, [])?.sections as Record<string, JsonObject>;
         const data = await savedData(session);
-        const space = `source:${String(sourceOf(data).id)}`;
+        // Every migrated row is keyed in one space.
+        const space = "source:reader";
         assert.deepStrictEqual(data.issues, {
             ignored: [
                 { code: "W_SELF_LOOP", kind: "node", name: "a:b" },
@@ -244,7 +287,11 @@ describe("a version 1 file's data, migrated and opened", () => {
             ],
             fixed: [{ id: "repeated-edge:edge", code: "repeated-edge", count: 1, params: {}, fixedBy: "keep" }],
         });
-        assert.deepStrictEqual((sourceOf(data).metadata as JsonObject)["version-1"], { facts: { checked: 3 } });
+        // What load s1 saw is its source's, by its version 1 key.
+        assert.deepStrictEqual(
+            ((sourceOf(migrated.data).metadata as JsonObject)["version-1"] as JsonObject).issueFacts,
+            { checked: 3 },
+        );
         session.dispose();
     });
 
@@ -257,7 +304,7 @@ describe("a version 1 file's data, migrated and opened", () => {
     });
 
     it("migrates an undirected multigraph keyed by its ends in either order, its odd ids as key text", async () => {
-        const file = v1File({
+        const file = v1LoadFile({
             directed: false,
             graph: { title: "pairs" },
             nodes: [{ id: "b" }, { id: "a" }, { id: true }, { id: 10 }, "not a node", { id: { x: 1 } }],
@@ -306,7 +353,7 @@ describe("a version 1 file's data, migrated and opened", () => {
     it("declares an integer column beyond 32 bits f64, and writes an integer beyond 2^53 as its string", () => {
         const problems: DocumentProblem[] = [];
         const v2 = migrateDocument1(
-            v1File({
+            v1LoadFile({
                 nodes: [
                     { id: "a", big: 2 ** 40, huge: 2 ** 60 },
                     { id: "b", big: 1, huge: 1 },
@@ -351,7 +398,7 @@ describe("a version 1 file's data, migrated and opened", () => {
     });
 
     it("writes an edge-id column and the roles its known fields name only where the rows hold them", async () => {
-        const file = v1File(
+        const file = v1LoadFile(
             {
                 nodes: [{ id: "a" }, { id: "b" }],
                 links: [

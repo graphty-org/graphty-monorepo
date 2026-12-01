@@ -18,7 +18,7 @@ import { newDocumentId } from "./basics";
 import { refetchOptionsOf } from "./codecs/dataFetch";
 import { dataBindingOf, elementRefsOf, rebasedRecord } from "./codecs/dataRefs";
 import type { ProjectFileHandle } from "./codecs/fileHandles";
-import { DATA_SETTINGS, WRITTEN_ONCE, writtenOnceOf } from "./codecs/settings";
+import { DATA_SETTINGS, DERIVED_COLUMNS, VERSION_1_SOURCES, WRITTEN_ONCE, writtenOnceOf } from "./codecs/settings";
 import {
     assembleSection,
     assembleWrapper,
@@ -186,9 +186,16 @@ function asWritten(section: ReadSection): SectionWrite {
         }
     }
 
-    // What only an open reads (a migrated version 1 file's `writtenOnce` and `dataSettings`) is
+    // What only an open reads (a migrated version 1 file's `writtenOnce`, `dataSettings`,
+    // `version1Sources` and `derivedColumns`) is
     // never written back: the session's own state stands for it from then on.
-    const { [WRITTEN_ONCE]: _once, [DATA_SETTINGS]: _settings, ...body } = section.body;
+    const {
+        [WRITTEN_ONCE]: _once,
+        [DATA_SETTINGS]: _settings,
+        [VERSION_1_SOURCES]: _sources,
+        [DERIVED_COLUMNS]: _derived,
+        ...body
+    } = section.body;
     return { header, body };
 }
 

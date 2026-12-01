@@ -1778,12 +1778,15 @@ function leftOutOfVersion2(
  * depth limit, and either version 2 already or, when asked, a version 1 file its migration reads.
  * @param text - The file's text.
  * @param migrate - Whether to migrate a version 1 file (`ProjectOpenOptions.migrate`).
+ * @param projects - Whether to migrate a version 1 project file here too; an open migrates one
+ *     itself, once its references are read again.
  * @returns The document and what its migration reported; or, to read the file as before, the
  *     file parsed (so it is not parsed twice), or undefined when it is not JSON.
  */
 async function version2Of(
     text: string,
     migrate: boolean,
+    projects = true,
 ): Promise<
     | { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] }
     | { readonly parsed: { readonly value: unknown } }
@@ -1806,13 +1809,25 @@ async function version2Of(
     }
 
     const before = { parsed: { value } };
-    if (!migrate || !isJsonObject(value)) {
+    if (!migrate || !isJsonObject(value) || (!projects && isVersion1Project(value))) {
         return before;
     }
 
     const problems: DocumentProblem[] = [];
     const migrated = migrateDocument1(value, problems);
     return migrated === undefined ? before : { value: migrated, problems };
+}
+
+/**
+ * Whether a parsed file is a version 1 project file: a document holding a session member.
+ * @param value - The parsed file.
+ * @returns True when it is.
+ */
+function isVersion1Project(value: Record<string, unknown>): boolean {
+    return (
+        Array.isArray(value.members) &&
+        value.members.some((member) => isObject(member) && member.kind === "graphty-session")
+    );
 }
 
 /**
@@ -3941,13 +3956,15 @@ export function projectOf(
      * @param options - The open's options.
      * @param fileName - The file's name, if it had one.
      * @param before - What a migration to version 2 reported.
+     * @param prepared - Whether the open already crossed the project boundary (a migrated version 1 file).
      * @returns The report.
      */
     const openVersion2 = async (
         value: Record<string, unknown>,
         options: ProjectOpenOptions,
         fileName: unknown,
-        before: readonly DocumentProblem[],
+        before: readonly ProjectProblem[],
+        prepared = false,
     ): Promise<ProjectOpenReport> => {
         // Fetched before the section is built, which builds it synchronously; an abort rejects
         // here, before anything is applied. A file cannot approve its own fetches, and never makes
@@ -3990,6 +4007,11 @@ export function projectOf(
                 restoreDerived,
                 isDerived,
                 beforeReplace: () => {
+                    if (prepared) {
+                        // A migrated version 1 file crossed the boundary before its references were read.
+                        return;
+                    }
+
                     refuseUnsaved(isDirty(), options.discard);
                     (session.assets as AssetsApiInternal).forgetProjectStorage();
                     projectBoundary(session, "open");
@@ -4020,6 +4042,86 @@ export function projectOf(
             problems: Object.freeze([...before, ...outcome.problems]),
             extensions: isJsonObject(extensions) ? extensions : {},
         });
+    };
+
+    /**
+     * Open a version 1 project file through its migration to version 2: its loads saved as
+     * references are read again first (after the project boundary and its new id, so the hosts
+     * remembered for it apply), then the migrated file opens as a version 2 file does, and its
+     * network loads wait, fetching nothing, until the application runs them.
+     * @param doc - The read document.
+     * @param value - The file as parsed.
+     * @param options - The open's options.
+     * @param fileName - The file's name, if it had one.
+     * @returns The open's report.
+     */
+    const openVersion1 = async (
+        doc: ReadDocument,
+        value: Record<string, unknown>,
+        options: ProjectOpenOptions,
+        fileName: unknown,
+    ): Promise<ProjectOpenReport> => {
+        refuseUnsaved(isDirty(), options.discard === true);
+        const data = doc.members.get("graphty-data")?.[0];
+        const member = doc.members.get(SOURCE_RECORD_MEMBER)?.[0];
+        if (data === undefined) {
+            throw member?.data === "steps" ? stepsOnly() : badDocument({ member: "graphty-data" });
+        }
+
+        const graph = withoutTypes(nodeLinkOf(data), member);
+        const state = doc.members.get("graphty-session")?.[0];
+        const problems: ProjectProblem[] = [...doc.problems];
+        // A file cannot approve its own fetches: an older one's saved network policy is ignored.
+        if (state?.network !== undefined) {
+            problems.push({ code: "W_NETWORK_POLICY_IGNORED", params: { kind: "graphty-session" } });
+        }
+
+        (session.assets as AssetsApiInternal).forgetProjectStorage();
+        projectBoundary(session, "open");
+        const before = id;
+        id = projectIdOf(state?.id) ?? newDocumentId();
+        projectChanged?.();
+        try {
+            const filled = await fillReferences({
+                session,
+                nodes: graph.nodes,
+                links: graph.links,
+                data,
+                member,
+                scratch,
+                network: network(),
+            });
+            problems.push(...filled.problems);
+            const { migrateDocument1, version1SourcesRead } = await import("./document2/onDemand");
+            const found: DocumentProblem[] = [];
+            const migrated = migrateDocument1(value, found, {
+                nodes: filled.nodes,
+                links: filled.links,
+                ...(filled.linkAt === undefined ? {} : { linkAt: filled.linkAt }),
+                unread: filled.unread,
+                pointer: `/members/${String(member === undefined ? -1 : doc.positions.get(member))}`,
+                isRegistered: (source) => sourceDescriptors().some((entry) => entry.id === source),
+                isGenerator: (generator) => GENERATOR_CATALOG.some((entry) => entry.name === generator),
+            });
+            if (migrated === undefined) {
+                throw badDocument();
+            }
+
+            problems.push(...found);
+            // A file cannot approve its own fetches, and a migrated one embeds every row it holds.
+            const report = await openVersion2(migrated, { ...options, fetchSources: false }, fileName, problems, true);
+            // The network loads wait, fetching nothing, until the application runs them.
+            networkSources?.restore(version1SourcesRead(migrated), options.ownWork === true);
+            // A reference read again from a URL can be read again, as the load it was.
+            (session.data as Partial<Pick<SessionData, "keepOpenedInputs">>).keepOpenedInputs?.(filled.inputs);
+            // Its restored source loads on the hosts remembered for it run now.
+            projectChanged?.();
+            return report;
+        } catch (error) {
+            id = before;
+            projectChanged?.();
+            throw error;
+        }
     };
 
     /**
@@ -4143,13 +4245,14 @@ export function projectOf(
             let doc: ReturnType<typeof graphtyDocumentOf>;
             let text: string;
             let version2: { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] } | undefined;
+            let parsed: { readonly value: unknown } | undefined;
             try {
                 text = await textOf(source, options.limits?.fileBytes ?? DEFAULT_FILE_BYTES);
                 // A version 2 file (or, asked to, a migrated version 1 file) opens through the
                 // version 2 codecs; every other file reads as before.
-                const read = await version2Of(text, options.migrate === true);
+                const read = await version2Of(text, options.migrate === true, false);
                 version2 = read !== undefined && "value" in read ? read : undefined;
-                const parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
+                parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
                 doc = version2 === undefined ? graphtyDocumentOf(text, parsed) : undefined;
             } catch (error) {
                 // An unreadable or refused file gives its place up, so nothing waits behind it.
@@ -4183,6 +4286,11 @@ export function projectOf(
             }
 
             const isProject = doc.members.has("graphty-session");
+            if (isProject && options.migrate === true && isObject(parsed?.value)) {
+                const [read, value] = [doc, parsed.value];
+                return line.opening(turn, () => openVersion1(read, value, options, fileName));
+            }
+
             const problems = [...doc.problems];
             const restored = new Set<ProjectSlice>();
 

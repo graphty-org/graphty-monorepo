@@ -273,7 +273,8 @@ describe("a project saved with references, reopened", () => {
         const { store, session } = await threeLoads();
         const dialog = await openSaveAs();
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Each source", exact: true }));
-        await pick(await within(dialog).findByRole("radiogroup", { name: "Keep people.json" }), "Reference");
+        const each = await screen.findByRole("dialog", { name: "Each source" });
+        await pick(within(each).getByRole("radiogroup", { name: "people.json" }), "Reference");
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Saved Towns in this browser.");

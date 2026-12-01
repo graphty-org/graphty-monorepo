@@ -1,6 +1,7 @@
 import "./privacy.css";
 
-import { Button, CloseButton, Group, Paper, Radio, Stack, Text, TextInput } from "@mantine/core";
+import { SegmentedControl, Slider } from "@graphty/compact-mantine";
+import { Button, CloseButton, Group, Paper, Select, Stack, Text, TextInput } from "@mantine/core";
 import type { MultipleSurveyQuestion, RatingSurveyQuestion, Survey } from "posthog-js";
 import React, { useEffect, useState } from "react";
 
@@ -9,6 +10,8 @@ import { useUsageAnswer } from "./usageData";
 
 /** How long after a load with no measure run the use case is asked. */
 const NO_RUN_DELAY_MS = 180_000;
+/** Fewer choices or points than this are grouped buttons; more are a drop-down or a slider (the input rules). */
+const GROUPED_MOST = 5;
 /** The use case stored for the open ("Other") choice: the typed text is never stored. */
 const OTHER_ID = "other";
 
@@ -46,6 +49,77 @@ function choiceId(label: string): string {
  */
 function responseKey(question: Question): string {
     return question.id === undefined ? "$survey_response" : `$survey_response_${question.id}`;
+}
+
+/**
+ * A rating question: five points or fewer are grouped buttons that send on a pick; more are a
+ * slider with Send.
+ * @param props - Component props
+ * @param props.scale - the number of points, from 1
+ * @param props.name - the question, the control's name
+ * @param props.lower - the lowest point's words
+ * @param props.upper - the highest point's words
+ * @param props.onSend - sends the picked point
+ * @returns The rating
+ */
+function Rating({
+    scale,
+    name,
+    lower,
+    upper,
+    onSend,
+}: Readonly<{
+    scale: number;
+    name: string;
+    lower: string;
+    upper: string;
+    onSend: (value: number) => void;
+}>): React.JSX.Element {
+    const middle = Math.ceil(scale / 2);
+    // on reload: fresh: derived: a point moved to and not yet sent
+    const [point, setPoint] = useState(middle);
+    const bounds = (
+        <Group justify="space-between">
+            <Text size="xs" c="dimmed">
+                {lower}
+            </Text>
+            <Text size="xs" c="dimmed">
+                {upper}
+            </Text>
+        </Group>
+    );
+    if (scale <= GROUPED_MOST) {
+        return (
+            <Stack gap={4}>
+                <SegmentedControl
+                    fullWidth
+                    aria-label={name}
+                    data={Array.from({ length: scale }, (_, index) => String(index + 1))}
+                    value=""
+                    onChange={(value) => {
+                        onSend(Number(value));
+                    }}
+                />
+                {bounds}
+            </Stack>
+        );
+    }
+    return (
+        <Stack gap={4}>
+            <Slider thumbLabel={name} min={1} max={scale} step={1} value={point} onChange={setPoint} />
+            {bounds}
+            <Group gap="xs">
+                <Button
+                    variant="default"
+                    onClick={() => {
+                        onSend(point);
+                    }}
+                >
+                    Send
+                </Button>
+            </Group>
+        </Stack>
+    );
 }
 
 /**
@@ -157,38 +231,34 @@ export function SurveyCard(): React.JSX.Element | null {
                     <CloseButton size="sm" aria-label="Dismiss survey" onClick={dismiss} />
                 </Group>
                 {question.type === "rating" ? (
-                    <Stack gap={4}>
-                        <Group gap="xs">
-                            {Array.from({ length: question.scale }, (_, index) => index + 1).map((value) => (
-                                <Button
-                                    key={value}
-                                    variant="default"
-                                    onClick={() => {
-                                        send(value);
-                                    }}
-                                >
-                                    {value}
-                                </Button>
-                            ))}
-                        </Group>
-                        <Group justify="space-between">
-                            <Text size="xs" c="dimmed">
-                                {question.lowerBoundLabel}
-                            </Text>
-                            <Text size="xs" c="dimmed">
-                                {question.upperBoundLabel}
-                            </Text>
-                        </Group>
-                    </Stack>
+                    <Rating
+                        scale={question.scale}
+                        name={question.question}
+                        lower={question.lowerBoundLabel}
+                        upper={question.upperBoundLabel}
+                        onSend={send}
+                    />
                 ) : (
                     <>
-                        <Radio.Group value={choice} onChange={setChoice} aria-label={question.question}>
-                            <Stack gap={4}>
-                                {question.choices.map((label) => (
-                                    <Radio key={label} value={label} label={label} />
-                                ))}
-                            </Stack>
-                        </Radio.Group>
+                        {question.choices.length > GROUPED_MOST ? (
+                            <Select
+                                aria-label={question.question}
+                                data={[...new Set(question.choices)]}
+                                value={choice}
+                                allowDeselect={false}
+                                comboboxProps={{ withinPortal: false }}
+                                onChange={setChoice}
+                            />
+                        ) : (
+                            <SegmentedControl
+                                fullWidth
+                                orientation="vertical"
+                                aria-label={question.question}
+                                data={[...new Set(question.choices)]}
+                                value={choice ?? ""}
+                                onChange={setChoice}
+                            />
+                        )}
                         {choice !== null && choice === otherLabel ? (
                             <TextInput
                                 label="Your answer"

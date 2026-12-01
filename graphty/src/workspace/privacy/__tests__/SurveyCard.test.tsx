@@ -209,7 +209,8 @@ describe("SurveyCard", () => {
         const { unmount } = render(<SurveyCard />);
         moment(succeeded);
 
-        await userEvent.click(page.getByRole("radio", { name: "Make a figure for a paper or talk", exact: true }));
+        await userEvent.click(page.getByRole("combobox", { name: "What are you trying to do?", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Make a figure for a paper or talk", exact: true }));
         await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
 
         assert.isNull(card());
@@ -245,7 +246,13 @@ describe("SurveyCard", () => {
         moment(succeeded);
         assert.isNull(card());
         moment(exported);
-        await userEvent.click(page.getByRole("button", { name: "4", exact: true }));
+        // Five points are grouped buttons, sent on a pick (the input rules).
+        assert.isTrue(
+            screen
+                .getByRole("radiogroup", { name: "How easy was it to get this export?" })
+                .classList.contains("mantine-SegmentedControl-root"),
+        );
+        await userEvent.click(page.getByText("4", { exact: true }));
         assert.equal(captured.find((entry) => entry.event === "survey sent")?.properties["$survey_response_q-ease"], 4);
         second.unmount();
 
@@ -260,7 +267,8 @@ describe("SurveyCard", () => {
         render(<SurveyCard />);
         moment(succeeded);
 
-        await userEvent.click(page.getByRole("radio", { name: "Other", exact: true }));
+        await userEvent.click(page.getByRole("combobox", { name: "What are you trying to do?", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Other", exact: true }));
         assert.isNotNull(screen.getByText("Do not paste data from your graph. What you type here is sent."));
         await userEvent.type(page.getByRole("textbox", { name: "Your answer", exact: true }), "mapping supply chains");
         await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));

@@ -32,6 +32,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import type { FeedbackDraft } from "../../components/FeedbackModal";
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
+import type { DataPageWork } from "../data-page/useLoadDraft";
 import type { ExportDraft } from "../export/choices";
 import type { JoinHow } from "../join/commands";
 import type { NoteView } from "../notes/NotesPlace";
@@ -43,7 +44,10 @@ import {
     readWorkspaceLayout,
     writeWorkspaceLayout,
 } from "../settings/preferences";
+import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
+import type { KeptGroupList } from "../style/Groups";
+import type { DataBinding, KeptBulk } from "../style/row";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 
 /**
@@ -499,6 +503,76 @@ export interface WorkspaceState {
     readonly renameDraft: { readonly on: string; readonly text: string } | null;
     /** Whether the Assistant shows its chat list in place of the log. */
     readonly assistantListing: boolean;
+    /** What the reader typed in the Graph place's find box; "": nothing. */
+    readonly findText: string;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, by its side and layer rows
+     * (`node:<row ids>`): true when they show the cards rather than the selection editor.
+     */
+    readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, in the reader's order, by its
+     * side and layer rows: a card with no value yet is in no layer's selector, so only this keeps it.
+     */
+    readonly conditionCards: Readonly<Record<string, readonly Card[]>>;
+    /**
+     * Text typed in an open condition card and not yet committed (its number or date boxes, its
+     * value search), by the card's place and key and what holds the text.
+     */
+    readonly conditionDrafts: Readonly<Record<string, Readonly<Partial<Record<string, string>>>>>;
+    /**
+     * A selection step's card as typed before it is committed, and its links condition with no
+     * count yet, by the step's place.
+     */
+    readonly stepDrafts: Readonly<Record<string, Card>>;
+    /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
+    readonly linksWhere: Readonly<Record<string, boolean>>;
+    /**
+     * What the reader made on the open Data page: the door it was opened from, the file settings,
+     * column roles, table and rows shown, under one key while the page is open. The file itself
+     * comes back from graphty-element's autosave (`data.prepared()`).
+     */
+    readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
+    /**
+     * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
+     * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
+     * so far, and whether its settings are open. Also the words typed and not yet written in a
+     * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
+     * field (`field:<channel>:<field name>`).
+     */
+    readonly textDrafts: Readonly<
+        Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
+    >;
+    /**
+     * A bound property's binding pop-out as the reader left it: open, by side, layer rows and
+     * channel (`node:<row ids>:<channel>`), with, for several layers, the binding it holds until it
+     * closes; and a Range with one end typed and the other not yet, by the layers it writes to and
+     * channel (`range:<layer ids>:<channel>`).
+     */
+    readonly bindingDrafts: Readonly<
+        Record<
+            string,
+            {
+                readonly open?: true;
+                readonly draft?: DataBinding;
+                readonly low?: number;
+                readonly high?: number;
+            }
+        >
+    >;
+    /**
+     * A property's binding pop-out for several layers, open, by side, layer rows and channel
+     * (`node:<row ids>:<channel>`): the binding it holds, each layer's value when it opened, and
+     * whether the reader changed anything in it.
+     */
+    readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
+    /**
+     * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
+     * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
+     * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
+     * (`name:<layer id>:<path>:<groups>`).
+     */
+    readonly groupLists: Readonly<Record<string, KeptGroupList>>;
     /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
@@ -670,6 +744,17 @@ export const ON_RELOAD = {
     feedbackDraft: "kept",
     renameDraft: "kept",
     assistantListing: "kept",
+    findText: "kept",
+    conditionCardsOpen: "kept",
+    conditionCards: "kept",
+    conditionDrafts: "kept",
+    stepDrafts: "kept",
+    linksWhere: "kept",
+    dataPageWork: "kept",
+    textDrafts: "kept",
+    bindingDrafts: "kept",
+    bulkBindings: "kept",
+    groupLists: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -840,6 +925,17 @@ const INITIAL: WorkspaceState = {
     feedbackDraft: null,
     renameDraft: null,
     assistantListing: false,
+    findText: "",
+    conditionCardsOpen: {},
+    conditionCards: {},
+    conditionDrafts: {},
+    stepDrafts: {},
+    linksWhere: {},
+    dataPageWork: {},
+    textDrafts: {},
+    bindingDrafts: {},
+    bulkBindings: {},
+    groupLists: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

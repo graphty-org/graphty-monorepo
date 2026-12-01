@@ -176,8 +176,11 @@ describe("the selection modal with colored group cards", () => {
         // Its controls are inside the step, in the card: no separate settings column.
         assert.isNotNull(cards()[0].querySelector('[data-step-pane] input[aria-label="Degree from, number"]'));
         // The card's Except, along its bottom, adds the next step to the same card.
-        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: /^Except$/ }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Condition", exact: true }));
         await pickValue("Isolated");
+        // The new condition keeps by default; its own grouped buttons make it Except.
+        const verb = await within(cards()[0]).findByRole("radiogroup", { name: /^What .* does$/ });
+        await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards()[0].querySelectorAll(".sel-card-step [data-step-pane]"), 2);
             assert.deepEqual(
@@ -633,14 +636,18 @@ describe("the start button of an empty card", () => {
         const { session, layer } = await openLayer();
         await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
         const modal = await screen.findByRole("dialog", { name: /Which nodes/ });
-        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "No nodes", exact: true }));
-        await within(modal).findByRole("button", { name: "All nodes" });
+        const start = within(modal).getByRole("radiogroup", { name: "Start with" });
+        await userEvent.click(page.elementLocator(start).getByText("All nodes", { exact: true }));
         await waitFor(() => {
+            assert.isTrue(within(start).getByRole("radio", { name: "All nodes" }).matches(":checked"));
             assert.strictEqual(modal.querySelector(".sel-ws-head .sel-count")?.textContent, "77 of 77");
         });
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Value", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Isolated", exact: true }));
-        await within(modal).findByRole("button", { name: "All nodes" });
+        await waitFor(() => {
+            const after = within(modal).getByRole("radiogroup", { name: "Start with" });
+            assert.isTrue(within(after).getByRole("radio", { name: "All nodes" }).matches(":checked"));
+        });
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));

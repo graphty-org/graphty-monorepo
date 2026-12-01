@@ -203,6 +203,14 @@ export const TwoSources: Story = {
         const element = await loadLog(canvasElement);
         await element.session.data.import({ config: { file: new File([HOSTS_CSV], "hosts.csv") } }, { mode: "merge" });
         await element.waitForStableFrame();
+        // The second load's "+" (its entry's, and with two loads the one for every load) comes after the
+        // first load's, which is closing: wait for it before openPicker takes the last.
+        const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
+        await waitFor(() => {
+            if (place.queryAllByRole("button", { name: "Add filter" }).length < 2) {
+                throw new Error("waiting for the second load's Add filter");
+            }
+        });
         await openPicker(canvasElement);
         await within(document.body).findByRole("option", { name: "Data source" });
     },
@@ -253,9 +261,13 @@ async function workspace(): Promise<HTMLElement> {
  */
 async function openPicker(canvasElement: HTMLElement): Promise<void> {
     const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
-    // With two loads, each load's section on the Sources tab has its own "+" too: the first is the
-    // one under Data sources, for the filters of every load.
-    const [plus] = await place.findAllByRole("button", { name: "Add filter" });
+    // Each entry under Data sources has its own "+", and they come first: the last "+" is the one
+    // for the filters of every load (two loads), or else the newest entry's, the open one. An older
+    // entry closes when a new load comes, and its "+" goes hidden.
+    const plus = (await place.findAllByRole("button", { name: "Add filter" })).at(-1);
+    if (plus === undefined) {
+        throw new Error("no Add filter");
+    }
     await userEvent.click(plus);
     // The new card opens in the selection workspace on the Card list: Value turns its picker to the
     // attributes, as a reader picks one.

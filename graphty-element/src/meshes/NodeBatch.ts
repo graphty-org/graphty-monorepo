@@ -206,8 +206,9 @@ export class NodeBatch {
      * @param rank - Where its source draws among the sources the batch draws, which the objects
      *   path draws one after another: a depth tie between two rows goes to the later draw.
      * @param matrix - Its matrix against its table place, 16 floats, in place of `scale`: a halo's stretch and lift.
+     * @param depth - Its scale along z, when not `scale`: a 2D view leaves the view's scale out of it.
      */
-    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>): void {
+    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>, depth = scale): void {
         let slot = this.slotOfRow(row);
         if (slot === NO_SLOT) {
             slot = this.slots;
@@ -256,10 +257,12 @@ export class NodeBatch {
             return;
         }
 
-        const matrices = this.matrices ?? (Math.fround(scale) === 1 ? undefined : this.scaleRows());
-        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale)) {
+        const unit = Math.fround(scale) === 1 && Math.fround(depth) === 1;
+        const matrices = this.matrices ?? (unit ? undefined : this.scaleRows());
+        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale, depth)) {
             matrices.fill(0, m, m + MATRIX_FLOATS);
-            matrices[m] = matrices[m + 5] = matrices[m + 10] = scale;
+            matrices[m] = matrices[m + 5] = scale;
+            matrices[m + 10] = depth;
             matrices[m + 15] = 1;
             this.matricesDirty = true;
         }
@@ -594,17 +597,20 @@ function backToFront(
 }
 
 /**
- * Whether a slot's matrix is a uniform scale alone.
+ * Whether a slot's matrix is a scale alone: `scale` across, `depth` along z.
  * @param matrices - The matrices.
  * @param m - Where the slot's starts.
  * @param scale - The scale.
+ * @param depth - The scale along z.
  * @returns True when it is.
  */
-function isScale(matrices: Float32Array, m: number, scale: number): boolean {
+function isScale(matrices: Float32Array, m: number, scale: number, depth = scale): boolean {
     const s = Math.fround(scale);
+    const d = Math.fround(depth);
     for (let i = 0; i < MATRIX_FLOATS; i++) {
-        // the diagonal is the scale, but for its last entry
-        const wanted = i % 5 === 0 ? s : 0;
+        // the diagonal is the scale, its depth entry the depth's, but for its last entry
+        const diagonal = i === 10 ? d : s;
+        const wanted = i % 5 === 0 ? diagonal : 0;
         if (matrices[m + i] !== (i === MATRIX_FLOATS - 1 ? 1 : wanted)) {
             return false;
         }
@@ -768,6 +774,14 @@ export class ColumnRow implements RowMeasure {
      * @returns 1.
      */
     get wholeScale(): number {
+        return 1;
+    }
+
+    /**
+     * As {@link ColumnRow.wholeScale}.
+     * @returns 1.
+     */
+    get wholeDepthScale(): number {
         return 1;
     }
 
@@ -1329,7 +1343,14 @@ export class NodeBatches {
         }
 
         if (group.batched && !object) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
             this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
@@ -1419,7 +1440,14 @@ export class NodeBatches {
     rescale(node: BatchRow): void {
         const group = this.groupOf(node);
         if (group?.batched === true && !this.objectRows.has(node)) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             this.dirty.add(group);
         }
     }
@@ -2076,7 +2104,14 @@ export class NodeBatches {
 
             rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
             for (const { node, group } of rows) {
-                family.batch.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+                family.batch.put(
+                    node.index,
+                    node.drawnInstanceColor,
+                    group.scale * node.wholeScale,
+                    group.rank,
+                    undefined,
+                    group.scale * node.wholeDepthScale,
+                );
             }
         }
 

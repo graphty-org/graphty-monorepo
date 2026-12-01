@@ -8,7 +8,7 @@ import { StrictMode } from "react";
 import { assert } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -80,7 +80,14 @@ export async function emptyProject(strict = false): Promise<{ store: WorkspaceSt
  */
 export async function choose(where: HTMLElement, name: string, option: string): Promise<void> {
     await userEvent.click(within(where).getByRole("combobox", { name }));
-    await userEvent.click(await screen.findByRole("option", { name: option }));
+    const picked = await screen.findByRole("option", { name: option });
+    const words = picked.textContent;
+    await userEvent.click(picked);
+    // The card redraws after the frame that shows the pick (`afterFrame`): the next step is taken
+    // once the select shows it, on the card as it now is.
+    await waitFor(() => {
+        assert.equal(within(where).getByRole<HTMLInputElement>("combobox", { name }).value, words);
+    });
 }
 
 /**
@@ -323,6 +330,14 @@ export async function fromHeadMenu(modal: HTMLElement, item: string): Promise<vo
  * @param modal - the workspace.
  */
 export async function done(modal: HTMLElement): Promise<void> {
+    // Done acts on the cards as the workspace draws them, which it redraws after the frame that
+    // shows each change (`afterFrame`): press it once the workspace has caught up.
+    const session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
+        "graphty-element:not([data-start-page])",
+    )?.session;
+    if (session !== undefined) {
+        await panelsCaughtUp(session);
+    }
     await userEvent.click(within(modal).getByRole("button", { name: "Done" }));
     await waitFor(() => {
         assert.isNull(screen.queryByRole("dialog", { name: "Join" }));

@@ -1132,9 +1132,30 @@ Judgments:
   separation of the hot step and then comes to rest; a short one (500) freezes the drawing before the communities
   form. The schedule has to be longer than the separation, which is why the option is a count the consumer sets
   and not a fixed rule.
-- The 100,000-node graph was not re-measured: lavapipe is too slow for it, and the RTX 4070 SUPER's bench lock was
-  held for over six hours by other sessions' queued runs, so `benchmarks/compare/matrix.sh quality-lean-m` and the
-  frame bench were not run.
+- The 100,000-node graph is too slow for lavapipe; it was measured on the RTX 4070 SUPER below.
+
+Facts, 100,000 nodes (2026-12-01, RTX 4070 SUPER, `benchmarks/compare/matrix.sh quality-lean-m`, renderPath batched,
+WebGL renderer with the layout on its own WebGPU device, one run each, seed 7, options through
+`BENCH_LAYOUT_OPTIONS`, 60 s cap; purity at each mark, chance 0.01):
+
+| Options | after 1 s | 5 s | 15 s | 30 s | 60 s | iterations in the run | settled |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 0.009 | 0.016 | 0.333 | 0.345 | 0.348 | 46,032 in 60 s (767 a second) | no |
+| timeStep 5 | 0.009 | 0.338 | 0.339 | 0.345 | 0.339 | 44,480 in 60 s (741 a second) | no |
+| timeStep 5, coolingIterations 2,000 | 0.009 | -- | -- | -- | 0.185 at 4.6 s | 1,776 in 4.6 s | at 4.6 s |
+
+- cosmos.gl's algorithm on the same graph: 0.41 after 100 steps, 0.39 after 1,000 (stepped on SwiftShader, table
+  above). Per step graphty-element is still far behind: the default needs a few thousand iterations (5 to 15 s at
+  about 770 a second) where cosmos.gl needs 100. Per second the gap the issue reported is gone: purity 0.33 within
+  15 s by default and 0.34 within 5 s at timeStep 5, against 0.02 after 60 s when the issue was filed (the batching of
+  #10109 and the edge draw of #10057). The level it reaches, 0.34-0.35, stays below cosmos.gl's 0.39-0.41.
+- `coolingIterations` 2,000 does not close the gap at 100,000 nodes: the step cools below the settle threshold after
+  1,776 iterations, before the communities form, and the layout stops at purity 0.185. The schedule has to outlast the
+  separation, which at 100,000 nodes and timeStep 5 takes more than 2,000 iterations; a longer count was not measured.
+- The frame bench (`force-100k-frame.bench.test.ts`, WebGPU renderer sharing the layout's device): 0.57 ms an
+  iteration on the device, 89 iterations a second, a frame 161 ms, the device's queue draining 195 ms after a draw.
+  Sharing the device with the renderer runs about a ninth as many iterations a second as the WebGL row above. Its
+  teardown printed two unhandled `GpuContext "BabylonWebGPUDevice0" is disposed` rejections after the test passed.
 
 #### 8.8.4 Hover while the layout runs
 

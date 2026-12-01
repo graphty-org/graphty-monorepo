@@ -4304,7 +4304,7 @@ export class Edge {
                 cache,
                 `edge-surface|${surface}|${meshKey}|${is2D ? "2d" : "3d"}`,
                 {
-                    ...EdgeMesh.drawnLineWidth(style, scene, options.width),
+                    ...EdgeMesh.drawnLineWidth(style, scene, options.width, { patterned: false }),
                     color: options.color,
                     opacity,
                     fade: EdgeMesh.fadeOf(style),

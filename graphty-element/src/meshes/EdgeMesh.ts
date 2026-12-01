@@ -464,15 +464,24 @@ export class EdgeMesh {
      * for every joined line drawn for an edge: its 3D static line, its pulled piece, a row line, and a shader surface
      * or effect drawn along it. In 2D, or with a joined pattern ({@link EdgeMesh.pulledPattern}), the width is
      * `width / 40` world units; otherwise it is the 3D line's screen width, `width * 20`. An animated greased line is
-     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`).
+     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`). A shader surface replaces the
+     * line, pattern and all, so it passes `patterned: false` and keeps the solid line's width whatever `line.type` is.
      * @param style - The resolved style.
      * @param scene - The scene.
      * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @param options - Options.
+     * @param options.patterned - False when the program draws no pattern of the line's own (a shader surface).
      * @returns The width handed to the program, and whether it is in world units.
      */
-    static drawnLineWidth(style: EdgeStyleConfig, scene: Scene, width: number): { width: number; worldWidth: boolean } {
+    static drawnLineWidth(
+        style: EdgeStyleConfig,
+        scene: Scene,
+        width: number,
+        { patterned = true }: { patterned?: boolean } = {},
+    ): { width: number; worldWidth: boolean } {
         // a pattern no joined line draws (null) is drawn as pattern elements, never by a joined line
-        const worldWidth = this.drawsFlat(scene) || (this.pulledPattern(style, width) ?? undefined) !== undefined;
+        const pattern = patterned ? this.pulledPattern(style, width) : null;
+        const worldWidth = this.drawsFlat(scene) || (pattern !== null && pattern !== undefined);
         return { width: worldWidth ? width / 40 : width * 20, worldWidth };
     }
 

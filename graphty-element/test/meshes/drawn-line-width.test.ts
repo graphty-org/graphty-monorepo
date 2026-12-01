@@ -29,6 +29,18 @@ describe("the width a joined line of an edge is drawn at", () => {
         assert.deepEqual(EdgeMesh.drawnLineWidth(line("dash"), scene, 2), { width: 0.05, worldWidth: true });
     });
 
+    test("a 3D line drawn as separate pattern elements is the 3D line's screen width", () => {
+        assert.isTrue(EdgeMesh.drawsAsPattern(line("zigzag")));
+        assert.deepEqual(EdgeMesh.drawnLineWidth(line("zigzag"), scene, 2), { width: 40, worldWidth: false });
+    });
+
+    test("a shader surface replaces the pattern, so a dashed 3D line's surface keeps the screen width", () => {
+        assert.deepEqual(EdgeMesh.drawnLineWidth(line("dash"), scene, 2, { patterned: false }), {
+            width: 40,
+            worldWidth: false,
+        });
+    });
+
     test("any 2D line is in world units", () => {
         const camera = new FreeCamera("flat", new Vector3(0, 0, -10), scene);
         camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
@@ -36,5 +48,9 @@ describe("the width a joined line of an edge is drawn at", () => {
         scene.metadata = { twoD: true };
         assert.deepEqual(EdgeMesh.drawnLineWidth(line("solid"), scene, 2), { width: 0.05, worldWidth: true });
         assert.deepEqual(EdgeMesh.drawnLineWidth(line("dash"), scene, 2), { width: 0.05, worldWidth: true });
+        assert.deepEqual(EdgeMesh.drawnLineWidth(line("dash"), scene, 2, { patterned: false }), {
+            width: 0.05,
+            worldWidth: true,
+        });
     });
 });

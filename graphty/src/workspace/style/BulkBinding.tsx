@@ -37,6 +37,8 @@ interface BulkBindingProps {
     readonly kept: KeptBulk;
     /** Keeps a change to it. */
     readonly onKeep: (next: KeptBulk) => void;
+    /** Told the field the reader picked with Change source, so another property opens on it. */
+    readonly onPicked?: (choice: DataChoice) => void;
     /** What the popover sits beside: the property's row. */
     readonly anchor: React.RefObject<HTMLElement | null>;
     /**
@@ -94,6 +96,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * @param props.layers - the layers, top first
  * @param props.kept - the popover as the reader left it
  * @param props.onKeep - keeps a change to it
+ * @param props.onPicked - told the field picked with Change source
  * @param props.anchor - the property's row
  * @param props.onApplyEach - writes each layer its value
  * @param props.onApplyBinding - copies a binding into each layer
@@ -107,6 +110,7 @@ export function BulkBinding({
     layers,
     kept,
     onKeep,
+    onPicked,
     anchor,
     onApplyEach,
     onApplyBinding,
@@ -142,9 +146,22 @@ export function BulkBinding({
         }
     };
     const setHeld = (next: Held): void => {
-        onKeep({ ...kept, held: next, changed: true });
+        const { writeOnOpen: _done, ...rest } = kept;
+        onKeep({ ...rest, held: next, changed: true });
         apply(next, false);
     };
+    // Opened on the field last picked for these layers: written as soon as it shows, as a pick is.
+    const writeOnOpen = kept.writeOnOpen === true;
+    const writeHeld = useRef<() => void>(() => undefined);
+    writeHeld.current = () => {
+        setHeld(held);
+    };
+    useEffect(() => {
+        // Clearing the flag in setHeld makes this run once.
+        if (writeOnOpen) {
+            writeHeld.current();
+        }
+    }, [writeOnOpen]);
     if (ids.length === 0) {
         return null;
     }
@@ -152,9 +169,23 @@ export function BulkBinding({
     const change = (choice: DataChoice): void => {
         const next = bulkHeld(session, descriptor, ids.length, choice, opened);
         if (next !== null) {
+            onPicked?.(choice);
             setHeld(next);
         }
     };
+    // Back to each layer's own value, when the popover kept them.
+    const byLayer =
+        opened === undefined
+            ? undefined
+            : {
+                  count: ids.length,
+                  onPick: () => {
+                      const next = bulkHeld(session, descriptor, ids.length, "layer", opened);
+                      if (next !== null) {
+                          setHeld(next);
+                      }
+                  },
+              };
     return (
         <Popout
             opened={open}
@@ -202,6 +233,7 @@ export function BulkBinding({
                                 setHeld({ kind: "data", binding });
                             }}
                             onSource={change}
+                            byLayer={byLayer}
                         />
                     )}
                 </Popout.Content>

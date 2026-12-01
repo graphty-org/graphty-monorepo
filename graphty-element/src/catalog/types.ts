@@ -1772,6 +1772,13 @@ export interface StyleDocument {
      */
     tree?: readonly StyleDocumentRow[];
     /**
+     * The palettes a person saved in the project (`styles.savePalette`), in the order saved, so
+     * they are offered again when the document is opened or applied. A layer never names one: a
+     * binding painted from a saved palette carries its colors (`colors`). Absent when none is saved.
+     * @since 3.40.0
+     */
+    savedPalettes?: readonly SavedPalette[];
+    /**
      * The project's shaders, each `{ id, text }` with the complete shader text (header, parameter
      * declarations and defaults, body, low-detail body), built-ins copied in included. An `id` is a
      * key into this list and nothing more: a layer's use, an encode key
@@ -1793,6 +1800,20 @@ export interface StyleDocument {
      * @since 3.36.0
      */
     problems?: readonly ShaderProblem[];
+}
+
+/**
+ * A palette a person saved in a project: a name and two or more colors, lowest first. Choosing it
+ * for a binding writes its colors into the binding's own `colors`.
+ * @since 3.40.0
+ */
+export interface SavedPalette {
+    /** Its id in the project, minted by the element. */
+    readonly id: string;
+    /** What a person calls it. */
+    readonly name: string;
+    /** Its colors, lowest first, as lowercase six-digit hex. */
+    readonly colors: readonly string[];
 }
 
 /** One row of a saved style tree: a layer, by its place in the document, or a folder. */

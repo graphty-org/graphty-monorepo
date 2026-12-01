@@ -98,6 +98,7 @@ export type {
     ResultShape,
     Rgba,
     RunId,
+    SavedPalette,
     ScaleDescriptor,
     Scope,
     ScopeId,

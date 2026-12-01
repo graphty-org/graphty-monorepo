@@ -216,6 +216,26 @@ Applying a document that names a palette nothing has registered is refused with
 `E_UNKNOWN_PALETTE`, and the message says to register it first. Register the palette, then apply
 the document.
 
+## Palettes a person saves in a project
+
+`definePalette` adds a palette to your build. A palette a reader makes while working belongs to
+the project instead: save it with the session, and it is undone, redone, saved and opened with the
+project and carried in a style file (`StyleDocument.savedPalettes`). Available from 3.40.
+
+```ts
+const harbor = await session.styles.savePalette("Harbor", ["#0b1d51", "#1b7f79", "#f2a65a"]);
+session.styles.savedPalettes(); // [{ id: "palette-1", name: "Harbor", colors: [...] }]
+
+// Paint a binding with it: its colors become the binding's own.
+await session.styles.update(layerId, {
+    encode: { "node.color": { by: "data.group", colors: [...harbor.colors] } },
+});
+
+await session.styles.removeSavedPalette(harbor.id); // the binding keeps its colors
+```
+
+A name that is blank, or fewer than two colors, is refused with `E_BAD_COMMAND`.
+
 ## How it is refused
 
 Registration validates at the door, and every refusal is a `GraphtyError` naming the field:

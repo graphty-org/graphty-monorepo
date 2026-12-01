@@ -80,6 +80,7 @@
 
 import { type GraphSnapshot, maskToIndices } from "@graphty/graph-format";
 
+import { normalizeHexAnchor } from "../../catalog/color";
 import type { ShaderProblem, ShaderUse } from "../../catalog/shaders";
 import type {
     AttributeDescriptor,
@@ -97,6 +98,7 @@ import type {
     Path,
     RuleTree,
     RunId,
+    SavedPalette,
     Scope,
     StaticStyle,
     StyleDocument,
@@ -275,6 +277,7 @@ import {
     mapRow,
     normalize,
     paintedStack,
+    palettesOf,
     pruneRows,
     publicRow,
     publicRows,
@@ -1495,6 +1498,32 @@ export interface StylesApi {
      */
     renameRow(id: StyleRowId, name: string, options?: RunOptions): Run<StyleRow>;
     /**
+     * The palettes a person saved in the project, in the order saved. They are saved with the
+     * project and in {@link StylesApi.toDocument}, and a style document applied adds the ones it
+     * carries. Paint a binding from one by writing its colors into the binding's own `colors`.
+     * @returns The palettes; the same array until they change.
+     * @since 3.40.0
+     */
+    savedPalettes(): readonly SavedPalette[];
+    /**
+     * Save a palette in the project, as one undoable step. Nothing on the canvas changes.
+     * @param name - What to call it.
+     * @param colors - Two or more CSS colors, lowest first; kept as six-digit hex.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that resolves with the saved palette, and rejects with `E_BAD_COMMAND` for an
+     *     empty name or colors that are not two or more colors.
+     * @since 3.40.0
+     */
+    savePalette(name: string, colors: readonly string[], options?: RunOptions): Run<SavedPalette>;
+    /**
+     * Remove a saved palette, as one undoable step. A binding painted from it keeps its colors.
+     * @param id - The palette.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that rejects with `E_BAD_COMMAND` for an id the project does not hold.
+     * @since 3.40.0
+     */
+    removeSavedPalette(id: string, options?: RunOptions): Run<void>;
+    /**
      * Move a row, with everything in it, to a folder (or the top level) and an index there. The
      * layers it holds move in the paint order with it.
      * @param id - The row.
@@ -2109,6 +2138,8 @@ interface EditPlan<T> {
     readonly rows?: Rows;
     /** A layer the edit moved, whose tree row is placed again by its new neighbors. */
     readonly moved?: LayerId;
+    /** The saved palettes the edit leaves, when it changes them; else the stack's. */
+    readonly palettes?: readonly SavedPalette[];
 }
 
 /** What a style command's dispatch resolves with. */
@@ -4025,8 +4056,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             rows = Object.freeze([...rowsOf(current()), ...read]);
         }
 
+        const palettes = withDocumentPalettes(document.savedPalettes);
+
         return {
             ...(rows === undefined ? {} : { rows }),
+            ...(palettes === undefined ? {} : { palettes }),
             stack,
             result: Object.freeze({
                 applied: Object.freeze(
@@ -4469,6 +4503,106 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         parent === null ? rows.length : (findRow(rows, parent)?.row.children?.length ?? 0);
 
     /**
+     * A saved palette, checked: a name that is not blank and two or more colors, kept as hex.
+     * @param id - Its id.
+     * @param name - What to call it.
+     * @param colors - Its colors, lowest first.
+     * @returns The palette, frozen.
+     */
+    const savedPalette = (id: string, name: unknown, colors: unknown): SavedPalette => {
+        if (typeof name !== "string" || name.trim() === "") {
+            throw badCommand("A saved palette needs a name, which is what a person picks it by.", {
+                name: typeof name === "string" ? name : null,
+            });
+        }
+
+        const given: readonly unknown[] = Array.isArray(colors) ? colors : [];
+        const hexes = given.map((color) =>
+            typeof color === "string" ? (normalizeHexAnchor(color)?.toLowerCase() ?? null) : null,
+        );
+        if (hexes.length < 2 || hexes.includes(null)) {
+            throw badCommand('A saved palette is two or more colors, lowest first, such as ["#fff7bc", "#993404"].', {
+                name,
+            });
+        }
+
+        return Object.freeze({ id, name: name.trim(), colors: Object.freeze(hexes as string[]) });
+    };
+
+    /**
+     * The first `palette-<n>` id none of these palettes holds.
+     * @param palettes - The palettes.
+     * @returns The id.
+     */
+    const paletteId = (palettes: readonly SavedPalette[]): string => {
+        const taken = new Set(palettes.map((each) => each.id));
+        let n = 1;
+        while (taken.has(`palette-${String(n)}`)) {
+            n++;
+        }
+
+        return `palette-${String(n)}`;
+    };
+
+    /**
+     * The saved palettes with a document's added: one with the name and colors of a palette held
+     * already is that palette, and any other gets an id of its own.
+     * @param written - The document's palettes.
+     * @returns The palettes, or undefined when the document adds none.
+     */
+    const withDocumentPalettes = (written: StyleDocument["savedPalettes"]): readonly SavedPalette[] | undefined => {
+        if (written === undefined) {
+            return undefined;
+        }
+
+        if (!Array.isArray(written)) {
+            throw badCommand("A style document's savedPalettes is a list of { id, name, colors }.", {});
+        }
+
+        const palettes = [...palettesOf(current())];
+        const before = palettes.length;
+        for (const entry of written as readonly Partial<SavedPalette>[]) {
+            const read = savedPalette(paletteId(palettes), entry.name, entry.colors);
+            const held = palettes.some((each) => each.name === read.name && each.colors.join() === read.colors.join());
+            if (!held) {
+                palettes.push(read);
+            }
+        }
+
+        return palettes.length === before ? undefined : Object.freeze(palettes);
+    };
+
+    /**
+     * The plan a saved-palette verb asks for: the layers stay as they are.
+     * @param command - The command.
+     * @returns The plan.
+     */
+    const planPalette = (
+        command: Extract<StylePatchCommand, { action: "savePalette" | "removeSavedPalette" }>,
+    ): EditPlan<SavedPalette | undefined> => {
+        const palettes = palettesOf(current());
+        const plan = { stack: current(), layers: [], unresolvedPaths: NO_PATHS } as const;
+        if (command.action === "savePalette") {
+            const saved = savedPalette(paletteId(palettes), command.name, command.colors);
+            return { ...plan, palettes: Object.freeze([...palettes, saved]), result: saved, reason: "add" };
+        }
+
+        if (!palettes.some((each) => each.id === command.id)) {
+            throw badCommand(`This project saves no palette with the id "${command.id}".`, {
+                id: command.id,
+                candidates: palettes.map((each) => each.id),
+            });
+        }
+
+        return {
+            ...plan,
+            palettes: Object.freeze(palettes.filter((each) => each.id !== command.id)),
+            result: undefined,
+            reason: "remove",
+        };
+    };
+
+    /**
      * The plan a tree verb asks for.
      * @param command - The command.
      * @returns The plan.
@@ -4673,6 +4807,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 return planTree(command);
             case "writeRow":
                 return planWriteRow(command.id, command.write);
+            case "savePalette":
+            case "removeSavedPalette":
+                return planPalette(command);
             case "remove":
                 return planRemove(command.id);
             case "move":
@@ -4763,7 +4900,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // The tree follows the stack another verb planned, or is the one a tree verb planned;
             // the stack then takes the tree's order.
             const rows = reconcile(planned.rows ?? rowsOf(stack), planned.stack, planned.moved);
-            const next = arrange(planned.stack, rows);
+            const palettes = planned.palettes ?? palettesOf(stack);
+            const next = arrange(planned.stack, rows, palettes);
             // A layer this command compiled anew under an id the stack already holds is that
             // layer edited, and keeps its first version; one added under a freed id has its own.
             const held = byId();
@@ -4777,6 +4915,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             }
             if (
                 rows === rowsOf(stack) &&
+                palettes === palettesOf(stack) &&
                 next.length === stack.length &&
                 next.every((entry, at) => entry === stack[at])
             ) {
@@ -5213,6 +5352,28 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 "update",
                 `Rename row ${id}`,
                 { op: "style.patch", action: "renameRow", id, name },
+                options,
+            );
+        },
+
+        savedPalettes(): readonly SavedPalette[] {
+            return palettesOf(current());
+        },
+
+        savePalette(name: string, colors: readonly string[], options: RunOptions = {}): Run<SavedPalette> {
+            return edit<SavedPalette>(
+                "add",
+                `Save palette ${name}`,
+                { op: "style.patch", action: "savePalette", name, colors },
+                options,
+            );
+        },
+
+        removeSavedPalette(id: string, options: RunOptions = {}): Run<void> {
+            return edit(
+                "remove",
+                `Remove palette ${id}`,
+                { op: "style.patch", action: "removeSavedPalette", id },
                 options,
             );
         },
@@ -6087,6 +6248,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ...(carried.labelLooks.length === 0 ? {} : { labelLooks: Object.freeze(carried.labelLooks) }),
                 ...(shaders.length === 0 ? {} : { shaders: Object.freeze(shaders) }),
                 ...(tree === undefined ? {} : { tree }),
+                ...(palettesOf(current()).length === 0 ? {} : { savedPalettes: palettesOf(current()) }),
                 ...(problems.length === 0 ? {} : { problems: Object.freeze(problems) }),
             });
         },

@@ -879,6 +879,7 @@ export type {
     ResultShape,
     RuleTestKind,
     RunId,
+    SavedPalette,
     Scope,
     ScopeId,
     ScopeInput,

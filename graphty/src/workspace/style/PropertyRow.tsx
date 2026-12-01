@@ -10,7 +10,7 @@ import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { count } from "../inspector/words";
 import { useKeptEntry } from "../state/useKeptEntry";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useAssetLine } from "./ModelField";
@@ -685,6 +685,8 @@ interface FieldControlProps {
     readonly extraChoices: ExtraChoices;
     readonly bind: (choice: DataChoice) => void;
     readonly onLayers: () => void;
+    /** The pill of layers each on their own value: opens on the field last picked for them. */
+    readonly onLayersPill: () => void;
 }
 
 /** The shaders a list offers after its own choices. */
@@ -705,7 +707,7 @@ function fieldControl(props: FieldControlProps): React.ReactNode {
             <BoundValue
                 ctx={ctx}
                 descriptor={descriptor}
-                source={{ kind: "layers", values: spread, count: props.reached, onOpen: props.onLayers }}
+                source={{ kind: "layers", values: spread, count: props.reached, onOpen: props.onLayersPill }}
             />
         );
     }
@@ -1227,6 +1229,9 @@ export function Field({
     // Several layers: the binding popover opened from Vary (by Layer, or by a value of the data),
     // kept in the workspace store so a reload opens it again as the reader left it.
     const [bulk, keepBulk] = useKeptEntry("bulkBindings", `${ctx.side}:${ctx.row.join(",")}:${channel}`);
+    // The field last picked for any property of these layers: another property opens on it.
+    const fieldKey = `${ctx.side}:${ctx.row.join(",")}`;
+    const lastField = useWorkspaceState((state) => state.bulkFields[fieldKey] as DataChoice | undefined);
     const fail = failureOf(store, channel);
     const { escapedBulk, bulkWrite } = useBulkWrites(session, box, fail, () => {
         keepBulk(undefined);
@@ -1269,11 +1274,30 @@ export function Field({
         });
     // Every layer a write reaches, those holding no value among them.
     const reachedLayers = ctx.many?.inOrder?.(channel) ?? [];
+    const pickedField = (choice: DataChoice): void => {
+        store.set((state) => ({ bulkFields: { ...state.bulkFields, [fieldKey]: choice } }));
+    };
     const openBulk = (start: DataChoice | "layer"): void => {
+        if (start !== "layer") {
+            pickedField(start);
+        }
         keepBulk(bulkOpened(session, descriptor, reachedLayers.length, start, start === "layer" ? spread : undefined));
     };
     const onLayers = (): void => {
         openBulk("layer");
+    };
+    // The pill of layers each on their own value: opens on the field last picked for these layers,
+    // written at once, keeping each layer's value for Change source > Layer; else by Layer.
+    const onLayersPill = (): void => {
+        const opened =
+            lastField === undefined
+                ? undefined
+                : bulkOpened(session, descriptor, reachedLayers.length, lastField, undefined);
+        if (opened === undefined) {
+            onLayers();
+            return;
+        }
+        keepBulk({ ...opened, ...(spread === undefined ? {} : { opened: spread }), writeOnOpen: true });
     };
     const bind = (choice: DataChoice): void => {
         const proposal = propose(session, choice, channel);
@@ -1317,6 +1341,7 @@ export function Field({
             extraChoices,
             bind,
             onLayers,
+            onLayersPill,
         });
     const varySlot =
         asset?.ownsVary === true
@@ -1403,6 +1428,7 @@ export function Field({
                     layers={reachedLayers}
                     kept={bulk}
                     onKeep={keepBulk}
+                    onPicked={pickedField}
                     anchor={box}
                     onApplyEach={(sequence, combine, last) => {
                         bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);

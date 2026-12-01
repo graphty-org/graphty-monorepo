@@ -25,7 +25,7 @@ import type { ExplainTarget } from "../styles/explain";
 import type { LayerPosition, ValidationResult } from "../styles/Layer";
 import type { RowSpec, RowWrite } from "../styles/rows";
 import type { HighlightSpec, MarkSpec, TemplatePosition } from "../styles/StylesApi";
-import { findRow, rowsOf, type StyleRowId, type StyleRowPin, type StyleRowPlace } from "../styles/tree";
+import { findRow, palettesOf, rowsOf, type StyleRowId, type StyleRowPin, type StyleRowPlace } from "../styles/tree";
 import type { HistoryCode } from "../types";
 
 /** The values of `style.patch`'s discriminant (`action`): one per styles verb that reaches it. */
@@ -49,6 +49,8 @@ export const STYLE_PATCH_ACTIONS = Object.freeze([
     "deleteRow",
     "duplicateRow",
     "addDefaultRows",
+    "savePalette",
+    "removeSavedPalette",
 ] as const);
 
 /** `style.patch`: one change to the stack, said the way the styles verb that made it says it. */
@@ -136,7 +138,15 @@ export type StylePatchCommand =
           /** Which neighbor to sit next to; the top of the stack when absent. */
           readonly at?: LayerPosition;
       }
-    | { readonly op: "style.patch"; readonly action: "writeRow"; readonly id: LayerId; readonly write: RowWrite };
+    | { readonly op: "style.patch"; readonly action: "writeRow"; readonly id: LayerId; readonly write: RowWrite }
+    /** Save a palette in the project; the stack's layers are unchanged. */
+    | {
+          readonly op: "style.patch";
+          readonly action: "savePalette";
+          readonly name: string;
+          readonly colors: readonly string[];
+      }
+    | { readonly op: "style.patch"; readonly action: "removeSavedPalette"; readonly id: string };
 
 /** `style.encode`: paint a run's measurement onto a channel. */
 export interface StyleEncodeCommand {
@@ -230,6 +240,16 @@ function rowOf(state: ProjectState, id: StyleRowId): string {
 }
 
 /**
+ * The name of a saved palette, for a fact or a label.
+ * @param state - The state.
+ * @param id - The palette.
+ * @returns Its name, or its id when the project does not hold it.
+ */
+function paletteOf(state: ProjectState, id: string): string {
+    return palettesOf(state.styles).find((palette) => palette.id === id)?.name ?? id;
+}
+
+/**
  * The fact of a `style.patch` step.
  * @param command - The command.
  * @param state - The state before it runs.
@@ -278,6 +298,10 @@ function patchFact(
             };
         case "addDefaultRows":
             return { code: "style.add-default-rows", params: {} };
+        case "savePalette":
+            return { code: "style.save-palette", params: { palette: command.name } };
+        case "removeSavedPalette":
+            return { code: "style.remove-palette", params: { palette: paletteOf(state, command.id) } };
         case "pinRow":
             return { code: "style.pin-row", params: { ...rowParams(state, command.id), pin: command.pin } };
         case "lockRow":
@@ -388,6 +412,10 @@ function patchLabel(command: StylePatchCommand, state: ProjectState): string {
             return `Duplicated "${rowOf(state, command.id)}"`;
         case "addDefaultRows":
             return "Added the default layers";
+        case "savePalette":
+            return `Saved the palette "${command.name}"`;
+        case "removeSavedPalette":
+            return `Removed the palette "${paletteOf(state, command.id)}"`;
         default:
             return "Changed the style layers";
     }

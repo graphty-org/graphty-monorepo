@@ -59,6 +59,7 @@ export type {
     Rgba,
     RuleTree,
     RunId,
+    SavedPalette,
     Scope,
     ScopeId,
     ScopeInput,

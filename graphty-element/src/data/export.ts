@@ -78,6 +78,7 @@ import { dispatcherOf, scopeResolverOfSession } from "../session/GraphSession";
 import { rowsOf } from "../session/notes/countIndex";
 import { resolveEdgeWeight } from "../session/project/ingest";
 import { partitionGroupRanks } from "../session/results/pageColumns";
+import { resultFieldOf } from "../session/results/RunResult";
 import type { CodedFact, CodedFactParam } from "../session/shared";
 import type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
 import { layersToStyles } from "../session/styles/fileStyles/fromLayers";
@@ -1075,7 +1076,7 @@ function writeResultField(
         builder.setGraphValue(name, cell(rows.map((row, index) => ({ ...row, group: index + 1 }))));
     } else if (field.kind === "node") {
         nodes.forEach((record, row) => {
-            const value = result.node(record.id)?.[field.name];
+            const value = resultFieldOf(result, "node", record.id, field.name);
             if (value !== undefined && value !== null) {
                 builder.setNodeValue(name, row, cell(value));
             }

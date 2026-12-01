@@ -144,7 +144,7 @@ import { type RecipeDocument, recipeOf } from "./recipe";
 import { type RecipesApi, recipesOf } from "./recipes/RecipesApi";
 import { createResultsApi, type ResultsApi, type ResultsRunEntry, type RunRef } from "./results";
 import { resultExecutionOf } from "./results/ResultsApi";
-import { shareNodeIndex } from "./results/RunResult";
+import { indexedValuesOf, shareNodeIndex } from "./results/RunResult";
 import { bindResultPath } from "./results/types";
 import {
     type Caveats,
@@ -4233,9 +4233,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return undefined;
         }
 
-        const graph = snapshot();
-        const space = edgeSpaceOf(graph);
-
         return {
             execution: executionOf(run),
             // With what the run's own fields carry from the catalog (a field's unstable names).
@@ -4243,8 +4240,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 ...runs.get(run)?.fields.find((each) => each.name === field.name),
                 ...field,
             })),
-            nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
-            edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+            ...indexedValuesOf(result, snapshot()),
         };
     };
 
@@ -6095,13 +6091,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return ids;
         },
         readerOf: (result, run) => {
-            const graph = snapshot();
-            const space = edgeSpaceOf(graph);
             return {
                 execution: run === undefined ? `#${identityOf(result)}` : executionOf(run),
                 fields: result.fields,
-                nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
-                edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+                ...indexedValuesOf(result, snapshot()),
             };
         },
         estimateMs: (algorithm, params, spec) => {

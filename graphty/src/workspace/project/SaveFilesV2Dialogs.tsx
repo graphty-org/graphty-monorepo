@@ -858,6 +858,7 @@ function columnsOption(columns: ColumnMap): ColumnMap | undefined {
  * @param props.columns - the mapping so far.
  * @param props.onColumns - takes the new mapping.
  * @param props.bindChoice - the bind-by-key choice, if any.
+ * @param props.applyChoice - the apply-recipe choice, if the section is a recipe.
  * @param props.onCancel - cancels the open.
  * @param props.onAdd - adds the section.
  * @returns the dialog.
@@ -870,6 +871,7 @@ function AddSectionDialog({
     columns,
     onColumns,
     bindChoice,
+    applyChoice,
     onCancel,
     onAdd,
 }: Readonly<{
@@ -880,6 +882,7 @@ function AddSectionDialog({
     columns: ColumnMap;
     onColumns: (next: ColumnMap) => void;
     bindChoice: React.ReactNode;
+    applyChoice: React.ReactNode;
     onCancel: () => void;
     onAdd: () => void;
 }>): React.JSX.Element {
@@ -917,6 +920,7 @@ function AddSectionDialog({
                 )}
                 <AboutTable rows={aboutRows(adds)} />
                 <NeedsTable facts={mapped} columns={columns} />
+                {applyChoice}
                 {bindChoice}
             </Stack>
             <ModalFooter mt="md">
@@ -970,6 +974,9 @@ function OpenV2Dialog(): React.JSX.Element {
     const [fetch, setFetch] = useState(false);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [bind, setBind] = useState(false);
+    // Whether a recipe the file holds runs on the open data, or is only kept for the next save.
+    // on reload: fresh: in flight: the open asked about, which a reload ends
+    const [apply, setApply] = useState(false);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [files, setFiles] = useState<Record<string, File>>({});
     // The column mapping of a section file added to the project.
@@ -987,6 +994,7 @@ function OpenV2Dialog(): React.JSX.Element {
         setRestore(new Set());
         setFetch(false);
         setBind(false);
+        setApply(false);
         setFiles({});
         setColumns({});
         // Closed without an answer (another dialog took the slot): the open is canceled.
@@ -1027,6 +1035,7 @@ function OpenV2Dialog(): React.JSX.Element {
     const other = (bound?.sections ?? [])
         .filter((section) => section.binding === "other-data")
         .map((section) => section.section);
+    const applying = apply && chosen.includes("recipe");
     const open = (): void => {
         const mapped = columnsOption(columns);
         finish({
@@ -1036,6 +1045,7 @@ function OpenV2Dialog(): React.JSX.Element {
             runs: Object.fromEntries(runs.map((run) => [run.id, !(results && run.restorable && restore.has(run.id))])),
             fetchSources: fetch,
             bindOtherData: bind,
+            ...(applying ? { applyRecipe: true } : {}),
             ...(Object.keys(files).length === 0 ? {} : { files }),
         });
     };
@@ -1054,6 +1064,17 @@ function OpenV2Dialog(): React.JSX.Element {
                 }}
             />
         ) : null;
+    // A recipe is kept for the next save unless the reader applies it: its filters, sets, runs and
+    // layout then run on the open data, in order.
+    const applyChoice = chosen.includes("recipe") ? (
+        <Switch
+            label="Apply recipe to this data"
+            checked={apply}
+            onChange={(event) => {
+                setApply(event.currentTarget.checked);
+            }}
+        />
+    ) : null;
     // Its runs and its referenced sources are the less used choices, behind "...".
     const showReferenced = chosen.includes("data") && referenced.length > 0;
     const advanced: AdvancedGroup[] = [];
@@ -1126,6 +1147,7 @@ function OpenV2Dialog(): React.JSX.Element {
                 columns={columns}
                 onColumns={setColumns}
                 bindChoice={bindChoice}
+                applyChoice={applyChoice}
                 onCancel={cancel}
                 onAdd={open}
             />
@@ -1160,7 +1182,7 @@ function OpenV2Dialog(): React.JSX.Element {
                     onChange={setChosen}
                     summary={(section) =>
                         section.section === "recipe"
-                            ? `${sectionSummary(section)} . kept, not applied`
+                            ? `${sectionSummary(section)} . ${applying ? "applied" : "kept, not applied"}`
                             : sectionSummary(section)
                     }
                 />
@@ -1173,6 +1195,7 @@ function OpenV2Dialog(): React.JSX.Element {
                         }}
                     />
                 ) : null}
+                {applyChoice}
                 {bindChoice}
             </Stack>
             <ModalFooter mt="md">

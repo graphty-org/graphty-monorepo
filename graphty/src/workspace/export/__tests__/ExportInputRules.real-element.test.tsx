@@ -147,7 +147,16 @@ describe("Export and the input rules", () => {
 
     it("Image: Preset and Legend are grouped buttons, five rows in all", async () => {
         await openRing();
-        const dialog = await openOutput("Image");
+        // Image is a camera's own Export, not in the generic list.
+        await userEvent.click(
+            page
+                .getByRole("toolbar", { name: "Places", exact: true })
+                .getByRole("button", { name: "Views", exact: true }),
+        );
+        const place = await screen.findByRole("region", { name: "Views place" });
+        await userEvent.click(page.elementLocator(place).getByRole("button", { name: "More for Top", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Export image/ }));
+        const dialog = await screen.findByRole("dialog", { name: "Export image" });
         const image = await within(dialog).findByRole("region", { name: "Image" });
         await within(image).findByRole("img");
         assert.isAtMost(measureSurface(image).rows, 6);

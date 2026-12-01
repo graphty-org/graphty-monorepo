@@ -73,11 +73,14 @@ import {
 import { GraphtyError } from "../errors";
 import { featureOff } from "../features/resolve";
 import type { PendingWorkProgress } from "../managers/OperationQueueManager";
+import { inputCountersOf } from "../session/attributes";
 import { SOURCE_VALUE } from "../session/commands/data";
+import { storeOfSession } from "../session/dispatchers";
 import { dispatcherOf, scopeResolverOfSession } from "../session/GraphSession";
 import { rowsOf } from "../session/notes/countIndex";
 import { resolveEdgeWeight } from "../session/project/ingest";
 import { partitionGroupRanks } from "../session/results/pageColumns";
+import { resultFieldOf } from "../session/results/RunResult";
 import type { CodedFact, CodedFactParam } from "../session/shared";
 import type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
 import { layersToStyles } from "../session/styles/fileStyles/fromLayers";
@@ -123,6 +126,13 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> &
         readonly groupTable?: ExportGroupTable;
         /** Told how much queued work the export waits behind, until it starts writing. */
         readonly onProgress?: (fact: PendingWorkProgress) => void;
+        /**
+         * Hand back the export the last call with `reuse: true` made, when it asked for the same format and options
+         * and nothing it writes has changed since (the graph, its results and notes, the positions, the styles): no
+         * second build. Off by default: every call builds a new export, and nothing is kept.
+         * @defaultValue false
+         */
+        readonly reuse?: boolean;
     };
 
 /**
@@ -286,6 +296,24 @@ const BUILT_IN_WRITERS: Readonly<Record<string, AnyExporter>> = {
 };
 
 /**
+ * The built-in writers that write no color, size, shape or thickness column (graph-io's deprecated role columns; a
+ * format's styles reach it through its style writer). For them the drawn looks are never resolved, only reported as
+ * lost (issue #10804: resolving them was half of a CSV export at 100k nodes).
+ * `test/data/export-drawn-looks.test.ts` checks this list against what each writer actually writes.
+ */
+const DROPS_DRAWN_LOOKS: ReadonlySet<AnyExporter> = new Set([
+    csvExporter,
+    graphmlExporter,
+    gmlExporter,
+    dotExporter,
+    pajekExporter,
+    xgmmlExporter,
+    cx2Exporter,
+    cxExporter,
+    cysExporter,
+]);
+
+/**
  * Record keys the element reads with a meaning of its own; never written as attributes. A loaded
  * `position` is where a node started, and the current coordinates replace it.
  */
@@ -391,6 +419,11 @@ interface ExportBuildOptions {
     readonly styles?: boolean;
     /** The format written, which decides how node coordinates are spelled. */
     readonly format?: string;
+    /**
+     * The writer writes no drawn color, size, shape or width column: the view's looks are not resolved, and each
+     * column the file loses is reported as graph-io reports it (`W_VIZ_DROPPED`).
+     */
+    readonly dropsDrawnLooks?: boolean;
     /** The session rows written, ascending; every row when absent. */
     readonly rows?: ExportRows;
     /** The attribute columns written, by name, `data.<name>` or result path; every one when absent. */
@@ -693,8 +726,12 @@ export function buildExportSnapshot(
     }
 
     writePositions(builder, session, rows.nodes, options.format, view.positionFactor?.());
-    writeNodeStyles(builder, rows.nodes, view);
-    writeEdgeStyles(builder, rows.edges, view);
+    if (options.dropsDrawnLooks === true) {
+        noteDroppedLooks(notes, rows, view);
+    } else {
+        writeNodeStyles(builder, rows.nodes, view);
+        writeEdgeStyles(builder, rows.edges, view);
+    }
 
     for (const [column, count] of dropped) {
         notes.push({
@@ -862,6 +899,34 @@ function writeEdges(
         );
     });
     return unweighable;
+}
+
+/**
+ * The notes a writer with no drawn-look columns gives for them, without resolving a single look: every node and edge
+ * written is drawn with a color, size, shape and width, so each column would have held one per row.
+ * @param notes - Receives the notes.
+ * @param rows - The session rows written.
+ * @param view - Style, from the renderer.
+ */
+function noteDroppedLooks(notes: LossNote[], rows: ExportRows, view: ExportViewState): void {
+    const lost = [
+        ...(view.nodeStyle === undefined
+            ? []
+            : [NODE_COLOR, NODE_SIZE, NODE_SHAPE].map((c) => ["node", c, rows.nodes] as const)),
+        ...(view.edgeStyle === undefined
+            ? []
+            : [EDGE_COLOR, EDGE_THICKNESS].map((c) => ["edge", c, rows.edges] as const)),
+    ];
+    for (const [domain, column, written] of lost) {
+        if (written.length > 0) {
+            notes.push({
+                code: "W_VIZ_DROPPED",
+                message: `${domain} column "${column.name}" (${String(column.role)}) cannot be written`,
+                column: column.name,
+                count: written.length,
+            });
+        }
+    }
 }
 
 /**
@@ -1075,7 +1140,7 @@ function writeResultField(
         builder.setGraphValue(name, cell(rows.map((row, index) => ({ ...row, group: index + 1 }))));
     } else if (field.kind === "node") {
         nodes.forEach((record, row) => {
-            const value = result.node(record.id)?.[field.name];
+            const value = resultFieldOf(result, "node", record.id, field.name);
             if (value !== undefined && value !== null) {
                 builder.setNodeValue(name, row, cell(value));
             }
@@ -1142,10 +1207,17 @@ function writerFor(format: FormatId, options: ExportGraphOptions): ChosenWriter 
         id: format,
     });
     if (format !== "csv") {
+        const exporter = builtIn ?? (registered as FormatWriterRegistration).exporter;
         return {
-            exporter: builtIn ?? (registered as FormatWriterRegistration).exporter,
+            exporter,
             options: resolved,
-            build: { format, notes: notes === true, groupRanks: groupRanks === true, styles: styles === true },
+            build: {
+                format,
+                notes: notes === true,
+                groupRanks: groupRanks === true,
+                styles: styles === true,
+                dropsDrawnLooks: DROPS_DRAWN_LOOKS.has(exporter),
+            },
         };
     }
 
@@ -1158,8 +1230,9 @@ function writerFor(format: FormatId, options: ExportGraphOptions): ChosenWriter 
     if (rest.table === "adjacency" && options.header === undefined) {
         delete rest.header;
     }
+    const exporter = neo4j ? neo4jExporter : builtIn;
     return {
-        exporter: neo4j ? neo4jExporter : builtIn,
+        exporter,
         options: rest,
         build: {
             format,
@@ -1168,6 +1241,7 @@ function writerFor(format: FormatId, options: ExportGraphOptions): ChosenWriter 
             groupRanks: groupRanks === true,
             nodesOnly: !neo4j && rest.table === "nodes",
             styles: styles === true,
+            dropsDrawnLooks: DROPS_DRAWN_LOOKS.has(exporter),
         },
     };
 }
@@ -1205,6 +1279,28 @@ export function exportSnapshot(
     notes: readonly LossNote[] = [],
 ): ExportResult {
     return writeWith(writerFor(format, options), snapshot, format, notes);
+}
+
+/**
+ * What an export of a session reads, as a revision that moves whenever any of it may have changed: the store's input
+ * tick (records, results, masks, selection), the positions, the features on, the `workingGraph` option (what an
+ * export with no scope writes; turning it records no project change), and the caller's own count of project changes
+ * (state the commands write: styles, notes, layouts, settings).
+ * @param session - The session.
+ * @param projectChanges - How many times the project has changed or been redrawn.
+ * @returns The revision, compared item by item.
+ */
+export function exportRevision(session: GraphSession, projectChanges: number): readonly unknown[] {
+    const store = storeOfSession(session) as { readonly inputs?: ReturnType<typeof inputCountersOf> };
+    const { positions } = session;
+    return [
+        (store.inputs ?? inputCountersOf(store)).tick.value,
+        positions.generation,
+        positions.count,
+        session.features.enabled.join(),
+        session.workingGraph,
+        projectChanges,
+    ];
 }
 
 /**

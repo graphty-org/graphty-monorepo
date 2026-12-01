@@ -9,8 +9,9 @@
 import { type DataTableSort, SearchInput } from "@graphty/compact-mantine";
 import type { EdgeId, GraphSession, NodeId, UnionLeaf } from "@graphty/graphty-element/session";
 import { Text } from "@mantine/core";
-import React, { useDeferredValue, useState } from "react";
+import React, { useDeferredValue } from "react";
 
+import { useKeptEntry } from "../state/useKeptEntry";
 import { columnChoices, type RecordKind } from "../table/columns";
 import { RecordTable } from "../table/RecordTable";
 import { useBoxSize } from "../useBoxSize";
@@ -39,8 +40,16 @@ export function MatchesStrip({
 }>): React.JSX.Element {
     const reading = useEditedSelection(session, rule);
     const { ref, height } = useBoxSize();
-    const [sort, setSort] = useState<DataTableSort | null>(null);
-    const [text, setText] = useState("");
+    // The search and sort come back on reload; one workspace is open at a time, so one entry.
+    const [kept, keep] = useKeptEntry("matchesWork", "strip");
+    const sort = kept?.sort ?? null;
+    const text = kept?.words ?? "";
+    const setSort = (next: DataTableSort | null): void => {
+        keep((was) => ({ ...was, sort: next ?? undefined }));
+    };
+    const setText = (next: string): void => {
+        keep((was) => ({ ...was, words: next === "" ? undefined : next }));
+    };
     // The table reads its page as the search allows: a keystroke is drawn at once.
     const typed = useDeferredValue(text.trim());
     const kind: RecordKind = rule.side === "nodes" ? "node" : "edge";

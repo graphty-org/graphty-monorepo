@@ -5,6 +5,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type FindHit, type GraphSession } from "../../session";
+import { resolveCounters } from "../../src/session/sets/resolve";
 import { lesMiserables } from "../helpers/les-miserables";
 import { rejectionCode } from "./helpers";
 
@@ -193,6 +194,17 @@ describe("finding without selecting", () => {
         assert.deepEqual(session.find("valjean").records[0].excludedBy, { kind: "filter" });
         assert.strictEqual(session.find("valjean", { scope: "visible" }).total, 0, "the visible scope drops it");
         assert.isUndefined(session.find("javert", { scope: "visible" }).records[0].excludedBy);
+        session.dispose();
+    });
+
+    it("reads a scope holding every element as the whole graph, building no member set (#10801)", async () => {
+        const session = await cast();
+        const builds = resolveCounters.idSetBuilds;
+
+        const found = session.find("valjean", { scope: "visible" });
+
+        assert.strictEqual(found.total, 2);
+        assert.strictEqual(resolveCounters.idSetBuilds - builds, 0, "no id set of the whole graph per keystroke");
         session.dispose();
     });
 

@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
  */
 export function useSteps(session: GraphSession, rule: UnionLeaf): StepsReading {
     const key = JSON.stringify(rule);
+    // on reload: fresh: read: graphty-element reads the selection again (scope.watchSteps)
     const [held, setHeld] = useState<{ key: string; reading: StepsReading } | null>(null);
     useEffect(() => {
         const watch = session.scope.watchSteps(JSON.parse(key) as UnionLeaf, (reading) => {
@@ -41,6 +42,7 @@ export function useSteps(session: GraphSession, rule: UnionLeaf): StepsReading {
  */
 export function useEditedSelection(session: GraphSession | null, rule: UnionLeaf | null): StepsReading | null {
     const key = rule === null ? null : JSON.stringify(rule);
+    // on reload: fresh: read: graphty-element reads the selection again (scope.watchSteps)
     const [reading, setReading] = useState<StepsReading | null>(null);
     useEffect(() => {
         if (session === null || key === null) {
@@ -62,6 +64,7 @@ export function useEditedSelection(session: GraphSession | null, rule: UnionLeaf
  * @returns true while it does.
  */
 export function useShowingBranches(session: GraphSession): boolean {
+    // on reload: fresh: read: read again from graphty-element's styles.showingBranches
     const [shown, setShown] = useState(session.styles.showingBranches);
     useEffect(() => {
         setShown(session.styles.showingBranches);

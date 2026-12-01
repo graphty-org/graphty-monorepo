@@ -88,6 +88,65 @@ function definitions(): Map<string, Set<string>> {
     return found;
 }
 
+/** Bodies shorter than this (after whitespace is dropped) are too small to call a re-implementation. */
+const MIN_BODY = 40;
+
+/**
+ * The text of a definition's body, from the `{` that ends the match to its matching `}`.
+ * @param text - The file.
+ * @param open - The index of the opening brace.
+ * @returns The body with all whitespace removed.
+ */
+function bodyAt(text: string, open: number): string {
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+        if (text[i] === "{") {
+            depth++;
+        } else if (text[i] === "}") {
+            depth--;
+            if (depth === 0) {
+                return text
+                    .slice(open + 1, i)
+                    .replace(/\/\/[^\n]*/g, "")
+                    .replace(/\s+/g, "");
+            }
+        }
+    }
+    return "";
+}
+
+/**
+ * Every GLSL body written under more than one name.
+ * @returns One line per repeated body, naming each place.
+ */
+function repeatedBodies(): string[] {
+    const byBody = new Map<string, { at: string; name: string }[]>();
+    for (const file of sources(SRC)) {
+        const text = readFileSync(file, "utf8");
+        for (const match of text.matchAll(DEFINITION)) {
+            if (parameterTypes(match[2]) === undefined || ENTRY_POINTS.has(match[1])) {
+                continue;
+            }
+            const body = bodyAt(text, (match.index ?? 0) + match[0].length - 1);
+            if (body.length < MIN_BODY) {
+                continue;
+            }
+            const places = byBody.get(body) ?? [];
+            places.push({ at: `${relative(SRC, file)} ${match[1]}`, name: match[1] });
+            byBody.set(body, places);
+        }
+    }
+    // one name with one body is an overload (GLSL has no generics: `fbm(vec2)`, `fbm(vec3)`), not a copy
+    return [...byBody.values()]
+        .filter((places) => new Set(places.map((place) => place.name)).size > 1)
+        .map((places) =>
+            places
+                .map((place) => place.at)
+                .sort()
+                .join(" = "),
+        );
+}
+
 describe("GLSL in the element's source", () => {
     it("finds the shared helpers, so the scan reads GLSL at all", () => {
         const found = definitions();
@@ -100,5 +159,9 @@ describe("GLSL in the element's source", () => {
             .filter(([, files]) => files.size > 1)
             .map(([key, files]) => `${key}: ${[...files].sort().join(", ")}`);
         assert.deepEqual(twice, [], "a GLSL function written in more than one file; include one shared string");
+    });
+
+    it("never writes the same function body twice under different names", () => {
+        assert.deepEqual(repeatedBodies(), [], "a GLSL body written twice; share one helper");
     });
 });

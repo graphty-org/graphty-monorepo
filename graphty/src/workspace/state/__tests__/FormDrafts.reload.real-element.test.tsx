@@ -16,12 +16,13 @@ import "@graphty/graphty-element";
 
 import { EditorView } from "@codemirror/view";
 import { MockLlmProvider } from "@graphty/graphty-element/ai";
+import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { forgetAutosave, openAutosaved, reload } from "../../../test/reload";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { scriptEnable } from "../../assistant/__tests__/script-enable";
 import { writeAssistantChoice } from "../../assistant-door/provider";
@@ -247,6 +248,38 @@ async function openWhichNodes(): Promise<HTMLElement> {
     await selectWithTwin(session, "Busy");
     await userEvent.click(page.getByRole("button", { name: /^Which nodes, / }));
     return screen.findByRole("group", { name: "Which nodes" });
+}
+
+/**
+ * Les Miserables with a layer of its own, "Busy", selected in the style tree, as a reader picks it.
+ * @param more - what else the layer sets.
+ * @returns the element's session and the layer's Text list.
+ */
+async function openBusyText(
+    more: Record<string, string> = {},
+): Promise<{ session: GraphSession; text: () => HTMLElement }> {
+    const { session } = await elementNow();
+    await session.styles.add({
+        name: "Busy",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.color": "#d55e00", ...more },
+    });
+    await session.styles.settled();
+    const tree = await screen.findByRole("tree", { name: "Style layers" });
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+    const text = (): HTMLElement => screen.getByRole("group", { name: "Text" });
+    await waitFor(text);
+    return { session, text };
+}
+
+/**
+ * The words the Busy layer writes as its label.
+ * @param session - the element's session.
+ * @returns them, if any.
+ */
+function busyLabel(session: GraphSession): unknown {
+    return session.styles.list().find((each) => each.name === "Busy")?.set?.["node.label"];
 }
 
 const LINKS = "source,target\nB1,B2\nB2,B3";
@@ -748,6 +781,54 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 assert.lengthOf(cards, 2);
                 assert.strictEqual(cards[0], within(back).getByRole("group", { name: /^joined(,|$)/ }));
             });
+            after.view.unmount();
+        });
+
+        it("reopens a new label's words box on the words the reader was typing, which Enter still writes", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { text } = await openBusyText();
+            await userEvent.click(
+                page.elementLocator(text()).getByRole("button", { name: "Add to node text", exact: true }),
+            );
+            await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+            const list = await findValuePicker();
+            await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Fixed text", exact: true }));
+            await within(text()).findByRole("textbox", { name: "Node label text" });
+            await userEvent.keyboard("Hello");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
+            assert.strictEqual(back.value, "Hello");
+            const reopened = (await elementNow()).session;
+            assert.isUndefined(busyLabel(reopened), "nothing is written before Enter");
+            await userEvent.click(page.getByRole("textbox", { name: "Node label text", exact: true }));
+            await userEvent.keyboard("{Enter}");
+            await waitFor(() => {
+                assert.strictEqual(busyLabel(reopened), "Hello");
+            });
+            after.view.unmount();
+        });
+
+        it("reopens a label's settings, and its words box on the words the reader was typing", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { text } = await openBusyText({ "node.label": "Hello" });
+            await userEvent.click(
+                page.elementLocator(text()).getByRole("button", { name: "Node label settings", exact: true }),
+            );
+            await screen.findByRole("dialog", { name: "Label settings" });
+
+            const middle = await reload(before, { lostSession });
+            await screen.findByRole("dialog", { name: "Label settings" });
+            await userEvent.keyboard("{Escape}");
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("dialog", { name: "Label settings" }));
+            });
+            await userEvent.click(page.getByRole("textbox", { name: "Node label text", exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}Bye");
+
+            const after = await reload(middle, { lostSession });
+            const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
+            assert.strictEqual(back.value, "Bye");
             after.view.unmount();
         });
 

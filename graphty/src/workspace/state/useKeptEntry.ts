@@ -5,7 +5,13 @@ import { useWorkspace, useWorkspaceState } from "./WorkspaceContext";
 
 /** The kept workspace records a mounted control keeps one entry of. */
 type EntryField =
-    "conditionCardsOpen" | "conditionCards" | "conditionDrafts" | "stepDrafts" | "linksWhere" | "dataPageWork";
+    | "conditionCardsOpen"
+    | "conditionCards"
+    | "conditionDrafts"
+    | "stepDrafts"
+    | "linksWhere"
+    | "dataPageWork"
+    | "textDrafts";
 
 /** What one entry of such a record holds. */
 type EntryOf<F extends EntryField> = WorkspaceState[F][string];

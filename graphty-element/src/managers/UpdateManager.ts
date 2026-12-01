@@ -2597,7 +2597,7 @@ export class UpdateManager implements Manager {
         // A row a style hides (what lies outside a time window) draws nothing, and needs no `Node` to hide it.
         // Its bound goes to 0 as a hidden `Node`'s does, so a pick or a region skips it.
         if (paint?.style.visible === false) {
-            batches?.unpaintRow(index);
+            batches?.hideRow(index);
             table?.hide(index, true);
             if (!this.styleHiddenRows.has(index)) {
                 this.styleHiddenRows.add(index);

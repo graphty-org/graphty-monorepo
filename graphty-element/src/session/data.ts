@@ -169,6 +169,7 @@ import {
 import type { RenderLimits } from "./limits";
 import { historyMark, type LoadLine, type LoadTurn, supersededError } from "./loadLine";
 import { nextTask } from "./nextTask";
+import { NOTE_VALUES } from "./notes/paths";
 import { overRepresentedValues } from "./overRepresented";
 import type { SessionCommand } from "./planning";
 import type { Dispatcher } from "./project/Dispatcher";
@@ -243,7 +244,6 @@ import {
 } from "./sources/steps/compile";
 import type { DraftMark, DraftMarks } from "./sources/steps/draft";
 import { matchCounts, matchValues } from "./sources/steps/match";
-import { NOTE_VALUES } from "./notes/paths";
 import { RECORD_NAMES, RECORD_PATHS } from "./sources/steps/paths";
 import { spaceProfile, tableHandle } from "./sources/steps/profile";
 import {
@@ -7969,39 +7969,44 @@ export class SessionData implements SessionDataApi {
      * @returns the described columns, each `path` the note path
      */
     private noteColumns(snapshot: GraphSnapshot): AttributeDescriptor[] {
-        const out: AttributeDescriptor[] = [];
-        for (const half of ["node", "edge"] as const) {
-            const total = half === "node" ? snapshot.nodeCount : snapshot.edgeCount;
-            // ponytail: one pass over the half per call, like a run's fields; cache on the notes'
-            // write count if a picker on a very large graph shows it in a profile.
-            const rows: Record<string, unknown>[] = [];
-            let noted = false;
-            for (let index = 0; index < total; index++) {
-                const row: Record<string, unknown> = {};
-                for (const { path } of NOTE_VALUES) {
-                    const value = this.pages.valueAt(half, index, path);
-                    if (value !== undefined) {
-                        row[path] = value;
-                        noted = true;
-                    }
-                }
-                rows.push(row);
-            }
-
-            if (!noted) {
-                continue;
+        return (["node", "edge"] as const).flatMap((half) => {
+            const rows = this.noteRows(half, half === "node" ? snapshot.nodeCount : snapshot.edgeCount);
+            if (rows === null) {
+                return [];
             }
 
             const described = describeRows(rows, half, []);
-            for (const { path, plainName } of NOTE_VALUES) {
+            return NOTE_VALUES.flatMap(({ path, plainName }) => {
                 const column = described.find((each) => each.name === path);
-                if (column !== undefined) {
-                    out.push({ ...column, path, plainName, technicalName: path });
+                return column === undefined ? [] : [{ ...column, path, plainName, technicalName: path }];
+            });
+        });
+    }
+
+    /**
+     * The note values each element of a half carries, keyed by path.
+     * @param half - nodes or edges
+     * @param total - how many there are
+     * @returns one record per element, or null when no note names any of them
+     */
+    private noteRows(half: "node" | "edge", total: number): Record<string, unknown>[] | null {
+        // ponytail: one pass over the half per call, like a run's fields; cache on the notes'
+        // write count if a picker on a very large graph shows it in a profile.
+        const rows: Record<string, unknown>[] = [];
+        let noted = false;
+        for (let index = 0; index < total; index++) {
+            const row: Record<string, unknown> = {};
+            for (const { path } of NOTE_VALUES) {
+                const value = this.pages.valueAt(half, index, path);
+                if (value !== undefined) {
+                    row[path] = value;
+                    noted = true;
                 }
             }
+            rows.push(row);
         }
 
-        return out;
+        return noted ? rows : null;
     }
 
     /**

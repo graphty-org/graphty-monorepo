@@ -36,7 +36,7 @@ import { removeEntry } from "./labelEntries";
 import { LabelRow, type TextStart } from "./LabelRow";
 import { TEXT_THINGS, type TextThing } from "./labelRubric";
 import { unsetIn } from "./lineWrites";
-import { firstItemWords, ITEM_LISTS, listOf } from "./lists";
+import { firstItemWords, ITEM_LISTS, type ItemList, listOf, type ListSpec } from "./lists";
 import { listChanged } from "./listState";
 import { EntryLookMenu, KindMenu, MemberMenu } from "./MemberMenu";
 import { popoverRepeats } from "./popoverLines";
@@ -206,6 +206,37 @@ function headingOf(thing: string, name: string, title: string): string {
  */
 function opensAdded(thing: string, opening: boolean | undefined): boolean {
     return opening === true && thing !== "stripes";
+}
+
+/**
+ * A data thing's row while it holds fixed values: a list thing's colors as swatches, a Record's first words, opening
+ * its pop-over.
+ * @param ctx - the row.
+ * @param name - the thing's name.
+ * @param list - its color list, for a list thing.
+ * @param items - its item list, for a Record.
+ * @param onOpen - opens its pop-over.
+ * @returns The control
+ */
+function fixedValue(
+    ctx: RowContext,
+    name: string,
+    list: ListSpec | undefined,
+    items: ItemList | undefined,
+    onOpen: () => void,
+): React.JSX.Element {
+    return (
+        <ValueButton
+            label={`Edit ${ctx.side} ${name.toLowerCase()}`}
+            swatches={list === undefined ? undefined : swatchesOf(ctx, list)}
+            words={
+                list !== undefined || items === undefined
+                    ? undefined
+                    : firstItemWords(items, lineIn(ctx, items.channel)?.value)
+            }
+            onClick={onOpen}
+        />
+    );
 }
 
 /**
@@ -710,6 +741,11 @@ export function ThingRow({
                     name={name}
                     title={title}
                     fixedSettings={settings}
+                    // Fixed by default: the row shows its fixed values (a list's swatches, a record's first words),
+                    // opening its pop-over; its link makes it draw from data.
+                    fixedControl={fixedValue(ctx, thing.name, list, items, () => {
+                        setOpen(true);
+                    })}
                     removeLabel={removeLabel}
                     onRemove={remove}
                     fixedLines={setLines.map((line) => (

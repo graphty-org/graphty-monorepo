@@ -14,7 +14,7 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
-import { moreButton, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import { linkTo, moreButton, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
  * Opens the project with fixed stripes on its layer, and the Stripes pop-over.
@@ -290,7 +290,7 @@ describe("Style panel v2's Stripes", () => {
     it("draws one band per category of a column of words, each category the same color on every node", async () => {
         const { session, layer } = await openStripes({ "node.stripeColors": "#E69F00 #56B4E9" });
         await userEvent.keyboard("{Escape}");
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node stripes data" }));
+        await linkTo("Node stripes by data", "Field");
         const list = await screen.findByRole("listbox", { name: "Node stripes data" });
         await userEvent.click(within(list).getByRole("option", { name: /^sets\b/ }));
         await userEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -315,7 +315,7 @@ describe("Style panel v2's Stripes", () => {
         await session.styles.update(id, { set: { "node.color": "#E8590C", "node.stripeColors": "#123456" } });
         await session.styles.settled();
         await openStyle("Key people");
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node stripes data" }));
+        await linkTo("Node stripes by data", "Field");
         const list = await screen.findByRole("listbox", { name: "Node stripes data" });
         await userEvent.click(within(list).getByRole("option", { name: /^x1\b/ }));
         await userEvent.click(within(list).getByRole("option", { name: /^x2\b/ }));

@@ -9,11 +9,11 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { openGroup, openProject, openStyle, sectionOf, settingsName, written } from "./v2Harness";
+import { linkTo, openGroup, openProject, openStyle, sectionOf, settingsName, written } from "./v2Harness";
 
 /**
  * The project with expression columns on each node.
@@ -44,9 +44,10 @@ async function addChart(tab: HTMLElement): Promise<void> {
  * @param query - the words typed.
  */
 async function pickMatching(query: string): Promise<void> {
-    const picker = await screen.findByRole("combobox", { name: "Node chart data" });
     if (screen.queryByRole("listbox", { name: "Node chart data" }) === null) {
-        await userEvent.click(picker);
+        const picker = page.getByRole("combobox", { name: "Node chart data", exact: true });
+        // Fixed: the row's link makes it calculated, its Field opening the picker.
+        await (picker.query() === null ? linkTo("Node chart by data", "Field") : userEvent.click(picker));
     }
     const list = await screen.findByRole("listbox", { name: "Node chart data" });
     await userEvent.keyboard(query);
@@ -148,8 +149,11 @@ describe("Style panel v2's chart from data", () => {
         await session.styles.settled();
         const tab = await openStyle("Key people");
         await addChart(tab);
+        // "+" opens the entries picker; a Graph value is the row's link's, never an option of the picker.
         const list = await screen.findByRole("listbox", { name: "Node chart data" });
-        await userEvent.click(within(list).getByRole("option", { name: "Calculate..." }));
+        assert.isNull(within(list).queryByRole("option", { name: "Calculate..." }), "no Calculate option");
+        await userEvent.keyboard("{Escape}");
+        await linkTo("Node chart by data", "Graph value");
         const calculate = (): HTMLElement => {
             const found = document.querySelector<HTMLElement>('[data-beside-pop="Calculate"]');
             assert.isNotNull(found, "Calculate is open");

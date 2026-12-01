@@ -919,3 +919,20 @@
 .ws-share .mantine-Slider-root {
     touch-action: pan-y;
 }
+
+/* A control and its link in one control area (v2/DataLink.tsx): the control takes the room, the link its 24px slot
+   right after it. A calculated value's link is drawn in the brand ink. */
+.ws-linked-control {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.ws-linked-control > div {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ws-linked-control [data-linked] {
+    color: var(--mantine-primary-color-filled);
+}

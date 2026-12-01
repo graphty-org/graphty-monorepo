@@ -1,6 +1,7 @@
 /**
  * A Pie, Chart or Record row drawing from data (tmp/entries-first/spec.md, Part 2, option C "Entries first"): the
- * row's main control is the entries picker ("Fixed" while the layer holds fixed values), each entry is a line under
+ * row shows its fixed values until its link (`DataLink`) makes it draw from data, when its main control is the
+ * entries picker; each entry is a line under
  * the row reading the sample node's value in its format, and the row's "..." holds the spec's own settings and the
  * Sample line. Every write is one `styles.update` of the spec (`dataEntries.ts`); graphty-element counts, formats and
  * colors, and the panel shows its facts (`styles.dataFacts`).
@@ -32,7 +33,6 @@ import {
     entryName,
     failed,
     fieldsFor,
-    FIXED,
     holderOf,
     moved,
     NONE,
@@ -46,6 +46,7 @@ import {
 } from "./dataEntries";
 import { DataGroups, EmptyLine, KeepLine, PaletteLine } from "./DataGroups";
 import { BesidePopover, CommitText, PopLine, Segments, WordNumber } from "./dataLines";
+import { DataLink, LinkedControl, type LinkSource } from "./DataLink";
 import { FormatLines } from "./FormatPopover";
 import { PointPair } from "./ItemFields";
 import { coordinateDescriptor, firstColors, LISTS, type ListSpec } from "./lists";
@@ -56,7 +57,7 @@ import { RowSettings } from "./ThingLine";
 import { ValueButton } from "./ValueButton";
 
 /**
- * The first fixed values a thing gets back when the reader picks "Fixed": a list thing's first item (stripes' first
+ * The first fixed values a thing gets back when the reader unlinks it: a list thing's first item (stripes' first
  * two, as "+" Stripes writes: one band would read as a plain fill).
  * @param ctx - the row.
  * @param thing - the thing's id.
@@ -88,47 +89,38 @@ const NEW_MEASURE: GraphMeasure = { over: "edges", measure: "count" };
 const NEW_GRAPH: DataEntry = { graph: NEW_MEASURE };
 
 /**
- * The row's entries picker: adds entries, a multi-pick of the node's columns and results not yet in the list, kept
- * as a draft and written after the entries there on Done (one undo step); Escape writes nothing. It only adds: an
- * entry's own Field picker changes which field it reads and its minus removes it, so each has one path (owner,
- * 2026-11-25: "there should only be one path to any control"). "Fixed" turns the thing back into fixed values; a Record's "Text"
- * adds a fixed text entry and keeps the list open; "Calculate..." opens a new Graph value's Calculate pop-over as a
- * draft, written with the picked entries on its Done (one undo step), dropped by Escape or a click outside.
+ * The row's entries picker, while it draws from data or its link's Field opened it: adds entries, a multi-pick of the
+ * node's columns and results not yet in the list, kept as a draft and written after the entries there on Done (one
+ * undo step); Escape writes nothing. It only adds: an entry's own Field picker changes which field it reads and its
+ * minus removes it, so each has one path (owner, 2026-11-25: "there should only be one path to any control"). A
+ * Record's "Text" adds a fixed text entry and keeps the list open. Fixed and a new Graph value are the row's link's
+ * (`DataLink`), never options of this list (owner, 2026-11-28).
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.channel - the data channel
- * @param props.thing - the thing's id
- * @param props.start - the thing's start channel, for "Fixed"
  * @param props.title - the thing's name
- * @param props.picking - just added: the list opens at once
+ * @param props.picking - just linked or added: the list opens at once
+ * @param props.onClosed - the list closed
  * @returns The picker
  */
 function DataPicker({
     ctx,
     channel,
-    thing,
-    start,
     title,
     picking,
+    onClosed,
 }: Readonly<{
     ctx: RowContext;
     channel: DataChannel;
-    thing: string;
-    start: Channel;
     title: string;
     picking: boolean;
+    onClosed: () => void;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     const spec = specOf(ctx, channel);
     // The entries picked to add, not yet written.
     // on reload: fresh: in flight: entries picked to add, not yet written
     const [draft, setDraft] = useState<readonly DataEntry[] | null>(null);
-    // A Graph value Calculate is defining, not yet written; with the entries picked before it.
-    // on reload: fresh: in flight: a Graph value being defined, not yet written
-    const [calculating, setCalculating] = useState<{
-        readonly graph: GraphMeasure;
-        readonly before: readonly DataEntry[];
-    } | null>(null);
     const held = spec?.entries ?? [];
     const added = draft ?? [];
     const entries = [...held, ...added];
@@ -138,90 +130,40 @@ function DataPicker({
     );
     const record = channel === "node.recordData";
     return (
-        <>
-            <DataFieldPicker
-                multiple
-                defaultOpened={picking}
-                label={`${title} data`}
-                fields={fieldsFor(ctx.session, channel, added).filter((field) => !inList.has(field.id))}
-                values={added.map((entry, at) => entryId(entry, at))}
-                shown={shownEntries(ctx, held)}
-                actions={[
-                    { id: "fixed", label: FIXED },
-                    ...(record ? [{ id: "text", label: "Text", keepsOpen: true }] : []),
-                    { id: "calculate", label: "Calculate..." },
-                ]}
-                actionValue={spec === undefined && draft === null ? "fixed" : undefined}
-                onChange={(checked) => {
-                    setDraft(draftAfter(added, checked));
-                }}
-                onMatch={(query, except) => {
-                    setDraft([...added, except ? { pattern: query, except: true } : { pattern: query }]);
-                }}
-                onAction={(id) => {
-                    if (id === "text") {
-                        setDraft([...added, { text: "Text" }]);
-                        return;
-                    }
-                    setDraft(null);
-                    if (id === "calculate") {
-                        setCalculating({ graph: NEW_MEASURE, before: entries });
-                        return;
-                    }
-                    if (spec !== undefined) {
-                        writeSpec(ctx, channel, undefined, fixedStart(ctx, thing, start)).catch(failed(store, title));
-                    }
-                }}
-                onDone={() => {
-                    if (draft !== null && draft.length > 0) {
-                        writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
-                    }
-                    setDraft(null);
-                }}
-                onCancel={() => {
-                    setDraft(null);
-                }}
-            />
-            <BesidePopover
-                title="Calculate"
-                opened={calculating !== null}
-                onOpenChange={(open) => {
-                    // Escape or a click outside drops the draft: only Done writes.
-                    if (!open) {
-                        setCalculating(null);
-                    }
-                }}
-            >
-                {calculating === null ? null : (
-                    <>
-                        <CalculateLines
-                            session={ctx.session}
-                            graph={calculating.graph}
-                            put={(graph) => {
-                                setCalculating({ ...calculating, graph });
-                            }}
-                        />
-                        <Group justify="flex-end">
-                            <Button
-                                size="compact-sm"
-                                onClick={() => {
-                                    const entries = [...calculating.before, { graph: calculating.graph }];
-                                    setCalculating(null);
-                                    writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
-                                }}
-                            >
-                                Done
-                            </Button>
-                        </Group>
-                    </>
-                )}
-            </BesidePopover>
-        </>
+        <DataFieldPicker
+            multiple
+            defaultOpened={picking}
+            label={`${title} data`}
+            fields={fieldsFor(ctx.session, channel, added).filter((field) => !inList.has(field.id))}
+            values={added.map((entry, at) => entryId(entry, at))}
+            shown={shownEntries(ctx, held)}
+            actions={record ? [{ id: "text", label: "Text", keepsOpen: true }] : []}
+            onChange={(checked) => {
+                setDraft(draftAfter(added, checked));
+            }}
+            onMatch={(query, except) => {
+                setDraft([...added, except ? { pattern: query, except: true } : { pattern: query }]);
+            }}
+            onAction={() => {
+                setDraft([...added, { text: "Text" }]);
+            }}
+            onDone={() => {
+                if (draft !== null && draft.length > 0) {
+                    writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
+                }
+                setDraft(null);
+                onClosed();
+            }}
+            onCancel={() => {
+                setDraft(null);
+                onClosed();
+            }}
+        />
     );
 }
 
 /**
- * What the row's picker reads: "Fixed" with no entries, its one entry's name, else how many entries it holds, so a
+ * What the row's picker reads: "None" with no entries yet, its one entry's name, else how many entries it holds, so a
  * pie of two fields never reads as its first alone.
  * @param ctx - the row.
  * @param entries - the entries.
@@ -230,7 +172,7 @@ function DataPicker({
 function shownEntries(ctx: RowContext, entries: readonly DataEntry[]): string {
     const first = entries.at(0);
     if (first === undefined) {
-        return FIXED;
+        return NONE.label;
     }
     return entries.length === 1 ? entryName(ctx.session, first) : `${String(entries.length)} entries`;
 }
@@ -259,59 +201,6 @@ function optionsOf(entry: DataEntry): Partial<DataEntry> {
     const { label, format, color, missing, each, at, style, opacity } = entry;
     return Object.fromEntries(
         Object.entries({ label, format, color, missing, each, at, style, opacity }).filter(([, v]) => v !== undefined),
-    );
-}
-
-/**
- * The tab an entry's kind is.
- * @param entry - the entry.
- * @returns "field", "graph", "text" or "value".
- */
-function kindOf(entry: DataEntry): string {
-    if ("field" in entry || "pattern" in entry) {
-        return "field";
-    }
-    if ("graph" in entry) {
-        return "graph";
-    }
-    return "text" in entry ? "text" : "value";
-}
-
-/**
- * The Entry pop-over's tabs: Field, Graph and Value (a record's Text); picking one writes at once.
- * @param props - Component props
- * @param props.args - the entry
- * @returns The tabs
- */
-function KindTabs({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element {
-    const { ctx, channel, entry, name, put } = args;
-    const record = channel === "node.recordData";
-    return (
-        <div data-strip="">
-            <PopLine line="entry.kind" name={null}>
-                <Segments
-                    label={`${name} kind`}
-                    value={kindOf(entry)}
-                    options={[["field", "Field"], ["graph", "Graph"], record ? ["text", "Text"] : ["value", "Value"]]}
-                    onPick={(next) => {
-                        const common = optionsOf(entry);
-                        const fits = fieldsFor(ctx.session, channel, []).find(
-                            (field) => field.disabledReason === undefined,
-                        );
-                        const to: Readonly<Record<string, DataEntry | undefined>> = {
-                            field: fits === undefined ? undefined : { ...common, field: fits.id },
-                            graph: { ...common, ...NEW_GRAPH },
-                            value: { ...common, value: 1 },
-                            text: { ...common, text: "Text" },
-                        };
-                        const written = to[next];
-                        if (written !== undefined) {
-                            put(written);
-                        }
-                    }}
-                />
-            </PopLine>
-        </div>
     );
 }
 
@@ -395,6 +284,51 @@ function SourceControl({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Eleme
             unset="Text"
             onCommit={(words) => {
                 put({ ...optionsOf(entry), text: words });
+            }}
+        />
+    );
+}
+
+/**
+ * An entry's link: a fixed Value or Text becomes a Field or a Graph value from it, a Field a Graph value and a Graph
+ * value a Field; Unlink returns a calculated entry to a fixed Value (a record's, Text). Calculated is the link, never
+ * a tab of the entry (owner, 2026-11-28).
+ * @param props - Component props
+ * @param props.args - the entry
+ * @returns The link
+ */
+function EntryLink({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element {
+    const { ctx, channel, entry, name, put, setBeside } = args;
+    const common = optionsOf(entry);
+    const fits = fieldsFor(ctx.session, channel, []).find((field) => field.disabledReason === undefined);
+    const reads = "field" in entry || "pattern" in entry;
+    const sources: LinkSource[] = [];
+    if (!reads && fits !== undefined) {
+        sources.push({
+            id: "field",
+            name: "Field",
+            onPick: () => {
+                put({ ...common, field: fits.id });
+            },
+        });
+    }
+    if (!("graph" in entry)) {
+        sources.push({
+            id: "graph",
+            name: "Graph value",
+            onPick: () => {
+                put({ ...common, ...NEW_GRAPH });
+                setBeside("calculate");
+            },
+        });
+    }
+    return (
+        <DataLink
+            label={`${name} by data`}
+            linked={reads || "graph" in entry}
+            sources={sources}
+            onUnlink={() => {
+                put(channel === "node.recordData" ? { ...common, text: "Text" } : { ...common, value: 1 });
             }}
         />
     );
@@ -610,7 +544,6 @@ function EntryLines({
     const colored = channel !== "node.recordData" && !spreads;
     return (
         <>
-            <KindTabs args={args} />
             <EachLine args={args} />
             <PopLine line="entry.label" name="Name">
                 <CommitText
@@ -1122,7 +1055,7 @@ function EntryLine({
                 rule="R12"
                 // What the entry reads, never one node's values: the sidebar holds controls. Its "..." is the one way
                 // to the Entry pop-over (owner, 2026-11-24: one path to any control).
-                control={<SourceControl args={args} />}
+                control={<LinkedControl control={<SourceControl args={args} />} link={<EntryLink args={args} />} />}
                 modifier={
                     <RowSettings label={`${name} settings`} title={name} opened={open} onOpenChange={setOpen}>
                         <div data-thing-popover="">
@@ -1152,6 +1085,7 @@ function EntryLine({
  * @param props.removeLabel - its minus's name
  * @param props.onRemove - takes the whole thing off
  * @param props.fixedLines - while it holds fixed values: the fixed lines the layer sets, drawn under the row
+ * @param props.fixedControl - while it holds fixed values: the row's control, showing them
  * @param props.picking - just added: its data picker opens at once
  * @param props.heading - its data pop-over's title, when not its title
  * @returns The row and its entry lines
@@ -1167,10 +1101,12 @@ export function DataRow({
     removeLabel,
     onRemove,
     fixedLines,
+    fixedControl,
     picking = false,
     heading,
 }: Readonly<{
     ctx: RowContext;
+    fixedControl: React.ReactNode;
     picking?: boolean;
     heading?: string;
     thing: string;
@@ -1188,6 +1124,11 @@ export function DataRow({
     const [picked, setPicked] = useState<NodeId | null>(null);
     // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(false);
+    // on reload: fresh: pointer: the entries picker open over the fixed values (just added, or the link's Field)
+    const [linking, setLinking] = useState(picking);
+    // A Graph value the link's Graph value is defining, not yet written: only Calculate's Done writes it.
+    // on reload: fresh: in flight: a Graph value being defined, not yet written
+    const [calculating, setCalculating] = useState<GraphMeasure | null>(null);
     const spec = specOf(ctx, channel);
     const facts = spec === undefined ? undefined : sampleFacts(ctx, channel, picked);
     const write = (entries: readonly DataEntry[]): void => {
@@ -1220,14 +1161,86 @@ export function DataRow({
                 set
                 rule="R12"
                 control={
-                    <DataPicker
-                        ctx={ctx}
-                        channel={channel}
-                        thing={thing}
-                        start={start}
-                        title={title}
-                        picking={picking}
-                    />
+                    <>
+                        <LinkedControl
+                            control={
+                                spec === undefined && !linking ? (
+                                    fixedControl
+                                ) : (
+                                    <DataPicker
+                                        ctx={ctx}
+                                        channel={channel}
+                                        title={title}
+                                        picking={linking}
+                                        onClosed={() => {
+                                            setLinking(false);
+                                        }}
+                                    />
+                                )
+                            }
+                            link={
+                                <DataLink
+                                    label={`${title} by data`}
+                                    linked={spec !== undefined}
+                                    sources={[
+                                        ...(spec === undefined
+                                            ? [
+                                                  {
+                                                      id: "field",
+                                                      name: "Field",
+                                                      onPick: () => {
+                                                          setLinking(true);
+                                                      },
+                                                  },
+                                              ]
+                                            : []),
+                                        {
+                                            id: "graph",
+                                            name: "Graph value",
+                                            onPick: () => {
+                                                setCalculating(NEW_MEASURE);
+                                            },
+                                        },
+                                    ]}
+                                    onUnlink={() => {
+                                        writeSpec(ctx, channel, undefined, fixedStart(ctx, thing, start)).catch(
+                                            failed(store, title),
+                                        );
+                                    }}
+                                />
+                            }
+                        />
+                        <BesidePopover
+                            title="Calculate"
+                            opened={calculating !== null}
+                            onOpenChange={(next) => {
+                                // Escape or a click outside drops the draft: only Done writes.
+                                if (!next) {
+                                    setCalculating(null);
+                                }
+                            }}
+                        >
+                            {calculating === null ? null : (
+                                <>
+                                    <CalculateLines session={ctx.session} graph={calculating} put={setCalculating} />
+                                    <Group justify="flex-end">
+                                        <Button
+                                            size="compact-sm"
+                                            onClick={() => {
+                                                const entries = [...(spec?.entries ?? []), { graph: calculating }];
+                                                setCalculating(null);
+                                                writeSpec(ctx, channel, { ...spec, entries }).catch(
+                                                    failed(store, title),
+                                                );
+                                            }}
+                                        >
+                                            Done
+                                        </Button>
+                                    </Group>
+                                </>
+                            )}
+                        </BesidePopover>
+                    </>
                 }
                 modifier={settings}
                 removeName={removeLabel}

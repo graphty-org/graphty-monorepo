@@ -1,8 +1,9 @@
 /**
- * Style panel v2's Pie, Chart and Record from data on the REAL graphty-element, by real clicks: the row's entries
- * picker starts from "Fixed" and only adds, a multi-pick written once on Done is one undo step, Escape writes nothing, the entry line
- * reads the sample node's parts, "Fixed" brings the fixed slices back, a layer holding only a data spec still has its
- * row, and the record and chart rows pick their entries the same way.
+ * Style panel v2's Pie, Chart and Record from data on the REAL graphty-element, by real clicks: the row starts fixed
+ * and its link icon makes it calculated (owner, 2026-11-28), its entries picker only adds, a multi-pick written once
+ * on Done is one undo step, Escape writes nothing, the entry line reads the sample node's parts, Unlink brings the
+ * fixed slices back, a layer holding only a data spec still has its row, and the record and chart rows pick their
+ * entries the same way.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -10,11 +11,11 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import { linkTo, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
  * The project with an animals list on each node.
@@ -54,7 +55,12 @@ async function plus(section: HTMLElement, kind: "fill" | "text", thing: string):
  * @param fields - the fields to check.
  */
 async function pick(name: string, fields: readonly string[]): Promise<void> {
-    await userEvent.click(await screen.findByRole("combobox", { name }));
+    if (screen.queryByRole("combobox", { name }) === null) {
+        // Fixed: the row's link makes it calculated, its Field opening the picker.
+        await linkTo(name.replace(/ data$/, " by data"), "Field");
+    } else {
+        await userEvent.click(page.getByRole("combobox", { name, exact: true }));
+    }
     const list = await screen.findByRole("listbox", { name });
     for (const field of fields) {
         await userEvent.click(within(list).getByRole("option", { name: new RegExp(`^${field}\\b`) }));
@@ -98,9 +104,12 @@ describe("Style panel v2's data entries", () => {
         const { session, layer } = await withAnimals();
         const tab = await openStyle("Key people");
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
-        const picker = await screen.findByRole<HTMLInputElement>("combobox", { name: "Node pie data" });
-        // Named by its label element (findByRole above); it reads "Fixed" while the layer holds fixed slices.
-        assert.strictEqual(picker.value, "Fixed");
+        // Fixed slices are the row's value, never an option of a picker: calculated is the link (owner, 2026-11-28).
+        assert.isNull(screen.queryByRole("combobox", { name: "Node pie data" }), "no picker while fixed");
+        assert.strictEqual(
+            screen.getByRole("button", { name: "Node pie by data" }).getAttribute("aria-pressed"),
+            "false",
+        );
         await waitFor(() => {
             assert.isDefined(written(session, layer, "node.pieColors"));
         });
@@ -120,7 +129,12 @@ describe("Style panel v2's data entries", () => {
         assert.isNull(screen.queryByRole("button", { name: /cat 1, dog 2, horse 1/ }));
         // The row's picker only adds (one path to any control): the field listed is not offered again, so which
         // field an entry reads is its own Field picker's alone.
-        await userEvent.click(picker);
+        assert.strictEqual(
+            screen.getByRole("button", { name: "Node pie by data" }).getAttribute("aria-pressed"),
+            "true",
+            "the link shows the row is calculated",
+        );
+        await userEvent.click(page.getByRole("combobox", { name: "Node pie data", exact: true }));
         const list = await screen.findByRole("listbox", { name: "Node pie data" });
         assert.isNull(within(list).queryByRole("option", { name: /^animals\b/ }), "animals is not offered again");
         await userEvent.keyboard("{Escape}");
@@ -139,7 +153,7 @@ describe("Style panel v2's data entries", () => {
         const { session, layer } = await withAnimals();
         const tab = await openStyle("Key people");
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node pie data" }));
+        await linkTo("Node pie by data", "Field");
         const list = await screen.findByRole("listbox", { name: "Node pie data" });
         const before = session.history.position;
         await userEvent.click(within(list).getByRole("option", { name: /^animals\b/ }));
@@ -151,17 +165,15 @@ describe("Style panel v2's data entries", () => {
         assert.isUndefined(written(session, layer, "node.pieData"));
     });
 
-    it("brings the fixed slices back with Fixed, and shows a layer that holds only a data spec", async () => {
+    it("brings the fixed slices back with the link's Unlink, and shows a layer that holds only a data spec", async () => {
         const { session, layer } = await withAnimals();
         await session.styles.update(layer, {
             set: { "node.color": "#E8590C", "node.pieData": { entries: [{ field: "data.animals" }] } },
         });
         await session.styles.settled();
         await openStyle("Key people");
-        const picker = await screen.findByRole("combobox", { name: "Node pie data" });
-        await userEvent.click(picker);
-        const list = await screen.findByRole("listbox", { name: "Node pie data" });
-        await userEvent.click(within(list).getByRole("option", { name: "Fixed" }));
+        await screen.findByRole("combobox", { name: "Node pie data" });
+        await linkTo("Node pie by data", "Unlink");
         await waitFor(() => {
             assert.isUndefined(written(session, layer, "node.pieData"));
         });
@@ -213,9 +225,7 @@ describe("Style panel v2's data entries", () => {
         await session.styles.settled();
         const tab = await openStyle("Key people");
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node pie data" }));
-        const list = await screen.findByRole("listbox", { name: "Node pie data" });
-        await userEvent.click(within(list).getByRole("option", { name: "Calculate..." }));
+        await linkTo("Node pie by data", "Graph value");
         // Calculate opened from the picker is a draft: nothing is written and no undo step is added until Done.
         const steps = session.history.position;
         const calculate = await beside("Calculate");
@@ -249,10 +259,8 @@ describe("Style panel v2's data entries", () => {
         const { session, layer } = await withAnimals();
         const tab = await openStyle("Key people");
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node pie data" }));
-        const list = await screen.findByRole("listbox", { name: "Node pie data" });
         const steps = session.history.position;
-        await userEvent.click(within(list).getByRole("option", { name: "Calculate..." }));
+        await linkTo("Node pie by data", "Graph value");
         await userEvent.click(within(await beside("Calculate")).getByText("Neighbors"));
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {

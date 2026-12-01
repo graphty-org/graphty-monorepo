@@ -1,0 +1,3118 @@
+{
+    "about": "Workflow test plans for W121-W150: prepared state (shared steps set up without the UI, in order), the workflow-specific steps a test walks through the real UI, and the deliverable check. Shared step ids are those of common.json beside this folder.",
+    "workflows": [
+        {
+            "id": "W121",
+            "name": "Allocating Traced Funds Under a Tracing Rule",
+            "scope": "in scope",
+            "deliverable": "An allocation table per transaction (rule, running balance, traced amount, source page) and a flow-of-funds diagram comparing two tracing rules, exported for a court exhibit",
+            "data": "design/ui/studio/tool/files/funds-accounts.csv (new): 12 rows, columns id (ACC01..ACC12), name, holder, opening_balance (number); and design/ui/studio/tool/files/funds-transactions.csv (new): 30 rows, columns from_account, to_account, amount (number), date (ISO, 2024-01-05..2024-03-28), channel (wire / check / cash), source_file (bank-a.pdf or bank-b.pdf), source_page (integer). Directed and acyclic: ranks run ACC12 (rank 0) > ACC01 (rank 1) > ACC02, ACC03 (rank 2) > the rest, so a left-to-right order is checkable. Planted: the seed deposit ACC12 to ACC01, 50,000 on 2024-01-05, source_page 3; three account pairs carry 2-3 parallel transactions; ACC05 is the capping account. Opened through the project fixture funds-trace.graphty.json, which its builder makes from these two files.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "funds-accounts.csv (Key id)",
+                        "edges": "funds-transactions.csv (From from_account, To to_account, Weight amount)",
+                        "directed": true,
+                        "via": "project fixture funds-trace.graphty.json (one Open a file upload)"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": {
+                            "start": "date"
+                        },
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:ACC01",
+                        "selection": ["ACC01"]
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "LR"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "amount",
+                        "layer": "edge Everything layer"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "LIBR checkpoint: lowest intermediate balance 8,000 on 2024-02-10",
+                        "tags": ["checkpoint"],
+                        "targets": [
+                            {
+                                "node": "ACC05"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "find-a-node",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "add-a-note",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Choose a tracing rule (LIBR, FIFO, pro rata) and compute running and traced balances in time order",
+                    "uiPath": "none",
+                    "check": "each transaction gets a traced amount and each account a lowest-intermediate-balance checkpoint",
+                    "status": "pending",
+                    "pendingReason": "missing capability flow-allocation-tracing: no balance-aware allocation exists in the app, graphty-element or algorithms"
+                },
+                {
+                    "n": 7,
+                    "action": "Draw a flow-of-funds (Sankey) diagram sized by traced amount, each band drillable to its transactions",
+                    "uiPath": "none",
+                    "check": "bands per destination sized by traced amount",
+                    "status": "pending",
+                    "pendingReason": "missing capability flow-of-funds-diagram: no Sankey or flow-of-funds view exists"
+                },
+                {
+                    "n": 8,
+                    "action": "Compare the traced amount per destination under two rules side by side",
+                    "uiPath": "none",
+                    "check": "two views with the same positions, labeled with their rules",
+                    "status": "pending",
+                    "pendingReason": "shared step compare-networks-side-by-side is pending (pending: missing): Missing in the app and graphty-element."
+                }
+            ],
+            "deliverableCheck": "Through the public API after the prepare: counts equal 12 nodes and 30 edges; every edge record carries amount, date, source_file and source_page (the columns the exhibit table would export); session.time.field names date and session.time range spans 2024-01-05..2024-03-28; session.layout.id is graphviz-dot and for every edge the source's x is less than the target's x; edgeLook(\"edge.width\") is never smaller for a larger amount and the 50,000 seed edge is strictly wider than the smallest; session.notes.list() has the ACC05 note tagged checkpoint. The allocation table (rule, running balance, traced amount) and the two-rule flow diagram are the pending steps and are not checked.",
+            "notes": "The Designloom file renamed this workflow (it was \"Tracing Commingled Funds Under a Legal Allocation Rule\"). Its core -- allocation under a tracing rule -- is missing everywhere, so the runnable part of the test only proves the traceable transaction graph the allocation would start from. Export of the CSV, report and image is proven once by export-data, export-a-report and export-an-image."
+        },
+        {
+            "id": "W122",
+            "name": "Tracing APP Scam Proceeds From a First-Hop Mule",
+            "scope": "in scope",
+            "deliverable": "A forward trace tree from the victim's payment with a hold, freeze or notify decision and time on every account, exportable as a table",
+            "data": "design/ui/studio/tool/files/app-mule-payments.csv (new): 36 rows, columns from, to, amount (number), time (ISO to the minute, 2025-03-14T09:02..2025-03-14T17:40), channel (Faster Payments / card / transfer), receiving_bank (5 banks). A directed tree of 30 accounts rooted at the first-hop account MULE-1, which receives VICTIM's payment of 9,500 at 2025-03-14T09:02; 4 payments out of MULE-1 descendants are dated before 09:02 (unrelated earlier activity) so the time window has something to hide; design/ui/studio/tool/files/app-mule-accounts.csv (new): 31 rows (the 30 accounts and VICTIM), columns id, receiving_bank; ACC-B2 is a second-hop account. Opened through the project fixture app-mule.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "app-mule-accounts.csv (Key id)",
+                        "edges": "app-mule-payments.csv (From from, To to, Weight amount)",
+                        "directed": true,
+                        "via": "project fixture app-mule.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": {
+                            "start": "time"
+                        },
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:MULE-1",
+                        "selection": ["MULE-1"]
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2025-03-14T09:02",
+                            "to": "2025-03-14T17:40"
+                        },
+                        "outside": "hidden"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "MULE-1",
+                        "hops": 5,
+                        "follow": "out"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "appName": "Tree",
+                        "options": {
+                            "seed": 1,
+                            "start node": "MULE-1"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "receiving_bank"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "channel"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "freeze 2025-03-14T10:15",
+                        "tags": ["freeze"],
+                        "targets": [
+                            {
+                                "node": "MULE-1"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "notify 2025-03-14T11:30",
+                        "tags": ["notify"],
+                        "targets": [
+                            {
+                                "node": "ACC-B2"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "find-a-node",
+                "move-the-timeline-window",
+                "filter-to-a-neighborhood",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "add-a-note",
+                "refresh-a-network-source",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Expand forward hop by hop only along time-respecting payments, capped at the amount received",
+                    "uiPath": "none",
+                    "check": "each hop shows only payments after the previous one and the traced amount never exceeds what arrived",
+                    "status": "pending",
+                    "pendingReason": "shared step find-a-time-respecting-path is pending (pending: assistant only): graphty-element's path takes a time order, but the Path form hides it; only the Assistant reaches it."
+                },
+                {
+                    "n": 8,
+                    "action": "Show the legend of receiving banks",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend card is visible and lists the 5 receiving_bank values, matching session.styles.legend()",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "session.visibility.nodes equals the accounts reachable from MULE-1 by out edges within 5 hops, and no shown edge is dated before 2025-03-14T09:02 (session.time.current is the prepared window); session.layout.id is hierarchical and MULE-1 sits in the first rank with each child one rank further; nodeLook(\"node.color\") gives one color per bank; session.notes.list() holds a freeze and a notify note on their accounts; s.data.nodes({ scope: \"visible\" }) lists every traced account (the table the export would write).",
+            "notes": "Refresh of new payments (step 10) needs a network source; this workflow's data is a file, so refresh-a-network-source is proven by its own test and not prepared here. Notes carry the decisions; no decision column exists for a filter or export (the CSV export holds no decisions)."
+        },
+        {
+            "id": "W123",
+            "name": "Beneficial Ownership, Sanctions Ownership and Change Detection",
+            "scope": "in scope",
+            "deliverable": "An ownership structure chart with evidence per edge, the list of qualifying owners, the sanctions blocked flag with the rule that produced it, and change alerts against the last register snapshot",
+            "data": "design/ui/studio/tool/files/ownership-entities.csv (new): 41 rows, columns id, name, kind (person / company), sanctioned (true / false); one person repeated with the same id (P07 twice) and one person written in two cases (P11 \"Maria Lind\" and p11 \"maria lind\"). design/ui/studio/tool/files/ownership-edges.csv (new): 52 rows, columns owner, owned, share (number 0-100), control_type, start, end, source_filing; directed owner to owned; one ownership cycle C20 > C21 > C20; the customer company CUST-1 sits 3-4 levels below its natural owners; planted chain P01 80% of C02, C02 60% of C03, C03 60% of CUST-1 (28.8% effective). design/ui/studio/tool/files/ownership-edges-v2.csv (new): the same rows with C03's share of CUST-1 changed to 70 and one new owner row P30 > C02. Opened through the project fixture ownership.graphty.json; the v2 table is staged in the walk test's prepare.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "ownership-entities.csv (Key id)",
+                        "edges": "ownership-edges.csv (From owner, To owned, Weight share)",
+                        "directed": true,
+                        "via": "project fixture ownership.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "issue": "repeated id P07",
+                        "fix": "the issue's Merge rows / Keep first code (issue.fixes)"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "issue": "case variants P11 / p11",
+                        "fix": "the issue's Merge case code"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:CUST-1",
+                        "selection": ["CUST-1"]
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "CUST-1",
+                        "hops": 6,
+                        "follow": "in"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "BT"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.label",
+                        "column": "share"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "sanctioned = true",
+                        "set": {
+                            "node.color": "#D62728"
+                        },
+                        "name": "Sanctioned"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "ownership-edges-v2.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "fix-a-data-issue",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "add-a-style-layer-with-a-condition",
+                "add-a-second-source",
+                "inspect-a-node-or-edge",
+                "join-columns-onto-nodes",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Compute effective ownership (product along paths, sum across paths, bands as ranges) and flag owners at 25 percent",
+                    "uiPath": "none",
+                    "check": "each natural person gets an effective share; the 80 x 60 x 60 example gives 28.8 percent",
+                    "status": "pending",
+                    "pendingReason": "missing capability ownership-propagation: no ownership arithmetic in the app, graphty-element or algorithms"
+                },
+                {
+                    "n": 10,
+                    "action": "Compute OFAC 50 percent sanctions ownership with blocked status propagating through intermediaries",
+                    "uiPath": "none",
+                    "check": "B is blocked in the 50-of-A, A-owns-50-of-B example",
+                    "status": "pending",
+                    "pendingReason": "missing capability ownership-propagation: no sanctions propagation exists"
+                },
+                {
+                    "n": 12,
+                    "action": "Open the join workspace for the staged new register snapshot and read Before / After",
+                    "uiPath": "Data place > Sources > the staged 'ownership-edges-v2' entry > Join (or Join '+', Shift+J) > a card matching owner / owned to the graph's edges > the join type that merges into the existing graph > press B ('Before / After') to flip the preview",
+                    "check": "the Preview's counts equal session.data.editJoinReport(<staged key>, <the same choices>) and name 1 new edge (P30 > C02) and 1 changed share (C03 > CUST-1); Before draws the old counts, After the new. If the report names node changes only, that is a graphty-element defect to file, not a test to loosen",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "After the prepare and walk: counts equal 39 nodes (41 rows less the P07 repeat and the p11 case variant); session.data.issues() no longer lists the repeated id or the case pair; the visible nodes are CUST-1 and every node with a directed path into it within 6 hops; for every shown edge the owner sits above the owned (rank direction BT); edgeLook(\"edge.label\") equals each edge's share; sanctioned=true nodes are drawn #D62728 and session.styles.counts for the Sanctioned layer equals the number of sanctioned nodes shown; every edge record carries source_filing and start (details on demand). Effective ownership and sanctions propagation are pending and not checked.",
+            "notes": "Runs with ?features=source-steps for the staged v2 table and its Before / After. The comparison is kept in the walk because the change report against the last snapshot is this workflow's deliverable (compare-before-and-after says the switch stays in a workflow whose deliverable is the comparison); the join workspace wording may change with the open join workspace pull requests 10393 and 10427. Alerts on a changed qualifying-owner set do not exist."
+        },
+        {
+            "id": "W124",
+            "name": "Crypto Tracing to a Cash-Out Service (retired -- merged into W105)",
+            "scope": "retired",
+            "deliverable": "None: a pointer to W105, which carries the full crypto tracing sequence",
+            "data": null,
+            "prepared": [],
+            "coveredByShared": [],
+            "steps": [],
+            "deliverableCheck": null,
+            "notes": "Retired: merged into W105, which carries the full crypto tracing sequence. No test."
+        },
+        {
+            "id": "W125",
+            "name": "FIU and Tax Analysis Across Filers",
+            "scope": "in scope",
+            "deliverable": "A case proposal or dissemination package with a chart of a resolved report cluster, and a strategic review by sector or geography",
+            "data": "design/ui/studio/tool/files/fiu-subjects-a.csv (new): 30 rows, columns id, name, dob, occupation, lat, lon, report_id, filer (\"Bank A\"); design/ui/studio/tool/files/fiu-links-a.csv (new): 40 rows, columns from, to, report_id, kind; undirected; two clusters (22 and 8 subjects) with the facilitator S-07 bridging the large one. design/ui/studio/tool/files/fiu-subjects-b.csv (new): 12 rows from filer \"Bank B\", 5 of whose ids match subjects in A exactly (merged) and 2 spelled differently (not merged: the join is exact). 6 subjects have no lat/lon. Opened through the project fixture fiu.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "fiu-subjects-a.csv (Key id; Latitude lat, Longitude lon)",
+                        "edges": "fiu-links-a.csv (From from, To to)",
+                        "directed": false,
+                        "via": "project fixture fiu.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "fiu-subjects-b.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "source": "fiu-subjects-b.csv",
+                        "key": "id = id",
+                        "type": "merge B nodes into A"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "appName": "Betweenness"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest cluster"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "Data source is fiu-subjects-b.csv",
+                        "set": {
+                            "node.color": "#FFA500"
+                        },
+                        "name": "From Bank B"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "S-07",
+                        "selection": ["S-07"]
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "location-map",
+                        "appName": "Map",
+                        "options": {
+                            "seed": 1,
+                            "mapScale": 6,
+                            "flatNodeScale": 2
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Case proposal: S-07 links both filers' reports",
+                        "tags": ["proposal"],
+                        "targets": [
+                            {
+                                "graph": true
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "join-columns-onto-nodes",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "add-a-style-layer-with-a-condition",
+                "find-a-node",
+                "apply-a-layout",
+                "add-a-note",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Mark possibly-the-same subjects with a tentative link that can be confirmed or rejected later",
+                    "uiPath": "none",
+                    "check": "tentative links drawn differently from merges",
+                    "status": "pending",
+                    "pendingReason": "missing capability entity-resolution-review: no tentative links, candidate queue or not-a-match memory"
+                }
+            ],
+            "deliverableCheck": "counts equal 30 + 12 - 5 nodes; session.runs.list() has finished Connected components and Betweenness runs and the top Betweenness value is S-07's; the filter shows exactly the largest component (session.visibility.summary K equals its size); the From Bank B layer paints exactly the nodes whose lineage names fiu-subjects-b.csv; the map layout places every node with lat/lon and leaves the 6 without them unplaced (session.layout reports them); the graph note tagged proposal is listed. Tentative possibly-same links are pending.",
+            "notes": "Runs with ?features=source-steps. Matching is exact on a field, so the two differently spelled subjects stay apart; that is the gap the pending entity-resolution step names. Image and report export are proven once by export-an-image and export-a-report."
+        },
+        {
+            "id": "W126",
+            "name": "Rebuilding Money Flows From Subpoenaed Bank Records",
+            "scope": "in scope",
+            "deliverable": "A reconciled transaction database, a flow-of-funds chart and exhibit tables in which every number ties to a statement page",
+            "data": "design/ui/studio/tool/files/funds-accounts.csv (new): 12 rows, columns id (ACC01..ACC12), name, holder, opening_balance (number) plus one row for ACC13; design/ui/studio/tool/files/funds-bank-a.csv (new): 22 rows with the columns of funds-transactions.csv (from_account, to_account, amount, date, channel, source_file, source_page), one row repeated exactly (a duplicate), one to_account ACC99 that no account row names (an unknown end); design/ui/studio/tool/files/funds-bank-b.csv (new): 15 rows, same columns, source_file bank-b.pdf; design/ui/studio/tool/files/funds-flows.csv (new): the 36 distinct rows of both banks in one table, for the per-pair fold. Six account pairs carry 2-4 rows each. Opened through the project fixture funds-banks.graphty.json (accounts + bank A).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "funds-accounts.csv (Key id)",
+                        "edges": "funds-bank-a.csv (From from_account, To to_account, Weight amount)",
+                        "directed": true,
+                        "unmatchedEnds": "Add",
+                        "via": "project fixture funds-banks.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "funds-bank-b.csv",
+                        "staged": false,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "issue": "the repeated bank A row",
+                        "fix": "the issue's Keep first code (issue.fixes)"
+                    }
+                },
+                {
+                    "sharedStep": "join-an-edge-table",
+                    "params": {
+                        "table": "funds-flows.csv",
+                        "from_": "from_account",
+                        "to": "to_account",
+                        "edges": "per pair",
+                        "aggregate": {
+                            "amount": "Sum",
+                            "rows": "Count"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "edges: date from 2024-01-15 to 2024-03-15 and amount >= 1000",
+                        "name": "Window and threshold"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "LR"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "amount"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "fix-a-data-issue",
+                "join-an-edge-table",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "read-the-data-page-preview",
+                "read-a-result-in-the-inspector",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Propose internal-transfer matches (same amount, a few days apart, across own accounts) for one-by-one review",
+                    "uiPath": "none",
+                    "check": "each proposed pair shows amount and day gap with Accept / Reject",
+                    "status": "pending",
+                    "pendingReason": "missing capability computed-attributes: no transfer matching exists"
+                },
+                {
+                    "n": 11,
+                    "action": "Click a flow to list its transactions with source file and page",
+                    "uiPath": "none",
+                    "check": "the flow's underlying rows are listed with source_page",
+                    "status": "pending",
+                    "pendingReason": "missing capability details-on-demand: no drill-down from an edge to the records behind it"
+                },
+                {
+                    "n": 12,
+                    "action": "Draw a flow-of-funds Sankey",
+                    "uiPath": "none",
+                    "check": "bands stacked by amount",
+                    "status": "pending",
+                    "pendingReason": "missing capability flow-of-funds-diagram: no Sankey view"
+                }
+            ],
+            "deliverableCheck": "session.data.sources() lists funds-bank-a, funds-bank-b and funds-flows; the per-row edges number 22 - 1 + 15 and every one carries source_file and source_page; ACC99 is a node (Unmatched ends: Add) and the duplicate issue is gone from session.data.issues(); each funds-flows edge's summed amount equals the sum of that pair's rows in the fixture and its count equals the row count; session.visibility.summary counts only edges inside the date window and at or over 1,000; edge widths never shrink as amount grows. The distribution of amounts (step 7) is read by read-a-result-in-the-inspector's histogram variant and checked here from the edges' amount values.",
+            "notes": "Runs with ?features=source-steps (second source and per-pair fold). The Data page preview of bank A (step 2) is an api-read step: the facts the footer shows come from (await s.data.prepare(source)).report(choices). The per-pair fold loses the drill back to rows, which is the pending step 11."
+        },
+        {
+            "id": "W127",
+            "name": "Insurance Claim Triage Through Link Analysis",
+            "scope": "in scope",
+            "deliverable": "A settle or special-fraud-processing decision, a referral package with a chart, and the list of every claim linked to the ring",
+            "data": "design/ui/studio/tool/files/claims-nodes.csv (new): 180 rows, columns id, kind (claim / person / garage / solicitor / payout / phone), name, claim_date (ISO 2023-01..2024-12, claims only), status (paid / open), lat, lon (claims only); design/ui/studio/tool/files/claims-links.csv (new): 420 rows, columns from, to, role; undirected. Planted: the referred claim CLM-0042; the garage G-1 linked to 100 claims (degree 100, the hub to exclude); a ring of 9 claims sharing 3 people, one phone and one payout account that falls apart into its own component once G-1 is hidden. design/ui/studio/tool/files/claims-watchlist.csv (new): 6 rows, columns id, list_name, matching 4 parties. design/ui/studio/tool/files/claims-membership.csv (new): claim, party rows for the projection (2 rows per claim). Opened through the project fixture claims.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "claims-nodes.csv (Key id; Latitude lat, Longitude lon)",
+                        "edges": "claims-links.csv (From from, To to)",
+                        "directed": false,
+                        "via": "project fixture claims.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "nodes": {
+                            "start": "claim_date"
+                        },
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "column": "name"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "claims-watchlist.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "source": "claims-watchlist.csv",
+                        "key": "id = id",
+                        "type": "fields onto nodes"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Degree range 0..49",
+                        "name": "Without hubs"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-01-01",
+                            "to": "2024-12-31"
+                        },
+                        "outside": "hidden",
+                        "settings": {
+                            "untimed": "inside"
+                        },
+                        "note": "Timeline settings > Untimed: Show, so parties without a claim_date stay"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:CLM-0042",
+                        "selection": ["CLM-0042"]
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "CLM-0042",
+                        "hops": 2,
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Refer to special fraud processing: ring of 9 claims",
+                        "tags": ["refer"],
+                        "targets": [
+                            {
+                                "node": "CLM-0042"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "add-a-tooltip",
+                "add-a-second-source",
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "move-the-timeline-window",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "add-a-note",
+                "project-shared-value-edges",
+                "apply-a-layout",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Show the legend of node kinds",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend card lists the 6 kind values (session.styles.legend())",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Rest the pointer on a party to preview its details",
+                    "uiPath": "Listen for 'graphty-node-hover' on the graphty-element, then move the real pointer over a person node shown in CLM-0042's neighborhood (position from the element's nodeScreenPosition)",
+                    "check": "a graphty-node-hover event arrives for that node and its detail.tooltip equals its name (the words the tooltip draws); session.selection.hovered is that node",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "With G-1 hidden by the degree filter, the Connected components run puts the 9 ring claims and their 5 shared parties in one group; the shown nodes are within 2 hops of CLM-0042 and inside the 2024 window; Degree is largest for G-1 (nodeLook(\"node.size\") largest there before the filter); the 4 watch-list parties carry list_name; the CLM-0042 note tagged refer is listed; s.data.nodes({ scope: \"visible\" }) filtered to kind=claim lists every ring claim, paid ones included (the table the Shown export writes).",
+            "notes": "Runs with ?features=source-steps for the watch-list join. The claim-to-claim projection (step 11, project-shared-value-edges) and the map layout (step 12) are proven by their shared steps; preparing them here as well would replace the graph or the layout the ring check reads, so the test leaves them out and relies on the shared tests. Image and CSV export are proven by export-an-image and export-data."
+        },
+        {
+            "id": "W128",
+            "name": "Healthcare Program Integrity Provider Networks",
+            "scope": "in scope",
+            "deliverable": "A ranked provider list, each flagged provider's neighborhood with supporting claims, and a referral package",
+            "data": "design/ui/studio/tool/files/providers.csv (new): 240 rows, columns id, type (clinic / lab / pharmacy / physician), region, billing (number); design/ui/studio/tool/files/patient-provider-claims.csv (new): 1,800 rows, columns patient, provider, year; planted: provider PRV-013 shares 40+ patients with 12 others (the high-sharing outlier) and two components of linked providers. The projected provider graph is built once into the project fixture providers.graphty.json (base open providers.csv, then the membership table joined as \"Edge between providers sharing patient\", Minimum shared 1).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "file": "providers.graphty.json",
+                        "holds": "providers.csv nodes + project-shared-value-edges result (shared-patient count as edge weight)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "appName": "Betweenness"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Score",
+                        "terms": [
+                            {
+                                "result": "Degree",
+                                "weight": 1
+                            },
+                            {
+                                "result": "Betweenness",
+                                "weight": 1
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "edges: shared count >= 5",
+                        "name": "Strong ties"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "PRV-013",
+                        "hops": 1,
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "Score"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-saved-project",
+                "run-an-algorithm",
+                "combine-results-into-a-score",
+                "add-a-filter-card",
+                "filter-to-a-neighborhood",
+                "bind-a-node-style-to-a-column",
+                "project-shared-value-edges",
+                "read-the-graph-overview",
+                "read-a-result-in-the-inspector",
+                "cancel-a-running-analysis",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Score anomalous providers and substructures against peers",
+                    "uiPath": "none",
+                    "check": "an anomaly score per provider",
+                    "status": "pending",
+                    "pendingReason": "missing capability anomaly-detection: no anomaly or outlier scoring in Analyze"
+                },
+                {
+                    "n": 10,
+                    "action": "Search for referral loops and prescriber-pharmacy patterns",
+                    "uiPath": "none",
+                    "check": "matches listed with counts",
+                    "status": "pending",
+                    "pendingReason": "shared step search-for-a-pattern is pending (pending: missing): Only Every route exists."
+                }
+            ],
+            "deliverableCheck": "Each projected edge's weight equals the number of patients its two providers share in the fixture; the Degree run's Top 10 (session.results.get(run)) lists PRV-013 first; Score exists on every node and equals the weighted sum graphty-element computes; the visible graph is PRV-013 and its 1-hop partners over edges with shared count >= 5; nodeLook color follows type and size never shrinks as Score grows; each visible node record carries billing, Degree and Score (the ranked list the export writes).",
+            "notes": "Combine into a score takes finished results only (combine-results-into-a-score status), so billing, a data column, cannot be a term: the prepared score combines Degree and Betweenness, and billing stays a column the inspector and export show beside it. Cancel of a heavy run (step 8) is proven by cancel-a-running-analysis. The projection itself is proven by project-shared-value-edges and baked into the fixture."
+        },
+        {
+            "id": "W129",
+            "name": "Inspect a Microsoft GraphRAG Index in Gephi",
+            "scope": "in scope",
+            "deliverable": "An annotated whole-graph picture colored by GraphRAG's own communities and sized by degree, with the list of noise hubs and the component size distribution",
+            "data": "design/ui/studio/tool/files/graphrag-index.graphml (new, written by a seeded builder script): a GraphRAG graph.graphml snapshot with 1,200 entity nodes (title, type ORGANIZATION / PERSON / GEO / EVENT, description, degree, community_level_0 with 8 values, community_level_1 with 30 values, community_report = the level-1 community's report title, text_unit_ids) and 1,900 undirected relationship edges (description, weight 1-10). Planted: the boilerplate hub \"THE COMPANY\" linked to 400 entities; 150 two-node islands; the label pair \"OPENAI\" / \"OpenAI\" as two nodes; cited entities E-0101, E-0102, E-0103 where E-0101 and E-0103 are joined by a 3-edge path through E-0207.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "graphrag-index.graphml",
+                        "format": "GraphML"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "community_level_1"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "appName": "Leiden"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "appName": "Force (ForceAtlas2)",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:OpenAI",
+                        "selection": ["the OpenAI node"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "find-a-node",
+                "read-the-graph-overview",
+                "show-the-legend",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Open the GraphRAG parquet tables directly (v1, v2, v3 names)",
+                    "uiPath": "none",
+                    "check": "entities, relationships and communities load as one graph",
+                    "status": "pending",
+                    "pendingReason": "missing capability graphrag-output-import: the app reads no Parquet"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend of GraphRAG communities",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend card shows the first 12 community_level_1 swatches with their colors plus the overflow line '18 more'; the community block from session.styles.legend() has swatches.length 12 and overflow.hidden 18 (12 + 18 = 30 distinct values). The legend shows at most 12 swatches per block.",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Collapse a community into one node",
+                    "uiPath": "none",
+                    "check": "the community becomes one node with summed edges",
+                    "status": "pending",
+                    "pendingReason": "shared step collapse-a-group is pending (pending: assistant only): Only the AI Assistant reaches group collapse (graphty-element's collapse); no form or menu does. The node menu's Collapse undoes a server Expand, not a grouping."
+                }
+            ],
+            "deliverableCheck": "counts equal 1,200 nodes and 1,900 edges; Degree Top 10 lists THE COMPANY first; node size grows with degree and color follows community_level_1 (30 colors); a finished Leiden run exists with its group layers; the force layout settled (session.layout.settle resolved) with seed 1; the Connected components result's group sizes include 150 groups of size 2; the selected OpenAI node's record carries type and description, and the OPENAI node is a separate node (the noise to list).",
+            "notes": "The overview read (step 3) is api-read: session.data.statistics({ scope: \"all\" }) supplies counts, mean degree and components. Parquet import and community collapse are pending."
+        },
+        {
+            "id": "W130",
+            "name": "Audit an LLM-Extracted Graph for Duplicates, Type Conflicts and Noise",
+            "scope": "in scope",
+            "deliverable": "A quality profile (counts by type, description coverage, components, top hubs), a reviewed merge and rejection log, and the cleaned graph",
+            "data": "design/ui/studio/tool/files/llm-entities.csv (new): 1,000 rows, columns title (the key), type (40 rows hold two types joined by \"|\", e.g. PERSON|ORGANIZATION), description (260 rows empty; every other description is distinct text), text_unit_ids; 25 titles occur twice differing only in case (\"Acme Corp\" / \"ACME CORP\"), and both rows of each pair carry a description. design/ui/studio/tool/files/llm-relationships.csv (new): 1,500 rows, columns source, target, description, weight; planted: the noise hub \"THE COMPANY\" with degree 300; 80 entities with no relationship (isolated); 60 two-node islands. Opened through the project fixture llm-extract.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "llm-entities.csv (Key title)",
+                        "edges": "llm-relationships.csv (From source, To target, Weight weight)",
+                        "directed": false,
+                        "via": "project fixture llm-extract.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "issue": "case variants of title",
+                        "fix": "the issue's Merge case code"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "llm-entities.csv (type column)",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "split-a-multi-value-column",
+                    "params": {
+                        "source": "llm-entities.csv",
+                        "column": "type",
+                        "join": "Node per type",
+                        "split": "|"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": "the 975 entity nodes (every llm-entities node after the merge; not the type nodes the split added)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "fix-a-data-issue",
+                "add-a-second-source",
+                "split-a-multi-value-column",
+                "select-nodes-on-the-canvas",
+                "read-the-graph-overview",
+                "read-a-result-in-the-inspector",
+                "add-a-filter-card",
+                "select-a-neighborhood",
+                "copy-a-methods-record",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Open GraphRAG parquet tables directly",
+                    "uiPath": "none",
+                    "check": "tables load as one graph",
+                    "status": "pending",
+                    "pendingReason": "missing capability graphrag-output-import: the app reads no Parquet"
+                },
+                {
+                    "n": 3,
+                    "action": "Read how many entities have a description",
+                    "uiPath": "With the 975 entities selected (prepared), inspector Values > Summary > the description row",
+                    "check": "the row reads \"715 of 975 have a value\" (740 non-empty descriptions less the 25 merged duplicates), equal to session.selection.statistics() for description and the selection size",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Detect duplicate candidate groups by fuzzy name and description",
+                    "uiPath": "none",
+                    "check": "candidate groups with scores",
+                    "status": "pending",
+                    "pendingReason": "missing capability entity-resolution-review: no fuzzy duplicate detection or candidate queue"
+                },
+                {
+                    "n": 10,
+                    "action": "Review a duplicate group side by side with neighbors and source chunks",
+                    "uiPath": "none",
+                    "check": "group members shown together with their neighbors",
+                    "status": "pending",
+                    "pendingReason": "shared step compare-networks-side-by-side is pending (pending: missing): Missing in the app and graphty-element."
+                },
+                {
+                    "n": 16,
+                    "action": "Export the cleaned graph as RDF",
+                    "uiPath": "none",
+                    "check": "Turtle file",
+                    "status": "pending",
+                    "pendingReason": "missing capability rdf-export: no RDF writer in the app"
+                }
+            ],
+            "deliverableCheck": "Quality profile through the API: session.data.statistics() gives counts and degree mean and median; the Degree run's Top 10 lists THE COMPANY first; the Connected components result has 60 groups of size 2 plus the isolated singletons; after Merge case, counts drop by 25 and session.data.issues() no longer lists the case pairs; the split made one type node per distinct type value linked to its entities; session.runs.get(degreeRun).record names the algorithm and parameters (the methods record copied for the log). The merge and rejection log is pending.",
+            "notes": "Runs with ?features=source-steps for the split. The coverage map's path for step 3 (Data place > Fields, \"<type>, N% have a value\") is not in the app: attributeRows in graphty/src/workspace/data-place/words.ts builds that text but nothing renders it. The working path is the selection Summary (graphty/src/workspace/inspector/NodeValues.tsx summaryRows), which says \"<k> of <n> have a value\" for a column whose values are all distinct; the fixture keeps descriptions distinct so the row reads that way. The isolated filter and the neighborhood selection of THE COMPANY are proven by their shared steps and left out of the prepare, because each would change the selection or the shown set the Summary reads."
+        },
+        {
+            "id": "W131",
+            "name": "Model, Load and Verify a Property-Graph Knowledge Graph",
+            "scope": "in scope",
+            "deliverable": "A loaded knowledge graph whose labels and relationship types match the intended model, with count changes since the last rebuild and the invalidated links kept out",
+            "data": "design/ui/studio/tool/files/kg-nodes.csv (new, Neo4j admin-import shape): 2,000 rows, columns id:ID, name, :LABEL (Person 800, Company 500, Product 400, Place 300); design/ui/studio/tool/files/kg-rels.csv (new): 3,500 rows, columns :START_ID, :END_ID, :TYPE (WORKS_AT, MAKES, LOCATED_IN, KNOWS); design/ui/studio/tool/files/kg-nodes-prev.csv and kg-rels-prev.csv (new): the last rebuild, 30 fewer Product nodes and 12 nodes present then but not now. Opened through the project fixture kg.graphty.json; the previous rebuild's node file is staged in the prepare.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "kg-nodes.csv (Neo4j admin-import variant)",
+                        "edges": "kg-rels.csv",
+                        "directed": true,
+                        "via": "project fixture kg.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:<one Person name>",
+                        "selection": ["that Person"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "label = Company",
+                        "name": "Companies"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "appName": "Force (ForceAtlas2)",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "kg-nodes-prev.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "find-a-node",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "add-a-second-source",
+                "read-the-data-page-preview",
+                "read-the-graph-overview",
+                "read-the-selection-summary",
+                "join-columns-onto-nodes",
+                "export-an-image",
+                "open-a-sample"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Draw the loaded schema as a meta-graph and compare it with the intended model",
+                    "uiPath": "none",
+                    "check": "one node per label, one edge per relationship type with counts, differences marked",
+                    "status": "pending",
+                    "pendingReason": "missing capability schema-meta-graph: no schema meta-graph view"
+                },
+                {
+                    "n": 6,
+                    "action": "Compare this rebuild with the last one in the join workspace",
+                    "uiPath": "Data place > Sources > the staged 'kg-nodes-prev' entry > Join > a card matching id to the graph's nodes, the merge join type > press B ('Before / After')",
+                    "check": "the Preview counts 12 nodes only in the previous rebuild and 30 new Product nodes, equal to session.data.editJoinReport(<staged key>, <the same choices>)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Re-apply the reviewers' invalidation list after the rebuild",
+                    "uiPath": "none",
+                    "check": "removed links that reappear are flagged",
+                    "status": "pending",
+                    "pendingReason": "missing capability entity-resolution-review: no saved invalidation or merge log that re-applies"
+                }
+            ],
+            "deliverableCheck": "counts equal 2,000 nodes and 3,500 edges, matching the source row totals (session.data.lastImport()); s.data.nodes() counted by label gives Person 800, Company 500, Product 400, Place 300; the Companies filter shows exactly 500 nodes; the found Person's record carries name and its label; the force layout settled; the walk's Before / After numbers equal the join report. The schema meta-graph and the re-applied invalidation list are pending.",
+            "notes": "Runs with ?features=source-steps. The preview (step 2) and overview (step 3) are api-read. Watching a Large sample load (step 12) is a second base open, so it is proven by open-a-sample's Large variant and not repeated here. There is no per-relationship-type count view."
+        },
+        {
+            "id": "W132",
+            "name": "Schema-Guided LLM Extraction into Neo4j",
+            "scope": "in scope",
+            "deliverable": "A checked extraction: off-schema labels and types listed with counts, every entity traceable to its source chunk, and the resolver merges listed",
+            "data": "Mock Neo4j lexical graph, no database: design/ui/studio/tool/files/mock-neo4j-lexical.json (new, seeded builder) is the server graph page.route() answers the neo4j source from. 1,000 nodes: 20 Document, 200 Chunk (text), 780 __Entity__ nodes labeled Person / Organization / Location, of which 12 carry the off-schema label Persn and 5 the label Thing; relationships FROM_DOCUMENT (Chunk to Document), FROM_CHUNK (__Entity__ to Chunk) and typed entity relationships WORKS_FOR / LOCATED_IN. The start query returns all 1,000 nodes (Limit 1,000). After \"resolution\" the mock serves a second answer with 9 entities merged away and 4 changed, for Refresh.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (n)-[r]->(m) RETURN n, r, m",
+                        "limit": 1000,
+                        "mock": "mock-neo4j-lexical.json"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "label (the node labels column the source writes)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "label in Person, Organization, Location, Persn, Thing",
+                        "name": "Entities"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Ada Novak",
+                        "selection": ["Ada Novak"]
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "Ada Novak",
+                        "direction": "out",
+                        "edgeTypes": ["FROM_CHUNK"],
+                        "depth": 1,
+                        "limit": 5
+                    }
+                },
+                {
+                    "sharedStep": "refresh-a-network-source",
+                    "params": {
+                        "serves": "the resolved answer"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "find-a-node",
+                "expand-a-node-from-a-network-source",
+                "refresh-a-network-source",
+                "read-the-graph-overview"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Show the legend of labels",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend lists every label, Persn and Thing included (session.styles.legend())",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "List labels and relationship types outside the declared schema with counts",
+                    "uiPath": "none",
+                    "check": "off-schema types listed with counts",
+                    "status": "pending",
+                    "pendingReason": "missing capability schema-meta-graph: no schema view or comparison with a declared schema"
+                },
+                {
+                    "n": 8,
+                    "action": "List which nodes each resolver merged",
+                    "uiPath": "none",
+                    "check": "a merge list per resolver",
+                    "status": "pending",
+                    "pendingReason": "missing capability node-merging: no merge log"
+                }
+            ],
+            "deliverableCheck": "Off-schema labels are visible as data: session.data.kinds() (or the label value counts from session.data.statistics / selection statistics) list Persn with 12 and Thing with 5; Ada Novak's FROM_CHUNK neighbor is a Chunk node whose text is on its record; after the prepared Refresh the receipt (session.data.loads() last entry) reports 9 removed and 4 changed and counts equal 991. The resolver merge list is pending.",
+            "notes": "Refresh needs the mock to switch answers between the load and the refresh (the route handler serves a counter). No container runs in CI; the shared load-from-a-network-source test proves the form."
+        },
+        {
+            "id": "W133",
+            "name": "Debug an Agent's Temporal Memory Graph",
+            "scope": "in scope",
+            "deliverable": "The fact timeline of an entity, the edge that invalidated a wrong fact and when, the source episode, and the set of facts the agent knew at time T",
+            "data": "design/ui/studio/tool/files/memory-nodes.csv (new): 150 rows, columns id, name, kind (entity / episode / community), content; design/ui/studio/tool/files/memory-facts.csv (new): 300 rows, columns from, to, fact, valid_at, invalid_at (empty while valid), created_at, expired_at, episode_id. Planted: entity Alice; fact F-1 \"Alice WORKS_AT Acme\" valid_at 2024-01-10, invalid_at 2024-06-01; fact F-2 \"Alice WORKS_AT Globex\" valid_at 2024-06-01 (open-ended); episode node E-0042 joined to Alice by a MENTIONS edge (valid_at 2024-01-10) and to Globex by a MENTIONS edge; T = 2024-03-01. Opened through the project fixture memory.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "memory-nodes.csv (Key id)",
+                        "edges": "memory-facts.csv (From from, To to)",
+                        "directed": true,
+                        "via": "project fixture memory.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:Alice",
+                        "selection": ["Alice"]
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "Alice",
+                        "target": "E-0042",
+                        "follow": "all",
+                        "note": "prepared before the filter and the window: a run reads the working graph"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "Alice",
+                        "hops": 1,
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": {
+                            "start": "valid_at",
+                            "end": "invalid_at"
+                        },
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-03-01",
+                            "to": "2024-03-01T23:59"
+                        },
+                        "outside": "hidden"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "edge",
+                        "condition": "invalid_at has a value",
+                        "set": {
+                            "edge.pattern": "dash"
+                        },
+                        "name": "Expired facts"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "find-a-node",
+                "find-a-path",
+                "filter-to-a-neighborhood",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "add-a-style-layer-with-a-condition",
+                "use-the-table-dock",
+                "inspect-a-node-or-edge"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "List Alice's facts ordered by valid time",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Edges tab > 'Records' Shown/All control > All > valid_at header > 'Sort ascending'",
+                    "check": "every one of Alice's facts is listed (the count equals her incident edges in session.data.edges()), the listed valid_at values never decrease, and F-1 (Acme) comes before F-2 (Globex)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Also require that the fact was recorded before T (second time axis)",
+                    "uiPath": "none",
+                    "check": "only facts valid at T and created before T show",
+                    "status": "pending",
+                    "pendingReason": "missing capability temporal-validity: no second time axis"
+                }
+            ],
+            "deliverableCheck": "At T = 2024-03-01 the shown edges are exactly the facts with valid_at <= T and (invalid_at empty or > T): F-1 shown, F-2 hidden (session.visibility.edges); F-1 is drawn dashed (edgeLook pattern) and F-2 is not; F-1's invalid_at equals F-2's valid_at (both edge records); the Shortest path run from Alice to E-0042 lists Alice, E-0042 in order (the MENTIONS edge). The second time axis (recorded before T) is pending.",
+            "notes": "The Table dock's open state is app state, so the walk opens it (Shift+T). The time field is set before the window; the neighborhood filter is set before the time field as in the workflow."
+        },
+        {
+            "id": "W134",
+            "name": "Review Ontology Structure and the Inferred Hierarchy",
+            "scope": "in scope",
+            "deliverable": "A checked class hierarchy with asserted and inferred parents told apart, a navigable large module, and an exported diagram of a chosen module",
+            "data": "design/ui/studio/tool/files/ontology-v2.obo (new, shared with W135): 60 [Term] frames of one small ontology with is_a and relationship: part_of clauses (relation column), a 6-level hierarchy, root T:0001; 8 is_a clauses carry the qualifier {is_inferred=\"true\"}; class T:0042 has two parents. Chosen over the Gene Ontology slim sample, whose 62 arcs among 140 terms leave most classes unconnected.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "ontology-v2.obo",
+                        "format": "OBO"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "BT"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:T:0042",
+                        "selection": ["T:0042"]
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "T:0042",
+                        "hops": 10,
+                        "follow": "out"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "edges: relation = is_a",
+                        "name": "is_a only"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.pattern",
+                        "column": "relation"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "apply-a-layout",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "add-a-filter-card",
+                "bind-an-edge-style-to-a-column",
+                "open-a-sample",
+                "read-the-graph-overview",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Open an OWL ontology in Turtle, OWL Functional or RDF/XML",
+                    "uiPath": "none",
+                    "check": "classes and subclass links load",
+                    "status": "pending",
+                    "pendingReason": "missing capability rdf-import: RDF files cannot be opened; only a live SPARQL endpoint"
+                },
+                {
+                    "n": 7,
+                    "action": "Center the found class with rings by distance",
+                    "uiPath": "Canvas toolbar 'Layout' > 'Rings around a node' (T:0042 is selected) > Apply",
+                    "check": "session.layout.id is 'radial' and its options root is 'T:0042'; every other node's distance from T:0042's position is positive and never smaller for a node with a larger hop distance from T:0042, with hops counted by the element's BFS or shortest path over all edges of the graph the layout reads (not only the shown subset)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Compare the asserted and inferred hierarchies and mark moved classes",
+                    "uiPath": "none",
+                    "check": "moved, added and removed parents marked",
+                    "status": "pending",
+                    "pendingReason": "shared step diff-two-graph-versions is pending (pending: element-only): graphty-element has a compare join the app never reaches."
+                },
+                {
+                    "n": 11,
+                    "action": "Collapse and expand subtrees of a large module",
+                    "uiPath": "none",
+                    "check": "a subtree becomes one node and back",
+                    "status": "pending",
+                    "pendingReason": "shared step collapse-a-group is pending (pending: assistant only): Only the AI Assistant reaches group collapse (graphty-element's collapse); no form or menu does. The node menu's Collapse undoes a server Expand, not a grouping."
+                }
+            ],
+            "deliverableCheck": "Before the walk, the Layered BT drawing puts every parent above each child along every is_a and part_of edge and each class once (counts equal 60 terms); the visible nodes are T:0042 and its ancestors only; the is_a only card hides every part_of edge (session.visibility.summary); edgeLook(\"edge.pattern\") differs between is_a and part_of. Asserted versus inferred cannot be styled: the importer keeps qualifiers in a json qualifiers column a style cannot bind, and the version diff and subtree collapse are pending.",
+            "notes": "The workflow opens an ontology from the samples (open-a-sample, Gene Ontology slim); the test opens a fixture with a real hierarchy instead. Rings around a node is kept in the walk because it reads the selection the find made and the second layout replaces the first; applying it through the UI is the order the workflow means. OWL and Turtle import are pending (no RDF file reader)."
+        },
+        {
+            "id": "W135",
+            "name": "Review an Ontology Release with ODK and ROBOT",
+            "scope": "in scope",
+            "deliverable": "A reviewed release: every moved subtree and new second parent seen, every QC ERROR located on its class, and a review report",
+            "data": "design/ui/studio/tool/files/ontology-v1.obo and design/ui/studio/tool/files/ontology-v2.obo (new; v2 shared with W134): 60 terms each; in v2 the subtree under T:0030 (5 classes) moved from parent T:0010 to T:0011, T:0042 gained a second parent, and T:0050's name changed; design/ui/studio/tool/files/sssom-mappings.tsv (new): 20 SSSOM rows (subject_id, predicate_id, object_id, confidence) between ontology-v1 terms and a second vocabulary V:, with 4 \"#\" metadata lines on top.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "ontology-v1.obo",
+                        "format": "OBO"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "ontology-v2.obo",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "BT"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "relation"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:T:0030",
+                        "selection": ["T:0030"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "add-a-second-source",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "find-a-node",
+                "join-columns-onto-nodes",
+                "load-tables-with-column-roles",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Compare the new release with the old one in the join workspace",
+                    "uiPath": "Data place > Sources > the staged 'ontology-v2' entry > Join > a card matching id to the graph's nodes, the merge join type > press B ('Before / After')",
+                    "check": "the Preview reports 0 new and 0 removed terms and 1 Values differ (T:0050's name), equal to session.data.editJoinReport(<staged key>, <the same choices>); moved parents are not reported (the pending diff)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Mark moved subtrees and new second parents",
+                    "uiPath": "none",
+                    "check": "moved and reparented classes marked",
+                    "status": "pending",
+                    "pendingReason": "shared step diff-two-graph-versions is pending (pending: element-only): graphty-element has a compare join the app never reaches."
+                },
+                {
+                    "n": 4,
+                    "action": "Read the ROBOT QC report and place each ERROR on its class",
+                    "uiPath": "none",
+                    "check": "classes colored by severity",
+                    "status": "pending",
+                    "pendingReason": "missing capability validation-report-overlay: no QC report reader; a TSV joined as a source is the nearest workaround"
+                },
+                {
+                    "n": 6,
+                    "action": "Show the legend of relations",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend lists is_a and part_of (session.styles.legend())",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "counts equal 60 terms; the Layered BT drawing keeps parents above children; edge colors differ per relation; T:0030 is selected for review; the walk's Before / After facts equal the join report. Moved subtrees, the ROBOT QC overlay and the second-parent marks are pending, so the review deliverable is only partly checkable. The SSSOM two-column view (steps 8 and 9) needs its own base open and is proven by load-tables-with-column-roles and apply-a-layout's Two columns variant.",
+            "notes": "Runs with ?features=source-steps. The join compares node values only; an edge or parent change is compared nowhere in the app (graphty-element's compare join is never offered)."
+        },
+        {
+            "id": "W136",
+            "name": "Maintain a SKOS Taxonomy",
+            "scope": "in scope",
+            "deliverable": "A checked taxonomy (orphans, disconnected clusters, broader cycles and missing labels listed and located), changes since the last version, and the published export",
+            "data": "design/ui/studio/tool/files/skos-concepts.csv (new): 500 rows, columns id, prefLabel_en, prefLabel_de (empty on 37 rows; every German label distinct); design/ui/studio/tool/files/skos-relations.csv (new): 560 rows, columns from, to, kind (broader / related); planted: one broader cycle C-0100 > C-0101 > C-0100; two orphan concepts C-0498, C-0499 with no relations; a second cluster of 12 concepts disconnected from the main tree; one broader row to C-9999, which no concept row names. Opened through the project fixture skos.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "skos-concepts.csv (Key id)",
+                        "edges": "skos-relations.csv (From from, To to)",
+                        "directed": true,
+                        "unmatchedEnds": "Leave out",
+                        "via": "project fixture skos.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "BT"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components",
+                        "params": {
+                            "strength": "strong"
+                        },
+                        "note": "strong components on the directed broader edges (UI label Connected > Both directions); the cycle is a piece of size 2"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.pattern",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "C-0100",
+                        "selection": ["C-0100"]
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": "all 500 concept nodes"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "bind-an-edge-style-to-a-column",
+                "find-a-node",
+                "select-nodes-on-the-canvas",
+                "fix-a-data-issue",
+                "add-a-filter-card",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Open a SKOS file in Turtle or RDF/XML",
+                    "uiPath": "none",
+                    "check": "concepts load",
+                    "status": "pending",
+                    "pendingReason": "missing capability rdf-import: RDF files cannot be opened"
+                },
+                {
+                    "n": 8,
+                    "action": "Read how many concepts have a German label",
+                    "uiPath": "With every node selected (prepared), inspector Values > Summary > the prefLabel_de row",
+                    "check": "the row reads \"463 of 500 have a value\" (equal to session.selection.statistics() for prefLabel_de and the selection size)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 11,
+                    "action": "Show added, removed and moved concepts since the last version",
+                    "uiPath": "none",
+                    "check": "change marks per concept",
+                    "status": "pending",
+                    "pendingReason": "shared step diff-two-graph-versions is pending (pending: element-only): graphty-element has a compare join the app never reaches."
+                },
+                {
+                    "n": 13,
+                    "action": "Export as SKOS RDF",
+                    "uiPath": "none",
+                    "check": "Turtle file",
+                    "status": "pending",
+                    "pendingReason": "missing capability rdf-export: no RDF writer"
+                }
+            ],
+            "deliverableCheck": "session.data.issues() (or the source's leftOut list) names the unknown end C-9999 with count 1; the plain Connected components result has 2 groups larger than 1 plus the orphans; the Both directions run has exactly one group of size 2 (C-0100, C-0101); exactly C-0498 and C-0499 have degree 0 (what the Isolated card keeps); edge patterns differ between broader and related; s.data.nodes() lists all 500 concepts (the CSV export). The version diff and SKOS RDF in and out are pending.",
+            "notes": "The coverage map's Fields path for step 8 (\"N% have a value\") is not rendered anywhere in the app (see W130); the selection Summary is the working path. The Isolated filter card is proven by add-a-filter-card and left out of the prepare so the Summary counts all 500."
+        },
+        {
+            "id": "W137",
+            "name": "Find Root Causes of SHACL Violations",
+            "scope": "in scope",
+            "deliverable": "Fewer than ten violation groups, each with a named cause and located on its class and shape",
+            "data": "Mock SPARQL endpoint, no triple store: page.route() answers the sparql network source's CONSTRUCT request with design/ui/studio/tool/files/mock-sparql-classes.nt (new, seeded builder): 6 classes in an rdfs:subClassOf hierarchy (Thing > Agent > Person, Organization; Thing > Place > City) and 120 instances with rdf:type and 3 literal properties each. design/ui/studio/tool/files/shacl-violations.csv (new): 45 rows, columns focus_node, shape, path, severity (Violation 30 / Warning 10 / Info 5), class; 30 Violation rows fall on 2 shapes and 2 classes (the root causes).",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "sparql (confirm with session.data.listSources())",
+                        "query": "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+                        "limit": 2000,
+                        "mock": "mock-sparql-classes.nt"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "shacl-violations.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "source": "shacl-violations.csv",
+                        "key": "focus_node = node id",
+                        "type": "fields onto nodes"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "severity"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "= severity == Violation",
+                        "selection": "every node with severity Violation"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "appName": "Layered",
+                        "options": {
+                            "rankdir": "BT"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "add-a-second-source",
+                "join-columns-onto-nodes",
+                "bind-a-node-style-to-a-column",
+                "find-a-node",
+                "apply-a-layout",
+                "read-the-selection-summary",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Read the SHACL validation report and color focus nodes by violation",
+                    "uiPath": "none",
+                    "check": "focus nodes colored by severity, counts per class",
+                    "status": "pending",
+                    "pendingReason": "missing capability validation-report-overlay: no SHACL report reader"
+                },
+                {
+                    "n": 4,
+                    "action": "Show the legend of severities",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend lists Violation, Warning and Info",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Read violation counts per class and shape for the selection",
+                    "uiPath": "inspector Values > Summary for the prepared selection of Violation nodes: the shape and class rows",
+                    "check": "the shape row lists the 2 shapes with their counts and the class row the 2 classes, equal to session.selection.statistics(); the Summary's node count is 30",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Group equivalent violations and cluster focus nodes by violation profile",
+                    "uiPath": "none",
+                    "check": "violation groups with counts",
+                    "status": "pending",
+                    "pendingReason": "missing capability computed-attributes: no per-group aggregation into a column"
+                }
+            ],
+            "deliverableCheck": "Focus nodes carry severity, shape and path from the join (matched count 45 from session.data.matchCounts); the selection equals the 30 Violation focus nodes; the walk's Summary locates them on 2 shapes and 2 classes, which is the \"fewer than ten groups with a named cause\" the workflow wants, read from the data rather than computed. The SHACL report reader and the violation grouping are pending.",
+            "notes": "Runs with ?features=source-steps. The selection Summary is kept in the walk because the per-class and per-shape counts are the analyst's deliverable. Report export is proven by export-a-report."
+        },
+        {
+            "id": "W138",
+            "name": "Explore Around a Resource While Writing a Query",
+            "scope": "in scope",
+            "deliverable": "A readable neighborhood of a seed resource built by controlled expansions, its literals visible, and a screenshot for the ticket",
+            "data": "Mock SPARQL endpoint: page.route() answers the sparql source from design/ui/studio/tool/files/mock-sparql-resource.nt (new): the seed resource ex:Ada (rdfs:label \"Ada Lovelace\"@en, \"Ada Lovelace\"@de) with 60 neighbors over 4 predicates (ex:knows 25, ex:wrote 15, ex:influenced 12, ex:memberOf 8), each neighbor with a label and a type; the start CONSTRUCT returns ex:Ada and 10 of its ex:knows neighbors; expand requests return the asked predicate's neighbors up to the limit. Expand on double-click ticked.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "sparql (confirm with session.data.listSources())",
+                        "query": "CONSTRUCT around ex:Ada, 10 neighbors",
+                        "limit": 100,
+                        "expandOnDoubleClick": true,
+                        "mock": "mock-sparql-resource.nt"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Ada Lovelace",
+                        "selection": ["ex:Ada"]
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "ex:Ada",
+                        "depth": 1,
+                        "edgeTypes": ["ex:wrote"],
+                        "limit": 20
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "column": "label"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.label",
+                        "column": "predicate"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "ex:Ada",
+                        "hops": 2,
+                        "follow": "all"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "find-a-node",
+                "expand-a-node-from-a-network-source",
+                "add-a-tooltip",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "filter-to-a-neighborhood",
+                "inspect-a-node-or-edge",
+                "show-the-legend",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Rest the pointer on a neighbor to preview its label",
+                    "uiPath": "Listen for 'graphty-node-hover' on the graphty-element, then move the real pointer over one ex:wrote neighbor (nodeScreenPosition)",
+                    "check": "a graphty-node-hover event arrives for that node and its detail.tooltip equals its label (the words the tooltip draws); session.selection.hovered is that node",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Show the legend of types",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend lists the neighbors' types",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "After the prepared expand counts grew by 15 (all ex:wrote neighbors, under the limit 20) and every new edge's predicate is ex:wrote; the node menu on ex:Ada names the rest as \"Expand... (+35 on the server)\"; ex:Ada's record carries its literal labels; edgeLook(\"edge.label\") equals each edge's predicate; the filter shows ex:Ada's 2-hop neighborhood (chip N of M equals session.visibility.summary).",
+            "notes": "The \"+N on the server\" count is the Expand... menu item label (\"Expand... (+N on the server)\", graphty/src/workspace/server/commands.ts), not a tooltip; per-predicate counts do not exist. The screenshot for the ticket is proven by export-an-image."
+        },
+        {
+            "id": "W139",
+            "name": "Query Wikidata and View the Result as a Graph",
+            "scope": "in scope",
+            "deliverable": "A graph view of a saved query result with chosen node and edge columns, reopenable by a colleague from a file",
+            "data": "design/ui/studio/tool/files/wikidata-select.csv (new): a saved SPARQL SELECT result, 120 rows, columns item, itemLabel, linkTo, linkToLabel, rgb, size (number), edgeLabel; 85 distinct items; directed item to linkTo.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "edges": "wikidata-select.csv (From item, To linkTo)",
+                        "directed": true,
+                        "via": "Open a file, then draft.load with the From / To mapping"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.label",
+                        "column": "itemLabel"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "size"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.label",
+                        "column": "edgeLabel"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "appName": "Force (ForceAtlas2)",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "size >= 10",
+                        "name": "Big items"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "column": "itemLabel"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Overview"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "add-a-filter-card",
+                "add-a-tooltip",
+                "save-and-open-a-camera-view",
+                "read-the-data-page-preview",
+                "save-and-reopen-a-project",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Open a saved SELECT JSON result",
+                    "uiPath": "none",
+                    "check": "items load as nodes",
+                    "status": "pending",
+                    "pendingReason": "missing capability query-result-import: saved SPARQL JSON results cannot be opened"
+                },
+                {
+                    "n": 8,
+                    "action": "Rest the pointer on a node to preview it",
+                    "uiPath": "Listen for 'graphty-node-hover' on the graphty-element, then move the real pointer over a shown node (nodeScreenPosition)",
+                    "check": "a graphty-node-hover event arrives for that node and its detail.tooltip equals its itemLabel (the words the tooltip draws); session.selection.hovered is that node",
+                    "status": "runnable"
+                },
+                {
+                    "n": 11,
+                    "action": "Share the view as a link",
+                    "uiPath": "none",
+                    "check": "a link opens the same view",
+                    "status": "pending",
+                    "pendingReason": "missing capability deep-links: the app reads no link that opens a view"
+                }
+            ],
+            "deliverableCheck": "Reopenable by a colleague: const saved = await s.project.save({ format: 1 }); then open that text with the base open (open-a-saved-project) in a fresh page and check counts (85 items, 120 edges), session.styles.list() layer names and bindings, session.visibility.conditions (Big items) and session.views (Overview) equal what was saved; node labels equal itemLabel and edge labels equal edgeLabel after the reopen.",
+            "notes": "Opening a saved SELECT JSON and a deep link to the view are pending. Choosing columns on the Data page (step 3) is the read-the-data-page-preview step (api-read)."
+        },
+        {
+            "id": "W140",
+            "name": "Build and Mine a Biomedical Knowledge Graph",
+            "scope": "in scope",
+            "deliverable": "A merged, counted biomedical graph and, for top predicted compound-disease links, their supporting typed paths drawn and highlighted",
+            "data": "design/ui/studio/tool/files/kgx-nodes.tsv (new, a Hetionet subset): 2,400 rows, columns id, category (pipe-separated, e.g. biolink:Gene|biolink:Protein), name; categories Compound 300, Gene 1,800, Disease 300. design/ui/studio/tool/files/kgx-edges.tsv (new): 9,000 rows, columns subject, predicate (binds, associates, treats, interacts_with), object, primary_knowledge_source, predicated (true on 40 imported predicted rows); planted: compound CHEBI:1 and disease DOID:1 joined by Compound-binds-Gene-associates-Disease paths of length 2 and 3; 3 subjects name no node and 5 edges repeat. Opened through the project fixture kgx.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "nodes": "kgx-nodes.tsv (Key id)",
+                        "edges": "kgx-edges.tsv (From subject, To object)",
+                        "directed": true,
+                        "via": "project fixture kgx.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "kgx-nodes.tsv (category column)",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "split-a-multi-value-column",
+                    "params": {
+                        "source": "kgx-nodes.tsv",
+                        "column": "category",
+                        "join": "Node per category",
+                        "split": "|"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "issue": "unknown ends and repeated edges",
+                        "fix": "each issue's offered fix code"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:CHEBI:1",
+                        "selection": ["CHEBI:1"]
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "CHEBI:1",
+                        "target": "DOID:1",
+                        "follow": "out"
+                    }
+                },
+                {
+                    "sharedStep": "find-every-route",
+                    "params": {
+                        "source": "CHEBI:1",
+                        "target": "DOID:1",
+                        "maxLength": 3
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "link-prediction",
+                        "appName": "Link prediction",
+                        "params": {
+                            "method": "Adamic-Adar",
+                            "pairs": 20
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "edge",
+                        "condition": "predicted = true",
+                        "set": {
+                            "edge.pattern": "dash"
+                        },
+                        "name": "Predicted"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "category"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "split-a-multi-value-column",
+                "fix-a-data-issue",
+                "find-a-node",
+                "find-a-path",
+                "find-every-route",
+                "run-an-algorithm",
+                "add-a-style-layer-with-a-condition",
+                "bind-a-node-style-to-a-column",
+                "read-the-selection-summary",
+                "copy-a-methods-record",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Search typed metapaths (Compound-binds-Gene-associates-Disease) with per-pattern counts",
+                    "uiPath": "none",
+                    "check": "paths matching the type sequence with a count",
+                    "status": "pending",
+                    "pendingReason": "missing capability metapath-search: Every route cannot restrict paths to a type sequence"
+                },
+                {
+                    "n": 11,
+                    "action": "Show the legend of categories",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend lists the categories and the link prediction's \"In a pair\" entry (session.styles.legend())",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "s.data.nodes() counted by category gives the category value counts (what the Summary of a select-all shows); the split made one category node per distinct value; the Shortest path run lists CHEBI:1 ... DOID:1 in order and its length is 2; the Every route run counts every route up to length 3 between them, equal to graphty-element's all-paths result; the Link prediction run has 20 pairs with scores (its record, the text Copy as TSV writes); predicted=true edges are drawn dashed and only they. Metapath search by type sequence is pending.",
+            "notes": "Runs with ?features=source-steps for the split. Counting per category through a select-all Summary is read-the-selection-summary (api-read); the prepare does not select all, because the find and the path runs replace the selection. Image export is proven by export-an-image."
+        },
+        {
+            "id": "W141",
+            "name": "Trace a Wrong GraphRAG Answer to Its Cause",
+            "scope": "in scope",
+            "deliverable": "The cited subgraph with its communities and source chunks, and the query labeled extraction, summarization or retrieval fault with evidence",
+            "data": "design/ui/studio/tool/files/graphrag-index.graphml (new, written by a seeded builder script): a GraphRAG graph.graphml snapshot with 1,200 entity nodes (title, type ORGANIZATION / PERSON / GEO / EVENT, description, degree, community_level_0 with 8 values, community_level_1 with 30 values, community_report = the level-1 community's report title, text_unit_ids) and 1,900 undirected relationship edges (description, weight 1-10). Planted: the boilerplate hub \"THE COMPANY\" linked to 400 entities; 150 two-node islands; the label pair \"OPENAI\" / \"OpenAI\" as two nodes; cited entities E-0101, E-0102, E-0103 where E-0101 and E-0103 are joined by a 3-edge path through E-0207.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "graphrag-index.graphml",
+                        "format": "GraphML"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "regex:^(E-0101|E-0102|E-0103)$",
+                        "selection": ["E-0101", "E-0102", "E-0103"]
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "nodes": ["E-0101", "E-0102", "E-0103"],
+                        "hops": 1,
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "E-0101",
+                        "target": "E-0103",
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "community_level_1"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "column": "community_report"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "appName": "Louvain"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Retrieval fault: the cited path skips the source chunk",
+                        "tags": ["retrieval"],
+                        "targets": [
+                            {
+                                "graph": true
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "find-a-path",
+                "bind-a-node-style-to-a-column",
+                "add-a-tooltip",
+                "run-an-algorithm",
+                "add-a-note",
+                "read-a-result-in-the-inspector",
+                "inspect-a-node-or-edge",
+                "copy-a-methods-record"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Read a cited entity's community report on hover",
+                    "uiPath": "Listen for 'graphty-node-hover' on the graphty-element, then move the real pointer over E-0101 (nodeScreenPosition)",
+                    "check": "a graphty-node-hover event arrives for E-0101 and its detail.tooltip equals its community_report (the words the tooltip draws); session.selection.hovered is E-0101",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "The visible graph is the three cited entities and their 1-hop neighbors; the Shortest path run lists E-0101, E-0207, ..., E-0103 in order (3 edges); colors follow community_level_1; the Louvain run's groups have sizes and members (session.results.get(run)) and its record names the algorithm and seed (the methods record); each cited entity's record carries text_unit_ids; the graph note is tagged retrieval.",
+            "notes": "Profiling a community in the inspector (step 6) is read-a-result-in-the-inspector, an api-read step here. Chunk text is reachable only when chunks are nodes, which the GraphML snapshot does not make."
+        },
+        {
+            "id": "W142",
+            "name": "Search Phrase to Saved Scene in a Graph Database Explorer",
+            "scope": "in scope",
+            "deliverable": "A saved scene a colleague can reopen with the same nodes, styles and filters, plus PNG and CSV exports",
+            "data": "Mock Neo4j bank graph, no database: a seeded builder script writes design/ui/studio/tool/files/mock-neo4j-bank.json, the server-side graph the mock answers from, and Playwright page.route() answers the neo4j network source's HTTPS query endpoint from it (prepare phase only). Server graph: 15 Person nodes (name, kind \"Person\"), 570 Account nodes (number, kind \"Account\", opened ISO date), 15 Company nodes (name, kind \"Company\"); 1,180 relationships OWNS (Person to Account), DIRECTOR_OF (Person to Company) and TRANSFERRED (Account to Account, amount number, date ISO 2024-01-01..2024-12-31). Planted: the hub account ACC-HUB with 520 TRANSFERRED relationships; the person \"Dana Reyes\" owning ACC-0001 and ACC-0002; ACC-0001 has one TRANSFERRED relationship to ACC-HUB, so the start query MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m draws ACC-HUB (but none of its other neighbors) among its 40 nodes and 55 relationships; 4 TRANSFERRED pairs carry 2-3 parallel transfers. Expand requests are answered with the asked node's neighbors from the same server graph, so \"+N on the server\" equals the node's server degree minus what is drawn. A second table design/ui/studio/tool/files/neo4j-transfers.csv (new): 30 TRANSFERRED rows (from, to, amount, date) among the drawn accounts, 4 pairs repeated, for the per-pair fold.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m",
+                        "limit": 100,
+                        "expandOnDoubleClick": true,
+                        "mock": "mock-neo4j-bank.json"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Dana Reyes",
+                        "selection": ["Dana Reyes"]
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "ACC-0001",
+                        "edgeTypes": ["TRANSFERRED"],
+                        "depth": 1,
+                        "limit": 25
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "ACC-0001",
+                        "target": "ACC-0002",
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "edges: amount 500..50000",
+                        "name": "Mid amounts"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": {
+                            "start": "date"
+                        },
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-01-01",
+                            "to": "2024-06-30"
+                        },
+                        "step": "1 month",
+                        "stepBy": 1
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "appName": "PageRank"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "PageRank result"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "neo4j-transfers.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "join-an-edge-table",
+                    "params": {
+                        "table": "neo4j-transfers.csv",
+                        "from_": "from",
+                        "to": "to",
+                        "edges": "per pair",
+                        "aggregate": {
+                            "rows": "Count",
+                            "amount": "Sum"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "appName": "Force (ForceAtlas2)",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "hover-a-node",
+                    "params": {
+                        "node": "Dana Reyes",
+                        "note": "prepared last: a later real pointer move replaces it"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "find-a-node",
+                "expand-a-node-from-a-network-source",
+                "find-a-path",
+                "add-a-filter-card",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "add-a-second-source",
+                "join-an-edge-table",
+                "apply-a-layout",
+                "hover-a-node",
+                "inspect-a-node-or-edge",
+                "read-a-result-in-the-inspector",
+                "refresh-a-network-source",
+                "save-and-reopen-a-project",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Run a saved, parameterized search phrase",
+                    "uiPath": "none",
+                    "check": "the phrase's typed inputs are filled and the result lands in the scene",
+                    "status": "pending",
+                    "pendingReason": "missing capability parameterized-saved-searches: no templates with typed inputs"
+                },
+                {
+                    "n": 7,
+                    "action": "Reveal relationships among nodes already shown",
+                    "uiPath": "none",
+                    "check": "edges among drawn nodes are added",
+                    "status": "pending",
+                    "pendingReason": "missing capability reveal-relationships: no command fetches only relationships among shown nodes"
+                },
+                {
+                    "n": 20,
+                    "action": "Send a deep link that opens the scene",
+                    "uiPath": "none",
+                    "check": "a link reopens the scene",
+                    "status": "pending",
+                    "pendingReason": "missing capability deep-links: the app reads no such link"
+                }
+            ],
+            "deliverableCheck": "Saved scene: const saved = await s.project.save({ format: 1 }); open it again (open-a-saved-project) and check counts, session.styles.list(), session.visibility.conditions (Mid amounts) and the time window equal what was saved. Before saving: counts are at most the Limit plus the expand's 25; the source row is marked capped (session.data.sources() reports the load as over its limit; the Sources row reads \"capped\"); the Hovered layer counts 1; the PageRank run's scope (session.runs.get(id).scope) names what was showing when it ran; each transfers pair edge's count equals its row count; s.data.nodes({ scope: \"visible\" }) is the CSV the Shown export writes.",
+            "notes": "Runs with ?features=source-steps for the transfers fold. Every step is shared, so the test walks nothing but pending steps stay listed. Saved parameterized searches, Reveal relationships and deep links are pending."
+        },
+        {
+            "id": "W143",
+            "name": "Search, Expand and Investigate with Supernode Safeguards",
+            "scope": "in scope",
+            "deliverable": "A saved investigation (notes, filters, parameters) of a ring found from a flagged client within half an hour, with exported data and images",
+            "data": "Mock Neo4j bank graph, no database: a seeded builder script writes design/ui/studio/tool/files/mock-neo4j-bank.json, the server-side graph the mock answers from, and Playwright page.route() answers the neo4j network source's HTTPS query endpoint from it (prepare phase only). Server graph: 15 Person nodes (name, kind \"Person\"), 570 Account nodes (number, kind \"Account\", opened ISO date), 15 Company nodes (name, kind \"Company\"); 1,180 relationships OWNS (Person to Account), DIRECTOR_OF (Person to Company) and TRANSFERRED (Account to Account, amount number, date ISO 2024-01-01..2024-12-31). Planted: the hub account ACC-HUB with 520 TRANSFERRED relationships; the person \"Dana Reyes\" owning ACC-0001 and ACC-0002; ACC-0001 has one TRANSFERRED relationship to ACC-HUB, so the start query MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m draws ACC-HUB (but none of its other neighbors) among its 40 nodes and 55 relationships; 4 TRANSFERRED pairs carry 2-3 parallel transfers. Expand requests are answered with the asked node's neighbors from the same server graph, so \"+N on the server\" equals the node's server degree minus what is drawn. Plus design/ui/studio/tool/files/neo4j-transfers.csv (as in W142) for the per-pair sum.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m",
+                        "limit": 100,
+                        "expandOnDoubleClick": true,
+                        "mock": "mock-neo4j-bank.json"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Dana Reyes",
+                        "selection": ["Dana Reyes"]
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "ACC-HUB",
+                        "edgeTypes": ["TRANSFERRED"],
+                        "direction": "out",
+                        "depth": 1,
+                        "limit": 50
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "kind = Account and Degree result <= 20",
+                        "name": "Accounts, no hubs"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": {
+                            "start": "date"
+                        },
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-01-01",
+                            "to": "2024-09-30"
+                        },
+                        "outside": "hidden"
+                    }
+                },
+                {
+                    "sharedStep": "find-every-route",
+                    "params": {
+                        "source": "ACC-0001",
+                        "target": "ACC-0002",
+                        "maxLength": 4
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "neo4j-transfers.csv",
+                        "staged": true,
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "join-an-edge-table",
+                    "params": {
+                        "table": "neo4j-transfers.csv",
+                        "from_": "from",
+                        "to": "to",
+                        "edges": "per pair",
+                        "aggregate": {
+                            "amount": "Sum"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Ring around Dana Reyes: ACC-0001 and ACC-0002 cycle funds",
+                        "tags": ["ring"],
+                        "targets": [
+                            {
+                                "node": "Dana Reyes"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Ring"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "find-a-node",
+                "expand-a-node-from-a-network-source",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "find-every-route",
+                "add-a-second-source",
+                "join-an-edge-table",
+                "bind-a-node-style-to-a-column",
+                "add-a-note",
+                "save-and-open-a-camera-view",
+                "save-and-reopen-a-project",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Ask before expanding a node above a hub threshold",
+                    "uiPath": "none",
+                    "check": "a hub over the threshold opens a selective dialog instead of expanding",
+                    "status": "pending",
+                    "pendingReason": "missing capability supernode-safeguards: no hub threshold; double-click expand is not stopped for hubs"
+                },
+                {
+                    "n": 6,
+                    "action": "Run a template with typed inputs",
+                    "uiPath": "none",
+                    "check": "template result lands in the scene",
+                    "status": "pending",
+                    "pendingReason": "missing capability parameterized-saved-searches: no templates"
+                }
+            ],
+            "deliverableCheck": "Saved investigation: save with s.project.save({ format: 1 }) and reopen (open-a-saved-project); the notes, the Accounts, no hubs filter, the time window, the Ring camera and the runs equal what was saved. Before saving: the expand added at most 50 of ACC-HUB's 520 neighbors and the Expand... item on ACC-HUB says \"+N on the server\" with N = 520 - drawn; Every route lists every simple route of length <= 4 between ACC-0001 and ACC-0002; each pair's summed amount equals its rows' sum.",
+            "notes": "Runs with ?features=source-steps. The hub threshold question before expanding, templates with typed inputs and reveal-relationships are pending. Data and image export are proven by export-data and export-an-image."
+        },
+        {
+            "id": "W144",
+            "name": "Debugging a Graph Data Model and Query in a Database Console",
+            "scope": "in scope",
+            "deliverable": "A query whose returned rows and drawn nodes the developer can account for, and any label or relationship type missing from the database found against the model",
+            "data": "Mock Neo4j bank graph, no database: a seeded builder script writes design/ui/studio/tool/files/mock-neo4j-bank.json, the server-side graph the mock answers from, and Playwright page.route() answers the neo4j network source's HTTPS query endpoint from it (prepare phase only). Server graph: 15 Person nodes (name, kind \"Person\"), 570 Account nodes (number, kind \"Account\", opened ISO date), 15 Company nodes (name, kind \"Company\"); 1,180 relationships OWNS (Person to Account), DIRECTOR_OF (Person to Company) and TRANSFERRED (Account to Account, amount number, date ISO 2024-01-01..2024-12-31). Planted: the hub account ACC-HUB with 520 TRANSFERRED relationships; the person \"Dana Reyes\" owning ACC-0001 and ACC-0002; ACC-0001 has one TRANSFERRED relationship to ACC-HUB, so the start query MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m draws ACC-HUB (but none of its other neighbors) among its 40 nodes and 55 relationships; 4 TRANSFERRED pairs carry 2-3 parallel transfers. Expand requests are answered with the asked node's neighbors from the same server graph, so \"+N on the server\" equals the node's server degree minus what is drawn.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m",
+                        "limit": 25,
+                        "expandOnDoubleClick": true,
+                        "mock": "mock-neo4j-bank.json"
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "ACC-0001",
+                        "depth": 1,
+                        "limit": 25
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "expand-a-node-from-a-network-source",
+                "use-the-table-dock",
+                "read-the-graph-overview",
+                "inspect-a-node-or-edge",
+                "open-a-sample",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Draw the intended model before loading",
+                    "uiPath": "none",
+                    "check": "a model of labels and types",
+                    "status": "pending",
+                    "pendingReason": "missing capability schema-meta-graph: no model authoring"
+                },
+                {
+                    "n": 3,
+                    "action": "Draw the database schema as a meta-graph and diff it with the model",
+                    "uiPath": "none",
+                    "check": "missing labels marked",
+                    "status": "pending",
+                    "pendingReason": "missing capability schema-meta-graph: no schema view"
+                },
+                {
+                    "n": 4,
+                    "action": "Read the result as a table",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Nodes tab, then Edges tab",
+                    "check": "the Nodes tab's row count equals session.data.nodes().length and the Edges tab's equals edges().length; each row's id is a drawn node or edge",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "The developer can account for what was drawn: the drawn counts after the load equal the mock's answer for the query under Limit 25 (session.data.statistics() and the Table rows agree), the expand added exactly the mock's neighbors of ACC-0001 not already drawn, and an inspected node's record carries every property the mock returned. The model sketch and the schema meta-graph diff are pending, so a missing label cannot be found against a model.",
+            "notes": "Test (the form's preview of up to 25 nodes) is proven by load-from-a-network-source. Drawing a 1,000+ node graph without freezing (step 8) is a second base open, proven by open-a-sample's Large variant. There is no raw result view or rows-returned count."
+        },
+        {
+            "id": "W145",
+            "name": "Preparing a Perspective and Saved Queries for Non-Technical Colleagues",
+            "scope": "in scope",
+            "deliverable": "A portable perspective (styles, business names, filters, saved views) and named searches with typed inputs, exported to a file",
+            "data": "The Marvel films sample (Start page > Samples > the card button \"Open the Marvel films sample: ...\"; graphty/public/samples/marvel-films.json): 210 nodes (name, kind film 38 / actor 172) and 582 edges (released, an ISO date). The sample has no relationship type column, so the edge style binds released.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Marvel films"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "released"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "kind = film",
+                        "name": "Films",
+                        "on": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Relative to > Within hops of > Selected, 1 hop",
+                        "name": "Around my pick",
+                        "on": false
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Overview"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "add-a-filter-card",
+                "save-and-open-a-camera-view",
+                "show-the-legend",
+                "export-and-reuse-styles",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Rename a column to a business term and hide another",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Nodes tab > the name header's menu > 'Rename...' > type 'Title' > Enter; then 'Columns: N of M' > untick kind",
+                    "check": "session.data.attributes() lists the node column as Title and session.data.hiddenColumns() includes kind; the Table header reads Title and the kind column is gone",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Show the legend",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "the legend lists film and actor",
+                    "status": "runnable"
+                },
+                {
+                    "n": 11,
+                    "action": "Bundle labels, properties and types into one role-scoped perspective file",
+                    "uiPath": "none",
+                    "check": "one perspective file switches the view",
+                    "status": "pending",
+                    "pendingReason": "missing capability curated-perspectives: no perspective object"
+                },
+                {
+                    "n": 12,
+                    "action": "Make a deep link that runs a search",
+                    "uiPath": "none",
+                    "check": "a link opens with the search run",
+                    "status": "pending",
+                    "pendingReason": "missing capability deep-links: the app reads no such link"
+                }
+            ],
+            "deliverableCheck": "Portable perspective: save with s.project.save({ format: 1 }) and reopen it (open-a-saved-project); the reopened project keeps the Films and Around my pick cards with their names and switched off, the Overview camera, the kind color binding and the renamed and hidden columns. The cards are saved switched off so the walk sees the whole sample; what a selection-relative card shows is proven by add-a-filter-card, and exporting the styles and adding them to another project by export-and-reuse-styles. Named searches with typed inputs, a perspective object and deep links are pending.",
+            "notes": "The column rename and hide are kept in the walk: no shared step covers them (the Table dock step covers sort and selection). Rename calls session.data.renameColumn and hide session.data.setHidden (graphty/src/workspace/table/TableDock.tsx); the Hide control is the \"Columns: N of M\" chooser, not the header menu. The column renamed is name, which the node color binding does not read; the rename happens after the bindings are prepared."
+        },
+        {
+            "id": "W146",
+            "name": "Gremlin, openCypher and SPARQL Exploration on Amazon Neptune",
+            "scope": "in scope",
+            "deliverable": "A saved graph file colleagues can reload and CSV or JSON tables of what was explored, with the same interactions across Gremlin, openCypher and SPARQL",
+            "data": "Mock Gremlin server, no container: page.route() answers the gremlin network source's HTTP endpoint from design/ui/studio/tool/files/mock-gremlin-air.json (new, seeded builder): 300 airport vertices (code, city, country, kind airport) and 40 country vertices (kind country), 1,800 route edges (dist) and contains edges; start query g.V().has(\"code\", \"LIS\").bothE().limit(50) returns 31 vertices and 50 edges. The SPARQL half of the workflow uses the W138 mock and is proven by load-from-a-network-source's SPARQL variant.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "gremlin (confirm with session.data.listSources())",
+                        "query": "g.V().has(\"code\", \"LIS\").bothE().limit(50)",
+                        "limit": 100,
+                        "mock": "mock-gremlin-air.json"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Lisbon",
+                        "selection": ["LIS"]
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "LIS",
+                        "depth": 1,
+                        "limit": 20
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "kind = airport and Structure > Degree >= 3",
+                        "name": "Busy airports"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Lisbon"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "find-a-node",
+                "expand-a-node-from-a-network-source",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "save-and-open-a-camera-view",
+                "inspect-a-node-or-edge",
+                "save-and-reopen-a-project",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 10,
+                    "action": "Say whether an empty expand came from filters or the data",
+                    "uiPath": "none",
+                    "check": "an empty expand names its cause",
+                    "status": "pending",
+                    "pendingReason": "missing capability supernode-safeguards: no reason code for an empty expand"
+                }
+            ],
+            "deliverableCheck": "Save with s.project.save({ format: 1 }) and reopen it (open-a-saved-project): counts, the Busy airports card and the Lisbon camera equal what was saved; before saving, the expand added at most 20 and s.data.nodes({ scope: \"visible\" }) gives the rows the CSV export writes. The same steps against the SPARQL mock are covered by the shared network-source tests, not repeated here. The reason code for an empty expand is pending.",
+            "notes": "Amazon Neptune is a graph-io source for Node only (its descriptor says the browser is unsupported), so the app does not offer it; the test uses Gremlin. Every runnable step is shared."
+        },
+        {
+            "id": "W147",
+            "name": "Working Around Result Caps in Graph Database Front Ends",
+            "scope": "in scope",
+            "deliverable": "A complete picture of a large result built in pages or slices, with every cut stating what was shown and what exists",
+            "data": "Mock Neo4j bank graph, no database: a seeded builder script writes design/ui/studio/tool/files/mock-neo4j-bank.json, the server-side graph the mock answers from, and Playwright page.route() answers the neo4j network source's HTTPS query endpoint from it (prepare phase only). Server graph: 15 Person nodes (name, kind \"Person\"), 570 Account nodes (number, kind \"Account\", opened ISO date), 15 Company nodes (name, kind \"Company\"); 1,180 relationships OWNS (Person to Account), DIRECTOR_OF (Person to Company) and TRANSFERRED (Account to Account, amount number, date ISO 2024-01-01..2024-12-31). Planted: the hub account ACC-HUB with 520 TRANSFERRED relationships; the person \"Dana Reyes\" owning ACC-0001 and ACC-0002; ACC-0001 has one TRANSFERRED relationship to ACC-HUB, so the start query MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m draws ACC-HUB (but none of its other neighbors) among its 40 nodes and 55 relationships; 4 TRANSFERRED pairs carry 2-3 parallel transfers. Expand requests are answered with the asked node's neighbors from the same server graph, so \"+N on the server\" equals the node's server degree minus what is drawn. For this workflow the start query is MATCH (a:Account)-[r:TRANSFERRED]->(b) RETURN a, r, b with Limit 100 against 400 matches, and the mock pages its answer so Load more returns the next 100.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (a:Account)-[r:TRANSFERRED]->(b) RETURN a, r, b",
+                        "limit": 100,
+                        "mock": "mock-neo4j-bank.json (paged)"
+                    }
+                },
+                {
+                    "sharedStep": "refresh-a-network-source",
+                    "params": {
+                        "action": "Load more",
+                        "note": "s.data.more({ load: source.loadKey })"
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "ACC-0003",
+                        "depth": 1,
+                        "limit": 25
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "kind = Account",
+                        "name": "Accounts"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "refresh-a-network-source",
+                "expand-a-node-from-a-network-source",
+                "add-a-filter-card",
+                "use-the-table-dock",
+                "open-a-sample"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Reveal relationships among drawn nodes",
+                    "uiPath": "none",
+                    "check": "edges among shown nodes added",
+                    "status": "pending",
+                    "pendingReason": "missing capability reveal-relationships: no such command"
+                },
+                {
+                    "n": 7,
+                    "action": "Fall back to a table of what is loaded",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Nodes tab > 'Records' Shown/All control > All",
+                    "check": "the Nodes tab's count text reads session.data.nodes().length nodes (before switching to All it reads 'K of N nodes' with K = session.visibility.summary.visibleNodes and N = session.data.nodes().length). Read the count from the count text, never from drawn DOM rows: the table reads rows 200 at a time.",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Every cut states what was shown and what exists: after the base load the source is marked capped (the Sources row reads \"capped\", W_SOURCE_LIMIT) and counts equal the Limit; after Load more the counts grew by the next page; the expand added at most 25; the Accounts card's chip reads \"N of M\" equal to session.visibility.summary. A cut does not always say how many exist (400 here), which the shared step notes.",
+            "notes": "The size warning before a Large sample (step 8) is a second base open, proven by open-a-sample's Large variant. Reveal relationships among drawn nodes is pending."
+        },
+        {
+            "id": "W148",
+            "name": "Pulling a Database Subgraph into a Notebook or Gephi",
+            "scope": "in scope",
+            "deliverable": "An analyzable graph file (GraphML or GEXF) of a query result, made without conversion code, that records its source",
+            "data": "Mock Neo4j bank graph, no database: a seeded builder script writes design/ui/studio/tool/files/mock-neo4j-bank.json, the server-side graph the mock answers from, and Playwright page.route() answers the neo4j network source's HTTPS query endpoint from it (prepare phase only). Server graph: 15 Person nodes (name, kind \"Person\"), 570 Account nodes (number, kind \"Account\", opened ISO date), 15 Company nodes (name, kind \"Company\"); 1,180 relationships OWNS (Person to Account), DIRECTOR_OF (Person to Company) and TRANSFERRED (Account to Account, amount number, date ISO 2024-01-01..2024-12-31). Planted: the hub account ACC-HUB with 520 TRANSFERRED relationships; the person \"Dana Reyes\" owning ACC-0001 and ACC-0002; ACC-0001 has one TRANSFERRED relationship to ACC-HUB, so the start query MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m draws ACC-HUB (but none of its other neighbors) among its 40 nodes and 55 relationships; 4 TRANSFERRED pairs carry 2-3 parallel transfers. Expand requests are answered with the asked node's neighbors from the same server graph, so \"+N on the server\" equals the node's server degree minus what is drawn.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m",
+                        "limit": 100,
+                        "mock": "mock-neo4j-bank.json"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["ACC-0001", "ACC-0002", "Dana Reyes"]
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "appName": "Force (ForceAtlas2)",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "appName": "PageRank"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "select-nodes-on-the-canvas",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "fix-a-data-issue",
+                "read-a-result-in-the-inspector",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Open a saved Cypher or CONSTRUCT result file",
+                    "uiPath": "none",
+                    "check": "the result loads",
+                    "status": "pending",
+                    "pendingReason": "missing capability query-result-import: only CSV results load"
+                },
+                {
+                    "n": 8,
+                    "action": "Record the source, query text and time in the exported file",
+                    "uiPath": "none",
+                    "check": "the export names its query",
+                    "status": "pending",
+                    "pendingReason": "missing capability provenance-tracking: no query provenance stored on the graph"
+                }
+            ],
+            "deliverableCheck": "The graph the GraphML export would write: s.data.nodes() and edges() carry every property the mock returned plus the PageRank result column; session.data.issues() is empty for this clean answer; the PageRank run's scope (session.runs.get(id).scope) names what it ran over and when. The query text, source and time are not stored with the graph (the pending provenance step), so the file cannot record its source.",
+            "notes": "Every runnable step is shared; the export itself is proven by export-data's GraphML and GEXF variants. Opening a saved Cypher or CONSTRUCT JSON result is pending."
+        },
+        {
+            "id": "W149",
+            "name": "Asking a Graph Database in Plain Language with a Co-Pilot",
+            "scope": "in scope",
+            "deliverable": "An answered question whose generated query was reviewed before running, with every view change listed and undoable",
+            "data": "The Zachary's karate club sample (Start page > Samples > the card button \"Open the Zachary's karate club sample: ...\"; graphty/public/samples/karate.gml), 34 nodes with ids 1..34 and 78 edges.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Zachary's karate club"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "exact:1",
+                        "selection": ["node 1"]
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "1",
+                        "hops": 1,
+                        "follow": "all"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "node": "1",
+                        "hops": 1
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "select-a-neighborhood",
+                "zoom-pan-and-fit",
+                "undo-and-redo"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Ask a plain-language question",
+                    "uiPath": "none",
+                    "check": "the reply lists the steps it took and the nodes it found",
+                    "status": "pending",
+                    "pendingReason": "shared step ask-the-assistant is pending (pending: assistant only): The Assistant needs a cloud provider key and sends data to that provider; acceptance tests run with no key. Testable only with a recorded or local provider."
+                },
+                {
+                    "n": 3,
+                    "action": "Review and edit the generated query before it runs",
+                    "uiPath": "none",
+                    "check": "the query is shown and editable before running",
+                    "status": "pending",
+                    "pendingReason": "missing capability natural-language-query: the assistant never shows a query for review"
+                },
+                {
+                    "n": 6,
+                    "action": "Zoom to the selection",
+                    "uiPath": "Canvas toolbar 'Camera' > 'Fit selection' (or key F)",
+                    "check": "every selected node's screen position (nodeScreenPosition) is inside the canvas and together they span most of it",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Undo a change the assistant made",
+                    "uiPath": "Header Undo / Redo buttons (tooltips name each step), or Mod+Z / Mod+Shift+Z",
+                    "check": "layers() returns to its state before the change",
+                    "status": "pending",
+                    "pendingReason": "depends on step 2 (shared step ask-the-assistant is pending): there is no assistant change to undo; undo itself is proven by undo-and-redo"
+                }
+            ],
+            "deliverableCheck": "Only the plain-language part is pending: the runnable part checks that the neighborhood of node 1 is shown (chip N of M equals session.visibility.summary) and framed. The assistant's answer, the reviewed query and undoing the assistant's change all wait on the assistant.",
+            "notes": "The assistant needs a cloud provider key and sends data to that provider; acceptance tests run with no key, so ask-the-assistant stays pending until a recorded or local stub provider exists. Undo itself is proven by undo-and-redo."
+        },
+        {
+            "id": "W150",
+            "name": "Building a Database-Backed Graph View into an Application",
+            "scope": "in scope",
+            "deliverable": "A database-backed click-to-expand graph view in about 15 lines of author code (in the app: the same behavior through the Network data form)",
+            "data": "Mock Neo4j bank graph, no database: a seeded builder script writes design/ui/studio/tool/files/mock-neo4j-bank.json, the server-side graph the mock answers from, and Playwright page.route() answers the neo4j network source's HTTPS query endpoint from it (prepare phase only). Server graph: 15 Person nodes (name, kind \"Person\"), 570 Account nodes (number, kind \"Account\", opened ISO date), 15 Company nodes (name, kind \"Company\"); 1,180 relationships OWNS (Person to Account), DIRECTOR_OF (Person to Company) and TRANSFERRED (Account to Account, amount number, date ISO 2024-01-01..2024-12-31). Planted: the hub account ACC-HUB with 520 TRANSFERRED relationships; the person \"Dana Reyes\" owning ACC-0001 and ACC-0002; ACC-0001 has one TRANSFERRED relationship to ACC-HUB, so the start query MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m draws ACC-HUB (but none of its other neighbors) among its 40 nodes and 55 relationships; 4 TRANSFERRED pairs carry 2-3 parallel transfers. Expand requests are answered with the asked node's neighbors from the same server graph, so \"+N on the server\" equals the node's server degree minus what is drawn. For the Gremlin half, the W146 mock (mock-gremlin-air.json) is not used: the same view is re-pointed only in the shared load-from-a-network-source Gremlin variant.",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "neo4j (graph-io NEO4J source; confirm the id with session.data.listSources())",
+                        "query": "MATCH (p:Person {name: \"Dana Reyes\"})-[r*1..2]-(m) RETURN p, r, m",
+                        "limit": 100,
+                        "expandOnDoubleClick": true,
+                        "mock": "mock-neo4j-bank.json"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "amount"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "appName": "Force (ForceAtlas2)",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "expand-a-node-from-a-network-source",
+                "inspect-a-node-or-edge"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Expand a node by double-clicking it",
+                    "uiPath": "Double-click ACC-0002 on the canvas (nodeScreenPosition)",
+                    "check": "counts grow by the mock's neighbors of ACC-0002 not yet drawn, at most the Expand limit; the new nodes' positions are near ACC-0002's (closer to it than the median node distance)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Keep a hub from expanding everything",
+                    "uiPath": "none",
+                    "check": "a hub over the threshold does not auto-expand",
+                    "status": "pending",
+                    "pendingReason": "missing capability supernode-safeguards: no hub threshold"
+                }
+            ],
+            "deliverableCheck": "The click-to-expand view works with no author code: after the walk's double-click the graph holds the expanded neighbors, the kind colors and amount widths apply to them too (nodeLook / edgeLook of the new items follow their columns), and the inspector-ready records carry every property. The hub threshold is pending.",
+            "notes": "Expand on double-click is kept in the walk: it is the behavior this workflow is about, and the shared expand step prepares an expand through the API, not the double-click. Switching the view to a Gremlin source (step 8) is a second load, proven by load-from-a-network-source's Gremlin variant."
+        }
+    ]
+}

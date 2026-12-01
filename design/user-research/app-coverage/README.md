@@ -149,3 +149,16 @@ harnesses a new Playwright test should reuse.
 Prioritization starts from [missing-features.md](missing-features.md): for each gap, including the remaining gaps of
 have capabilities, it gives the communities, Tier A populations and in-scope workflows that need it, and it lists the
 wiring jobs where graphty-element already does the work.
+
+## Shared steps and workflow plans
+
+The workflow acceptance tests do not repeat common work in every workflow. Steps many workflows share (opening a file or a
+sample, running an algorithm, applying a layout, binding a style, adding a filter, exporting) are each proven once through
+the real UI in a shared-step test. A workflow test then starts from that state set up directly through graphty-element's
+public API, walks only the steps specific to the workflow, and checks its deliverable. Steps the app cannot do yet stay in
+each plan as pending, with the reason.
+
+- [acceptance/common-functionality.md](acceptance/common-functionality.md): the shared steps, how each is proven once, and
+  how a workflow test prepares the same state without the UI (`acceptance/common.json` holds the same for scripts).
+- [acceptance/workflow-plans.md](acceptance/workflow-plans.md): the plan for every workflow, with counts and one row per
+  in-scope workflow (`acceptance/workflow-plans/batch-*.json` holds the full plans).

@@ -1,21 +1,6 @@
 {
     "//": "Undeclared component state per file, by the name it is held under, from before the screen-state-declared rule (issue #9655). Issue #9702 tracks sorting them. Only remove a name; declaring state means writing its // on reload: comment.",
     "files": {
-        "src/components/demo/CompactComponentsDemo.tsx": [
-            "Checkbox.defaultChecked",
-            "Checkbox.defaultChecked",
-            "autocompleteValue",
-            "checkboxValue",
-            "fillVisible",
-            "numberValue",
-            "radioValue",
-            "segmentValue",
-            "selectValue",
-            "sliderValue",
-            "switchValue",
-            "textValue",
-            "textareaValue"
-        ],
         "src/workspace/Workspace.tsx": ["Frame", "checking", "element", "startProjectId", "store"],
         "src/workspace/analyze/AnalyzePopover.tsx": ["chosen", "filter", "moved", "picked", "values"],
         "src/workspace/assistant-door/AssistantPlace.tsx": ["Panel"],
@@ -82,18 +67,6 @@
         "src/workspace/project/ProjectDialogs.tsx": ["choices", "discarding"],
         "src/workspace/project/RecentProjects.tsx": ["mayBeCleared", "missing", "removing"],
         "src/workspace/project/recent.ts": ["?"],
-        "src/workspace/project/save-v2-mock/SaveV2Mock.tsx": [
-            "TextInput.defaultValue",
-            "anyway",
-            "choice",
-            "chosen",
-            "chosen",
-            "form",
-            "mode",
-            "pairs",
-            "spaces",
-            "storage"
-        ],
         "src/workspace/selection/MatchesStrip.tsx": ["sort", "text"],
         "src/workspace/selection/ReferencePicker.tsx": ["arming", "search"],
         "src/workspace/selection/useSteps.ts": ["held", "reading", "shown"],
@@ -110,16 +83,6 @@
         "src/workspace/settings/ShaderSettings.tsx": ["open", "picking", "settings"],
         "src/workspace/settings/numberFormat.ts": ["?"],
         "src/workspace/settings/shaderPreferences.ts": ["?"],
-        "src/workspace/start/HeroGraph.tsx": [
-            "attempt",
-            "card",
-            "loadState",
-            "said",
-            "session",
-            "shown",
-            "startsStill",
-            "turning"
-        ],
         "src/workspace/start/SampleCard.tsx": ["picture"],
         "src/workspace/start/SamplesDialog.tsx": ["asking", "configuring", "picked", "text"],
         "src/workspace/start/StartScreen.tsx": [
@@ -134,7 +97,6 @@
             "view"
         ],
         "src/workspace/state/store.ts": ["?"],
-        "src/workspace/style/BulkBinding.tsx": ["first", "held", "open", "opened"],
         "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],
         "src/workspace/style/ModelField.tsx": ["modelsOpen", "pictureOpen", "settingsOpen"],
@@ -151,7 +113,7 @@
             "url"
         ],
         "src/workspace/style/PicturePopover.tsx": ["busy", "focused", "model", "problem", "url"],
-        "src/workspace/style/PropertyRow.tsx": ["TextInput.defaultValue", "draft", "pendingVary"],
+        "src/workspace/style/PropertyRow.tsx": ["TextInput.defaultValue"],
         "src/workspace/style/Section.tsx": ["element", "gallery", "hidden", "waiting"],
         "src/workspace/style/ShaderCodeEditor.tsx": ["extensions", "view"],
         "src/workspace/style/ShaderGallery.tsx": ["origin", "query", "stop"],

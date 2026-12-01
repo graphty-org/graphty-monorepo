@@ -15,6 +15,7 @@ import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useAssetLine } from "./ModelField";
 import {
+    bulkOpened,
     carriedOpacity,
     type DataBinding,
     type DataChoice,
@@ -1207,12 +1208,12 @@ export function Field({
     // its "="). A Tooltip just added opens it at once: an empty tooltip says nothing.
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [varyOpen, setVaryOpen] = useState(() => listOpensNext(channel));
-    // Several layers: the value picked in Vary ("layer" for Layer), held in the binding popover
-    // until it closes.
-    const [pendingVary, setPendingVary] = useState<DataChoice | "layer" | null>(null);
+    // Several layers: the binding popover opened from Vary (by Layer, or by a value of the data),
+    // kept in the workspace store so a reload opens it again as the reader left it.
+    const [bulk, keepBulk] = useKeptEntry("bulkBindings", `${ctx.side}:${ctx.row.join(",")}:${channel}`);
     const fail = failureOf(store, channel);
     const { escapedBulk, bulkWrite } = useBulkWrites(session, box, fail, () => {
-        setPendingVary(null);
+        keepBulk(undefined);
     });
     useFocusOnRemoval(box);
     useFocusKept(box);
@@ -1250,14 +1251,19 @@ export function Field({
         ((): void => {
             removeField({ ctx, channel, name, lines, box, store, onCancel });
         });
+    // Every layer a write reaches, those holding no value among them.
+    const reachedLayers = ctx.many?.inOrder?.(channel) ?? [];
+    const openBulk = (start: DataChoice | "layer"): void => {
+        keepBulk(bulkOpened(session, descriptor, reachedLayers.length, start, start === "layer" ? spread : undefined));
+    };
     const onLayers = (): void => {
-        setPendingVary("layer");
+        openBulk("layer");
     };
     const bind = (choice: DataChoice): void => {
         const proposal = propose(session, choice, channel);
         // Several layers: the binding popover holds it, and closing it copies it into each.
         if (proposal.ok && ctx.many !== undefined) {
-            setPendingVary(choice);
+            openBulk(choice);
         } else if (proposal.ok) {
             write(
                 { binding: proposal.binding },
@@ -1279,8 +1285,7 @@ export function Field({
         },
         remove,
     };
-    // Every layer a write reaches, those holding no value among them.
-    const reached = ctx.many?.inOrder?.(channel).length ?? 0;
+    const reached = reachedLayers.length;
     const control =
         asset?.control ??
         fieldControl({
@@ -1375,13 +1380,13 @@ export function Field({
                 </span>
             </div>
             {asset?.extras}
-            {pendingVary === null ? null : (
+            {bulk === undefined ? null : (
                 <BulkBinding
                     session={session}
                     descriptor={descriptor}
-                    layers={ctx.many?.inOrder?.(channel) ?? []}
-                    start={pendingVary}
-                    prefill={pendingVary === "layer" ? spread : undefined}
+                    layers={reachedLayers}
+                    kept={bulk}
+                    onKeep={keepBulk}
                     anchor={box}
                     onApplyEach={(sequence, combine, last) => {
                         bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
@@ -1393,7 +1398,7 @@ export function Field({
                         escapedBulk.current = true;
                     }}
                     onCancel={() => {
-                        setPendingVary(null);
+                        keepBulk(undefined);
                         // Closed unchanged: focus goes back to the field's pill, as on one layer.
                         requestAnimationFrame(() => {
                             box.current?.querySelector<HTMLElement>(".ws-varied button")?.focus();
@@ -1618,14 +1623,17 @@ function BoundValue({
     source,
 }: Readonly<{ ctx: RowContext; descriptor: ChannelDescriptor; source: BoundSource }>): React.JSX.Element {
     const { session } = ctx;
-    // The binding pop-out is open, kept in the workspace store so a reload opens it again.
+    // The binding pop-out is open, and for several layers the edits it holds until it closes, when
+    // they are written to every layer: kept in the workspace store so a reload opens it again.
     const [kept, keep] = useKeptEntry("bindingDrafts", `${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`);
     const open = kept?.open === true;
+    const draft = kept?.draft ?? null;
     const setOpen = (next: boolean): void => {
-        keep(next ? { open: true } : undefined);
+        keep(next ? (was) => ({ ...was, open: true }) : undefined);
     };
-    // Several layers: the popover holds its edits, and closing it writes them to every layer.
-    const [draft, setDraft] = useState<DataBinding | null>(null);
+    const setDraft = (next: DataBinding): void => {
+        keep((was) => ({ ...was, draft: next }));
+    };
     const pill = useRef<HTMLDivElement>(null);
     const describedId = useId();
     const { channel } = descriptor;
@@ -1669,7 +1677,6 @@ function BoundValue({
         const inside = focusIsLost() || document.activeElement?.closest("[role=dialog]") !== null;
         setOpen(next);
         if (!next && draft !== null) {
-            setDraft(null);
             write({ binding: draft });
         }
         if (!next && inside) {

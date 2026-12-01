@@ -277,6 +277,20 @@ async function openBusyText(
 }
 
 /**
+ * A property row of the Style tab.
+ * @param channel - the property.
+ * @returns the row, once it is drawn.
+ */
+async function styleLine(channel: string): Promise<HTMLElement> {
+    const tab = await screen.findByTestId("style-tab");
+    return waitFor(() => {
+        const found = tab.querySelector<HTMLElement>(`.ws-row[data-line="${channel}"]`);
+        assert.isNotNull(found);
+        return found;
+    });
+}
+
+/**
  * The words the Busy layer writes as its label.
  * @param session - the element's session.
  * @returns them, if any.
@@ -902,6 +916,93 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await userEvent.keyboard("{Enter}");
             await waitFor(() => {
                 assert.strictEqual(reopened.data.valueLabels("data.team").get("t1"), "Bishops");
+            });
+            after.view.unmount();
+        });
+
+        it("reopens several layers' binding pop-out as left: by Layer, then on the value of the data picked in it", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { session } = await openBusyText();
+            await selectWithTwin(session, "Busy");
+            const fill = await styleLine("node.color");
+            await userEvent.hover(fill);
+            await userEvent.click(
+                page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
+            );
+            await screen.findByRole("dialog", { name: "Node color by attribute" });
+            await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
+            await screen.findByRole("dialog", { name: "Color from each layer" });
+
+            const middle = await reload(before, { lostSession });
+            const byLayer = await screen.findByRole("dialog", { name: "Color from each layer" });
+            await userEvent.click(
+                page.elementLocator(byLayer).getByRole("button", { name: "Change source", exact: true }),
+            );
+            await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
+            await screen.findByRole("dialog", { name: /^Color by / });
+
+            const after = await reload(middle, { lostSession });
+            await screen.findByRole("dialog", { name: /^Color by / });
+            await userEvent.click(page.getByRole("button", { name: /^Close Color by / }));
+            const reopened = (await elementNow()).session;
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("dialog", { name: /^Color by / }));
+                for (const name of ["Busy", "Busy too"]) {
+                    const binding = reopened.styles.list().find((each) => each.name === name)?.encode?.["node.color"];
+                    assert.isTrue(binding !== undefined && "by" in binding, `${name} holds its own copy`);
+                }
+            });
+            after.view.unmount();
+        });
+
+        it("reopens several layers' shared binding pop-out on the Range the reader gave, written when it closes", async () => {
+            const before = await openAutosaved("Paper citations");
+            const { session } = await openBusyText({}, { "node.size": { by: "data.year" } });
+            await session.styles.add({
+                name: "Busy too",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.color": "#d55e00" },
+                encode: { "node.size": { by: "data.year" } },
+            });
+            await session.styles.settled();
+            const tree = await screen.findByRole("tree", { name: "Style layers" });
+            await userEvent.keyboard("{Control>}");
+            await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy too, / }));
+            await userEvent.keyboard("{/Control}");
+            const size = await styleLine("node.size");
+            await userEvent.click(page.elementLocator(size).getByRole("button", { name: /^Node size: / }));
+            const popover = await screen.findByRole("dialog", { name: /^Size by / });
+            await userEvent.click(page.elementLocator(popover).getByLabelText("Size from", { exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}2{Tab}{Control>}a{/Control}6{Tab}");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole("dialog", { name: /^Size by / });
+            assert.strictEqual(within(back).getByLabelText<HTMLInputElement>("Size from").value, "2");
+            assert.strictEqual(within(back).getByLabelText<HTMLInputElement>("Size to").value, "6");
+            const reopened = (await elementNow()).session;
+            const ranges = (): unknown[] =>
+                ["Busy", "Busy too"].map(
+                    (name) =>
+                        (
+                            reopened.styles.list().find((each) => each.name === name)?.encode?.["node.size"] as
+                                { range?: unknown } | undefined
+                        )?.range,
+                );
+            assert.notDeepEqual(
+                ranges(),
+                [
+                    [2, 6],
+                    [2, 6],
+                ],
+                "held until the pop-out closes",
+            );
+            await userEvent.click(page.getByRole("button", { name: /^Close Size by / }));
+            await waitFor(() => {
+                assert.deepEqual(ranges(), [
+                    [2, 6],
+                    [2, 6],
+                ]);
             });
             after.view.unmount();
         });

@@ -1801,7 +1801,72 @@ function VaryButton({
     const label = named ?? bindLabel(descriptor);
     const layers = ctx.many?.inOrder?.(channel).length ?? 0;
     return (
-        <Popout opened={open} onOpenChange={openList}>
+        <LinkPopout label={label} open={open} onOpenChange={openList}>
+            {which}
+            <ValuePicker
+                title={label}
+                target={ctx.side}
+                channel={channel}
+                fixedLabel={FIXED_LABELS[channel]}
+                byLayer={
+                    onLayer === undefined || layers < 2
+                        ? undefined
+                        : {
+                              count: layers,
+                              onPick: () => {
+                                  openList(false);
+                                  onLayer();
+                              },
+                          }
+                }
+                onFixed={() => {
+                    openList(false);
+                    // The field keeps its value; focus goes to it to change it, and the list
+                    // closing is said, not silent.
+                    store.set({
+                        announcement: `${named === undefined ? fieldName(descriptor.channel) : label} stays a fixed value`,
+                    });
+                    focusLineNext(ctx.session, channel);
+                }}
+                onPick={(choice) => {
+                    openList(false);
+                    // Several layers: the preview opens first, and Apply moves focus on.
+                    if (ctx.many === undefined) {
+                        focusLineNext(ctx.session, channel, true);
+                    }
+                    onPick(choice);
+                }}
+                onClose={() => {
+                    openList(false);
+                }}
+            />
+        </LinkPopout>
+    );
+}
+
+/**
+ * The calculated link icon and the pop-out it opens: the one link every line draws to make a value calculated, whatever
+ * the pop-out lists (a channel's values, a data row's sources).
+ * @param props - Component props
+ * @param props.label - one name for the button, its tooltip and its pop-out
+ * @param props.open - whether the pop-out is open
+ * @param props.onOpenChange - opens or closes it
+ * @param props.children - the pop-out's contents
+ * @returns The link
+ */
+export function LinkPopout({
+    label,
+    open,
+    onOpenChange,
+    children,
+}: Readonly<{
+    label: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    children: React.ReactNode;
+}>): React.JSX.Element {
+    return (
+        <Popout opened={open} onOpenChange={onOpenChange}>
             <Popout.Trigger>
                 {/* The Tooltip passes the trigger's click and ref to the button, but not its ARIA,
                     so the button states its own. */}
@@ -1820,44 +1885,7 @@ function VaryButton({
                 header={{ variant: "title", title: label }}
                 closeLabel={`Close ${label}`}
             >
-                {which}
-                <ValuePicker
-                    title={label}
-                    target={ctx.side}
-                    channel={channel}
-                    fixedLabel={FIXED_LABELS[channel]}
-                    byLayer={
-                        onLayer === undefined || layers < 2
-                            ? undefined
-                            : {
-                                  count: layers,
-                                  onPick: () => {
-                                      openList(false);
-                                      onLayer();
-                                  },
-                              }
-                    }
-                    onFixed={() => {
-                        openList(false);
-                        // The field keeps its value; focus goes to it to change it, and the list
-                        // closing is said, not silent.
-                        store.set({
-                            announcement: `${named === undefined ? fieldName(descriptor.channel) : label} stays a fixed value`,
-                        });
-                        focusLineNext(ctx.session, channel);
-                    }}
-                    onPick={(choice) => {
-                        openList(false);
-                        // Several layers: the preview opens first, and Apply moves focus on.
-                        if (ctx.many === undefined) {
-                            focusLineNext(ctx.session, channel, true);
-                        }
-                        onPick(choice);
-                    }}
-                    onClose={() => {
-                        openList(false);
-                    }}
-                />
+                {children}
             </Popout.Panel>
         </Popout>
     );

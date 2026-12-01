@@ -46,7 +46,7 @@ import {
 } from "./dataEntries";
 import { DataGroups, EmptyLine, KeepLine, PaletteLine } from "./DataGroups";
 import { BesidePopover, CommitText, PopLine, Segments, WordNumber } from "./dataLines";
-import { DataLink, LinkedControl, type LinkSource } from "./DataLink";
+import { DataLink } from "./DataLink";
 import { FormatLines } from "./FormatPopover";
 import { PointPair } from "./ItemFields";
 import { coordinateDescriptor, firstColors, LISTS, type ListSpec } from "./lists";
@@ -300,35 +300,26 @@ function SourceControl({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Eleme
 function EntryLink({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element {
     const { ctx, channel, entry, name, put, setBeside } = args;
     const common = optionsOf(entry);
-    const fits = fieldsFor(ctx.session, channel, []).find((field) => field.disabledReason === undefined);
-    const reads = "field" in entry || "pattern" in entry;
-    const sources: LinkSource[] = [];
-    if (!reads && fits !== undefined) {
-        sources.push({
-            id: "field",
-            name: "Field",
-            onPick: () => {
-                put({ ...common, field: fits.id });
-            },
-        });
-    }
-    if (!("graph" in entry)) {
-        sources.push({
-            id: "graph",
-            name: "Graph value",
-            onPick: () => {
-                put({ ...common, ...NEW_GRAPH });
-                setBeside("calculate");
-            },
-        });
-    }
+    const record = channel === "node.recordData";
     return (
         <DataLink
+            ctx={ctx}
+            channel={channel}
             label={`${name} by data`}
-            linked={reads || "graph" in entry}
-            sources={sources}
+            fixedLabel={record ? "Fixed text" : "Fixed value"}
+            linked={"field" in entry || "pattern" in entry || "graph" in entry}
+            inUse={"field" in entry ? [entry.field] : []}
+            onField={(field) => {
+                put({ ...common, field });
+            }}
+            onGraph={() => {
+                if (!("graph" in entry)) {
+                    put({ ...common, ...NEW_GRAPH });
+                }
+                setBeside("calculate");
+            }}
             onUnlink={() => {
-                put(channel === "node.recordData" ? { ...common, text: "Text" } : { ...common, value: 1 });
+                put(record ? { ...common, text: "Text" } : { ...common, value: 1 });
             }}
         />
     );
@@ -1055,7 +1046,8 @@ function EntryLine({
                 rule="R12"
                 // What the entry reads, never one node's values: the sidebar holds controls. Its "..." is the one way
                 // to the Entry pop-over (owner, 2026-11-24: one path to any control).
-                control={<LinkedControl control={<SourceControl args={args} />} link={<EntryLink args={args} />} />}
+                control={<SourceControl args={args} />}
+                link={<EntryLink args={args} />}
                 modifier={
                     <RowSettings label={`${name} settings`} title={name} opened={open} onOpenChange={setOpen}>
                         <div data-thing-popover="">
@@ -1124,7 +1116,7 @@ export function DataRow({
     const [picked, setPicked] = useState<NodeId | null>(null);
     // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(false);
-    // on reload: fresh: pointer: the entries picker open over the fixed values (just added, or the link's Field)
+    // on reload: fresh: pointer: the entries picker open over the fixed values (just added)
     const [linking, setLinking] = useState(picking);
     // A Graph value the link's Graph value is defining, not yet written: only Calculate's Done writes it.
     // on reload: fresh: in flight: a Graph value being defined, not yet written
@@ -1162,54 +1154,19 @@ export function DataRow({
                 rule="R12"
                 control={
                     <>
-                        <LinkedControl
-                            control={
-                                spec === undefined && !linking ? (
-                                    fixedControl
-                                ) : (
-                                    <DataPicker
-                                        ctx={ctx}
-                                        channel={channel}
-                                        title={title}
-                                        picking={linking}
-                                        onClosed={() => {
-                                            setLinking(false);
-                                        }}
-                                    />
-                                )
-                            }
-                            link={
-                                <DataLink
-                                    label={`${title} by data`}
-                                    linked={spec !== undefined}
-                                    sources={[
-                                        ...(spec === undefined
-                                            ? [
-                                                  {
-                                                      id: "field",
-                                                      name: "Field",
-                                                      onPick: () => {
-                                                          setLinking(true);
-                                                      },
-                                                  },
-                                              ]
-                                            : []),
-                                        {
-                                            id: "graph",
-                                            name: "Graph value",
-                                            onPick: () => {
-                                                setCalculating(NEW_MEASURE);
-                                            },
-                                        },
-                                    ]}
-                                    onUnlink={() => {
-                                        writeSpec(ctx, channel, undefined, fixedStart(ctx, thing, start)).catch(
-                                            failed(store, title),
-                                        );
-                                    }}
-                                />
-                            }
-                        />
+                        {spec === undefined && !linking ? (
+                            fixedControl
+                        ) : (
+                            <DataPicker
+                                ctx={ctx}
+                                channel={channel}
+                                title={title}
+                                picking={linking}
+                                onClosed={() => {
+                                    setLinking(false);
+                                }}
+                            />
+                        )}
                         <BesidePopover
                             title="Calculate"
                             opened={calculating !== null}
@@ -1241,6 +1198,28 @@ export function DataRow({
                             )}
                         </BesidePopover>
                     </>
+                }
+                link={
+                    <DataLink
+                        ctx={ctx}
+                        channel={channel}
+                        label={`${title} by data`}
+                        fixedLabel="Fixed values"
+                        linked={spec !== undefined}
+                        inUse={(spec?.entries ?? []).flatMap((each) => ("field" in each ? [each.field] : []))}
+                        onField={(field) => {
+                            const entries = [...(spec?.entries ?? []), { field }];
+                            writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
+                        }}
+                        onGraph={() => {
+                            setCalculating(NEW_MEASURE);
+                        }}
+                        onUnlink={() => {
+                            writeSpec(ctx, channel, undefined, fixedStart(ctx, thing, start)).catch(
+                                failed(store, title),
+                            );
+                        }}
+                    />
                 }
                 modifier={settings}
                 removeName={removeLabel}

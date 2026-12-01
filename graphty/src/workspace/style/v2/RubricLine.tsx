@@ -1564,6 +1564,7 @@ function shownName(name: string | null, rule: string): string | null {
  * @param props.dimmed - why graphty-element draws nothing for it now, for its dimmed look and tooltip
  * @param props.under - drawn under the switch line above it, its name indented
  * @param props.wide - two inputs on the line (or a slider and its number): its name above them
+ * @param props.link - a line that has both: its calculated link, right after its control and before its modifier
  * @returns The line
  */
 export function LineFrame({
@@ -1578,6 +1579,7 @@ export function LineFrame({
     dimmed,
     under,
     wide,
+    link,
 }: Readonly<{
     line: string;
     name: string | null;
@@ -1599,6 +1601,8 @@ export function LineFrame({
      * (style.css), so neither number is cut ("0.1" read as "0", "Auto" as "A...").
      */
     wide?: boolean;
+    /** A line with both a link and settings (a data row): its link, in a slot of its own right after its control. */
+    link?: React.ReactNode;
 }>): React.JSX.Element {
     return (
         <div
@@ -1613,6 +1617,7 @@ export function LineFrame({
         >
             <FieldLine name={shownName(name, rule)} settings={null} above>
                 <div className="ws-field-control">{control}</div>
+                {link === undefined ? null : <span className="ws-slot ws-vary">{link}</span>}
                 {/* `[link or ...] [-]`: the link or settings button right after its control, the minus right-most
                     (owner's input rules, design "Input rules"). */}
                 <span className="ws-slot ws-vary">{modifier}</span>

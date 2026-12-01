@@ -115,8 +115,8 @@ describe("Style panel v2's record from data", () => {
         });
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
-        // Calculated is the entry's link, never a tab of its pop-over: Unlink makes it fixed Text.
-        await linkTo("logFC by data", "Unlink");
+        // Calculated is the entry's link, never a tab of its pop-over: its fixed choice makes it fixed Text.
+        await linkTo("logFC by data", "Fixed text");
         await waitFor(() => {
             const spec = written(session, layer, "node.recordData") as { entries: Record<string, unknown>[] };
             assert.strictEqual(spec.entries[0].text, "Text");

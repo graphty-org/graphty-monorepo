@@ -10,7 +10,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
@@ -290,10 +290,7 @@ describe("Style panel v2's Stripes", () => {
     it("draws one band per category of a column of words, each category the same color on every node", async () => {
         const { session, layer } = await openStripes({ "node.stripeColors": "#E69F00 #56B4E9" });
         await userEvent.keyboard("{Escape}");
-        await linkTo("Node stripes by data", "Field");
-        const list = await screen.findByRole("listbox", { name: "Node stripes data" });
-        await userEvent.click(within(list).getByRole("option", { name: /^sets\b/ }));
-        await userEvent.click(screen.getByRole("button", { name: "Done" }));
+        await linkTo("Node stripes by data", "sets");
         await waitFor(() => {
             assert.deepEqual(written(session, layer, "node.stripeData"), { entries: [{ field: "data.sets" }] });
         });
@@ -315,9 +312,11 @@ describe("Style panel v2's Stripes", () => {
         await session.styles.update(id, { set: { "node.color": "#E8590C", "node.stripeColors": "#123456" } });
         await session.styles.settled();
         await openStyle("Key people");
-        await linkTo("Node stripes by data", "Field");
+        // The link reads one field; the row's entries picker adds the next.
+        await linkTo("Node stripes by data", "x1");
+        await screen.findByRole("combobox", { name: "Node stripes data" });
+        await userEvent.click(page.getByRole("combobox", { name: "Node stripes data", exact: true }));
         const list = await screen.findByRole("listbox", { name: "Node stripes data" });
-        await userEvent.click(within(list).getByRole("option", { name: /^x1\b/ }));
         await userEvent.click(within(list).getByRole("option", { name: /^x2\b/ }));
         await userEvent.click(screen.getByRole("button", { name: "Done" }));
         await waitFor(() => {

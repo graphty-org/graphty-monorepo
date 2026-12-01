@@ -154,9 +154,7 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
     "edge.arrow",
     "edge.bundling",
     "edge.endCaption",
-    "edge.label",
     "edge.xlabel",
-    "node.label",
     "node.xlabel",
 ];
 

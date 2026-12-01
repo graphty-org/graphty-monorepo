@@ -1311,10 +1311,171 @@ export async function playPoses(h, { poses, hz }, { blendMs = 0, marks = [] } = 
 }
 
 /**
+ * Watch every edge while a shot plays, in the page (pass it to onElement: it uses nothing outside
+ * itself), and remember each one that changes: drawn or not, how see-through, its width in pixels
+ * on screen (the element's own reading, screenshot/figure.ts: max(width * 10 / view depth,
+ * minScreenWidth)), its color and shaders (styles.explain, read at the start and at the end), and
+ * any restyle of an edge layer between. `stop()` on `globalThis.__edgeWatch` ends it and returns
+ * the report. A shader on any edge (comets, packets: on the globe their glow adds up to a flare) is
+ * a change too, from the first frame.
+ * @param el - the graphty element
+ * @param o - the options
+ * @param o.minPx - the routes' minScreenWidth
+ * @param [o.every] - sweep every edge every this many frames
+ */
+export function watchEdges(el, { minPx, every = 1 }) {
+    const cam = el.getScene().activeCamera;
+    const styles = el.session.styles;
+    const first = new Map();
+    const changed = new Map();
+    const note = (id, what, before, after, frame) => {
+        if (!changed.has(id)) changed.set(id, { id, what, before, after, frame });
+    };
+    const px = (line) => {
+        const m = cam.getViewMatrix().m;
+        const c = line.center;
+        const z = m[2] * c.x + m[6] * c.y + m[10] * c.z + m[14];
+        return Math.max((line.width * 10) / Math.max(z, 1e-6), minPx);
+    };
+    const look = (e) => {
+        const line = e.drawnLine;
+        if (!e.isRenderVisible() || !line) return { shown: false };
+        return { shown: true, seen: +line.visibility.toFixed(3), px: +px(line).toFixed(2) };
+    };
+    const paint = (id) => {
+        const m = styles.explain({ edge: id }).merged;
+        const shaders = (m["edge.shaders"] ?? []).filter((s) => !s.off).map((s) => s.shader);
+        return JSON.stringify({ color: m["edge.color"], opacity: m["edge.opacity"], shaders });
+    };
+    const layers = () =>
+        JSON.stringify(
+            styles
+                .list()
+                .filter((l) => l.target === "edge")
+                .map((l) => [l.id, l.selector, l.set, l.encode, l.hidden]),
+        );
+    const edges = el.getEdges();
+    const painted = new Map(edges.map((e) => [e.id, paint(e.id)]));
+    for (const [id, p] of painted) if (JSON.parse(p).shaders.length) note(id, "shader", "", p, 0);
+    const restyled = [];
+    const layers0 = layers();
+    let frame = 0;
+    let stopped = false;
+    const sweep = () => {
+        for (const e of el.getEdges()) {
+            const now = JSON.stringify(look(e));
+            const was = first.get(e.id);
+            if (was === undefined) {
+                first.set(e.id, now);
+                if (frame > 0) note(e.id, "appeared", "", now, frame);
+            } else if (was !== now) note(e.id, "drawn", was, now, frame);
+        }
+        if (restyled.length === 0 && layers() !== layers0) restyled.push(frame);
+    };
+    const tick = () => {
+        if (stopped) return;
+        if (frame % every === 0) sweep();
+        frame += 1;
+        globalThis.requestAnimationFrame(tick);
+    };
+    tick();
+    globalThis.__edgeWatch = {
+        stop() {
+            stopped = true;
+            sweep();
+            for (const id of first.keys())
+                if (!el.getEdges().some((e) => e.id === id)) note(id, "removed", "", "", frame);
+            for (const [id, p] of painted) {
+                const now = paint(id);
+                if (now !== p) note(id, "paint", p, now, frame);
+            }
+            return {
+                frames: frame,
+                edges: first.size,
+                restyledAt: restyled[0] ?? null,
+                changed: [...changed.values()],
+            };
+        },
+    };
+}
+
+/**
+ * What a watchEdges report says went wrong, in words, or nothing when every edge held still.
+ * @param r - the report
+ * @returns the problems
+ */
+export function edgeWatchProblems(r) {
+    const out = [];
+    if (r.restyledAt !== null) out.push(`an edge layer changed at frame ${r.restyledAt}`);
+    if (r.changed.length) {
+        const shown = r.changed
+            .slice(0, 5)
+            .map((c) => `${c.id} ${c.what} at frame ${c.frame}: ${c.before} -> ${c.after}`);
+        out.push(`${r.changed.length} of ${r.edges} edges changed (${shown.join("; ")})`);
+    }
+    return out;
+}
+
+/**
  * The globe: the map layout on the airports' latitude and longitude, the whole world, drawn small
  * (radius 25 scene units) so the force drawing (about 50 across) lies around it and falls onto it,
  * never seen through it.
  */
+/**
+ * The routes on the globe: this many pixels wide on screen at every distance (their width in the
+ * world is 0, so the element draws them at exactly minScreenWidth however near or far the camera
+ * is; drawn at a width in the world, they went from 25 px to 3 px as the camera pulled back), near
+ * opaque, so they read as lines over the map behind the logo, at 1080p and at README size.
+ */
+export const GLOBE_EDGE = 3;
+export const GLOBE_EDGE_OPACITY = 0.85;
+/**
+ * How high the routes' great-circle arcs rise over the globe, as a share of the distance between
+ * their ends (the element's default is 0.1, up to 5 units over its radius 25). At that height a
+ * long route from San Francisco over the Pacific rose past the globe's edge as the camera swung
+ * toward the equator and drew there as a thin folded needle (cut69, 24.4-25.2 s); at 0.03 a short
+ * hook of it still showed in the atmosphere's glow (cut71). This low, the arc all but lies on the
+ * map, and the globe hides whatever of it has gone over the edge.
+ */
+export const GLOBE_ARC = 0.01;
+/**
+ * The routes' style on the end globe, set once in the cut-away and never changed while the camera
+ * pulls back, so no route changes width, opacity or height as the camera moves: GLOBE_EDGE pixels
+ * wide on screen at every distance, and no shader (no comets, no glow: where routes crowd, their
+ * glow adds up to a white flare). Each route adds its own color, from COOL.
+ */
+export const GLOBE_ROUTES = Object.freeze({
+    "edge.arrowHead": "none",
+    "edge.opacity": GLOBE_EDGE_OPACITY,
+    "edge.width": 0,
+    "edge.minScreenWidth": GLOBE_EDGE,
+    "edge.arcHeight": GLOBE_ARC,
+});
+/**
+ * The communities' colors on the globe: the take's palette (tol-vibrant, analyze's), in its order,
+ * at half its saturation and about three quarters of its brightness, so the airports sit on the map
+ * as quiet dots, each community's hue still its own.
+ */
+export const VIBRANT = ["#0077bb", "#33bbee", "#009988", "#ee7733", "#cc3311", "#ee3377", "#bbbbbb"];
+export const MUTED = ["#436e87", "#6899ab", "#376e68", "#ab8168", "#935c50", "#ab6881", "#878787"];
+/**
+ * The routes' colors on the globe, in the same order: dark steel blues, slate teals and cool grays,
+ * no warm hue, so the lines read as one calm network over the lit map (darker than its land and
+ * its sea alike), San Francisco's red the only warm mark.
+ */
+export const COOL = ["#24506e", "#2b6582", "#235e5e", "#3b4557", "#4d5868", "#3d4275", "#59616d"];
+/**
+ * A community color's quiet version on the globe: the nearest of the palette's colors, its
+ * counterpart in `to` (MUTED for the airports, COOL for the routes).
+ * @param hex - a drawn color, "#rrggbb"
+ * @param [to] - the palette in VIBRANT's order
+ * @returns its muted color
+ */
+export const muted = (hex, to = MUTED) => {
+    const rgb = (c) => [1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16));
+    const d = (c) => rgb(c).reduce((sum, v, i) => sum + (v - rgb(hex)[i]) ** 2, 0);
+    return to[VIBRANT.indexOf(VIBRANT.reduce((a, b) => (d(b) < d(a) ? b : a)))];
+};
 export const GLOBE = { latitude: "latitude", longitude: "longitude", mapDimension: "3d", extent: "world", size: 25 };
 
 /**

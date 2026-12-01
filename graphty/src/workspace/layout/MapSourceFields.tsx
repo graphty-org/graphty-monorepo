@@ -195,6 +195,7 @@ export function MapSourceFields({
                         error={sameKind && unreachable ? "Not reachable" : undefined}
                     >
                         <FileSource
+                            chooseGlyph="fileUpload"
                             submitOnBlur
                             variant="row"
                             url

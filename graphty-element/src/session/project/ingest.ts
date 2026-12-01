@@ -66,6 +66,7 @@ import {
     SOURCE_VALUE,
     SOURCES_VALUE,
 } from "../commands/data";
+import { emptyLoadRefusal } from "../emptyLoad";
 import { ISSUES_VALUE, type IssueState, loadFactsOf, withLoadFacts } from "../issues";
 import { DEFAULT_LIMITS, type DefaultableLimits, tooLargeError } from "../limits";
 import type { ProgressChange } from "../shared";
@@ -3048,18 +3049,13 @@ function refuseEmptyOrPartial(
         throw unreadable;
     }
 
-    if (empty) {
-        throw new GraphtyError({
-            code: "E_EMPTY_LOAD",
-            source: "data",
-            message:
-                rowErrors > 0
-                    ? `Every row of the ${type} source was rejected (${rowErrors} errors by category: ` +
-                      `${JSON.stringify(errors.getSummary().byCategory)}), so there was nothing to load.`
-                    : `The ${type} source held no nodes and no edges, so there was nothing to load. ` +
-                      "Check the file, or the format it was read as.",
-            details: { format: type, rowErrors },
-        });
+    const refusal = emptyLoadRefusal(
+        type,
+        { nodes: progress.nodeRecords, edges: progress.edgeRecords },
+        { count: rowErrors, byCategory: empty ? errors.getSummary().byCategory : {} },
+    );
+    if (refusal !== null) {
+        throw refusal;
     }
 
     if (replacing && errors.hasReachedLimit()) {

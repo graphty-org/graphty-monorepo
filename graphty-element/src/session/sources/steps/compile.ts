@@ -13,6 +13,7 @@ import { GraphtyError } from "../../../errors/GraphtyError";
 import type { BatchCommand } from "../../commands";
 import { type DataImportCommand, type DataMutation, type HeldRows, importFact } from "../../commands/data";
 import type { DataStepsSetCommand } from "../../commands/source-steps";
+import { emptyLoadRefusal } from "../../emptyLoad";
 import type { SessionCommand } from "../../planning";
 import type {
     ImportOptions,
@@ -237,7 +238,8 @@ function sourceFacts(
  * @param options - The source-steps choices the load was given.
  * @param known - The configured id paths.
  * @returns The edit, or null for an import that holds no rows.
- * @throws A `GraphtyError` with `E_SPACE_RESERVED` for a reserved space.
+ * @throws A `GraphtyError` with `E_SPACE_RESERVED` for a reserved space, or `E_EMPTY_LOAD` for an
+ *   import that read no node and no edge row.
  */
 export function compileImport(
     command: DataImportCommand,
@@ -259,6 +261,11 @@ export function compileImport(
     const ownNodes = command.tableRows === undefined || command.tableRows.includes("nodes");
     const nodes = (ownNodes ? held.nodes : []) as readonly Row[];
     const edges = held.edges as readonly Row[];
+    // The empty-load rule the ingest path applies too: a load that read no row is refused.
+    const empty = emptyLoadRefusal(command.source.type, { nodes: nodes.length, edges: edges.length });
+    if (empty !== null) {
+        throw empty;
+    }
     const tables: CopyTables = {
         ...(nodes.length > 0 ? { nodes } : {}),
         ...(edges.length > 0 ? { edges } : {}),

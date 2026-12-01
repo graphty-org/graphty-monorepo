@@ -532,6 +532,14 @@ export interface WorkspaceState {
      */
     readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
     /**
+     * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
+     * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
+     * so far, and whether its settings are open.
+     */
+    readonly textDrafts: Readonly<
+        Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
+    >;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -709,6 +717,7 @@ export const ON_RELOAD = {
     stepDrafts: "kept",
     linksWhere: "kept",
     dataPageWork: "kept",
+    textDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -886,6 +895,7 @@ const INITIAL: WorkspaceState = {
     stepDrafts: {},
     linksWhere: {},
     dataPageWork: {},
+    textDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

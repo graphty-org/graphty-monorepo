@@ -33,7 +33,9 @@ import { basename, join, resolve } from "node:path";
 import { FPS, mkdirp, OUT } from "./lib/env.mjs";
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
+import { cutProblems } from "./lib/cut-rules.mjs";
 import { closeLook, png, STAGE } from "./lib/look.mjs";
+import { allClips } from "./record.mjs";
 
 // parts are near-lossless and quick to make; only the final pass spends time on compression
 const ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-r", String(FPS)];
@@ -56,6 +58,8 @@ function noPlaceholder(what) {
 }
 gated(); // cards and captions are drawn by a (gated) browser
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
+const broken = cutProblems(cut, await allClips());
+if (broken.length) throw new Error(`the cut breaks the clip rules (lib/cut-rules.mjs):\n  ${broken.join("\n  ")}`);
 // every length and cut point is a whole number of frames, so chapter marks never drift
 const toFrames = (sec) => Math.round(sec * FPS);
 const snap = (sec) => toFrames(sec) / FPS;
@@ -582,6 +586,8 @@ async function dropSpans(src, meta, item) {
 async function clipSegment(item, extra = 0) {
     const meta = clipMeta(item.clip);
     if (!meta || meta.placeholder) noPlaceholder(`clip ${item.clip}`);
+    const moving = meta?.problems?.find((p) => p.includes("still moving as filming starts"));
+    if (moving) throw new Error(`clip ${item.clip}: ${moving}; record it again`);
     if (!meta) {
         // what the clip will show, said in its own caption
         const card = item.placeholder

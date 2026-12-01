@@ -4,6 +4,7 @@ import { BASICS_CLIP, REST } from "./basics.js";
 
 export default {
     id: "basics-open-sample",
+    forceOnCamera: "Les Miserables", // the sample opens into its force layout and settles on camera (lib/cut-rules.mjs)
     ...BASICS_CLIP,
     caption: "Open a network and see its shape",
     async setup(h) {

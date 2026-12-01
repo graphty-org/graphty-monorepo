@@ -5,6 +5,7 @@ import { BANK_FILES, FILES_CLIP, FROM_START, openFromStart, REST } from "./files
 
 export default {
     id: "spreadsheet",
+    forceOnCamera: "transfers.csv", // the transfers settle on camera (lib/cut-rules.mjs)
     ...FILES_CLIP,
     ...FROM_START,
     tag: "Synthetic data",

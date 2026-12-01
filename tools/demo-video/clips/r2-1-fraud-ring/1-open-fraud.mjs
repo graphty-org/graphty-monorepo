@@ -4,6 +4,7 @@ import { BANK, BANK_CLIP, BANK_FOLDER } from "./bank.js";
 
 export default {
     id: "open-fraud",
+    forceOnCamera: "fraud-network.json", // the bank's network settles on camera (lib/cut-rules.mjs)
     ...BANK_CLIP,
     // cosmograph off: with it on, the file opens as a ball of giant spheres that re-lays (app-defects.md)
     featuresOff: ["file-styles", "cosmograph"],

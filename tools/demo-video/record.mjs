@@ -126,6 +126,11 @@ async function recordReal(clip, origin) {
         await h.park();
         await clip.setup?.(h);
         await app.frames(page, 60); // the page has drawn a second of frames since setup
+        // the same data never settles on camera twice (lib/cut-rules.mjs): a clip that does not say it
+        // shows a layout settling starts on a still drawing, settled in setup (h.app.ready2D)
+        const drawing = page.getByRole("region", { name: "Graph drawing" });
+        if (!clip.forceOnCamera && (await drawing.isVisible()) && !(await app.still(page, drawing)))
+            problems.push("the drawing is still moving as filming starts: settle it in setup (h.app.ready2D)");
         h.events.length = 0;
         h.path.length = 0;
         // filmed to a temporary name, renamed only when the encode is done: a killed recorder leaves the old take whole

@@ -57,6 +57,9 @@ const logger = GraphtyLogger.getLogger(["graphty", "workspace"]);
 /** The look a new project gives a pinned node: a thin gray ring. */
 const PINNED_LOOK = { color: "#868e96", scale: 1.3, opacity: 1 } as const;
 
+/** The look a new project gives the hovered node: a faint ring in the selection's blue. */
+const HOVERED_LOOK = { color: "#0077BB", scale: 1.3, opacity: 0.5 } as const;
+
 /** Props for Workspace. */
 interface WorkspaceProps {
     /** Chrome state to start from: a story's or a test's. */
@@ -171,6 +174,7 @@ export function Workspace({
                       editableBase: true,
                       runPlacement: "top" as const,
                       pinnedStyle: PINNED_LOOK,
+                      hoveredStyle: HOVERED_LOOK,
                       timelineHiddenLook: readPreference(TIMELINE_STYLE),
                   }),
             ...(author === "" || session.config.author === author ? {} : { author }),

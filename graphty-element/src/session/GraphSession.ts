@@ -214,7 +214,7 @@ import {
     type StyleRepaintCause,
     type StyleRepaintFailure,
 } from "./styles";
-import { placementLayers } from "./styles/autoApply";
+import { floorLayerIds, placementLayers } from "./styles/autoApply";
 import { atStylePath, channelsFor } from "./styles/channels";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
@@ -2603,6 +2603,9 @@ function configOf(
         get pinnedStyle() {
             return read().pinnedStyle;
         },
+        get hoveredStyle() {
+            return read().hoveredStyle;
+        },
         get startingRows() {
             return read().startingRows;
         },
@@ -4542,11 +4545,16 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // the console, the panel, an agent's tool call and a bare `runs.start()` all end at this
         // one API, and a decision made at the doors is a decision made more than once.
         styling: createAutoApplyPolicy({
-            // With the base look in the Everything row, Everything never holds a run back.
+            // With the base look in the stack, the floor row never holds a run back.
             styles: () =>
                 stack === null
                     ? undefined
-                    : { list: () => placementLayers(stack?.list() ?? [], readProject().editableBase) },
+                    : {
+                          list: () => {
+                              const layers = stack?.list() ?? [];
+                              return placementLayers(layers, floorLayerIds(layers, readProject().editableBase));
+                          },
+                      },
             placement: () => readProject().runPlacement,
             // WHERE A REFUSAL GOES WHEN NOBODY ASKED FOR THE LAYER. The element paints a run's
             // suggestion in the step that records the run, which nobody called for layer by

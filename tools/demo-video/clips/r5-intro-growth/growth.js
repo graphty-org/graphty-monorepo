@@ -1428,7 +1428,7 @@ export function edgeWatchProblems(r) {
  * opaque, so they read as lines over the map behind the logo, at 1080p and at README size.
  */
 export const GLOBE_EDGE = 3;
-export const GLOBE_EDGE_OPACITY = 0.85;
+const GLOBE_EDGE_OPACITY = 0.85;
 /**
  * How high the routes' great-circle arcs rise over the globe, as a share of the distance between
  * their ends (the element's default is 0.1, up to 5 units over its radius 25). At that height a
@@ -1437,7 +1437,7 @@ export const GLOBE_EDGE_OPACITY = 0.85;
  * hook of it still showed in the atmosphere's glow (cut71). This low, the arc all but lies on the
  * map, and the globe hides whatever of it has gone over the edge.
  */
-export const GLOBE_ARC = 0.01;
+const GLOBE_ARC = 0.01;
 /**
  * The routes' style on the end globe, set once in the cut-away and never changed while the camera
  * pulls back, so no route changes width, opacity or height as the camera moves: GLOBE_EDGE pixels

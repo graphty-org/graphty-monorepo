@@ -24,7 +24,11 @@ afterEach(() => {
     }
 });
 
-const COUNT = 10_000;
+/**
+ * Nodes in the chain: one connected component, so a hover that built its whole component would build all of them,
+ * far more than {@link FEW}. Size is not what is measured (#10807: 10,000 nodes cost 157 s on a runner).
+ */
+const COUNT = 2_000;
 const COLUMNS = 100;
 /** The `Node`s an action on one node may build: that node's. */
 const FEW = 1;
@@ -152,7 +156,7 @@ async function hoverMiddle(element: Graphty): Promise<Point> {
     return at;
 }
 
-describe("one node acted on in a 10,000-node connected batched graph builds that node's Node, not its component", () => {
+describe("one node acted on in a 2,000-node connected batched graph builds that node's Node, not its component", () => {
     it.each([true, false])("a real hover, then a click (directed %s)", async (directed) => {
         const element = await mounted(directed);
         assert.equal(built(element), 0, "the load builds no Node");
@@ -220,12 +224,11 @@ describe("one node acted on in a 10,000-node connected batched graph builds that
         await hoverMiddle(element);
     });
 
-    // a line with no arrowhead drawn as an Edge (a label, a dash) or along a curve starts at its ends' outlines; 2,000
-    // nodes, as 10,000 edge labels take minutes to draw in software
+    // a line with no arrowhead drawn as an Edge (a label, a dash) or along a curve starts at its ends' outlines
     it.each([{ "edge.label": "e" }, { "edge.style": "dash" }, { "edge.curvature": true }, { "edge.route": "arc" }])(
         "a real hover with undirected edges set %o",
         async (set) => {
-            const element = await mounted(false, undefined, set, 2_000);
+            const element = await mounted(false, undefined, set);
             assert.equal(built(element), 0, "the load builds no Node");
             await hoverMiddle(element);
         },

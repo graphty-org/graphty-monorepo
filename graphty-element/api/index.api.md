@@ -947,6 +947,7 @@ export class DataManager implements Manager {
         objectRows?(): number;
         objectEdges?(): number;
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        fullDetailTriangleBudget?(): number;
     } | null;
     get seededNodeCount(): number;
     setEdges(edges: Record<string | number, unknown>[], options?: AddEdgesOptions): void;
@@ -1175,6 +1176,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -6407,6 +6410,8 @@ class Node_2 implements ModelUser {
         z: number;
     }>;
     // @internal
+    paintChangesOnlyHalo(paint: NodePaint): boolean;
+    // @internal
     get paintedColor(): Rgba | null;
     // @internal
     get paintedOpacity(): number;
@@ -6473,6 +6478,8 @@ class Node_2 implements ModelUser {
     updateStyle(): void;
     // @internal
     get walksEachFrame(): boolean;
+    // @internal
+    get wholeDepthScale(): number;
     // @internal
     get wholeScale(): number;
     // @internal
@@ -7091,6 +7098,10 @@ export const NodeStyle: z.ZodObject<{
             bar: "bar";
             "stacked-bar": "stacked-bar";
             cells: "cells";
+        }>>;
+        place: z.ZodOptional<z.ZodEnum<{
+            replace: "replace";
+            over: "over";
         }>>;
         values: z.ZodOptional<z.ZodString>;
         colors: z.ZodOptional<z.ZodString>;
@@ -8572,7 +8583,7 @@ export class RenderManager implements Manager {
     // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(): Promise<void>;
+    frameDrawn(throughHold?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;
@@ -8597,6 +8608,8 @@ export class RenderManager implements Manager {
     shaderPasses(): ReturnType<ShaderScene["passes"]>;
     // @internal
     shaderPicturePending(): boolean;
+    // @internal
+    smoothFrameOwed(): boolean;
     startRenderLoop(updateCallback: (frameMs: number) => void): void;
     stopRenderLoop(): void;
     readonly ticks: {
@@ -9665,7 +9678,11 @@ export class UpdateManager implements Manager {
     forceEdgeWalk(): void;
     get frameIsStable(): boolean;
     // @internal
+    framesNextPass(): boolean;
+    // @internal
     framing: GraphFraming | undefined;
+    // @internal
+    framingKept: (() => boolean) | null;
     // @internal
     frozenListEpoch(): number | null;
     getRenderFrameCount(): number;

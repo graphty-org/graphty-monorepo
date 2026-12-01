@@ -1,6 +1,7 @@
+import { SegmentedControl } from "@graphty/compact-mantine";
 import type { ScreenshotLegendPosition, ScreenshotOptions } from "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Checkbox, Select } from "@mantine/core";
+import { Input } from "@mantine/core";
 import React, { useEffect, useMemo, useState } from "react";
 
 import { imageKey } from "../canvas/legendWords";
@@ -17,6 +18,9 @@ import { useImageCapture, useImageContext, useImagePreview, useRefusedSizes } fr
 import { ImageBody, ImageLookFields, PresetSelect } from "./outputParts";
 import { viewChoice } from "./viewChoice";
 import { ViewSelect } from "./ViewSelect";
+
+/** No key on the image: the Legend line's first choice. */
+const OFF = "off";
 
 /** The corners the key can sit in, in the app's words. */
 const CORNERS: readonly { value: ScreenshotLegendPosition; label: string }[] = [
@@ -100,7 +104,7 @@ export function CameraImageOutput({
     const legendOn = choices.legend ?? legendShown;
     const legend = useMemo(() => keyOption(legendOn, choices.corner, session), [legendOn, choices.corner, session]);
 
-    const { preview, previewError } = useImagePreview(element, choices, cameraScreenshotOptions, legend);
+    const { preview, previewError, waiting } = useImagePreview(element, choices, cameraScreenshotOptions, legend);
     const refused = useRefusedSizes(element, choices, cameraScreenshotOptions);
     const name = fileName(project, chosen.label, IMAGE_EXTENSIONS[choices.format]);
     const { status, setStatus, capture } = useImageCapture({
@@ -153,6 +157,7 @@ export function CameraImageOutput({
             status={status}
             preview={preview}
             previewError={previewError}
+            waiting={waiting}
             transparent={choices.background === "transparent"}
             name={name}
             blocked={refused[choices.size] !== undefined || chosen.reason !== null}
@@ -174,26 +179,18 @@ export function CameraImageOutput({
                         backgroundReason={backgroundReason}
                         set={set}
                     />
-                    <Checkbox
-                        label="Legend"
-                        checked={legendOn}
-                        onChange={(event) => {
-                            set({ legend: event.currentTarget.checked });
-                        }}
-                    />
-                    <Select
-                        label="Corner"
-                        data={CORNERS}
-                        value={choices.corner}
-                        disabled={!legendOn}
-                        allowDeselect={false}
-                        onChange={(corner) => {
-                            const picked = CORNERS.find((entry) => entry.value === corner);
-                            if (picked !== undefined) {
-                                set({ corner: picked.value });
-                            }
-                        }}
-                    />
+                    <Input.Wrapper className="ws-export-wide" size="xs" label="Legend">
+                        <SegmentedControl
+                            fullWidth
+                            value={legendOn ? choices.corner : OFF}
+                            data={[{ value: OFF, label: "Off" }, ...CORNERS]}
+                            onChange={(value) => {
+                                // Off keeps the corner the reader last picked.
+                                const picked = CORNERS.find((entry) => entry.value === value);
+                                set(picked === undefined ? { legend: false } : { legend: true, corner: picked.value });
+                            }}
+                        />
+                    </Input.Wrapper>
                 </div>
             }
         />

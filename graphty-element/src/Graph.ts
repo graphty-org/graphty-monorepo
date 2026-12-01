@@ -18,9 +18,9 @@ import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { Observable } from "@babylonjs/core/Misc/observable.js";
-import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import type { WebXRDefaultExperience } from "@babylonjs/core/XR/webXRDefaultExperience.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
@@ -109,6 +109,8 @@ const ZOOM_STEP_FACTOR = 1.25;
  * globe. Single-precision positions are good to about a pixel there, whatever the map's size.
  */
 const MAP_CLEARANCE = 1e-4;
+/** The most frames an after-frame listener waits for a repaint spread over several to finish. */
+const PAINT_DRAWN_FRAMES = 8;
 
 /**
  * The gap a held draft preview keeps between a node the draft adds and any other node, as a share of the two
@@ -417,7 +419,14 @@ import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
 import { TextureCache } from "./models/TextureCache";
-import { keepNodeMeshForDimension, Node, type NodeIdType, nodeInternals, releaseNodeMesh } from "./Node";
+import {
+    keepNodeMeshForDimension,
+    Node,
+    type NodeIdType,
+    nodeInternals,
+    releaseNodeMesh,
+    SELECTION_HALO_MESH,
+} from "./Node";
 import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
 import { NodeIdTarget } from "./render/NodeIdTarget";
@@ -596,7 +605,7 @@ function placesFraming(state: import("./screenshot/types.js").CameraState): bool
  * @param edge - The edge.
  */
 function disposeEdgeMeshes(edge: Edge): void {
-    if (edge.drawnLine === null && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
+    if (!edge.drawnInBatch && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
         edge.mesh.dispose();
     }
 
@@ -1644,6 +1653,7 @@ export class Graph implements GraphContext {
             batched: this.#batchesDraw,
             objectRows: () => this.#limits.effective.objectRows,
             objectEdges: () => this.#limits.effective.objectEdges,
+            fullDetailTriangleBudget: () => this.#limits.effective.fullDetailTriangleBudget,
             objectCap: (of, wanted, cap) => {
                 this.eventManager.emit("limits-warning", {
                     code: "W_OBJECT_CAP",
@@ -1706,6 +1716,7 @@ export class Graph implements GraphContext {
                 baselineWindow: true,
                 // Late-bound on purpose: a change of renderer replaces the render manager.
                 renderedFrame: () => this.renderManager.frameDrawn(),
+                paintDrawn: () => this.paintDrawn(),
                 // Under "batched" only, the repaint fills a uniform dirty set's mesh keys at once.
                 batched: this.#batchesDraw,
                 nodeSizeSpace: () => this.styles.config.behavior.node.sizeSpace,
@@ -2134,13 +2145,7 @@ export class Graph implements GraphContext {
                 autoZoomToFit: true,
             },
         );
-        // While the list of what is drawn is frozen nothing moves, so a pick on the "objects" path, which keeps no row
-        // table, reads the nodes from a table made once per freeze instead of every node's mesh (issue #10128).
-        useFrozenRows(this.scene, {
-            epoch: () => this.updateManager.frozenListEpoch(),
-            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
-            root: () => this.renderManager.graphRoot,
-        });
+        this.#tellPicksTheRows();
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
         // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
         this.updateManager.fitAnnotations = () => {
@@ -2154,6 +2159,7 @@ export class Graph implements GraphContext {
         this.updateManager.spreadDraft = () => {
             this.spreadWhenStill();
         };
+        this.updateManager.framingKept = () => sessionDataOf(this.session).draftKeepsCamera();
         this.updateManager.annotationMeshes = () => this.#annotations?.placedMeshes ?? [];
         this.updateManager.picturesLoading = () =>
             this.#annotations?.isLoading === true || this.renderManager.shaderPicturePending();
@@ -2162,6 +2168,15 @@ export class Graph implements GraphContext {
             fenced: () => this.renderManager.fencedFrames(),
             finished: (frame) => this.renderManager.gpuFinishedFrame(frame),
         };
+        // Under antialias "at-rest" the finished picture is first drawn fast and multisampled a tick
+        // or two later: a wait for the final picture waits for that frame (issue #10687). `wait`
+        // scope, so the loop's own rest, which draws that frame, does not wait for itself.
+        this.updateManager.pending.watch(
+            "antialias",
+            "the multisampled frame a still scene rests on has not been drawn",
+            () => this.renderManager.smoothFrameOwed(),
+            "wait",
+        );
         this.layoutManager.drawArrivedPaint = () => {
             this.#notingAppliedPaint(() => {
                 this.updateManager.drawArrivedPaint();
@@ -3078,6 +3093,7 @@ export class Graph implements GraphContext {
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
         this.#notePaintDrawnOnFrames();
+        this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
         this.camera.setViewInsets(this.#viewInsets);
@@ -3120,6 +3136,26 @@ export class Graph implements GraphContext {
             drawing: true,
             layoutDevice: this.layoutDeviceFor(opened.sharesDevice),
         };
+    }
+
+    /**
+     * Tell the scene's picks this graph's nodes: while the list of what is drawn is frozen nothing moves, so a pick on
+     * the "objects" path, which keeps no row table, reads the nodes from a table made once per freeze instead of every
+     * node's mesh (issue #10128); and a still pointer's hover check names a batched row's node from them. Called again
+     * for the scene WebGPU opens: without it a still pointer there hovered nothing over every row (issue #10810).
+     */
+    #tellPicksTheRows(): void {
+        useFrozenRows(this.scene, {
+            epoch: () => this.updateManager.frozenListEpoch(),
+            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
+            root: () => this.renderManager.graphRoot,
+            positions: () => {
+                const lane = this.dataManager[WRITABLE_LANE];
+                return lane.view(lane.count);
+            },
+            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
+            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+        });
     }
 
     /**
@@ -5543,6 +5579,26 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * Settles once a frame has drawn every row of style paint queued so far, or as soon as no
+     * frame is coming. A repaint applied over several frames is waited out whole, so a listener
+     * held for it does not land between those frames and stretch them.
+     * @returns Settles as above; never rejects.
+     * @internal
+     */
+    private async paintDrawn(): Promise<void> {
+        // ponytail: at most this many frames, so a paint rewritten every frame (an animation)
+        // cannot starve the listeners; a longer repaint is heard after its first frames.
+        for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {
+            const before = this.renderManager.scene.getRenderId();
+            // Through the draw a paint still to apply holds: the next tick applies it, then draws.
+            await this.renderManager.frameDrawn(true);
+            if (!this.getStylePainter().hasPending || this.renderManager.scene.getRenderId() === before) {
+                return;
+            }
+        }
+    }
+
+    /**
      * Get the painter that answers what the session's style stack resolved for one element.
      *
      * Part of this class's `GraphContext` half: Node and Edge reach it through here, and it is
@@ -6487,7 +6543,7 @@ export class Graph implements GraphContext {
                 () => this.builtEdges(),
                 x,
                 y,
-                (point) => this.worldToScreen(point),
+                this.pickProjection(),
                 this.rowLinePicks(),
             );
             if (edgeId instanceof Promise) {
@@ -6738,7 +6794,7 @@ export class Graph implements GraphContext {
             () => this.builtEdges(),
             x,
             y,
-            (point) => this.worldToScreen(point),
+            this.pickProjection(),
             this.rowLinePicks(),
         );
         if (edgeId instanceof Promise) {
@@ -7187,12 +7243,8 @@ export class Graph implements GraphContext {
             return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
-        this.scene.setRenderingOrder(
-            0,
-            opaque,
-            opaque,
-            mapped ? byRank((a, b) => RenderingGroup.defaultTransparentSortCompare(a, b)) : null,
-        );
+        const transparent = transparentOrder(this.scene);
+        this.scene.setRenderingOrder(0, opaque, opaque, mapped ? byRank(transparent) : transparent);
         this.renderManager.requestFrame();
     }
 
@@ -7826,32 +7878,46 @@ export class Graph implements GraphContext {
             }
         } else {
             // The array kept every node's Z through the 2D view; a 3D engine that rebuilt has
-            // published over it, and one that did not left it as it was.
+            // published over it, and one that did not left it as it was. Its walk of every edge
+            // places each edge between its moved ends, so the walk below is left out in 3D: it
+            // found every edge placed (issue #10226).
+            this.updateManager.forceEdgeWalk();
             this.updateManager.redrawArrangement();
         }
 
-        // Now update edges to connect to the updated node positions. Each one aims its own
-        // ray when it needs it, so there is nothing to prime here.
-        for (const edge of this.builtEdges()) {
-            edge.update();
+        // Now update edges to connect to the updated node positions. Each one aims its own ray
+        // when it needs it, so there is nothing to prime here. While a load holds the draw the
+        // redraw leaves the edges, so they are walked here in 3D too.
+        if (twoD || this.dataManager.drawHeld) {
+            for (const edge of this.builtEdges()) {
+                edge.update();
+            }
         }
 
-        if (frame) {
-            // Zoom the camera to fit the nodes. Only the nodes, as the mode switch always has: the
-            // labels are framed by zoom-to-fit, on a data load or a layout change.
-            // Every row with no `Node`, not only those a batch draws: the switch dropped them from
-            // their batches until the next paint, and the row table still holds where each is.
-            const columns = this.updateManager.columnFraming();
-            const box = nodeFramingBox(
-                [...dataManagerInternals.builtNodes(this.dataManager)],
-                this.session.config.framing?.extent,
-                columns === undefined
-                    ? undefined
-                    : { ...columns, rows: dataManagerInternals.unbuiltRows(this.dataManager) },
-            );
-            if (box) {
-                this.camera.zoomToBoundingBox(box.min, box.max, box.spots);
-            }
+        // A framing the next pass takes anyway (the new layout asked for one) replaces this one
+        // before any frame is drawn, so the walk of every node it costs is left out (issue #10226).
+        if (frame && !this.updateManager.framesNextPass()) {
+            this.frameSwitchedNodes();
+        }
+    }
+
+    /**
+     * Zoom the camera to fit the nodes after a 2D/3D switch. Only the nodes, as the mode switch
+     * always has: the labels are framed by zoom-to-fit, on a data load or a layout change. Every
+     * row with no `Node`, not only those a batch draws: the switch dropped them from their batches
+     * until the next paint, and the row table still holds where each is.
+     */
+    private frameSwitchedNodes(): void {
+        const columns = this.updateManager.columnFraming();
+        const box = nodeFramingBox(
+            [...dataManagerInternals.builtNodes(this.dataManager)],
+            this.session.config.framing?.extent,
+            columns === undefined
+                ? undefined
+                : { ...columns, rows: dataManagerInternals.unbuiltRows(this.dataManager) },
+        );
+        if (box) {
+            this.camera.zoomToBoundingBox(box.min, box.max, box.spots);
         }
     }
 
@@ -8101,6 +8167,25 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * {@link worldToScreen} for one pick's walk over the edges: the camera's matrices are read
+     * once, on the walk's first point, not once per point. A curved edge has dozens of points, and
+     * reading them per point cost about 440 ms per pointer move at 10,000 curved edges (issue #10728).
+     * @returns The projection, valid until the camera moves.
+     */
+    private pickProjection(): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+        let project: ((point: { x: number; y: number; z: number }) => { x: number; y: number }) | undefined;
+        return (point) => {
+            const camera = this.scene.activeCamera;
+            if (!camera?.viewport) {
+                return { x: 0, y: 0 };
+            }
+
+            project ??= screenProjector(this.scene, camera);
+            return project(point);
+        };
+    }
+
+    /**
      * Where a node is drawn on screen, in the same pixels {@link worldToScreen} returns.
      * @remarks
      * Read off the node's mesh, which a frame places: before the first frame after a node is
@@ -8137,8 +8222,12 @@ export class Graph implements GraphContext {
         // The node's largest half-extent in the world.
         const extent = node.drawnBoundingBox.extendSize;
         const scale = node.drawnWorldScaling;
+        // In 2D the depth is not scaled with the view (Node.wholeDepthScale) and is not seen: the drawing's plane alone.
         const worldRadius =
-            Math.max(extent.x, extent.y, extent.z) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+            this.getViewMode() === "2d"
+                ? Math.max(extent.x * Math.abs(scale.x), extent.y * Math.abs(scale.y))
+                : Math.max(extent.x, extent.y, extent.z) *
+                  Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
         return this.#screenSpot(
             node.drawnWorldPosition,
             worldRadius,
@@ -8495,14 +8584,7 @@ export class Graph implements GraphContext {
     }
 
     private pickEdgeId(x: number, y: number): EdgeId | undefined {
-        return pressEdgeAt(
-            this.scene,
-            () => this.builtEdges(),
-            x,
-            y,
-            (point) => this.worldToScreen(point),
-            this.rowLinePicks(),
-        );
+        return pressEdgeAt(this.scene, () => this.builtEdges(), x, y, this.pickProjection(), this.rowLinePicks());
     }
 
     /**
@@ -11166,7 +11248,8 @@ export class Graph implements GraphContext {
     /**
      * The `Node` of every row stored with no `Node` that no batch draws yet (its paint has not been
      * applied): only its `Node` knows where it is and how big, so it gets one, as every row did
-     * before #8204.
+     * before #8204. A row its style hides is painted, and draws nothing to measure: a box read while a
+     * layer was hidden (the app's autosave) built a `Node` for every row it hid (issue #10323).
      * @returns The `Node`s.
      */
     #unpaintedNodes(): Node[] {
@@ -11179,8 +11262,12 @@ export class Graph implements GraphContext {
 
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             for (const row of unbuilt) {
+                // A row its style hides is unpainted, not unpainted yet: it has no extent to measure, and building
+                // its `Node` turned the whole batched graph into objects on the first fit after hiding a layer (#10639).
+                // The note of it is written only when a frame paints the row, so it is checked against the paint now:
+                // a row shown again, or a new row at a hidden row's number, is measured until its frame comes.
                 const id =
-                    batches?.columnRowOf(row) === undefined
+                    batches?.columnRowOf(row) === undefined && !this.#hiddenByStyleNow(row)
                         ? dataManagerInternals.unbuiltAt(this.dataManager, row)
                         : undefined;
                 const node = id === undefined ? undefined : dataManagerInternals.buildRow(this.dataManager, id);
@@ -11191,6 +11278,15 @@ export class Graph implements GraphContext {
         });
 
         return nodes;
+    }
+
+    /**
+     * Whether a row is hidden by its style both as last painted and as its paint now reads.
+     * @param row - The node row.
+     * @returns True when it is.
+     */
+    #hiddenByStyleNow(row: number): boolean {
+        return this.updateManager.rowHiddenByStyle(row) && this.stylePainter.nodePaint(row)?.style.visible === false;
     }
 
     /**
@@ -12996,4 +13092,43 @@ function tourRefusal(problem: CodedFact): GraphtyError {
         source: "view",
         details: { ...problem.params },
     });
+}
+
+/**
+ * Babylon's order for blended meshes -- alpha index, then back to front -- but with a selection halo's source placed
+ * where its halos are. A halo is an instance of a source mesh parked out of view (`MeshCache`), and Babylon sorts a
+ * source drawn through its instances by the source's own bounds: every halo source sat at one distance, so translucent
+ * halos blended in the order they happened to be built, and the same selection drew differently after its layers were
+ * removed and added again (#10745). A halo source is placed at its farthest shown halo, so it is drawn back to front
+ * with the rest; a source's halos are still drawn together, in one call.
+ * @param scene - The scene, whose render id stamps each distance for its frame.
+ * @returns The comparison.
+ */
+function transparentOrder(scene: Scene): (a: SubMesh, b: SubMesh) => number {
+    const placed = new WeakMap<SubMesh, { renderId: number; distance: number }>();
+    const distanceOf = (subMesh: SubMesh): number => {
+        const mesh = subMesh.getMesh();
+        if (!mesh.name.startsWith(SELECTION_HALO_MESH) || mesh.isAnInstance) {
+            return subMesh._distanceToCamera;
+        }
+
+        const renderId = scene.getRenderId();
+        const known = placed.get(subMesh);
+        if (known?.renderId === renderId) {
+            return known.distance;
+        }
+
+        const eye = scene.activeCamera?.globalPosition ?? Vector3.ZeroReadOnly;
+        let distance = -1;
+        for (const halo of (mesh as Mesh).instances) {
+            if (halo.isEnabled() && halo.isVisible) {
+                distance = Math.max(distance, Vector3.Distance(halo.getBoundingInfo().boundingSphere.centerWorld, eye));
+            }
+        }
+
+        distance = distance < 0 ? subMesh._distanceToCamera : distance;
+        placed.set(subMesh, { renderId, distance });
+        return distance;
+    };
+    return (a, b) => a._alphaIndex - b._alphaIndex || distanceOf(b) - distanceOf(a);
 }

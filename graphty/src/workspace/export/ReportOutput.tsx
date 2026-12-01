@@ -1,13 +1,14 @@
-import { ModalFooter, pickFiles } from "@graphty/compact-mantine";
+import { MenuCheckItem, ModalFooter, pickFiles } from "@graphty/compact-mantine";
 import type { DataIssue } from "@graphty/graphty-element/session";
 import {
     ActionIcon,
     Button,
-    Checkbox,
     Group,
+    Input,
     Menu,
     NumberInput,
     Select,
+    Stack,
     Text,
     Textarea,
     TextInput,
@@ -30,6 +31,7 @@ import {
     type ReportSection,
     saveBlob,
 } from "./choices";
+import { GroupedSettings, type SettingsGroup } from "./GroupedSettings";
 import { cleaningSteps, issuesCsv, pinnedRuns, reportMarkdown, sectionCounts, validationIssues } from "./report";
 import {
     choicesWithConfig,
@@ -49,6 +51,8 @@ interface ReportOutputProps {
     onCancel: () => void;
     /** Closes the dialog with a notice, and lists the file under Recent. */
     onDone: (message: string, file?: string) => void;
+    /** Called when one of the report's settings pop-overs opens or closes. */
+    onSettingsOpen?: (opened: boolean) => void;
 }
 
 /** The issue lists that save on their own, with the file name's part. */
@@ -80,10 +84,11 @@ function dataUrl(blob: Blob): Promise<string> {
 }
 
 /**
- * The Report output: Saved (the report configurations kept in this browser, loaded by choosing one,
- * the plus saving this one under its title, the overflow importing, exporting and deleting), Title, Row cap, the sections checklist with what each holds, the pinned
- * results in the order pinned (each with the reader's note and an Unpin), the reader's summary and
- * findings, then Export (the report as Markdown, the canvas inside it as graphty-element's
+ * The Report output, five rows (design/ui/input-rules.md): Saved (the report configurations kept in
+ * this browser, loaded by choosing one, the plus saving this one under its title), Title, Sections
+ * (a drop-down of check items, each with what it holds), Summary and Findings. Its one "..." lists
+ * Tables (the row cap), Pinned items (each pinned result's note and its Unpin, while any is pinned)
+ * and the saved report's Import, Export and Delete. Then Export (the report as Markdown, the canvas inside it as graphty-element's
  * `captureScreenshot` draws it) and Save issues (the validation report
  * or the data changes alone, as JSON or CSV).
  * @param props - Component props
@@ -91,9 +96,16 @@ function dataUrl(blob: Blob): Promise<string> {
  * @param props.onChange - Takes the changed choices
  * @param props.onCancel - Closes the dialog
  * @param props.onDone - Closes the dialog with a notice
+ * @param props.onSettingsOpen - Told when a settings pop-over opens or closes
  * @returns The output's body and footer
  */
-export function ReportOutput({ choices, onChange, onCancel, onDone }: Readonly<ReportOutputProps>): React.JSX.Element {
+export function ReportOutput({
+    choices,
+    onChange,
+    onCancel,
+    onDone,
+    onSettingsOpen,
+}: Readonly<ReportOutputProps>): React.JSX.Element {
     const { element, session, store } = useWorkspace();
     const project = useWorkspaceState((state) => state.project?.name ?? "untitled");
     const legendShown = useWorkspaceState((state) => state.legendShown);
@@ -186,7 +198,6 @@ export function ReportOutput({ choices, onChange, onCancel, onDone }: Readonly<R
         onDone(`Exported ${name}`, name);
     };
     const Add = GLYPHS.add;
-    const More = GLYPHS.more;
 
     const saveIssues = (what: string, issues: readonly DataIssue[], format: "json" | "csv"): void => {
         const name = fileName(project, what, format);
@@ -194,6 +205,67 @@ export function ReportOutput({ choices, onChange, onCancel, onDone }: Readonly<R
         saveBlob(new Blob([text], { type: format === "json" ? "application/json" : "text/csv" }), name);
         onDone(`Exported ${name}`, name);
     };
+
+    const sectionsFace = `${String(choices.sections.length)} of ${String(REPORT_SECTIONS.length)}`;
+    // The report's "..." groups: the tables' row cap, and the pinned results' notes when any is pinned.
+    const settingsGroups: SettingsGroup[] = [
+        {
+            id: "tables",
+            title: "Tables",
+            content: (
+                <NumberInput
+                    label="Row cap"
+                    min={0}
+                    allowDecimal={false}
+                    value={choices.rowCap}
+                    onChange={(value) => {
+                        set({ rowCap: typeof value === "number" ? value : 0 });
+                    }}
+                />
+            ),
+        },
+        ...(session === null || pinned.length === 0
+            ? []
+            : [
+                  {
+                      id: "pinned",
+                      title: "Pinned items",
+                      changed: pinned.some(({ pin }) => pin.note !== ""),
+                      content: (
+                          <Stack gap={8}>
+                              {pinned.map(({ pin, run }) => {
+                                  const name = runName(session, run);
+                                  return (
+                                      <TextInput
+                                          key={pin.run}
+                                          label={name}
+                                          placeholder="Note"
+                                          value={pin.note}
+                                          onChange={(event) => {
+                                              setNote(pin.run, event.currentTarget.value);
+                                          }}
+                                          rightSection={
+                                              <Tooltip label="Unpin from report">
+                                                  <ActionIcon
+                                                      variant="subtle"
+                                                      color="gray"
+                                                      aria-label={`Unpin ${name}`}
+                                                      onClick={() => {
+                                                          unpin(pin.run);
+                                                      }}
+                                                  >
+                                                      <Unpin size={14} aria-hidden />
+                                                  </ActionIcon>
+                                              </Tooltip>
+                                          }
+                                      />
+                                  );
+                              })}
+                          </Stack>
+                      ),
+                  },
+              ]),
+    ];
 
     return (
         <>
@@ -216,102 +288,67 @@ export function ReportOutput({ choices, onChange, onCancel, onDone }: Readonly<R
                             <Add size={14} aria-hidden />
                         </ActionIcon>
                     </Tooltip>
-                    <Menu position="bottom-end">
+                    <GroupedSettings
+                        label="Report settings"
+                        groups={settingsGroups}
+                        actions={{
+                            heading: "Saved",
+                            items: [
+                                { label: "Import report...", onRun: () => void importConfig() },
+                                { label: "Export report (JSON)", onRun: exportConfig },
+                                {
+                                    label: "Delete report",
+                                    disabled: savedName === null,
+                                    onRun: () => {
+                                        if (savedName !== null) {
+                                            setConfigs(deleteReportConfig(savedName));
+                                            setSavedName(null);
+                                        }
+                                    },
+                                },
+                            ],
+                        }}
+                        onOpenChange={onSettingsOpen}
+                    />
+                </Group>
+                <TextInput
+                    label="Title"
+                    placeholder={project}
+                    value={choices.title}
+                    onChange={(event) => {
+                        set({ title: event.currentTarget.value });
+                    }}
+                />
+                <Input.Wrapper size="xs" label="Sections">
+                    <Menu closeOnItemClick={false} position="bottom-start">
                         <Menu.Target>
-                            <ActionIcon variant="subtle" color="gray" aria-label="Saved reports">
-                                <More size={14} aria-hidden />
-                            </ActionIcon>
-                        </Menu.Target>
-                        <Menu.Dropdown>
-                            <Menu.Item onClick={() => void importConfig()}>Import report...</Menu.Item>
-                            <Menu.Item onClick={exportConfig}>Export report (JSON)</Menu.Item>
-                            <Menu.Item
-                                disabled={savedName === null}
-                                onClick={() => {
-                                    if (savedName !== null) {
-                                        setConfigs(deleteReportConfig(savedName));
-                                        setSavedName(null);
-                                    }
-                                }}
+                            <Button
+                                size="xs"
+                                variant="default"
+                                display="block"
+                                // Named with its label word, which the face alone does not say.
+                                aria-label={`Sections, ${sectionsFace}`}
                             >
-                                Delete report
-                            </Menu.Item>
+                                {sectionsFace}
+                            </Button>
+                        </Menu.Target>
+                        <Menu.Dropdown aria-label="Sections">
+                            {REPORT_SECTIONS.map((each) => (
+                                <MenuCheckItem
+                                    key={each.id}
+                                    checked={choices.sections.includes(each.id)}
+                                    onClick={() => {
+                                        toggle(each.id, !choices.sections.includes(each.id));
+                                    }}
+                                >
+                                    {countOf(each.id) === undefined
+                                        ? each.name
+                                        : `${each.name} (${String(countOf(each.id))})`}
+                                </MenuCheckItem>
+                            ))}
                         </Menu.Dropdown>
                     </Menu>
-                </Group>
-                <div className="ws-export-fields">
-                    <TextInput
-                        label="Title"
-                        placeholder={project}
-                        value={choices.title}
-                        onChange={(event) => {
-                            set({ title: event.currentTarget.value });
-                        }}
-                    />
-                    <NumberInput
-                        label="Row cap"
-                        min={0}
-                        allowDecimal={false}
-                        value={choices.rowCap}
-                        onChange={(value) => {
-                            set({ rowCap: typeof value === "number" ? value : 0 });
-                        }}
-                    />
-                </div>
-                <fieldset className="ws-export-sections">
-                    <Text component="legend" size="xs" fw={500}>
-                        Sections
-                    </Text>
-                    {REPORT_SECTIONS.map((each) => (
-                        <Checkbox
-                            key={each.id}
-                            label={
-                                countOf(each.id) === undefined
-                                    ? each.name
-                                    : `${each.name} (${String(countOf(each.id))})`
-                            }
-                            checked={choices.sections.includes(each.id)}
-                            onChange={(event) => {
-                                toggle(each.id, event.currentTarget.checked);
-                            }}
-                        />
-                    ))}
-                </fieldset>
-                {session !== null && pinned.length > 0 ? (
-                    <fieldset className="ws-export-sections" aria-label="Pinned items">
-                        <Text component="legend" size="xs" fw={500}>
-                            Pinned items
-                        </Text>
-                        {pinned.map(({ pin, run }) => {
-                            const name = runName(session, run);
-                            return (
-                                <TextInput
-                                    key={pin.run}
-                                    label={name}
-                                    placeholder="Note"
-                                    value={pin.note}
-                                    onChange={(event) => {
-                                        setNote(pin.run, event.currentTarget.value);
-                                    }}
-                                    rightSection={
-                                        <Tooltip label="Unpin from report">
-                                            <ActionIcon
-                                                variant="subtle"
-                                                color="gray"
-                                                aria-label={`Unpin ${name}`}
-                                                onClick={() => {
-                                                    unpin(pin.run);
-                                                }}
-                                            >
-                                                <Unpin size={14} aria-hidden />
-                                            </ActionIcon>
-                                        </Tooltip>
-                                    }
-                                />
-                            );
-                        })}
-                    </fieldset>
-                ) : null}
+                </Input.Wrapper>
                 <Textarea
                     label="Summary"
                     autosize

@@ -779,7 +779,9 @@ function nodePaintOf(
     const placed = resolved["node.labelLocation"] !== undefined || labelStyle?.location !== undefined;
     return {
         meshKey: key.join(""),
-        style: resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        style: chartInPlace(
+            resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        ),
         color: filled ? null : color,
         ...(placed ? { labelPlaced: true as const } : {}),
     };
@@ -807,6 +809,36 @@ function resolveRelativeExtents(style: NodeStyleConfig): NodeStyleConfig {
     }
 
     return { ...style, shape };
+}
+
+/**
+ * A style whose chart is drawn in place of its shape (`chart.place` "replace"), with the shape made the chart's box:
+ * a rectangle `chart.width` / `chart.height` (or `chart.size`) times the node's width and height, and the chart
+ * drawn across all of it at the center. Everything that draws or measures the node (its fill, border, halo, plates,
+ * shadow, edge ends, picking) then follows the chart, from one place.
+ * @param style - The node's style, with absolute extents.
+ * @returns The same style, or a copy whose shape is the chart's box.
+ */
+function chartInPlace(style: NodeStyleConfig): NodeStyleConfig {
+    const { chart } = style;
+    // a chart that draws nothing (no values or no colors, as chartPieces reads them) leaves the shape alone
+    if (chart?.place !== "replace" || (chart.values ?? "").trim() === "" || (chart.colors ?? "").trim() === "") {
+        return style;
+    }
+
+    const shape = style.shape ?? {};
+    const size = shape.size ?? 1;
+    const k = chart.size ?? 1;
+    return {
+        ...style,
+        shape: {
+            ...shape,
+            type: "rectangle",
+            width: (chart.width ?? k) * (shape.width ?? size),
+            height: (chart.height ?? k) * (shape.height ?? size),
+        },
+        chart: { ...chart, size: undefined, width: 1, height: 1, offsetX: undefined, offsetY: undefined },
+    };
 }
 
 /** The smallest node size and edge width drawn: the project setting `minMarkSize`. */
@@ -1088,14 +1120,19 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
 
 /**
  * Whether an edge's paint follows from its key alone: every channel it carries keys its mesh, or
- * is the color or the opacity the key folds back in. Content (a label, a bend) and the visible
- * flag are per edge and are not in the key.
+ * is the color, the opacity or the visible flag, which the paint's shared identity carries beside
+ * the key ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge.
  * @param resolved - Everything the stack painted this edge.
  * @returns True when two edges with the same key are painted the same.
  */
 function paintedByKeyAlone(resolved: ResolvedStyle): boolean {
     for (const channel in resolved) {
-        if (channel !== "edge.color" && channel !== "edge.opacity" && channelRole(channel as Channel) !== "mesh") {
+        if (
+            channel !== "edge.color" &&
+            channel !== "edge.opacity" &&
+            channel !== "edge.visible" &&
+            channelRole(channel as Channel) !== "mesh"
+        ) {
             return false;
         }
     }
@@ -1367,6 +1404,9 @@ const BOOTSTRAP_MESH_KEY = "graphty-bootstrap";
 /** The one node paint every unpainted node is drawn from, built on first use. */
 let bootstrapNode: NodePaint | null = null;
 
+/** The same at low detail, for a node arriving in a graph whose nodes pass the triangle budget; built on first use. */
+let bootstrapLowNode: NodePaint | null = null;
+
 /** The one edge paint every unpainted edge is drawn from, built on first use. */
 let bootstrapEdge: { readonly directed: EdgePaint; readonly undirected: EdgePaint } | null = null;
 
@@ -1386,9 +1426,22 @@ export function shaderPartOf(meshKey: string): string {
  * Built on first use rather than at module load, because `defaultNodeStyle` is a mutable exported
  * object: a constant built when this module was first imported would freeze whatever it happened
  * to say then, which is the same reason the session builds its base layers per session.
- * @returns The element's own default node paint. The same object every call.
+ * @param low - Whether the node arrives in a graph drawn at low detail (`Limits.fullDetailTriangleBudget`): its
+ *     first pass paints it `"low"` ({@link coarsened}), and a node built at full detail would be rebuilt by it.
+ * @returns The element's own default node paint. The same object every call with the same `low`.
  */
-export function bootstrapNodePaint(): NodePaint {
+export function bootstrapNodePaint(low = false): NodePaint {
+    if (low) {
+        if (bootstrapLowNode === null) {
+            const full = bootstrapNodePaint();
+            const style = cloneDeep(full.style);
+            setAtPath(style, "shape.detail", "low");
+            bootstrapLowNode = { meshKey: `${BOOTSTRAP_MESH_KEY}|low`, style, color: full.color };
+        }
+
+        return bootstrapLowNode;
+    }
+
     if (bootstrapNode === null) {
         const style = cloneDeep(NODE_BASE);
         const painted = toColorValue(typeof style.texture?.color === "string" ? style.texture.color : undefined);
@@ -2019,7 +2072,9 @@ export class StylePainter {
         // not thousands, and an edge handed the paint it is already drawn from skips by reference.
         // The interned mesh style is held beside it because a released mesh key is minted again
         // for another style.
-        const identity = edgeIdentity(resolved, meshKey, directed);
+        // The visible flag is not in the paint's mesh key (hiding an edge keeps its mesh), so it joins the shared
+        // identity here: hiding a layer over 20,000 edges built one paint per edge (issue #10323).
+        const identity = `${edgeIdentity(resolved, meshKey, directed)}|${String(resolved["edge.visible"])}`;
         const mesh = paint.meshStyleOf("edge", meshKey);
         const known = this.edgePaints.get(identity);
 

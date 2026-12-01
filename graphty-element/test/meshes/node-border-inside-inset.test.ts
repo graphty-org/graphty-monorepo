@@ -9,6 +9,7 @@ import { afterEach, assert, beforeEach, test } from "vitest";
 
 import { MeshCache } from "../../src/meshes/MeshCache";
 import { NodeMesh } from "../../src/meshes/NodeMesh";
+import { labelBoxOf } from "../../src/meshes/NodeShapeGeometry";
 import { flatShapeOutline, insetOutline } from "../../src/meshes/shapeOutlines";
 
 type P = [number, number];
@@ -257,3 +258,18 @@ for (const type of ["diamond", "triangle", "hexagon"] as const) {
         assert.isAtMost(off, 1e-6, `${type} ring moved ${off.toFixed(4)} with the wave settings`);
     });
 }
+
+// a triangle drawn in round its incenter sits low in its box: its label is still placed against a box centered on the
+// node, as the program centers it, not against the fill's own box (issue #10643)
+test("a triangle's label box stays centered on the node when an inside border draws its fill in", () => {
+    const shape = { type: "triangle" as const, size };
+    const border = { width, position: "inside" as const };
+    const fill = NodeMesh.create(cache, { styleId: "label-box-triangle", is2D: true, size }, { shape, border }, scene);
+    const ys = vertices(fill).map(([, y]) => y);
+    assert.isAbove(Math.abs(Math.max(...ys) + Math.min(...ys)), tolerance, "the drawn-in fill is off center");
+
+    const box = labelBoxOf(fill instanceof InstancedMesh ? fill.sourceMesh : (fill as Mesh));
+    assert.exists(box);
+    assert.approximately(box.min.y + box.max.y, 0, 1e-6);
+    assert.approximately(box.min.x + box.max.x, 0, 1e-6);
+});

@@ -15,7 +15,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { act, findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, findValuePicker, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -108,6 +108,9 @@ describe("the Style tab's fields on the real element", () => {
             assert.equal(written(session, selected, "node.size"), 2);
         });
         assert.equal(JSON.stringify(others()), before, "no other layer changed");
+        // The line just added reads as set once the panel redraws after the frame that shows the 2
+        // (`afterFrame`): a minus clicked before then takes away a line not written yet.
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node size", exact: true }));
         await waitFor(() => {
@@ -141,6 +144,11 @@ describe("the Style tab's fields on the real element", () => {
         await userEvent.click(page.getByRole("option", { name: "Octahedron", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, selected, "node.shape"), "octahedron");
+            assert.equal(
+                within(tab).getByRole<HTMLInputElement>("combobox", { name: /^Node shape/ }).value,
+                "Octahedron",
+                "and its row shows it",
+            );
         });
         within(tab)
             .getByRole("combobox", { name: /^Node shape/ })
@@ -349,6 +357,19 @@ async function varyGlyph(field: string): Promise<HTMLElement> {
 }
 
 /**
+ * Waits for the Style tab to show a field varied by data. The tab redraws after the frame that
+ * shows the binding (`afterFrame`), and a first edit on Everything draws a new tab for the row it
+ * makes, so the tab is found again on each try.
+ * @param field - the field's name in lower case, as "node color".
+ * @returns once its Stop varying button is drawn.
+ */
+async function shownVaried(field: string): Promise<void> {
+    await waitFor(() => {
+        within(styleTab()).getByRole("button", { name: new RegExp(`Stop varying ${field} by data`) });
+    });
+}
+
+/**
  * Picks a value to vary a field by, from its vary glyph.
  * @param field - the field's name, as "Node color".
  * @param option - the value's name in the list.
@@ -417,7 +438,7 @@ describe("the Style tab's rows on the real element", () => {
             assert.isTrue(proposal.ok);
             assert.deepEqual(mine[0].encode?.["node.color"], proposal.ok ? proposal.binding : undefined);
         });
-        assert.isNotNull(await within(styleTab()).findByRole("button", { name: /Stop varying node color by data/ }));
+        await shownVaried("node color");
     });
 
     it("a declared code column colors one color per group, and a group column cannot size", async () => {
@@ -434,6 +455,7 @@ describe("the Style tab's rows on the real element", () => {
             const binding = readerLayers(session).find((l) => l.target === "node")?.encode?.["node.color"];
             assert.equal(binding !== undefined && "by" in binding ? binding.scale : undefined, "ordinal");
         });
+        await shownVaried("node color");
         await userEvent.click(await varyGlyph("Node size"));
         const sizes = await findValuePicker();
         await userEvent.click(
@@ -670,6 +692,8 @@ describe("the Style tab's rows on the real element", () => {
         );
 
         // Emptying the field and pressing Enter removes the line; the row stays, as every row does.
+        // The panel redraws after the frame that shows the 3 (`afterFrame`): empty it once it has.
+        await panelsCaughtUp(session);
         const againScope = await rowOf("Node size");
         const again = (): Locator => page.elementLocator(againScope).getByRole("spinbutton", { name: /^Node size/ });
         await userEvent.click(again());

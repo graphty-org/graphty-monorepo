@@ -11,7 +11,8 @@
 // server no longer keeps its worktree.
 //
 // A worktree is finished when its branch's commits are all on origin/master or origin/golden and its
-// tip is off their first-parent lines (a fresh branch sits on the line and is not finished), when its
+// tip is off their first-parent lines, when it has no commits of its own (its tip is on origin/master's
+// line: a branch made, pushed and never committed to; owner 2026-11-29), when its
 // branch is gone from origin (`[gone]` after `fetch --prune`), when its branch's newest pull request was
 // closed without merging (the branch stays on origin, where the pull request can be reopened; one GitHub
 // GraphQL query a pass asks about every other branch), or when it is detached at a commit already in
@@ -22,8 +23,9 @@
 //   this tool's own checkout, or the working directory of a servherd server that is online (a live
 //   pid in servherd's pm2 pid files; a stopped server's registry entry protects nothing);
 // - not locked;
-// - not named by a `taken` marker (tmp/pipeline-round and tmp/issue-round state) and its branch not
-//   reverted from golden (a fix is due on it);
+// - not named by a `taken` marker (tmp/pipeline-round and tmp/issue-round state) whose session is alive
+//   (a dead session's marker holds nothing; owner 2026-11-29), and its branch not reverted from golden
+//   (a fix is due on it);
 // - no process has its cwd or an open file inside it, and no live Claude session (~/.claude/sessions) has its cwd there;
 // - no git activity (index, HEAD, HEAD reflog) in the last --recent hours;
 // - every commit on its HEAD is on a remote;
@@ -54,6 +56,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { sessionAlive } from "./health-owner-sweep.mjs";
 import { stopIdleServers } from "./idle-servers.mjs";
 import { gitRun } from "./lib/git.mjs";
 
@@ -274,12 +277,14 @@ const freeBytes = (dir) => {
 };
 
 /**
- * Branches named by a `taken` marker in the round skills' state, and branches reverted from golden.
+ * Branches named by a `taken` marker whose session is alive in the round skills' state, and branches
+ * reverted from golden.
  * @param root the main checkout
  * @param env git's environment
+ * @param home the home directory (Claude's session files)
  * @returns whether a branch is held
  */
-function heldBranches(root, env) {
+function heldBranches(root, env, home) {
     const text = ["tmp/pipeline-round/state.json", "tmp/issue-round/state.json"]
         .map((f) => {
             try {
@@ -295,7 +300,12 @@ function heldBranches(root, env) {
         const m = /^Revert "land: (.+)"$/.exec(s);
         if (m) reverted.add(m[1]);
     }
-    return (branch) => reverted.has(branch) || text.includes(`branch ${branch},`);
+    const sessions = join(home, ".claude/sessions");
+    const taken = new Set();
+    for (const m of text.matchAll(/by session ([^,\s]+), branch ([^,\s]+),/g)) {
+        if (sessionAlive(m[1], sessions)) taken.add(m[2]);
+    }
+    return (branch) => reverted.has(branch) || taken.has(branch);
 }
 
 /**
@@ -334,8 +344,9 @@ export function closedPulls(branches, root) {
 
 /**
  * The finished worktrees: a branch gone upstream, a branch whose newest pull request was closed unmerged,
- * or a head reachable from master or golden that is not on their first-parent line; a detached head when
- * reachable.
+ * a head reachable from master or golden that is not on their first-parent line, or a head on
+ * origin/master's line (no commits of its own; `keepReason` still keeps it when anything is modified or
+ * untracked); a detached head when reachable.
  * @param trees the worktrees
  * @param root the main checkout
  * @param env git's environment
@@ -355,7 +366,10 @@ function finishedTrees(trees, root, env, askClosed) {
     const why = (t) => {
         if (!t.branch) return inBases(t.head) ? "detached at a merged commit" : null;
         if (gone.has(t.branch)) return "branch gone from origin";
-        return !firstParent.has(t.head) && inBases(t.head) ? "merged" : null;
+        if (!inBases(t.head)) return null;
+        if (!firstParent.has(t.head)) return "merged";
+        const onMaster = git(root, ["merge-base", "--is-ancestor", t.head, "origin/master"], env).code === 0;
+        return onMaster ? "no commits of its own" : null;
     };
     for (const t of trees) t.finished = why(t);
     const open = trees.filter((t) => t.branch && !t.finished);
@@ -525,7 +539,7 @@ export function cleanup(o) {
     const dirs = new Set(finished.map((t) => t.dir));
     const prot = [...new Set(protectedDirs(root, home))];
     const busy = busyDirs(dirs, home, o.procDir ?? "/proc");
-    const held = heldBranches(root, env);
+    const held = heldBranches(root, env, home);
     const recentMs = recentHours * 3600e3;
     const kept = {};
     const bump = (k) => {

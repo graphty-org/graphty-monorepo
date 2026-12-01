@@ -297,6 +297,20 @@
     gap: 4px;
 }
 
+/* A project model's tile with its pencil and x over the picture's corner. */
+.ws-gallery-slot {
+    position: relative;
+    min-width: 0;
+}
+
+.ws-gallery-actions {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    gap: 2px;
+}
+
 .ws-gallery-tile {
     display: flex;
     flex-direction: column;

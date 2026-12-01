@@ -467,22 +467,23 @@ with their 6 h values (74 min, 0.64) beside them; runner saturation, the cause, 
 
 ### 4.3 CI
 
-| Member                       | Measure                                                           | Window          | Min n    | Target   | Red                    |
-| ---------------------------- | ----------------------------------------------------------------- | --------------- | -------- | -------- | ---------------------- |
-| Runner wait (H)              | p90 of job start minus created, organization, jobs started        | 1 h             | 20 jobs  | <= 5 min | > 15                   |
-| Longest queued now           | oldest queued job, or queued run with no job yet                  | now             | --       | <= 5 min | > 15                   |
-| Saturated time               | minutes with jobs queued > 2 min while running >= limit - 3       | 1 h             | --       | 0        | >= 15 min              |
-| Runners not being assigned   | jobs queued > 2 min while running < 75% of the limit              | now             | --       | 0 min    | >= 15 min              |
-| First-attempt pass rate      | pull request check suites passing attempt 1, suites finished      | 1 h, 6 h agrees | 8 suites | >= 85%   | < 70%                  |
-| Hangs                        | jobs ended at their own timeout, or past 2x budget                | 1 h             | --       | 0        | >= 2 (1 is yellow)     |
-| PR check duration            | median run / its kind's budget (`run:ci.yml:pr` 20, `pr-wide` 35) | 1 h, 6 h agrees | 5 runs   | <= 1x    | > 2x                   |
-| Pull request bins over 8 min | share of bins past the 8 min packing target                       | 1 h, 6 h agrees | 10 bins  | <= 10%   | > 25%                  |
-| Reruns                       | run attempts above 1 / runs finished, less release.yml attempt 2  | 1 h, 6 h agrees | 10 runs  | < 5%     | > 15%                  |
-| Full-run shards over budget  | shards whose median passes their own budget (section 6)           | slow, 7 d       | 5 runs   | 0        | >= 3                   |
-| Runner-minutes per merge     | job minutes of every run kind / pull requests merged into master  | slow, 7 d       | 10       | <= 400   | > 600                  |
-| Superseded runs running      | see below; informational until it has fired on real data          | now             | --       | --       | --                     |
-| Chronically failing jobs     | jobs, gating or not, failing in their own record (below)          | now             | --       | 0        | any with no open issue |
-| Benchmark regressions        | benchmarks whose last 3 results regressed (below)                 | now             | --       | 0        | >= 3                   |
+| Member                       | Measure                                                           | Window          | Min n    | Target    | Red                    |
+| ---------------------------- | ----------------------------------------------------------------- | --------------- | -------- | --------- | ---------------------- |
+| Runner wait (H)              | p90 of job start minus created, organization, jobs started        | 1 h             | 20 jobs  | <= 5 min  | > 15                   |
+| Longest queued now           | oldest queued job, or queued run with no job yet                  | now             | --       | <= 5 min  | > 15                   |
+| Saturated time               | minutes with jobs queued > 2 min while running >= limit - 3       | 1 h             | --       | 0         | >= 15 min              |
+| Runners not being assigned   | jobs queued > 2 min while running < 75% of the limit              | now             | --       | 0 min     | >= 15 min              |
+| First-attempt pass rate      | pull request check suites passing attempt 1, suites finished      | 1 h, 6 h agrees | 8 suites | >= 85%    | < 70%                  |
+| Hangs                        | jobs ended at their own timeout, or past 2x budget                | 1 h             | --       | 0         | >= 2 (1 is yellow)     |
+| PR check duration            | median run / its kind's budget (`run:ci.yml:pr` 20, `pr-wide` 35) | 1 h, 6 h agrees | 5 runs   | <= 1x     | > 2x                   |
+| Pull request bins over 8 min | share of bins past the 8 min packing target                       | 1 h, 6 h agrees | 10 bins  | <= 10%    | > 25%                  |
+| Reruns                       | run attempts above 1 / runs finished, less release.yml attempt 2  | 1 h, 6 h agrees | 10 runs  | < 5%      | > 15%                  |
+| Full-run shards over budget  | shards whose median passes their own budget (section 6)           | slow, 7 d       | 5 runs   | 0         | >= 3                   |
+| Runner-minutes per merge     | job minutes of every run kind / pull requests merged into master  | slow, 7 d       | 10       | <= 400    | > 600                  |
+| Superseded runs running      | see below; informational until it has fired on real data          | now             | --       | --        | --                     |
+| Chronically failing jobs     | jobs, gating or not, failing in their own record (below)          | now             | --       | 0         | any with no open issue |
+| Benchmark regressions        | benchmarks whose last 3 results regressed (below)                 | now             | --       | 0         | >= 3                   |
+| Slowest input latency        | slowest input of the newest recorded input latency run (below)    | now             | --       | <= 150 ms | > 300 ms               |
 
 Saturated time was "1 h in 24 h"; over one hour a quarter of it saturated is red. Hangs were "any in
 24 h"; over one hour one hang is yellow and two are red, and an earlier hang stays in the episode
@@ -581,6 +582,19 @@ logic is unchanged, so a non-gating job still never fails a lane.
   posts nothing: that is the chronic member's to catch. graphty-element's timing benchmarks print
   rows of differing shapes and are not posted; the weekly paired T4 benchmark compares against a
   release and files its own issue.
+- **Slowest input latency** (`ci.input_latency`). The input latency suite (`tools/interaction-latency.mjs`,
+  issue #10119) runs on this machine's GPU, never in CI, and times every input of
+  `benchmarks/compare/INPUT-CATALOG.md` from the input event to the first drawn frame that shows its result.
+  When a whole quick or full run is recorded in `benchmarks/results/interaction-latency-history.jsonl`, the tool
+  posts it as benchmarks of source `interaction-latency` (`postBenchmarks` in `tools/results/client.mjs`,
+  `POST /v1/local/benchmarks` with the local token, fire and forget; `node tools/interaction-latency.mjs post`
+  sends the newest run again). The local route takes no other source, and a local post names its run (the recorded
+  run's start) itself. Each input is one benchmark, `<tier> | <input>`, holding its slowest measured cell's 95th
+  percentile; its machine is the run's (CPU, browser, GPU renderer and driver) and its input the measuring method,
+  so a new browser, driver or method starts a new series. They appear in the Benchmarks section and the regression
+  rule above judges them like any other. The member is the largest of those values in the newest posted run, judged
+  by the suite's own bands: green at or under 150 ms, red over 300 ms. With no run posted (or none in 90 days, when
+  the benchmarks expire) the collector writes no value and the member reads NO DATA, never green.
 
 ### 4.4 Flaky tests
 

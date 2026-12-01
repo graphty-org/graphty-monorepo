@@ -70,61 +70,49 @@ const STRAIGHT_ON_DISTANCE = 1.5;
 const ISOMETRIC_BETA = Math.acos(1 / Math.sqrt(3));
 
 /**
- * Each point a fit weighs, as its depth toward the viewer and its place on the screen's axes, in
+ * Each point a fit weighs, as its depth toward the viewer and its place along one screen axis, in
  * flat arrays: a fit of 100,000 nodes weighs 800,000 cube corners, and an object each cost most of
  * its time (#10801). Each drawn box is weighed as the cube about its middle that faces the camera,
  * as wide as the box's widest half: from a turned view the box's own corners stand outside a round
- * node by up to three quarters of its radius, and framed it short of the canvas.
+ * node by up to three quarters of its radius, and framed it short of the canvas. Seen along one
+ * axis and in depth the cube's eight corners stand in four places, so each is listed once.
  * @param bounds - The box to frame.
  * @param toViewer - The direction to the viewer, a unit vector.
- * @param right - The screen's right axis, a unit vector.
- * @param up - The screen's up axis, a unit vector.
- * @returns The three arrays, one entry per point.
+ * @param axis - The screen axis, a unit vector.
+ * @returns The places along the axis and the depths, one entry per point.
  */
 function screenPlaces(
     bounds: CameraViewInput["bounds"],
     toViewer: Vector3,
-    right: Vector3,
-    up: Vector3,
-): { along: Float64Array; across: Float64Array; upward: Float64Array } {
+    axis: Vector3,
+): { xs: Float64Array; depths: Float64Array } {
     const { center } = bounds;
     const measured = measuredOf(bounds);
     const plain = measured === undefined ? (bounds.points ?? boxCorners(bounds)) : measured.points;
     const boxes = measured?.boxes ?? [];
-    const count = plain.length + boxes.length * 8;
-    const along = new Float64Array(count);
-    const across = new Float64Array(count);
-    const upward = new Float64Array(count);
+    const xs = new Float64Array(plain.length + boxes.length * 4);
+    const depths = new Float64Array(xs.length);
     let written = 0;
-    const place = (x: number, y: number, z: number): [number, number, number] => {
+    const put = (x: number, y: number, z: number, half: number): void => {
         const [cx, cy, cz] = [x - center.x, y - center.y, z - center.z];
-        return [
-            cx * toViewer.x + cy * toViewer.y + cz * toViewer.z,
-            cx * right.x + cy * right.y + cz * right.z,
-            cx * up.x + cy * up.y + cz * up.z,
-        ];
-    };
-    const put = (a: number, x: number, y: number): void => {
-        along[written] = a;
-        across[written] = x;
-        upward[written] = y;
-        written++;
-    };
-    for (const point of plain) {
-        put(...place(point.x, point.y, point.z));
-    }
-    for (const { min, max } of boxes) {
-        const [a, x, y] = place((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2);
-        const half = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
-        for (const sa of [-1, 1]) {
-            for (const sx of [-1, 1]) {
-                for (const sy of [-1, 1]) {
-                    put(a + sa * half, x + sx * half, y + sy * half);
-                }
+        const depth = cx * toViewer.x + cy * toViewer.y + cz * toViewer.z;
+        const across = cx * axis.x + cy * axis.y + cz * axis.z;
+        for (const sa of half === 0 ? [0] : [-1, 1]) {
+            for (const sx of half === 0 ? [0] : [-1, 1]) {
+                depths[written] = depth + sa * half;
+                xs[written] = across + sx * half;
+                written++;
             }
         }
+    };
+    for (const point of plain) {
+        put(point.x, point.y, point.z, 0);
     }
-    return { along, across, upward };
+    for (const { min, max } of boxes) {
+        const half = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
+        put((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2, half);
+    }
+    return { xs: xs.subarray(0, written), depths: depths.subarray(0, written) };
 }
 
 /**
@@ -151,12 +139,11 @@ function fromCurrentAngle(input: CameraViewInput, fov: number): CameraState | un
     const right = axis(1, 0, 0);
     const up = axis(0, 1, 0);
     const { center } = bounds;
-    const { along, across, upward } = screenPlaces(bounds, toViewer, right, up);
     // Only the outline of the points, seen along each screen axis and in depth, can set a fit's
     // distance or its centering (see `outline`): tens of points, not every corner.
-    const seen = (values: Float64Array, key: "x" | "y"): { along: number; x: number; y: number }[] =>
-        outline({ xs: values, depths: along }).map(({ x, depth }) => ({ along: depth, x: 0, y: 0, [key]: x }));
-    const points = { x: seen(across, "x"), y: seen(upward, "y") };
+    const seen = (axisOf: Vector3, key: "x" | "y"): { along: number; x: number; y: number }[] =>
+        outline(screenPlaces(bounds, toViewer, axisOf)).map(({ x, depth }) => ({ along: depth, x: 0, y: 0, [key]: x }));
+    const points = { x: seen(right, "x"), y: seen(up, "y") };
     const tanY = Math.tan(fov / 2) / KEPT_ANGLE_PADDING;
     const tanX = aspect > 0 ? tanY * aspect : tanY;
 

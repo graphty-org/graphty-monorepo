@@ -28,12 +28,19 @@ export function outline(corners: { xs: Float64Array; depths: Float64Array }): { 
     const turnAt = (ox: number, oz: number, ax: number, az: number, bx: number, bz: number): number =>
         (ax - ox) * (bz - oz) - (az - oz) * (bx - ox);
     const turn = (o: Corner, a: Corner, b: Corner): number => turnAt(o.x, o.depth, a.x, a.depth, b.x, b.depth);
+    // each edge of the polygon once, as `turnAt` reads it: where it starts and which way it runs
+    const sides = ring.length;
+    const [fromX, fromZ, alongX, alongZ] = [0, 0, 0, 0].map(() => new Float64Array(sides));
+    for (let r = 0; r < sides; r++) {
+        const [o, a] = [ring[r], ring[(r + 1) % sides]];
+        [fromX[r], fromZ[r], alongX[r], alongZ[r]] = [xs[o], depths[o], xs[a] - xs[o], depths[a] - depths[o]];
+    }
     const kept: Corner[] = [];
     for (let i = 0; i < count; i++) {
-        let inside = ring.length >= 3;
-        for (let r = 0; r < ring.length && inside; r++) {
-            const [o, a] = [ring[r], ring[(r + 1) % ring.length]];
-            inside = turnAt(xs[o], depths[o], xs[a], depths[a], xs[i], depths[i]) > 0;
+        const [x, z] = [xs[i], depths[i]];
+        let inside = sides >= 3;
+        for (let r = 0; r < sides && inside; r++) {
+            inside = alongX[r] * (z - fromZ[r]) - alongZ[r] * (x - fromX[r]) > 0;
         }
 
         if (!inside) {
@@ -84,18 +91,18 @@ function extremeRing(xs: Float64Array, depths: Float64Array): number[] {
 
     const spanX = maxX - minX || 1;
     const spanZ = maxZ - minZ || 1;
-    const dx: number[] = [];
-    const dz: number[] = [];
+    const dx = new Float64Array(RING_DIRECTIONS);
+    const dz = new Float64Array(RING_DIRECTIONS);
     for (let k = 0; k < RING_DIRECTIONS; k++) {
         // starting at -x and turning toward -depth, so the polygon runs the way the quadrilateral of the four axis
         // extremes did: left, near, right, far
         const angle = Math.PI + (2 * Math.PI * k) / RING_DIRECTIONS;
-        dx.push(Math.cos(angle) / spanX);
-        dz.push(Math.sin(angle) / spanZ);
+        dx[k] = Math.cos(angle) / spanX;
+        dz[k] = Math.sin(angle) / spanZ;
     }
 
-    const best = new Array<number>(RING_DIRECTIONS).fill(0);
-    const far = new Array<number>(RING_DIRECTIONS).fill(-Infinity);
+    const best = new Int32Array(RING_DIRECTIONS);
+    const far = new Float64Array(RING_DIRECTIONS).fill(-Infinity);
     for (let i = 0; i < count; i++) {
         for (let k = 0; k < RING_DIRECTIONS; k++) {
             const reach = xs[i] * dx[k] + depths[i] * dz[k];
@@ -106,7 +113,7 @@ function extremeRing(xs: Float64Array, depths: Float64Array): number[] {
         }
     }
 
-    const ring = best.filter((index, k) => index !== best[(k + RING_DIRECTIONS - 1) % RING_DIRECTIONS]);
+    const ring = [...best].filter((index, k) => index !== best[(k + RING_DIRECTIONS - 1) % RING_DIRECTIONS]);
     // two corners that differ in index but stand in one place make an edge of no length, which nothing is inside
     return ring.filter((index, k) => {
         const next = ring[(k + 1) % ring.length];

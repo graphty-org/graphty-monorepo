@@ -35,6 +35,7 @@ import { bigNameFade, nameHoldSeconds, numberNames, readingSeconds } from "./lib
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
 import { closeLook, png, STAGE } from "./lib/look.mjs";
+import { cutTextProblems } from "./lib/text.mjs";
 
 // parts are near-lossless and quick to make; only the final pass spends time on compression
 const ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-r", String(FPS)];
@@ -55,8 +56,14 @@ function noPlaceholder(what) {
             `${what} is a placeholder: record it, give its cut item a "skip" reason, or build with --draft`,
         );
 }
-gated(); // cards and captions are drawn by a (gated) browser
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
+// every word on screen held to the text rules (lib/text.mjs): a draft may show a bad line, a finished video never
+const wordProblems = cutTextProblems(cut);
+if (wordProblems.length && !DRAFT)
+    throw new Error(
+        `the cut's words break the text rules (lib/text.mjs); fix them, or build with --draft:\n${wordProblems.join("\n")}`,
+    );
+gated(); // cards and captions are drawn by a (gated) browser
 cut.sections = numberNames(cut.sections);
 // every length and cut point is a whole number of frames, so chapter marks never drift
 const toFrames = (sec) => Math.round(sec * FPS);

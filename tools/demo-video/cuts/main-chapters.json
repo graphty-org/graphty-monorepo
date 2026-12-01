@@ -236,9 +236,8 @@
                     "seconds": 3.5
                 },
                 {
-                    "clip": "fifty-thousand",
-                    "caption": "No big network? Generate 50,000 nodes",
-                    "seconds": 3
+                    "clip": "gpu-resolve",
+                    "at": ["layout started", -0.3]
                 },
                 {
                     "clip": "fade-long-edges",

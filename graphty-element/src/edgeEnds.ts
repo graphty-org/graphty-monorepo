@@ -21,6 +21,8 @@ export interface StyleHiddenRows {
  * Whether an end's own style hides it (`node.visible` false), not a filter: drawn at w = 0, which a pulled or row line
  * reads as no end, while the object path still draws the edge.
  * @param end - The end.
+ * A row is read from `hidden`, so its answer is only as current as that set (`UpdateManager.styleHiddenRows` is kept by
+ * row index and not remapped by a renumbering freeze until the next repaint).
  * @param hidden - The rows their style hides; none when absent.
  * @returns True when it does.
  */

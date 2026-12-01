@@ -23,12 +23,13 @@ function nodeEnd(look: Look, is2D: boolean): EdgeEnd {
 }
 
 /** A host whose batches draw row {@link ROW} with no `Node`, with a look. */
-function rowHost(look: Look, is2D: boolean): EdgeEndHost {
+function rowHost(look: Look, is2D: boolean, other: { behindEdges?: boolean; unbatched?: boolean } = {}): EdgeEndHost {
     const column = { paint: { style: { shape: { zIndex: look.zIndex ?? 0 } } } };
+    const drawn = (row: number): boolean => row === ROW && other.unbatched !== true;
     const batches = {
-        paintedBehindEdges: (look.zIndex ?? 0) < 0,
-        lookOf: (row: number) => (row === ROW ? column : null),
-        columnRowOf: (row: number) => (row === ROW ? column : undefined),
+        paintedBehindEdges: other.behindEdges ?? (look.zIndex ?? 0) < 0,
+        lookOf: (row: number) => (drawn(row) ? column : null),
+        columnRowOf: (row: number) => (drawn(row) ? column : undefined),
         columnOpacityOf: () => look.opacity ?? 1,
     };
     return { is2D: () => is2D, getNodeBatches: () => batches as unknown as NodeBatches };
@@ -54,6 +55,17 @@ describe("endForcesObjects", () => {
             assert.strictEqual(endForcesObjects(ROW, host, hiddenRows(look)), forces, "row");
         });
     }
+
+    it("another row painted behind edges does not pull in a z-index 0 row, in 2D or 3D", () => {
+        for (const is2D of [true, false]) {
+            assert.isFalse(endForcesObjects(ROW, rowHost({}, is2D, { behindEdges: true }), undefined), `is2D ${is2D}`);
+        }
+    });
+
+    it("a row its style hides forces objects once unpainted from the batches, with no opacity read", () => {
+        const look = { hidden: true };
+        assert.isTrue(endForcesObjects(ROW, rowHost(look, true, { unbatched: true }), hiddenRows(look)));
+    });
 
     it("a row no batch draws yet holds the bootstrap paint, which forces nothing", () => {
         const host: EdgeEndHost = { is2D: () => true, getNodeBatches: () => null };

@@ -32,6 +32,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import type { FeedbackDraft } from "../../components/FeedbackModal";
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
+import type { DataPageWork } from "../data-page/useLoadDraft";
 import type { ExportDraft } from "../export/choices";
 import type { JoinHow } from "../join/commands";
 import type { NoteView } from "../notes/NotesPlace";
@@ -525,6 +526,12 @@ export interface WorkspaceState {
     /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
     readonly linksWhere: Readonly<Record<string, boolean>>;
     /**
+     * What the reader made on the open Data page: the door it was opened from, the file settings,
+     * column roles, table and rows shown, under one key while the page is open. The file itself
+     * comes back from graphty-element's autosave (`data.prepared()`).
+     */
+    readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -701,6 +708,7 @@ export const ON_RELOAD = {
     conditionDrafts: "kept",
     stepDrafts: "kept",
     linksWhere: "kept",
+    dataPageWork: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -877,6 +885,7 @@ const INITIAL: WorkspaceState = {
     conditionDrafts: {},
     stepDrafts: {},
     linksWhere: {},
+    dataPageWork: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

@@ -39,6 +39,7 @@ export async function openSample(page, name) {
         .click();
     await opened(page);
     await closeToast(page);
+    await stillLabels(page);
 }
 
 /**
@@ -53,6 +54,31 @@ export async function openFile(page, file) {
     await (await chooser).setFiles(file);
     await opened(page);
     await closeToast(page);
+    await stillLabels(page);
+}
+
+/**
+ * Labels stay put (setup only, run by openSample and openFile): Graph settings' "Move labels off
+ * nodes and edges" (on by default) and "Hide overlapping labels" both off. Either one re-places or
+ * hides labels as the camera or the nodes move, which reads as flicker in a turning shot. The
+ * inspector goes back to Everything's Style tab, where an open leaves it. A file that opens on the
+ * Data page (no Style layers on screen) is left alone.
+ * @param page - the Playwright page
+ */
+export async function stillLabels(page) {
+    const settings = page.getByRole("button", { name: "Graph settings" });
+    if (!(await settings.isVisible())) return;
+    await settings.click();
+    for (const name of ["Move labels off nodes and edges", "Hide overlapping labels"]) {
+        await page.getByRole("switch", { name }).uncheck();
+    }
+    // the graph's own tab back to Values, where it opens unless Graph settings picked Style
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.getByRole("tab", { name: "Values" }).click();
+    // a click on the row already picked (Everything) leaves Graph settings up: pick another row first
+    await page.getByRole("tree", { name: "Style layers" }).getByRole("treeitem").first().click();
+    await page.getByRole("treeitem", { name: /^Everything, / }).click();
+    await inspector.getByRole("tab", { name: "Style" }).click();
 }
 
 /**
@@ -122,8 +148,14 @@ export async function layerEdges(page, layer, { color, width } = {}) {
  */
 export async function mode(page, which) {
     await page.getByRole("button", { name: /^Mode, / }).click();
-    await page.getByRole("menuitemradio", { name: which, exact: true }).click();
-    await page.getByRole("menu").waitFor({ state: "hidden" });
+    // the pop-over's 2D / 3D buttons: a radio hidden under each label, so the label takes the click
+    const choice = page
+        .getByRole("radiogroup", { name: "Mode" })
+        .locator("label")
+        .filter({ hasText: new RegExp(`^${which}$`) });
+    if (await page.getByRole("radio", { name: which, exact: true }).isChecked()) await page.keyboard.press("Escape");
+    else await choice.click();
+    await choice.waitFor({ state: "hidden" });
 }
 
 /**

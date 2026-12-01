@@ -1,8 +1,8 @@
-// "And more", beat 4: the bank close in on the ring's corner, every account named from its label
-// column (set in setup); the hand binds edge width to the transfer amount and widens the range, so
-// the big transfers stand out.
+// "And more", beat 4: the bank close in on the ring's corner; the hand binds edge width to the
+// transfer amount and widens the range, so the big transfers stand out. No node labels: with every
+// label drawn (overlap hiding off, so none flickers) the bank's 600 names bury the edges.
 import { BANK_CLIP, bankLouvain, RING_ADDRESS, tap, zoomToward } from "../r2-1-fraud-ring/bank.js";
-import { hideLegend, inspector, labelsFrom, MORE, REST } from "./more.js";
+import { hideLegend, inspector, MORE, REST } from "./more.js";
 
 export default {
     id: "labels",
@@ -14,11 +14,8 @@ export default {
         await bankLouvain(h);
         await hideLegend(page);
         await zoomToward(h, RING_ADDRESS, 4);
-        // names that would overlap are left out, so the rest read
-        await page.getByRole("button", { name: "Graph settings" }).click();
-        await page.getByRole("switch", { name: "Hide overlapping labels" }).check();
-        await page.keyboard.press("Escape");
-        await labelsFrom(h, "Everything", "label", 15);
+        await page.getByRole("treeitem", { name: /^Everything, / }).click();
+        await inspector(page).getByRole("tab", { name: "Style" }).click();
         await page.getByRole("tablist", { name: "Style for" }).getByRole("tab", { name: /^Edge/ }).click();
         await h.app.settled();
         await h.park({ x: 1600, y: 600 });

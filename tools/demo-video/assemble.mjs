@@ -423,6 +423,21 @@ function autoZoom(meta, start, want, { hold = false, restMs = 0, after = 0 } = {
     return { keys: [], out: null };
 }
 
+/**
+ * `zoomTo`: a push-in the cut sets by hand, for text in a panel too small to read at the stage's 80%
+ * (an assistant's request and answer): `[{ t, x, y, w }]`, t in s of the item, the shown 16:9
+ * rectangle's top left and width in source pixels (no `w`: the whole frame); one key holds that
+ * rectangle for the whole item, more ease from one to the next.
+ * @param keys - the keys, in time order
+ * @param want - the item's length, s
+ * @returns the keyframes and when the shot is last wide (s from the item's start; null: never)
+ */
+function zoomTo(keys, want) {
+    const out = keys.map(({ t, x = 0, y = 0, w = 1920 }) => ({ t, rect: { x, y, w, h: (w * 9) / 16 } }));
+    const last = out.at(-1);
+    return { keys: out, out: last.rect.w === 1920 ? last.t : want };
+}
+
 // an accurate input seek to a frame: a quarter frame early, so rounding never drops the frame asked for
 const seek = (file, sec) => [...(sec > 0 ? ["-ss", Math.max(0, sec - 0.25 / FPS).toFixed(4)] : []), "-i", file];
 
@@ -572,6 +587,25 @@ async function dropSpans(src, meta, item) {
 }
 
 /**
+ * The push-in of a clip item: set by hand (`zoomTo`), none (`zoom: false`), or found by `autoZoom`.
+ * @param item - the cut's item
+ * @param meta - the clip's json
+ * @param start - where the item starts in the take, s
+ * @param want - the item's length, s
+ * @returns the keyframes and when the shot is last wide
+ */
+function itemZoom(item, meta, start, want) {
+    if (item.zoomTo) return zoomTo(item.zoomTo, want);
+    if (item.zoom === false) return { keys: [], out: null };
+    return autoZoom(meta, start, want, {
+        hold: item.zoom === "hold",
+        // `zoomAfter`: a mark in the clip; the menu clicks before it (that open the dialog) get no push-in
+        after: item.zoomAfter ? ((meta.events ?? []).find((e) => e.name === item.zoomAfter)?.t ?? 0) : 0,
+        restMs: Math.max(0, (lastOut + ZOOM.restMs / 1000 - playhead) * 1000),
+    });
+}
+
+/**
  * A clip, trimmed to `seconds` if asked, framed on the stage with its caption under it.
  * The caption is the cut's when the item sets one ("" for none), else the clip's own.
  * `cut: true` on any item is a hard cut into it, with no crossfade.
@@ -609,18 +643,10 @@ async function clipSegment(item, extra = 0) {
         const file = await bleedFramed(src, start, want, label, item.bleed, item.fadeIn, item.vf);
         return { file, seconds: want, clip: item.clip, start };
     }
-    const z =
-        item.zoom === false
-            ? { keys: [], out: null }
-            : autoZoom(meta, start, want, {
-                  hold: item.zoom === "hold",
-                  // `zoomAfter`: a mark in the clip; the menu clicks before it (that open the dialog) get no push-in
-                  after: item.zoomAfter ? ((meta.events ?? []).find((e) => e.name === item.zoomAfter)?.t ?? 0) : 0,
-                  restMs: Math.max(0, (lastOut + ZOOM.restMs / 1000 - playhead) * 1000),
-              });
+    const z = itemZoom(item, meta, start, want);
     if (z.out !== null) {
         lastOut = playhead + z.out;
-        const k = 1920 / z.keys[1].rect.w;
+        const k = 1920 / Math.min(...z.keys.map((key) => key.rect.w));
         console.log(`push-in: ${item.clip} at ${(playhead + z.keys[0].t).toFixed(1)} s, ${k.toFixed(2)}x`);
     }
     const file = await framed(

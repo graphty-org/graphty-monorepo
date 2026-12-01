@@ -322,7 +322,11 @@ shot is in before the first key); at most one push-in a clip, at least 6 s of wi
 (counted across clips and cards), and never in a clip's first or last 500 ms, so none crosses a cut.
 A clip item takes `"zoom": false` (never) or `"zoom": "hold"` (stay pushed in to the end, for a
 result shown in a panel), and `"zoomAfter": "<mark>"` to give no push-in to input before that `h.mark`
-(the menu clicks that open a dialog, so the push-in frames the dialog). A `title` card takes `"over": { "clip": "<id>" }` to sit on that clip's
+(the menu clicks that open a dialog, so the push-in frames the dialog). `"zoomTo": [{ "t", "x", "y", "w" }]`
+sets the push-in by hand instead, past these limits, for text in a panel too small to read at the
+stage's 80% (the Assistant's request and answer): `t` in s of the item, the shown 16:9 rectangle's
+top left and width in source pixels, no `w` for the whole frame; one key holds for the whole item,
+more ease from one to the next. A `title` card takes `"over": { "clip": "<id>" }` to sit on that clip's
 result frame. Every length and cut point is a whole number of frames, so chapter marks do not drift.
 `cuts/round2-proof.json` is a small cut that shows all of it.
 
@@ -403,6 +407,13 @@ until then the clip uses round 1's les-miserables.cys) and the saved `bank-case`
   nodes unplaced") instead of leaving them out; the bank's devices now carry their owners' city.
 - A drag of a file over the start page washes the whole page pale behind a small "Drop to open" card;
   file clips open files through the Open a file button and the drawn Open dialog instead.
+- With the source-steps experiment on, setting a text date column as the time field failed with
+  "<column> cannot be the time field" (converting the dates is a record write, refused under
+  source-steps). graphty-element's fix is in the recording build; the Over time clips
+  (clips/r7-over-time) were filmed before it, with source-steps off.
+- Dragging the Timeline's window end handle changes the dates shown but redraws the graph (and its
+  node and edge count) only on release, so a drag shows nothing growing; `over-time-grow` clicks
+  Step forward instead.
 - Switching 3D to 2D with the cosmograph experiment on lays the graph out again from a jumble (big
   nodes for about half a second) instead of flattening the 3D drawing (settle-2d shows it).
 

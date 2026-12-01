@@ -18,7 +18,18 @@ export default {
         await labelsFrom(h, "Everything", "country", 16); // the names are all the data has
         // larger nodes on the flat map (the form keeps the value for the Apply on camera)
         const form = await openMapForm(page);
-        const size = form.getByRole("spinbutton", { name: "Flat map node size" });
+        // the size sits in one of the form's "..." groups, drawn beside the Layout pop-over
+        const size = page.getByRole("spinbutton", { name: "Flat map node size" });
+        const more = form.getByRole("button", { name: "More settings" });
+        if (!(await size.isVisible()) && (await more.isVisible())) {
+            await more.click();
+            const items = page.getByRole("menu", { name: "More settings" }).getByRole("menuitem");
+            const n = await items.count();
+            for (let i = 0; !(await size.isVisible()) && i < n; i++) {
+                if (i > 0) await more.click();
+                await items.nth(i).click();
+            }
+        }
         await size.fill("5");
         await size.press("Tab");
         await closeLayout(page);

@@ -1,5 +1,7 @@
-// Chapter 9, clip 2: a video tour of saved cameras, More > Export video..., Record: the camera flies
-// behind the dialog while the bar fills, then "Exported les-miserables_fly-through.webm" shows.
+// Chapter 9, clip 2: a video tour of saved cameras. Play first, so the camera glides between the
+// views on the open canvas (the Export dialog's backdrop hides the canvas while it records), then
+// More > Export video..., Record, and "Exported les-miserables_fly-through.webm" shows. Marks: "play"
+// (the click), "glided" (the tour ends), "exported"; a cut shows play..glided and ramps to exported.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,8 +11,8 @@ import { saveCamera, styled } from "./styled.js";
 // the tour's stops: [camera, fly in s, stay s]
 const STOPS = [
     ["My view", 0, 0],
-    ["Side", 1.2, 0.2],
-    ["Isometric", 1.2, 0.3],
+    ["Side", 1.6, 0.2],
+    ["Isometric", 1.6, 0.3],
 ];
 
 export default {
@@ -43,6 +45,13 @@ export default {
     },
     async run(h) {
         const { page } = h;
+        // the tour plays on screen: the camera glides My view > Side > Isometric
+        await h.click(page.getByRole("button", { name: "Play Fly-through" }));
+        h.mark("play");
+        await h.move({ x: 1460, y: 900, width: 120, height: 60 }); // hand off the canvas's middle
+        await h.waitFor(page.getByRole("button", { name: "Play Fly-through" }));
+        h.mark("glided");
+        await h.pause(500);
         await h.click(page.getByRole("button", { name: "More for Fly-through" }));
         await h.click(page.getByRole("menuitem", { name: "Export video..." }));
         const dialog = page.getByRole("dialog", { name: "Export video" });

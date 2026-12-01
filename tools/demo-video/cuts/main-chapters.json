@@ -202,8 +202,12 @@
                 },
                 {
                     "clip": "fly-through",
-                    "at": ["exported", -1.5],
-                    "seconds": 3
+                    "ramp": [
+                        [["play", -0.3], 1.5],
+                        [["glided", -0.4], 8],
+                        [["exported", -0.2], 1]
+                    ],
+                    "to": ["exported", 1.2]
                 },
                 {
                     "clip": "path-moves",
@@ -311,10 +315,10 @@
             ]
         },
         {
-            "marker": "Make it look your way",
+            "marker": "Advanced styling",
             "name": {
                 "number": 8,
-                "title": "Make it look your way",
+                "title": "Advanced styling",
                 "subtitle": "Make it stand out for a talk"
             },
             "items": [
@@ -356,23 +360,41 @@
                 {
                     "clip": "advanced-ask",
                     "at": ["sent", -0.8],
-                    "seconds": 4.4,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5]
+                    "seconds": 5,
+                    "dropMarks": ["sent", 0.5, "answered", -0.5],
+                    "zoomTo": [
+                        { "t": 0, "x": 0, "y": 40, "w": 960 },
+                        { "t": 3, "x": 0, "y": 40, "w": 960 },
+                        { "t": 3.8 }
+                    ]
                 },
                 {
                     "clip": "advanced-ask-selected",
                     "at": ["sent", -0.8],
-                    "seconds": 4.5,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5]
+                    "seconds": 5.4,
+                    "dropMarks": ["sent", 0.5, "answered", -0.5],
+                    "zoomTo": [
+                        { "t": 0, "x": 0, "y": 40, "w": 960 },
+                        { "t": 2.6, "x": 0, "y": 40, "w": 960 },
+                        { "t": 3.6 }
+                    ]
                 },
                 {
                     "clip": "advanced-say-and-point",
                     "dropMarks": ["heard", 0.8, "path", -0.8],
                     "ramp": [
                         [0.6, 2.5],
-                        [6.4, 2]
+                        [6.4, 2],
+                        [["path", -0.8], 1]
                     ],
-                    "to": ["path", 1]
+                    "to": ["path", 3],
+                    "zoomTo": [
+                        { "t": 0 },
+                        { "t": 2.5 },
+                        { "t": 3.3, "x": 0, "y": 40, "w": 960 },
+                        { "t": 5.3, "x": 0, "y": 40, "w": 960 },
+                        { "t": 6.1 }
+                    ]
                 }
             ]
         },
@@ -415,9 +437,37 @@
             ]
         },
         {
-            "marker": "Keyboard and camera",
+            "marker": "Over time",
             "name": {
                 "number": 11,
+                "title": "Over time",
+                "subtitle": "See when each connection appears"
+            },
+            "items": [
+                { "clip": "over-time-set", "at": ["set", -1.2], "seconds": 4.2 },
+                {
+                    "clip": "over-time-play",
+                    "ramp": [
+                        [["play", -0.5], 1],
+                        [["play", 0.4], 6]
+                    ],
+                    "to": ["end", 0.5]
+                },
+                {
+                    "clip": "over-time-grow",
+                    "ramp": [
+                        [1.7, 2.5],
+                        [8.3, 4],
+                        [["stepped", 0], 1]
+                    ],
+                    "to": ["stepped", 1.2]
+                }
+            ]
+        },
+        {
+            "marker": "Keyboard and camera",
+            "name": {
+                "number": 12,
                 "title": "Keyboard and camera",
                 "subtitle": "Move faster with keys and saved views"
             },

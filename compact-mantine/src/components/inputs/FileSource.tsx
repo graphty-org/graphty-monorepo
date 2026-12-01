@@ -497,6 +497,9 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
                 aria-label={urlLabel ?? urlName}
                 error={error ?? invalid}
                 className="cm-file-url"
+                // A Modal closes on Escape before this field's own keys run; while Escape would take
+                // typing back, the field keeps it from the Modal (Mantine reads this attribute).
+                data-mantine-stop-propagation={onDiscard !== undefined && address !== "" ? true : undefined}
                 rightSection={rightSection}
                 rightSectionWidth={rightSectionWidth}
                 onChange={(event) => {

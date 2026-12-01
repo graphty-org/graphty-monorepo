@@ -311,6 +311,10 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 const after = await reload(before, { lostSession });
                 const back = await screen.findByRole("dialog", { name: "Join" });
                 await within(back).findByRole("region", { name: "Remove people" });
+                assert.isNull(
+                    within(back).queryByRole("region", { name: "New join" }),
+                    "no card the reader never made",
+                );
                 const reopened = await sessionNow();
                 assert.lengthOf(reopened.data.sources(), 1, "nothing removed yet");
                 await userEvent.click(page.elementLocator(back).getByRole("button", { name: "Done", exact: true }));
@@ -341,6 +345,10 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 const after = await reload(before, { lostSession });
                 const back = await screen.findByRole("dialog", { name: "Join" });
                 assert.isNull(within(back).queryByRole("region", { name: "Remove people" }));
+                assert.isNull(
+                    within(back).queryByRole("region", { name: "New join" }),
+                    "no card the reader never made",
+                );
                 const reopened = await sessionNow();
                 assert.strictEqual(reopened.data.currentDraft()?.preview().after.nodes, nodes);
                 await userEvent.click(page.elementLocator(back).getByRole("button", { name: "Done", exact: true }));

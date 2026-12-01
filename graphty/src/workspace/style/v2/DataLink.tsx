@@ -60,13 +60,7 @@ export function DataLink({
         <Menu position="bottom-end">
             <Menu.Target>
                 <Tooltip label={label}>
-                    <ActionIcon
-                        variant="subtle"
-                        size="sm"
-                        aria-label={label}
-                        aria-pressed={linked}
-                        data-linked={linked ? "" : undefined}
-                    >
+                    <ActionIcon variant="subtle" size="sm" aria-label={label} data-linked={linked ? "" : undefined}>
                         <GLYPHS.link size={14} aria-hidden />
                     </ActionIcon>
                 </Tooltip>

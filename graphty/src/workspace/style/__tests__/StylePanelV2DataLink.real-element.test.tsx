@@ -82,7 +82,7 @@ describe("Style panel v2: calculated is the link icon", () => {
             });
             assert.isNull(screen.queryByRole("combobox", { name: `${title} data` }), "no fixed/calculated picker");
             const link = screen.getByRole("button", { name: `${title} by data` });
-            assert.strictEqual(link.getAttribute("aria-pressed"), "false", "not calculated yet");
+            assert.isFalse(link.hasAttribute("data-linked"), "not calculated yet");
 
             // The link's menu: where the value can come from, no Unlink while fixed.
             await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
@@ -103,9 +103,8 @@ describe("Style panel v2: calculated is the link icon", () => {
                 assert.deepEqual(channel === undefined ? undefined : written(session, id, channel), {
                     entries: [{ field: "data.amount" }],
                 });
-                assert.strictEqual(
-                    screen.getByRole("button", { name: `${title} by data` }).getAttribute("aria-pressed"),
-                    "true",
+                assert.isTrue(
+                    screen.getByRole("button", { name: `${title} by data` }).hasAttribute("data-linked"),
                     "the link shows it is calculated",
                 );
             });
@@ -129,9 +128,9 @@ describe("Style panel v2: calculated is the link icon", () => {
             await linkTo(`${title} by data`, "Unlink");
             await waitFor(() => {
                 assert.isUndefined(channel === undefined ? undefined : written(session, id, channel), "fixed again");
-                assert.strictEqual(
-                    screen.getByRole("button", { name: `${title} by data` }).getAttribute("aria-pressed"),
-                    "false",
+                assert.isFalse(
+                    screen.getByRole("button", { name: `${title} by data` }).hasAttribute("data-linked"),
+                    "the link shows it is fixed",
                 );
             });
         });

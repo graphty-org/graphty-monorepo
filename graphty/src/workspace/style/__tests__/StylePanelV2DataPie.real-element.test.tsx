@@ -106,10 +106,7 @@ describe("Style panel v2's data entries", () => {
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
         // Fixed slices are the row's value, never an option of a picker: calculated is the link (owner, 2026-11-28).
         assert.isNull(screen.queryByRole("combobox", { name: "Node pie data" }), "no picker while fixed");
-        assert.strictEqual(
-            screen.getByRole("button", { name: "Node pie by data" }).getAttribute("aria-pressed"),
-            "false",
-        );
+        assert.isFalse(screen.getByRole("button", { name: "Node pie by data" }).hasAttribute("data-linked"));
         await waitFor(() => {
             assert.isDefined(written(session, layer, "node.pieColors"));
         });
@@ -129,9 +126,8 @@ describe("Style panel v2's data entries", () => {
         assert.isNull(screen.queryByRole("button", { name: /cat 1, dog 2, horse 1/ }));
         // The row's picker only adds (one path to any control): the field listed is not offered again, so which
         // field an entry reads is its own Field picker's alone.
-        assert.strictEqual(
-            screen.getByRole("button", { name: "Node pie by data" }).getAttribute("aria-pressed"),
-            "true",
+        assert.isTrue(
+            screen.getByRole("button", { name: "Node pie by data" }).hasAttribute("data-linked"),
             "the link shows the row is calculated",
         );
         await userEvent.click(page.getByRole("combobox", { name: "Node pie data", exact: true }));

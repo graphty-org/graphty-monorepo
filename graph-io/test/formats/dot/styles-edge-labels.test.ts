@@ -158,10 +158,14 @@ describe("DOT styles: a bent edge's stored label place (issue #10880)", () => {
         const [bends] = await edges(doc, "bends");
         const [dx] = await edges(doc, "labelOffsetX");
         const [dy] = await edges(doc, "labelOffsetY");
+        expect(typeof bends).toBe("string");
+        expect(typeof dx).toBe("number");
+        expect(typeof dy).toBe("number");
         const points = bendsToPoints([0, 0], [200, 0], bends as string, false) ?? [];
+        expect(points.length).toBeGreaterThan(1);
         // the element's route: the source's center, the bends, the target's center
         const [hx, hy] = routeMiddle([0, 0, ...points.flat(), 200, 0]);
-        expect(hx + ((dx as number | null) ?? 0)).toBeCloseTo(120, 3);
-        expect(hy - ((dy as number | null) ?? 0)).toBeCloseTo(95, 3);
+        expect(hx + (dx as number)).toBeCloseTo(120, 3);
+        expect(hy - (dy as number)).toBeCloseTo(95, 3);
     });
 });

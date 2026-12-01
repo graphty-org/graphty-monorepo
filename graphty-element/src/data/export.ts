@@ -1282,8 +1282,9 @@ export function exportSnapshot(
 
 /**
  * What an export of a session reads, as a revision that moves whenever any of it may have changed: the store's input
- * tick (records, results, masks, selection), the positions, the features on, and the caller's own count of project
- * changes (state the commands write: styles, notes, layouts, settings).
+ * tick (records, results, masks, selection), the positions, the features on, the `workingGraph` option (what an
+ * export with no scope writes; turning it records no project change), and the caller's own count of project changes
+ * (state the commands write: styles, notes, layouts, settings).
  * @param session - The session.
  * @param projectChanges - How many times the project has changed or been redrawn.
  * @returns The revision, compared item by item.
@@ -1296,6 +1297,7 @@ export function exportRevision(session: GraphSession, projectChanges: number): r
         positions.generation,
         positions.count,
         session.features.enabled.join(),
+        session.workingGraph,
         projectChanges,
     ];
 }

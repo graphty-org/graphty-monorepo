@@ -11834,10 +11834,12 @@ export class Graph implements GraphContext {
      * Let the frame the caller's own input asked for be drawn before an export takes the thread: a
      * whole export at 100,000 nodes takes about 200 ms, and asked for as a dialog opens (a preview),
      * it held the dialog's first frame back that long (#10801). Nothing to wait for where no frame
-     * is coming (no render loop, a hidden page).
+     * is coming (no render loop, a hidden page). Work queued during that frame (a load, a layout) is
+     * waited for again, so the export never reads a graph mid-change.
      */
     async #frameFirst(): Promise<void> {
         await afterNextFrame(this.engine.activeRenderLoops.length > 0);
+        await this.operationQueue.waitForCompletion();
     }
 
     /**

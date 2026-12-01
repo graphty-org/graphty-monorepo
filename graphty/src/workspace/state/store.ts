@@ -32,6 +32,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import type { FeedbackDraft } from "../../components/FeedbackModal";
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
+import type { DataPageWork } from "../data-page/useLoadDraft";
 import type { ExportDraft } from "../export/choices";
 import type { JoinHow } from "../join/commands";
 import type { NoteView } from "../notes/NotesPlace";
@@ -43,6 +44,7 @@ import {
     readWorkspaceLayout,
     writeWorkspaceLayout,
 } from "../settings/preferences";
+import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 
@@ -499,6 +501,44 @@ export interface WorkspaceState {
     readonly renameDraft: { readonly on: string; readonly text: string } | null;
     /** Whether the Assistant shows its chat list in place of the log. */
     readonly assistantListing: boolean;
+    /** What the reader typed in the Graph place's find box; "": nothing. */
+    readonly findText: string;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, by its side and layer rows
+     * (`node:<row ids>`): true when they show the cards rather than the selection editor.
+     */
+    readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, in the reader's order, by its
+     * side and layer rows: a card with no value yet is in no layer's selector, so only this keeps it.
+     */
+    readonly conditionCards: Readonly<Record<string, readonly Card[]>>;
+    /**
+     * Text typed in an open condition card and not yet committed (its number or date boxes, its
+     * value search), by the card's place and key and what holds the text.
+     */
+    readonly conditionDrafts: Readonly<Record<string, Readonly<Partial<Record<string, string>>>>>;
+    /**
+     * A selection step's card as typed before it is committed, and its links condition with no
+     * count yet, by the step's place.
+     */
+    readonly stepDrafts: Readonly<Record<string, Card>>;
+    /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
+    readonly linksWhere: Readonly<Record<string, boolean>>;
+    /**
+     * What the reader made on the open Data page: the door it was opened from, the file settings,
+     * column roles, table and rows shown, under one key while the page is open. The file itself
+     * comes back from graphty-element's autosave (`data.prepared()`).
+     */
+    readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
+    /**
+     * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
+     * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
+     * so far, and whether its settings are open.
+     */
+    readonly textDrafts: Readonly<
+        Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
+    >;
     /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
@@ -670,6 +710,14 @@ export const ON_RELOAD = {
     feedbackDraft: "kept",
     renameDraft: "kept",
     assistantListing: "kept",
+    findText: "kept",
+    conditionCardsOpen: "kept",
+    conditionCards: "kept",
+    conditionDrafts: "kept",
+    stepDrafts: "kept",
+    linksWhere: "kept",
+    dataPageWork: "kept",
+    textDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -840,6 +888,14 @@ const INITIAL: WorkspaceState = {
     feedbackDraft: null,
     renameDraft: null,
     assistantListing: false,
+    findText: "",
+    conditionCardsOpen: {},
+    conditionCards: {},
+    conditionDrafts: {},
+    stepDrafts: {},
+    linksWhere: {},
+    dataPageWork: {},
+    textDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

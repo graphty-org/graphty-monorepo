@@ -149,8 +149,11 @@ describe("models in the Shape field, on the real element", () => {
         assert.isTrue((playing as HTMLInputElement).checked);
         assert.isNull(within(group).queryByRole("slider", { name: "Pose" }));
         await userEvent.click(page.elementLocator(group).getByRole("switch", { name: "Playing", exact: true }));
+        // The settings redraw after the frame that shows the switch off (`afterFrame`): pick a clip
+        // once the switch shows it.
         await waitFor(() => {
             assert.equal(written(session, "node.modelAnimation"), "", "off draws the model Still, with no clip");
+            assert.isFalse(within(panel).getByRole<HTMLInputElement>("switch", { name: "Playing" }).checked);
         });
         assert.isNull(within(panel).queryByRole("slider", { name: "Pose" }), "a pose waits for a clip");
         await userEvent.click(page.elementLocator(panel).getByRole("combobox", { name: /^Clip, / }));
@@ -170,8 +173,12 @@ describe("models in the Shape field, on the real element", () => {
             assert.isUndefined(written(session, "node.modelAnimationOffset"), "the start is gone");
         });
         assert.equal(written(session, "node.modelAnimation"), "spin", "the clip stays");
-        assert.isTrue(within(panel).getByRole<HTMLInputElement>("switch", { name: "Playing" }).checked);
-        assert.isNull(within(panel).queryByRole("slider", { name: "Pose" }));
+        // The layers read back new at once, but the panel redraws on the element's style:changed,
+        // which comes only after the repaint: wait for the switch the reader sees (#10663).
+        await waitFor(() => {
+            assert.isTrue(within(panel).getByRole<HTMLInputElement>("switch", { name: "Playing" }).checked);
+            assert.isNull(within(panel).queryByRole("slider", { name: "Pose" }));
+        });
         // The layer's Model settings closes by the same name as the dialog's.
         await userEvent.click(page.getByRole("button", { name: "Close model settings", exact: true }));
         await waitFor(() => {

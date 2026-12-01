@@ -19,6 +19,7 @@ import { pendingWorkOf } from "../managers/PendingWork";
 import { fontFamilies, noteLabelFont } from "./labelFonts";
 import type { LabelTableImage, TableGradient } from "./labelTable";
 import type { MeshCache } from "./MeshCache";
+import { refreshSharedBounds } from "./moveInstance";
 import {
     boxOf,
     chartPieces,
@@ -548,7 +549,8 @@ function buildImage(
         data.indices = faces.indices;
         data.uvs = faces.uvs;
         data.applyToMesh(mesh, true);
-        mesh.refreshBoundingInfo();
+        // the picture arrives after its instances are made, which hold the box it had before
+        refreshSharedBounds(mesh);
         const metadata: NodeDecorationMetadata = {
             // the picture's own box, as an SVG image's is whatever cuts it; a tiled picture's, the part it covers
             nodePieces: drawn ? [{ kind: "image", box: repeat === "no-repeat" ? box : boxOf(outline) }] : [],

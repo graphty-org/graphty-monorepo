@@ -148,15 +148,15 @@ describe("the cosmograph experiment's switch in the app", () => {
         }
 
         // One past the element's default ceiling of 100,000 nodes, which it refuses unraised; laid
-        // out at random, since the rows drawn are what is asked, not a force layout of them.
+        // out at random, since the rows drawn are what is asked, not a force layout of them. No
+        // edges: the default edge ceiling is already a million, so 100,000 edges proved nothing the
+        // limits above do not, and drawing them took most of this file's time on CI (#10823).
         await session.layout.set("random");
         const count = 100_001;
         await session.data.addNodes(Array.from({ length: count }, (_, i) => ({ id: `n${i}` })));
-        await session.data.addEdges(Array.from({ length: count - 1 }, (_, i) => ({ src: "n0", dst: `n${i + 1}` })));
         await waitFor(() => {
             const drawn = element().rowCounts;
             assert.strictEqual(drawn.batchedNodes + drawn.objectNodes, count);
-            assert.strictEqual(drawn.pulledEdges + drawn.objectEdges, count - 1);
         });
     });
 });

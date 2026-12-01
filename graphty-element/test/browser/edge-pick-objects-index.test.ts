@@ -185,6 +185,23 @@ describe("edge picking on the objects path", () => {
         });
     }
 
+    it("reads the camera once per pointer move, not once per point of a curve (issue #10728)", async () => {
+        const element = await edgeGraph("3d");
+        await hover(element, { x: 1, y: 1 });
+        await element.waitForStableFrame();
+        await hover(element, { x: 1, y: 2 });
+        await element.waitForStableFrame();
+        const loop = edgesOf(element).find((edge) => edge.srcId === edge.dstId);
+        const points = loop?.drawnCurve?.length ?? 0;
+        assert.isAbove(points, 8, "the loop is a curve of many points, measured whole every pick");
+
+        const { measured, projections } = edgePickWork;
+        await hover(element, { x: 2, y: 2 });
+        assert.strictEqual(edgePickWork.measured - measured, 1, "the loop is measured");
+        const reads = edgePickWork.projections - projections;
+        assert.isBelow(reads, 3, `the camera is read ${String(reads)} times for a curve of ${String(points)} points`);
+    });
+
     it("names the edge the walk over every edge names", async () => {
         const element = await edgeGraph("3d");
         const { graph } = element;

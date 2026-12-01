@@ -43,8 +43,13 @@ export const JOINS: Pair[] = [
 /** A self-loop on the first node of each pair, for the "self-loop" kind. */
 const LOOPS: Pair[] = PAIRS_OF_TWO.map(([a]) => [a, a] as const);
 
-/** How many moving frames each case checks. */
-const MOVING_FRAMES = 30;
+/**
+ * How many moving frames each case checks: twice {@link ENOUGH_FRAMES}, so a step taken after the first
+ * {@link ENOUGH_FRAMES} (one that stops the layout ends the run there) still has as many after it. Each frame is
+ * read back and scanned whole, which is slow on a software GPU: at 30 the three edges-follow files took about
+ * 1,700 s of a full run's CI time (#10807).
+ */
+const MOVING_FRAMES = 20;
 /** Fewer moving frames than this and the case proves nothing: the layout barely ran. */
 const ENOUGH_FRAMES = 10;
 /** The most frames a case draws waiting for its moving frames. */
@@ -432,7 +437,7 @@ export interface Shown {
 
 /** How a run goes beyond its start. */
 interface RunOptions {
-    /** Called once, after a third of the frames, for an "and then" step. */
+    /** Called once, after {@link ENOUGH_FRAMES} checked frames, for an "and then" step. */
     during?: () => Promise<void>;
     /** The nodes and edges expected on screen, or undefined to leave a frame unchecked; everything by default. */
     shown?: () => Shown | undefined;
@@ -509,7 +514,7 @@ export async function checkWhileMoving(
             const before = record.checked;
             await drawnFrames(scene, 1);
             still = record.checked === before ? still + 1 : 0;
-            if (!stepped && record.checked >= MOVING_FRAMES / 3) {
+            if (!stepped && record.checked >= ENOUGH_FRAMES) {
                 stepped = true;
                 checkedAtStep = record.checked;
                 await during?.();

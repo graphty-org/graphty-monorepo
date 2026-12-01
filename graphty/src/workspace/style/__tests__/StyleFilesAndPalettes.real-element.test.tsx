@@ -24,10 +24,11 @@ import { choose } from "./modelHarness";
 withoutFeatures(["file-styles"]);
 
 /**
- * Les Miserables in the workspace, laid out before its first frame.
+ * Les Miserables in the workspace, laid out before its first frame; or ten nodes with a score.
+ * @param scores - Ten nodes scored 1 to 10 in place of Les Miserables.
  * @returns The session.
  */
-async function openSample(): Promise<GraphSession> {
+async function openSample(scores = false): Promise<GraphSession> {
     await page.viewport(1440, 900);
     render(<Workspace store={createWorkspaceStore({ project: { name: "Untitled", id: 1 } })} />);
     const session = await waitFor(() => {
@@ -39,6 +40,10 @@ async function openSample(): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     await session.config.set({ layoutBehavior: { preSteps: 1000 } });
+    if (scores) {
+        await session.data.addNodes(Array.from({ length: 10 }, (_, at) => ({ id: `n${String(at)}`, score: at + 1 })));
+        return session;
+    }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
     await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
     return session;
@@ -198,27 +203,28 @@ describe("the Style layers header", () => {
 
 describe("several layers edited together", () => {
     it("binds another property to the field last picked for them with one click on its vary glyph", async () => {
-        const session = await openSample();
+        // Ten nodes with a score: a number both a color and a size can follow.
+        const session = await openSample(true);
         const layers = await folderOfThree(session);
         await clickRow("Story");
 
-        // Color: from each layer, then the reader picks Node id with Change source.
+        // Color: from each layer, then the reader picks score with Change source.
         const color = await openPill("node.color");
         await userEvent.click(page.elementLocator(color).getByRole("button", { name: "Change source", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
-        await close(await screen.findByRole("dialog", { name: /by Node id$/ }));
+        await userEvent.click(page.getByRole("option", { name: /^score\b/i }));
+        await close(await screen.findByRole("dialog", { name: /by score$/i }));
         await waitFor(() => {
-            assert.isTrue(allBound(session, layers, "node.color"), "each layer's color reads Node id");
+            assert.isTrue(allBound(session, layers, "node.color"), "each layer's color reads score");
         });
 
-        // Size, the same on every layer: its vary glyph opens straight on Node id, no list to pick from.
+        // Size, the same on every layer: its vary glyph opens straight on score, no list to pick from.
         const size = await line("node.size");
         await userEvent.click(page.elementLocator(size).getByRole("button", { name: / by attribute$/ }));
-        const bySize = await screen.findByRole("dialog", { name: /by Node id$/ });
-        assert.isNull(screen.queryByRole("option", { name: /^Node id\b/ }), "no list of fields to pick from");
+        const bySize = await screen.findByRole("dialog", { name: /by score$/i });
+        assert.isNull(screen.queryByRole("option", { name: /^score\b/i }), "no list of fields to pick from");
         await close(bySize);
         await waitFor(() => {
-            assert.isTrue(allBound(session, layers, "node.size"), "each layer's size reads Node id");
+            assert.isTrue(allBound(session, layers, "node.size"), "each layer's size reads score");
         });
     });
 
@@ -315,18 +321,18 @@ describe("a palette of the reader's own", () => {
     });
 
     it("keeps where the reader moved a gradient's stop", async () => {
-        const session = await openSample();
+        const session = await openSample(true);
         const ramp = await session.styles.add({
             name: "Ramp",
             target: "node",
             selector: { match: "everything" },
-            encode: { "node.color": { by: "data.id" } },
+            encode: { "node.color": { by: "data.score" } },
         });
         await session.styles.settled();
         await clickRow("Ramp");
         const row = await line("node.color");
         await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node color: / }));
-        const popover = await screen.findByRole("dialog", { name: /by / });
+        const popover = await screen.findByRole("group", { name: "Color binding" });
         await within(popover).findByRole("slider", { name: "Ramp start" });
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "New palette", exact: true }));
         const maker = await screen.findByRole("dialog", { name: "New palette" });

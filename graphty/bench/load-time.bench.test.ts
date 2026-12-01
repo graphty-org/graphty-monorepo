@@ -11,6 +11,9 @@
  *   - graph settled: graphty-element's first `graph-frame-stable` while its `isGraphDrawn` is true, the first frame
  *     of the finished picture. The element also turns stable once before the data arrives, on its empty canvas,
  *     which is not the graph settling.
+ * Each run then reloads the page in the same context, as a browser does when the reader returns to a tab it discarded
+ * in the background: its files are in the cache and its storage is kept. The same three times are recorded for that
+ * return (the owner asked for under about 2 s, never the 15 s the dev server took).
  * The events are heard in the capture phase on the document by a script that runs before the page's own, so the
  * benchmark depends on nothing in the app but those public signals.
  *
@@ -130,9 +133,24 @@ function listen(): void {
     );
 }
 
-it("times the landing page and its graph", async () => {
+/**
+ * The marks of the page's current load, once all three signals have come.
+ * @param page - the page
+ * @param failed - rejects when the page fails
+ * @returns the marks
+ */
+async function loaded(page: Page, failed: Promise<never>): Promise<Marks> {
+    // waitForFunction, not an evaluate of a promise: it gives up after the context's default timeout, the
+    // repository's one wait guard, so a page whose requests stall without failing (a server that stopped
+    // answering) cannot hold the run, and the CI job, forever.
+    const ready = page.waitForFunction(() => window.__loadTime ?? null);
+    return (await (await Promise.race([ready, failed])).jsonValue()) as Marks;
+}
+
+it("times the landing page and its graph, first and on a return to the tab", async () => {
     const { port } = server.httpServer.address() as AddressInfo;
     const runs: Marks[] = [];
+    const returns: Marks[] = [];
     for (let i = 0; i < RUNS; i++) {
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         context.setDefaultTimeout(WAIT_GUARD_MS);
@@ -140,15 +158,16 @@ it("times the landing page and its graph", async () => {
         await page.addInitScript(listen);
         const failed = failure(page);
         await Promise.race([page.goto(`http://127.0.0.1:${port}/`), failed]);
-        // waitForFunction, not an evaluate of a promise: it gives up after the context's default timeout, the
-        // repository's one wait guard, so a page whose requests stall without failing (a server that stopped
-        // answering) cannot hold the run, and the CI job, forever.
-        const ready = page.waitForFunction(() => window.__loadTime ?? null);
-        const marks = (await (await Promise.race([ready, failed])).jsonValue()) as Marks;
+        const marks = await loaded(page, failed);
+        // The return to a discarded tab: the same page reloaded, its cache and storage kept.
+        await Promise.race([page.reload(), failed]);
+        const back = await loaded(page, failed);
         await context.close();
         assert.strictEqual(marks.graphs, 1, "the landing page's graph is the one that drew");
-        console.log(`[load-time] app run ${i + 1}: ${JSON.stringify(marks)}`);
+        assert.strictEqual(back.graphs, 1, "the reloaded landing page's graph is the one that drew");
+        console.log(`[load-time] app run ${i + 1}: ${JSON.stringify(marks)} returned: ${JSON.stringify(back)}`);
         runs.push(marks);
+        returns.push(back);
     }
     const file = writeLoadTimes("app", [
         summarize(
@@ -165,6 +184,16 @@ it("times the landing page and its graph", async () => {
             "app",
             "graph settled",
             runs.map((r) => r.settled),
+        ),
+        summarize(
+            "app",
+            "tab return landing usable",
+            returns.map((r) => r.landing),
+        ),
+        summarize(
+            "app",
+            "tab return graph settled",
+            returns.map((r) => r.settled),
         ),
     ]);
     console.log(`[load-time] wrote ${file}`);

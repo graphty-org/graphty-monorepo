@@ -77,7 +77,7 @@ export interface SectionSpec {
     /** Which of the layer's shader uses the Shaders list draws; absent, every one. */
     readonly listed?: (entry: ShaderEntry) => boolean;
     /** Draws one use's row in place of today's shader row (Style panel v2's thing row). */
-    readonly renderRow?: (entry: ShaderEntry) => React.ReactNode;
+    readonly renderRow?: (entry: ShaderEntry, onRemoved: () => void) => React.ReactNode;
     /**
      * Properties the section sets from inside one of its lines (the Shape field's Model... and Model
      * settings), never a "+" item of their own.

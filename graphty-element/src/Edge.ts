@@ -67,7 +67,18 @@ import {
 } from "./meshes/edgeRoute";
 import { pulledLineSortsWith } from "./meshes/EdgeRowLines";
 import { EDGE_NEVER, EdgeShaderDrawing, type EdgeStaticLook, edgeStaticValues } from "./meshes/EdgeShaderDrawing";
-import { type EdgeTrimInput, TRIM_CLOSED, TRIM_NO_HIT, type TrimEnd, trimEnds } from "./meshes/edgeTrim";
+import {
+    type EdgeTrimInput,
+    endsMeet,
+    groupEnd,
+    type OutlineEnd,
+    outlineReach,
+    standBack,
+    TRIM_CLOSED,
+    TRIM_NO_HIT,
+    type TrimEnd,
+    trimEnds,
+} from "./meshes/edgeTrim";
 import { TEE_DEPTH } from "./meshes/FilledArrowRenderer";
 import { batchUploadFrames } from "./meshes/FrameRoster";
 import type { ColumnRow } from "./meshes/NodeBatch";
@@ -360,24 +371,6 @@ function drawsNoLine(style: EdgeStyleConfig | null | undefined): boolean {
     );
 }
 
-/**
- * Make sure a node mesh's world matrix is current before an edge intersects it.
- *
- * WHY IT HAS TO BE FRESH. Trimming an edge at the node surface intersects a ray with the node's
- * mesh, and that test reads the mesh's world matrix -- which is stale from the moment the frame
- * moved the node until something recomputes it.
- *
- * NOT CACHED BY FRAME ID. It once was, once per node per scene frame id, but the element renders on
- * demand, so the frame id stands still between renders while a load places, sizes and moves nodes.
- * An edge freshened a node early, the node moved, and a later edge in the same frame id met the
- * node's stale world matrix: the arrowhead then sat a fraction of a pixel off, on some loads only
- * (#4073). Recomputing one matrix is cheap next to the ray-against-mesh test it feeds.
- * @param mesh - The node mesh about to be intersected.
- */
-function freshenWorldMatrix(mesh: AbstractMesh): void {
-    mesh.computeWorldMatrix(true);
-}
-
 interface EdgeOpts {
     metadata?: object;
     /**
@@ -405,7 +398,6 @@ const scratchDirection = new Vector3();
 const scratchHeadDirection = new Vector3();
 const scratchHeadTip = new Vector3();
 const scratchArrowAt = new Vector3();
-const scratchBorder = new Vector3();
 const scratchLineEnd = new Vector3();
 
 /** The arrow head's shape and size for one placement, worked out once and read twice (`Edge.headShape`). */
@@ -2324,7 +2316,8 @@ export class Edge {
 
     /**
      * Where a line with no cap at an end starts: its node's gap past the outline where the end has one (no node hides
-     * that stretch, Cytoscape.js `source-distance-from-node`), else as {@link groupEnd} says.
+     * that stretch, Cytoscape.js `source-distance-from-node`), else at its outline when it is drawn behind every edge
+     * ({@link Edge.plateEnd}), else at its center, which the node hides.
      * @param end - Which end.
      * @param centre - Its node's center.
      * @param toward - The other end's center.
@@ -2374,20 +2367,9 @@ export class Edge {
     }
 
     /**
-     * Where a line with no cap at an end starts from that end's node: its center, which the opaque
-     * node hides, or, for a node drawn behind every edge (a group region, or a 2D node below z-index 0:
-     * `Node.isDrawnBehindEdges`), its outline, which is where Cytoscape.js and yEd end an edge to a compound node.
-     * @param node - The end's node.
-     * @param centre - Its center.
-     * @param toward - The other end's center.
-     * @returns The point.
-     */
-    private groupEnd(node: Node, centre: Vector3, toward: Vector3): Vector3 {
-        return node.isDrawnBehindEdges ? this.plateEnd(node, centre, toward) : centre;
-    }
-
-    /**
-     * Where a line leaves a node drawn behind every edge ({@link groupEnd}): its outline across the view.
+     * Where a line leaves a node drawn behind every edge (a group region, or a 2D node below z-index 0:
+     * `Node.isDrawnBehindEdges`): its outline across the view, which is where Cytoscape.js and yEd end an edge to a
+     * compound node (`groupEnd` in `meshes/edgeTrim.ts`).
      * @param node - The end's node, or the row that draws it.
      * @param centre - Its center.
      * @param toward - The other end's center.
@@ -2396,11 +2378,8 @@ export class Edge {
     private plateEnd(node: RowMeasure, centre: Vector3, toward: Vector3): Vector3 {
         // The region is a thin plate: the line leaves it through its outline across the view, never through its
         // face, so the crossing is found in the plane and the line's depth carried along to it.
-        const across = Math.hypot(toward.x - centre.x, toward.y - centre.y);
-        const edge = this.leaveNode(node, centre, new Vector3(toward.x, toward.y, centre.z));
-        const reached = Math.hypot(edge.x - centre.x, edge.y - centre.y);
-        edge.z = across > 0 ? centre.z + ((toward.z - centre.z) * reached) / across : centre.z;
-        return edge;
+        const { x, y, z } = groupEnd(centre, toward, Edge.outlineOf(node));
+        return new Vector3(x, y, z);
     }
 
     /**
@@ -3614,7 +3593,7 @@ export class Edge {
             pulledLook(style) &&
             // a route the layout lays itself (Graphviz's splines) is followed by a placed line, never a pulled one
             !laysEdgeRoutes(this.context.getLayoutManager().layoutEngine) &&
-            // a group, or a 2D node below z-index 0, ends the line at its outline (`Edge.groupEnd`), not its center
+            // a group, or a 2D node below z-index 0, ends the line at its outline (`Edge.plateEnd`), not its center
             !this.endBehindEdges("source") &&
             !this.endBehindEdges("target") &&
             // a node drawn at opacity 0 ends the line at its outline too (`Edge.bareEnd`)
@@ -5296,28 +5275,30 @@ export class Edge {
     }
 
     /**
-     * How far a node's surface and border are from its center in a direction: on a flat shape, its own outline
-     * ({@link Node.reachOutline}), so a line ends on a star's point and not out at its box's corner.
-     * @param node - The node.
-     * @param dir - The unit direction.
-     * @returns The distance.
-     */
-    private static reachOf(node: RowMeasure, dir: Xyz): number {
-        return Edge.reachFrom(node)(dir);
-    }
-
-    /**
-     * {@link Edge.reachOf} for many directions: the node's measures, which its getters work out on every read, read
-     * once, so a placement that tests many points against the node (a curve's cut) reads them once.
+     * How far a node's surface and border are from its center, for many directions: on a flat shape, its own outline
+     * ({@link Node.reachOutline}), so a line ends on a star's point and not out at its box's corner. The node's
+     * measures, which its getters work out on every read, are read once, so a placement that tests many points against
+     * the node (a curve's cut) reads them once.
      * @param node - The node.
      * @returns The distance in a unit direction.
      */
     private static reachFrom(node: RowMeasure): (dir: Xyz) => number {
-        const half = node.drawnHalfExtents;
-        const radius = node.roundRadius;
-        const flat = node.shapeType === "ellipse" || (node.reachOutline ?? false);
-        const border = node.borderReach;
+        const { half, radius, flat, border } = Edge.outlineOf(node);
         return (dir) => surfaceReach(dir, half, radius, flat) + border;
+    }
+
+    /**
+     * What a line leaving a node through its outline reads of it, for `meshes/edgeTrim.ts`.
+     * @param node - The node, or the row that draws it.
+     * @returns Its measures.
+     */
+    private static outlineOf(node: RowMeasure): OutlineEnd {
+        return {
+            half: node.drawnHalfExtents,
+            radius: node.roundRadius,
+            flat: node.shapeType === "ellipse" || (node.reachOutline ?? false),
+            border: node.borderReach,
+        };
     }
 
     /**
@@ -5932,9 +5913,7 @@ export class Edge {
         }
 
         dir.scaleInPlace(1 / span);
-        const reach = Edge.reachOf(node, dir) + gap;
-
-        return centre.add(dir.scale(Math.min(reach, span)));
+        return centre.add(dir.scale(outlineReach(dir, Edge.outlineOf(node), span, gap)));
     }
 
     /**
@@ -6873,175 +6852,17 @@ export class Edge {
      * @returns Intersection points for source, destination, and adjusted endpoint
      */
     private interceptPoints(): InterceptPoint {
-        // An end drawn with no `Node` is read from its row, and the other end from its row or its `Node`: asking the
-        // edge for a `Node` here would build one, whose own edges would then build their far ends', and so on
-        // through the whole connected component (issue #9166).
-        if (this.columnEnd("source") !== undefined || this.columnEnd("target") !== undefined) {
-            return this.interceptPointsFromRows();
-        }
-
-        const srcMesh = this.srcNode.drawnPickMesh;
-        const dstMesh = this.dstNode.drawnPickMesh;
-        if (this.srcNode.drawnInBatch || this.dstNode.drawnInBatch || srcMesh === null || dstMesh === null) {
-            return this.interceptPointsFromRows();
-        }
-
-        let srcPoint: Vector3 | null = null;
-        let dstPoint: Vector3 | null = null;
-        let newEndPoint: Vector3 | null = null;
-
-        const srcRadius = this.srcNode.roundRadius;
-        const dstRadius = this.dstNode.roundRadius;
-
-        if (srcRadius !== null && dstRadius !== null) {
-            // WORKED OUT RATHER THAN SEARCHED FOR. Where a straight line crosses a sphere is one
-            // multiply away from the center and the radius, and this is the answer for the shapes
-            // the element draws by default. The search it replaces -- two ray-against-mesh
-            // intersections per edge, each walking the triangles of a node's geometry -- measured
-            // 137 ms of a 151 ms frame on a graph of two thousand nodes with a live layout, which
-            // was the whole of what a moving graph cost. It also needed both endpoint meshes to
-            // have a freshly computed world matrix; a radius does not move when a node does, so
-            // that is gone too.
-            const srcCentre = srcMesh.position;
-            const dstCentre = dstMesh.position;
-            const dx = dstCentre.x - srcCentre.x;
-            const dy = dstCentre.y - srcCentre.y;
-            const dz = dstCentre.z - srcCentre.z;
-            const span = Math.sqrt(dx * dx + dy * dy + dz * dz); // eslint-disable-line unicorn/prefer-modern-math-apis -- per edge, per frame; Math.hypot measured ~5x slower here
-
-            // Two nodes closer than their own surfaces have no line between them to trim, which
-            // is the same case the intersection search reported by finding no hit.
-            if (span > srcRadius + dstRadius) {
-                const ux = dx / span;
-                const uy = dy / span;
-                const uz = dz / span;
-
-                srcPoint = new Vector3(
-                    srcCentre.x + ux * srcRadius,
-                    srcCentre.y + uy * srcRadius,
-                    srcCentre.z + uz * srcRadius,
-                );
-                dstPoint = new Vector3(
-                    dstCentre.x - ux * dstRadius,
-                    dstCentre.y - uy * dstRadius,
-                    dstCentre.z - uz * dstRadius,
-                );
-            }
-        } else {
-            [srcPoint, dstPoint] = this.shapeEnds(srcMesh, dstMesh);
-        }
-
-        if (srcPoint !== null && dstPoint !== null) {
-            this.pastBorders(srcPoint, dstPoint);
-        }
-
-        // A group drawn as a region behind its members is a thin plate a ray meets at once, at its middle, and no node
-        // drawn behind every edge hides the line under it: the line leaves it through its outline across the view.
-        if (this.srcNode.isDrawnBehindEdges) {
-            srcPoint = this.groupEnd(this.srcNode, srcMesh.position, dstMesh.position);
-        }
-        if (this.dstNode.isDrawnBehindEdges) {
-            dstPoint = this.groupEnd(this.dstNode, dstMesh.position, srcMesh.position);
-        }
-
-        if (srcPoint !== null && dstPoint !== null) {
-            newEndPoint = this.lineEndBefore(srcPoint, dstPoint);
-        }
-
-        return {
-            srcPoint,
-            dstPoint,
-            newEndPoint,
-        };
+        // One rule for every path, objects and batched alike (issue #10874): `trimEnds` works each end out from its
+        // node's or row's measures, and a ray is cast only at an end no closed form reaches. An end drawn with no
+        // `Node` is read from its row and the other from its row or its `Node`, so no `Node` is built here (#9166).
+        return this.interceptPointsFromRows();
     }
 
     /**
-     * Where the line meets two nodes that are not both round. An end whose surface is its box (a box, a rectangle left
-     * unturned, a glyph's box, a shape with no body, a closed form) is worked out, as the batched path's mirror does; a
-     * ray is cast against the drawn shape only for the others (a cylinder, a cone, a polyhedron, a flat outline), so an
-     * edge between two boxed nodes casts none (issue #412).
-     * @param srcMesh - The source's mesh.
-     * @param dstMesh - The target's mesh.
-     * @returns The two ends, or nulls where the line has none.
-     */
-    private shapeEnds(srcMesh: AbstractMesh, dstMesh: AbstractMesh): [Vector3 | null, Vector3 | null] {
-        const boxed = (node: Node): boolean =>
-            node.surfaceIsBox || node.shapeType === "none" || node.surfaceIsClosedForm;
-        // where the line leaves a boxed node: its box (its border is passed later, by pastBorders), or for a glyph or
-        // a shape with no body its box with its border, as before
-        const leave = (node: Node, toward: Node): Vector3 => {
-            const [from, to] = [node.drawnPosition, toward.drawnPosition];
-            if (!node.surfaceIsClosedForm) {
-                return this.leaveNode(node, from, to);
-            }
-            const dir = to.subtract(from).normalize();
-            return from.add(dir.scale(surfaceReach(dir, node.drawnHalfExtents, null)));
-        };
-        // Two nodes that overlap meet the line in the wrong order: the source's wall lies past the target's, and a
-        // line between them would run backwards across both (#7759). Like two round nodes, they have no line.
-        const inOrder = (srcPoint: Vector3 | null, dstPoint: Vector3 | null): [Vector3 | null, Vector3 | null] =>
-            srcPoint !== null &&
-            dstPoint !== null &&
-            Edge.crossed(srcPoint, dstPoint, srcMesh.position, dstMesh.position)
-                ? [null, null]
-                : [srcPoint, dstPoint];
-        const [srcBoxed, dstBoxed] = [boxed(this.srcNode), boxed(this.dstNode)];
-        if (srcBoxed && dstBoxed) {
-            return this.srcNode.drawnPosition.equals(this.dstNode.drawnPosition)
-                ? [null, null]
-                : inOrder(leave(this.srcNode, this.dstNode), leave(this.dstNode, this.srcNode));
-        }
-
-        // AIMED HERE, BY THE ONE EDGE THAT IS ABOUT TO FIRE IT. A pass over every edge in the
-        // graph used to do this, once a frame, whether or not the edge had moved.
-        freshenWorldMatrix(srcMesh);
-        freshenWorldMatrix(dstMesh);
-
-        // CAST IN THE WORLD, DRAWN IN GRAPH-ROOT SPACE. The intersection is against the
-        // meshes' world geometry, so the ray runs between their world centers; the line is
-        // drawn under graph-root, so each hit is carried back as how far along the center
-        // line it is, which a move, turn or scale of graph-root (an XR gesture) leaves alone.
-        const srcWorld = srcMesh.getAbsolutePosition();
-        const dstWorld = dstMesh.getAbsolutePosition();
-        const worldSpan = Vector3.Distance(srcWorld, dstWorld);
-        if (worldSpan === 0) {
-            return [null, null];
-        }
-
-        this.ray.origin.copyFrom(srcWorld);
-        dstWorld.subtractToRef(srcWorld, this.ray.direction);
-        const dstHit = dstBoxed ? null : this.dstNode.drawnRayHit(this.ray);
-        // THE SOURCE IS MET FROM THE FAR END TOO. A ray cast from inside a node meets the nearest wall,
-        // which for a figure with arms (Pajek's man) is its body's, and the line would then run on
-        // across its own arm; coming in from the destination, the first wall is where the line
-        // finally leaves the outline, as it is for the destination.
-        this.ray.origin.copyFrom(dstWorld);
-        srcWorld.subtractToRef(dstWorld, this.ray.direction);
-        const srcHit = srcBoxed ? null : this.srcNode.drawnRayHit(this.ray);
-        const along = (hit: Vector3 | null, node: Node, toward: Node, boxedEnd: boolean): Vector3 | null => {
-            if (hit) {
-                // signed, so a wall met behind the source's center (one node inside the other) stays behind it
-                return Vector3.Lerp(
-                    srcMesh.position,
-                    dstMesh.position,
-                    Vector3.Dot(hit.subtract(srcWorld), dstWorld.subtract(srcWorld)) / (worldSpan * worldSpan),
-                );
-            }
-
-            // a node whose surface is its box (a glyph of pieces, a shape with no body) is met at its box
-            return boxedEnd ? leave(node, toward) : null;
-        };
-
-        return inOrder(
-            along(srcHit, this.srcNode, this.dstNode, srcBoxed),
-            along(dstHit, this.dstNode, this.srcNode, dstBoxed),
-        );
-    }
-
-    /**
-     * {@link getInterceptPoints} with a batch drawing either end: the mirror's answer, reading no batched row's mesh
-     * and building no `Node` for an end drawn with none. An end only a ray reaches is met by the same ray, through its
-     * row, or its own mesh on an object row.
+     * {@link getInterceptPoints}: the mirror's answer, reading no batched row's mesh and building no `Node` for an end
+     * drawn with none. An end only a ray reaches is met by a ray from the other end's center, through its row, or its
+     * own mesh on an object row; two round ends, two boxes and the closed forms cast none (the ray search this
+     * replaces cost 137 ms of a 151 ms frame on a live layout of 2,000 nodes).
      * @returns The points.
      */
     private interceptPointsFromRows(): InterceptPoint {
@@ -7156,13 +6977,15 @@ export class Edge {
             }
 
             const node = nodeOf(end);
+            const radius = node.roundRadius;
             const leaves = node.surfaceIsBox || node.shapeType === "none";
-            const closed = leaves || (node.roundRadius !== null && otherRadius !== null) || node.surfaceIsClosedForm;
+            const closed = leaves || (radius !== null && otherRadius !== null) || node.surfaceIsClosedForm;
             return {
-                radius: node.roundRadius,
+                radius,
                 half: node.drawnHalfExtents,
                 flat: node.shapeType === "ellipse" || (node.reachOutline ?? false),
-                border: node.borderReachAlong(toward(from, to)),
+                // no border reaches nowhere in any direction, so no direction is worked out for it
+                border: node.borderReach === 0 ? 0 : node.borderReachAlong(toward(from, to)),
                 gap,
                 measured: closed ? TRIM_CLOSED : TRIM_NO_HIT,
                 leaves,
@@ -7179,58 +7002,6 @@ export class Edge {
     }
 
     /**
-     * Move the line's two ends out past the borders of the nodes they meet, so the line meets a
-     * border rather than running across it. Along the line, so at a slant it stops a little inside
-     * the border's outer edge, never outside it.
-     * @param srcPoint - Where the line leaves the source node's surface; moved in place.
-     * @param dstPoint - Where it meets the destination node's surface; moved in place.
-     */
-    private pastBorders(srcPoint: Vector3, dstPoint: Vector3): void {
-        const direction = dstPoint.subtractToRef(srcPoint, scratchBorder);
-        const span = direction.length();
-        // along the line: a polygon's border drawn in from its outline reaches less far at a slant (issue #7566)
-        const along = (node: Node, sign: number): number =>
-            node.borderReach === 0 || span === 0
-                ? 0
-                : node.borderReachAlong({
-                      x: (sign * direction.x) / span,
-                      y: (sign * direction.y) / span,
-                      z: (sign * direction.z) / span,
-                  });
-        const srcReach = along(this.srcNode, 1) + this.gapAt("source");
-        const dstReach = along(this.dstNode, -1) + this.gapAt("target");
-
-        if (srcReach === 0 && dstReach === 0) {
-            return;
-        }
-
-        if (span <= srcReach + dstReach) {
-            return;
-        }
-
-        direction.scaleInPlace(1 / span);
-        srcPoint.addInPlace(direction.scale(srcReach));
-        dstPoint.subtractInPlace(direction.scale(dstReach));
-    }
-
-    /**
-     * Whether a line's two ends are out of order: the source's end lies behind its center, the target's past its
-     * center, or the source's at or past the target's, as they do when two nodes overlap.
-     * @param srcPoint - Where the line leaves the source.
-     * @param dstPoint - Where it meets the target.
-     * @param srcCentre - The source's center.
-     * @param dstCentre - The target's center.
-     * @returns True when they are.
-     */
-    private static crossed(srcPoint: Vector3, dstPoint: Vector3, srcCentre: Vector3, dstCentre: Vector3): boolean {
-        const line = dstCentre.subtract(srcCentre);
-        const lengthSquared = line.lengthSquared();
-        const s = Vector3.Dot(srcPoint.subtract(srcCentre), line) / lengthSquared;
-        const t = Vector3.Dot(dstPoint.subtract(srcCentre), line) / lengthSquared;
-        return !(s >= -1e-9 && s < t && t <= 1 + 1e-9);
-    }
-
-    /**
      * Whether the two end nodes' boxes, measured along the line between their centers, reach each other.
      * @param src - The source's center.
      * @param dst - The target's center.
@@ -7239,7 +7010,7 @@ export class Edge {
     private endsOverlap(src: Vector3, dst: Vector3): boolean {
         const span = Vector3.Distance(src, dst);
         const direction = dst.subtract(src).scaleInPlace(1 / span);
-        return this.boxReachAt("source", direction) + this.boxReachAt("target", direction) >= span;
+        return endsMeet(span, this.boxReachAt("source", direction), this.boxReachAt("target", direction));
     }
 
     /**
@@ -7257,11 +7028,8 @@ export class Edge {
 
         // Direction points FROM source TO destination (forward direction)
         const d = dstPoint.subtractToRef(srcPoint, scratchLineEnd).normalize();
-        return new Vector3(
-            dstPoint.x - d.x * back.capGap - d.x * back.capBack,
-            dstPoint.y - d.y * back.capGap - d.y * back.capBack,
-            dstPoint.z - d.z * back.capGap - d.z * back.capBack,
-        );
+        const { x, y, z } = standBack(dstPoint, d, back.capGap, back.capBack);
+        return new Vector3(x, y, z);
     }
 
     /**

@@ -3,8 +3,9 @@
  * shaders will take in, and `trimEnds`, its TypeScript mirror for whatever reads an end on the CPU.
  * Design: `design/rendering/row-renderer.md`, section 4.3.
  *
- * `Edge.getInterceptPoints` answers from `trimEnds` once a batch draws either end, and no shader takes
- * in the include yet. Both follow its order. Each end first meets its node's surface, then both move
+ * `Edge.getInterceptPoints` answers from `trimEnds` on every path, and the line ends `Edge` draws without it (a bare
+ * end, a group's outline, the arrow fallback, a bent line's stand-back) take its pieces: {@link outlineReach},
+ * {@link groupEnd}, {@link endsMeet} and {@link standBack}. Both follow its order. Each end first meets its node's surface, then both move
  * out past their borders and gaps, a group's end replaces either, and the line stops short of the
  * arrow head.
  *
@@ -98,6 +99,48 @@ export interface TrimmedEnds {
     lineEnd: Xyz | null;
 }
 
+/** What is known of a node for where a line leaves its outline: {@link TrimEnd} without what only a straight edge asks. */
+export type OutlineEnd = Pick<TrimEnd, "radius" | "half" | "flat" | "border">;
+
+/**
+ * Whether two ends that reach this far from their centers toward each other meet or pass, leaving no line between
+ * them: two overlapping nodes (#7759). A NaN span has no line either.
+ * @param span - The distance between the two centers.
+ * @param srcReach - How far the source end is from its center.
+ * @param dstReach - How far the target end is from its center.
+ * @returns True when there is no line.
+ */
+export function endsMeet(span: number, srcReach: number, dstReach: number): boolean {
+    const sum = srcReach + dstReach;
+    return Number.isNaN(span - sum) || span <= sum;
+}
+
+/**
+ * How far from its center a line leaves a node through its outline and border, and `beyond` past that, never past
+ * `span`.
+ * @param dir - The unit direction.
+ * @param end - The node.
+ * @param span - The farthest it may reach: the distance to the other end.
+ * @param beyond - How far past the border the line stops (a gap).
+ * @returns The distance.
+ */
+export function outlineReach(dir: Xyz, end: OutlineEnd, span: number, beyond = 0): number {
+    return Math.min(surfaceReach(dir, end.half, end.radius, end.flat) + end.border + beyond, span);
+}
+
+/**
+ * Where a line stops short of its end for an arrow head: the gap before the head, then the head, taken off one after
+ * the other along the line's unit direction.
+ * @param end - Where the line meets the target.
+ * @param unit - The line's unit direction, source to target.
+ * @param capGap - The gap before the head.
+ * @param capBack - How far the head stands back.
+ * @returns The point.
+ */
+export function standBack(end: Xyz, unit: Xyz, capGap: number, capBack: number): Xyz {
+    return along(along(end, unit, -capGap), unit, -capBack);
+}
+
 /**
  * A point along a direction.
  * @param from - The start.
@@ -110,24 +153,22 @@ function along(from: Xyz, dir: Xyz, distance: number): Xyz {
 }
 
 /**
- * Where a line leaves a node that is not one of two round ones.
- * @param centre - The node's center.
+ * How far from its center a line leaves a node that is not one of two round ones.
  * @param dir - The unit direction toward the other node.
  * @param end - The end.
  * @param span - The distance between the two centers.
- * @returns The point, or null when the line never met the surface.
+ * @returns The distance, never negative, or null when the line never met the surface.
  */
-function surfaceEnd(centre: Xyz, dir: Xyz, end: TrimEnd, span: number): Xyz | null {
+function surfaceDistance(dir: Xyz, end: TrimEnd, span: number): number | null {
     if (end.measured === TRIM_NO_HIT) {
         return null;
     }
 
     if (end.measured >= 0) {
-        return along(centre, dir, end.measured);
+        return end.measured;
     }
 
-    const reach = surfaceReach(dir, end.half, end.radius, end.flat);
-    return along(centre, dir, end.leaves ? Math.min(reach + end.border, span) : reach);
+    return end.leaves ? outlineReach(dir, end, span) : surfaceReach(dir, end.half, end.radius, end.flat);
 }
 
 /**
@@ -163,13 +204,14 @@ function scaled(x: number, y: number, z: number, by: number): Xyz {
 }
 
 /**
- * Where a line leaves a group: through its outline across the view, its depth carried along.
+ * Where a line leaves a group, or any node drawn behind every edge: through its outline across the view, its depth
+ * carried along.
  * @param centre - The group's center.
  * @param toward - The other end's center.
  * @param end - The end.
  * @returns The point.
  */
-function groupEnd(centre: Xyz, toward: Xyz, end: TrimEnd): Xyz {
+export function groupEnd(centre: Xyz, toward: Xyz, end: OutlineEnd): Xyz {
     const [dx, dy] = [toward.x - centre.x, toward.y - centre.y];
     const across = Math.hypot(dx, dy);
     if (across === 0) {
@@ -177,12 +219,33 @@ function groupEnd(centre: Xyz, toward: Xyz, end: TrimEnd): Xyz {
     }
 
     const dir = { x: dx / across, y: dy / across, z: 0 };
-    const reached = Math.min(surfaceReach(dir, end.half, end.radius, end.flat) + end.border, across);
+    const reached = outlineReach(dir, end, across);
     return {
         x: centre.x + dir.x * reached,
         y: centre.y + dir.y * reached,
         z: centre.z + ((toward.z - centre.z) * reached) / across,
     };
+}
+
+/**
+ * How far each end of a straight edge is from its center: a round pair's radii, else each surface's reach or a ray's.
+ * @param edge - The edge.
+ * @param dir - The unit direction from source to target.
+ * @param back - The reverse.
+ * @param span - The distance between the two centers.
+ * @returns The two distances, null where the line has no end.
+ */
+function endReaches(edge: EdgeTrimInput, dir: Xyz, back: Xyz, span: number): [number | null, number | null] {
+    const { source, target } = edge;
+    if (source.radius !== null && target.radius !== null) {
+        return [source.radius, target.radius];
+    }
+
+    if (Number.isNaN(span) || span <= 0) {
+        return [null, null];
+    }
+
+    return [surfaceDistance(dir, source, span), surfaceDistance(back, target, span)];
 }
 
 /**
@@ -198,26 +261,13 @@ export function trimEnds(edge: EdgeTrimInput): TrimmedEnds {
     const dir = span > 0 ? { x: dx / span, y: dy / span, z: dz / span } : { x: 0, y: 0, z: 0 };
     const back = { x: -dir.x, y: -dir.y, z: -dir.z };
 
-    let start: Xyz | null = null;
-    let end: Xyz | null = null;
-    if (source.radius !== null && target.radius !== null) {
-        // two nodes closer than their own surfaces have no line between them
-        if (span > source.radius + target.radius) {
-            start = along(src, dir, source.radius);
-            end = along(dst, back, target.radius);
-        }
-    } else if (span > 0) {
-        start = surfaceEnd(src, dir, source, span);
-        end = surfaceEnd(dst, back, target, span);
-        // two overlapping nodes meet the line in the wrong order: they have no line between them either
-        if (
-            start !== null &&
-            end !== null &&
-            (end.x - start.x) * dir.x + (end.y - start.y) * dir.y + (end.z - start.z) * dir.z <= 0
-        ) {
-            start = null;
-            end = null;
-        }
+    const [srcReach, dstReach] = endReaches(edge, dir, back, span);
+    let start = srcReach === null ? null : along(src, dir, srcReach);
+    let end = dstReach === null ? null : along(dst, back, dstReach);
+    // two nodes closer than their own surfaces, overlapping, have no line between them (#7759)
+    if (srcReach !== null && dstReach !== null && endsMeet(span, srcReach, dstReach)) {
+        start = null;
+        end = null;
     }
 
     if (start !== null && end !== null) {
@@ -234,7 +284,7 @@ export function trimEnds(edge: EdgeTrimInput): TrimmedEnds {
     const length = Math.sqrt(lx * lx + ly * ly + lz * lz); // eslint-disable-line unicorn/prefer-modern-math-apis -- per edge, per frame, as in Edge.getInterceptPoints
     // scaled by the reciprocal and taken off in two steps, as `Edge.lineEndBefore` does with Babylon's `normalize`
     const unit = length > 0 ? scaled(lx, ly, lz, 1 / length) : { x: 0, y: 0, z: 0 };
-    return { src: start, dst: end, lineEnd: along(along(end, unit, -capGap), unit, -capBack) };
+    return { src: start, dst: end, lineEnd: standBack(end, unit, capGap, capBack) };
 }
 
 /**

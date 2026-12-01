@@ -273,3 +273,65 @@ describe("what an export carries", () => {
         assert.include(await mangled.text(), "<graphml", "the caller's option reaches the writer");
     });
 });
+
+describe("reusing an export", () => {
+    /**
+     * A graph laid out once by a static layout. Every export built is a new result, so a result handed back twice was
+     * built once.
+     * @returns The graph.
+     */
+    async function settled(): Promise<Graph> {
+        const graph = await loaded("graphml", graphml);
+        await graph.setLayout("circular");
+        await operationQueueOf(graph).waitForCompletion();
+        const session = graph.getSession();
+        while (session.positions.placedCount < session.data.nodes().length) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return graph;
+    }
+
+    it("hands back the export made last for the same format and options, building it once", async () => {
+        const graph = await settled();
+        const preview = await graph.exportGraph("csv", { reuse: true });
+        const saved = await graph.exportGraph("csv", { reuse: true });
+        assert.strictEqual(saved, preview);
+        assert.strictEqual(await saved.text(), await preview.text());
+
+        const other = await graph.exportGraph("csv", { reuse: true, header: false });
+        assert.notStrictEqual(other, preview, "other options build again");
+    });
+
+    it("builds every time without reuse", async () => {
+        const graph = await settled();
+        assert.notStrictEqual(await graph.exportGraph("csv"), await graph.exportGraph("csv"));
+    });
+
+    it("builds again once the data, the positions or the styles change", async () => {
+        const graph = await settled();
+        const session = graph.getSession();
+        let last = await graph.exportGraph("json", { reuse: true });
+        const changes: readonly (readonly [string, () => PromiseLike<unknown>])[] = [
+            ["a node added", () => graph.addNodes([{ id: "added" }])],
+            ["a node placed", () => session.positions.set([{ id: "n0", x: 3, y: 4, z: 0 }])],
+            [
+                "a style added",
+                () =>
+                    session.styles.add({
+                        name: "Red",
+                        target: "node",
+                        selector: { match: "everything" },
+                        set: { "node.color": "#ff0000" },
+                    }),
+            ],
+        ];
+        for (const [change, make] of changes) {
+            await make();
+            await operationQueueOf(graph).waitForCompletion();
+            const next = await graph.exportGraph("json", { reuse: true });
+            assert.notStrictEqual(next, last, change);
+            last = next;
+        }
+        assert.include(await last.text(), "added");
+    });
+});

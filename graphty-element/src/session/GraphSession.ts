@@ -1169,7 +1169,8 @@ class Session implements ElementSession {
                 }
                 if (layers !== undefined) {
                     await clearStyleRows(tx);
-                    await tx.styles.applyTemplate(layers);
+                    // The layers as the view kept them, on or off (#10843).
+                    await tx.styles.applyTemplate(layers, { keepEnabled: true });
                 }
                 if (hidden !== undefined) {
                     const now = tx.hidden.ids;

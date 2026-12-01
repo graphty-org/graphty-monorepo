@@ -403,6 +403,14 @@ export interface TemplateOptions extends RunOptions {
      * @since 3.36.0
      */
     readonly shaders?: "run" | "hold" | "refuse";
+    /**
+     * Keep every layer's own `enabled`, as the document writes it, even for a layer that reads
+     * nothing this session answers (still reported in `unbound`). For a document that holds layers
+     * somebody left on or off, a saved project or a saved view, where turning one off would undo a
+     * choice nobody undid. Absent: such a layer is added disabled.
+     * @since 4.0.0
+     */
+    readonly keepEnabled?: boolean;
 }
 
 /** Where `applyTemplate` puts a document's layers. */
@@ -3936,12 +3944,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planTemplate = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkDocument(document);
         const index = templateIndex(at);
@@ -3988,7 +3998,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ...explainSources,
             stack: () => imported.map((entry) => entry.compiled),
         });
-        const disabled = new Set(unbound.map((entry) => entry.layerId));
+        const disabled = new Set(keepEnabled ? [] : unbound.map((entry) => entry.layerId));
         const final = imported.map((entry): CompiledLayer => {
             if (!disabled.has(entry.compiled.layer.id)) {
                 return entry.compiled;
@@ -4565,12 +4575,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planCarrying = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkCarried(document);
         const restore = holdCarried(
@@ -4579,7 +4591,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             current().map((entry) => specOf(entry.layer)),
         );
         try {
-            return planTemplate(document, templateId, at);
+            return planTemplate(document, templateId, at, keepEnabled);
         } catch (error) {
             restore();
             throw error;
@@ -4618,7 +4630,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             });
             document = layers.every((spec, at) => spec === document.layers[at]) ? document : { ...document, layers };
 
-            const plan = planCarrying(document, command.templateId, command.at);
+            const plan = planCarrying(document, command.templateId, command.at, command.keepEnabled === true);
             const unknown = dropped.flatMap((uses, at) =>
                 uses.map((use): CodedFact<"shader.unknown"> => ({
                     code: "shader.unknown",
@@ -5739,6 +5751,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                     ...(options.templateId === undefined ? {} : { templateId: options.templateId }),
                     ...(options.at === undefined ? {} : { at: options.at }),
                     ...(options.shaders === undefined ? {} : { shaders: options.shaders }),
+                    ...(options.keepEnabled === true ? { keepEnabled: true } : {}),
                 },
                 options,
             );

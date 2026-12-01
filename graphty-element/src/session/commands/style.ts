@@ -156,6 +156,8 @@ interface StyleTemplateCommand {
     readonly at?: TemplatePosition;
     /** What to do with the document's shaders: hold them (absent), run them, or refuse to run them (still kept, held, so a save carries them). */
     readonly shaders?: "run" | "hold" | "refuse";
+    /** Whether a layer that reads nothing keeps its own `enabled` instead of being added disabled. */
+    readonly keepEnabled?: boolean;
 }
 
 /** Every style op. */

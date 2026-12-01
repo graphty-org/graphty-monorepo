@@ -180,6 +180,31 @@ describe("the style codec writes", () => {
         assert.deepEqual(invalid(section), []);
     });
 
+    it("opens a layer that reads nothing as it was left, on or off (#10843)", async () => {
+        const session = createGraphSession(ON);
+        const layer = {
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: "data.weight" } },
+        } as const;
+        await session.styles.add({ name: "Busy", ...layer });
+        await session.styles.add({ name: "Quiet", ...layer, enabled: false });
+        const { section } = await saveStyle(session);
+
+        const opened = createGraphSession(ON);
+        await open(opened, section);
+        assert.deepEqual(
+            opened.styles
+                .list()
+                .filter((each) => !each.locked)
+                .map((each) => [each.name, each.enabled]),
+            [
+                ["Busy", true],
+                ["Quiet", false],
+            ],
+        );
+    });
+
     it("writes the style tree by layer id, and each folder with its id", async () => {
         const session = createGraphSession(ON);
         await session.styles.add({

@@ -3,10 +3,6 @@
 Status: draft. graphty-element reads version 2 files and writes one when asked for `format: 2`;
 version 1 stays the format it writes by default, browser storage (`browserProjects`) included.
 
-**What graphty-element's implementation does not do yet.** The implementation was written against an earlier draft of this specification (edge references by ends
-and row hash, a content fingerprint, a re-key log, four reader-edit sets). It does not yet write
-or read the files described here.
-
 This is the normative specification of the files graphty-element saves and opens: what each holds,
 how a writer writes it and how a reader reads it. It is written for implementers who have only this
 directory: the specification (this file), the JSON Schemas (`schemas/`), the built-ins registry
@@ -959,6 +955,15 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
       controller keeps beyond the pose. A reader reads only the entries it knows and keeps every
       entry on re-save. An entry MUST NOT contradict the pose; where the two disagree, the pose
       wins.
+    - **Immersive sessions (VR and AR).** A WebXR `immersive-vr` or `immersive-ar` session is
+      neither a dimension nor a controller: it shows the 3D drawing, so its camera is `dimension`
+      `3` with the 3D pose. The viewer's head pose belongs to the headset and is never saved, and
+      a file never starts an immersive session (a browser starts one only on the viewer's
+      gesture). A writer saving during one writes the 3D pose its view on a screen returns to
+      when the session ends. Where the graph stands in the viewer's room MAY be kept in the
+      `controllers` entry `xr` (builtins.md, "Camera controllers"). A reader keeps that entry on
+      re-save whether or not it can show an immersive session, and one that can MAY apply it
+      when the viewer next starts one.
     - A writer converts its controller's state into the pose and never writes renderer or
       controller members (orbit angles, Euler pivots, distances, zoom factors, frustum edges)
       beside it. The pose is the camera with no viewport insets.

@@ -2349,15 +2349,23 @@ export class Graph implements GraphContext {
                 // The last node left: the glide ends on what was selected, even when no frame has
                 // run since it was selected to start the glide (Escape right after a click, #10256).
                 if (nodes === 0 && removed.length > 0) {
-                    this.updateManager.glideToCleared(removed.flatMap((id) => this.dataManager.getNode(id) ?? []));
+                    this.updateManager.glideToCleared(removed);
                 }
                 return;
             }
 
+            if (!pivoted) {
+                this.updateManager.holdSelectionFollow();
+                return;
+            }
+
+            // By id: the follow reads where each is drawn, building no `Node` for a batched row (#10801).
             const joined = new Set(added);
-            const stayed = this.selectionManager.getSelectedNodes().filter((node) => !joined.has(node.id));
-            const left = removed.flatMap((id) => this.dataManager.getNode(id) ?? []);
-            this.updateManager.holdSelectionFollow(pivoted ? [...stayed, ...left] : []);
+            const selected = this.selectionManager.getSelectedNodeIds();
+            const stayed = (selected ?? this.selectionManager.getSelectedNodes().map((node) => node.id)).filter(
+                (id) => !joined.has(id),
+            );
+            this.updateManager.holdSelectionFollow([...stayed, ...removed]);
             pivoted = false;
         });
         // The pointer left the graph: no node is under it, whatever node it last crossed.

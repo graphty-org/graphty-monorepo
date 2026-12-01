@@ -321,6 +321,11 @@ none of their members. Because an element without notes has no `store.graphty.no
 `` store.graphty.notes.count > `0` `` does the same. There is no built-in notes look: to make noted
 elements stand out, add an ordinary layer, as in the quick start.
 
+Once a note names a node or an edge, `session.data.readableValues()` lists these three values on
+that side ("Note count", "Latest note", "Latest note time"), so a picker built on it offers them
+beside the data columns, and `styles.proposeEncoding({ column: value, channel })` takes one of
+those entries as it is.
+
 ```typescript
 await session.styles.add({
     name: "Noted",

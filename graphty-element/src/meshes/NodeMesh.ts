@@ -1342,11 +1342,7 @@ export class NodeMesh {
         const pad = (halo?.padding ?? 0) * perSize;
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
-        // a solid's fill is drawn in by a centered or inside border (createMeshWithoutCache), by scaling it, so a slanted
-        // or short side comes in by less than the inset: the plate grows the plain solid's outline, scaled back out
-        const plain = flat
-            ? undefined
-            : this.plainScaling(shape, sized, this.borderFit(shape, border, sized).inset, fill);
+        const plain = this.plateScaling(flat, shape, border, sized, fill);
         const ownRing =
             halo?.shape !== undefined && isFlatShape(halo.shape) ? "" : ownRingSuffix(shape, options.is2D, fill);
         const instance = cache.get(`node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRing}`, () => {
@@ -1366,8 +1362,7 @@ export class NodeMesh {
                     corner,
                 );
             } else {
-                const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill, plain);
-                outline = plateOutline(nodeOutline, pad);
+                outline = plateOutline(this.plainOutline(flat, shape, sized, fill, plain), pad);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1433,9 +1428,7 @@ export class NodeMesh {
         const [dx, dy] = [(shadow?.offsetX ?? 0) * perSize, -(shadow?.offsetY ?? 0) * perSize];
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
-        // a solid's fill is drawn in by a centered or inside border, fitted or not (createMeshWithoutCache); grow its
-        // outline back out to the box first
-        const inset = flat ? 0 : this.borderFit(shape, border, sized).inset;
+        const plain = this.plateScaling(flat, shape, border, sized, fill);
         const count = blur > 0 ? SHADOW_LAYERS : 1;
         // a layer drawn alone at `share` and `count` of them over one another make `opacity`
         const share = 1 - (1 - opacity) ** (1 / count);
@@ -1447,9 +1440,9 @@ export class NodeMesh {
             const pad = count === 1 ? 0 : Math.max(blur * (1 - (2 * layer + 1) / count), -deepest);
             const key = `node-shadow-${String(layer)}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRingSuffix(shape, options.is2D, fill)}`;
             const instance = cache.get(key, () => {
-                const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
+                const nodeOutline = this.plainOutline(flat, shape, sized, fill, plain);
                 const piecesOf = (round: Point2[]): RingPiece[] => {
-                    const outline = plateOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
+                    const outline = plateOutline(round, pad).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
                 };
                 fill.computeWorldMatrix(true);
@@ -1461,7 +1454,7 @@ export class NodeMesh {
                 const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
                 shiftAlongZ(mesh, at);
                 if (!flat && !options.is2D) {
-                    this.followView(mesh, fill, depth, piecesOf, undefined, true);
+                    this.followView(mesh, fill, depth, piecesOf, undefined, true, plain);
                 }
                 mesh.material = this.createBorderMaterial(shadow?.color ?? "#000000", share, scene);
                 mesh.renderingGroupId = fill.renderingGroupId;
@@ -1916,6 +1909,48 @@ export class NodeMesh {
         mat.freeze();
 
         return mat;
+    }
+
+    /**
+     * The scaling a plate (an underlay, overlay or shadow) applies to a node's fill to reach the plain shape: a solid's
+     * fill is drawn in by a centered or inside border by scaling it, so a slanted or short side comes in by less than
+     * the inset, and the plate grows the plain solid's outline, scaled back out, never the drawn-in one grown by the
+     * inset. A flat shape's plate starts from its own outline at its size, which needs no scaling.
+     * @param flat - Whether the shape is flat.
+     * @param shape - The node's shape block.
+     * @param border - The node's border block.
+     * @param sized - The node's extents at its size.
+     * @param fill - The node's mesh.
+     * @returns The scaling, or undefined when the fill's outline is already the plain one.
+     */
+    private static plateScaling(
+        flat: boolean,
+        shape: NonNullable<NodeStyleConfig["shape"]>,
+        border: NodeStyleConfig["border"],
+        sized: NodeExtents,
+        fill: AbstractMesh,
+    ): Matrix | undefined {
+        return flat ? undefined : this.plainScaling(shape, sized, this.borderFit(shape, border, sized).inset, fill);
+    }
+
+    /**
+     * The plain shape's outline seen along z, the one a plate grows from: a flat shape's own outline at its size, or a
+     * solid's fill scaled back out by {@link plateScaling}.
+     * @param flat - Whether the shape is flat.
+     * @param shape - The node's shape block.
+     * @param sized - The node's extents at its size.
+     * @param fill - The node's mesh.
+     * @param plain - The scaling from {@link plateScaling}.
+     * @returns The outline.
+     */
+    private static plainOutline(
+        flat: boolean,
+        shape: NonNullable<NodeStyleConfig["shape"]>,
+        sized: NodeExtents,
+        fill: AbstractMesh,
+        plain: Matrix | undefined,
+    ): Point2[] {
+        return flat ? this.flatOutline(shape, sized) : this.solidOutline(fill, plain);
     }
 
     /**

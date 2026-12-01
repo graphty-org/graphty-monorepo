@@ -7,11 +7,10 @@
 export const OVER_TIME = 11;
 
 /**
- * The experiments these clips leave off. With source-steps on, the Graph overview's Set in Data (or
- * Data's Time menu) refuses every time column: "released cannot be the time field" (app defect,
- * reported with this chapter).
+ * The experiments these clips leave off: none. Every experiment is on, source-steps included, so the
+ * Graph overview's Set in Data takes a text column of dates (graphty-element's fix, in the recording build).
  */
-export const TIME_OFF = ["source-steps"];
+export const TIME_OFF = [];
 
 /** Where the hand rests: the canvas's empty lower right, above the Timeline dock. */
 export const REST = { x: 1460, y: 760, width: 100, height: 60 };

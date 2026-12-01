@@ -456,8 +456,7 @@
                 {
                     "clip": "over-time-grow",
                     "ramp": [
-                        [1.7, 2.5],
-                        [8.3, 4],
+                        [["stepped", -7.6], 2.5],
                         [["stepped", 0], 1]
                     ],
                     "to": ["stepped", 1.2]

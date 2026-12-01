@@ -508,6 +508,9 @@ async function faster(src, meta, item) {
  * @returns the ramped take (src) and the item with `from` in its time
  */
 async function ramped(src, meta, item) {
+    // `to` without `from` runs from the take's start (the first ramp entry): `seconds` alone would keep
+    // the end instead, and a ramped stretch before `to` would come out as no frames at all
+    if (item.to && item.from === undefined) item = { ...item, from: 0 };
     if (!item.ramp?.length) return { src, item: item.to ? { ...item, seconds: until(meta, item) } : item };
     if (item.speed && item.speed !== 1) throw new Error(`${item.clip}: give "speed" or "ramp", not both`);
     const total = await duration(src);

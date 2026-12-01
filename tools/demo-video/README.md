@@ -409,8 +409,8 @@ until then the clip uses round 1's les-miserables.cys) and the saved `bank-case`
   file clips open files through the Open a file button and the drawn Open dialog instead.
 - With the source-steps experiment on, setting a text date column as the time field failed with
   "<column> cannot be the time field" (converting the dates is a record write, refused under
-  source-steps). graphty-element's fix is in the recording build; the Over time clips
-  (clips/r7-over-time) were filmed before it, with source-steps off.
+  source-steps). graphty-element's fix (pull request 10888) is in the recording build, and the
+  Over time clips (clips/r7-over-time) are filmed with every experiment on.
 - Dragging the Timeline's window end handle changes the dates shown but redraws the graph (and its
   node and edge count) only on release, so a drag shows nothing growing; `over-time-grow` clicks
   Step forward instead.

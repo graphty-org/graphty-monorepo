@@ -984,6 +984,10 @@ function OpenV2Dialog(): React.JSX.Element {
     const [fetch, setFetch] = useState(false);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [bind, setBind] = useState(false);
+    // Whether a recipe the file holds is applied to the data open now; undefined until the reader
+    // flips it, when it applies unless the file's own data opens too (that data already holds it).
+    // on reload: fresh: in flight: the open asked about, which a reload ends
+    const [applyChoice, setApplyChoice] = useState<boolean | undefined>(undefined);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [files, setFiles] = useState<Record<string, File>>({});
     // The column mapping of a section file added to the project.
@@ -1001,6 +1005,7 @@ function OpenV2Dialog(): React.JSX.Element {
         setRestore(new Set());
         setFetch(false);
         setBind(false);
+        setApplyChoice(undefined);
         setFiles({});
         setColumns({});
         // Closed without an answer (another dialog took the slot): the open is canceled.
@@ -1041,9 +1046,12 @@ function OpenV2Dialog(): React.JSX.Element {
     const other = (bound?.sections ?? [])
         .filter((section) => section.binding === "other-data")
         .map((section) => section.section);
+    const recipe = chosen.includes("recipe");
+    const apply = recipe && (applyChoice ?? !chosen.includes("data"));
     const open = (): void => {
         const mapped = columnsOption(columns);
         finish({
+            ...(apply ? { applyRecipe: true } : {}),
             ...(mapped === undefined ? {} : { columns: mapped }),
             sections: chosen,
             rerun: true,
@@ -1173,11 +1181,20 @@ function OpenV2Dialog(): React.JSX.Element {
                     chosen={chosen}
                     onChange={setChosen}
                     summary={(section) =>
-                        section.section === "recipe"
+                        section.section === "recipe" && !apply
                             ? `${sectionSummary(section)} . kept, not applied`
                             : sectionSummary(section)
                     }
                 />
+                {recipe ? (
+                    <Switch
+                        label="Apply recipe to this data"
+                        checked={apply}
+                        onChange={(event) => {
+                            setApplyChoice(event.currentTarget.checked);
+                        }}
+                    />
+                ) : null}
                 {showReferenced && referenced.some((source) => source.url !== undefined) ? (
                     <Switch
                         label="Fetch referenced sources"

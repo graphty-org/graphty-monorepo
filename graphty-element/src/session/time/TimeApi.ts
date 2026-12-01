@@ -21,7 +21,7 @@ import type { StylePatchCommand } from "../commands/style";
 import type { Dispatcher } from "../project/Dispatcher";
 import { RevisionCache } from "../revision";
 import type { Run } from "../runs";
-import { ManagedRun } from "../runs/Run";
+import type { ManagedRun } from "../runs/Run";
 import { windowKey } from "../runs/RunsApi";
 import { edgeSpaceOf } from "../scope/index";
 import type { CodedFact } from "../shared";
@@ -146,7 +146,8 @@ export interface TimeFieldOptions {
     /**
      * Convert a text column every one of whose values reads as a date to a date column, in the
      * same undoable step, so the column's type and the timeline agree. Off by default: the column
-     * keeps its type.
+     * keeps its type. Under the source-steps experiment, which cannot convert a column yet, the
+     * column keeps its type and the field is still set.
      */
     readonly asDates?: boolean;
 }
@@ -639,7 +640,8 @@ export interface TimeSources {
     /**
      * Moves on every change to the graph other than rows added at the end: a record edit, a
      * removal, an undo, rows renumbered. While it stands still, rows already indexed still hold
-     * what they held and new ones follow them, so the index merges them in. Absent, it rebuilds.
+     * what they held and new ones follow them, so the index merges them in, and a write that adds
+     * no row keeps the index. Absent, it rebuilds on every token.
      */
     readonly rewrites?: () => string;
     /** Settles when the load running now and those behind it have; null when none runs. */
@@ -659,7 +661,7 @@ export interface TimeSources {
     readonly columns: () => readonly { readonly kind: "node" | "edge"; readonly name: string }[];
     readonly dispatcher: Dispatcher;
     readonly visibility: SessionVisibilityApi;
-    readonly runs: () => readonly Run[];
+    readonly runs: () => readonly ManagedRun[];
     readonly digestOf: (spec: Scope) => string;
     readonly emit: <K extends keyof SessionEventMap>(event: K, detail: SessionEventMap[K]) => void;
     /**
@@ -1245,13 +1247,18 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
     const rewritesNow = (): string => sources.rewrites?.() ?? "";
 
     /**
-     * The data as a key: what moved when an index built over it no longer fits.
+     * The data as a key: what moved when an index built over it no longer fits. With the write mark,
+     * the mark and the counts say it all, so a write that changes no row (a graph value such as a
+     * load's report, a direction) leaves the key, and the index, as they were (issue #9951); the
+     * token, which moves on every write, keys it only without the mark.
      * @returns The key.
      */
     const dataKey = (): string => {
         const graph = sources.snapshot();
+        const rewrites = rewritesNow();
+        const mark = rewrites === "" ? `t${String(sources.token())}` : `r${rewrites}`;
 
-        return `${sources.token()}|${graph.nodeCount}|${graph.edgeCount}|${rewritesNow()}`;
+        return `${mark}|${graph.nodeCount}|${graph.edgeCount}`;
     };
 
     /**
@@ -1999,7 +2006,8 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
     };
 
     /**
-     * A window input with its bounds filled: from the current window, else the first window.
+     * A window input with its bounds filled: from the current window, else the first window, whose
+     * `to` moves to one step after a given `from`.
      * @param input - The window as given.
      * @returns The input with both bounds.
      */
@@ -2009,15 +2017,23 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
         }
 
         const defined = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
-        const base =
-            visibility.window ??
-            firstWindow({
-                ...(input.step === undefined ? {} : { step: input.step }),
-                ...(input.mode === undefined ? {} : { mode: input.mode }),
-                ...zoned(input.timeZone),
-            });
+        if (visibility.window !== null) {
+            return { ...visibility.window, ...defined };
+        }
 
-        return { ...base, ...defined };
+        const first = firstWindow({
+            ...(input.step === undefined ? {} : { step: input.step }),
+            ...(input.mode === undefined ? {} : { mode: input.mode }),
+            ...zoned(input.timeZone),
+        });
+        if (input.from === undefined) {
+            return { ...first, ...defined };
+        }
+
+        const from = numericBound(input.from, boundZone(input.attribute ?? first.attribute));
+        const to = addSteps(from, stepOf(first), 1, zoneOf(undefined, first));
+
+        return { ...first, ...defined, to };
     };
 
     /**
@@ -2257,6 +2273,7 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
     /** One playback step, then the next one on the timer. */
     const tick = async (): Promise<void> => {
         timer = null;
+        // A `time:play` listener can pause or dispose the play before `play()` arms this timer.
         if (!playing || disposed) {
             return;
         }
@@ -2417,23 +2434,29 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
      * per finished re-run, never once per step.
      * @param runs - The runs.
      */
-    const rerunAll = (runs: readonly Run[]): void => {
+    const rerunAll = (runs: readonly ManagedRun[]): void => {
         if (rerunning) {
             rerunAgain = true;
             return;
         }
 
         rerunning = true;
-        const rerunOne = async (run: Run): Promise<void> => {
+        const rerunOne = async (run: ManagedRun): Promise<void> => {
             try {
                 // Marked as the session's own re-run, so `run:changed` says the window did it.
-                await (run instanceof ManagedRun ? run.rerun("time-window") : run.rerun());
+                await run.rerun("time-window");
             } catch (error) {
+                // A cancel is not a failure (`RunStatus`): the run reports it as "canceled".
+                if (error instanceof Error && error.name === "AbortError") {
+                    return;
+                }
+
                 sources.emit("time:rerun-failed", {
                     run: run.id,
                     error: isGraphtyError(error)
                         ? { code: error.code, params: (error.details ?? {}) as CodedFact["params"] }
-                        : { code: "E_INTERNAL", params: {} },
+                        : // A re-run canceled while it runs rejects with an AbortError.
+                          { code: "E_INTERNAL", params: {} },
                 });
             }
         };
@@ -2458,7 +2481,7 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
      * The runs over the visible graph that a filter or window move left out of date.
      * @returns The runs.
      */
-    const movedRuns = (): readonly Run[] =>
+    const movedRuns = (): readonly ManagedRun[] =>
         sources.runs().filter((run) => run.stale?.reason === "scope-changed" || run.stale?.reason === "window-moved");
 
     /**
@@ -2528,10 +2551,16 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
      * @param current - The window now.
      * @param next - The settings.
      * @param newZone - The zone the call set, which replaces the window's own.
+     * @param newStep - Whether the call set the step; otherwise the window keeps its own.
      * @returns The window.
      */
-    const windowUnder = (current: TimeWindow, next: TimeSettings, newZone: string | undefined): TimeWindow => {
-        const step = next.step === "auto" || (isCalendarStep(next.step) && ordinal()) ? autoStep() : next.step;
+    const windowUnder = (
+        current: TimeWindow,
+        next: TimeSettings,
+        newZone: string | undefined,
+        newStep: boolean,
+    ): TimeWindow => {
+        const step = newStep || current.step === undefined ? stepFor(next.step) : current.step;
         const extent = extentNow() as TimeExtent;
         const from = boundOf(current, "from");
         const to = boundOf(current, "to");
@@ -2962,7 +2991,7 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
             const drawingOnly = Object.keys(patch).every((key) => key === "ageFade" || key === "outside");
             const moved =
                 current !== null && extentNow() !== null && !drawingOnly
-                    ? windowUnder(current, next, patch.timeZone)
+                    ? windowUnder(current, next, patch.timeZone, patch.step !== undefined)
                     : null;
             const before = masksNow();
             // How what lies outside draws lives in the style layers, never in the playback.

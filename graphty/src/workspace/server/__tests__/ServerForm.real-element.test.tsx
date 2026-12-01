@@ -18,12 +18,17 @@ import {
     registerSource,
 } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
+import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { openGroup } from "./openGroup";
+
+// A second file by address opens the join screen only with sources and steps off: on, it is staged.
+withoutFeatures(["source-steps"]);
 
 /** The element, as the tag map names it. */
 type ElementTag = HTMLElementTagNameMap["graphty-element"];
@@ -258,8 +263,8 @@ registerSource(
  * @returns the form.
  */
 async function openForm(): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("button", { name: "Add source" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Network data..." }));
+    await userEvent.click(page.getByRole("button", { name: "Add source", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Network data...", exact: true }));
     return screen.findByRole("form", { name: "Network data" });
 }
 
@@ -283,8 +288,8 @@ function fixtureUrl(name: string): string {
 async function loadFromUrl(url: string): Promise<void> {
     const form = await openForm();
     await pick(form, "Kind", "Load from URL");
-    await userEvent.type(await within(form).findByRole("textbox", { name: "URL" }), url);
-    await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+    await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "URL", exact: true }), url);
+    await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
     await waitFor(() => {
         assert.isNull(screen.queryByRole("form", { name: "Network data" }));
     });
@@ -316,9 +321,9 @@ async function openDataPlace(): Promise<{ element: ElementTag; session: GraphSes
  * @param option - the option's text.
  */
 async function pick(form: HTMLElement, label: string, option: string): Promise<void> {
-    await userEvent.click(within(form).getByRole("combobox", { name: label }));
+    await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: label, exact: true }));
     // The list opens in a portal, outside the form.
-    await userEvent.click(await screen.findByRole("option", { name: option }));
+    await userEvent.click(page.getByRole("option", { name: option, exact: true }));
 }
 
 /**
@@ -353,7 +358,7 @@ async function openLoaded(source: {
     });
     await session.data.import(source);
     const row = await screen.findByRole("listitem", { name: /server/ });
-    await userEvent.click(row.querySelector(".dp-source-main") ?? row);
+    await userEvent.click(row.querySelector<HTMLElement>("[data-testid=control-section-toggle]") ?? row);
     const panel = await screen.findByRole("complementary", { name: "Inspector" });
     await within(panel).findByRole("button", { name: "Edit source" });
     return { session, panel };
@@ -370,17 +375,22 @@ describe("editing a network source", () => {
         within(panel).getByText("people");
         within(panel).getByText("a,b");
 
-        await userEvent.click(within(panel).getByRole("button", { name: "Edit source" }));
+        await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "Edit source", exact: true }));
         const form = await screen.findByRole("form", { name: "Network data" });
         const query = within(form).getByRole<HTMLTextAreaElement>("textbox", { name: "Query" });
         assert.strictEqual(query.value, "a,b");
-        assert.strictEqual(within(form).getByRole<HTMLInputElement>("textbox", { name: "Database" }).value, "people");
-        assert.strictEqual(within(form).getByLabelText<HTMLInputElement>("Password").value, "");
+        // Database and the sign-in are in the Connection group, which the load marks as set.
+        const connection = await openGroup(form, "Connection");
+        assert.strictEqual(
+            within(connection).getByRole<HTMLInputElement>("textbox", { name: "Database" }).value,
+            "people",
+        );
+        assert.strictEqual(within(connection).getByLabelText<HTMLInputElement>("Password").value, "");
         assert.isTrue(within(form).getByRole<HTMLInputElement>("combobox", { name: "Kind" }).disabled);
 
-        await userEvent.clear(query);
-        await userEvent.type(query, "x,y,z");
-        await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+        await userEvent.clear(page.elementLocator(form).getByRole("textbox", { name: "Query", exact: true }));
+        await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "Query", exact: true }), "x,y,z");
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("form", { name: "Network data" }));
         });
@@ -401,13 +411,18 @@ describe("editing a network source", () => {
             config: { mapping: { nodes: "$" }, package: "webpack", version: "5" },
         });
         within(panel).getByText("package");
-        await userEvent.click(within(panel).getByRole("button", { name: "Edit source" }));
+        await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "Edit source", exact: true }));
         const form = await screen.findByRole("form", { name: "Network data" });
-        const field = within(form).getByRole<HTMLInputElement>("textbox", { name: "package" });
+        // The template values are the load's own reading settings, in the Reading group.
+        const reading = await openGroup(form, "Reading");
+        const field = within(reading).getByRole<HTMLInputElement>("textbox", { name: "package" });
         assert.strictEqual(field.value, "webpack");
-        await userEvent.clear(field);
-        await userEvent.type(field, "vite");
-        await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+        await userEvent.clear(page.elementLocator(reading).getByRole("textbox", { name: "package", exact: true }));
+        await userEvent.type(
+            page.elementLocator(reading).getByRole("textbox", { name: "package", exact: true }),
+            "vite",
+        );
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.data.node("vite"));
         });
@@ -420,7 +435,7 @@ describe("editing a network source", () => {
             config: { mapping: { requests: { nodes: { path: "/p?api_key=sekrit&page=1" } } } },
         });
         assert.notInclude(panel.textContent, "sekrit");
-        await userEvent.click(within(panel).getByRole("button", { name: "Edit source" }));
+        await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "Edit source", exact: true }));
         const form = await screen.findByRole("form", { name: "Network data" });
         assert.notInclude(within(form).getByRole<HTMLTextAreaElement>("textbox", { name: "Mapping" }).value, "sekrit");
     });
@@ -432,11 +447,11 @@ describe("editing a network source", () => {
             { source: EDITABLE, endpoint: "https://editable.example" },
             credentials.basic("reader", "hunter2"),
         );
-        await userEvent.click(within(panel).getByRole("button", { name: "Edit source" }));
+        await userEvent.click(page.elementLocator(panel).getByRole("button", { name: "Edit source", exact: true }));
         const form = await screen.findByRole("form", { name: "Network data" });
         // A load saved with a query and no Start still shows its query.
         assert.strictEqual(within(form).getByRole<HTMLTextAreaElement>("textbox", { name: "Query" }).value, "a,b");
-        await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("form", { name: "Network data" }));
         });
@@ -453,7 +468,7 @@ describe("editing a network source", () => {
         });
         await session.data.import({ type: "csv", config: { data: "source,target\na,b\n" }, name: "ships.csv" });
         const row = await screen.findByRole("listitem", { name: /ships/ });
-        await userEvent.click(row.querySelector(".dp-source-main") ?? row);
+        await userEvent.click(row.querySelector<HTMLElement>("[data-testid=control-section-toggle]") ?? row);
         const panel = await screen.findByRole("complementary", { name: "Inspector" });
         await within(panel).findByText("Type");
         assert.isNull(within(panel).queryByRole("button", { name: "Edit source" }));
@@ -484,15 +499,19 @@ describe("server sources on the real element", () => {
         const form = await openForm();
         await pick(form, "Kind", "People server");
         // A server with a Start shows it; Query is its first, with the query box.
-        assert.isNotNull(within(form).getByRole("radio", { name: "Query" }));
+        assert.isNotNull(within(form).getByRole("tab", { name: "Query" }));
         assert.isNotNull(within(form).getByRole("textbox", { name: "Query" }));
-        assert.isNotNull(within(form).getByRole("checkbox", { name: "Expand on double-click" }));
-        const limit = within(form).getByRole("spinbutton", { name: "Limit" });
-        await userEvent.clear(limit);
+        const expandGroup = await openGroup(form, "Expand on double-click");
+        assert.isNotNull(within(expandGroup).getByRole("checkbox", { name: "Expand on double-click" }));
+        await userEvent.click(
+            page.elementLocator(expandGroup).getByRole("button", { name: "Close Expand on double-click", exact: true }),
+        );
+        const limit = (): Locator => page.elementLocator(form).getByRole("spinbutton", { name: "Limit", exact: true });
+        await userEvent.clear(limit());
         // A number field commits on Tab, Enter or blur.
-        await userEvent.type(limit, "10{Tab}");
+        await userEvent.type(limit(), "10{Tab}");
 
-        await userEvent.click(within(form).getByRole("button", { name: "Test" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Test", exact: true }));
         const preview = await within(form).findByRole("group", { name: "Preview" });
         assert.include(preview.textContent, "Person 0");
         assert.isNotNull(within(preview).getByRole("list", { name: "Columns" }));
@@ -503,7 +522,7 @@ describe("server sources on the real element", () => {
         const loadButton = within(form).getByRole("button", { name: "Load" });
         assert.isAtMost(loadButton.getBoundingClientRect().right, window.innerWidth);
 
-        await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.data.nodes(), PAGE);
         });
@@ -514,10 +533,10 @@ describe("server sources on the real element", () => {
         const row = await screen.findByRole("listitem", { name: /^People server/ });
         // The load takes focus to its new row.
         await waitFor(() => {
-            assert.strictEqual(document.activeElement, row.querySelector(".dp-source-main"));
+            assert.strictEqual(document.activeElement, row.querySelector("[aria-expanded]"));
         });
-        await userEvent.hover(row);
-        await userEvent.click(within(row).getByRole("button", { name: "Load more" }));
+        await userEvent.hover(page.getByRole("listitem", { name: /^People server/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Load more", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.data.nodes(), 2 * PAGE);
         });
@@ -526,16 +545,16 @@ describe("server sources on the real element", () => {
 
         // The node menu: Expand... with its rows, then Collapse.
         await userEvent.click(element, { button: "right", position: await pointOn(element, "p0") });
-        await userEvent.click(await screen.findByRole("menuitem", { name: /Expand/ }));
-        await userEvent.click(await screen.findByRole("button", { name: "Expand" }));
+        await userEvent.click(page.getByRole("menuitem", { name: /Expand/ }));
+        await userEvent.click(page.getByRole("button", { name: "Expand", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.data.node("p0-friend0"));
         });
         await userEvent.click(element, { button: "right", position: await pointOn(element, "p0") });
-        const collapse = await screen.findByRole("menuitem", { name: "Collapse" });
+        await screen.findByRole("menuitem", { name: "Collapse" });
         // The server sent every neighbor, so the node offers no second Expand... (#7057).
         assert.isNull(screen.queryByRole("menuitem", { name: /Expand/ }));
-        await userEvent.click(collapse);
+        await userEvent.click(page.getByRole("menuitem", { name: "Collapse", exact: true }));
         await waitFor(() => {
             assert.isUndefined(session.data.node("p0-friend0"));
         });
@@ -546,8 +565,8 @@ describe("server sources on the real element", () => {
             assert.isDefined(session.data.node("p1-friend2"));
         });
 
-        await userEvent.hover(row);
-        await userEvent.click(within(row).getByRole("button", { name: "Refresh" }));
+        await userEvent.hover(page.getByRole("listitem", { name: /^People server/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Refresh", exact: true }));
         await waitFor(() => {
             assert.isNotNull(screen.queryByText(/changed/, { selector: ".cm-toast-message" }));
         });
@@ -560,7 +579,7 @@ describe("server sources on the real element", () => {
             { limits: { maxNodes: 1, onLimit: "stop" } },
         );
         const row = await screen.findByRole("listitem", { name: "Whole" });
-        await userEvent.hover(row);
+        await userEvent.hover(page.getByRole("listitem", { name: "Whole", exact: true }));
         assert.isNotNull(within(row).getByRole("button", { name: "Refresh" }));
         assert.isNull(within(row).queryByRole("button", { name: "Load more" }));
     });
@@ -569,9 +588,10 @@ describe("server sources on the real element", () => {
         const { element, session } = await openDataPlace();
         const form = await openForm();
         await pick(form, "Kind", "Keyed server");
-        assert.isNull(within(form).queryByLabelText("Password"), "a key, not a sign-in");
-        await userEvent.type(within(form).getByLabelText("API key"), "sekret-key");
-        await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+        const connection = await openGroup(form, "Connection");
+        assert.isNull(within(connection).queryByLabelText("Password"), "a key, not a sign-in");
+        await userEvent.type(page.elementLocator(connection).getByLabelText("API key", { exact: true }), "sekret-key");
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.data.nodes(), 2);
         });
@@ -584,12 +604,20 @@ describe("server sources on the real element", () => {
         assert.notInclude(text, "sekret-key", "the key is never in the project");
     });
 
-    it("shows a counted server load as 10 of 171 on its row's node chip", async () => {
+    it("shows a counted server load as 10 of 171 in its closed entry's summary", async () => {
         const { session } = await openDataPlace();
         await session.data.import({ source: COUNTED, config: {}, name: "Counted" });
         const row = await screen.findByRole("listitem", { name: "Counted" });
+        const header = row.querySelector<HTMLElement>("[data-testid=control-section-toggle]");
+        assert.isNotNull(header);
+        if (header?.getAttribute("aria-expanded") === "true") {
+            await userEvent.click(page.elementLocator(row).getByCss("[data-testid=control-section-toggle]").first());
+        }
         await waitFor(() => {
-            assert.strictEqual(row.querySelector('.dp-source-chips [data-kind="node"]')?.textContent, "Node 10 of 171");
+            assert.match(
+                row.querySelector("[data-testid=control-section-summary]")?.textContent ?? "",
+                /^10 of 171 nodes, /,
+            );
         });
     });
 
@@ -597,15 +625,23 @@ describe("server sources on the real element", () => {
         await openDataPlace();
         const form = await openForm();
         await pick(form, "Kind", "OpenAlex");
-        assert.isNull(within(form).queryByRole("radio", { name: "Query" }), "OpenAlex has no Start");
-        assert.isNull(within(form).queryByLabelText("Password"));
-        assert.isNotNull(within(form).getByLabelText("API key"), "OpenAlex takes an optional API key");
+        assert.isNull(within(form).queryByRole("tab", { name: "Query" }), "OpenAlex has no Start");
+        const keyed = await openGroup(form, "Connection");
+        assert.isNull(within(keyed).queryByLabelText("Password"));
+        assert.isNotNull(within(keyed).getByLabelText("API key"), "OpenAlex takes an optional API key");
+        await userEvent.click(
+            page.elementLocator(keyed).getByRole("button", { name: "Close Connection", exact: true }),
+        );
         assert.isNotNull(within(form).getByRole("textbox", { name: "Work" }));
 
         await pick(form, "Kind", "Neo4j");
         assert.isNull(within(form).queryByRole("combobox", { name: "Example" }), "samples are never in the form");
-        assert.isNotNull(within(form).getByRole("textbox", { name: "User" }));
-        await userEvent.click(within(form).getByText("Seed nodes"));
+        const signIn = await openGroup(form, "Connection");
+        assert.isNotNull(within(signIn).getByRole("textbox", { name: "User" }));
+        await userEvent.click(
+            page.elementLocator(signIn).getByRole("button", { name: "Close Connection", exact: true }),
+        );
+        await userEvent.click(page.elementLocator(form).getByText("Seed nodes", { exact: true }));
         assert.isNotNull(within(form).getByRole("textbox", { name: "Seed ids" }));
         assert.isNull(within(form).queryByRole("textbox", { name: "Query" }));
 
@@ -623,15 +659,18 @@ describe("server sources on the real element", () => {
         const loadButton = within(form).getByRole<HTMLButtonElement>("button", { name: "Load" });
         assert.isTrue(testButton.disabled, "no endpoint, no Test");
         assert.isTrue(loadButton.disabled, "no endpoint, no Load");
-        await userEvent.type(within(form).getByRole("textbox", { name: "Endpoint" }), "https://neo4j.example");
+        await userEvent.type(
+            page.elementLocator(form).getByRole("textbox", { name: "Endpoint", exact: true }),
+            "https://neo4j.example",
+        );
         assert.isFalse(testButton.disabled);
         assert.isFalse(loadButton.disabled);
 
-        // Rarely used rows are drawn in the form too: nothing folds or opens from it.
-        assert.isNotNull(within(form).queryByRole("textbox", { name: "Database" }));
-        assert.isNull(within(form).queryByRole("button", { name: /Advanced/ }));
-        assert.isNull(within(form).queryByRole("button", { name: "Expand settings" }));
-        assert.isNotNull(within(form).getByLabelText("Expand limit"));
+        // Rarely used rows are in groups behind the form's "...", each beside the form.
+        assert.isNull(within(form).queryByRole("textbox", { name: "Database" }));
+        assert.isNotNull(within(await openGroup(form, "Connection")).getByRole("textbox", { name: "Database" }));
+        assert.isNotNull(within(await openGroup(form, "Expand on double-click")).getByLabelText("Expand limit"));
+        assert.isNull(screen.queryByRole("dialog", { name: "Connection" }), "one group open at a time");
     });
 
     it("names the server that answered on the failure chip", async () => {
@@ -648,7 +687,7 @@ describe("server sources on the real element", () => {
             await openDataPlace();
             const form = await openForm();
             await pick(form, "Kind", "Busy server");
-            await userEvent.click(within(form).getByRole("button", { name: "Test" }));
+            await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Test", exact: true }));
             const chip = await waitFor(() => {
                 const found = form.querySelector('[data-code="E_SOURCE_QUOTA"]');
                 assert.isNotNull(found);
@@ -675,8 +714,8 @@ describe("server sources on the real element", () => {
             await openDataPlace();
             const form = await openForm();
             await pick(form, "Kind", "Load from URL");
-            await userEvent.type(within(form).getByRole("textbox", { name: "URL" }), address);
-            await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+            await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "URL", exact: true }), address);
+            await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
             const chip = await waitFor(() => {
                 const found = form.querySelector('[data-code="E_PARSE_FAILED"]');
                 assert.isNotNull(found);
@@ -691,7 +730,7 @@ describe("server sources on the real element", () => {
     it("lists every kind of network this browser can reach, and Load from URL", async () => {
         await openDataPlace();
         const form = await openForm();
-        await userEvent.click(within(form).getByRole("combobox", { name: "Kind" }));
+        await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: "Kind", exact: true }));
         await screen.findByRole("option", { name: "NDEx" });
         const options = screen.getAllByRole("option").map((option) => option.textContent);
         for (const kind of [
@@ -715,13 +754,16 @@ describe("server sources on the real element", () => {
         assert.isNull(within(form).queryByRole("textbox", { name: "Endpoint" }));
         const loadButton = within(form).getByRole<HTMLButtonElement>("button", { name: "Load" });
         assert.isTrue(loadButton.disabled, "no address, no Load");
-        await userEvent.type(within(form).getByRole("textbox", { name: "URL" }), fixtureUrl("suppliers.csv"));
+        await userEvent.type(
+            page.elementLocator(form).getByRole("textbox", { name: "URL", exact: true }),
+            fixtureUrl("suppliers.csv"),
+        );
         assert.isFalse(loadButton.disabled);
-        await userEvent.click(within(form).getByRole("button", { name: "Test" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Test", exact: true }));
         await within(form).findByRole("group", { name: "Preview" });
         assert.isNull(form.querySelector("[data-error]"));
 
-        await userEvent.click(loadButton);
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await screen.findByRole("listitem", { name: /^suppliers\.csv/ });
         assert.isAbove(session.data.nodes().length, 0);
     });
@@ -747,7 +789,7 @@ describe("server sources on the real element", () => {
         const form = await openForm();
         await pick(form, "Kind", "Slow server");
         const testButton = within(form).getByRole("button", { name: "Test" });
-        await userEvent.click(testButton);
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Test", exact: true }));
         await waitFor(() => {
             assert.equal(testButton.getAttribute("aria-disabled"), "true");
         });
@@ -763,22 +805,30 @@ describe("server sources on the real element", () => {
         const { element, session } = await openDataPlace();
         const form = await openForm();
         await pick(form, "Kind", "Tuned server");
-        await userEvent.click(within(form).getByRole("checkbox", { name: "Verbose" }));
-        await userEvent.type(within(form).getByRole("textbox", { name: "Retries" }), "3{Tab}");
-        await pick(form, "Format", "XML");
-        await userEvent.type(within(form).getByRole("textbox", { name: "Region" }), "eu");
-        const depth = within(form).getByRole("spinbutton", { name: "Depth" });
-        await userEvent.clear(depth);
-        await userEvent.type(depth, "2{Tab}");
-        // A segmented control's radio is drawn by its label; the reader clicks the label.
-        const direction = within(form).getByRole<HTMLInputElement>("radio", { name: "In" });
+        await userEvent.click(page.elementLocator(form).getByRole("checkbox", { name: "Verbose", exact: true }));
+        await userEvent.type(
+            page.elementLocator(form).getByRole("textbox", { name: "Retries", exact: true }),
+            "3{Tab}",
+        );
+        // A choice of fewer than six is grouped buttons; the reader clicks a button's label.
+        await userEvent.click(page.elementLocator(form).getByText("XML", { exact: true }));
+        await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "Region", exact: true }), "eu");
+        const group = await openGroup(form, "Expand on double-click");
+        // Depth is a slider: one step right of 1 by the keyboard.
+        await userEvent.click(page.elementLocator(group).getByRole("slider", { name: "Depth" }));
+        await userEvent.keyboard("{Home}{ArrowRight}");
+        const direction = within(group).getByRole<HTMLInputElement>("radio", { name: "In" });
         await userEvent.click(direction.labels?.[0] ?? direction);
-        await userEvent.type(within(form).getByRole("textbox", { name: "Edge types" }), "knows");
-        const expandLimit = within(form).getByRole("spinbutton", { name: "Expand limit" });
-        await userEvent.clear(expandLimit);
-        await userEvent.type(expandLimit, "4{Tab}");
+        await userEvent.type(
+            page.elementLocator(group).getByRole("textbox", { name: "Edge types", exact: true }),
+            "knows",
+        );
+        const expandLimit = (): Locator =>
+            page.elementLocator(group).getByRole("spinbutton", { name: "Expand limit", exact: true });
+        await userEvent.clear(expandLimit());
+        await userEvent.type(expandLimit(), "4{Tab}");
 
-        await userEvent.click(within(form).getByRole("button", { name: "Load" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.data.nodes(), 2);
         });

@@ -2,7 +2,7 @@ import { accelerated, type AcceleratedAlgorithms } from "@graphty/algorithms";
 import { edgeIsDirected, type GraphSnapshot, INVALID_INDEX, maskTest, type U32 } from "@graphty/graph-format";
 
 import { forwardsAlgorithm, narrowAlgorithms } from "../acceleration/narrow";
-import { type AccelerationPrecision, CPU_PRECISION } from "../acceleration/types";
+import { type AccelerationPrecision, CPU_PRECISION, type GraphAccelerator } from "../acceleration/types";
 import { type RegisterOptions, SharedImplementationMap } from "../catalog/pluginRegistry";
 import { noteDescribedAlgorithm, noteUndescribedAlgorithm, publishAlgorithmDescriptor } from "../catalog/registry";
 import type { AlgorithmDescriptor, FieldDescriptor, NodeId, SuggestedName } from "../catalog/types";
@@ -26,6 +26,7 @@ import {
     orientationOf,
     runInputOf,
     runScopeOf,
+    runSignalOf,
     type ScopedInputOptions,
     type ScopeInputDeclaration,
 } from "./input/ScopedInput";
@@ -47,7 +48,12 @@ type AlgorithmClass = new (g: AlgorithmHost | GraphSession, options?: any) => Al
  * Exported for use in type annotations when referencing algorithm classes
  */
 export interface AlgorithmStatics {
+    /**
+     * The algorithm's name within its namespace, such as `"pagerank"`; with `namespace` it forms
+     * the key a run starts it by.
+     */
     type: string;
+    /** The group the algorithm is registered under, such as `"graphty"`; the first half of the `namespace:type` key. */
     namespace: string;
     /**
      * What the catalog publishes about this algorithm, for a plugin that wants to be one.
@@ -81,7 +87,7 @@ export interface AlgorithmStatics {
      * every algorithm this package ships does.
      *
      * Prefer {@link costUnits}: seconds written on one machine are wrong on every other, and no
-     * calibration can scale them, so an estimate from this hook always reports "modelled".
+     * calibration can scale them, so an estimate from this hook always reports "modeled".
      */
     cost?: (n: number, m: number) => number;
     /**
@@ -122,6 +128,7 @@ export interface AlgorithmStatics {
      * it as the descriptor's `scopeInput`.
      */
     scopeInput?: ScopeInputDeclaration;
+    /** The algorithm's options in the legacy schema form; an empty object means it takes none. */
     optionsSchema: OptionsSchema;
     /** @deprecated Use getZodOptionsSchema() instead */
     getOptionsSchema(): OptionsSchema;
@@ -295,7 +302,12 @@ export interface AcceleratedAlgorithmRun {
  * ```
  */
 export abstract class Algorithm<TOptions extends Record<string, unknown> = Record<string, unknown>> {
+    /**
+     * The algorithm's name within its namespace, such as `"pagerank"`; a subclass sets it, and
+     * with `namespace` it forms the key a run starts it by.
+     */
     static type: string;
+    /** The group the algorithm is registered under, such as `"graphty"`; a subclass sets it. */
     static namespace: string;
 
     /**
@@ -361,6 +373,20 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
      * surface when the class was constructed over a session.
      */
     protected graph: AlgorithmHost;
+    /**
+     * The accelerator the last accelerated work of this compute actually reached, or null when it
+     * ran on the CPU. A run records its backend as the hardware that computed it.
+     * @internal
+     */
+    reachedAccelerator: GraphAccelerator | null = null;
+
+    /**
+     * Forgets the accelerator an earlier compute reached, before a new one starts.
+     * @internal
+     */
+    protected forgetReachedAccelerator(): void {
+        this.reachedAccelerator = null;
+    }
 
     /** The `weight` option as passed, before any schema dropped it. */
     readonly #weightAsked: unknown;
@@ -645,7 +671,7 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
                     // The dispatcher may still answer on the CPU port with an accelerator attached --
                     // eigenvector centrality over a graph whose iteration the device kernel cannot
                     // match, say -- so the precision follows whether a member was actually reached.
-                    let reached = false;
+                    let reached: GraphAccelerator | null = null;
                     const outcome = await controller.run(work, (accelerator) => {
                         // Logged before the device work starts, so a run that never comes back
                         // still says where it went.
@@ -653,7 +679,7 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
                         return fn(
                             accelerated(
                                 narrowAlgorithms(accelerator, () => {
-                                    reached = true;
+                                    reached = accelerator;
                                 }),
                             ),
                             snapshot,
@@ -661,7 +687,8 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
                     });
 
                     if (outcome.accelerated) {
-                        if (reached) {
+                        if (reached !== null) {
+                            this.reachedAccelerator = reached;
                             return { value: outcome.value, precision: outcome.precision };
                         }
 
@@ -689,7 +716,10 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
                 // The CPU port, through the SAME dispatcher: one call site, one result shape, one
                 // loop in the adapter above. Over a large graph its listed members compute in a
                 // Worker the element owns, so the page keeps drawing (see offThread.ts).
-                return { value: await fn(cpuDispatcher(snapshot), snapshot), precision: CPU_PRECISION };
+                return {
+                    value: await fn(cpuDispatcher(snapshot, runSignalOf(this)), snapshot),
+                    precision: CPU_PRECISION,
+                };
             },
         };
     }
@@ -755,6 +785,12 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
         return (this.constructor as typeof Algorithm).namespace;
     }
 
+    /**
+     * Computes the algorithm over the graph and writes its results; the session's runs call it
+     * when a run starts. A subclass implements it.
+     * @param g - The graph the algorithm runs over.
+     * @returns Resolves when the computation has finished and its results are written.
+     */
     abstract run(g: AlgorithmHost): Promise<void>;
 
     /**

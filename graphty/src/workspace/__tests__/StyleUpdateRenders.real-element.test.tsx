@@ -14,7 +14,7 @@ import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../test/features";
-import { render, screen, waitFor, within } from "../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor } from "../../test/test-utils";
 import { setRenderCounter } from "../renderCounter";
 import { createWorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
@@ -74,7 +74,9 @@ async function openRing(): Promise<{ element: GraphElement; session: GraphSessio
         selector: { match: "everything" },
         set: { "edge.opacity": 1, "edge.animationSpeed": 1 },
     });
-    await found.waitForSettled();
+    // The layout converged too, not only the queue: its rest point publishes a history change
+    // (the step's held arrangement), which a slow machine reached inside the counted updates (#9600).
+    await found.waitForStableFrame();
     await screen.findByRole("region", { name: "Legend" });
     return { element: found, session, fade: fade.id };
 }
@@ -106,9 +108,16 @@ async function animate(
     fade: string,
     channel: "edge.opacity" | "edge.animationSpeed",
 ): Promise<Counts> {
-    // The first update is a new step, which Undo names; the rest change only the value.
-    await session.styles.update(fade, { set: { [channel]: 0.95 } });
-    await element.waitForSettled();
+    // The first update is a new step, which Undo names; the rest change only the value. A new step
+    // draws the open sections twice: once on the step, before the repaint has counted what the
+    // layer paints, and once more on the repainted counts. That second draw is a React commit
+    // scheduled after the update settles, and on a busy machine it landed after the two quiet
+    // frames below, counted as one of the five updates' (#9613). Inside act() both draws are
+    // committed before it returns.
+    await act(async () => {
+        await session.styles.update(fade, { set: { [channel]: 0.95 } });
+        await element.waitForSettled();
+    });
     // Counting starts once everything before it has been drawn: two frames in a row render nothing.
     await waitFor(async () => {
         const was = { ...counts };
@@ -118,10 +127,11 @@ async function animate(
     });
     const before = { ...counts };
     // The history merges each later update into the first one's step, with no clock (#9493), so
-    // Undo keeps its name and the header draws nothing.
+    // Undo keeps its name and the header draws nothing. Only a record adds a step: a size change
+    // (an arrangement sealed into the step, a cache) or a pending-list change adds none (#9600).
     let steps = 0;
     const offSteps = session.on("history:changed", ({ reason }) => {
-        if (reason !== "merge") {
+        if (reason === "record") {
             steps++;
         }
     });
@@ -131,6 +141,9 @@ async function animate(
     }
     await element.waitForSettled();
     await nextFrame();
+    // The panels redraw after the frame that shows each update (`afterFrame`): count once every
+    // after-frame listener has heard the last one and React has committed what it drew.
+    await panelsCaughtUp(session);
     assert.equal(session.styles.get(fade)?.set?.[channel], 0.1);
     offSteps();
     assert.equal(steps, 0, "every later update merged into the first one's step");
@@ -146,7 +159,7 @@ describe("one numeric style update in the workspace", () => {
         const { element, session, fade } = await openRing();
         // The Style tab shows the Dept layer, and the key does not show an animation's speed.
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(within(tree).getByRole("treeitem", { name: /^Dept, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Dept, / }));
         await screen.findByTestId("style-tab");
         assert.deepEqual(await animate(element, session, fade, "edge.animationSpeed"), {
             "canvas-overlays": 0,
@@ -161,7 +174,7 @@ describe("one numeric style update in the workspace", () => {
     it("re-renders the open layer's sections and the key that shows the value, and nothing else", async () => {
         const { element, session, fade } = await openRing();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(within(tree).getByRole("treeitem", { name: /^Fade, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Fade, / }));
         await screen.findByTestId("style-tab");
         const counted = await animate(element, session, fade, "edge.opacity");
         // Each frame's value is drawn in the open layer's Opacity, once a frame, and in the key.

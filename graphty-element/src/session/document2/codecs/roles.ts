@@ -1,6 +1,6 @@
 /**
  * @file Each source's weight, time and location roles (spec 4.1.3) and the graph-wide
- * `data.knownFields` settings that are their view. Experimental (`save-files-v2`).
+ * `data.knownFields` settings that are their view.
  *
  * The session holds one setting per role for the whole graph. An open sets it from the roles of the
  * built sources when they agree, and to null when none names it or they differ, and remembers each
@@ -47,6 +47,9 @@ export const ROLE_FIELDS: readonly RoleField[] = [
     { table: "nodes", role: "country", field: "nodeCountryPath" },
     { table: "nodes", role: "region", field: "nodeRegionPath" },
     { table: "nodes", role: "city", field: "nodeCityPath" },
+    { table: "nodes", role: "x", field: "nodeXPath" },
+    { table: "nodes", role: "y", field: "nodeYPath" },
+    { table: "nodes", role: "z", field: "nodeZPath" },
 ];
 
 /** The mapping member a `nodeLocationPath` is written as, by its `nodeLocationRole`. */

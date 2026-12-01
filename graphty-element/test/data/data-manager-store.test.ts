@@ -3,7 +3,7 @@ import { assert, describe, it } from "vitest";
 
 import { CAPACITY_COLUMN } from "../../src/data/GraphStore";
 import { WRITABLE_LANE } from "../../src/data/lane";
-import type { Edge } from "../../src/Edge";
+import { Edge, placeEdgeRow } from "../../src/Edge";
 import type { GraphEvent } from "../../src/events";
 import { DataManager, dataManagerInternals } from "../../src/managers/DataManager";
 import { EventManager } from "../../src/managers/EventManager";
@@ -39,17 +39,19 @@ function nodeStub(id: string, index: number): Node {
  * @returns the stand-in
  */
 function registerEdgeStub(dm: DataManager, srcId: string, dstId: string, index: number): Edge {
-    const edge = {
+    // On Edge's prototype, so its row follows a compacting freeze as a real edge's does: an edge reads
+    // a renumbering when its row is next read.
+    const edge = Object.create(Edge.prototype, {
         // The element-assigned counter, as a string. The store row and the counter are the same
         // number for every edge these cases build, because nothing has been removed yet.
-        id: String(index),
-        index,
-        srcId,
-        dstId,
-        srcNode: { id: srcId },
-        dstNode: { id: dstId },
-        dispose: () => undefined,
-    } as unknown as Edge;
+        id: { value: String(index) },
+        srcId: { value: srcId },
+        dstId: { value: dstId },
+        srcNode: { value: { id: srcId } },
+        dstNode: { value: { id: dstId } },
+        dispose: { value: () => undefined },
+    }) as Edge;
+    placeEdgeRow(edge, index);
     dataManagerInternals.adoptEdge(dm, edge);
     return edge;
 }
@@ -69,10 +71,9 @@ function makeManager(): { dm: DataManager; events: GraphEvent[] } {
     eventManager.onGraphEvent.add((event) => {
         events.push(event);
     });
+    // No graph context: the manager's own state before an element attaches one. Nothing on the
+    // store path reads it; the one case that needs it as an event payload sets it itself.
     const dm = new DataManager(eventManager, Styles.default());
-    // The context is only ever read back out as the event payload, so a sentinel is enough and is
-    // honest about how little of it this path uses.
-    dm.setGraphContext({} as unknown as GraphContext);
     return { dm, events };
 }
 
@@ -187,6 +188,9 @@ describe("DataManager owns the graph store", () => {
 
     it("emits snapshot-replaced once per freeze, carrying the superseded snapshot", () => {
         const { dm, events } = makeManager();
+        // The event names the graph it came from, so the manager emits it only once a context is
+        // attached. The context is only that payload here: nothing on this path calls into it.
+        dm.setGraphContext({} as unknown as GraphContext);
         dm.addEdges([{ src: "a", dst: "b" }]);
         const first = dm.getSnapshot();
         dm.getSnapshot();
@@ -432,7 +436,6 @@ describe("DataManager answers edge lookups from the store", () => {
         const styles = Styles.default();
         styles.config.data.directed = false;
         const dm = new DataManager(eventManager, styles);
-        dm.setGraphContext({} as unknown as GraphContext);
         dm.addEdges([
             { src: "a", dst: "b" },
             { src: "b", dst: "a" },

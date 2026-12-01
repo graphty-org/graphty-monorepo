@@ -46,6 +46,7 @@ import type {
 } from "../../catalog/types";
 import { GraphtyError, isGraphtyError } from "../../errors";
 import { pathsRead } from "../sets/dependencies";
+import { TYPE_PATH } from "../sources/steps/paths";
 import {
     columnsFor,
     type CompiledSelector,
@@ -111,7 +112,14 @@ export type Selector =
      * the data the same way. `edges` defaults to `clipped`, the edges between the rule's nodes.
      * "Top N by" any number column is a `threshold` leaf with `top`.
      */
-    | { readonly match: "rule"; readonly where: RuleTree; readonly edges?: EdgeReading }
+    | {
+          /** Selects by a rule tree. */
+          readonly match: "rule";
+          /** The rule tree that decides which nodes are in. */
+          readonly where: RuleTree;
+          /** Which edges come with the rule's nodes. Default `clipped`: the edges between them. */
+          readonly edges?: EdgeReading;
+      }
     /**
      * The elements a reader is pointing at now: in the selection (`"selected"`, nodes and edges as
      * the selection holds them), or under the pointer (`"hovered"`, one node at most; no edge is
@@ -171,9 +179,6 @@ const KINDS_WITHOUT_TYPE = SELECTOR_KINDS.filter((kind) => kind !== "type");
 function kindsFor(sourceSteps: boolean): readonly string[] {
     return sourceSteps ? SELECTOR_KINDS : KINDS_WITHOUT_TYPE;
 }
-
-/** The readable path holding an element's one type under the source-steps experiment. */
-const TYPE_PATH = "graphty.type";
 
 /** What a `type` selector reads. */
 const TYPE_PATHS: readonly Path[] = Object.freeze([TYPE_PATH]);
@@ -391,7 +396,13 @@ export function selectorScope(selector: Selector): Scope | null {
 }
 
 /** A selector in its rule form, which an editor of rules reads and writes. */
-export type RuleSelector = Extract<Selector, { readonly match: "rule" }>;
+export type RuleSelector = Extract<
+    Selector,
+    {
+        /** Selects by a rule tree. */
+        readonly match: "rule";
+    }
+>;
 
 /**
  * Read any layer's selector as an editable rule, so an editor draws a run's layer the way it draws
@@ -623,6 +634,29 @@ function assertHoverSelector(selector: Extract<Selector, { match: "hover" }>): v
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * A compiled `{match:"state"}` selector, listing its rows when the session can.
+ * @param state - Which state.
+ * @param target - Nodes or edges.
+ * @param inState - Tests one element.
+ * @param inStateRows - Lists the rows in the state, when the session can.
+ * @returns The compiled selector.
+ */
+function stateSelector(
+    state: ElementState,
+    target: SelectorTarget,
+    inState: NonNullable<SelectorSource["inState"]>,
+    inStateRows: SelectorSource["inStateRows"],
+): CompiledSelector {
+    return {
+        match: "state",
+        target,
+        test: (index) => inState(state, target, index),
+        paths: EMPTY_PATHS,
+        ...(inStateRows === undefined ? {} : { members: () => inStateRows(state, target) }),
+    };
+}
+
+/**
  * Turn a selector into the predicate a repaint runs.
  *
  * Call it once, when a layer is added or updated, and hold what comes back on the layer. Calling
@@ -690,7 +724,7 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
                 });
             }
 
-            return { match: "state", target, test: (index) => inState(state, target, index), paths: EMPTY_PATHS };
+            return stateSelector(state, target, inState, source.inStateRows);
         }
         case "member":
         case "rule": {

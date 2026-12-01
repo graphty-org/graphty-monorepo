@@ -9,7 +9,15 @@
 
 import "./time.css";
 
-import { HistogramRow, Popout, PopoutManager } from "@graphty/compact-mantine";
+import {
+    FieldRow,
+    HistogramRow,
+    PanelField,
+    PanelLabelsProvider,
+    Popout,
+    PopoutManager,
+    SegmentedControl,
+} from "@graphty/compact-mantine";
 import type {
     GraphSession,
     TimeBin,
@@ -18,17 +26,7 @@ import type {
     TimeWindow,
     TimeWindowInput,
 } from "@graphty/graphty-element/session";
-import {
-    ActionIcon,
-    Button,
-    Group,
-    NumberInput,
-    Text,
-    TextInput,
-    type TextInputProps,
-    Tooltip,
-    UnstyledButton,
-} from "@mantine/core";
+import { ActionIcon, Button, Group, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -167,50 +165,41 @@ function RangeForm({
         }, reportTimeError(store));
         onSet();
     };
-    const field = (label: string, value: string, set: (next: string) => void, error?: string): React.JSX.Element => {
-        // The words go over the input, so the fields and Set stay in line.
-        const shared: Pick<TextInputProps, "size" | "label" | "error" | "inputWrapperOrder"> = {
-            size: "xs",
-            label,
-            error,
-            inputWrapperOrder: ["label", "error", "input"],
-        };
-        const edit = (next: string): void => {
-            set(next);
-            setRefused(false);
-        };
-        return ordinal ? (
-            <NumberInput
-                {...shared}
-                value={value}
-                hideControls
-                onChange={(next) => {
-                    edit(String(next));
-                }}
-            />
-        ) : (
-            <TextInput
-                {...shared}
-                value={value}
-                onChange={(event) => {
-                    edit(event.currentTarget.value);
-                }}
-            />
-        );
-    };
+    const field = (label: string, value: string, set: (next: string) => void): React.JSX.Element => (
+        <PanelField
+            label={label}
+            kind={ordinal ? "number" : "text"}
+            value={ordinal && value !== "" && !Number.isNaN(Number(value)) ? Number(value) : value}
+            onChange={(next) => {
+                set(String(next));
+                setRefused(false);
+            }}
+        />
+    );
     return (
         <form
             className="tl-range-form"
+            style={{ flexWrap: "wrap" }}
             onSubmit={(event) => {
                 event.preventDefault();
                 submit();
             }}
         >
-            {field("From", from, setFrom)}
-            {field("To", to, setTo, refused ? "Not a range of dates" : undefined)}
+            {/* From and To on one line, each with its small label above. */}
+            <PanelLabelsProvider showLabels>
+                <FieldRow>
+                    {field("From", from, setFrom)}
+                    {field("To", to, setTo)}
+                </FieldRow>
+            </PanelLabelsProvider>
             <Button size="compact-xs" type="submit">
                 Set
             </Button>
+            {refused ? (
+                <Text size="xs" c="var(--cm-text-danger)" role="alert" w="100%">
+                    Not a range of dates
+                </Text>
+            ) : null}
         </form>
     );
 }
@@ -477,6 +466,8 @@ function ViewButtons({
 function Transport({ session, store }: Readonly<{ session: GraphSession; store: WorkspaceStore }>): React.JSX.Element {
     const { playing, atStart, atEnd } = session.time;
     const playLabel = playing ? "Pause" : "Play";
+    // Space plays and pauses: the button says so, as every hotkey's button does.
+    const playTip = `${playLabel} (Space)`;
     return (
         <>
             <Tooltip label={`Step back (${formatKey(",")})`}>
@@ -491,7 +482,7 @@ function Transport({ session, store }: Readonly<{ session: GraphSession; store: 
                     <GLYPHS.stepBack size={16} aria-hidden />
                 </ActionIcon>
             </Tooltip>
-            <Tooltip label={playLabel}>
+            <Tooltip label={playTip}>
                 <ActionIcon
                     variant={playing ? "light" : "subtle"}
                     aria-label={playLabel}
@@ -519,36 +510,35 @@ function Transport({ session, store }: Readonly<{ session: GraphSession; store: 
 }
 
 /**
- * The speed button: each press takes the next speed.
+ * Speed: grouped buttons, one per speed (owner, 2026-11-23: fewer than six choices are grouped buttons).
  * @param props - Component props
  * @param props.session - the element's session.
  * @param props.store - the chrome store.
  * @param props.speed - the speed now.
- * @returns the button.
+ * @returns the buttons.
  */
 function SpeedButton({
     session,
     store,
     speed,
 }: Readonly<{ session: GraphSession; store: WorkspaceStore; speed: (typeof SPEEDS)[number] }>): React.JSX.Element {
-    const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     return (
         <Tooltip label="Speed">
-            <Button
-                variant="subtle"
-                size="compact-xs"
+            <SegmentedControl
+                label="Speed"
+                size="xs"
                 className="tl-speed"
-                aria-label={`Speed ${String(speed)}x`}
-                onClick={() => {
-                    store.set({ timeSpeed: nextSpeed });
+                value={String(speed)}
+                data={SPEEDS.map((each) => ({ value: String(each), label: `${String(each)}x` }))}
+                onChange={(picked) => {
+                    const next = SPEEDS.find((each) => String(each) === picked) ?? speed;
+                    store.set({ timeSpeed: next });
                     // A play in progress goes on at the new speed.
                     if (session.time.playing) {
-                        changeSpeed(session, store, nextSpeed);
+                        changeSpeed(session, store, next);
                     }
                 }}
-            >
-                {`${String(speed)}x`}
-            </Button>
+            />
         </Tooltip>
     );
 }

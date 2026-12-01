@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { CommandMenuItem } from "../frame/menus";
 import { RenameInput } from "../frame/RenameInput";
+import { useRenaming } from "../frame/useRenaming";
 import { GLYPHS } from "../glyphs";
 import { errorWords } from "../project/words";
 import { useWorkspace } from "../state/WorkspaceContext";
@@ -47,7 +48,8 @@ interface ChatListRowProps {
  * @returns the row
  */
 function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowProps): React.JSX.Element {
-    const [renaming, setRenaming] = useState(false);
+    const [renaming, startRenaming] = useRenaming(`chat:${row.id}`, row.title);
+    // on reload: fresh: pointer: Delete's ask on the row, which a reload drops without deleting
     const [deleting, setDeleting] = useState(false);
     const keep = useRef<HTMLButtonElement>(null);
     const date = row.updatedAt === null ? null : shortDate(row.updatedAt);
@@ -90,14 +92,12 @@ function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowPr
             {renaming ? (
                 <RenameInput
                     name={row.title}
+                    on={`chat:${row.id}`}
                     label={WORDS["assistant.list.name-field"]}
                     container=".ws-chat-row"
                     maxLength={NAME_MAX}
                     className="ws-chat-rename"
-                    onDone={(name, how) => {
-                        setRenaming(false);
-                        onRename(name, how);
-                    }}
+                    onDone={onRename}
                 />
             ) : (
                 <Button
@@ -109,6 +109,8 @@ function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowPr
                     className="ws-chat-open"
                     data-chat-open={row.id}
                     aria-current={current ? "true" : undefined}
+                    // The pop-over gives its first focus to this mark, after the list's own focus ran.
+                    data-autofocus={current ? true : undefined}
                     aria-description={date ?? undefined}
                     leftSection={
                         current ? (
@@ -121,7 +123,7 @@ function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowPr
                     onKeyDown={(event) => {
                         if (event.key === "F2" && row.updatedAt !== null) {
                             event.preventDefault();
-                            setRenaming(true);
+                            startRenaming();
                         }
                     }}
                 >
@@ -146,7 +148,7 @@ function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowPr
                                 shortcut="F2"
                                 reason={null}
                                 onRun={() => {
-                                    setRenaming(true);
+                                    startRenaming();
                                 }}
                             />
                             <CommandMenuItem
@@ -176,8 +178,9 @@ interface ConversationListProps {
 }
 
 /**
- * The chats in place of the log: newest first, each opened, renamed or deleted from its row. Opening
- * the list focuses the open chat's row; Esc returns to the log.
+ * The chats, in a pop-over under the header's switch while the log stays drawn: newest first, each
+ * opened, renamed or deleted from its row. Opening the list focuses the open chat's row; Esc returns
+ * to the composer.
  * @param props - Component props
  * @param props.id - the list's id, which the header's switch controls
  * @param props.rows - the chats
@@ -190,6 +193,7 @@ export function ConversationList({ id, rows, openId, reload, onClose }: Conversa
     const { element, store } = useWorkspace();
     const list = useRef<HTMLElement>(null);
     // The row whose button takes focus once it is drawn: the open chat's at first.
+    // on reload: fresh: pointer: where focus goes once the row is drawn
     const [focusTo, setFocusTo] = useState<string | null>(openId);
     useEffect(() => {
         if (focusTo === null) {
@@ -248,6 +252,7 @@ export function ConversationList({ id, rows, openId, reload, onClose }: Conversa
             ref={list}
             id={id}
             className="ws-assistant-log"
+            style={{ maxHeight: "60vh" }}
             aria-label={WORDS["assistant.list.name"]}
             onKeyDown={(event) => {
                 // A menu's portal bubbles its Esc here through React; that Esc only closes the menu.

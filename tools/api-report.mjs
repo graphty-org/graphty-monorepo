@@ -339,8 +339,13 @@ const COLUMN_NAME_TYPES = new Set(["TableMapping", "JoinKey"]);
 // saved view name, never words the element shows. TourRenameCommand.from and .to: the consumer's
 // own names for a saved tour, before and after.
 const PLAIN_STRING_MEMBERS = new Set([
+    // CSS colors the consumer passed to styles.showDraft, handed back by styles.shownDraft
+    "DraftView.removed",
+    "DraftView.untouched",
     "JoinChoices.membership",
     "JoinLink.kind",
+    // the separator the consumer's cells hold several values by, as the consumer passed it
+    "SourceExtractOptions.split",
     "SourceHubValue.value",
     "SourceDraftPreview.draft",
     "SourceDraftPreviewIssue.filter",
@@ -355,6 +360,9 @@ const PLAIN_STRING_MEMBERS = new Set([
     "DocumentSectionAbout.uri",
     // a catalog id: the algorithm or layout a saved run names
     "ProjectFileRun.algorithm",
+    // an identifier of the code that consumed a seed: a layout engine's name or a run's method
+    // (spec 4.5 rule 6 of graphty-element/spec/README.md), as Caveats.method is
+    "EngineVersions.method",
     "TourStop.view",
     "TourRenameCommand.from",
     "TourRenameCommand.to",

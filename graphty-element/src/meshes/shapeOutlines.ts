@@ -192,7 +192,7 @@ function arcPoints(from: Point2, rx: number, ry: number, sameFlags: boolean, swe
  * @param outline - The outline.
  * @returns The area.
  */
-function signedArea(outline: readonly Point2[]): number {
+export function signedArea(outline: readonly Point2[]): number {
     return outline.reduce((sum, [x, y], i) => {
         const [nx, ny] = outline[(i + 1) % outline.length];
         return sum + x * ny - nx * y;
@@ -789,6 +789,9 @@ export function earClip(outline: readonly Point2[]): [number, number, number][] 
         (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
     const inside = (p: Point2, a: Point2, b: Point2, c: Point2): boolean =>
         turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(c, a, p) >= 0;
+    // a point where one of the ear's own corners is (a cut of no width between two pieces, back and forth) is no
+    // obstacle
+    const same = (p: Point2, q: Point2): boolean => p[0] === q[0] && p[1] === q[1];
 
     // ponytail: O(n^3) on an outline of a few dozen corners, built once per style.
     while (left.length > 3) {
@@ -798,7 +801,9 @@ export function earClip(outline: readonly Point2[]): [number, number, number][] 
             return (
                 turn(outline[a], outline[b], outline[c]) > 0 &&
                 !left.some(
-                    (o) => o !== a && o !== b && o !== c && inside(outline[o], outline[a], outline[b], outline[c]),
+                    (o) =>
+                        ![a, b, c].some((k) => same(outline[o], outline[k])) &&
+                        inside(outline[o], outline[a], outline[b], outline[c]),
                 )
             );
         });
@@ -827,10 +832,19 @@ export function convexHull(points: readonly Point2[]): Point2[] {
     const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const cross = (o: Point2, a: Point2, b: Point2): number =>
         (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    // Points a rounding error apart are one point: kept as two, scaling can land them on each other, and a side
+    // with no length has no direction to offset along (issue #10497).
+    const span = points.reduce((most, [x, y]) => Math.max(most, Math.abs(x), Math.abs(y)), 0);
+    const same = span * 1e-9;
     const half = (list: Point2[]): Point2[] => {
         const chain: Point2[] = [];
 
         for (const point of list) {
+            const last = chain.at(-1);
+            if (last !== undefined && Math.abs(point[0] - last[0]) <= same && Math.abs(point[1] - last[1]) <= same) {
+                continue;
+            }
+
             while (chain.length >= 2 && cross(chain.at(-2) ?? point, chain.at(-1) ?? point, point) <= 0) {
                 chain.pop();
             }
@@ -842,7 +856,323 @@ export function convexHull(points: readonly Point2[]): Point2[] {
         return chain;
     };
 
-    return [...half(sorted), ...half([...sorted].reverse())];
+    const hull = [...half(sorted), ...half([...sorted].reverse())];
+    // A mesh's seam vertices project a rounding error apart, and both can survive the chain: the side between them is
+    // a point long with a direction of noise, which cut one of two mirrored corners of a ring square and mitred the
+    // other (issue #10502). Points nearer than a billionth of the hull's size are one point.
+    const [first, last] = [sorted[0], sorted.at(-1)];
+    const near =
+        first === undefined || last === undefined ? 0 : 1e-9 * Math.hypot(last[0] - first[0], last[1] - first[1]);
+
+    return hull.filter(([x, y], i) => {
+        const [px, py] = hull[(i + hull.length - 1) % hull.length];
+        return i === 0 || Math.hypot(x - px, y - py) > near;
+    });
+}
+
+/**
+ * The outline a solid's triangles show a camera looking along z: their convex hull when the triangles fill it, and
+ * otherwise their {@link silhouetteOutline}. A hull of a solid that is not convex, such as a torus-knot, bridges the
+ * hollows between its lobes, and a ring built round it left the background showing between the fill and the ring
+ * (issue #10492). The hull is filled when a point just inside the middle of each of its sides lies on a triangle.
+ * @param points - The triangles' corners, projected.
+ * @param triangles - Each triangle's three corners, as indices into `points`.
+ * @returns The outline, counter-clockwise.
+ */
+export function outlineOfTriangles(points: readonly Point2[], triangles: ArrayLike<number>): Point2[] {
+    const hull = convexHull(points);
+    const [cx, cy] = hull.reduce(([x, y], p): Point2 => [x + p[0] / hull.length, y + p[1] / hull.length], [0, 0]);
+    const cross = (o: Point2, a: Point2, x: number, y: number): number =>
+        (a[0] - o[0]) * (y - o[1]) - (a[1] - o[1]) * (x - o[0]);
+    const covered = (x: number, y: number): boolean => {
+        for (let t = 0; t + 2 < triangles.length; t += 3) {
+            const [a, b, c] = [points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]];
+            const sides = [cross(a, b, x, y), cross(b, c, x, y), cross(c, a, x, y)];
+            if (sides.every((side) => side >= 0) || sides.every((side) => side <= 0)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const filled = hull.every((a, i) => {
+        const b = hull[(i + 1) % hull.length];
+        const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        // 2% of the way in from the side's middle toward the hull's middle
+        return covered(mx + (cx - mx) * 0.02, my + (cy - my) * 0.02);
+    });
+
+    return filled ? hull : silhouetteOutline(points, triangles);
+}
+
+/**
+ * The outline a set of triangles shows a camera looking along z: the outer edge of the triangles drawn into a grid
+ * `cells` across, holes filled. Unlike {@link convexHull} it follows a shape that is not convex, such as a person's
+ * head, arms and legs (issue #10376). Parts that do not touch are joined, each to the nearest, by a line of cells
+ * along the shortest way between them, so the outline is one closed line round all of them.
+ *
+ * ponytail: within a cell (1/`cells` of the shape) of the true edge, corners cut at 45 degrees; a finer grid if a
+ * large node shows the steps.
+ * @param points - The triangles' corners, projected.
+ * @param triangles - Each triangle's three corners, as indices into `points`.
+ * @param cells - How many grid cells across the shape's larger side.
+ * @returns The outline, counter-clockwise; empty when the triangles have no extent.
+ */
+export function silhouetteOutline(points: readonly Point2[], triangles: ArrayLike<number>, cells = 256): Point2[] {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of points) {
+        [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    }
+    const size = Math.max(x1 - x0, y1 - y0) / cells;
+    if (points.length === 0 || size <= 0) {
+        return [];
+    }
+
+    // a free cell all round, so the outside is one region
+    const [nx, ny] = [Math.ceil((x1 - x0) / size) + 3, Math.ceil((y1 - y0) / size) + 3];
+    const grid = new Uint8Array(nx * ny);
+    const gx = (x: number): number => (x - x0) / size + 1;
+    const gy = (y: number): number => (y - y0) / size + 1;
+    for (let t = 0; t + 2 < triangles.length; t += 3) {
+        const corners = [points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]].map(
+            ([x, y]): Point2 => [gx(x), gy(y)],
+        );
+        fillTriangle(grid, nx, corners);
+    }
+
+    while (bridge(grid, nx, ny)) {
+        // joined: the next part, if any
+    }
+    fillHoles(grid, nx, ny);
+
+    return traceOutline(grid, nx, ny).map(([x, y]): Point2 => [x0 + (x - 1) * size, y0 + (y - 1) * size]);
+}
+
+/**
+ * Mark the grid cells a triangle covers: those whose middle is inside it, and those its corners are in, so a
+ * triangle thinner than a cell still marks its cells.
+ * @param grid - The grid, a row of `nx` cells at a time.
+ * @param nx - Cells per row.
+ * @param corners - The triangle, in cells.
+ */
+function fillTriangle(grid: Uint8Array, nx: number, corners: readonly Point2[]): void {
+    const [[ax, ay], [bx, by], [cx, cy]] = corners;
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    let marked = false;
+    if (area !== 0) {
+        const side = (px: number, py: number, qx: number, qy: number, x: number, y: number): number =>
+            ((qx - px) * (y - py) - (qy - py) * (x - px)) * Math.sign(area);
+        for (let j = Math.floor(Math.min(ay, by, cy)); j <= Math.ceil(Math.max(ay, by, cy)); j++) {
+            for (let i = Math.floor(Math.min(ax, bx, cx)); i <= Math.ceil(Math.max(ax, bx, cx)); i++) {
+                const [x, y] = [i + 0.5, j + 0.5];
+                if (
+                    side(ax, ay, bx, by, x, y) >= 0 &&
+                    side(bx, by, cx, cy, x, y) >= 0 &&
+                    side(cx, cy, ax, ay, x, y) >= 0
+                ) {
+                    grid[j * nx + i] = 1;
+                    marked = true;
+                }
+            }
+        }
+    }
+    // a triangle thinner than a cell covers no cell's middle, and its corners' cells keep it. A wider one is left to
+    // its middles: a corner a hair past a cell's side marked a one-cell bump past the edge (issue #10532)
+    if (!marked) {
+        for (const [x, y] of corners) {
+            grid[Math.floor(y) * nx + Math.floor(x)] = 1;
+        }
+    }
+}
+
+/**
+ * The cells next to a cell, across its four sides, that lie in the grid.
+ * @param at - The cell.
+ * @param nx - Cells per row.
+ * @param ny - Rows.
+ * @returns Their indices.
+ */
+function sides(at: number, nx: number, ny: number): number[] {
+    const [i, j] = [at % nx, Math.floor(at / nx)];
+    const out: number[] = [];
+    if (i > 0) {
+        out.push(at - 1);
+    }
+    if (i < nx - 1) {
+        out.push(at + 1);
+    }
+    if (j > 0) {
+        out.push(at - nx);
+    }
+    if (j < ny - 1) {
+        out.push(at + nx);
+    }
+    return out;
+}
+
+/**
+ * Every cell reached from a start through cells of one value.
+ * @param grid - The grid.
+ * @param nx - Cells per row.
+ * @param ny - Rows.
+ * @param start - The first cell.
+ * @param seen - The cells already reached, marked as this one reaches them.
+ */
+function flood(grid: Uint8Array, nx: number, ny: number, start: number, seen: Uint8Array): void {
+    const value = grid[start];
+    const stack = [start];
+    seen[start] = 1;
+    while (stack.length > 0) {
+        const at = stack.pop() ?? 0;
+        for (const next of sides(at, nx, ny)) {
+            if (seen[next] === 0 && grid[next] === value) {
+                seen[next] = 1;
+                stack.push(next);
+            }
+        }
+    }
+}
+
+/**
+ * Mark every free cell the outside cannot reach.
+ * @param grid - The grid.
+ * @param nx - Cells per row.
+ * @param ny - Rows.
+ */
+function fillHoles(grid: Uint8Array, nx: number, ny: number): void {
+    const outside = new Uint8Array(grid.length);
+    flood(grid, nx, ny, 0, outside);
+    for (let at = 0; at < grid.length; at++) {
+        if (outside[at] === 0) {
+            grid[at] = 1;
+        }
+    }
+}
+
+/**
+ * Join the region of marked cells holding the first marked cell to the nearest other region, by marking the cells
+ * along the shortest way between them.
+ * @param grid - The grid.
+ * @param nx - Cells per row.
+ * @param ny - Rows.
+ * @returns Whether there was another region to join.
+ */
+function bridge(grid: Uint8Array, nx: number, ny: number): boolean {
+    const first = grid.indexOf(1);
+    if (first < 0) {
+        return false;
+    }
+    const seen = new Uint8Array(grid.length);
+    flood(grid, nx, ny, first, seen);
+    const from = new Int32Array(grid.length).fill(-1);
+    const queue: number[] = [];
+    seen.forEach((value, at) => {
+        if (value === 1) {
+            queue.push(at);
+        }
+    });
+    // breadth first out of the region: the first marked cell reached is the nearest other region's
+    for (let head = 0; head < queue.length; head++) {
+        const at = queue[head];
+        for (const next of sides(at, nx, ny).filter((cell) => seen[cell] === 0)) {
+            if (grid[next] === 1) {
+                for (let back = at; from[back] >= 0; back = from[back]) {
+                    grid[back] = 1;
+                }
+                return true;
+            }
+            seen[next] = 1;
+            from[next] = at;
+            queue.push(next);
+        }
+    }
+    return false;
+}
+
+/**
+ * The outer edge of one region of marked cells, its corners cut: the middles of the cell sides along it.
+ * @param grid - The grid, one region, no holes.
+ * @param nx - Cells per row.
+ * @param ny - Rows.
+ * @returns The outline in cell units, counter-clockwise.
+ */
+function traceOutline(grid: Uint8Array, nx: number, ny: number): Point2[] {
+    const next = boundarySides(grid, nx, ny);
+    const pointOf = (corner: number): Point2 => [corner % (nx + 1), Math.floor(corner / (nx + 1))];
+    let best: Point2[] = [];
+    let bestArea = 0;
+    for (const start of next.keys()) {
+        const loop: Point2[] = [];
+        let at: number | undefined = start;
+        while (at !== undefined && (next.get(at)?.length ?? 0) > 0) {
+            loop.push(pointOf(at));
+            at = next.get(at)?.pop();
+        }
+        const area = loop.reduce((sum, [x, y], n) => {
+            const [u, v] = loop[(n + 1) % loop.length];
+            return sum + x * v - u * y;
+        }, 0);
+        if (area > bestArea) {
+            [best, bestArea] = [loop, area];
+        }
+    }
+
+    const middles = best.map(([x, y], n): Point2 => {
+        const [u, v] = best[(n + 1) % best.length];
+        return [(x + u) / 2, (y + v) / 2];
+    });
+    // the steps of the grid smoothed away: no point further than half a cell from the line kept. Then each side a cell
+    // long or less joined into one point at its middle: such a side between two turns is a one-cell bump or step, whose
+    // two square corners were mitred out about 1.4 widths, and a ring round the outline showed spikes (issue #10532).
+    // Smoothing at a whole cell instead cut across hollows, and a ring round a model stood off its arms and legs
+    return joinShortSides(simplify(middles, 0.5), 1.5);
+}
+
+/**
+ * Every side between a marked cell and a free one, run with the marked cell on its left, by the grid corner it
+ * starts at (`j * (nx + 1) + i`).
+ * @param grid - The grid.
+ * @param nx - Cells per row.
+ * @param ny - Rows.
+ * @returns The corners each corner's sides run to.
+ */
+function boundarySides(grid: Uint8Array, nx: number, ny: number): Map<number, number[]> {
+    const marked = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < nx && j < ny && grid[j * nx + i] === 1;
+    const next = new Map<number, number[]>();
+    const add = ([i, j]: Point2, [k, l]: Point2): void => {
+        const from = j * (nx + 1) + i;
+        next.set(from, [...(next.get(from) ?? []), l * (nx + 1) + k]);
+    };
+    grid.forEach((value, at) => {
+        const [i, j] = [at % nx, Math.floor(at / nx)];
+        const sides: [Point2, Point2, Point2][] = [
+            [
+                [i, j - 1],
+                [i, j],
+                [i + 1, j],
+            ],
+            [
+                [i + 1, j],
+                [i + 1, j],
+                [i + 1, j + 1],
+            ],
+            [
+                [i, j + 1],
+                [i + 1, j + 1],
+                [i, j + 1],
+            ],
+            [
+                [i - 1, j],
+                [i, j + 1],
+                [i, j],
+            ],
+        ];
+        for (const [[ni, nj], from, to] of sides) {
+            if (value === 1 && !marked(ni, nj)) {
+                add(from, to);
+            }
+        }
+    });
+    return next;
 }
 
 /**
@@ -866,6 +1196,350 @@ export function offsetOutline(outline: readonly Point2[], distance: number): Poi
     });
 }
 
+/**
+ * A closed outline drawn in by a distance on every side: each side moved in parallel to itself, as a straight
+ * skeleton moves it. A side that shrinks to nothing on the way is dropped, its neighbors meeting where it closed (a
+ * rounded corner's arc closes up into a sharp corner, a narrow point's sides into its tip); two sides that meet
+ * across a limb close the limb up; and a corner turned in that runs into a far side cuts the outline in two there
+ * (a figure's neck, where its head comes away), each piece drawn in on its own from then on. A piece narrower than
+ * twice the distance closes up to almost nothing: it is drawn in only as far as it can be. Scaling the shape about
+ * its center instead keeps a side parallel only on a rectangle or an ellipse: a triangle's slanted sides came in by
+ * less than the distance, and its fill sat off-center; and drawn in past where a figure's thin limbs closed up, its
+ * outline turned inside out, past the figure (issue #10408).
+ *
+ * The pieces are joined into one outline by a cut of no width, back and forth between them, so the outline can
+ * have more points than it had: `from` says which of the outline's points each one pairs with.
+ *
+ * ponytail: events in turn, each checked against every side (O(n^3) on an outline of n points); a sweep if
+ * outlines grow to thousands of points.
+ * @param outline - The outline, counter-clockwise.
+ * @param distance - How far in.
+ * @returns The drawn-in outline, with one point for each of the outline's points, in order, and between them the
+ * points that join its pieces; for each point, the index of the outline's point it pairs with; and the outline of the
+ * fill, without the pieces that closed up on the way (each a limb or a head drawn in to almost nothing).
+ */
+export function insetOutline(
+    outline: readonly Point2[],
+    distance: number,
+): { points: Point2[]; from: number[]; fill: Point2[] } {
+    const count = outline.length;
+    // side k runs from point k to point k + 1, on the line n . X = c, n its outward normal; drawn in by t, n . X = c - t
+    const sides = outline.map(([x, y], k) => {
+        const [nx, ny] = outline[(k + 1) % count];
+        const n = unitNormal(x, y, nx, ny);
+        return { n, c: n[0] * x + n[1] * y, d: [nx - x, ny - y] as Point2 };
+    });
+    // where side a's line meets side b's, drawn in by t: null when they are parallel
+    const meet = (a: number, b: number, t: number): Point2 | null => {
+        const [p, q] = [sides[a], sides[b]];
+        const det = p.n[0] * q.n[1] - p.n[1] * q.n[0];
+        if (Math.abs(det) < 1e-9) {
+            return null;
+        }
+        const [ca, cb] = [p.c - t, q.c - t];
+        return [(ca * q.n[1] - cb * p.n[1]) / det, (p.n[0] * cb - q.n[0] * ca) / det];
+    };
+    // a side left, and its place in the outline's order: a side cut in two keeps its own place in one piece and, in
+    // the other, a place just before the side after the corner that cut it
+    interface Entry {
+        readonly side: number;
+        readonly key: number;
+    }
+    // a corner where one piece leaves for another, at a place of its own: the corner that starts `side`
+    interface Mark {
+        readonly key: number;
+        side: number;
+    }
+    // a piece closed up before reach is drawn where it closed, and left out of the fill
+    // where a corner turned in runs into a side: when, the corner and the side (positions among the sides left),
+    // whether in the side's middle or at its end, and where
+    interface Split {
+        readonly t: number;
+        readonly corner: number;
+        readonly side: number;
+        readonly at: "mid" | "end";
+        readonly cut: Point2;
+    }
+    interface Placed {
+        readonly key: number;
+        readonly at: Point2;
+        readonly closed?: boolean;
+    }
+    // the place just before b, after a
+    const before = (a: number, b: number): number => {
+        const gap = (((b - a) % count) + count) % count;
+        return (((b - Math.min(0.5, gap / 2)) % count) + count) % count;
+    };
+    // the corners of the sides left drawn in by t, each at its place, and the marks'
+    const place = (live: readonly Entry[], marks: readonly Mark[], t: number): Placed[] | null => {
+        const drawn: Point2[] = [];
+        for (let j = 0; j < live.length; j++) {
+            const at = meet(live[(j + live.length - 1) % live.length].side, live[j].side, t);
+            if (at === null) {
+                return null;
+            }
+            drawn.push(at);
+        }
+        const startOf = new Map(live.map((e, j) => [e.side, drawn[j]]));
+        return [
+            ...live.map((e, j) => ({ key: e.key, at: drawn[j] })),
+            ...marks.flatMap((m) => {
+                const at = startOf.get(m.side);
+                return at === undefined ? [] : [{ key: m.key, at }];
+            }),
+        ];
+    };
+    // the sides left without those at `drop`; a mark on a side dropped moves to the side after it
+    const without = (live: readonly Entry[], marks: readonly Mark[], drop: ReadonlySet<number>): Entry[] => {
+        for (const m of marks) {
+            let j = live.findIndex((e) => e.side === m.side);
+            for (let k = 0; j >= 0 && drop.has(j) && k < live.length; k++) {
+                j = (j + 1) % live.length;
+            }
+            if (j >= 0) {
+                m.side = live[j].side;
+            }
+        }
+        return live.filter((_, j) => !drop.has(j));
+    };
+
+    // the side of the sides left (corners now at t = 0 and later at t = 1) that closes up first, and when
+    const firstClosing = (
+        live: readonly Entry[],
+        now: Point2[],
+        later: Point2[],
+        since: number,
+    ): { first: number; when: number } => {
+        let first = -1;
+        let when = Infinity;
+        live.forEach((e, j) => {
+            // side j shrinks along its own direction at a steady rate as t grows; it is gone where its length is 0
+            const next = (j + 1) % live.length;
+            const { d } = sides[e.side];
+            const length = d[0] * (now[next][0] - now[j][0]) + d[1] * (now[next][1] - now[j][1]);
+            const rate = d[0] * (later[next][0] - later[j][0]) + d[1] * (later[next][1] - later[j][1]) - length;
+            if (rate < 0 && -length / rate >= since - 1e-9 && -length / rate < when) {
+                [first, when] = [j, -length / rate];
+            }
+        });
+        return { first, when };
+    };
+    // where corner j, turned in, runs into side i, and when, if it does before limit: in the side's middle, or at
+    // the corner that ends it (at: "end", a vertex event, two such corners meeting)
+    const runsInto = (
+        live: readonly Entry[],
+        now: Point2[],
+        later: Point2[],
+        [j, i]: [number, number],
+        [since, limit]: [number, number],
+    ): Split | null => {
+        const size = live.length;
+        const ahead = (i - j + size) % size;
+        const next = (i + 1) % size;
+        if (ahead === 0 || next === j) {
+            return null;
+        }
+        const move = (k: number, t: number): Point2 => [
+            now[k][0] + (later[k][0] - now[k][0]) * t,
+            now[k][1] + (later[k][1] - now[k][1]) * t,
+        ];
+        const { n, c, d } = sides[live[i].side];
+        const v: Point2 = [later[j][0] - now[j][0], later[j][1] - now[j][1]];
+        const closing = n[0] * v[0] + n[1] * v[1] + 1;
+        const t = closing > 1e-12 ? (c - n[0] * now[j][0] - n[1] * now[j][1]) / closing : -1;
+        if (t < since - 1e-9 || t > limit) {
+            return null;
+        }
+        const [s0, s1, hit] = [move(i, t), move(next, t), move(j, t)];
+        const span = (s1[0] - s0[0]) * d[0] + (s1[1] - s0[1]) * d[1];
+        const along = (hit[0] - s0[0]) * d[0] + (hit[1] - s0[1]) * d[1];
+        const near = 1e-6 * span + 1e-12;
+        if (span <= 0 || along < -near || along > span + near) {
+            return null;
+        }
+        const cut = move(j, t);
+        // a corner it runs into that ends its own side is that side closing up, not a cut; the corner that starts
+        // side i ends the side before it
+        if (along > span - near) {
+            return ahead <= size - 3 ? { t, corner: j, side: i, at: "end", cut } : null;
+        }
+        if (along < near) {
+            return ahead >= 2 ? { t, corner: j, side: (i + size - 1) % size, at: "end", cut } : null;
+        }
+        return ahead >= 2 && ahead <= size - 3 ? { t, corner: j, side: i, at: "mid", cut } : null;
+    };
+    // the first time a corner turned in (concave) runs into a far side, cutting the outline in two there (a straight
+    // skeleton's split event), before limit
+    const firstCut = (
+        live: readonly Entry[],
+        now: Point2[],
+        later: Point2[],
+        since: number,
+        limit: number,
+    ): Split | null => {
+        let found: Split | null = null;
+        for (let j = 0; j < live.length; j++) {
+            const [p, q] = [sides[live[(j + live.length - 1) % live.length].side].d, sides[live[j].side].d];
+            for (let i = 0; i < live.length && p[0] * q[1] - p[1] * q[0] < 0; i++) {
+                const hit = runsInto(live, now, later, [j, i], [since, found?.t ?? limit]);
+                if (hit !== null && (found === null || hit.t < found.t)) {
+                    found = hit;
+                }
+            }
+        }
+        return found;
+    };
+    // the two pieces a cut leaves: one runs from the corner's side to the side it met; the other from the side it
+    // met (cut in two, or from the side after the corner it met) back round to the corner; each takes the marks
+    // on its sides, and, met at a corner, a mark where it leaves for the other
+    const cutApart = (
+        live: readonly Entry[],
+        marks: readonly Mark[],
+        { corner, side, at }: Split,
+    ): { live: Entry[]; marks: Mark[] }[] => {
+        const turn = (k: number): Entry => live[(k + live.length) % live.length];
+        const one: Entry[] = [];
+        for (let k = corner; (k - side - 1) % live.length !== 0; k++) {
+            one.push(turn(k));
+        }
+        const [p, n, e, f] = [turn(corner - 1), turn(corner), turn(side), turn(side + 1)];
+        const other: Entry[] = at === "mid" ? [{ side: e.side, key: before(p.key, n.key) }] : [];
+        for (let k = side + 1; (k - corner) % live.length !== 0; k++) {
+            other.push(turn(k));
+        }
+        const inOne = new Set(one.map((x) => x.side));
+        const [oneMarks, otherMarks] = [true, false].map((mine) =>
+            marks.filter((m) => inOne.has(m.side) === mine).map((m) => ({ ...m })),
+        );
+        if (at === "end") {
+            otherMarks.push({ key: before(p.key, n.key), side: f.side });
+            oneMarks.push({ key: before(e.key, f.key), side: n.side });
+        }
+        return [
+            { live: one, marks: oneMarks },
+            { live: other, marks: otherMarks },
+        ];
+    };
+    // the sides left (the same list when no two sides meet in parallel) once the first of two that do goes: a straight run of sides is one line,
+    // so the second goes; two sides facing each other across a limb met where the side between them closed up, so
+    // the limb is gone as far back as the shorter of them reaches and the longer goes on past it; null when the
+    // piece closes up there
+    const unparallel = (live: Entry[], marks: readonly Mark[], since: number): Entry[] | null => {
+        const at = (k: number): number => live[(k + live.length) % live.length].side;
+        const j = live.findIndex((e, k) => meet(at(k - 1), e.side, 0) === null);
+        if (j < 0 || live.length <= 3) {
+            return live;
+        }
+        const [a, b] = [sides[at(j - 1)], sides[at(j)]];
+        if (a.n[0] * b.n[0] + a.n[1] * b.n[1] > 0) {
+            return without(live, marks, new Set([j]));
+        }
+        const back = meet(at(j - 2), at(j - 1), since);
+        const ahead = meet(at(j), at(j + 1), since);
+        if (back === null || ahead === null || live.length <= 4) {
+            return null;
+        }
+        const longer = a.d[0] * (ahead[0] - back[0]) + a.d[1] * (ahead[1] - back[1]);
+        const previous = (j + live.length - 1) % live.length;
+        return without(live, marks, new Set([longer > -1e-9 ? j : -1, longer < 1e-9 ? previous : -1]));
+    };
+
+    // a piece already closed up where it was cut off, each corner at `pinch` (the outline itself, for no cut)
+    const pinchedAt = (start: readonly Entry[], marks: readonly Mark[], pinch: Point2 | null): Placed[] =>
+        [...start, ...marks].map((e) => ({ key: e.key, at: [...(pinch ?? outline[e.side])] as Point2, closed: true }));
+    // a piece drawn in all but a sliver of the way to where it closes up, from the last of its states before then
+    const closedBefore = (
+        states: readonly { live: Entry[]; since: number }[],
+        marks: readonly Mark[],
+        when: number,
+    ): Placed[] | null => {
+        for (const was of [...states].reverse()) {
+            const t = was.since + (when - was.since) * 0.999;
+            const drawn = was.since < when - 1e-12 ? place(was.live, marks, t) : null;
+            if (drawn !== null) {
+                return drawn.map((p) => ({ ...p, closed: true }));
+            }
+        }
+        return null;
+    };
+
+    // a piece's corners drawn in from `from` to reach, each at its place; a piece that closes up first is drawn in
+    // all but a sliver of the way to where it closes, so the fill keeps an area, and one already closed up when it
+    // was cut off (a limb at its root) is drawn at `pinch`, where it was
+    const drawnIn = (
+        start: readonly Entry[],
+        marks: readonly Mark[],
+        from: number,
+        reach: number,
+        pinch: Point2 | null,
+    ): Placed[] => {
+        const pinched = (): Placed[] => pinchedAt(start, marks, pinch);
+        if (start.length < 3) {
+            return pinched();
+        }
+        let live = [...start];
+        let since = from;
+        // the sides left after each side dropped, and since when, for a piece that closes up as several drop at once
+        const history: { live: Entry[]; since: number }[] = [];
+        const closes = (when: number): Placed[] =>
+            closedBefore([...history, { live, since }], marks, when) ?? pinched();
+        for (;;) {
+            const left = unparallel(live, marks, since);
+            if (left === null) {
+                return closes(since);
+            }
+            if (left !== live) {
+                history.push({ live, since });
+                live = left;
+                continue;
+            }
+            const [now, later] = [place(live, [], 0), place(live, [], 1)].map((p) => p?.map((q) => q.at) ?? null);
+            if (now === null || later === null) {
+                return closes(since);
+            }
+            const { first, when } = firstClosing(live, now, later, since);
+            // each piece a cut leaves has fewer sides than the piece it was cut from, so cutting ends
+            const cut = firstCut(live, now, later, since, Math.min(when, reach));
+            if (cut !== null) {
+                return cutApart(live, marks, cut).flatMap((piece) =>
+                    drawnIn(piece.live, piece.marks, cut.t, reach, cut.cut),
+                );
+            }
+            if (first < 0 || when > reach) {
+                return place(live, marks, reach) ?? closes(since);
+            }
+            if (live.length <= 3) {
+                return closes(when);
+            }
+            history.push({ live, since });
+            live = without(live, marks, new Set([first]));
+            since = when;
+        }
+    };
+
+    const start = sides.map((_, k) => ({ side: k, key: k })).filter((e) => Math.hypot(...sides[e.side].d) > 1e-12);
+    if (start.length < 3) {
+        const points = outline.map((p): Point2 => [p[0], p[1]]);
+        return { points, from: outline.map((_, i) => i), fill: points };
+    }
+    // each of the outline's points, and each joining point, takes the corner at the first place at or after its own
+    const placed = drawnIn(start, [], 0, distance, null).sort((a, b) => a.key - b.key);
+    const joins = new Set(placed.map((p) => p.key).filter((key) => Math.abs(key - Math.round(key)) > 1e-9));
+    const keys = [...outline.map((_, i) => i), ...joins].sort((a, b) => a - b);
+    const found = keys.map((key) => placed.find((p) => p.key >= key - 1e-9) ?? placed[0]);
+    const points = found.map((p): Point2 => [p.at[0], p.at[1]]);
+    // the fill leaves out the pieces that closed up, unless they all did
+    const open = points.filter((_, i) => found[i].closed !== true);
+    return {
+        points,
+        from: keys.map((key) => Math.ceil(key - 1e-9) % count),
+        fill: open.length >= 3 ? open : points,
+    };
+}
+
+/** How many rays {@link mitredEdges} casts along an outline to find sides that face each other across a notch. */
+const SIDE_RAYS = 256;
+
 /** How far a corner's mitre reaches past it, at most, as a multiple of the offset (see {@link offsetOutline}). */
 const MITRE_LIMIT = 3;
 
@@ -884,6 +1558,37 @@ const MITRE_LIMIT = 3;
 export function mitredEdges(outline: readonly Point2[], distances: readonly number[]): Point2[][] {
     const count = outline.length;
     const edges: Point2[][] = distances.map(() => []);
+    const widest = Math.max(...distances);
+    // rays at fixed places along the outline, whatever the distances, so a ring offset from this ring's outer edge
+    // (an outer border) takes its points where this ring took them
+    // ponytail: SIDE_RAYS rays, each against every side; a sweep-line offset if outlines grow to thousands of points
+    const step = Math.max(cumulativeLengths(outline).at(-1) ?? 0, 1e-9) / SIDE_RAYS;
+
+    // points along side i where a facing side is nearer than the ring is wide: there the side's ring stops short of
+    // the facing side, so the side takes points of its own; a side that faces nothing within the ring takes none
+    const alongSide = (i: number): void => {
+        const [x0, y0] = outline[i];
+        const [x1, y1] = outline[(i + 1) % count];
+        const [nx, ny] = unitNormal(x0, y0, x1, y1);
+        const pieces = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / step);
+        const points: [number, number, number][] = [];
+        for (let j = 1; j < pieces; j++) {
+            const [x, y] = [x0 + ((x1 - x0) * j) / pieces, y0 + ((y1 - y0) * j) / pieces];
+            points.push([x, y, clearance(outline, x, y, nx, ny, i, true)]);
+        }
+        if (points.every(([, , room]) => room >= widest)) {
+            return;
+        }
+        // each point stops as short as its neighbors do, so the step from a short point to a full one lies past the
+        // end of the facing side and not across its corner
+        points.forEach(([x, y], j) => {
+            const room = Math.min(...points.slice(Math.max(0, j - 1), j + 2).map(([, , near]) => near));
+            distances.forEach((distance, k) => {
+                const out = Math.min(distance, room);
+                edges[k].push([x + nx * out, y + ny * out]);
+            });
+        });
+    };
 
     outline.forEach(([x, y], i) => {
         const [px, py] = outline[(i + count - 1) % count];
@@ -894,7 +1599,9 @@ export function mitredEdges(outline: readonly Point2[], distances: readonly numb
         const convex = (x - px) * (ny - y) - (y - py) * (nx - x) > 0;
 
         if (!convex || along < 1e-9 || 2 / along <= MITRE_LIMIT) {
-            distances.forEach((distance, k) => edges[k].push(offsetCorner(x, y, [ax, ay], [bx, by], distance)));
+            const room = along < 1e-9 ? Infinity : clearance(outline, x, y, (ax + bx) / along, (ay + by) / along, i);
+            distances.forEach((distance, k) => edges[k].push(offsetCorner(x, y, [ax, ay], [bx, by], distance, room)));
+            alongSide(i);
             return;
         }
 
@@ -907,9 +1614,55 @@ export function mitredEdges(outline: readonly Point2[], distances: readonly numb
             return [x + reach * mx - t * my, y + reach * my + t * mx];
         };
         distances.forEach((distance, k) => edges[k].push(cut([ax, ay], distance), cut([bx, by], distance)));
+        alongSide(i);
     });
 
     return edges;
+}
+
+/**
+ * How far a ray runs before it meets a side of an outline: where two sides face each other across a notch narrower
+ * than a ring (a figure's armpits, the gap between its legs), each side's ring stops at the facing side, so the two
+ * fill the notch and neither crosses it onto the fill beyond (issue #10409).
+ * @param outline - The closed outline.
+ * @param x - Where the ray starts, x, on the outline.
+ * @param y - Where it starts, y.
+ * @param dx - The ray's unit direction, x.
+ * @param dy - The ray's unit direction, y.
+ * @param from - The corner the ray starts at, or the side it starts on: the sides it starts on are skipped.
+ * @param onSide - True when the ray starts on side `from`, between its corners, rather than at corner `from`.
+ * @returns The distance to the nearest side it meets, or Infinity when it meets none.
+ */
+function clearance(
+    outline: readonly Point2[],
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+    from: number,
+    onSide = false,
+): number {
+    const count = outline.length;
+    let nearest = Infinity;
+    for (let k = 0; k < count; k++) {
+        if (k === from || (!onSide && (k + 1) % count === from)) {
+            continue;
+        }
+        const [ax, ay] = outline[k];
+        const [bx, by] = outline[(k + 1) % count];
+        const [ex, ey] = [bx - ax, by - ay];
+        const denom = dx * ey - dy * ex;
+        if (denom === 0) {
+            continue;
+        }
+        // (x, y) + t d = a + s e
+        const t = ((ax - x) * ey - (ay - y) * ex) / denom;
+        const s = ((ax - x) * dy - (ay - y) * dx) / denom;
+        if (s >= 0 && s <= 1 && t > 1e-9 && t < nearest) {
+            nearest = t;
+        }
+    }
+    return nearest;
 }
 
 /**
@@ -920,9 +1673,10 @@ export function mitredEdges(outline: readonly Point2[], distances: readonly numb
  * @param a - The outward unit normal of the side before it.
  * @param b - The outward unit normal of the side after it.
  * @param distance - How far out.
+ * @param room - How far it may move at most ({@link clearance}).
  * @returns The moved corner.
  */
-function offsetCorner(x: number, y: number, a: Point2, b: Point2, distance: number): Point2 {
+function offsetCorner(x: number, y: number, a: Point2, b: Point2, distance: number, room = Infinity): Point2 {
     const [mx, my] = [a[0] + b[0], a[1] + b[1]];
     const along = Math.hypot(mx, my);
 
@@ -931,7 +1685,7 @@ function offsetCorner(x: number, y: number, a: Point2, b: Point2, distance: numb
     }
 
     // The mitre's length is distance / cos(half the turn) = 2 * distance / |a + b|.
-    const length = Math.min((2 * distance) / along, distance * MITRE_LIMIT);
+    const length = Math.min((2 * distance) / along, distance * MITRE_LIMIT, room);
 
     return [x + (mx / along) * length, y + (my / along) * length];
 }
@@ -961,6 +1715,22 @@ const PATTERNS: Readonly<Record<string, readonly number[] | undefined>> = {
 };
 
 /**
+ * The shortest one border width of a pattern ({@link PATTERNS}) is drawn, in screen pixels: a hairline dashed border
+ * keeps dashes three pixels long and gaps two, and a dotted one dots of a pixel, where three widths of a half-pixel
+ * line would draw dashes too short to tell from dots. A border at least this wide is drawn as its width gives.
+ */
+export const PATTERN_UNIT_FLOOR_PX = 1;
+
+/**
+ * Whether a border style is cut into dashes or dots ({@link PATTERNS}), so its pattern has a floor on screen.
+ * @param style - The border's line style.
+ * @returns True for dashed, dotted and dash-dot.
+ */
+export function isPatternedBorder(style: string | undefined): boolean {
+    return style !== undefined && PATTERNS[style] !== undefined;
+}
+
+/**
  * The pieces a node border is drawn as: one closed ring for a solid border, two thin rings for a
  * double one, and a ring cut into dashes or dots along its length for the patterned styles.
  *
@@ -971,9 +1741,17 @@ const PATTERNS: Readonly<Record<string, readonly number[] | undefined>> = {
  *   the strokes {@link strokedRing} draws (zigzag, sine wave, slashes, arrows).
  * @param wave - A zigzag's or sine wave's swing and period, in the units of `width`; given, the wave
  *   is drawn with them and `width` is the thickness of its line ({@link wavedRing}).
+ * @param dashUnit - The shortest one width of a dashed, dotted or dash-dot pattern is drawn, in the units of `width`
+ *   ({@link PATTERN_UNIT_FLOOR_PX} on screen): a thinner border's dashes and gaps are measured in it instead.
  * @returns The pieces.
  */
-export function borderRing(outline: readonly Point2[], width: number, style: string, wave?: WaveShape): RingPiece[] {
+export function borderRing(
+    outline: readonly Point2[],
+    width: number,
+    style: string,
+    wave?: WaveShape,
+    dashUnit = 0,
+): RingPiece[] {
     const waved = wave === undefined ? null : wavedRing(outline, width, style, wave);
     if (waved !== null) {
         return waved;
@@ -1008,20 +1786,63 @@ export function borderRing(outline: readonly Point2[], width: number, style: str
     return cutIntoDashes(
         inner,
         outer,
-        pattern.map((length) => length * width),
+        pattern.map((length) => length * Math.max(width, dashUnit)),
     );
 }
 
 /**
- * Cut a closed ring into dashes along its inner edge, fitting a whole number of pattern periods so
- * the pattern meets itself where it closes.
+ * The pieces of a border drawn as the band between two given edges, point for point (a border inside a flat shape:
+ * from its drawn-in fill out to its own outline), for the styles that are a band cut along its length: solid,
+ * double and the dashed patterns. Grown out from the fill instead, a corner the fill closed up came back sharp, past a
+ * rounded shape's outline, and a star's fill closed to a sliver grew back as a blob (issue #10408).
+ * @param inner - The band's inner edge, counter-clockwise.
+ * @param outer - Its outer edge, point for point.
+ * @param style - Its line style.
+ * @param width - How wide the border is, for its dashes' lengths.
+ * @param dashUnit - The shortest one width of a dashed pattern is drawn ({@link borderRing}).
+ * @returns The pieces, or null for a style drawn along a path rather than cut from a band (a stroke, a wave).
+ */
+export function bandRing(
+    inner: readonly Point2[],
+    outer: readonly Point2[],
+    style: string,
+    width: number,
+    dashUnit = 0,
+): RingPiece[] | null {
+    const between = (f: number): Point2[] =>
+        inner.map(([x, y], i): Point2 => [x + (outer[i][0] - x) * f, y + (outer[i][1] - y) * f]);
+    if (style === "solid") {
+        return [{ inner: [...inner], outer: [...outer], closed: true }];
+    }
+    if (style === "double") {
+        return [
+            { inner: [...inner], outer: between(1 / 3), closed: true },
+            { inner: between(2 / 3), outer: [...outer], closed: true },
+        ];
+    }
+    const pattern = PATTERNS[style];
+
+    return pattern === undefined
+        ? null
+        : cutIntoDashes(
+              inner,
+              outer,
+              pattern.map((length) => length * Math.max(width, dashUnit)),
+          );
+}
+
+/**
+ * Cut a closed ring into dashes along the middle of its band, fitting a whole number of pattern
+ * periods so the pattern meets itself where it closes. Measured along the middle, as a stroked
+ * outline's dashes are, a dot on a tight bend is as long as one elsewhere; measured along the inner
+ * edge it would fan out to twice that on its outer edge.
  * @param inner - The ring's inner edge.
  * @param outer - Its outer edge, point for point.
  * @param pattern - Each dash's length and the gap after it, in turn, before fitting.
  * @returns One open piece per dash.
  */
 function cutIntoDashes(inner: readonly Point2[], outer: readonly Point2[], pattern: readonly number[]): RingPiece[] {
-    const lengths = cumulativeLengths(inner);
+    const lengths = cumulativeLengths(inner.map(([x, y], i): Point2 => [(x + outer[i][0]) / 2, (y + outer[i][1]) / 2]));
     const perimeter = lengths.at(-1) ?? 0;
     const unfitted = pattern.reduce((sum, length) => sum + length, 0);
     const periods = Math.max(1, Math.round(perimeter / unfitted));
@@ -1056,10 +1877,11 @@ function cumulativeLengths(outline: readonly Point2[]): number[] {
 }
 
 /**
- * One stretch of a ring, between two distances along its inner edge.
+ * One stretch of a ring, between two distances along it.
  * @param inner - The ring's inner edge.
  * @param outer - Its outer edge, point for point.
- * @param lengths - {@link cumulativeLengths} of the inner edge.
+ * @param lengths - {@link cumulativeLengths} of the line the distances are measured along, point for point with
+ *   the edges.
  * @param from - Where the stretch starts.
  * @param to - Where it ends.
  * @returns The stretch, as an open piece.
@@ -1081,7 +1903,7 @@ function slice(
         return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
     };
     // each corner the stretch passes is taken by its index, not by its distance: a corner cut square (`mitredEdges`)
-    // is two points at one distance along the inner edge, and both of its outer points belong in the stretch, also
+    // is two points at one place on the inner edge, and both of its outer points belong in the stretch, also
     // when the stretch starts or ends on that corner (a dash from the start of an outline that starts at a sharp tip)
     const corners = lengths.map((length, i) => ({ length, i })).filter(({ length }) => length >= from && length <= to);
     const edgeOf = (edge: readonly Point2[]): Point2[] => [
@@ -1443,15 +2265,17 @@ function wavedRing(outline: readonly Point2[], width: number, style: string, wav
 }
 
 /**
- * A ring of Cytoscape desktop's contiguous arrows round the ring's middle: one every three widths, each a bar three
- * widths long and one thick with a chevron on it, two widths to either side, pointing along the outline
- * (`ContiguousArrowStroke`), laid straight along the outline's direction where it starts.
+ * A ring of Cytoscape desktop's contiguous arrows round the ring's middle (`ContiguousArrowStroke`), scaled so the
+ * chevron's arms reach the band's two edges and no further (issue #10705): Cytoscape's arms reach two of its stroke
+ * widths either side, so its stroke is a quarter of the band here. One every three strokes, each a bar three strokes
+ * long and one thick with a chevron on it, pointing along the outline, laid straight along the outline's direction
+ * where it starts.
  * @param middle - The ring's middle, counter-clockwise.
  * @param width - The border's width.
  * @returns The pieces.
  */
 function arrowChainRing(middle: readonly Point2[], width: number): RingPiece[] {
-    const w = width;
+    const w = width / 4;
     const arrow: RingPiece[] = [
         {
             inner: [
@@ -1523,4 +2347,79 @@ export function piecesThickness(pieces: readonly RingPiece[]): number {
     }
 
     return edges > 0 ? (2 * area) / edges : 0;
+}
+
+/**
+ * A closed outline with each side no longer than a length replaced by one point at its middle.
+ * @param outline - The outline.
+ * @param length - The longest side joined.
+ * @returns The outline, its short sides joined; the outline itself when joining would leave fewer than three points.
+ */
+function joinShortSides(outline: readonly Point2[], length: number): Point2[] {
+    const short = (a: Point2, b: Point2): boolean => Math.hypot(b[0] - a[0], b[1] - a[1]) <= length;
+    const middle = (a: Point2, b: Point2): Point2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const out: Point2[] = [];
+    let firstJoined = false;
+    for (let n = 0; n < outline.length; n++) {
+        const [a, b] = [outline[n], outline[(n + 1) % outline.length]];
+        if (n + 1 < outline.length && short(a, b)) {
+            out.push(middle(a, b));
+            firstJoined ||= n === 0;
+            n++;
+        } else if (n + 1 === outline.length && !firstJoined && short(a, b)) {
+            // the side that closes the outline: its middle takes the first point's place
+            out[0] = middle(a, b);
+        } else {
+            out.push(a);
+        }
+    }
+    return out.length < 3 ? [...outline] : out;
+}
+
+/**
+ * A closed outline with the points that lie within a distance of the line through the points kept either side of
+ * them left out (Douglas and Peucker), so a line traced along grid cells is drawn straight where the shape is.
+ * @param outline - The outline.
+ * @param tolerance - How far a point may lie off the line and still be left out.
+ * @returns The points kept, in order.
+ */
+function simplify(outline: readonly Point2[], tolerance: number): Point2[] {
+    if (outline.length < 4) {
+        return [...outline];
+    }
+    const keep = new Uint8Array(outline.length);
+    const split = (a: number, b: number): void => {
+        const [[ax, ay], [bx, by]] = [outline[a], outline[b % outline.length]];
+        const length = Math.hypot(bx - ax, by - ay);
+        let [far, at] = [0, -1];
+        for (let n = a + 1; n < b; n++) {
+            const [x, y] = outline[n];
+            const off =
+                length === 0
+                    ? Math.hypot(x - ax, y - ay)
+                    : Math.abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / length;
+            if (off > far) {
+                [far, at] = [off, n];
+            }
+        }
+        if (far > tolerance) {
+            keep[at] = 1;
+            split(a, at);
+            split(at, b);
+        }
+    };
+    // closed: split at the first point and the point furthest from it
+    const [x0, y0] = outline[0];
+    let half = 1;
+    outline.forEach(([x, y], n) => {
+        const [hx, hy] = outline[half];
+        if (Math.hypot(x - x0, y - y0) > Math.hypot(hx - x0, hy - y0)) {
+            half = n;
+        }
+    });
+    keep[0] = 1;
+    keep[half] = 1;
+    split(0, half);
+    split(half, outline.length);
+    return outline.filter((_, n) => keep[n] === 1);
 }

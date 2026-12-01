@@ -304,6 +304,12 @@ export const NodeStyle = z.strictObject({
              */
             drawOrder: z.number().min(0).max(100).optional(),
             /**
+             * Draw the node after the rest of the graph, in front of every edge and every node
+             * without it, in 2D and 3D views alike; nodes with it are drawn among themselves by
+             * depth. Unset or false, the node is drawn by depth with the rest.
+             */
+            onTop: z.boolean().optional(),
+            /**
              * A round-rectangle's largest corner radius, in the units of `size`. Unset, the
              * corners are a quarter of the shorter side; set, they are never larger than that.
              * The round-* polygons' corners are a tenth of the shorter side, never larger than it.
@@ -808,6 +814,12 @@ export const NodeStyle = z.strictObject({
         .strictObject({
             /** The chart drawn: "bar" (the default), "stacked-bar", "line", "box" or "cells". */
             kind: z.enum(["bar", "stacked-bar", "line", "box", "cells"]).optional(),
+            /**
+             * "over" (the default) draws the chart over the node's shape; "replace" draws it in place of the shape:
+             * the node's body becomes a rectangle the chart's box in size, at the node's center, which its border,
+             * halo and edge ends follow, filled in the node's color under the chart.
+             */
+            place: z.enum(["over", "replace"]).optional(),
             /** The values, as numbers separated by spaces; a box chart's are its five whisker and quartile values. */
             values: z.string().optional(),
             /** CSS colors separated by spaces: item i in color i, and the last color for the rest. */

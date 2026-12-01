@@ -80,7 +80,7 @@ async function runLayer(
 async function openValues(store: WorkspaceStore, rowId: string): Promise<HTMLElement> {
     store.set({ inspected: { kind: "layer-row", id: rowId } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await userEvent.click(await within(inspector).findByRole("tab", { name: "Values" }));
+    await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
     return inspector;
 }
 
@@ -142,7 +142,7 @@ describe("a layer row's Values tab on the real element", () => {
         }
         const more = within(section).queryByRole("button", { name: /^\d+ more$/ });
         if (more !== null) {
-            await userEvent.click(more);
+            await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^\d+ more$/ }));
         }
         const rows = await waitFor(() => {
             const found = [...section.querySelectorAll<HTMLElement>("[data-testid=data-row-button]")];
@@ -168,7 +168,7 @@ describe("a layer row's Values tab on the real element", () => {
         assert.isDefined(folder, "Run makes a Louvain folder");
         store.set({ inspected: { kind: "folder-row", id: folder?.id ?? "" } });
         const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(await within(inspector).findByRole("tab", { name: "Values" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
         const header = await within(inspector).findByText("Groups, largest first");
         const section = header.closest<HTMLElement>("[role=group]");
         if (section === null) {
@@ -176,7 +176,7 @@ describe("a layer row's Values tab on the real element", () => {
         }
         const more = within(section).queryByRole("button", { name: /^\d+ more$/ });
         if (more !== null) {
-            await userEvent.click(more);
+            await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^\d+ more$/ }));
         }
         const groups = session.runs.get(runId)?.result?.groups() ?? [];
         const rows = await waitFor(() => {
@@ -280,7 +280,7 @@ describe("a layer row's Values tab on the real element", () => {
         const shows = await within(inspector).findByRole("group", { name: "Where its look shows" });
         const { matched } = session.styles.counts(base.id);
         assert.match(statValue(shows, "Node color"), new RegExp(`^on 0 of ${formatNumber(matched)} nodes?$`));
-        await userEvent.click(within(shows).getByText("Covered by Top blue"));
+        await userEvent.click(page.elementLocator(shows).getByText("Covered by Top blue", { exact: true }));
         await waitFor(() => {
             assert.equal(session.selection.nodes.length, matched);
         });
@@ -330,7 +330,7 @@ describe("a layer row's Values tab on the real element", () => {
         const inspector = await openValues(store, listed.row ?? listed.id);
         const members = await within(inspector).findByRole("group", { name: "Members" });
         assert.lengthOf(members.querySelectorAll("[data-testid=data-row-button]"), 8);
-        await userEvent.click(within(members).getByRole("button", { name: "2 more" }));
+        await userEvent.click(page.elementLocator(members).getByRole("button", { name: "2 more", exact: true }));
         await waitFor(() => {
             assert.lengthOf(members.querySelectorAll("[data-testid=data-row-button]"), 10);
         });
@@ -425,7 +425,7 @@ describe("a layer row's Values tab on the real element", () => {
 
         store.set({ inspected: { kind: "folder-row", id: folder.id } });
         let inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(await within(inspector).findByRole("tab", { name: "Values" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
         const reads = await within(inspector).findByRole("group", { name: "Values read" });
         const values = [...reads.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent);
         assert.isNotEmpty(values);
@@ -433,7 +433,7 @@ describe("a layer row's Values tab on the real element", () => {
 
         store.set({ inspected: { kind: "folder-row", id: empty.id } });
         inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(await within(inspector).findByRole("tab", { name: "Values" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
         await within(inspector).findByText("Its layers read no values");
     });
     it("a color drawn in steps lists each step's count, and a run changed since reads Out of date", async () => {
@@ -526,7 +526,7 @@ describe("a layer row's Values tab on the real element", () => {
         await session.styles.settled();
         store.set({ inspected: { kind: "folder-row", id: outer.id } });
         const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(await within(inspector).findByRole("tab", { name: "Values" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
         const reads = await within(inspector).findByRole("group", { name: "Values read" });
         const values = [...reads.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent);
         assert.deepEqual(values, [findName(session, layer.row ?? layer.id)]);
@@ -537,7 +537,7 @@ describe("a layer row's Values tab on the real element", () => {
         const values = async (): Promise<HTMLElement> => {
             store.set({ inspected: { kind: "everything-row" } });
             const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-            await userEvent.click(await within(inspector).findByRole("tab", { name: "Values" }));
+            await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
             return inspector;
         };
         const matched = async (inspector: HTMLElement): Promise<(string | null)[]> => {
@@ -578,6 +578,137 @@ describe("a layer row's Values tab on the real element", () => {
         assert.isDefined(fresh, "the rerun noted a new group");
         const inspector = await openValues(store, layer.row ?? layer.id);
         await within(inspector).findByText(/ is new since the last run$/);
+    });
+
+    it("a rerun after a whole group's characters leave says the group is gone", async () => {
+        const { session, store } = await open();
+        const { runId, layer } = await runLayer(session, "louvain");
+        const run = session.runs.get(runId);
+        const field = run?.fields.find((f) => f.measurement === "categorical")?.name ?? "";
+        const smallest = run?.result?.groups()?.at(-1)?.group;
+        assert.isDefined(smallest, "louvain finds groups");
+        const leaving = (run?.result?.ranking(field) ?? [])
+            .filter((entry) => entry.value === smallest)
+            .map((entry) => entry.id);
+        assert.isNotEmpty(leaving);
+        await session.data.removeNodes(leaving);
+        await session.runs.start("louvain", {}, { as: runId });
+        await session.styles.settled();
+        const gone = (session.styles.get(layer.id)?.unmatched ?? []).find((u) => u.code === "group.gone");
+        assert.isDefined(gone, "the rerun noted a gone group");
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        await within(inspector).findByText(/ is gone since the last run/);
+    });
+
+    it("a row painting nodes and edges covers both, and says where each part's color shows", async () => {
+        const { session, store } = await open();
+        const row = await session.styles.addRow({
+            name: "Both orange",
+            target: "both",
+            selector: { match: "everything" },
+            set: { color: "#ff8800" },
+        });
+        await session.styles.settled();
+        assert.isDefined(row.node);
+        assert.isDefined(row.edge);
+        const nodes = session.styles.counts(row.node ?? "");
+        const edges = session.styles.counts(row.edge ?? "");
+        const inspector = await openValues(store, row.id);
+        const covers = await within(inspector).findByRole("group", { name: "Covers" });
+        assert.equal(statValue(covers, "Matched nodes"), formatNumber(nodes.matched));
+        assert.equal(statValue(covers, "Matched edges"), formatNumber(edges.matched));
+        const shows = within(inspector).getByRole("group", { name: "Where its look shows" });
+        assert.match(
+            statValue(shows, "Edge color"),
+            new RegExp(
+                `^on ${formatNumber(edges.painted["edge.color"] ?? 0)} of ${formatNumber(edges.matched)} edges?$`,
+            ),
+        );
+    });
+
+    it("a look covered by four layers names the top three, then the one more", async () => {
+        const { session, store } = await open();
+        const base = await session.styles.add({
+            name: "Base",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#ff0000" },
+        });
+        // Each cover wins on nodes of its own, so all four count as covering.
+        const ids = session.data.nodes().map((node) => node.id);
+        for (const [i, name] of ["One", "Two", "Three", "Four"].entries()) {
+            await session.styles.add({
+                name,
+                target: "node",
+                selector: { match: "ids", nodes: ids.slice(i * 2, i * 2 + 2) },
+                set: { "node.color": "#0000ff" },
+            });
+        }
+        await session.styles.settled();
+        const covers = session.styles.counts(base.id).covers["node.color"];
+        assert.equal(covers?.more, 1);
+        const inspector = await openValues(store, base.row ?? base.id);
+        const shows = await within(inspector).findByRole("group", { name: "Where its look shows" });
+        assert.lengthOf(within(shows).getAllByText(/^Covered by /), covers?.layers.length ?? 0);
+        assert.isNotNull(within(shows).getByText("1 more layer"));
+    });
+
+    it("an edge category column lists its groups, and a group's row selects its edges", async () => {
+        const { session, store } = await open();
+        const edges = session.data.edges();
+        await session.data.updateEdges(
+            edges.map((edge, i) => ({ id: edge.id, values: { kind: i < 10 ? "rare" : "common" } })),
+        );
+        const layer = await session.styles.add({
+            name: "By kind",
+            target: "edge",
+            selector: { match: "everything" },
+            encode: { "edge.color": { by: "data.kind", scale: "ordinal", palette: "okabe-ito" } },
+        });
+        await session.styles.settled();
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        const header = await within(inspector).findByText("Groups, largest first");
+        const section = header.closest<HTMLElement>("[role=group]");
+        if (section === null) {
+            throw new Error("the groups have no section");
+        }
+        const reads = within(inspector).getByRole("group", { name: "Values read" });
+        const name = reads.querySelector(".cm-data-row-name")?.textContent ?? "";
+        assert.equal(statValue(reads, name), "Data");
+        const rows = new Map(
+            [...section.querySelectorAll<HTMLElement>("[data-testid=data-row-button]")].map((row) => [
+                row.querySelector(".cm-data-row-name")?.textContent,
+                row,
+            ]),
+        );
+        const value = (name: string): string | undefined =>
+            rows.get(name)?.querySelector("[data-testid=data-row-value]")?.textContent ?? undefined;
+        assert.equal(value("rare"), "10");
+        assert.equal(value("common"), String(edges.length - 10));
+        const rare = rows.get("rare");
+        if (rare === undefined) {
+            throw new Error("no rare row");
+        }
+        await userEvent.click(rare);
+        await waitFor(() => {
+            assert.lengthOf(session.selection.edges, 10, "the rare edges are selected");
+        });
+    });
+
+    it("Selected's Now counts selected edges with no node list", async () => {
+        const { session, store } = await open();
+        await session.config.set({ startingRows: true, editableBase: true });
+        await session.styles.settled();
+        const [a, b] = session.data.edges().map((edge) => edge.id);
+        await session.selection.apply({ edges: [a, b] });
+        const selected = session.styles
+            .list()
+            .find((l) => l.selector.match === "state" && l.selector.state === "selected" && l.target === "node");
+        assert.isDefined(selected, "the starting Selected layer");
+        const inspector = await openValues(store, selected?.row ?? selected?.id ?? "");
+        const now = await within(inspector).findByRole("group", { name: "Now" });
+        assert.equal(statValue(now, "Edges"), "2");
+        assert.isNull(within(now).queryByText(/^\d+ nodes?$/));
     });
 });
 

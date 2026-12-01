@@ -20,7 +20,11 @@
 //   import-scan [<free-queue.json>]        replaces the proposed groups with the free-queue scan's jobs
 //   start <group> <branch> | ready <group> <sha> | freeze <group> <pr> | close <group> --merged|--unmerged
 //   release <group> <n> --why <reason>     a member that turned out not to belong (never routed back there)
-//   wait <n> --on <group|branch|#pr> [--x9 <sha>] --why <reason>
+//   wait <n> --on <group|branch|#pr> [--x9 <sha>] [--due <ISO time>] --why <reason>
+//                                          --due: past it the wait no longer holds the issue and check --fix ends it;
+//                                          on a live wait with the same target, --due sets its due time and why
+//   wait <n> --on <target> --end --why <reason>
+//                                          ends a live wait (one nothing else will end)
 //   archive                                moves groups closed or dissolved over 7 days ago to groups-archive.jsonl
 //   compact                                archive, plus drops stale proposals, settled waits and old history
 //   check [--fix] [--json]                 drift against GitHub: markers, labels, pull request states
@@ -29,6 +33,8 @@
 //                                          families of ready, unopened branches that may be merged into one new
 //                                          branch from master and opened as one pull request
 //   metrics [--append] [--json]            throughput and guardrails over the last 7 days
+//   folds-only <class> --issue <n> | --end the class's jobs hold only a lead and its T1 folds until issue <n> (its
+//                                          second guardrail breach in a week) closes; check --fix ends it then
 //   idle [--json]                          whether the issue-round session sits idle while jobs are startable
 //                                          (exit 1 when it does: start jobs); writes idle.json beside the ledger
 //
@@ -50,7 +56,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
+    blockHolds,
     claimsCommand,
+    describe,
     fetchOpen,
     gh,
     ghAllowed,
@@ -70,9 +78,13 @@ const REPO = "graphty-org/graphty-monorepo";
 const defaultLedger = () => join(roundDir(), "groups.json");
 
 // The cap of a source group; docs and tests groups carry more (CAPS). Set from the 2026-11-16 measurement of
-// first-run failures per class (design/ci/issue-grouping.md section 1, "Size cap").
-export const MAX_ISSUES = 5;
-export const MAX_POINTS = 8;
+// first-run failures per class, lowered 2026-11-29 (#10646) and 2026-11-30 (#10795) on guardrail breaches
+// (design/ci/issue-grouping.md section 1, "Size cap").
+export const MAX_ISSUES = 2;
+export const MAX_POINTS = 3;
+// When each class's cap last changed: its guardrails count only pull requests opened since, so a cap is judged on
+// its own data and a 7-day window of the old cap cannot breach again after the fix (#10795).
+export const CAP_SINCE = { source: "2026-11-30T08:36:00Z" };
 /** Risk classes, least risky first. A group's class is its riskiest member's. */
 export const CLASSES = ["docs", "tests", "source"];
 export const CAPS = {
@@ -110,7 +122,7 @@ export class Refused extends Error {}
  * A ledger with no groups.
  * @returns the ledger
  */
-export const emptyLedger = () => ({ builtAt: null, scannedAt: null, groups: [], waits: [] });
+export const emptyLedger = () => ({ builtAt: null, scannedAt: null, groups: [], waits: [], foldsOnly: {} });
 
 /**
  * The ledger at a path. A missing file is an empty ledger; a file that does not parse is an error, never "no groups".
@@ -128,6 +140,7 @@ export function readLedger(path) {
     const ledger = JSON.parse(text);
     if (!Array.isArray(ledger.groups)) throw new Error(`${path} has no groups list`);
     ledger.waits ??= [];
+    ledger.foldsOnly ??= {};
     return ledger;
 }
 
@@ -514,6 +527,9 @@ const refuseExcluded = (n, facts, suffix = "") => {
 };
 
 const liveWaits = (ledger) => ledger.waits.filter((w) => !w.ended && !w.expired);
+// A wait with a due time stops holding its issue once the time passes (2026-11-18: waits for "a recurrence" or "a
+// measurement" held critical and high issues for days with nothing ever ending them).
+const pastDue = (w, now) => Boolean(w.due) && Date.parse(w.due) <= now;
 
 /**
  * Routes an issue (design section "Routing a new issue"). With no target, or a closed or dissolved one, it starts a
@@ -796,20 +812,33 @@ export function release(ledger, id, n, why, now) {
 }
 
 /**
- * Records that an issue waits on another branch or pull request (rubric X6, X8 or X9).
+ * Records that an issue waits on another branch or pull request (rubric X6, X8 or X9). On a live wait with the same
+ * issue and target, a due time updates that wait's due time and why; `end` ends it instead.
  * @param ledger the ledger
- * @param spec `{ n, on, x9, why, now }`
+ * @param spec `{ n, on, x9, why, now, due, end }`
  * @returns one line
  */
 export function addWait(ledger, spec) {
-    const { n, on, x9, why, now } = spec;
+    const { n, on, x9, why, now, due, end } = spec;
     if (!on) throw new Refused("--on is required");
     if (!why?.trim()) throw new Refused("--why is required");
+    if (due !== undefined && Number.isNaN(Date.parse(due))) throw new Refused(`--due ${due} is not a time`);
     const test = x9 ? `X9 ${x9}` : "X6";
     const at = new Date(now).toISOString();
-    if (liveWaits(ledger).some((w) => w.issue === n && w.on === on)) return `#${n} already waits on ${on}`;
-    ledger.waits.push({ issue: n, on, test, since: at, why, ended: null, expired: null });
-    return `#${n} waits on ${on} (${test})`;
+    const live = liveWaits(ledger).find((w) => w.issue === n && w.on === on);
+    if (end) {
+        if (!live) throw new Refused(`#${n} has no live wait on ${on}`);
+        live.ended = `${at} ${why}`;
+        return `#${n} no longer waits on ${on}`;
+    }
+    if (live && due) {
+        Object.assign(live, { due, why });
+        return `#${n} waits on ${on} until ${due}`;
+    }
+    if (live) return `#${n} already waits on ${on}`;
+    ledger.waits.push({ issue: n, on, test, since: at, why, ...(due ? { due } : {}), ended: null, expired: null });
+    const until = due ? ` until ${due}` : "";
+    return `#${n} waits on ${on} (${test})${until}`;
 }
 
 /**
@@ -854,17 +883,27 @@ export function compact(ledger, now) {
  * @param scan the parsed free-queue.json: `{ builtAt, jobs: [{ issues, files, why, members?: [{ n, test, with,
  *   class, why, points }] }] }`
  * @param now ms
- * @returns `{ groups, issues, unreasoned }` counts
+ * @returns `{ groups, issues, unreasoned, waiting }`: counts, and the scanned issues left out for a live wait
  */
 export function importScan(ledger, scan, now) {
     if (!Array.isArray(scan?.jobs)) throw new Refused("the scan has no jobs list");
     const keep = ledger.groups.filter((g) => g.state !== "proposed" || g.after);
     const taken = new Set(keep.filter((g) => isLive(g)).flatMap((g) => g.members.map((m) => m.n)));
-    for (const w of liveWaits(ledger)) taken.add(w.issue);
+    const waiting = new Set(liveWaits(ledger).map((w) => w.issue));
+    for (const n of waiting) taken.add(n);
     ledger.groups = keep;
-    const counts = { groups: 0, issues: 0, unreasoned: 0 };
+    const scanned = new Set(scan.jobs.flatMap((j) => j.issues ?? []));
+    const counts = { groups: 0, issues: 0, unreasoned: 0, waiting: [...waiting].filter((n) => scanned.has(n)) };
     for (const job of scan.jobs) importJob(ledger, job, taken, now, counts);
-    ledger.blocked = Array.isArray(scan.blocked) ? scan.blocked : [];
+    // A block blocked again keeps its earlier due time while that is still ahead, so a scan that writes "now + N"
+    // each time cannot push it on
+    const dueBefore = new Map(
+        (ledger.blocked ?? []).filter((b) => blockHolds(b, now) && b.due).map((b) => [b.issue, b.due]),
+    );
+    ledger.blocked = (Array.isArray(scan.blocked) ? scan.blocked : []).map((b) => {
+        const old = dueBefore.get(b.issue);
+        return old && b.due && Date.parse(old) < Date.parse(b.due) ? { ...b, due: old } : b;
+    });
     ledger.scannedAt = scan.builtAt ?? new Date(now).toISOString();
     return counts;
 }
@@ -993,14 +1032,31 @@ const reviewable = (members, everyMemberReviewed = EVERY_MEMBER_REVIEWED) => {
 // Issues no job may take now: members of started, ready, frozen and held groups, of follow-up groups whose base is
 // still live, members recorded under an exclusion (a test starting with X: owner-only, tracker, unmerged cause), and
 // issues with a live wait.
-const busyIssues = (ledger) => {
-    const busy = new Set(liveWaits(ledger).map((w) => w.issue));
+const busyIssues = (ledger, now) => {
+    const busy = new Set(
+        liveWaits(ledger)
+            .filter((w) => !pastDue(w, now))
+            .map((w) => w.issue),
+    );
     for (const g of ledger.groups.filter((x) => isLive(x))) {
         const base = g.after && ledger.groups.find((x) => x.id === g.after);
         const blocked = g.state !== "proposed" || g.held || (base && isLive(base));
         for (const m of g.members) if (blocked || /^X/.test(m.test)) busy.add(m.n);
     }
     return busy;
+};
+
+// A class with a second guardrail breach in a week groups only by T1 folds until its issue closes: its jobs split
+// as they would before every member was reviewed.
+const splitRule = (ledger, g, options) => {
+    const cls = groupClass(g);
+    const until = ledger.foldsOnly?.[cls];
+    return {
+        everyMemberReviewed: (options.everyMemberReviewed ?? EVERY_MEMBER_REVIEWED) && !until,
+        splitWhy: until
+            ? "split: " + cls + " groups only by T1 folds until #" + until + " closes"
+            : "split until every member is reviewed",
+    };
 };
 
 /**
@@ -1019,14 +1075,21 @@ const busyIssues = (ledger) => {
  * `inherited` marker (it waits on master's fix). Every one is listed and counted as startable: how many start this
  * round is the round's start rate, never this list (#9136: capping the list at half the free test slots hid 35 of
  * 36 red pull requests whenever the slots were busy, and idle read the queue as drained).
- * @param options `{ everyMemberReviewed, claims, isAncestor }`: the claims sweep's claims (state.json), git
- *   ancestry on origin/master
- * @returns `{ jobs, rescan, stale }`
+ * Jobs no agent can start go in `held` with their reason, listed by jobLines but never counted as startable (#9710):
+ * `open` for a group whose every member has a live wait, `fix-red` for a pull request failing only owner-only checks
+ * (PR Integrity) or whose newest marker is `owner-review`.
+ * @param options `{ everyMemberReviewed, claims, isAncestor, urgent, diff }`: the claims sweep's claims (state.json), git
+ *   ancestry on origin/master, the open critical and high issue numbers, in progress or not (default: those of q),
+ *   and `(branch) => files` its diff against origin/master: an `open` job touching `ledger.redLane` (check --fix reads
+ *   it) is held, as the subagent rules hold it until the red full run clears (#10758)
+ * @returns `{ jobs, held, rescan, stale, unjustified, openEnded }`, unjustified the critical and high issues the scan
+ *   blocked with no `due` time and none of the reasons in JUSTIFIED_BLOCK, openEnded the critical and high issues a
+ *   live wait with no `due` time holds
  */
 export function ledgerJobs(ledger, q, now, options = {}) {
     const pos = new Map(q.map((i, k) => [i.number, k]));
     const byNumber = new Map(q.map((i) => [i.number, i]));
-    const busy = busyIssues(ledger);
+    const busy = busyIssues(ledger, now);
     const seen = new Set();
     const out = [];
     for (const g of ledger.groups.filter((x) => x.state === "proposed")) {
@@ -1035,7 +1098,8 @@ export function ledgerJobs(ledger, q, now, options = {}) {
             .sort((a, b) => pos.get(a.n) - pos.get(b.n));
         if (!members.length) continue;
         for (const m of members) seen.add(m.n);
-        for (const part of reviewable(members, options.everyMemberReviewed)) {
+        const { everyMemberReviewed, splitWhy } = splitRule(ledger, g, options);
+        for (const part of reviewable(members, everyMemberReviewed)) {
             const lead = part[0].n;
             out.push({
                 group: g.id,
@@ -1045,18 +1109,38 @@ export function ledgerJobs(ledger, q, now, options = {}) {
                 tests: part.map((m) => (m.with && m.with !== g.lead ? `${m.test}@${m.with}` : m.test)),
                 class: groupClass(g),
                 files: g.files ?? [],
-                why:
-                    part.length < members.length
-                        ? `${g.why ?? ""} (split until every member is reviewed)`
-                        : (g.why ?? ""),
+                why: part.length < members.length ? `${g.why ?? ""} (${splitWhy})` : (g.why ?? ""),
             });
         }
     }
     const live = liveClaims(options.claims);
-    const blocked = new Set(
-        (ledger.blocked ?? []).filter((b) => blockActive(ledger, b, live, now)).map((b) => b.issue),
+    // a block naming live work (an open pull request, a branch, a claim, a group) lasts while that work does, past its
+    // due time (#10254: #3454's collision with open #8465 passed its due and was offered as unscanned)
+    const holding = (ledger.blocked ?? []).filter(
+        (b) => blockActive(ledger, b, live, now) && (namesLiveWork(b) || blockHolds(b, now)),
     );
-    const free = q.map((i) => i.number).filter((n) => !seen.has(n) && !busy.has(n) && !blocked.has(n));
+    const blocked = new Set(holding.map((b) => b.issue));
+    // an issue with a live wait is not free, scanned or not (#9764: a recorded wait still offered #9768)
+    const waiting = new Set(
+        liveWaits(ledger)
+            .filter((w) => !w.due || Date.parse(w.due) > now)
+            .map((w) => w.issue),
+    );
+    const free = q
+        .map((i) => i.number)
+        .filter((n) => !seen.has(n) && !busy.has(n) && !blocked.has(n) && !waiting.has(n));
+    const unjustified = holding
+        .filter((b) => URGENT.has(byNumber.get(b.issue)?.priority) && !b.due)
+        .filter((b) => !JUSTIFIED_BLOCK.test(b.reason ?? "") && !namesLiveWork(b))
+        .map((b) => b.issue);
+    const urgent = options.urgent ?? new Set(q.filter((i) => URGENT.has(i.priority)).map((i) => i.number));
+    const openEnded = [
+        ...new Set(
+            liveWaits(ledger)
+                .filter((w) => !w.due && urgent.has(w.issue))
+                .map((w) => w.issue),
+        ),
+    ].sort((a, b) => a - b);
     const top = new Set(q.slice(0, 10).map((i) => i.number));
     let rescan = free.filter((n) => top.has(n));
     if (!rescan.length && !out.length && free.length) rescan = [free[0]];
@@ -1076,13 +1160,39 @@ export function ledgerJobs(ledger, q, now, options = {}) {
     const stale =
         Number.isNaN(age) || age > SCAN_STALE_MS ? `the last scan is older than 2 hours (${ledger.scannedAt})` : null;
     out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead));
-    return { jobs: withPipeJobs(out, pipeJobs(ledger, q, now, options, live)), rescan, stale };
+    const pipe = pipeJobs(ledger, q, now, options, live);
+    return {
+        jobs: withPipeJobs(
+            out,
+            pipe.filter((j) => !j.held),
+        ),
+        held: pipe.filter((j) => j.held),
+        rescan,
+        stale,
+        unjustified,
+        openEnded,
+    };
 }
+
+const URGENT = new Set(["critical", "high"]);
+
+// The reasons a critical or high issue may stay blocked with no end time (issue-round step 2): anything else needs a
+// `due` time in the scan, or the round sends the issue a diagnosis job.
+// The scan writes its own forms too (X6/X7/X9 exclusions, trackers, collisions and dependencies naming a pull
+// request, a T-test with an open group). A wait for a recurrence is not here: it needs a `due` like a measurement.
+// ponytail: a named #m is not checked for still being open; the scan is rebuilt from the open pull requests every 2 h
+const JUSTIFIED_BLOCK =
+    /^(owner-only|needs-decision|in flight|X[3-9]\b)|\btracker\b|waits on (armable )?#\d+|collision\b.*#\d+|depends on .*#\d+|\bT\d+ with open group/i;
+
+// A block naming a pull request, branch, claim or group ends when that does (blockActive), so it needs no due time.
+const namesLiveWork = (b) => Boolean(b.prs?.length || b.pr || b.branch || b.claim || b.group);
 
 const PRIORITIES = ["critical", "high", "medium", "low"];
 const prank = (p) => (PRIORITIES.includes(p) ? PRIORITIES.indexOf(p) : PRIORITIES.length);
 const BLOCK_TTL_MS = 2 * HOUR;
 const OPEN_AFTER_MS = 2 * HOUR;
+// Checks only the owner can clear (his code-owner review); a pull request failing only these is no fix-red job.
+const OWNER_CHECKS = new Set(["PR Integrity"]);
 
 // A branch is held only by a claim live from session activity; one live only because a pull request or branch names
 // its issue (byWork) holds the issue, never the branch, so that pull request's fix-red and open jobs still run.
@@ -1128,6 +1238,9 @@ const redJobs = (ledger, prs, q, now, live) => {
         if (!red || now - Date.parse(p.headAt) < RED_PR_IDLE_MS || live.branches.has(p.branch)) continue;
         const attempts = p.markers.filter((m) => m.kind === "fix attempt");
         if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS) || p.markers.at(-1)?.kind === "inherited") continue;
+        // only the owner's code-owner review clears PR Integrity; an owner-review marker says the rest waits on him
+        const ownerOnly =
+            p.mergeable !== "CONFLICTING" && p.failing?.length && p.failing.every((n) => OWNER_CHECKS.has(n));
         const blocks = (ledger.blocked ?? [])
             .filter((b) => (b.prs ?? []).includes(p.number) && byNumber.has(b.issue))
             .map((b) => b.issue);
@@ -1147,6 +1260,7 @@ const redJobs = (ledger, prs, q, now, live) => {
             blocks,
             attempts: attempts.length,
             why: `${why}, head ${Math.round((now - Date.parse(p.headAt)) / HOUR)} h old`,
+            held: ownerOnly || p.markers.at(-1)?.kind === "owner-review" ? "owner review" : null,
         });
     }
     return out;
@@ -1161,6 +1275,14 @@ const openJobs = (ledger, prs, now, options, live) => {
         if (live.branches.has(g.branch) || (ev?.sha && options.isAncestor?.(ev.sha))) continue;
         const { issues, points } = size(g);
         if (issues > CAPS[groupClass(g)].issues || points > CAPS[groupClass(g)].points) continue; // over-cap: split first
+        // the subagent rules hold a branch touching a red full run's failing lane until it clears (#10758)
+        const inLane = laneHits(ledger.redLane, options.diff, g.branch);
+        // pr-open refuses a branch whose every issue waits on another pull request (#9710: #9083 on #8596)
+        const waits = g.members.map((m) =>
+            liveWaits(ledger)
+                .filter((w) => w.issue === m.n)
+                .map((w) => w.on),
+        );
         out.push({
             kind: "open",
             group: g.id,
@@ -1168,10 +1290,33 @@ const openJobs = (ledger, prs, now, options, live) => {
             priority: PRIORITIES.find((p) => g.members.some((m) => m.priority === p)) ?? "none",
             issues: g.members.map((m) => m.n),
             why: `ready ${ev?.sha ?? "?"} ${Math.round((now - since) / HOUR)} h ago, no pull request`,
+            held: openHeld(waits, inLane, ledger.redLane),
         });
     }
     return out;
 };
+
+const openHeld = (waits, inLane, lane) => {
+    if (waits.every((w) => w.length)) return `waits on ${[...new Set(waits.flat())].join(" ")}`;
+    return inLane.length ? `red full run lane ${hashes(lane.issues)}: ${inLane.join(" ")}` : null;
+};
+const inLanePath = (file, paths) => paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p));
+const laneHits = (lane, diff, branch) =>
+    lane?.paths?.length && diff ? diff(branch).filter((f) => inLanePath(f, lane.paths)) : [];
+
+/**
+ * Why the red full run's lane holds nothing back, or null when it was read whole.
+ * @param ledger the ledger
+ * @returns the note
+ */
+export function laneNote(ledger) {
+    const lane = ledger.redLane;
+    if (!lane) return "red full run lane unknown: run check --fix (finished branches in it still count as startable)";
+    if (lane.error)
+        return `red full run lane unreadable (${lane.error}): finished branches in it still count as startable`;
+    if (lane.unknown?.length) return `red full run lane of ${hashes(lane.unknown)} unknown: no lane comment`;
+    return null;
+}
 
 // Pipeline jobs go before the issue jobs of their own and lower priorities.
 const withPipeJobs = (issueJobs, pipe) => {
@@ -1193,38 +1338,52 @@ const ascii = (s) => s.replaceAll(/[^\x20-\x7e\n\t]/g, "?");
  * @returns lines
  */
 export function jobLines(result) {
-    const lines = result.jobs.map((j) => {
-        if (j.kind === "fix-red") {
-            const close =
-                j.attempts >= 2 ? `; ${j.attempts} fix attempts: close it, branch kept` : `; attempts ${j.attempts}`;
-            const blocks = j.blocks.length ? `; blocks ${hashes(j.blocks)}` : "";
-            return ascii(
-                `fix-red #${j.pr} ${j.priority} ${j.branch} -- ${j.why}${blocks}; issues ${hashes(j.issues) || "none"}${close}`,
-            );
-        }
-        if (j.kind === "open")
-            return ascii(`open ${j.branch} ${j.priority} ${j.group} -- ${j.why}; issues ${hashes(j.issues)}`);
-        if (j.unscanned) return `job ${hashes(j.issues)} ${j.priority} unscanned -- in no group of the ledger`;
-        const pairs = j.issues.map((n, k) => n + ":" + j.tests[k]).join(" ");
-        const tests = j.issues.length > 1 ? ` tests ${pairs}` : "";
-        const why = j.why || "no reason given";
-        return ascii(
-            `job ${hashes(j.issues)} ${j.priority} ${j.group}${tests} -- ${why}; files ${j.files.join(" ") || "none named"}`,
-        );
-    });
+    const held = (result.held ?? []).map((j) => `${jobLine(j)}; held: ${j.held}`);
+    const lines = [...result.jobs.map((j) => jobLine(j)), ...held];
     const work = result.jobs.filter((j) => !j.kind);
     const issues = work.reduce((t, j) => t + j.issues.length, 0);
     const grouped = work.filter((j) => j.issues.length > 1).length;
     const red = result.jobs.filter((j) => j.kind === "fix-red").length;
     const open = result.jobs.filter((j) => j.kind === "open").length;
     const pipe = red || open ? `; ${red} fix-red, ${open} open` : "";
-    lines.push(`${work.length} jobs, ${issues} issues, ${grouped} grouped${pipe}`);
+    const heldNote = held.length ? `; ${held.length} held` : "";
+    lines.push(`${work.length} jobs, ${issues} issues, ${grouped} grouped${pipe}${heldNote}`);
+    if (result.unjustified?.length) {
+        lines.push(
+            `unjustified blocks: ${hashes(result.unjustified)} -- critical/high blocked with no due time and no allowed reason: diagnose each, or rescan with a due time`,
+        );
+    }
+    if (result.openEnded?.length) {
+        lines.push(
+            `open-ended waits: ${hashes(result.openEnded)} -- critical/high held by a wait with no due time: check its branch or pull request still moves, then wait again with --due or release it`,
+        );
+    }
     if (result.rescan.length || result.stale) {
         const why = result.stale ?? "not in the ledger";
         lines.push(`rescan: ${hashes(result.rescan) || "(none unscanned)"} -- start the free-queue scan (${why})`);
     }
     return lines;
 }
+
+const jobLine = (j) => {
+    if (j.kind === "fix-red") {
+        const close =
+            j.attempts >= 2 ? `; ${j.attempts} fix attempts: close it, branch kept` : `; attempts ${j.attempts}`;
+        const blocks = j.blocks.length ? `; blocks ${hashes(j.blocks)}` : "";
+        return ascii(
+            `fix-red #${j.pr} ${j.priority} ${j.branch} -- ${j.why}${blocks}; issues ${hashes(j.issues) || "none"}${close}`,
+        );
+    }
+    if (j.kind === "open")
+        return ascii(`open ${j.branch} ${j.priority} ${j.group} -- ${j.why}; issues ${hashes(j.issues)}`);
+    if (j.unscanned) return `job ${hashes(j.issues)} ${j.priority} unscanned -- in no group of the ledger`;
+    const pairs = j.issues.map((n, k) => n + ":" + j.tests[k]).join(" ");
+    const tests = j.issues.length > 1 ? ` tests ${pairs}` : "";
+    const why = j.why || "no reason given";
+    return ascii(
+        `job ${hashes(j.issues)} ${j.priority} ${j.group}${tests} -- ${why}; files ${j.files.join(" ") || "none named"}`,
+    );
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Drift against GitHub.
@@ -1290,7 +1449,11 @@ export function drift(ledger, facts, now, isAncestor = () => false) {
         }
         out.push(...memberDrift(g, facts.issues));
     }
-    out.push(...prWaitDrift(ledger, facts));
+    out.push(...prWaitDrift(ledger, facts), ...foldsOnlyDrift(ledger, facts));
+    for (const w of liveWaits(ledger).filter((x) => pastDue(x, now))) {
+        const why = `due ${w.due} passed`;
+        out.push({ group: null, issue: w.issue, kind: "wait-due", detail: why, fix: { op: "end-wait", wait: w, why } });
+    }
     for (const w of liveWaits(ledger).filter((w) => isX9(w))) {
         const sha = String(w.test).split(" ")[1];
         if (sha && isAncestor(sha)) {
@@ -1306,20 +1469,39 @@ export function drift(ledger, facts, now, isAncestor = () => false) {
     return out;
 }
 
+// A class's folds-only period ends when its breach issue closes.
+const foldsOnlyDrift = (ledger, facts) =>
+    Object.entries(ledger.foldsOnly ?? {})
+        .filter(([, n]) => facts.issues.get(n)?.state === "CLOSED")
+        .map(([cls, n]) => ({
+            group: null,
+            issue: n,
+            kind: "folds-only-closed",
+            detail: `${cls} groups normally again`,
+            fix: { op: "end-folds-only", cls },
+        }));
+
+// A wait target that names a pull request leads with it: `#N`, `pr:N`, `PR #N`, `pull request N`, maybe followed by
+// prose ("pull request 8596 (member answers) merging"). A `#N` later in prose is a mention, never the target (#10171:
+// "the next NeonLine failure, which now names the pixel (#9759)" ended when #9759 merged, and jobs offered #9739).
+const PR_TARGET = /^(?:#|pr[:\s]\s*#?|pull request\s+#?)(\d+)\b/i;
+const BRANCH_TARGET = /^(?:branch[:\s]\s*)?([\w.-]+\/[\w./-]+)(?:\s|$)/i;
+
 /**
  * The pull request a wait names outside a frozen group (a frozen group's merge or close settles its own waits):
- * `{ pr }` for `#<n>` anywhere in the target, else `{ branch }` for a branch name, else null (a group id).
+ * `{ pr }` for a target that leads with a pull request, `{ branch }` for one that leads with a branch name
+ * (`branch:` or `branch ` allowed), else null (a group id, or prose that only its due time ends).
  * @param ledger the ledger
  * @param w the wait
  * @returns `{ pr }`, `{ branch }` or null
  */
 export function waitPrRef(ledger, w) {
     if (isX9(w) || resolveTarget(ledger, w.on)?.state === "frozen") return null;
-    const text = String(w.on);
-    const pr = /#(\d+)/.exec(text);
+    const text = String(w.on).trim();
+    const pr = PR_TARGET.exec(text);
     if (pr) return { pr: Number(pr[1]) };
-    const branch = text.split(" ")[0];
-    return /^[\w.-]+\/[\w./-]+$/.test(branch) ? { branch } : null;
+    const branch = BRANCH_TARGET.exec(text);
+    return branch ? { branch: branch[1] } : null;
 }
 
 // A READY group whose branch reached master another way (combined into a branch that merged): its ready commit is on
@@ -1478,6 +1660,7 @@ export function applyFix(ledger, finding, now) {
     if (fix.op === "release")
         return `${release(ledger, finding.group, fix.issue, fix.why, now).id} released #${fix.issue}`;
     if (fix.op === "end-wait" || fix.op === "expire-wait") return settleWait(ledger, fix, now);
+    if (fix.op === "end-folds-only") return foldsOnly(ledger, fix.cls, null);
     const group = groupById(ledger, finding.group);
     if (fix.op === "fold") return fold(ledger, group, fix, now);
     const host = ledger.groups.find(
@@ -1754,6 +1937,24 @@ export function combineLines(plan) {
     return ascii(lines.join("\n")).split("\n");
 }
 
+/**
+ * Starts or ends a class's T1-folds-only period (design/ci/issue-grouping.md section 9, "Two breaches in a week").
+ * @param ledger the ledger
+ * @param cls docs, tests or source
+ * @param n the breach issue, or null to end it
+ * @returns one line
+ */
+export function foldsOnly(ledger, cls, n) {
+    if (!CLASSES.includes(cls)) throw new Refused(`class must be one of ${CLASSES.join(", ")}`);
+    ledger.foldsOnly ??= {};
+    if (n === null) {
+        delete ledger.foldsOnly[cls];
+        return `${cls} groups normally again`;
+    }
+    ledger.foldsOnly[cls] = n;
+    return `${cls} groups only by T1 folds until #${n} closes`;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Metrics.
 
@@ -1772,9 +1973,10 @@ const share = (part, whole) => (whole ? Number((part / whole).toFixed(3)) : null
  * @param prs `[{ number, state, createdAt, mergedAt, closedAt, closes, lastCommitAt }]`
  * @param now ms
  * @param groupedSince ISO time or ms
+ * @param capSince class -> ISO time its cap last changed: a class's guardrails count only pull requests opened since
  * @returns the metrics record
  */
-export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
+export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE, capSince = CAP_SINCE) {
     const groupedPr = new Set(ledger.groups.filter((g) => g.pr && size(g).issues >= 2).map((g) => g.pr));
     const multi = (p) => p.closes >= 2 || groupedPr.has(p.number);
     const isGrouped = (p) => multi(p) && Date.parse(p.createdAt) >= new Date(groupedSince).getTime();
@@ -1798,7 +2000,14 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
     const byClass = Object.fromEntries(
         CLASSES.map((cls) => [
             cls,
-            stats(prs.filter((p) => isGrouped(p) && (prClass.get(p.number) ?? "source") === cls)),
+            stats(
+                prs.filter(
+                    (p) =>
+                        isGrouped(p) &&
+                        (prClass.get(p.number) ?? "source") === cls &&
+                        Date.parse(p.createdAt) >= Date.parse(capSince[cls] ?? 0),
+                ),
+            ),
         ]),
     );
     const merged = prs.filter((p) => p.mergedAt);
@@ -1808,7 +2017,11 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
         g.history.filter((h) => h.event === "release" && /not part/.test(h.why ?? "")),
     );
     const memberCount = ledger.groups.reduce((t, g) => t + g.members.filter((m) => counted(m)).length, 0);
-    const oldWaits = waits.filter((w) => now - Date.parse(w.since) > WAIT_LIMIT_MS && !isX9(w)).length;
+    // The guardrail counts only the waits grouping makes (an issue waiting for a group's branch or pull request, T1 to
+    // T5 or X8). An X6 wait is a dependency the issue has grouped or not (the owner, another branch, a measurement):
+    // counted beside it, never a breach (#10795: all 96 waits over 24 hours were X6).
+    const over24h = waits.filter((w) => now - Date.parse(w.since) > WAIT_LIMIT_MS && !isX9(w));
+    const oldWaits = over24h.filter((w) => FOLLOW_UP_WAIT.test(w.test)).length;
     const ledgerStats = {
         proposed: count("proposed"),
         started: count("started"),
@@ -1817,6 +2030,7 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
         parked: ledger.groups.filter((g) => isLive(g) && g.parked).length,
         waiting: waits.length,
         waitsOver24h: oldWaits,
+        dependencyWaitsOver24h: over24h.length - oldWaits,
         releasedNotPartShare: share(releases.length, releases.length + memberCount),
     };
     // Each class's guardrails apply once that class has 10 grouped pull requests in the window (fewer is "not yet
@@ -1853,7 +2067,7 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE) {
             applies: memberCount >= 20,
             breach: memberCount >= 20 && ledgerStats.releasedNotPartShare > 0.15,
         },
-        { name: "live waits over 24 hours", value: oldWaits, applies: true, breach: oldWaits > 0 },
+        { name: "grouping waits over 24 hours", value: oldWaits, applies: true, breach: oldWaits > 0 },
     ];
     return {
         at: new Date(now).toISOString(),
@@ -1884,7 +2098,8 @@ export function summary(ledger) {
     // owner waits stay (only he ends them) but are named, so they never read as running work
     const owner = liveWaits(ledger).filter((w) => /^owner/.test(String(w.on))).length;
     const held = owner ? `; ${owner} owner-blocked` : "";
-    return `groups: ${c("started")} started, ${c("ready")} ready, ${waiting} waiting, ${c("frozen")} frozen, ${parked} parked, ${grouped} grouped PRs open; ${c("proposed")} proposed${held}`;
+    const folds = Object.entries(ledger.foldsOnly ?? {}).map(([cls, n]) => `; ${cls} T1 folds only (#${n})`);
+    return `groups: ${c("started")} started, ${c("ready")} ready, ${waiting} waiting, ${c("frozen")} frozen, ${parked} parked, ${grouped} grouped PRs open; ${c("proposed")} proposed${held}${folds.join("")}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2042,12 +2257,20 @@ export function fetchOpenPrs(branches, run = graphql) {
     return out;
 }
 
-const MARKER_KINDS = /^pipeline-round: (fix attempt|inherited|taken|released)\b/;
+const MARKER_KINDS = /^pipeline-round: (fix attempt|inherited|taken|released|owner-review)\b/;
+const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+// The head commit's failing check names; a name run more than once counts by its newest result.
+const failingChecks = (rollup) => {
+    const last = new Map();
+    for (const c of rollup?.contexts?.nodes ?? []) last.set(c.name ?? c.context, c.conclusion ?? c.state);
+    return [...last].filter(([, r]) => FAILED.has(r)).map(([n]) => n);
+};
 const PR_TEXT = `createdAt body author ${ACTOR} editor ${ACTOR} lastEditedAt`;
 const AGENT_PRS = (after) => `query { repository(owner: "${OWNER}", name: "${NAME}") {
-  pullRequests(states: OPEN, first: 50${after ? `, after: "${after}"` : ""}) { pageInfo { hasNextPage endCursor }
+  pullRequests(states: OPEN, first: 20${after ? `, after: "${after}"` : ""}) { pageInfo { hasNextPage endCursor }
     nodes { number headRefName isDraft createdAt mergeable author { login } labels(first: 20) { nodes { name } }
-      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
+      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state
+        contexts(first: 100) { nodes { ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } }
       comments(last: 20) { nodes { ${PR_TEXT} } }
       closingIssuesReferences(first: 5) { nodes { number labels(first: 20) { nodes { name } }
         comments(last: 15) { nodes { ${PR_TEXT} } } } } } } } }`;
@@ -2085,6 +2308,7 @@ export function fetchAgentPrs(run = graphql) {
                 labels: (p.labels?.nodes ?? []).map((l) => l.name),
                 mergeable: p.mergeable,
                 checks: head?.statusCheckRollup?.state ?? null,
+                failing: failingChecks(head?.statusCheckRollup),
                 headAt: head?.committedDate ?? p.createdAt,
                 issues: issues.map((i) => i.number),
                 priority: bestPriority(issues.map((i) => (i.labels?.nodes ?? []).map((l) => l.name))),
@@ -2093,6 +2317,50 @@ export function fetchAgentPrs(run = graphql) {
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
     } while (after);
+    return out;
+}
+
+const RED_SEARCH = String.raw`repo:${REPO} is:issue is:open in:title \"Full run red\"`;
+const RED_ISSUES = `query { search(query: "${RED_SEARCH}", type: ISSUE, first: 10) {
+  nodes { ... on Issue { number title comments(last: 100) { nodes { ${PR_TEXT} } } } } } }`;
+const LANE_MARKER = "pipeline-round: lane --";
+
+/**
+ * The paths a `pipeline-round: lane -- <entries>; failing ...` comment names: each comma-separated entry before the
+ * first `;`, its parenthesized notes dropped, kept when it is a repository path (an entry ending in `/` is a directory).
+ * @param body the comment
+ * @returns the paths
+ */
+export function laneOf(body) {
+    let flat = (body ?? "").split("\n")[0].slice(LANE_MARKER.length);
+    // nested notes (a note may hold a `;`): drop the innermost parentheses until none are left
+    for (let prev = ""; prev !== flat;) [prev, flat] = [flat, flat.replaceAll(/\([^()]*\)/g, "")];
+    return flat
+        .split(";")[0]
+        .split(",")
+        .map((e) => e.trim())
+        .filter((e) => /^[\w.@-]+\/[\w./@-]*$/.test(e));
+}
+
+/**
+ * The failing lane of every open `Full run red` issue, one GraphQL call: each issue's newest trusted
+ * `pipeline-round: lane --` comment names it (it overrides the issue body; red issues are reused across runs).
+ * @param run `(query) => data`
+ * @returns `{ issues, paths, unknown }`, unknown the red issues with no lane comment
+ */
+export function fetchRedLane(run = graphql) {
+    const nodes = run(RED_ISSUES)?.search?.nodes;
+    if (!nodes) throw new Error("GitHub gave no issue list");
+    const red = nodes.filter((i) => i.title?.startsWith("Full run red"));
+    const out = { issues: red.map((i) => i.number), paths: [], unknown: [] };
+    for (const i of red) {
+        const lane = (i.comments?.nodes ?? []).findLast(
+            (c) => trustedText(c) && (c.body ?? "").startsWith(LANE_MARKER),
+        );
+        if (lane) out.paths.push(...laneOf(lane.body));
+        else out.unknown.push(i.number);
+    }
+    out.paths = [...new Set(out.paths)];
     return out;
 }
 
@@ -2191,7 +2459,9 @@ const sinkParts = (stuck, sinks) => {
  * The idle verdict. Idle means the session should act now: jobs are startable and nothing on the machine says wait,
  * or nothing is startable while test slots are free and a sink this session can clear holds work back (starved).
  * @param f `{ running, stuck, sinks: { unopened, stateAgeMs, toolsBehind, workspace }, info, slots: { count, held,
- *   waitedMs }, load, cores, startable }`; slots.count 0 means no limit
+ *   waitedMs }, load, cores, startable, critHigh,
+ *   critHighHeld }`; slots.count 0 means no limit; critHigh is how many startable jobs a critical or high issue
+ *   leads, critHighHeld how many critical or high issues of the queue no job offers
  * @returns `{ idle, reason, line, ...f, free }`
  */
 export function idleVerdict(f) {
@@ -2206,9 +2476,12 @@ export function idleVerdict(f) {
         reason = `a run has waited ${Math.round(f.slots.waitedMs / 60_000)} min for a slot`;
     else if (f.load >= f.cores) reason = "load is at or over the cores";
     else if (free === 0) reason = "no free test slot";
-    const idle = reason === "start jobs" || reason.startsWith("starved");
+    else if (!f.critHigh && f.critHighHeld) reason = "start jobs; no critical/high job is startable, say why";
+    const idle = reason.startsWith("start jobs") || reason.startsWith("starved");
     const info = f.info ? `; ${f.info}` : "";
-    const line = `idle: running ${f.running}, stuck ${stuck.length}, ${slots}, load ${load}/${f.cores}, startable ${f.startable} -- ${reason}${info}`;
+    const held = f.critHighHeld ? `, ${f.critHighHeld} held` : "";
+    const ch = `critical/high ${f.critHigh ?? 0}${held}`;
+    const line = `idle: running ${f.running}, stuck ${stuck.length}, ${slots}, load ${load}/${f.cores}, startable ${f.startable} (${ch}) -- ${reason}${info}`;
     return { idle, reason, line, ...f, free: Number.isFinite(free) ? free : null };
 }
 
@@ -2323,21 +2596,45 @@ const idleFacts = (c, sweep) => {
     const session = c.session();
     const machine = c.machine();
     const running = runningJobs(sweep.claims, session, c.now);
-    const options = { claims: sweep.claims, isAncestor: c.isAncestor };
-    const result = ledgerJobs(readLedger(c.ledgerPath), queue(open, c.now).queue, c.now, options);
+    const options = { claims: sweep.claims, isAncestor: c.isAncestor, diff: c.git.diff };
+    const ledger = readLedger(c.ledgerPath);
+    const q = queue(open, c.now).queue;
+    const result = ledgerJobs(ledger, q, c.now, options);
+    const urgent = (p) => p === "critical" || p === "high";
+    const offered = new Set(result.jobs.flatMap((j) => j.issues));
+    const critHigh = result.jobs.filter((j) => urgent(j.priority)).length;
+    const critHighHeld = q.filter((i) => urgent(i.priority) && !offered.has(i.number)).length;
     const { info, ...sinks } = c.sinks();
-    sinks.unopened = (sweep.claims ?? []).filter(
-        (x) => x.kind === "ready" && x.action === "stranded" && c.now - x.at > OPEN_AFTER_MS,
-    ).length;
+    // A branch held on someone else (a wait, the owner) or already in an open pull request is no sink this session
+    // can clear (#9710: the samples branch waits on #8596; the owner's #1677 is open).
+    const notMine = new Set([
+        ...(result.held ?? []).map((j) => j.branch),
+        ...(ledger.openPrs?.prs ?? []).map((p) => p.branch),
+    ]);
+    const stranded = new Set(
+        (sweep.claims ?? [])
+            .filter((x) => x.kind === "ready" && x.action === "stranded" && c.now - x.at > OPEN_AFTER_MS)
+            // a branch whose issue waits on another pull request cannot open yet (#9764: #8193 on #9592)
+            .filter((x) => !liveWaits(ledger).some((w) => w.issue === x.n))
+            .map((x) => x.branch)
+            .filter((b) => !notMine.has(b)),
+    );
+    // the subagent rules hold a branch in a red full run's lane until it clears: held, never a sink (#10763)
+    const laneHeld = [...stranded].filter((b) => laneHits(ledger.redLane, options.diff, b).length).length;
+    sinks.unopened = stranded.size - laneHeld;
     const claimsInfo = sweep.unknown ? sweep.line : null;
+    const laneHeldInfo = laneHeld ? `${laneHeld} ready branches held by the red full run lane` : null;
+    const lane = ledger.openPrs ? laneNote(ledger) : null;
     return {
         session,
         running: running.jobs,
         stuck: running.stuck,
         issues: running.issues,
         startable: result.jobs.length,
+        critHigh,
+        critHighHeld,
         sinks,
-        info: [info, claimsInfo].filter(Boolean).join("; ") || null,
+        info: [info, claimsInfo, lane, laneHeldInfo].filter(Boolean).join("; ") || null,
         ...machine,
     };
 };
@@ -2352,6 +2649,8 @@ const OPTIONS = {
     to: { type: "string" },
     on: { type: "string" },
     x9: { type: "string" },
+    due: { type: "string" },
+    end: { type: "boolean" },
     merged: { type: "boolean" },
     unmerged: { type: "boolean" },
     json: { type: "boolean" },
@@ -2362,10 +2661,11 @@ const OPTIONS = {
     with: { type: "string" },
     class: { type: "string" },
     link: { type: "string", multiple: true },
+    issue: { type: "string" },
 };
 
 const USAGE =
-    "usage: issue-groups.mjs seed <file> [--force] | show [<group>|<issue>] [--json] | create <lead> [<n>:<test>[:<with>]...] --why <r> [--files <p>...] [--class <c>] | add <group> <n> --test <T#> [--with <n>] [--class <c>] | route <n> [--to <group> --test <T#> [--with <n>] [--join]] [--class <c>] [--why <r>] | import-scan [<file>] | start <group> <branch> <n>... | ready <group> <sha> | freeze <group> <pr> | close <group> --merged|--unmerged | release <group> <n> --why <r> | wait <n> --on <target> [--x9 <sha>] --why <r> | archive | compact | check [--fix] [--json] | jobs [--json] | combine-plan [--link <a>:<b>:<T#>...] [--json] | metrics [--append] [--json] | idle [--json]";
+    "usage: issue-groups.mjs seed <file> [--force] | show [<group>|<issue>] [--json] | create <lead> [<n>:<test>[:<with>]...] --why <r> [--files <p>...] [--class <c>] | add <group> <n> --test <T#> [--with <n>] [--class <c>] | route <n> [--to <group> --test <T#> [--with <n>] [--join]] [--class <c>] [--why <r>] | import-scan [<file>] | start <group> <branch> <n>... | ready <group> <sha> | freeze <group> <pr> | close <group> --merged|--unmerged | release <group> <n> --why <r> | wait <n> --on <target> [--x9 <sha>] [--due <time>] --why <r> | wait <n> --on <target> --end --why <r> | archive | compact | check [--fix] [--json] | jobs [--json] | combine-plan [--link <a>:<b>:<T#>...] [--json] | metrics [--append] [--json] | idle [--json] | folds-only <class> --issue <n>|--end";
 
 const num = (s) => {
     if (!/^#?\d+$/.test(s ?? "")) throw new Refused(`not an issue number: ${s}`);
@@ -2493,7 +2793,8 @@ const COMMANDS = {
         return c.change((ledger) => {
             const r = importScan(ledger, scan, c.now);
             const alone = r.unreasoned ? `; ${r.unreasoned} members with no reason of their own started alone` : "";
-            return ok(`imported ${r.groups} proposed groups, ${r.issues} issues${alone}\n${summary(ledger)}`);
+            const held = r.waiting.length ? `\nskipped for a live wait: ${hashes(r.waiting)}` : "";
+            return ok(`imported ${r.groups} proposed groups, ${r.issues} issues${alone}${held}\n${summary(ledger)}`);
         });
     },
     start: (c) => {
@@ -2525,8 +2826,14 @@ const COMMANDS = {
         const n = num(c.pos[1]);
         return c.change((ledger) => ok(`${release(ledger, c.pos[0], n, c.o.why, c.now).id} released #${n}`));
     },
+    "folds-only": (c) => {
+        if (Boolean(c.o.issue) === Boolean(c.o.end))
+            return { code: 2, out: "folds-only needs exactly one of --issue <n>, --end" };
+        const n = c.o.end ? null : num(c.o.issue);
+        return c.change((ledger) => ok(foldsOnly(ledger, c.pos[0], n)));
+    },
     wait: (c) => {
-        const spec = { n: num(c.pos[0]), on: c.o.on, x9: c.o.x9, why: c.o.why, now: c.now };
+        const spec = { n: num(c.pos[0]), on: c.o.on, x9: c.o.x9, due: c.o.due, end: c.o.end, why: c.o.why, now: c.now };
         return c.change((ledger) => ok(addWait(ledger, spec)));
     },
     archive: (c) =>
@@ -2547,11 +2854,12 @@ const COMMANDS = {
         const ledger = readLedger(c.ledgerPath);
         const sweep = c.sweep(false);
         if (!ledger.groups.length) return c.fallback(c.o.json ? ["--json"] : []);
-        const options = { claims: sweep.claims, isAncestor: c.isAncestor };
+        const options = { claims: sweep.claims, isAncestor: c.isAncestor, urgent: c.urgent(), diff: c.git.diff };
         const result = ledgerJobs(ledger, c.fetchQueue(), c.now, options);
         if (c.o.json) return ok(JSON.stringify(result, null, 2));
         const prs = ledger.openPrs ? [] : ["pull requests unknown: run check --fix (no fix-red or open jobs)"];
-        return ok([...jobLines(result), ...prs, sweep.line].join("\n"));
+        const lane = ledger.openPrs ? [laneNote(ledger)].filter(Boolean) : [];
+        return ok([...jobLines(result), ...prs, ...lane, sweep.line].join("\n"));
     },
     "combine-plan": (c) => {
         const links = (c.o.link ?? []).map((arg) => {
@@ -2582,7 +2890,7 @@ const COMMANDS = {
  * @param ledgerPath the ledger file
  * @param now ms
  * @param run the GraphQL runner
- * @returns `{ sweep, sinks, sync, fetchPrs }`
+ * @returns `{ sweep, sinks, sync, fetchPrs, fetchLane }`
  */
 const sideEffects = (deps, ledgerPath, now, run) => {
     const dir = dirname(ledgerPath);
@@ -2591,12 +2899,14 @@ const sideEffects = (deps, ledgerPath, now, run) => {
         sinks: () => machineSinks(dir, now),
         sync: () => syncWorkspace(mainRoot(), { now }),
         fetchPrs: () => fetchAgentPrs(run),
+        fetchLane: () => fetchRedLane(run),
     };
     const inert = {
         sweep: () => ({ line: "claims: not swept", claims: [] }),
         sinks: () => ({}),
         sync: () => null,
         fetchPrs: () => null,
+        fetchLane: () => null,
     };
     const base = deps.ledgerPath ? inert : real;
     return Object.fromEntries(Object.keys(real).map((k) => [k, deps[k] ?? base[k]]));
@@ -2606,13 +2916,15 @@ const sideEffects = (deps, ledgerPath, now, run) => {
  * The command line.
  * @param argv arguments after the script
  * @param deps `{ ledgerPath, run, now, fetchQueue, fetchOpen, readFile, isAncestor, fallback, metricsLog, git, guard,
- *   session, markers, machine, sweep, sinks, sync, fetchPrs }`
+ *   session, markers, machine, sweep, sinks, sync, fetchPrs, fetchLane }`
  * @returns `{ code, out }`
  */
 export function main(argv, deps = {}) {
     const ledgerPath = deps.ledgerPath ?? (process.env.ISSUE_GROUPS_LEDGER || defaultLedger());
     const now = deps.now ?? Date.now();
     const run = deps.run ?? graphql;
+    let open;
+    const openIssues = () => (open ??= fetchOpen());
     let parsed;
     try {
         parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
@@ -2630,14 +2942,25 @@ export function main(argv, deps = {}) {
         ledgerPath,
         metricsLog: deps.metricsLog ?? `${dirname(ledgerPath)}/grouping-metrics.jsonl`,
         readFile: deps.readFile ?? ((p) => readFileSync(p, "utf8")),
-        fetchQueue: deps.fetchQueue ?? (() => queue(fetchOpen(), now).queue),
+        fetchQueue: deps.fetchQueue ?? (() => queue(openIssues(), now).queue),
+        // with a fetchQueue given (tests), undefined: ledgerJobs takes the critical and high issues of the queue
+        urgent:
+            deps.urgent ??
+            (() =>
+                deps.fetchQueue
+                    ? undefined
+                    : new Set(
+                          openIssues()
+                              .filter((i) => URGENT.has(describe(i, now).priority))
+                              .map((i) => i.number),
+                      )),
         isAncestor: deps.isAncestor ?? gitAncestor,
         fallback: deps.fallback ?? fallbackJobs,
         git: deps.git ?? GIT,
         guard: deps.guard ?? guardPaths,
         change: (fn) => mutate(ledgerPath, fn),
         facts: (numbers) => fetchFacts(numbers, [], run).issues,
-        fetchOpen: deps.fetchOpen ?? (() => fetchOpen()),
+        fetchOpen: deps.fetchOpen ?? openIssues,
         session: deps.session ?? (() => lastRoundSession(ledgerPath)),
         machine: deps.machine ?? (() => ({ slots: slotFacts(now), load: loadavg()[0], cores: cpus().length })),
         ...sideEffects(deps, ledgerPath, now, run),
@@ -2649,6 +2972,20 @@ export function main(argv, deps = {}) {
         if (error.busy) return { code: 3, out: error.message };
         throw error;
     }
+}
+
+/**
+ * Live waits whose target names no pull request, branch or group and that have no due time: nothing ends them but
+ * `wait --end`, so check lists them rather than silently keeping them (#10171).
+ * @param ledger the ledger
+ * @returns one line naming them, or none
+ */
+export function unparsedWaitLines(ledger) {
+    const open = liveWaits(ledger).filter((w) => !w.due && !isX9(w) && !resolveTarget(ledger, w.on));
+    const stuck = open.filter((w) => !waitPrRef(ledger, w));
+    if (!stuck.length) return [];
+    const named = stuck.map((w) => "#" + w.issue + ' on "' + w.on + '"');
+    return [`waits only wait --end ends: ${named.join(", ")}`];
 }
 
 const findingLine = (d) => {
@@ -2664,6 +3001,16 @@ const readOpenPrs = (ctx) => {
     } catch (error) {
         console.error(`issue-groups: open pull requests unreadable: ${String(error.message).split("\n")[0]}`);
         return null;
+    }
+};
+
+// The red full run's lane for the open jobs, read once per check --fix; unreadable, it is recorded so jobs and idle
+// say so and hold nothing back on it.
+const readRedLane = (ctx) => {
+    try {
+        return ctx.fetchLane();
+    } catch (error) {
+        return { error: String(error.message).split("\n")[0] };
     }
 };
 
@@ -2707,6 +3054,7 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
     const ledger = readLedger(ledgerPath);
     const live = ledger.groups.filter((g) => isLive(g));
     const numbers = live.filter((g) => g.state !== "frozen").flatMap((g) => g.members.map((m) => m.n));
+    numbers.push(...Object.values(ledger.foldsOnly ?? {}));
     const refs = liveWaits(ledger).map((w) => waitPrRef(ledger, w));
     const prs = live.filter((g) => g.state === "frozen" && g.pr).map((g) => g.pr);
     prs.push(...refs.filter((r) => r?.pr).map((r) => r.pr));
@@ -2720,17 +3068,22 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
         const found = drift(ledger, facts, now, isAncestor);
         if (o.json) return { code: found.length ? 1 : 0, out: JSON.stringify(found, null, 2) };
         const lines = found.map((d) => findingLine(d));
-        lines.push(`${found.length} differences, ${found.filter((d) => d.fix).length} fixable with --fix`);
+        lines.push(
+            ...unparsedWaitLines(ledger),
+            `${found.length} differences, ${found.filter((d) => d.fix).length} fixable with --fix`,
+        );
         return { code: found.length ? 1 : 0, out: ascii(lines.join("\n")) };
     }
     const openPrs = readOpenPrs(ctx);
+    const redLane = readRedLane(ctx);
     let landedAny = false;
     const result = mutate(ledgerPath, (current) => {
         const lines = synced?.line ? [synced.line] : [];
         if (openPrs) current.openPrs = { at: new Date(now).toISOString(), prs: openPrs };
+        if (redLane) current.redLane = { at: new Date(now).toISOString(), ...redLane };
         notePriorities(current, facts.issues);
         landedAny = applyDrift(current, drift(current, facts, now, isAncestor), now, lines);
-        lines.push(summary(current));
+        lines.push(...unparsedWaitLines(current), summary(current));
         return ok(ascii(lines.join("\n")));
     });
     // a landed branch's issues still carry in-progress: the sweep releases them now (check makes no label writes)

@@ -72,7 +72,6 @@
         "./src/algorithms/index.ts",
         "./src/data/index.ts",
         "./src/layout/index.ts",
-        "./src/ai/keys/withEncryptStorage.ts",
         "./src/managers/babylonEngineExtensions.ts",
         "./index.ts",
         "./src/graphty-element.ts",
@@ -132,6 +131,7 @@
         "test:mesh:watch": "vitest --project=mesh",
         "test:mesh:coverage": "vitest run --project=mesh --coverage",
         "test:interactions": "vitest run --project=interactions",
+        "test:interactions-webkit": "vitest run --project=interactions-webkit -t \"^(pointing at (nodes|edges) in |on the (objects|batched) path in [23]d .*ngraph|through a layout transition on the (objects|batched) path in [23]d '?glide'? into )\"",
         "test:interactions:unit": "vitest run --project=interactions test/interactions/unit/",
         "test:interactions:browser": "vitest run --project=interactions test/interactions/integration/",
         "test:interactions:xr": "vitest run --project=interactions test/interactions/xr/",
@@ -158,13 +158,14 @@
         "coverage:shard:storybook:5": "COVERAGE_DIR=.coverage-parts/storybook-5 vitest run --project=storybook --shard=5/5 --coverage",
         "coverage:fast": "vitest run --project=default --coverage",
         "coverage:preview": "npx serve coverage -p ${PORT:?start it through servherd, which sets PORT}",
-        "lint": "node ../tools/test-slots.mjs --lint eslint --pass-on-unpruned-suppressions --concurrency 2 $ESLINT_CACHE && node eslint-rules/node-position-funnel.test.mjs && node eslint-rules/node-mesh-funnel.test.mjs && node eslint-rules/ai-engine-boundary.test.mjs && node eslint-rules/whole-graph-by-name.test.mjs && tsc --noEmit && npm run typecheck:strict-consumer",
+        "lint": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --max-old-space-size=6144\" node ../tools/test-slots.mjs --lint eslint --pass-on-unpruned-suppressions --concurrency 2 $ESLINT_CACHE && node eslint-rules/node-position-funnel.test.mjs && node eslint-rules/node-mesh-funnel.test.mjs && node eslint-rules/ai-engine-boundary.test.mjs && node eslint-rules/whole-graph-by-name.test.mjs && tsc --noEmit && npm run typecheck:strict-consumer",
         "benchmark": "tsx benchmarks/run.ts",
         "fidelity:issues": "tsx scripts/fidelity-issues.ts",
         "fidelity:ratchet": "tsx scripts/fidelity-ratchet.ts",
         "typecheck:strict-consumer": "node ../tools/require-built.mjs tsconfig.strict-consumer.json tsconfig.no-jsx-opt-in.json && node scripts/typecheck-strict-consumer.mjs tsconfig.strict-consumer.json tsconfig.no-jsx-opt-in.json",
         "lint:fix": "eslint --fix",
         "api:report": "node ../tools/api-report.mjs .",
+        "spec:registry": "UPDATE_SPEC_REGISTRY=1 vitest run --project=default test/spec/registry.test.ts",
         "lint:knip": "cd .. && ./tools/run-knip.sh --workspace graphty-element",
         "dev": "vite --force --mode development --port ${PORT:?start it through servherd, which sets PORT} --strictPort",
         "dev:xr": "node examples/xr/xr-demo-server.js",
@@ -213,7 +214,6 @@
         "ajv": "^8.20.0",
         "ajv-formats": "^3.0.1",
         "axe-core": "^4.13.0",
-        "encrypt-storage": "^2.16.6",
         "esbuild": "^0.28.2",
         "eslint": "^9.39.5",
         "eslint-plugin-jsdoc": "^50.8.0",
@@ -244,7 +244,6 @@
         "@hpcc-js/wasm-graphviz": ">=1.29.0",
         "@mlc-ai/web-llm": ">=0.2.0",
         "@types/react": "*",
-        "encrypt-storage": "^2.14.7",
         "lit": "^3.0.0",
         "neo4j-driver": "^5.0.0"
     },
@@ -259,9 +258,6 @@
             "optional": true
         },
         "@types/react": {
-            "optional": true
-        },
-        "encrypt-storage": {
             "optional": true
         },
         "neo4j-driver": {

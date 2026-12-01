@@ -66,13 +66,15 @@ interface ViewRemoveCommand {
     readonly names: readonly string[];
 }
 
-/** `view.camera`: move the camera to a named view, or to a position and target. */
+/** `view.camera`: move the camera to a named view, to a camera state, or to a position and target. */
 interface ViewCameraCommand {
     readonly op: "view.camera";
     /** A camera view or a saved view, by name. Wins over `position` and `target`. */
     readonly preset?: string;
     readonly position?: Vec3;
     readonly target?: Vec3;
+    /** A whole camera state, as `setCameraState` takes it. Wins over `position` and `target`; `preset` wins over it. */
+    readonly camera?: CameraState;
     /** Animate the move instead of jumping. */
     readonly animate?: boolean;
 }
@@ -117,11 +119,13 @@ export interface CameraService {
      */
     current(): CameraState;
     /**
-     * The pose a camera view gives now for whatever is drawn, as a following saved view resolves.
-     * @param follows - The camera view id.
-     * @returns The state, or undefined when it cannot be computed in the drawing mode now.
+     * A reader of the poses camera views give now for whatever is drawn, as following saved views
+     * resolve. The drawing is measured on its first call and shared by every call after, so a save
+     * that writes many following views measures every node once.
+     * @returns Takes the camera view id; gives the state, or undefined when it cannot be computed
+     *     in the drawing mode now.
      */
-    pose?(follows: string): CameraState | undefined;
+    poser?(): (follows: string) => CameraState | undefined;
     /**
      * Where the camera is now, as `Graph.getCameraState` reads it: what a save writes.
      * @returns The camera state.

@@ -97,7 +97,37 @@ describe("source-steps drafts: the session around a draft", () => {
             [["data.steps-set", "set"]],
         );
         assert.strictEqual(session.data.node("A-2")?.holder, "Bob", "overwrite: accounts.csv's holder");
-        assert.strictEqual(session.data.sources().find((s) => s.name === "m.csv")?.state, "staged");
+        assert.strictEqual(session.data.sources({ staged: true }).find((s) => s.name === "m.csv")?.state, "staged");
+        session.dispose();
+    });
+
+    it("a commit's fact counts the joins it adds and takes out, so an application can name what it did", async () => {
+        const { session } = await phase2();
+        const a = await session.data.stage(ACCOUNTS_CSV, { key: "account_id", type: "account" });
+        const factOfNext = (): Readonly<Record<string, unknown>> => {
+            const next = session.history.nextUndo;
+            assert.strictEqual(next?.kind, "undo");
+            const fact = next?.kind === "undo" ? next.step.fact : null;
+            assert.strictEqual(fact?.code, "data.steps-set");
+            return fact?.params ?? {};
+        };
+        const join = session.data.draft();
+        join.merge({ from: { source: a, field: "account_id" }, into: { space: "account" } });
+        await join.commit();
+        assert.include(factOfNext(), { kind: "set", joinsAdded: 1, joinsRemoved: 0 });
+
+        const change = session.data.draft();
+        change.editStep(
+            change.steps().findIndex((s) => s.op === "join.merge"),
+            { clash: { holder: "overwrite" } },
+        );
+        await change.commit();
+        assert.include(factOfNext(), { joinsAdded: 1, joinsRemoved: 1 }, "a changed join is one of each");
+
+        const remove = session.data.draft();
+        remove.removeStep(remove.steps().findIndex((s) => s.op === "join.merge"));
+        await remove.commit();
+        assert.include(factOfNext(), { joinsAdded: 0, joinsRemoved: 1 });
         session.dispose();
     });
 
@@ -232,6 +262,22 @@ describe("source-steps drafts: the session around a draft", () => {
         session.dispose();
     });
 
+    it("opening a data file keeps the draft, and staging it is refused with E_DRAFT_OPEN", async () => {
+        const { session } = await phase2();
+        const d = session.data.draft();
+        const opened = await session.project.open(new File(["merchant_id,city\nM-1,Oslo"], "m.csv"));
+        assert.isTrue(d.open, "a data file replaces no project");
+        assert.strictEqual(session.data.currentDraft(), d);
+        opened.draft?.dispose();
+        await refused(
+            () => session.data.stage({ type: "csv", config: { data: "merchant_id,city\nM-1,Oslo" }, name: "m.csv" }),
+            "E_DRAFT_OPEN",
+        );
+        assert.isTrue(d.open, "the refusal leaves the draft as it was");
+        d.dispose();
+        session.dispose();
+    });
+
     it("a note, a style and a run made while a draft is open survive its commit", async () => {
         const session = sessionWithRuns(["source-steps"]);
         await session.data.import(
@@ -327,7 +373,7 @@ describe("source-steps drafts: the session around a draft", () => {
         assert.lengthOf(session.history.steps, history + 1);
         await session.undo();
         assert.isUndefined(session.data.node("b1"), "undo takes more.csv back");
-        assert.isUndefined(session.data.sources().find((s) => s.name === "more.csv"));
+        assert.isUndefined(session.data.sources({ staged: true }).find((s) => s.name === "more.csv"));
         session.dispose();
     });
 
@@ -359,7 +405,7 @@ describe("source-steps drafts: the session around a draft", () => {
         const commit = d.commit();
         await refused(() => load, "E_DRAFT_OPEN");
         await commit;
-        assert.isUndefined(session.data.sources().find((s) => s.name === "late.csv"));
+        assert.isUndefined(session.data.sources({ staged: true }).find((s) => s.name === "late.csv"));
         assert.isDefined(
             session.data.steps().find((s) => s.op === "join.merge"),
             "the commit applied",
@@ -378,13 +424,13 @@ describe("source-steps drafts: the session around a draft", () => {
         const peopleCsv = { type: "csv", config: { data: "badge,name\nb1,Ann\nb2,Bo" }, name: "people.csv" } as const;
         // The example, as the SourceDraft doc comment gives it.
         await session.data.import(entriesCsv, { key: "entry", type: "entry" });
-        const [entries] = session.data.sources();
+        const [entries] = session.data.sources({ staged: true });
         const draft = session.data.draft();
         const people = await draft.stage(peopleCsv, { key: "badge", type: "person" });
         draft.connect({ from: { source: entries.key, field: "badge" }, into: { source: people } });
         await draft.commit(); // one undo step
         assert.lengthOf(session.data.edges(), 2);
-        assert.strictEqual(session.data.sources().find((s) => s.key === people)?.state, "built");
+        assert.strictEqual(session.data.sources({ staged: true }).find((s) => s.key === people)?.state, "built");
         session.dispose();
     });
 

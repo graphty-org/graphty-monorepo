@@ -155,6 +155,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     name: "Chart",
                     main: ["node.chartKind", "node.chartValues", "node.chartColors"],
                     tail: [
+                        "node.chartPlace",
                         "node.chartMin",
                         "node.chartMax",
                         "node.chartHorizontal",
@@ -243,6 +244,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         Type: [
                             "node.labelWeight",
                             "node.labelItalic",
+                            "node.labelUnderline",
                             "node.labelLetterSize",
                             "node.labelLineHeight",
                             "node.labelLineBox",
@@ -286,6 +288,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "node.labelWrapWidth",
                             "node.labelWrapTrailingSpace",
                             "node.labelWrapSkipEndSpace",
+                            "node.labelWrapUnkerned",
                             "node.labelWrapEllipsis",
                             "node.labelWrapAnywhere",
                             "node.labelWrapSpaceCount",
@@ -377,7 +380,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
             id: "order",
             title: "Order and groups",
             items: [
-                { id: "order", name: "Order", tail: ["node.zIndex", "node.drawOrder"] },
+                { id: "order", name: "Order", tail: ["node.zIndex", "node.drawOrder", "node.onTop"] },
                 {
                     id: "group",
                     name: "Group",
@@ -409,6 +412,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     tail: [
                         "edge.colorFrom",
                         "edge.minScreenWidth",
+                        "edge.drawOrder",
                         "edge.patternCount",
                         "edge.animationSpeed",
                         "edge.waveAmplitude",
@@ -525,6 +529,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         Type: [
                             "edge.labelWeight",
                             "edge.labelItalic",
+                            "edge.labelUnderline",
                             "edge.labelLetterSize",
                             "edge.labelLineHeight",
                             "edge.labelLineBox",
@@ -569,6 +574,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "edge.labelWrapWidth",
                             "edge.labelWrapTrailingSpace",
                             "edge.labelWrapSkipEndSpace",
+                            "edge.labelWrapUnkerned",
                             "edge.labelWrapEllipsis",
                             "edge.labelWrapAnywhere",
                             "edge.labelWrapSpaceCount",
@@ -577,6 +583,12 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         ],
                         View: ["edge.labelMinScreenSize"],
                     },
+                },
+                {
+                    id: "tooltip",
+                    name: "Tooltip",
+                    main: ["edge.tooltip"],
+                    tail: ["edge.tooltipStyle", "edge.tooltipSize", "edge.tooltipColor", "edge.tooltipBackground"],
                 },
                 {
                     id: "targetCaption",
@@ -714,6 +726,7 @@ export const NOT_OFFERED: Readonly<Partial<Record<Channel, string>>> = {
 export const PART_WORDS: Readonly<Partial<Record<Channel, string>>> = {
     "node.outerBorderCount": "Ring count",
     "node.drawOrder": "Draw order",
+    "edge.drawOrder": "Draw order",
     "node.zIndex": "Stacking",
     "node.cornerRadius": "Corner",
     "edge.arrowHead": "Target",

@@ -7,18 +7,16 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { type AiManagerConfig, MockLlmProvider } from "@graphty/graphty-element/ai";
+import { MockLlmProvider } from "@graphty/graphty-element/ai";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { loadSiteConfig, resetSiteConfig } from "../../../siteConfig";
 import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
 import { writeAssistantChoice } from "../../assistant-door/provider";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { scriptEnable } from "./script-enable";
 
-/** The experiment on, as a site.json that lists it. */
-const SITE = `data:application/json,${encodeURIComponent(JSON.stringify({ features: ["assistant"] }))}`;
 const COMPOSER = { name: "Message the assistant" };
 
 type Generate = MockLlmProvider["generate"];
@@ -45,16 +43,7 @@ let model = new ScriptedModel();
 
 /** Every enable reaches the scripted model. */
 function scriptElement(): void {
-    const tag = customElements.get("graphty-element") as unknown as {
-        prototype: HTMLElementTagNameMap["graphty-element"];
-    };
-    const realEnable = tag.prototype.enableAiControl;
-    vi.spyOn(tag.prototype, "enableAiControl").mockImplementation(async function enable(
-        this: HTMLElementTagNameMap["graphty-element"],
-        config: AiManagerConfig,
-    ) {
-        await realEnable.call(this, { ...config, providerInstance: model });
-    });
+    scriptEnable((config) => ({ ...config, providerInstance: model }));
 }
 
 /**
@@ -76,7 +65,7 @@ async function openOn(): Promise<{ store: WorkspaceStore; session: Session }> {
     writeAssistantChoice({ provider: "mock", model: "mock", remember: false });
     const store = createWorkspaceStore({ project: { name: "Check", id: 1 } });
     render(<Workspace store={store} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Assistant" }));
+    await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
     const session = await waitFor(() => {
         const found = document.querySelector("graphty-element")?.session;
         assert.isDefined(found);
@@ -97,9 +86,9 @@ async function openOn(): Promise<{ store: WorkspaceStore; session: Session }> {
  * @returns the dock.
  */
 async function showInTable(text: string): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("textbox", COMPOSER));
+    await userEvent.click(page.getByRole("textbox", { ...COMPOSER, exact: true }));
     await userEvent.keyboard(`${text}{Enter}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Show in table" }));
+    await userEvent.click(page.getByRole("button", { name: "Show in table", exact: true }));
     return screen.findByRole("region", { name: "Table" });
 }
 
@@ -125,8 +114,6 @@ const spoken = (): (string | null)[] =>
 
 describe("Show in table from a reply", () => {
     beforeEach(async () => {
-        resetSiteConfig();
-        await loadSiteConfig(SITE);
         await page.viewport(1440, 900);
         localStorage.clear();
         sessionStorage.clear();
@@ -140,7 +127,6 @@ describe("Show in table from a reply", () => {
     afterEach(() => {
         cleanup();
         vi.restoreAllMocks();
-        resetSiteConfig();
         writeAssistantChoice(null);
     });
 
@@ -164,9 +150,9 @@ describe("Show in table from a reply", () => {
 
         const showAll = within(dock).getByRole("button", { name: "Show all nodes" });
         assert.strictEqual(showAll.textContent, "", "an icon, named for what it does");
-        await userEvent.hover(showAll);
+        await userEvent.hover(page.elementLocator(dock).getByRole("button", { name: "Show all nodes", exact: true }));
         await screen.findByRole("tooltip", { name: "Show all nodes" });
-        await userEvent.click(showAll);
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Show all nodes", exact: true }));
         await within(dock).findByText("6 nodes");
         await waitFor(() => {
             assert.lengthOf(listed(dock, "Nodes"), 6);
@@ -188,12 +174,12 @@ describe("Show in table from a reply", () => {
         });
         assert.strictEqual(session.selection.size, 0);
         // The Nodes tab is not narrowed by an answer about edges.
-        await userEvent.click(within(dock).getByRole("tab", { name: "Nodes" }));
+        await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: "Nodes", exact: true }));
         await within(dock).findByText("6 nodes");
-        await userEvent.click(within(dock).getByRole("tab", { name: "Edges" }));
+        await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: "Edges", exact: true }));
         await within(dock).findByText("2 of 5 edges");
 
-        await userEvent.click(within(dock).getByRole("button", { name: "Show all edges" }));
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Show all edges", exact: true }));
         await within(dock).findByText("5 edges");
         assert.strictEqual(document.activeElement, within(dock).getByRole("tab", { name: "Edges" }));
     });
@@ -205,7 +191,9 @@ describe("Show in table from a reply", () => {
         await session.visibility.set({ kind: "categories", attribute: "data.early", values: ["yes"] });
         // The toolbar's button: the composer has focus, so Shift+T would type a T into it.
         await userEvent.click(
-            within(screen.getByRole("toolbar", { name: "Canvas tools" })).getByRole("button", { name: "Table" }),
+            page
+                .getByRole("toolbar", { name: "Canvas tools", exact: true })
+                .getByRole("button", { name: "Table", exact: true }),
         );
         const dock = await screen.findByRole("region", { name: "Table" });
         await within(dock).findByText("2 of 6 nodes");
@@ -219,7 +207,7 @@ describe("Show in table from a reply", () => {
         });
         assert.isNull(within(dock).queryByRole("radiogroup", { name: "Records" }), "Shown / All waits for the x");
 
-        await userEvent.click(within(dock).getByRole("button", { name: "Show all nodes" }));
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Show all nodes", exact: true }));
         await within(dock).findByText("2 of 6 nodes");
         within(dock).getByRole("radiogroup", { name: "Records" });
     });
@@ -238,7 +226,7 @@ describe("Show in table from a reply", () => {
 
         await session.data.removeNodes(["n2", "n4"]);
         await within(dock).findByText("0 of 3 nodes");
-        await userEvent.click(within(dock).getByRole("button", { name: "Show all nodes" }));
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Show all nodes", exact: true }));
         await within(dock).findByText("3 nodes");
     });
 });

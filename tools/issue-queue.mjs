@@ -211,21 +211,61 @@ export function compare(a, b) {
     );
 }
 
+// The owner labels a standing rule can release (design/owner-standing-rules.md); `blocked` is not one of them.
+const OWNER_GATES = ["ux-owner", "needs-decision"];
+const URGENT = new Set(["priority:critical", "priority:high"]);
+const STAYS_OWNERS = "issue-round: stays owner's";
+// Decided once: a trusted `issue-round: stays owner's` comment among the issue's last ten (LIST_QUERY).
+const decided = (i) => (i.comments?.nodes ?? []).some((c) => trustedText(c) && c.body?.startsWith(STAYS_OWNERS));
+
 /**
- * The queue from every open issue.
+ * The queue from every open issue, plus where the open critical and high issues stand: `critHigh` counts them as
+ * `queue` (offered), `inProgress` (claimed by a job), `alarms` (ci-budget and alarm titles: tools file and close
+ * these, so they are not burn-down work), `held` (everything else); `ownerRule` lists the held ones behind an owner
+ * gate label with no `issue-round: stays owner's` decision yet, for the round to release by a standing rule or to
+ * record once why each stays the owner's.
  * @param issues GraphQL Issues
  * @param now ms
- * @returns `{ queue, untrusted }`, the queue sorted
+ * @returns `{ queue, untrusted, critHigh: { queue, inProgress, alarms, held }, ownerRule }`, the queue sorted
  */
 export function queue(issues, now) {
     const kept = issues.filter(trustedText);
+    const critHigh = { queue: 0, inProgress: 0, alarms: 0, held: 0 };
+    const ownerRule = [];
+    for (const i of kept) {
+        const labels = labelsOf(i);
+        if (!labels.some((l) => URGENT.has(l))) continue;
+        const why = skipReason(i);
+        if (!why) critHigh.queue++;
+        else if (labels.includes("in-progress")) critHigh.inProgress++;
+        else if (labels.includes("ci-budget") || /alarm$/.test(why)) critHigh.alarms++;
+        else {
+            critHigh.held++;
+            const gate = OWNER_GATES.find((l) => labels.includes(l));
+            if (gate && !decided(i)) ownerRule.push({ ...describe(i, now), gate });
+        }
+    }
     return {
         queue: kept
             .filter((i) => !skipReason(i))
             .map((i) => describe(i, now))
             .sort(compare),
         untrusted: issues.length - kept.length,
+        critHigh,
+        ownerRule: ownerRule.sort(compare),
     };
+}
+
+/**
+ * Whether a free-queue `blocked` entry still holds its issue: one with a `due` time stops at that time, so a wait
+ * for a recurrence or a measurement ends and the issue is offered again.
+ * @param b `{ issue, reason, due? }`
+ * @param now ms
+ * @returns true while it holds
+ */
+export function blockHolds(b, now) {
+    const due = Date.parse(b.due);
+    return !b.due || Number.isNaN(due) || due > now;
 }
 
 const ascii = (s) => s.replaceAll(/[^\x20-\x7e\n\t]/g, "?");
@@ -243,6 +283,20 @@ export function listLines(result, limit) {
         return ascii(`#${i.number} ${tag}${i.priority} ${i.type} effort:${i.effort} ${i.ageDays}d ${i.title}`);
     });
     lines.push(`${q.length} issues in the queue; ${untrusted} open issues dropped as untrusted (author or editor)`);
+    if (result.critHigh) {
+        const c = result.critHigh;
+        const open = c.queue + c.inProgress + c.alarms + c.held;
+        lines.push(
+            `critical/high open ${open}: in the queue ${c.queue}, in progress ${c.inProgress}, alarms ${c.alarms}, held ${c.held}`,
+        );
+    }
+    if (result.ownerRule) {
+        lines.push(
+            `owner-rule candidates ${result.ownerRule.length} undecided (release by a standing rule, or write once "${STAYS_OWNERS} -- <reason>")${result.ownerRule.length ? ":" : ""}`,
+        );
+        for (const i of result.ownerRule)
+            lines.push(ascii(`  #${i.number} ${i.priority} ${i.gate} ${i.ageDays}d ${i.title}`));
+    }
     return lines;
 }
 
@@ -260,14 +314,19 @@ export function showText(issue) {
         "",
         issue.body ?? "",
     ];
-    for (const c of issue.comments.nodes) {
+    const push = (c) => {
         const who = c.author?.login ?? "ghost";
         const text = trustedText(c) ? c.body : `[comment by ${who} withheld: untrusted author]`;
         out.push("", `--- comment by ${who} at ${c.createdAt}`, text);
-    }
-    const more = issue.comments.totalCount - issue.comments.nodes.length;
-    // ponytail: only the first 100 comments; page through comments if an issue ever passes that
-    if (more > 0) out.push("", `[${more} later comments not shown]`);
+    };
+    // The oldest comments (the setup) and the newest (the current state); on a long issue the middle is skipped.
+    const first = issue.comments.nodes;
+    const last = issue.newest?.nodes ?? [];
+    const total = issue.comments.totalCount;
+    for (const c of first) push(c);
+    const skipped = total - first.length - last.length;
+    if (skipped > 0) out.push("", `[${skipped} comments in between not shown]`);
+    for (const c of last.slice(Math.max(0, -skipped))) push(c);
     return ascii(out.join("\n"));
 }
 
@@ -323,7 +382,7 @@ export function jobs(cache, q, now) {
         return { stale: `the free queue is older than 2 hours (${cache.builtAt})` };
     const pos = new Map(q.map((i, k) => [i.number, k]));
     const byNumber = new Map(q.map((i) => [i.number, i]));
-    const blocked = new Set((cache.blocked ?? []).map((b) => b.issue));
+    const blocked = new Set((cache.blocked ?? []).filter((b) => blockHolds(b, now)).map((b) => b.issue));
     const seen = new Set();
     const cleaned = cache.jobs
         .flatMap((j) => {
@@ -406,7 +465,10 @@ const LIST_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     issues(states: OPEN, first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
-      nodes { number title createdAt ${TEXT} labels(first: 30) { nodes { name } } }
+      nodes {
+        number title createdAt ${TEXT} labels(first: 30) { nodes { name } }
+        comments(last: 10) { nodes { ${TEXT} } }
+      }
     }
   }
 }`;
@@ -414,7 +476,8 @@ const SHOW_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
       number title state createdAt ${TEXT} labels(first: 30) { nodes { name } }
-      comments(first: 100) { totalCount nodes { createdAt ${TEXT} } }
+      comments(first: 10) { totalCount nodes { createdAt ${TEXT} } }
+      newest: comments(last: 90) { nodes { createdAt ${TEXT} } }
     }
   }
 }`;
@@ -543,6 +606,20 @@ export function claimOf(issue) {
     };
 }
 
+// judgeClaim's first checks: a fresh taken marker, then work that names the issue; null when neither holds it.
+const heldNow = (c, f, now) => {
+    // Work that names the issue holds it whatever the markers say: on 2026-11-18 #8604-#8606 and #8311 (a bare label,
+    // named by commits on fix/8609-model-dialog-round-5) and #7284 (named by open pull request #8757 on another
+    // branch) were released while live. A label after a `released` marker is checked here too, before it is removed.
+    // A claim live only by work that names it (`byWork`) holds the issue, never its branch: the fix-red and open jobs on
+    // that branch still run (a red pull request's own claim used to keep it red). A fresh `taken` marker is a session
+    // starting on its branch now, so it holds that branch whatever other work names the issue (#10777).
+    if (c.kind === "taken" && now - c.at < CLAIM_ACTIVE_MS)
+        return { live: true, why: `taken ${Math.round((now - c.at) / MIN)} min ago`, at: c.at };
+    const named = f.namedBy?.(c.n);
+    return named ? { live: true, why: named, at: c.at, byWork: true } : null;
+};
+
 /**
  * Whether a claim is live. Live when ANY holds: an open pull request on its branch (claimsCommand leaves out one red or
  * conflicting with no head commit for 6 hours, stalledPr: with no other evidence that claim is stranded, kept and
@@ -558,13 +635,8 @@ export function claimOf(issue) {
  * @returns `{ live, why, at, stranded, commits }`
  */
 export function judgeClaim(c, f, now) {
-    // Work that names the issue holds it whatever the markers say: on 2026-11-18 #8604-#8606 and #8311 (a bare label,
-    // named by commits on fix/8609-model-dialog-round-5) and #7284 (named by open pull request #8757 on another
-    // branch) were released while live. A label after a `released` marker is checked here too, before it is removed.
-    // A claim live only by work that names it (`byWork`) holds the issue, never its branch: the fix-red and open jobs on
-    // that branch still run (a red pull request's own claim used to keep it red).
-    const named = f.namedBy?.(c.n);
-    if (named) return { live: true, why: named, at: c.at, byWork: true };
+    const held = heldNow(c, f, now);
+    if (held) return held;
     // Named only by a pull request red or conflicting with no head commit for 6 hours (#9136): not live work, but never
     // released either, or a second job would start on an issue an open pull request still names: it is stranded.
     const stale = f.stalledBy?.(c.n);
@@ -725,10 +797,9 @@ const labeledQuery = `query($owner: String!, $name: String!, $after: String, $la
     }
   }
 }`;
-const HELD_QUERY = LIST_QUERY.replace(
-    "labels(first: 30) { nodes { name } }",
-    `labels(first: 30) { nodes { name } } ${PAGE_TEXT}`,
-);
+// One comments selection, the larger: a second unaliased `comments(last: 10)` beside it is a GraphQL argument
+// conflict GitHub rejects (#10851). heldEntry reads the 30; skipReason's `stays owner's` check reads a superset of 10.
+const HELD_QUERY = LIST_QUERY.replace(`comments(last: 10) { nodes { ${TEXT} } }`, PAGE_TEXT);
 const OPEN_PR_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { number headRefName title body mergeable

@@ -11,9 +11,13 @@
  * gave it, so a test can walk them and read a result back by id.
  */
 import { AccelerationController, AcceleratorRegistry } from "../../src/acceleration";
+import type { CommandContext } from "../../src/ai/commands/types";
 import { type AlgorithmData, type AlgorithmHost, algorithmHostOf } from "../../src/algorithms/host";
+import type { Graph } from "../../src/Graph";
+import { EventManager } from "../../src/managers/EventManager";
+import { StylePainter } from "../../src/managers/StylePainter";
 import { createGraphSession } from "../../src/session/GraphSession";
-import type { GraphSession } from "../../src/session/types";
+import type { ElementSession, GraphSession } from "../../src/session/types";
 
 /** A node record: an id and any other attributes. */
 interface NodeData {
@@ -157,6 +161,94 @@ export async function createSessionGraph(opts: SessionGraphOpts = {}): Promise<S
         acceleration,
         nodes,
         edges,
+    };
+}
+
+/** The graph an AI command test runs on: a chain of nodes and the edges between them. */
+export interface CommandGraphOpts {
+    /** How many nodes, `node-0` onwards. Default: 10. */
+    nodeCount?: number;
+    /** How many edges, each from node `i` to node `i + 1`, wrapping round. Default: 15. */
+    edgeCount?: number;
+    /** A node's own fields, in place of `label` and `type` (read by a selector as `data.type`). */
+    nodeData?: (index: number) => Record<string, unknown>;
+    /** An edge's own fields, in place of a `weight` of `(index % 10) / 10`. */
+    edgeData?: (index: number) => Record<string, unknown>;
+    /**
+     * Renderer members a command calls that a headless session has no counterpart for: the camera
+     * (`setCameraState`, `applyCameraView`) and XR (`getXRHelper`, `exitImmersiveMode`). Nothing
+     * draws in a node test, so a test that reaches them hands in its own; the real ones run on a
+     * real element in test/browser/ai/commands-e2e.test.ts. A screenshot (`captureScreenshot`)
+     * needs a canvas too.
+     */
+    renderer?: Record<string, unknown>;
+}
+
+/**
+ * A real headless session holding a chain graph, behind the graph handle an AI command takes.
+ * The commands read the graph through `getSession()`; beside it the handle carries the
+ * renderer's style painter, bound to the session's own paint exactly as the element binds it, so
+ * a test reads what a layer painted, and any `renderer` members the test gives.
+ * @param opts - The graph.
+ * @returns The handle.
+ */
+export async function createCommandGraph(opts: CommandGraphOpts = {}): Promise<Graph> {
+    const { nodeCount = 10, edgeCount = 15, nodeData, edgeData, renderer } = opts;
+    const types = ["server", "client", "router"];
+    const nodes = Array.from({ length: nodeCount }, (_, i) => ({
+        id: `node-${String(i)}`,
+        ...(nodeData ? nodeData(i) : { label: `Node ${String(i)}`, type: types[i % 3] }),
+    }));
+    const edges = Array.from({ length: nodeCount === 0 ? 0 : edgeCount }, (_, i) => ({
+        srcId: nodes[i % nodeCount].id,
+        dstId: nodes[(i + 1) % nodeCount].id,
+        ...(edgeData ? edgeData(i) : { weight: (i % 10) / 10 }),
+    }));
+    const { session } = await createSessionGraph({ nodes, edges, loadedWeight: "weight" });
+    return graphHandle(session, renderer).graph;
+}
+
+/** What a graph handle's event channel carried, as `[type, fields]`, in order. */
+export type Emitted = [string, Record<string, unknown>][];
+
+/**
+ * The graph handle the assistant and its commands take, over a real session: the session, a real
+ * event manager (what it carried is recorded in `emitted`), and the renderer's style painter bound
+ * to the session's own paint exactly as the element binds it. A headless session has no
+ * counterpart for the camera, XR or a canvas, so a test that reaches them hands in its own as
+ * `renderer` (for example `getXRSessionManager: () => undefined`, a graph with no XR).
+ * @param session - The session.
+ * @param renderer - Renderer members the test supplies.
+ * @returns The handle, and what its event channel carried.
+ */
+export function graphHandle(
+    session: GraphSession,
+    renderer: Record<string, unknown> = {},
+): { graph: Graph; emitted: Emitted } {
+    const eventManager = new EventManager();
+    const emitted: Emitted = [];
+    eventManager.onGraphEvent.add(({ type, ...fields }) => {
+        emitted.push([type, fields]);
+    });
+    const painter = new StylePainter();
+    painter.bind((session as ElementSession).paint);
+    const graph = { ...renderer, eventManager, getSession: () => session, getStylePainter: () => painter };
+    return { graph: graph as unknown as Graph, emitted };
+}
+
+/**
+ * The context a command runs in, over a graph: the graph's session as `tx`, and event and status
+ * sinks that drop what they are given.
+ * @param graph - The graph, from `createCommandGraph`.
+ * @returns The context.
+ */
+export function createCommandContext(graph: Graph): CommandContext {
+    return {
+        graph,
+        tx: graph.getSession(),
+        abortSignal: new AbortController().signal,
+        emitEvent: () => undefined,
+        updateStatus: () => undefined,
     };
 }
 

@@ -1,5 +1,5 @@
 import { ModalFooter } from "@graphty/compact-mantine";
-import { Badge, Button, Group, Text } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
 import React, { useState } from "react";
 
 import { count } from "../../lib/analytics";
@@ -103,11 +103,13 @@ export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutp
                 <Text fw={550} size="md" role="heading" aria-level={3}>
                     {TITLES[kind]}
                 </Text>
-                <Group gap={6}>
+                <Group gap={12}>
                     {contents?.rows.map((row) => (
-                        <Badge key={row.label} size="sm" variant="light" color={row.warn === true ? "orange" : "gray"}>
-                            {`${row.label} ${String(row.value)}`}
-                        </Badge>
+                        <Text
+                            key={row.label}
+                            size="xs"
+                            c={row.warn === true ? "var(--cm-text-warning)" : "dimmed"}
+                        >{`${row.label} ${String(row.value)}`}</Text>
                     ))}
                 </Group>
                 {contents?.text === undefined ? null : (

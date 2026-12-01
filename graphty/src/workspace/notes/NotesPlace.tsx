@@ -385,6 +385,7 @@ export function NoteList({
                         {note.tags !== undefined && (
                             <Group gap={4} aria-label="Tags">
                                 {note.tags.map((tag) => (
+                                    // eslint-disable-next-line graphty/no-value-free-pills -- a note's tags are the note's own labels, shown as tags
                                     <Pill key={tag} size="xs">
                                         {tag}
                                     </Pill>

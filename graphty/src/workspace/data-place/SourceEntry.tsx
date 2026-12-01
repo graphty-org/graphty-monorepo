@@ -321,6 +321,7 @@ export function SourceEntry({
         <span className="dp-source-actions">
             {source.copy === "reference" && sourceReferencesOn(session) ? (
                 // With the source references experiment, a load a save keeps as a reference.
+                // eslint-disable-next-line graphty/no-value-free-pills -- a state marker: this source is saved as a reference, not a copy
                 <Badge component="span" variant="light" className="dp-source-ref" aria-label="Reference">
                     Ref
                 </Badge>

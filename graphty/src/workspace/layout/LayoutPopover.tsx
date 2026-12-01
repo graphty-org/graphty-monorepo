@@ -1,6 +1,6 @@
 import { PopoutManager } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Badge, Group, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -237,14 +237,14 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
                                                     </Text>
                                                 ) : null}
                                                 {choice.recommended ? (
-                                                    <Badge size="xs" variant="light">
+                                                    <Text size="xs" c="dimmed">
                                                         Recommended
-                                                    </Badge>
+                                                    </Text>
                                                 ) : null}
                                                 {choice.slow ? (
-                                                    <Badge size="xs" variant="light" color="gray">
+                                                    <Text size="xs" c="dimmed">
                                                         slow
-                                                    </Badge>
+                                                    </Text>
                                                 ) : null}
                                             </Group>
                                             <Text size="xs" c="dimmed" data-testid="layout-description">

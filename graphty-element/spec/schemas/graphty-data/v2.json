@@ -965,6 +965,54 @@
                         "required": ["from", "to"],
                         "unevaluatedProperties": false
                     }
+                },
+                "fixed": {
+                    "description": "The issues the reader fixed, oldest first, one per id: each as graphty-element's DataIssue then, with the fix that settled it. A record of what was done; the graph already shows it.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "code": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "column": {
+                                "type": "object",
+                                "properties": {
+                                    "kind": {
+                                        "enum": ["node", "edge"]
+                                    },
+                                    "name": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    }
+                                },
+                                "required": ["kind", "name"],
+                                "unevaluatedProperties": false
+                            },
+                            "source": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "count": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "params": {
+                                "type": "object"
+                            },
+                            "fixedBy": {
+                                "type": "string",
+                                "minLength": 1
+                            }
+                        },
+                        "required": ["id", "code", "count", "params", "fixedBy"],
+                        "unevaluatedProperties": false
+                    }
                 }
             },
             "unevaluatedProperties": false

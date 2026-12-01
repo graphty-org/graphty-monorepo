@@ -127,7 +127,16 @@ export type DocumentCode =
  * or another object goes in a param as its canonical JSON text, since a param holds plain values.
  */
 export type DocumentProblem = CodedFact<
-    DocumentCode | "E_BAD_DOCUMENT" | "E_FEATURE_OFF" | "E_UNKNOWN_OPTION" | "W_UNKNOWN_KIND" | "W_UNKNOWN_MEMBER"
+    | DocumentCode
+    | "E_BAD_DOCUMENT"
+    | "E_FEATURE_OFF"
+    | "E_UNKNOWN_OPTION"
+    | "W_UNKNOWN_KIND"
+    | "W_UNKNOWN_MEMBER"
+    // What a version 1 file's filter conditions report when its migration reads them.
+    | "W_FILTER_CONDITION_SKIPPED"
+    | "W_FILTER_CONDITIONS_UNREADABLE"
+    | "W_FILTER_STEPS_DIFFER"
 >;
 
 /** `generator`: the software that wrote a section or a file (spec 3.1). */

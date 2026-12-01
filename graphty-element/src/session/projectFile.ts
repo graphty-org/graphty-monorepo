@@ -1782,9 +1782,9 @@ function graphtyDocumentOf(text: string, parsed?: { readonly value: unknown }): 
 /**
  * What version 1 keeps of a session that the version 2 codecs do not write yet, each reported as
  * `W_MEMBER_LEFT_OUT` with the version 1 member and field, so a caller can say so before the file
- * replaces one that held it. The data section writes the column conversions and the ignored and
- * kept issues, and the view section the hidden columns and the collapsed groups, so only the rest
- * is reported.
+ * replaces one that held it. The data section writes the column conversions and the ignored, kept
+ * and fixed issues, and the view section the hidden columns, the collapsed groups and the filter
+ * steps (as the conditions they are), so only the rest is reported.
  * @param session - The session.
  * @param dispatcher - Its dispatcher.
  * @param written - The sections the save wrote.
@@ -1805,8 +1805,9 @@ function leftOutOfVersion2(
             columns !== undefined &&
                 (Object.keys(columns.renamed).length > 0 || (columns.hidden.length > 0 && !written.includes("view"))),
         ],
-        ["issues", (issues?.fixed ?? []).length > 0],
-        ["visibility.steps", session.visibility.steps.length > 0],
+        // The fixes are data's, and the steps are view's keep and exclude conditions.
+        ["issues", !written.includes("data") && (issues?.fixed ?? []).length > 0],
+        ["visibility.steps", !written.includes("view") && session.visibility.steps.length > 0],
         // The data is written expanded; the collapses are view's, so without view they are lost.
         ["groups", !written.includes("view") && session.groups.list().length > 0],
     ];

@@ -262,7 +262,7 @@ describe("a version 1 session member's view, migrated", () => {
             showContext: true,
             // A node the data does not hold keeps its reference (spec 6.3); a value that is no id goes.
             hidden: ["c", "zz", { id: "c" }],
-            conditions: { list: [{ id: "c1", rule: { kind: "neighborhood", seeds: ["a"], depth: 1 } }] },
+            conditions: { version: 1, list: [{ id: "c1", rule: { kind: "neighborhood", seeds: ["a"], depth: 1 } }] },
             window: { attribute: "when", from: 1, to: 2, raw: { from: "x" } },
         };
         session.columns = { hidden: ["node:dept", "edge:weight", "dept", "graph:x", 5] };
@@ -284,7 +284,8 @@ describe("a version 1 session member's view, migrated", () => {
         assert.lengthOf(visibility.hidden as unknown[], 2);
         assert.lengthOf(visibility.conditions as unknown[], 1);
         assert.deepStrictEqual(visibility.window, { attribute: "data.when", from: 1, to: 2 });
-        assert.include(leftOut(problems), "graphty-session /visibility/steps");
+        // The conditions it can read are taken, as a version 1 open takes them, over the steps.
+        assert.notInclude(leftOut(problems), "graphty-session /visibility/steps");
 
         const selection = view.selection as JsonObject;
         assert.lengthOf(selection.nodes as unknown[], 1);

@@ -2002,9 +2002,9 @@ function conversionsOf(session: GraphSession): JsonObject[] {
 
 /**
  * The data issues (spec 4.1.7): the ignored issues by the parts of their ids, and the kept pairs
- * as node references.
+ * as node references, and the fixed issues as recorded.
  * @param model - The model.
- * @returns The issues, or undefined when nothing was ignored or kept.
+ * @returns The issues, or undefined when nothing was ignored, kept or fixed.
  */
 function issuesOf(model: DataModel): JsonObject | undefined {
     const state = dispatcherOf(model.session).state.graph.values.get(ISSUES_VALUE) as IssueState | undefined;
@@ -2032,7 +2032,10 @@ function issuesOf(model: DataModel): JsonObject | undefined {
         const b = refs[1] === undefined ? undefined : model.nodeRefs.get(refs[1].id);
         return a === undefined || b === undefined ? [] : [{ from: a, to: b }];
     });
-    return ignored.length + kept.length === 0 ? undefined : { ignored, kept };
+    const fixed = state?.fixed ?? [];
+    return ignored.length + kept.length + fixed.length === 0
+        ? undefined
+        : { ignored, kept, ...(fixed.length === 0 ? {} : { fixed: fixed as unknown as JsonObject[] }) };
 }
 
 /** The node-link handles: a working column of one of these names is written `<name> (column)`. */

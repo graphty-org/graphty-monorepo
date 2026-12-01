@@ -196,7 +196,7 @@ describe("a version 1 file's data, migrated and opened", () => {
         session.dispose();
     });
 
-    it("keeps the ignored issues and kept pairs it can read, and reports the fixes", async () => {
+    it("keeps the ignored issues, kept pairs and fixes it can read, and reports the rest", async () => {
         const file = v1File(
             { nodes: [{ id: "a" }, { id: 2 }, { id: "c" }], links: [] },
             {
@@ -210,13 +210,17 @@ describe("a version 1 file's data, migrated and opened", () => {
                         5,
                     ],
                     kept: [JSON.stringify(["a", 2]), "a\u0000c", "[not json", JSON.stringify({ a: 1 }), 7],
-                    fixed: [{ code: "W_SELF_LOOP" }],
+                    fixed: [
+                        { code: "W_SELF_LOOP" },
+                        { id: "repeated-edge:edge", code: "repeated-edge", count: 1, params: {}, fixedBy: "keep" },
+                    ],
                     facts: { checked: 3 },
                 },
             },
         );
         const { session, problems } = await opened(file);
-        assert.include(leftOut(problems), "graphty-session/issues/fixed");
+        assert.include(leftOut(problems), "graphty-session/issues/fixed/0");
+        assert.notInclude(leftOut(problems), "graphty-session/issues/fixed/1");
         const data = await savedData(session);
         const space = `source:${String(sourceOf(data).id)}`;
         assert.deepStrictEqual(data.issues, {
@@ -228,6 +232,7 @@ describe("a version 1 file's data, migrated and opened", () => {
                 { from: { space, key: "a" }, to: { space, key: "2" } },
                 { from: { space, key: "a" }, to: { space, key: "c" } },
             ],
+            fixed: [{ id: "repeated-edge:edge", code: "repeated-edge", count: 1, params: {}, fixedBy: "keep" }],
         });
         assert.deepStrictEqual((sourceOf(data).metadata as JsonObject)["version-1"], { facts: { checked: 3 } });
         session.dispose();

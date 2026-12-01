@@ -53,6 +53,7 @@ import { EDGE_ID_CEILING, edgeCounterOf } from "../../../data/edgeIdentity";
 import { GraphtyError } from "../../../errors/GraphtyError";
 import type { ColumnSettings } from "../../commands/data";
 import type { SessionData } from "../../data";
+import type { IssueState } from "../../issues";
 import type { TransactionOptions } from "../../project/Dispatcher";
 import { SOURCE_ATTR } from "../../sources/ids";
 import { recordOfLedger } from "../../sources/member";
@@ -1183,11 +1184,12 @@ function checkRegistry(body: Readonly<JsonObject>, extras: Extras): void {
     ((body.conversions ?? []) as unknown[]).forEach((conversion, at) => {
         closed(conversion, new Set(["kind", "name", "type"]), `/conversions/${String(at)}`);
     });
-    closed(body.issues ?? {}, new Set(["ignored", "kept"]), "/issues");
+    closed(body.issues ?? {}, new Set(["ignored", "kept", "fixed"]), "/issues");
     const issues = (body.issues ?? {}) as JsonObject;
     for (const [list, members] of [
         ["ignored", ["code", "kind", "name"]],
         ["kept", ["from", "to"]],
+        ["fixed", ["id", "code", "column", "source", "count", "params", "fixedBy"]],
     ] as const) {
         need(Array.isArray(issues[list] ?? []), `/issues/${list}`);
         ((issues[list] ?? []) as unknown[]).forEach((entry, at) => {
@@ -2534,8 +2536,13 @@ async function restoreSettings(built: Built, tx: TransactionScope): Promise<void
 
         return [JSON.stringify(ends)];
     });
-    if (ignored.length + kept.length > 0) {
-        await tx.execute({ op: "data.issues", state: { facts: {}, ignored, kept } });
+    // The fixes are a record of what was done (the graph already shows them), carried as written.
+    const fixed = (built.issues.fixed ?? []) as unknown as NonNullable<IssueState["fixed"]>;
+    if (ignored.length + kept.length + fixed.length > 0) {
+        await tx.execute({
+            op: "data.issues",
+            state: { facts: {}, ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) },
+        });
     }
 
     if (built.conversions.length > 0) {

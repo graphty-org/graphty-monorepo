@@ -371,11 +371,6 @@ const MUTATIONS: Mutation[] = [
         change: (data) => Object.assign(sourceAt(data, 0), { copy: { edits: [], added: [], removed: [], merges: [] } }),
     },
     {
-        name: "issues.fixed",
-        section: "data",
-        change: (data) => Object.assign(data.issues as JsonObject, { fixed: [] }),
-    },
-    {
         name: "a join.link choice",
         section: "data",
         change: (data) => Object.assign(first(data.joins), { link: { column: "mcc" } }),

@@ -15,8 +15,7 @@
  *   stay in the key. The `edgeIdPath` known field and the weight, time and location known fields
  *   (codecs/roles.ts) become mapping roles where the copy holds the column; every other `data.`
  *   config key is reported. A `label`
- *   role is not written as a style layer. Issue fixes and declarations of a column no type carries
- *   are reported.
+ *   role is not written as a style layer. Declarations of a column no type carries are reported.
  * - Algorithm names. A run keeps the key version 1 wrote (`scc`); the version 2 read upgrades a
  *   former key or option name to the current one (spec 10.1 rule 2, `src/session/document2/algorithmNames.ts`).
  * - Runs. Every run becomes a view run record under the namespace `session` (element-minted) or
@@ -27,7 +26,7 @@
  *   member version 1 lacks takes a stated default; `shape`, `measured` and `sample` are dropped.
  * - Sets. Every set goes to the view; an element-minted `set_<slug>` id becomes `set_` plus a ULID
  *   derived from it, and every `set` member naming it is rewritten.
- * - Visibility. Filter steps are reported and not written; `windowRaw` is not written.
+ * - Visibility. Filter steps are written as the keep conditions they are; `windowRaw` is not written.
  * - Members. A member of a kind this migration does not read, a second member of one kind, an
  *   assets member with no style, a value label on a path that is neither `data.` nor `results.`,
  *   and `styleVersion` and `recipeVersion` are left out and reported `W_MEMBER_LEFT_OUT`.
@@ -42,10 +41,13 @@
  */
 
 import { layoutAlias, layoutDescriptor, layoutIdForEngine, savedLayoutOptions } from "../../catalog/layouts";
+import type { FilterStep } from "../../catalog/types";
 import { withParentIds } from "../parentIds";
 import { ELEMENT_VERSION } from "../runs/engine";
 import { rewriteOldPaths } from "../styles/fileStyles/oldLooks";
 import { renameRunInPath, v1Expression } from "../styles/predicate";
+import { conditionsOfSteps, readSavedConditions } from "../visibility/conditions";
+import { assertSteps } from "../visibility/steps";
 import { addedColumns, canonicalJson, READER } from "./codecs/dataRefs";
 import { asName, PATH_MEMBERS, renameRuns, runsRead } from "./codecs/recipeCommands";
 import { ROLE_FIELDS } from "./codecs/roles";
@@ -1171,19 +1173,16 @@ function placedOf(arrangement: JsonObject | undefined, data: MigratedData): Plac
 /**
  * The view's visibility (spec 4.7): the filter in force, the time window (no `raw`), `showContext`,
  * every condition as one plain list and the hidden nodes, with element references. Filter steps
- * are not written, and are reported.
+ * are written as the keep conditions they are.
  * @param visibility - The session member's visibility.
  * @param context - The file.
  * @param data - The data.
  * @returns The visibility.
  */
 function visibilityOf(visibility: JsonObject, context: Context, data: MigratedData): JsonObject {
-    const conditions = (isObject(visibility.conditions) ? objectsOf(visibility.conditions.list) : []).map((condition) =>
+    const conditions = conditionsOf(visibility, context).map((condition) =>
         renameSets({ ...condition, rule: boundRule(v1Paths(condition.rule), data) }, context),
     );
-    if (Array.isArray(visibility.steps) && visibility.steps.length > 0) {
-        context.problems.push(leftOut("graphty-session", "/visibility/steps"));
-    }
 
     const window =
         isObject(visibility.window) && typeof visibility.window.attribute === "string"
@@ -1197,6 +1196,38 @@ function visibilityOf(visibility: JsonObject, context: Context, data: MigratedDa
         ...(conditions.length === 0 ? {} : { conditions }),
         ...(hidden.length === 0 ? {} : { hidden }),
     };
+}
+
+/**
+ * The conditions of a version 1 visibility, as a version 1 open reads them
+ * (`readSavedConditions`): the saved conditions when it can read them all, else its filter steps
+ * as keep conditions with the select conditions it could read. A steps list is the keep and
+ * exclude conditions, so the conditions carry it whole.
+ * @param visibility - The session member's visibility.
+ * @param context - The file; collects what the conditions reader reports.
+ * @returns The conditions, as plain objects.
+ */
+function conditionsOf(visibility: JsonObject, context: Context): JsonObject[] {
+    const steps = objectsOf(visibility.steps) as unknown as FilterStep[];
+    const read = readSavedConditions(
+        visibility.conditions,
+        steps,
+        (rule) => rule,
+        () => undefined,
+        Array.isArray(visibility.steps),
+    );
+    context.problems.push(...read.problems);
+    if (read.conditions !== null) {
+        return read.conditions as unknown as JsonObject[];
+    }
+
+    try {
+        assertSteps(visibility.steps ?? []);
+        return conditionsOfSteps(steps, []) as unknown as JsonObject[];
+    } catch {
+        context.problems.push(leftOut("graphty-session", "/visibility/steps"));
+        return [];
+    }
 }
 
 /**

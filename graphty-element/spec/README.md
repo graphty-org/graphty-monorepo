@@ -268,7 +268,7 @@ rule 10.
 | `sources`       | yes      | one record per source (4.1.2), the reader source among them (4.1.4)                           |
 | `types`         | yes      | the type registry, in registry order (4.1.5)                                                  |
 | `conversions`   | no       | type conversions (4.1.6)                                                                      |
-| `issues`        | no       | `ignored` and `kept` (4.1.7)                                                                  |
+| `issues`        | no       | `ignored`, `kept` and `fixed` (4.1.7)                                                         |
 | `joins`         | yes      | the join history (4.1.8)                                                                      |
 | `edgeIds`       | no       | each edge's element-assigned id, by load and key (6.2)                                        |
 | `graph`         | yes      | the merged graph as NetworkX node-link JSON (4.1.9)                                           |
@@ -509,7 +509,10 @@ join steps and before the reader operations.
 `issues.ignored` lists `{ code, kind, name }`, exactly the parts of graphty-element's issue id:
 `code` its issue code (`padded-space`, `repeated-edge`, ...), `kind` (`"node"` or `"edge"`) always
 written, `name` the working column name when the issue has a column. `issues.kept` lists
-`{ from, to }` node references, the pairs whose repeated edges the reader kept.
+`{ from, to }` node references, the pairs whose repeated edges the reader kept. `issues.fixed` lists
+the issues the reader fixed, oldest first, one per id: `{ id, code, column, source, count, params,
+fixedBy }`, graphty-element's `DataIssue` as it stood when fixed, with the fix that settled it. It is
+a record of what was done: the graph already shows the fix, and the build ignores it.
 
 #### 4.1.8 The join history
 
@@ -1622,13 +1625,14 @@ kind) is opened through a migration into the sections above:
   layers selecting that state (a new layer for a kind none selects), never to `playback`;
 - hidden columns go into view, `columns.types` into `conversions`, declared measurements and
   ordinal orders into the type schemas (one on a column no type carries is reported as dropped),
-  ignored issues unchanged, kept pairs into `issues.kept`;
+  ignored issues unchanged, kept pairs into `issues.kept`, fixed issues into `issues.fixed`;
 - the `label` role becomes a style layer reading that column;
 - each positional edge reference becomes `{ load, key }` with the key of the edge at that
   position: its id when it has one, else its row's keyless key (6.1), counted over the version 1
   links in order;
 - element-naming layers go into view's `layers`, and every layer's `kind` is dropped;
-- the session's visibility goes into view and its playback into settings; each saved run becomes a
+- the session's visibility goes into view (its filter steps as the keep conditions they are, when
+  the file holds no conditions it can read) and its playback into settings; each saved run becomes a
   view run record and its outputs results; pinned nodes become `pinned`, other coordinates the
   layout's results;
 - the session's `groups` (version 1) go into view's `groups`, the data member already holding the
@@ -1704,7 +1708,7 @@ operation `merge`.
 `selection`, `pinned` items, `groups` items and their `edges`, `timeline`, `framing`, a saved
 view's `positions` and `layout`; in results, a run's `bindsTo`, its `fields` items, its `nodes` and
 `edges` outputs, and `layout` with its `bindsTo`, `nodes` and `columns`; in data, `conversions`
-items, `issues` and its `ignored` and `kept` items; in style, `shaders` and `valueLabels` items;
+items, `issues` and its `ignored`, `kept` and `fixed` items; in style, `shaders` and `valueLabels` items;
 and `position`, `asset` and `assetFile` everywhere. A writer writes no member the schema does not
 list in one of these, and a later version may add one only as an additive change. A reader reads
 them as open objects (9 rule 3): it ignores a member it does not know and keeps it on re-save.

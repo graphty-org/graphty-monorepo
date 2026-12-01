@@ -407,7 +407,7 @@ function conversionsOf(session: JsonObject | undefined): JsonObject[] {
 
 /**
  * The data issues (spec 4.1.7) of a session member's `issues`: the ignored issues by the parts of
- * their ids, the kept pairs as node references. Fixes have no member and are reported.
+ * their ids, the kept pairs as node references, the fixed issues as written.
  * @param inputs - The version 1 members.
  * @param nodeRef - A version 1 node id's reference.
  * @returns The issues, or undefined when the file recorded none.
@@ -437,14 +437,30 @@ function issuesOf(inputs: DataInputs, nodeRef: (id: unknown) => NodeRef | undefi
         const [from, to] = [nodeRef(ends[0]), nodeRef(ends[1])];
         return from === undefined || to === undefined ? [] : [{ from, to }];
     });
-    if (objectsOf(issues.fixed).length > 0) {
-        inputs.problems.push({
-            code: "W_MEMBER_LEFT_OUT",
-            params: { kind: "graphty-session", pointer: "/issues/fixed" },
-        });
-    }
+    // A fix is a record of what was done (the rows already show it), carried as written; one that
+    // is not a whole record of a fixed issue is reported.
+    const fixedList = Array.isArray(issues.fixed) ? (issues.fixed as unknown[]) : [];
+    const fixed = fixedList.filter((entry, at): entry is JsonObject => {
+        const whole =
+            isObject(entry) &&
+            typeof entry.id === "string" &&
+            typeof entry.code === "string" &&
+            typeof entry.fixedBy === "string" &&
+            Number.isSafeInteger(entry.count) &&
+            Number(entry.count) >= 1 &&
+            isObject(entry.params);
+        if (!whole) {
+            inputs.problems.push({
+                code: "W_MEMBER_LEFT_OUT",
+                params: { kind: "graphty-session", pointer: `/issues/fixed/${String(at)}` },
+            });
+        }
 
-    return ignored.length + kept.length === 0 ? undefined : { ignored, kept };
+        return whole;
+    });
+    return ignored.length + kept.length + fixed.length === 0
+        ? undefined
+        : { ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) };
 }
 
 /**

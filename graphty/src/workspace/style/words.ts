@@ -2235,6 +2235,32 @@ export const CUSTOM_MODEL = {
      */
     removed: (name: string): string => `${name} removed`,
     /**
+     * A project model's pencil in the Models pop-over, and the dialog's title while it edits one.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    edit: (name: string): string => `Edit ${name}`,
+    /** The dialog's button while it edits a model the project holds. */
+    save: "Save model",
+    /**
+     * A project model's x in the Models pop-over.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    removeFromProject: (name: string): string => `Remove ${name} from project`,
+    /**
+     * The x's hover text while a layer draws the model.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    inUse: (name: string): string => `${name} is on a layer: take it off the layer to remove it`,
+    /**
+     * Said once a model is removed from the project.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    removedFromProject: (name: string): string => `${name} removed from project`,
+    /**
      * A part of a model still downloading: the model is shown meanwhile, and Add waits for it.
      * @param file - the part's file name.
      * @returns the spinner's name.
@@ -2377,6 +2403,12 @@ export const CUSTOM_MODEL = {
      * @returns the words.
      */
     added: (name: string): string => `${name} added to the project`,
+    /**
+     * Said once the dialog saves a model the project already holds, opened by its pencil.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    saved: (name: string): string => `${name} saved`,
     /**
      * Said once the main menu's dialog added several models.
      * @param count - how many.

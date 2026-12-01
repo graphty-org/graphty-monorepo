@@ -211,7 +211,8 @@ Every hit target counts. Budgets: an empty layer at most 8; the default Everythi
 
 **Fit to label** (`node.labelFit*`) is a sub-group of Size's settings, since it sizes the shape and overrules
 Size (`x-size-labelfit`). Its two picture lines (`labelFitImage`, `labelFitImagePadding`) are Size's group "Fit
-image", so Fit to label stays within six lines with its padding's sides apart. In the "+" lists below, `|` is a divider between tiers.
+image", so Fit to label stays within six lines with its padding's sides apart. In the "+" lists below, `|` is a divider between tiers. Every item of a "+" menu draws an icon of the thing it adds before its name, as Figma's menus do (owner,
+2026-10-12); the icons are `THING_GLYPHS` in `graphty/src/workspace/glyphs.ts`.
 
 ### 4.1 Node tab
 
@@ -253,6 +254,9 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 - **Visibility**: Visible, Shown or Hidden.
 - **Ring**: a stroke standing off the node's edge, outside any border (width, opacity, style, offset, count).
   The old wide translucent ring is a Ring with a width and an opacity.
+- **A shader the layers beneath draw**, picked from a higher layer's Shader gallery, is not drawn a second time: the
+  row it gets there adjusts it, each parameter changed written alone (`node.shaders.<shader>.<param>: { value }`, as a
+  slice of a list beneath is), and its "-" takes those parameters off (owner's defect list, 2026-11-18, item 5).
 - **Shader** is ONE gallery for the node from `catalog.shaders`, the shaders that declare place "paint" or
   "around", built-in and custom alike, "New shader..." first; the list is not split by place. A replace shader
   is a Shape kind instead, so no shader shows in two lists. A place is chosen only in the code dialog, when a

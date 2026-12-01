@@ -12,7 +12,15 @@ import type { RowContext } from "./PropertyRow";
 import { type PasteInit, ShaderEditorDialog } from "./ShaderEditorDialog";
 import { type OptionTile, ShaderGallery } from "./ShaderGallery";
 import { ShaderRow } from "./ShaderRow";
-import { addShader, moveShader, pickedShader, placeOf, shaderEntries, type ShaderEntry } from "./shaderSlots";
+import {
+    addShader,
+    drawnBeneath,
+    moveShader,
+    pickedShader,
+    placeOf,
+    shaderEntries,
+    type ShaderEntry,
+} from "./shaderSlots";
 import { headerBottom } from "./useFocusLine";
 import { useShaderEditorOn } from "./useShaderEditorOn";
 import { channelWord, failureWords, LISTED_PLACES, type SectionSpec } from "./words";
@@ -79,10 +87,17 @@ export function useShaderList(
     // on reload: fresh: pointer: the gallery held open by its control
     const [gallery, setGallery] = useState(false);
     const [code, setCode] = useShaderEditorOn(`${ctx.side}:${ctx.row.join(",")}`);
+    // The shaders beneath picked to adjust here, before their first parameter is written.
+    // on reload: fresh: request: a pick not yet written
+    const [picked, setPicked] = useState<readonly string[]>([]);
     const tab = ctx.side;
-    const all = active ? shaderEntries(ctx) : [];
+    const all = active ? shaderEntries(ctx, picked) : [];
+    // Adjusting a shader beneath is Style panel v2's (a section that draws its own rows).
     const entries = all.filter(
-        (entry) => (spec.shapeOwnsReplace !== true || placeOf(entry) !== "replace") && (spec.listed?.(entry) ?? true),
+        (entry) =>
+            (spec.shapeOwnsReplace !== true || placeOf(entry) !== "replace") &&
+            (spec.listed?.(entry) ?? true) &&
+            (entry.beneath !== true || spec.renderRow !== undefined),
     );
     // v2 lists its styles in their own sections' "+" (Glow beside Shader in Effects), and no v2 section answers a
     // picked option tile, so its gallery offers shaders only (E668).
@@ -103,7 +118,14 @@ export function useShaderList(
     }, [active, shaderNext, tab, store, sectionBox]);
     const pick = async (id: string): Promise<void> => {
         const name = ctx.session.shaders.describe(id)?.plainName ?? id;
-        await addShader(ctx, await pickedShader(ctx.session, id));
+        const shader = await pickedShader(ctx.session, id);
+        if (drawnBeneath(ctx, shader)) {
+            // A shader the layers beneath draw is adjusted here, one parameter at a time, never drawn twice.
+            setPicked((now) => [...now.filter((each) => each !== shader), shader]);
+            store.set({ announcement: `${name} added` });
+            return;
+        }
+        await addShader(ctx, shader);
         store.set({ announcement: `${name} added` });
     };
     const rows = entries.map((entry) =>
@@ -119,7 +141,11 @@ export function useShaderList(
                 onCode={setCode}
             />
         ) : (
-            <React.Fragment key={entry.key}>{spec.renderRow(entry)}</React.Fragment>
+            <React.Fragment key={entry.key}>
+                {spec.renderRow(entry, () => {
+                    setPicked((now) => now.filter((each) => each !== entry.use.shader));
+                })}
+            </React.Fragment>
         ),
     );
     const overlays = (

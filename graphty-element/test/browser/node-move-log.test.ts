@@ -53,6 +53,7 @@ describe("a Node built for a row a batch draws", () => {
         const count = dataManagerInternals.nodesBuilt(manager);
         assert.isDefined(element.graph.getNode(id), "the Node is built");
         assert.strictEqual(dataManagerInternals.nodesBuilt(manager), count + 1, "exactly that Node was built");
+        assert.isAbove(element.rowCounts.batchedNodes, 0, "a batch still draws the other rows");
         await drawnFrames(element.graph.getScene(), 2);
         const placed = new Set<unknown>(updates.mock.contexts);
         const own = edgesOf(id);

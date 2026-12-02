@@ -235,8 +235,23 @@
     opacity: 1;
 }
 
+/* A group row's eye and menu, as Figma's layer rows: shown while the row is hovered, focused or
+   selected, while its menu is open, and on a group that is hidden (its crossed eye says so). */
+.ws-group-actions {
+    opacity: 0;
+    transition: opacity var(--cm-duration-sm) var(--cm-ease-out);
+}
+
+.cm-dt-row:hover .ws-group-actions,
+.cm-dt-row:focus-within .ws-group-actions,
+.cm-dt-row[data-selected] .ws-group-actions,
+.ws-group-actions:has([aria-pressed="true"], [aria-expanded="true"]) {
+    opacity: 1;
+}
+
 @media (hover: none) {
-    .ws-drag-handle {
+    .ws-drag-handle,
+    .ws-group-actions {
         opacity: 1;
     }
 }

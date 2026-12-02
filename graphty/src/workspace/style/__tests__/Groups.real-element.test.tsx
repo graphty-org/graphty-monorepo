@@ -360,6 +360,69 @@ describe("per-group settings", () => {
         brand.remove();
     });
 
+    it("Les Miserables: a row's eye and menu show only while the row is hovered, focused or selected, as Figma does (owner, 2026-11-27)", async () => {
+        await page.viewport(1440, 900);
+        const { session, store } = await openSample("Les Miserables", 77);
+        const { layer } = await runGroups(session, "louvain");
+        const popover = await openBinding(store, layer);
+        // How opaque a row's button is drawn: its own opacity times every box's around it in the row.
+        const shown = (row: HTMLElement, name: RegExp): number => {
+            let opacity = 1;
+            for (
+                let box: Element | null = within(row).getByRole("button", { name });
+                box !== row;
+                box = box.parentElement
+            ) {
+                if (box === null) {
+                    break;
+                }
+                opacity *= Number(getComputedStyle(box).opacity);
+            }
+            return opacity;
+        };
+        const eye = (row: HTMLElement): number => shown(row, /^Hide /);
+        const menu = (row: HTMLElement): number => shown(row, / actions$/);
+        const [first, second, third] = gridRows(popover);
+
+        // At rest (the pointer is on the property's pill), no row draws its eye or menu.
+        await waitFor(() => {
+            for (const row of [first, second, third]) {
+                assert.equal(eye(row), 0, "a row at rest hides its eye");
+                assert.equal(menu(row), 0, "a row at rest hides its menu");
+            }
+        });
+        await userEvent.hover(first);
+        await waitFor(() => {
+            assert.equal(eye(first), 1, "the hovered row shows its eye");
+            assert.equal(menu(first), 1, "the hovered row shows its menu");
+            assert.equal(eye(second), 0, "a row at rest hides its eye");
+        });
+
+        // Control+click picks the second row without opening it; then Tab leaves the grid and the
+        // pointer rests on the first row: the picked row keeps its eye, the third still hides its.
+        await userEvent.keyboard("{Control>}");
+        await userEvent.click(nameCell(second));
+        await userEvent.keyboard("{/Control}");
+        await waitFor(() => {
+            assert.equal(second.getAttribute("aria-selected"), "true");
+        });
+        await userEvent.tab();
+        await userEvent.hover(first);
+        await waitFor(() => {
+            assert.isFalse(second.contains(document.activeElement), "focus has left the picked row");
+            assert.equal(eye(second), 1, "the selected row shows its eye");
+            assert.equal(eye(third), 0, "a row at rest hides its eye");
+        });
+
+        // Focus on a row's control shows it without the pointer, so a keyboard reader sees it.
+        within(third)
+            .getByRole("button", { name: /^Hide / })
+            .focus();
+        await waitFor(() => {
+            assert.equal(eye(third), 1, "the focused row shows its eye");
+        });
+    });
+
     it("Les Miserables: the group grid is one Tab stop, and Escape on a row's actions closes the popover", async () => {
         await page.viewport(1440, 900);
         const { session, store } = await openSample("Les Miserables", 77);

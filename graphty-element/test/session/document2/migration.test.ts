@@ -509,11 +509,11 @@ describe("version 1 file styles, carried over as columns", () => {
         assert.notInclude(JSON.stringify(v2.sections), "graphty.style.");
         assert.notDeepInclude(problems, {
             code: "W_MEMBER_LEFT_OUT",
-            params: { kind: "graphty-session", pointer: "/fileStyles" },
+            params: { slice: "graph", pointer: "/fileStyles" },
         });
         assert.deepInclude(problems, {
             code: "W_MEMBER_LEFT_OUT",
-            params: { kind: "graphty-session", pointer: "/fileStyles/0/columns/0/ids/1" },
+            params: { slice: "graph", pointer: "/fileStyles/0/columns/0/ids/1" },
         });
     });
 
@@ -782,7 +782,9 @@ describe("a version 1 document of one kind, migrated", () => {
         assert.closeTo(eye.y, 0, 1e-9);
         assert.closeTo(eye.z, 0, 1e-9);
         assert.notProperty(angles.camera, "fov", "version 1 had none");
-        assert.deepStrictEqual(rest, [], "a 2D zoom with no pan has no center, so it is left out");
+        // A 2D zoom with no pan has no center, so it has no pose; a version 1 open keeps it at the
+        // camera state saved, and so does the migration.
+        assert.deepStrictEqual(rest, [{ name: "Zoom only", cameraState: { zoom: 2 } }] as never);
         session.dispose();
     });
 

@@ -5,7 +5,7 @@
  */
 import { assert, describe, it } from "vitest";
 
-import type { RunId } from "../../src/catalog/types";
+import type { RunId, StyleDocument } from "../../src/catalog/types";
 import type { GraphStore } from "../../src/data/GraphStore";
 import { isGraphtyError } from "../../src/errors";
 import { createRunResult } from "../../src/session/results";
@@ -137,6 +137,17 @@ async function refusal(
     }
 }
 
+/**
+ * A style document with each layer's `kind` left out: a version 1 file opens through its migration
+ * to version 2, which has no layer kind (no special layers), so the kind is the one intended
+ * difference between the saved session's layers and the opened ones.
+ * @param document - The document.
+ * @returns The document without kinds.
+ */
+function withoutKinds(document: StyleDocument): StyleDocument {
+    return { ...document, layers: document.layers.map(({ kind: _kind, ...layer }) => layer) };
+}
+
 describe("the project file", () => {
     it("is a graphty document holding every member, and opens in another session, computing each run again", async () => {
         const source = await busySession();
@@ -218,7 +229,10 @@ describe("the project file", () => {
         assert.strictEqual(result?.node("b")?.value, 2);
         assert.strictEqual(result?.node("d")?.value, Number.POSITIVE_INFINITY, "a typed column keeps Infinity");
 
-        assert.deepStrictEqual(session.styles.toDocument(), source.session.styles.toDocument());
+        assert.deepStrictEqual(
+            withoutKinds(session.styles.toDocument()),
+            withoutKinds(source.session.styles.toDocument()),
+        );
         assert.deepStrictEqual(
             session.sets.list().map((set) => [set.name, set.definition]),
             source.session.sets.list().map((set) => [set.name, set.definition]),

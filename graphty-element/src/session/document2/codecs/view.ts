@@ -16,7 +16,7 @@ import { isCameraViewName } from "../../../camera/names";
 import type { CameraState } from "../../../camera/types";
 import type { AlgorithmKey, LayerSpec, NodeId, RuleTree, ScopeInput } from "../../../catalog/types";
 import { isGraphtyError } from "../../../errors/GraphtyError";
-import { dispatcherOf } from "../../dispatchers";
+import { dispatcherOf, sessionRunsOf } from "../../dispatchers";
 import { expandedGraph, type GroupValue, type SavedCollapse } from "../../groups";
 import type { Run } from "../../runs/types";
 import type { Layer } from "../../styles/Layer";
@@ -41,7 +41,7 @@ import { layerNamesElements } from "./elementNaming";
 import { reportEngineChanges } from "./engine";
 import { filterRule, refusedIn, unansweredPath } from "./recipeCommands";
 import { engineInForce, layoutEngineInForce, markRecipeRun, recipeRunName, restoredPositions } from "./results";
-import { DERIVED_COLUMNS } from "./settings";
+import { DERIVED_COLUMNS, VERSION_1_SOURCES } from "./settings";
 import { heldTypeSelector } from "./style";
 import {
     cameraJson,
@@ -1376,6 +1376,17 @@ function currentRecord(r: Reader, record: unknown, pointer: string): unknown {
 }
 
 /**
+ * The bare live keyword a migrated version 1 run was started over (`live.scope`), which its
+ * record's `scope` cannot hold: the run starts over it again, under its `live`.
+ * @param record - The run record.
+ * @returns `"selection"` or `"visible"`, or undefined.
+ */
+function liveScopeOf(record: JsonObject): ScopeInput | undefined {
+    const scope = isObject(record.live) ? record.live.scope : undefined;
+    return scope === "selection" || scope === "visible" ? scope : undefined;
+}
+
+/**
  * The options a view run starts again with: its id, its scope, unless it was started with none
  * (`defaultScope`, spec 4.7 rule 5), which leaves the session's default, and its seed.
  * @param id - The run id.
@@ -1391,7 +1402,7 @@ function startOptionsOf(
     return {
         as: id,
         style: false,
-        ...(record.defaultScope === true ? {} : { scope }),
+        ...(record.defaultScope === true ? {} : { scope: liveScopeOf(record) ?? scope }),
         ...(typeof record.seed === "number" ? { seed: record.seed } : {}),
     };
 }
@@ -1889,6 +1900,138 @@ async function readDerivedColumns(r: Reader, columns: unknown): Promise<void> {
 }
 
 /**
+ * Whether a migrated version 1 run is computed before the view's filter is in force: one saved
+ * with `ranOn` and no `live`, whose scope holds as many elements now (no filter yet) as it held
+ * when it ran, as its version 1 open computed it (spec 4.7 rule 5).
+ * @param session - The session.
+ * @param record - The run record.
+ * @returns True to compute it first.
+ */
+function ranBeforeFilter(session: GraphSession, record: unknown): boolean {
+    if (!isObject(record) || record.live !== undefined || !isObject(record.ranOn)) {
+        return false;
+    }
+
+    // ponytail: only a default or keyword scope is counted; a set or node-list scope runs in order.
+    const scope = record.defaultScope === true ? undefined : record.scope;
+    if (scope !== undefined && typeof scope !== "string") {
+        return false;
+    }
+
+    const now = sessionRunsOf(session).scopeCountOf(scope as ScopeInput as never);
+    return now !== null && now.nodes === record.ranOn.nodes && now.edges === record.ranOn.edges;
+}
+
+/**
+ * Put in force the filter, window and conditions a visibility holds, clearing each it does not.
+ * @param r - The reader.
+ * @param visibility - The visibility, its element references not yet mapped.
+ * @param pointer - Its pointer.
+ */
+async function filterInForce(r: Reader, visibility: JsonObject, pointer: string): Promise<void> {
+    const api = r.context.tx.visibility as SessionVisibilityApi;
+    const read = mapRefs(visibility, r.mapper, pointer) as JsonObject;
+    const filter = filterIn(read.filter);
+    if (filter !== null || api.filter !== null) {
+        await api.set(filter);
+    }
+
+    if (isObject(read.window)) {
+        await api.restoreWindow(read.window as unknown as TimeWindow);
+    } else if (api.window !== null) {
+        await api.setWindow(null);
+    }
+
+    const conditions = Array.isArray(read.conditions) ? read.conditions : [];
+    if (conditions.length > 0 || api.conditions.length > 0) {
+        await api.restoreConditions(conditions as never);
+    }
+}
+
+/**
+ * Put in force what a migrated version 1 run's live keywords stood for when it ran (`live`), so it
+ * is computed under the same; a failure is reported and the run is computed under what is in force.
+ * @param r - The reader.
+ * @param record - The run record.
+ * @param at - Its index in `runs`.
+ * @returns Whether the filter was moved.
+ */
+async function underLive(r: Reader, record: unknown, at: number): Promise<boolean> {
+    const live = isObject(record) && isObject(record.live) ? record.live : undefined;
+    if (live === undefined) {
+        return false;
+    }
+
+    const pointer = `${r.section.pointer}/runs/${at}/live`;
+    if (isObject(live.visible)) {
+        await attempt(r, `runs/${at}/live/visible`, () =>
+            filterInForce(r, live.visible as JsonObject, `${pointer}/visible`),
+        );
+    }
+
+    if (Array.isArray(live.selection)) {
+        // A node no longer in the graph is left out unreported, as a version 1 open leaves it out.
+        const nodes = live.selection.flatMap((ref: unknown) => {
+            const id = r.refs.node(ref);
+            return id === undefined ? [] : [id];
+        });
+        await attempt(r, `runs/${at}/live/selection`, () => r.context.tx.selection.apply({ nodes: nodes, edges: [] }));
+    }
+
+    return isObject(live.visible);
+}
+
+/**
+ * Rerun or restore the runs, each with a migrated version 1 run's `live` in force, then the view's
+ * own filter again when one moved it.
+ * @param r - The reader.
+ * @param runs - The run records, with their index in `runs`.
+ * @param body - The body.
+ */
+async function readLiveRuns(
+    r: Reader,
+    runs: readonly (readonly [unknown, number])[],
+    body: Readonly<JsonObject>,
+): Promise<void> {
+    let filterMoved = false;
+    for (const [record, at] of runs) {
+        filterMoved = (await underLive(r, record, at)) || filterMoved;
+        await readRun(r, record, at);
+    }
+
+    if (filterMoved) {
+        // The view's own filter, which a run's `live` moved, is back once every run is.
+        await attempt(r, "visibility", () =>
+            filterInForce(r, isObject(body.visibility) ? body.visibility : {}, `${r.section.pointer}/visibility`),
+        );
+    }
+}
+
+/**
+ * Create a set that waited for the runs and the collapses; one the session refuses is reported,
+ * a migrated version 1 file's as its version 1 open reported it.
+ * @param r - The reader.
+ * @param set - The set.
+ * @param at - Its index in `sets`.
+ */
+function createLateSet(r: Reader, set: JsonObject, at: number): void {
+    try {
+        createSet(r, set, at);
+    } catch (error) {
+        if (isGraphtyError(error) && isObject(r.context.other("data")?.body[VERSION_1_SOURCES])) {
+            const { reason } = error.details;
+            r.context.problems.push({
+                code: error.code,
+                params: { slice: "sets", id: String(set.id), ...(typeof reason === "string" ? { reason } : {}) },
+            });
+            return;
+        }
+
+        refused(r, error, `sets/${at}`);
+    }
+}
+
+/**
  * Apply a view section.
  * @param section - The section.
  * @param context - The open.
@@ -1914,6 +2057,13 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
     );
     const waiting = createSets(r, savedSets);
     await readPinned(r, body);
+    // A migrated version 1 run that ran before the filter is computed before it is in force.
+    const runs = (Array.isArray(body.runs) ? body.runs : []).map((record: unknown, at) => [record, at] as const);
+    const before = runs.filter(([record]) => ranBeforeFilter(context.session, record));
+    for (const [record, at] of before) {
+        await readRun(r, record, at);
+    }
+
     if (isObject(body.visibility)) {
         await readVisibility(r, body.visibility);
     }
@@ -1923,9 +2073,11 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
         await readLayout(r, body.layout);
     }
 
-    for (const [at, record] of (Array.isArray(body.runs) ? body.runs : []).entries()) {
-        await readRun(r, record, at);
-    }
+    await readLiveRuns(
+        r,
+        runs.filter((each) => !before.includes(each)),
+        body,
+    );
 
     // After the runs, whose results a computed column may read.
     await readDerivedColumns(r, body[DERIVED_COLUMNS]);
@@ -1937,10 +2089,7 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
     }
 
     for (const [set, at] of late) {
-        await attempt(r, `sets/${at}`, () => {
-            createSet(r, set, at);
-            return Promise.resolve();
-        });
+        createLateSet(r, set, at);
     }
 
     await readSelection(r, body);

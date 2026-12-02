@@ -3,6 +3,7 @@
  * the modules it shares with the main entry into many small chunks.
  */
 
+export { upgradeRun } from "./algorithmNames";
 export { refreshHeldSource } from "./codecs/data";
 export { refetchSources, rememberRefetch } from "./codecs/dataFetch";
 export { openDocument2, saveDocument2 } from "./document";

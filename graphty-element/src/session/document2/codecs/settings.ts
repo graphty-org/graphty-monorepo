@@ -326,8 +326,9 @@ async function readSettings(settings: unknown, at: string, context: ReadContext,
         return;
     }
 
+    await backgroundShaderFirst(patch, context);
     try {
-        await context.tx.config.set(merge(defaults, patch));
+        await context.tx.config.set(merge(defaults, withReadableBackground(patch, context)));
         context.restored.add("config");
     } catch (error) {
         // Each key passed its own schema; one the settings refuse together is the file's fault.
@@ -336,6 +337,65 @@ async function readSettings(settings: unknown, at: string, context: ReadContext,
         }
         bad(context, at);
     }
+}
+
+/**
+ * Put the style section's shaders into the project before the settings name one, when the
+ * background names one the style section of the same open carries: the style section applies after the settings, and a
+ * background naming a shader the project lacks is dropped (as a version 1 open applies the style
+ * member's shaders first).
+ * @param patch - The settings patch.
+ * @param context - The open.
+ */
+async function backgroundShaderFirst(patch: JsonObject, context: ReadContext): Promise<void> {
+    const background = isObject(patch.background) ? patch.background : undefined;
+    const id = isObject(background?.shader) ? background.shader.id : undefined;
+    if (typeof id !== "string" || dispatcherOf(context.session).services.shaderReadable?.(id) === true) {
+        return;
+    }
+
+    // All of them, in the file's order, so the project holds them in that order.
+    const carried = context.other("style")?.body.shaders;
+    const shaders = (Array.isArray(carried) ? carried : []).filter(
+        (entry): entry is { id: string; text: string } =>
+            isObject(entry) && typeof entry.id === "string" && typeof entry.text === "string",
+    );
+    try {
+        if (shaders.some((entry) => entry.id === id)) {
+            await context.tx.styles.applyTemplate({ version: 1, layers: [], shaders });
+        }
+    } catch (error) {
+        // A text that does not read: the background drops the shader and reports it.
+        if (!(error instanceof GraphtyError)) {
+            throw error;
+        }
+    }
+}
+
+/**
+ * A settings patch whose background names no shader the session cannot read: such a shader is
+ * dropped and reported, and the rest of the background opens (as a version 1 open does).
+ * @param patch - The patch.
+ * @param context - The open.
+ * @returns The patch.
+ */
+function withReadableBackground(patch: JsonObject, context: ReadContext): JsonObject {
+    const background = isObject(patch.background) ? patch.background : undefined;
+    const id = isObject(background?.shader) ? background.shader.id : undefined;
+    if (
+        background === undefined ||
+        id === undefined ||
+        (typeof id === "string" && dispatcherOf(context.session).services.shaderReadable?.(id) === true)
+    ) {
+        return patch;
+    }
+
+    const { shader: _shader, ...rest } = background;
+    context.problems.push({
+        code: "shader.unknown",
+        params: { slice: "config", channel: "background", shader: typeof id === "string" ? id : JSON.stringify(id) },
+    });
+    return { ...patch, background: rest };
 }
 
 /**
@@ -406,7 +466,10 @@ async function readPlayback(playback: unknown, at: string, context: ReadContext,
     const { known, unknown } = splitPlayback(playback, at, context);
     kept.playback = unknown;
     try {
-        await (context.tx.visibility as SessionVisibilityApi).restorePlayback(known);
+        // No member set is no playback, as `time.setSettings` writes it.
+        await (context.tx.visibility as SessionVisibilityApi).restorePlayback(
+            Object.keys(known).length === 0 ? null : known,
+        );
         context.restored.add("visibility");
     } catch (error) {
         if (!(error instanceof GraphtyError)) {

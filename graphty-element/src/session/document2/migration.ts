@@ -48,15 +48,18 @@
  *   keeps only its style. A session member gives no recipe: opening restores the view.
  */
 
+import { isCameraViewName } from "../../camera/names";
 import { layoutAlias, layoutDescriptor, layoutIdForEngine, savedLayoutOptions } from "../../catalog/layouts";
 import type { FilterStep } from "../../catalog/types";
+import { isGraphtyError } from "../../errors/GraphtyError";
 import { withParentIds } from "../parentIds";
 import { withAddedDefaults } from "../project/addedSettings";
 import { ELEMENT_VERSION } from "../runs/engine";
+import { readRenamedChannels } from "../styles/channels";
 import { rewriteOldPaths } from "../styles/fileStyles/oldLooks";
 import { documentLayerIds } from "../styles/Layer";
 import { renameRunInPath, v1Expression } from "../styles/predicate";
-import { conditionsOfSteps, readSavedConditions } from "../visibility/conditions";
+import { CONDITIONS_VERSION, conditionsOfSteps, readSavedConditions } from "../visibility/conditions";
 import { assertVisibility } from "../visibility/filter";
 import { assertSteps } from "../visibility/steps";
 import { addedColumns, canonicalJson, READER } from "./codecs/dataRefs";
@@ -531,7 +534,8 @@ function migrateStyle(
         new Set(),
     );
     read1.forEach((read, at) => {
-        const layer = v1Paths(rewriteOldPaths(read, paths));
+        // A channel an earlier build saved under another name reads under its current name.
+        const layer = v1Paths(rewriteOldPaths(readRenamedChannels(read), paths));
         const id = ids[at];
         const { id: _id, name, kind: _kind, fileStyle: _fileStyle, ...withSource } = layer;
         const rest = withoutReaderSource(withSource);
@@ -593,6 +597,24 @@ function migrateStyle(
         return [];
     });
     const palettes = objectsOf(style.palettes).map((palette) => pick(palette, PALETTE_MEMBERS));
+    const labelLooks = objectsOf(style.labelLooks).filter((look) => typeof look.id === "string");
+    const tree = Array.isArray(style.tree) ? treeOf(style.tree, ids, new Set(layers.map((layer) => layer.id))) : [];
+    // A view layer's eye rides on the layer itself (the tree names only the style section's layers);
+    // a folder, pin or lock it had in the tree is reported.
+    viewRowsOf(Array.isArray(style.tree) ? style.tree : [], ids, "/tree").forEach(({ id, row, pointer, nested }) => {
+        const layer = viewLayers.find((each) => each.id === id);
+        if (layer === undefined) {
+            return;
+        }
+
+        if (row.hidden === true) {
+            layer.hidden = true;
+        }
+
+        if (nested || row.pin !== undefined || row.locked !== undefined) {
+            problems.push(leftOut("graphty-style", pointer));
+        }
+    });
     const shaders = objectsOf(style.shaders).flatMap((shader) =>
         typeof shader.id === "string" && typeof shader.text === "string" ? [{ id: shader.id, text: shader.text }] : [],
     );
@@ -607,11 +629,72 @@ function migrateStyle(
         }),
         layers,
         ...(palettes.length === 0 ? {} : { palettes }),
+        ...(labelLooks.length === 0 ? {} : { labelLooks }),
         ...(shaders.length === 0 ? {} : { shaders }),
+        ...(tree.length === 0 ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(assets.length === 0 ? {} : { assets }),
     };
     return { section, viewLayers, order };
+}
+
+/**
+ * A version 1 style tree as version 2 writes it: each layer row naming its layer by id instead of
+ * by place. The tree names only the style section's layers (spec 4.2 rule 7); a layer row of a
+ * layer the view carries is left out, as a version 2 save leaves it out.
+ * @param rows - The version 1 rows, bottom first.
+ * @param ids - Each version 1 layer's id, by place.
+ * @param styleIds - The ids of the layers the style section holds.
+ * @returns The rows.
+ */
+function treeOf(rows: readonly unknown[], ids: readonly string[], styleIds: ReadonlySet<unknown>): JsonObject[] {
+    return objectsOf(rows).flatMap((row): JsonObject[] => {
+        const flags = pick(row, ["pin", "locked", "hidden"]);
+        if (typeof row.layer === "number") {
+            const id = ids[row.layer];
+            return id !== undefined && styleIds.has(id) ? [{ layer: id, ...flags }] : [];
+        }
+
+        return typeof row.folder === "string"
+            ? [
+                  {
+                      folder: row.folder,
+                      ...(typeof row.id === "string" ? { id: row.id } : {}),
+                      children: treeOf(Array.isArray(row.children) ? row.children : [], ids, styleIds),
+                      ...flags,
+                  },
+              ]
+            : [];
+    });
+}
+
+/**
+ * Every layer row of a version 1 style tree, with its layer's id, its pointer and whether a
+ * folder holds it.
+ * @param rows - The rows.
+ * @param ids - Each version 1 layer's id, by place.
+ * @param pointer - Where the rows are.
+ * @param nested - Whether a folder holds them.
+ * @returns The layer rows.
+ */
+function viewRowsOf(
+    rows: readonly unknown[],
+    ids: readonly string[],
+    pointer: string,
+    nested = false,
+): { id: string | undefined; row: JsonObject; pointer: string; nested: boolean }[] {
+    return rows.flatMap((row, at) => {
+        if (!isObject(row)) {
+            return [];
+        }
+
+        const here = `${pointer}/${String(at)}`;
+        if (typeof row.layer === "number") {
+            return [{ id: ids[row.layer], row, pointer: here, nested }];
+        }
+
+        return Array.isArray(row.children) ? viewRowsOf(row.children, ids, `${here}/children`, true) : [];
+    });
 }
 
 /**
@@ -626,9 +709,19 @@ function boundSelector(selector: unknown, data: MigratedData): unknown {
     }
 
     switch (selector.match) {
-        case "ids":
-            // Version 1 names a layer's edges by session edge id, which no file can bind.
-            return { match: "ids", nodes: nodeRefs(selector.nodes, data) };
+        case "ids": {
+            // Version 1 names a layer's edges by session edge id, bound to the edge its open gave that id.
+            const edges = Array.isArray(selector.edges)
+                ? (selector.edges as unknown[]).flatMap((id) => data.edgeOfId(id) ?? [])
+                : [];
+            return {
+                match: "ids",
+                ...(Array.isArray(selector.nodes) || edges.length === 0
+                    ? { nodes: nodeRefs(selector.nodes, data) }
+                    : {}),
+                ...(edges.length === 0 ? {} : { edges }),
+            };
+        }
         case "member":
             return { ...selector, of: boundScope(selector.of, data) };
         case "rule":
@@ -716,7 +809,8 @@ function migrateRuns(runs: readonly JsonObject[], context: Context, data: Migrat
         const caveats = isObject(run.caveats) ? run.caveats : {};
         const bare = run.scope === "selection" || run.scope === "visible";
         const narrowed = bare || caveats.filterScope === true || caveats.windowScope === true;
-        if (bare) {
+        // A bare keyword with its `live` is carried there, and computed under it again.
+        if (bare && !isObject(run.live)) {
             context.problems.push(leftOut("graphty-results", `/runs/${String(at)}/scope`));
         }
 
@@ -734,9 +828,52 @@ function migrateRuns(runs: readonly JsonObject[], context: Context, data: Migrat
             // Started with no scope: over the session's default run scope, as its version 1 open runs it.
             ...(run.scope === undefined ? { defaultScope: true } : {}),
             ...(run.derived === true ? { derived: true } : {}),
-            ...(narrowed ? { replayable: false } : {}),
+            // With its `live`, it is computed again under what it ran under.
+            ...(narrowed && !isObject(run.live) ? { replayable: false } : {}),
+            ...liveMembersOf(run, bare, context, data),
         };
     });
+}
+
+/**
+ * A version 1 run's `live` (with the bare keyword it was started over) or `ranOn`, as its run
+ * record carries them, so the open computes it under what it ran under (spec 4.7 rule 5).
+ * @param run - The version 1 run.
+ * @param bare - Whether its scope is a bare `"selection"` or `"visible"`.
+ * @param context - The file.
+ * @param data - The data.
+ * @returns The members.
+ */
+function liveMembersOf(run: JsonObject, bare: boolean, context: Context, data: MigratedData): JsonObject {
+    if (isObject(run.live)) {
+        return { live: { ...liveOf(run.live, context, data), ...(bare ? { scope: run.scope } : {}) } };
+    }
+
+    return isObject(run.ranOn) ? { ranOn: pick(run.ranOn, ["nodes", "edges"]) } : {};
+}
+
+/**
+ * A version 1 run's `live` as a run record's: the filter, window and conditions in force and the
+ * selection, over element references.
+ * @param live - The version 1 `live`.
+ * @param context - The file.
+ * @param data - The data.
+ * @returns The record's `live`.
+ */
+function liveOf(live: JsonObject, context: Context, data: MigratedData): JsonObject {
+    return {
+        // Its conditions are a bare list, as the session member's are not.
+        ...(isObject(live.visible)
+            ? {
+                  visible: visibilityOf(
+                      { ...live.visible, conditions: { version: CONDITIONS_VERSION, list: live.visible.conditions } },
+                      context,
+                      data,
+                  ),
+              }
+            : {}),
+        ...(Array.isArray(live.selection) ? { selection: nodeRefs(live.selection, data) } : {}),
+    };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1028,8 +1165,8 @@ function savedBeforeOutsideWindow(session: JsonObject): boolean {
 
 /**
  * The members of a timed file saved before what lies outside the time window had a state of its
- * own ({@link savedBeforeOutsideWindow}), brought up to date as a version 1 open does
- * (projectFile.ts `outsideWindowLayers`). Its layers and
+ * own ({@link savedBeforeOutsideWindow}), brought up to date as the version 1 reader did before it
+ * was removed. Its layers and
  * rule sets reading `"ghosted"` meant what lay outside the window and read `"outsideWindow"`; the
  * playback's `outside` (hidden unless `"ghost"`) is written to the enabled layers selecting that
  * state, or to a new layer for a kind none selects, as `time.setSettings` writes it.
@@ -1116,8 +1253,27 @@ function migrateSettings(session: JsonObject, context: Context): JsonObject {
         }
     }
 
+    // A background shader named by anything but an id is dropped and reported, as a version 1 open
+    // does, and the rest of the background opens (one named by an id the session cannot read is
+    // dropped by the settings' open).
+    const background = isObject(settings.background) ? settings.background : undefined;
+    if (isObject(background?.shader) && !["undefined", "string"].includes(typeof background.shader.id)) {
+        const { shader, ...rest } = background;
+        settings.background = rest;
+        context.problems.push({
+            code: "shader.unknown",
+            params: { slice: "config", channel: "background", shader: JSON.stringify(shader.id) },
+        });
+    }
+
     const visibility = isObject(session.visibility) ? session.visibility : {};
-    const playback = isObject(visibility.playback) ? pick(visibility.playback, PLAYBACK_MEMBERS) : undefined;
+    // A timed file saved before the outside-window state is brought up to date as `time.setSettings`
+    // does on its version 1 open, which writes the playback (empty when none was saved) too.
+    const older = context.members.has("graphty-style") && savedBeforeOutsideWindow(session);
+    let playback = isObject(visibility.playback) ? pick(visibility.playback, PLAYBACK_MEMBERS) : undefined;
+    if (playback === undefined && older) {
+        playback = {};
+    }
     // What version 1 saved of the two things a project gets once: the Timeline Hidden row counts as
     // written as the file says, else when it has a style member; the starting cameras only when it
     // says so.
@@ -1214,6 +1370,21 @@ function arrangementReads(arrangement: JsonObject | undefined): boolean {
 }
 
 /**
+ * The arrangement member, reported as a version 1 open reports one it cannot restore.
+ * @param members - The members by kind.
+ * @param context - The file.
+ * @returns The member, if any.
+ */
+function checkedArrangement(members: ReadonlyMap<string, JsonObject>, context: Context): JsonObject | undefined {
+    const arrangement = members.get("graphty-arrangement");
+    if (arrangement !== undefined && !arrangementReads(arrangement)) {
+        context.problems.push({ code: "E_BAD_DOCUMENT", params: { slice: "arrangement" } });
+    }
+
+    return arrangement;
+}
+
+/**
  * The placed nodes of the arrangement member: positions decoded from base64 into plain numbers.
  * @param arrangement - The arrangement member.
  * @param data - The data.
@@ -1298,8 +1469,13 @@ function conditionsOf(visibility: JsonObject, context: Context): JsonObject[] {
     try {
         assertSteps(visibility.steps ?? []);
         return conditionsOfSteps(steps, []) as unknown as JsonObject[];
-    } catch {
-        context.problems.push(leftOut("graphty-session", "/visibility/steps"));
+    } catch (error) {
+        // Refused whole, reported as a version 1 open's `setSteps` refusal is.
+        context.problems.push(
+            isGraphtyError(error)
+                ? { code: error.code, params: { slice: "visibility" } }
+                : leftOut("graphty-session", "/visibility/steps"),
+        );
         return [];
     }
 }
@@ -1496,7 +1672,10 @@ function derivedColumnsOf(session: JsonObject | undefined, context: Context): Js
     }
 
     if (derived.version !== 1) {
-        context.problems.push(leftOut("graphty-session", "/derived"));
+        context.problems.push({
+            code: "E_UNSUPPORTED_VERSION",
+            params: { slice: "graph", found: derived.version as number },
+        });
         return [];
     }
 
@@ -1569,16 +1748,25 @@ function viewPartsOf(view: JsonObject, context: Context, data: MigratedData): Js
  */
 function savedViewsOf(session: JsonObject | undefined, context: Context, data: MigratedData): JsonObject[] {
     return objectsOf(session?.views).flatMap((view) => {
-        const camera = isObject(view.camera) ? cameraJson(view.camera) : undefined;
+        const name = typeof view.name === "string" ? view.name : "";
+        const state = isObject(view.camera) ? view.camera : undefined;
+        const camera = state === undefined ? undefined : cameraJson(state);
         const follows = typeof view.follows === "string" ? view.follows : undefined;
-        if (camera === undefined && follows === undefined) {
+        // As a version 1 open: a follows this element knows, else the camera state saved (an older
+        // one with no pose a reader could apply among them), else the view is reported and skipped.
+        if (state === undefined && (follows === undefined || !isCameraViewName(follows))) {
+            context.problems.push({
+                code: follows === undefined ? "E_BAD_DOCUMENT" : "E_UNKNOWN_CAMERA",
+                params: { slice: "views", id: name },
+            });
             return [];
         }
 
         return [
             {
-                name: typeof view.name === "string" ? view.name : "",
-                ...(camera === undefined ? {} : { camera, cameraState: view.camera }),
+                name,
+                ...(camera === undefined ? {} : { camera }),
+                ...(state === undefined ? {} : { cameraState: state }),
                 ...(follows === undefined ? {} : { follows }),
                 ...viewPartsOf(view, context, data),
             },
@@ -1599,7 +1787,10 @@ function toursOf(session: JsonObject | undefined, context: Context): JsonObject[
     }
 
     if (session.tours.version !== 1) {
-        context.problems.push(leftOut("graphty-session", "/tours"));
+        context.problems.push({
+            code: "E_UNSUPPORTED_VERSION",
+            params: { slice: "tours", found: session.tours.version as number },
+        });
         return [];
     }
 
@@ -1661,10 +1852,11 @@ function migrateRecipe1(recipe: JsonObject, context: Context): JsonObject | unde
  */
 function membersOf(value: JsonObject): Map<string, JsonObject> | undefined {
     if (value.kind === "graphty-document" && value.version === 1 && Array.isArray(value.members)) {
-        // The first member of each kind, as the version 1 reader takes it.
+        // The first member of each kind of a version it reads, as the version 1 reader takes it.
         const members = new Map<string, JsonObject>();
         for (const member of objectsOf(value.members)) {
-            if (typeof member.kind === "string" && !members.has(member.kind)) {
+            const read = member.version === 1 || (member.kind === "graphty-sources" && member.version === 2);
+            if (typeof member.kind === "string" && read && !members.has(member.kind)) {
                 members.set(member.kind, member);
             }
         }
@@ -1815,7 +2007,7 @@ function sectionsOf(
 
     sections.settings = session === undefined ? undefined : migrateSettings(session, context);
     if (data !== undefined) {
-        const placed = placedOf(members.get("graphty-arrangement"), data);
+        const placed = placedOf(checkedArrangement(members, context), data);
         sections.results = migrateResults(runs, context, data, layoutRecord(context, data, placed));
         const notes = members.get("graphty-notes");
         sections.notes = notes === undefined ? undefined : migrateNotes(notes, context, data);

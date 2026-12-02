@@ -60,6 +60,8 @@ import { SOURCE_ATTR } from "../../sources/ids";
 import { recordOfLedger } from "../../sources/member";
 import { causeParams, type ReadCause } from "../../sources/references";
 import { keylessEdgeKeys, keylessNodeKeys } from "../../sources/rowKeys";
+import { EMPTY_STEPS } from "../../sources/steps/project";
+import { readStepsMember } from "../../sources/steps/saved";
 import type { SourceLoadRecord, SourceRefreshReport } from "../../sources/types";
 import type { GraphSession, LoadedSource, ProjectSlice, TransactionScope } from "../../types";
 import { ignorableOf, isExtensions, token } from "../framing";
@@ -2612,10 +2614,8 @@ async function restoreSettings(
                 throw error;
             }
 
-            problems.push({
-                code: "W_MEMBER_LEFT_OUT",
-                params: { section: "data", pointer: `/${VERSION_1_SOURCES}/columns` },
-            });
+            // Reported as a version 1 open reports it.
+            problems.push({ code: error.code, params: { slice: "attributes" } });
         }
     } else if (built.conversions.length > 0) {
         const types = Object.fromEntries(
@@ -2642,7 +2642,7 @@ async function declareVersion1(
     context: Pick<ReadContext, "tx" | "problems" | "restored">,
 ): Promise<void> {
     const declarations = built.version1?.sources.declarations;
-    for (const [at, column] of (Array.isArray(declarations) ? declarations : []).entries()) {
+    for (const column of Array.isArray(declarations) ? declarations : []) {
         const { kind, name, ...declaration } = isPlainObject(column) ? column : {};
         try {
             await context.tx.data.declare({ kind, name } as never, declaration as never);
@@ -2652,9 +2652,10 @@ async function declareVersion1(
                 throw error;
             }
 
+            // Reported as a version 1 open reports it.
             context.problems.push({
-                code: "W_MEMBER_LEFT_OUT",
-                params: { section: "data", pointer: `/${VERSION_1_SOURCES}/declarations/${String(at)}` },
+                code: error.code,
+                params: { slice: "attributes", id: `${String(kind)}:${String(name)}` },
             });
         }
     }
@@ -2718,11 +2719,64 @@ async function drawVersion1Annotations(built: Built, context: Pick<ReadContext, 
             throw error;
         }
 
-        context.problems.push({
-            code: "W_MEMBER_LEFT_OUT",
-            params: { section: "data", pointer: `/${VERSION_1_SOURCES}/annotations` },
-        });
+        // Reported as a version 1 open reports it.
+        context.problems.push({ code: error.code, params: { slice: "graph" } });
     }
+}
+
+/**
+ * The graph as a reader reads it, to compare: each node and edge record, without `_source.loads`,
+ * its keys sorted.
+ * @param tx - The transaction.
+ * @returns The text.
+ */
+function graphText(tx: TransactionScope): string {
+    const sorted = (record: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+        Object.fromEntries(
+            Object.entries(record)
+                .filter(([key]) => key !== SOURCE_ATTR.loads)
+                .sort(([a], [b]) => a.localeCompare(b)),
+        );
+    return JSON.stringify([
+        tx.data.nodes({ scope: "graph" }).map((node) => sorted(node)),
+        tx.data.edges({ scope: "graph" }).map((edge) => sorted(edge)),
+    ]);
+}
+
+/**
+ * Put back the sources and steps a migrated version 1 file's sources member saved (the
+ * `source-steps` experiment) over the graph it embeds, as its version 1 open puts them back: when
+ * their build is not the graph as embedded (a release without the experiment edited the graph and
+ * wrote the member back as read), the steps are left out, the embedded graph applies, and that is
+ * reported.
+ * @param built - The build, the embedded graph already in.
+ * @param context - The open's context.
+ * @param importAgain - Puts the embedded graph in again.
+ */
+async function restoreVersion1Steps(
+    built: Built,
+    context: Pick<ReadContext, "tx" | "problems">,
+    importAgain: () => Promise<void>,
+): Promise<void> {
+    const saved = built.version1?.sources.steps;
+    const steps = isPlainObject(saved) ? readStepsMember(saved) : null;
+    if (steps === null || !("value" in steps)) {
+        return;
+    }
+
+    const { tx } = context;
+    const embedded = graphText(tx);
+    await tx.execute({ op: "data.steps-set", edit: { kind: "restore", value: steps.value }, copies: steps.copies });
+    if (graphText(tx) === embedded) {
+        return;
+    }
+
+    await tx.execute({ op: "data.steps-set", edit: { kind: "set", value: EMPTY_STEPS } });
+    context.problems.push({
+        code: "W_SOURCE_STEPS_IGNORED",
+        params: { kind: "graphty-sources", pointer: "/members", graph: null },
+    });
+    await importAgain();
 }
 
 /**
@@ -2913,21 +2967,22 @@ async function apply(
         });
         return keys.length === 0 ? {} : { [SOURCE_ATTR.loads]: keys };
     };
-    await tx.execute({
+    const addNodes = {
         op: "data.apply",
         mutation: {
             kind: "add-nodes",
             records: built.nodes.map((node) => ({ ...node.columns, ...named(node), id: node.id })),
             idPath: "id",
         },
-    });
+    } as const;
+    await tx.execute(addNodes);
     const edgesBefore = tx.data.edges({ scope: "graph" }).length;
     // Each edge takes the id it was saved with; a file saved before ids were kept names none.
     const wanted = built.edges.map((edge) => built.edgeIds.get(edge.ref.load)?.get(edge.ref.key));
     // No edge given a fresh id may take one the file names for a later edge, a group's edge or a
     // source that could not be fetched (whose ids the next save keeps).
     const reserve = [...built.edgeIds.values()].flatMap((ids) => [...ids.values()]);
-    await tx.execute({
+    const addEdges = {
         op: "data.apply",
         mutation: {
             kind: "add-edges",
@@ -2946,7 +3001,8 @@ async function apply(
             ...(wanted.some((id) => id !== undefined) ? { ids: wanted } : {}),
             ...(reserve.length === 0 ? {} : { reserve }),
         },
-    });
+    } as const;
+    await tx.execute(addEdges);
     const edgeIds = tx.data
         .edges({ scope: "graph" })
         .slice(edgesBefore)
@@ -3031,9 +3087,16 @@ async function apply(
     const last = built.loads.at(-1);
     if (built.version1 !== undefined) {
         const byRef = new Map(built.edges.map((edge, at) => [edgeKey(edge.ref), edgeIds[at]]));
-        await setVersion1Source(built, tx, (ref) => {
-            const checked = edgeRefOf(ref);
-            return checked === undefined ? undefined : byRef.get(edgeKey(checked));
+        const setSource = (): Promise<void> =>
+            setVersion1Source(built, tx, (ref) => {
+                const checked = edgeRefOf(ref);
+                return checked === undefined ? undefined : byRef.get(edgeKey(checked));
+            });
+        await setSource();
+        await restoreVersion1Steps(built, context, async () => {
+            await tx.execute(addNodes);
+            await tx.execute(addEdges);
+            await setSource();
         });
     } else if (last !== undefined) {
         await tx.execute({

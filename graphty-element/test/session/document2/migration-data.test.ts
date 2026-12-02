@@ -221,10 +221,7 @@ describe("a version 1 file's data, migrated and opened", () => {
 
         // Settings naming a type the session has no such name for are refused whole, as the
         // version 1 open refuses them, and reported; the open goes on.
-        assert.include(
-            problems.map((problem) => String(problem.params.pointer)),
-            "/version1Sources/columns",
-        );
+        assert.deepInclude(problems, { code: "E_BAD_COMMAND", params: { slice: "attributes" } } as never);
         const migrated = migrateDocument1(file, [])?.sections as Record<string, JsonObject>;
         assert.deepStrictEqual(migrated.data.conversions, [
             { kind: "node", name: "n", type: "number" },

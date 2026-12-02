@@ -746,8 +746,8 @@ order of the section's `graph`, which is their version 1 order.
 
 ### 4.2 style
 
-A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `valueLabels` and
-`assets`.
+A style section holds `layers` (REQUIRED), `palettes`, `labelLooks`, `shaders`, `tree`,
+`valueLabels` and `assets`.
 
 1. A layer has `id` (REQUIRED, unique in the section), `name`, `target` (`node` or `edge`),
    `selector`, and `set` and/or `encode`; optionally `source`, `enabled`, `userData` and `row`
@@ -779,6 +779,8 @@ A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `value
    places in view.
 6. **Data built-ins are carried.** Every palette a binding names MUST be in `palettes`; every shader
    a layer, encode key or background names MUST be in `shaders` as `{ "id", "text" }`.
+   `labelLooks` (optional) carries every label look a layer names as `{ "id", "plainName", "style" }`;
+   a reader resolves a look there before its own catalog.
 7. `tree` holds the style tree, bottom first: rows `{ "layer": <layer id> }` or
    `{ "folder", "children" }`, each with optional `pin`, `locked` and `hidden`; a folder row
    has an optional `id`. A reader gives each layer its `id`, and each folder its `id`, when no
@@ -1016,7 +1018,8 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
       opens at.
     - A saved view the version 1 migration writes may also hold `cameraState`: the camera state
       that version 1 file saved (graphty-element's `CameraState`, its `mode` among it), which an
-      open restores as saved instead of the pose. No save writes it.
+      open restores as saved instead of the pose. A state with no pose a reader could apply (an
+      older 2D zoom with no pan) is written with no `camera`, as version 1 kept it. No save writes it.
 3. **Sets.** `definition` is graphty-element's set definition (`fixed`, `rule` or `path`), its node
    and edge members written as element references and its source leaves by source id. View holds
    every set in force, rule sets included whatever their rule names.
@@ -1040,7 +1043,14 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
    version 1 records it; `"defaultScope": true` when the run was started with no scope, over the
    session's default run scope (the visible graph), as a version 1 file records it, `scope` then
    holding that scope resolved and a reader that runs it again leaving its scope to the session's
-   default; and, when it cannot be replayed exactly, `"replayable": false`.
+   default; and, when it cannot be replayed exactly, `"replayable": false`. A run the version 1
+   migration writes may also hold `live` (what its live keywords stood for when it ran: the
+   filter, window and conditions in force as `visibility` holds them, the selected nodes, and the
+   bare `"selection"` or `"visible"` it was started over, which `scope` never holds), and,
+   for a version 1 run saved with no `live`, `ranOn` (how many nodes and edges its scope held). A
+   reader computes a run with `live` under it and restores the view's own filter and selection
+   after every run; a run whose `ranOn` equals what its scope holds with no filter is computed
+   before the view's filter is in force. Neither is ever written by a save.
    A view run record has no `style`. `scope` is one of graphty-element's `Scope` forms:
    `"graph"`, `"largest-component"`, `{ "set" }`, `{ "where" }`, `{ "nodes": [<node ref>] }`,
    `{ "define" }` or `{ "types" }`. A run over the selection is written resolved as

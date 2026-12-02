@@ -13,6 +13,7 @@ import { withAddedDefaults } from "../project/addedSettings";
 import { isLoadedSource, withHeldChoices } from "../sources/listedLoads";
 import { type LoadFacts, readSourcesMember, type SourcesRead } from "../sources/member";
 import { keylessEdgeKeys } from "../sources/rowKeys";
+import { STEPS_MEMBER_FIELDS } from "../sources/steps/saved";
 import type { SourceLoadRecord } from "../sources/types";
 import { oldLookColumns } from "../styles/fileStyles/oldLooks";
 import { DTYPES } from "./basics";
@@ -192,6 +193,11 @@ export interface Version1Opened {
     readonly isRegistered?: (source: string) => boolean;
     /** Whether a name is one of the catalog's generators. */
     readonly isGenerator?: (name: string) => boolean;
+    /**
+     * Whether the session has the `source-steps` experiment on, so the sources member's sources and
+     * steps are read (and carried in `version1Sources.steps`) as its version 1 open read them.
+     */
+    readonly steps?: boolean;
 }
 
 /** The migrated data: its section, and the references other sections name elements by. */
@@ -210,6 +216,12 @@ export interface MigratedData {
      * by its position among the edges between those ends (`ordinal`).
      */
     edgeBetween(source: unknown, target: unknown, id?: unknown, ordinal?: number): EdgeRef | undefined;
+    /**
+     * The reference of the edge a version 1 session edge id names (a layer's `ids` selector): the
+     * row saved with that id, else the edge a version 1 open gave that id, counting the file's links
+     * in order from 0 as a fresh session numbers them.
+     */
+    edgeOfId(id: unknown): EdgeRef | undefined;
     /** Whether the graph is directed. */
     readonly directed: boolean;
     /** The version 1 `data.knownFields` names the mapping carries as roles (`edgeIdPath`, ...). */
@@ -427,7 +439,11 @@ function memberOf(
     }
 
     if (value.version !== SESSION_FIELD_VERSION) {
-        problems.push({ code: "W_MEMBER_LEFT_OUT", params: { kind: "graphty-session", pointer: `/${field}` } });
+        // Reported as a version 1 open reports it.
+        problems.push({
+            code: "E_UNSUPPORTED_VERSION",
+            params: { slice: field === "issues" ? "graph" : "attributes", found: value.version as number },
+        });
         return false;
     }
 
@@ -709,6 +725,7 @@ function loadsReadOf(
         isRegistered: opened?.isRegistered ?? (() => false),
         isGenerator: opened?.isGenerator ?? (() => false),
         now: new Date().toISOString(),
+        steps: opened?.steps === true,
     });
     inputs.problems.push(...(read.problems as unknown as DocumentProblem[]));
     const unread = opened?.unread ?? new Set<string>();
@@ -721,7 +738,8 @@ function loadsReadOf(
     );
     const { graph } = read;
     const listed = graph === undefined ? data.sources : withHeldChoices(graph.sources, data.sources);
-    const source = graph === undefined ? data.source : graph.source;
+    // Sources and steps name every source, so the graph's own source is the one the file saved.
+    const source = graph === undefined || read.steps !== undefined ? data.source : graph.source;
     const loads =
         isObject(source) && Array.isArray(listed) && listed.every((each) => isLoadedSource(each))
             ? (listed as unknown[]).filter(isObject)
@@ -869,6 +887,16 @@ function version1SourcesOf(inputs: DataInputs, loadsRead: LoadsRead): JsonObject
     const columns = memberOf(session, "columns", []) ? session.columns : undefined;
     const declared = memberOf(session, "declarations", []) ? objectsOf(session.declarations.columns) : undefined;
     const { skipped } = loadsRead.read;
+    // The sources and steps the member carries (the `source-steps` experiment), as the file held
+    // them, read again and put back over the graph on open as a version 1 open puts them back.
+    const steps =
+        loadsRead.read.steps === undefined || inputs.sources === undefined
+            ? undefined
+            : Object.fromEntries(
+                  [...STEPS_MEMBER_FIELDS, "loads"].flatMap((name) =>
+                      inputs.sources?.[name] === undefined ? [] : [[name, inputs.sources[name]]],
+                  ),
+              );
     const annotations = drawnAnnotationsOf(session?.[ANNOTATIONS_VALUE]);
     return {
         ...(loadsRead.source === undefined ? {} : { source: loadsRead.source }),
@@ -888,6 +916,7 @@ function version1SourcesOf(inputs: DataInputs, loadsRead: LoadsRead): JsonObject
                   },
               }),
         ...(declared === undefined ? {} : { declarations: declared }),
+        ...(steps === undefined ? {} : { steps }),
         ...(annotations === null || annotations.annotations.length === 0
             ? {}
             : { annotations: { scale: annotations.scale, annotations: annotations.annotations } }),
@@ -1021,11 +1050,20 @@ export function migrateData(inputs: DataInputs): MigratedData {
         { nodes: tableOf(nodeRows).table, edges: tableOf(edgeRows).table },
         V1_SPACE,
     );
-    // A keyless row's key is `<from>|<to>#<n>`, counted over the version 1 links in order (spec 6.1).
-    const keyless = keylessEdgeKeys(
-        edgeRows.map((row) => row.values),
-        { source: String(mapping.edges.source), target: String(mapping.edges.target), edgeId },
-    );
+    // A keyless row's key is `<from>|<to>#<n>`, counted over each source's rows in order (spec 6.1),
+    // as the version 2 open counts them when it builds that source.
+    const ends = { source: String(mapping.edges.source), target: String(mapping.edges.target), edgeId };
+    const keyless: (string | undefined)[] = [];
+    for (const holder of new Set(held.edges)) {
+        const ats = edgeRows.flatMap((_, at) => (held.edges[at] === holder ? [at] : []));
+        const keys = keylessEdgeKeys(
+            ats.map((at) => edgeRows[at].values),
+            ends,
+        );
+        ats.forEach((at, n) => {
+            keyless[at] = keys[n];
+        });
+    }
     const edgeKeys = edgeRows.map(
         (row, at) => keyless[at] ?? keyText(edgeId === undefined ? undefined : row.values[edgeId]),
     );
@@ -1052,7 +1090,14 @@ export function migrateData(inputs: DataInputs): MigratedData {
         const edges = tableOf(edgeRows.filter((_, at) => held.edges[at] === id));
         const hasEdges = Object.keys(edges.table).length > 0;
         const copy = { nodes: nodes.table, ...(hasEdges ? { edges: edges.table } : {}) };
-        const restores = restoresOf(key, loadsRead, issueFacts, edgeAt);
+        // Provenance read from the rows (the sources member read them) names the rows' positions,
+        // which a changed reference moved already; the data member's names the file's.
+        const restores = restoresOf(
+            key,
+            loadsRead,
+            issueFacts,
+            loadsRead.read.graph === undefined ? edgeAt : (position) => byPosition.get(position),
+        );
         const { load } = restores;
         const copySeed = `copy\u0000${key}\u0000${canonicalJson(copy)}`;
         return {
@@ -1119,6 +1164,17 @@ export function migrateData(inputs: DataInputs): MigratedData {
         nodeRef,
         edgeAt,
         edgeBetween,
+        edgeOfId: (id) => {
+            const text = keyText(id);
+            const own = edgeId === undefined ? -1 : edgeRows.findIndex((row) => keyText(row.values[edgeId]) === text);
+            // ponytail: an id-less link is numbered by its position among all links, right while no
+            // link carries an id of its own; a mixed file would need the session's counter replayed.
+            if (own >= 0) {
+                return refs[own];
+            }
+
+            return text !== undefined && /^\d+$/u.test(text) ? edgeAt(Number(text)) : undefined;
+        },
         directed,
         // The known fields written as the edge-id column or a role, each by its own name.
         carried: new Set([
@@ -1161,7 +1217,8 @@ function carryLooks(
     }
 
     for (const pointer of looks.leftOut) {
-        problems.push({ code: "W_MEMBER_LEFT_OUT", params: { kind: "graphty-session", pointer } });
+        // Reported as a version 1 open reports it: a part of the graph that did not come back.
+        problems.push({ code: "W_MEMBER_LEFT_OUT", params: { slice: "graph", pointer } });
     }
 
     return looks.paths;

@@ -646,14 +646,17 @@ function bindChosen(
  * @param session - The session.
  * @param tx - The open's transaction.
  * @param once - The settings section's `writtenOnce` flags.
+ * @param heldBack - Whether the open wrote the Timeline Hidden record true only to hold the row back.
  */
 async function writeOnceRows(
     session: GraphSession,
     tx: TransactionScope,
     once: ReturnType<typeof writtenOnceOf>,
+    heldBack: boolean,
 ): Promise<void> {
     if (once.timelineHiddenAdded === false) {
-        await tx.config.set({ timelineHiddenAdded: false });
+        // Unset when the open wrote it true only to hold the row back: it reads false.
+        await tx.config.set({ timelineHiddenAdded: heldBack ? undefined : false });
     }
 
     const starting = startingCamerasOf(dispatcherOf(session));
@@ -726,6 +729,7 @@ async function applyDocument(
         trigger: "project",
     };
     const once = writtenOnceOf(chosen.get("settings")?.body);
+    let carriesStyle = false;
     await session.transaction(
         replaced ? "Open project" : "Open document",
         async (tx) => {
@@ -738,10 +742,13 @@ async function applyDocument(
                 // the data brings a time field, so the Timeline Hidden row is written at most once.
                 const carries = (name: DocumentSection): boolean =>
                     chosen.has(name) || parsed.held.has(name) || heldBound.has(name);
+                carriesStyle = carries("style");
                 // A migrated version 1 file says what its own file said (settings `writtenOnce`).
                 await tx.config.set({
                     name: hooks.name,
-                    timelineHiddenAdded: carries("style") || once.timelineHiddenAdded === true,
+                    // A migrated file's false waits for its sections (writeOnceRows): written now,
+                    // the time field of the project it replaces would bring the row.
+                    timelineHiddenAdded: carries("style") || once.timelineHiddenAdded !== undefined,
                     startingCamerasWritten: once.startingCamerasWritten ?? carries("view"),
                 });
             }
@@ -785,7 +792,7 @@ async function applyDocument(
             }
 
             if (replaced) {
-                await writeOnceRows(session, tx, once);
+                await writeOnceRows(session, tx, once, !carriesStyle);
             }
         },
         options,

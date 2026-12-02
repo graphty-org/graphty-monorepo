@@ -683,11 +683,6 @@
       "count": 1
     }
   },
-  "src/session/projectFile.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
   "src/session/query.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1

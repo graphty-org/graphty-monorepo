@@ -37,6 +37,9 @@
                     },
                     {
                         "required": ["follows"]
+                    },
+                    {
+                        "required": ["cameraState"]
                     }
                 ],
                 "properties": {
@@ -909,6 +912,34 @@
                     "defaultScope": {
                         "const": true,
                         "description": "The run was started with no scope, over the session's default run scope (the visible graph), as a version 1 file records it; scope holds that scope resolved. A reader that runs it again leaves its scope to the session's default (spec 4.7 rule 5)."
+                    },
+                    "live": {
+                        "type": "object",
+                        "description": "Optional, written only by the version 1 migration: what the run's live keywords stood for when it ran, as a version 1 file records it. visible holds the filter, window and conditions in force (as the view's visibility holds them), selection the selected nodes. A reader computes the run again under them, then restores the view's own (spec 4.7 rule 5).",
+                        "properties": {
+                            "visible": { "type": "object" },
+                            "selection": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "https://graphty.app/schema/documents/common/v2.json#/$defs/nodeRef"
+                                }
+                            },
+                            "scope": {
+                                "enum": ["selection", "visible"],
+                                "description": "The bare keyword the run was started over, which scope never holds; the run starts over it again."
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    "ranOn": {
+                        "type": "object",
+                        "description": "Optional, written only by the version 1 migration: how many elements the run's scope held when it ran, for a version 1 run saved with no live. When its scope holds as many with no filter, a reader computes it before the view's filter is in force (spec 4.7 rule 5).",
+                        "properties": {
+                            "nodes": { "type": "integer", "minimum": 0 },
+                            "edges": { "type": "integer", "minimum": 0 }
+                        },
+                        "required": ["nodes", "edges"],
+                        "additionalProperties": false
                     }
                 },
                 "dependentRequired": {

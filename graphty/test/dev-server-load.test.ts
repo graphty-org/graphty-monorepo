@@ -67,7 +67,9 @@ function serving(child: ChildProcess, port: number): Promise<void> {
         };
         child.stdout?.on("data", hear);
         child.stderr?.on("data", hear);
-        child.once("exit", (code) => reject(new Error(`npm run review exited (${String(code)}) before serving:\n${log}`)));
+        child.once("exit", (code) =>
+            reject(new Error(`npm run review exited (${String(code)}) before serving:\n${log}`)),
+        );
     });
 }
 

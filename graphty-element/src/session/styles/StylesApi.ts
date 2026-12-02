@@ -80,6 +80,8 @@
 
 import { type GraphSnapshot, maskToIndices } from "@graphty/graph-format";
 
+import { normalizeHexAnchor } from "../../catalog/color";
+import { knownPaletteIds } from "../../catalog/palettes";
 import type { ShaderProblem, ShaderUse } from "../../catalog/shaders";
 import type {
     AttributeDescriptor,
@@ -94,9 +96,11 @@ import type {
     LayerSpec,
     MeasurementDeclaration,
     NodeId,
+    PaletteToSave,
     Path,
     RuleTree,
     RunId,
+    SavedPalette,
     Scope,
     StaticStyle,
     StyleDocument,
@@ -148,9 +152,9 @@ import type { CodedFact, ColumnRef } from "../shared";
 import type { HistoryCause, SourceElementRef } from "../types";
 import { valueLabelsAt } from "../valueLabels";
 import { type HiddenNotDrawn, hiddenNotDrawn } from "../visibility/VisibilityApi";
-import { beneathAuthored, placementLayers } from "./autoApply";
+import { beneathAuthored, floorLayerIds, placementLayers } from "./autoApply";
 import { branchLayers, draftLayers, draftRings, isStateMark } from "./branchesView";
-import { carriedFor, checkCarried, holdCarried } from "./carried";
+import { carriedFor, checkCarried, holdCarried, savedPaletteDescriptor, withPalettesRenamed } from "./carried";
 import {
     channelDescriptor,
     labelStyleFieldChannels,
@@ -234,7 +238,7 @@ import {
     type LegendSources,
 } from "./legend";
 import { assertDefaultPalettes, createPaletteDefaults } from "./paletteDefaults";
-import { colorsProblem } from "./palettes";
+import { colorsProblem, evenlySpread } from "./palettes";
 import { quotePath, type SelectorSource, type SelectorTarget } from "./predicate";
 import { createReadingCache } from "./readingCache";
 import { stackChange } from "./repaint";
@@ -275,6 +279,7 @@ import {
     mapRow,
     normalize,
     paintedStack,
+    palettesOf,
     pruneRows,
     publicRow,
     publicRows,
@@ -1495,6 +1500,40 @@ export interface StylesApi {
      */
     renameRow(id: StyleRowId, name: string, options?: RunOptions): Run<StyleRow>;
     /**
+     * The palettes a person saved in the project, in the order saved. They are listed in
+     * `session.catalog.palettes()` after the element's own, a binding names one by its id
+     * (`palette`), and they are saved with the project and in {@link StylesApi.toDocument}; a style
+     * document applied adds the ones it carries.
+     * @returns The palettes; the same array until they change.
+     * @since 3.40.0
+     */
+    savedPalettes(): readonly SavedPalette[];
+    /**
+     * Save a palette in the project, as one undoable step. Nothing on the canvas changes until a
+     * binding names it.
+     * @param palette - Its name and two or more CSS colors, lowest first; optionally its kind (a
+     *     sequential ramp by default) and where each color sits along the ramp, 0 to 1, for a
+     *     gradient shaped by moving its stops.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that resolves with the saved palette, and rejects with `E_BAD_COMMAND` for an
+     *     empty name, colors that are not two or more colors, or positions that are not one number
+     *     from 0 to 1 per color.
+     * @example
+     * const harbor = await session.styles.savePalette({ name: "Harbor", colors: ["#0b1d51", "#f2a65a"] });
+     * await session.styles.update(layerId, { encode: { "node.color": { by: "data.score", palette: harbor.id } } });
+     * @since 3.40.0
+     */
+    savePalette(palette: PaletteToSave, options?: RunOptions): Run<SavedPalette>;
+    /**
+     * Remove a saved palette, as one undoable step.
+     * @param id - The palette.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that rejects with `E_BAD_COMMAND` for an id the project does not hold, or one
+     *     a layer still paints with (`details.layers` names them).
+     * @since 3.40.0
+     */
+    removeSavedPalette(id: string, options?: RunOptions): Run<void>;
+    /**
      * Move a row, with everything in it, to a folder (or the top level) and an index there. The
      * layers it holds move in the paint order with it.
      * @param id - The row.
@@ -2111,6 +2150,8 @@ interface EditPlan<T> {
     readonly rows?: Rows;
     /** A layer the edit moved, whose tree row is placed again by its new neighbors. */
     readonly moved?: LayerId;
+    /** The saved palettes the edit leaves, when it changes them; else the stack's. */
+    readonly palettes?: readonly SavedPalette[];
 }
 
 /** What a style command's dispatch resolves with. */
@@ -2434,6 +2475,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @returns The compiled layers, bottom first.
      */
     const current = (): readonly CompiledLayer[] => dispatcher.state.styles;
+
+    /** A document's saved palettes while its layers are checked, before they are in the stack. */
+    let pendingPalettes: readonly SavedPalette[] | undefined;
+    // A binding resolves a saved palette by id from the stack as it stands, so undo reaches it.
+    scales.carried.saved = (id) => {
+        const found = (pendingPalettes ?? palettesOf(current())).find((each) => each.id === id);
+        return found === undefined ? undefined : savedPaletteDescriptor(found);
+    };
 
     /**
      * Whether the project holds the base look in the Everything row (`editableBase`), read from
@@ -3078,9 +3127,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // The stack's own layers: a branches view's stand-ins are not layers and never reach a key.
         layers: () => basePainting(current()).map((entry) => entry.layer),
         holdsBase: (layer) =>
-            editableBase() &&
-            layer.source.by === "template" &&
-            layer.source.templateId === "graphty:starting-everything",
+            floorLayerIds(
+                current().map((entry) => entry.layer),
+                editableBase(),
+            ).has(layer.id),
         encoding: encodingOf,
         ...(sources.field === undefined ? {} : { field: sources.field }),
         ...(sources.groupRanks === undefined ? {} : { groupRanks: sources.groupRanks }),
@@ -3783,7 +3833,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ? beneathAuthored(
                       placementLayers(
                           stack.map((entry) => entry.layer),
-                          editableBase(),
+                          floorLayerIds(
+                              stack.map((entry) => entry.layer),
+                              editableBase(),
+                          ),
                       ),
                       [spec.channel],
                   )
@@ -3883,7 +3936,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ? beneathAuthored(
                   placementLayers(
                       kept.map((entry) => entry.layer),
-                      editableBase(),
+                      floorLayerIds(
+                          kept.map((entry) => entry.layer),
+                          editableBase(),
+                      ),
                   ),
                   added.flatMap((entry) => Object.keys(entry.layer.set ?? {}) as Channel[]),
               )
@@ -4143,6 +4199,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       selection: config?.selectionStyle ?? DEFAULT_SELECTION_STYLE,
                       ...(editableBase() ? { everything: { ...baseValues("node"), ...baseValues("edge") } } : {}),
                       ...(config?.pinnedStyle === undefined ? {} : { pinned: config.pinnedStyle }),
+                      ...(config?.hoveredStyle === undefined ? {} : { hovered: config.hoveredStyle }),
                   },
         );
         let stack = current();
@@ -4485,6 +4542,203 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const sizeOf = (rows: Rows, parent: StyleRowId | null): number =>
         parent === null ? rows.length : (findRow(rows, parent)?.row.children?.length ?? 0);
 
+    /** The kinds a saved palette may be. */
+    const PALETTE_KINDS: ReadonlySet<unknown> = new Set(["sequential", "diverging", "categorical"]);
+
+    /**
+     * A saved palette, checked: a name that is not blank, a kind, and two or more colors kept as
+     * evenly spread hex (a ramp whose colors were placed is sampled so it paints the same gradient).
+     * @param id - Its id.
+     * @param given - What a caller or a file says it is.
+     * @returns The palette, frozen.
+     */
+    const savedPalette = (id: string, given: Partial<Record<keyof PaletteToSave, unknown>>): SavedPalette => {
+        const { name, colors, kind = "sequential", positions } = given;
+        if (typeof name !== "string" || name.trim() === "") {
+            throw badCommand("A saved palette needs a name, which is what a person picks it by.", {
+                name: typeof name === "string" ? name : null,
+            });
+        }
+
+        if (!PALETTE_KINDS.has(kind)) {
+            throw badCommand('A saved palette is "sequential", "diverging" or "categorical".', {
+                name,
+                kind: String(kind),
+            });
+        }
+
+        const listed: readonly unknown[] = Array.isArray(colors) ? colors : [];
+        const hexes = listed.map((color) =>
+            typeof color === "string" ? (normalizeHexAnchor(color)?.toLowerCase() ?? null) : null,
+        );
+        if (hexes.length < 2 || hexes.includes(null)) {
+            throw badCommand('A saved palette is two or more colors, lowest first, such as ["#fff7bc", "#993404"].', {
+                name,
+            });
+        }
+
+        let spread = hexes as string[];
+        if (positions !== undefined) {
+            const at: readonly unknown[] = Array.isArray(positions) ? positions : [];
+            if (
+                at.length !== spread.length ||
+                at.some((each) => typeof each !== "number" || !(each >= 0 && each <= 1))
+            ) {
+                throw badCommand("A saved palette's positions are one number from 0 to 1 for each color.", { name });
+            }
+            const placed = spread
+                .map((color, index) => ({ color, at: at[index] as number }))
+                .sort((a, b) => a.at - b.at);
+            spread = placed.map((each) => each.color);
+            if (kind !== "categorical") {
+                spread = evenlySpread(
+                    spread,
+                    placed.map((each) => each.at),
+                ).map((color) => color.toLowerCase());
+            }
+        }
+
+        return Object.freeze({
+            id,
+            name: name.trim(),
+            kind: kind as SavedPalette["kind"],
+            colors: Object.freeze(spread),
+        });
+    };
+
+    /**
+     * The first `palette-<n>` id that none of these palettes holds and no catalog palette is named.
+     * @param palettes - The palettes.
+     * @returns The id.
+     */
+    const paletteId = (palettes: readonly SavedPalette[]): string => {
+        const taken = new Set([...palettes.map((each) => each.id), ...knownPaletteIds()]);
+        let n = 1;
+        while (taken.has(`palette-${String(n)}`)) {
+            n++;
+        }
+
+        return `palette-${String(n)}`;
+    };
+
+    /**
+     * A document's saved palette, read under its own id when that is free here, else a new one.
+     * @param entry - The palette as the document writes it.
+     * @param own - Its id in the document.
+     * @param palettes - The palettes held so far.
+     * @returns The palette, or null when it is malformed.
+     */
+    const documentPalette = (
+        entry: Partial<SavedPalette>,
+        own: string | undefined,
+        palettes: readonly SavedPalette[],
+    ): SavedPalette | null => {
+        const free = own !== undefined && !palettes.some((each) => each.id === own) && !knownPaletteIds().includes(own);
+        try {
+            return savedPalette(free ? own : paletteId(palettes), entry);
+        } catch {
+            return null;
+        }
+    };
+
+    /**
+     * The saved palettes with a document's added, and the id each took here. One with the name,
+     * kind and colors of a palette held already is that palette; any other keeps its id when the
+     * id is free here, else gets one of its own, and the document's layers are renamed to it.
+     * @param written - The document's palettes.
+     * @returns The palettes (undefined when the document adds none), and each id that changed.
+     */
+    const withDocumentPalettes = (
+        written: StyleDocument["savedPalettes"],
+    ): { palettes: readonly SavedPalette[] | undefined; renamed: Map<string, string> } => {
+        const renamed = new Map<string, string>();
+        if (written === undefined) {
+            return { palettes: undefined, renamed };
+        }
+
+        if (!Array.isArray(written)) {
+            throw badCommand("A style document's savedPalettes is a list of { id, name, kind, colors }.", {});
+        }
+
+        const palettes = [...palettesOf(current())];
+        const before = palettes.length;
+        const same = (a: SavedPalette, b: SavedPalette): boolean =>
+            a.name === b.name && a.kind === b.kind && a.colors.join() === b.colors.join();
+        for (const entry of written as readonly Partial<SavedPalette>[]) {
+            const own = typeof entry.id === "string" && entry.id !== "" ? entry.id : undefined;
+            const read = documentPalette(entry, own, palettes);
+            if (read === null) {
+                // A malformed saved palette is left out, never the document.
+                continue;
+            }
+            const held = palettes.find((each) => same(each, read));
+            if (held === undefined) {
+                palettes.push(read);
+            }
+            const id = held?.id ?? read.id;
+            if (own !== undefined && own !== id) {
+                renamed.set(own, id);
+            }
+        }
+
+        return { palettes: palettes.length === before ? undefined : Object.freeze(palettes), renamed };
+    };
+
+    /**
+     * The layers that name a saved palette.
+     * @param id - The palette.
+     * @returns Their names.
+     */
+    const namingPalette = (id: string): string[] =>
+        current()
+            .filter((entry) =>
+                Object.values(specOf(entry.layer).encode ?? {}).some(
+                    (binding) => (binding as { palette?: unknown } | undefined)?.palette === id,
+                ),
+            )
+            .map((entry) => entry.layer.name ?? entry.layer.id);
+
+    /**
+     * The plan a saved-palette verb asks for: the layers stay as they are.
+     * @param command - The command.
+     * @returns The plan.
+     */
+    const planPalette = (
+        command: Extract<StylePatchCommand, { action: "savePalette" | "removeSavedPalette" }>,
+    ): EditPlan<SavedPalette | undefined> => {
+        const palettes = palettesOf(current());
+        const plan = { stack: current(), layers: [], unresolvedPaths: NO_PATHS } as const;
+        if (command.action === "savePalette") {
+            const saved = savedPalette(paletteId(palettes), command.palette);
+            return { ...plan, palettes: Object.freeze([...palettes, saved]), result: saved, reason: "add" };
+        }
+
+        if (!palettes.some((each) => each.id === command.id)) {
+            throw badCommand(`This project saves no palette with the id "${command.id}".`, {
+                id: command.id,
+                candidates: palettes.map((each) => each.id),
+            });
+        }
+
+        const naming = namingPalette(command.id);
+        if (naming.length > 0) {
+            throw badCommand(
+                `The palette "${command.id}" paints ${naming.join(", ")}; pick another palette there first.`,
+                {
+                    id: command.id,
+                    layers: naming,
+                },
+            );
+        }
+
+        return {
+            ...plan,
+            palettes: Object.freeze(palettes.filter((each) => each.id !== command.id)),
+            result: undefined,
+            reason: "remove",
+        };
+    };
+
     /**
      * The plan a tree verb asks for.
      * @param command - The command.
@@ -4590,16 +4844,27 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         at: TemplatePosition | undefined,
     ): EditPlan<TemplateReport> => {
         checkCarried(document);
+        // The document's saved palettes first, so its layers resolve the ones they name, under the
+        // id each takes here.
+        const { palettes, renamed } = withDocumentPalettes(document.savedPalettes);
+        const settled =
+            renamed.size === 0
+                ? document
+                : { ...document, layers: document.layers.map((spec) => withPalettesRenamed(spec, renamed)) };
         const restore = holdCarried(
             scales.carried,
-            document,
+            settled,
             current().map((entry) => specOf(entry.layer)),
         );
+        pendingPalettes = palettes;
         try {
-            return planTemplate(document, templateId, at);
+            const plan = planTemplate(settled, templateId, at);
+            return palettes === undefined ? plan : { ...plan, palettes };
         } catch (error) {
             restore();
             throw error;
+        } finally {
+            pendingPalettes = undefined;
         }
     };
 
@@ -4690,6 +4955,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 return planTree(command);
             case "writeRow":
                 return planWriteRow(command.id, command.write);
+            case "savePalette":
+            case "removeSavedPalette":
+                return planPalette(command);
             case "remove":
                 return planRemove(command.id);
             case "move":
@@ -4780,7 +5048,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // The tree follows the stack another verb planned, or is the one a tree verb planned;
             // the stack then takes the tree's order.
             const rows = reconcile(planned.rows ?? rowsOf(stack), planned.stack, planned.moved);
-            const next = arrange(planned.stack, rows);
+            const palettes = planned.palettes ?? palettesOf(stack);
+            const next = arrange(planned.stack, rows, palettes);
             // A layer this command compiled anew under an id the stack already holds is that
             // layer edited, and keeps its first version; one added under a freed id has its own.
             const held = byId();
@@ -4794,6 +5063,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             }
             if (
                 rows === rowsOf(stack) &&
+                palettes === palettesOf(stack) &&
                 next.length === stack.length &&
                 next.every((entry, at) => entry === stack[at])
             ) {
@@ -5230,6 +5500,28 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 "update",
                 `Rename row ${id}`,
                 { op: "style.patch", action: "renameRow", id, name },
+                options,
+            );
+        },
+
+        savedPalettes(): readonly SavedPalette[] {
+            return palettesOf(current());
+        },
+
+        savePalette(palette: PaletteToSave, options: RunOptions = {}): Run<SavedPalette> {
+            return edit<SavedPalette>(
+                "add",
+                `Save palette ${palette.name}`,
+                { op: "style.patch", action: "savePalette", palette },
+                options,
+            );
+        },
+
+        removeSavedPalette(id: string, options: RunOptions = {}): Run<void> {
+            return edit(
+                "remove",
+                `Remove palette ${id}`,
+                { op: "style.patch", action: "removeSavedPalette", id },
                 options,
             );
         },
@@ -6104,6 +6396,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ...(carried.labelLooks.length === 0 ? {} : { labelLooks: Object.freeze(carried.labelLooks) }),
                 ...(shaders.length === 0 ? {} : { shaders: Object.freeze(shaders) }),
                 ...(tree === undefined ? {} : { tree }),
+                ...(palettesOf(current()).length === 0 ? {} : { savedPalettes: palettesOf(current()) }),
                 ...(problems.length === 0 ? {} : { problems: Object.freeze(problems) }),
             });
         },

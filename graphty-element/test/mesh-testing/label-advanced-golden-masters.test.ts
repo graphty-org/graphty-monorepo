@@ -208,16 +208,35 @@ describe("Label Golden Masters - Advanced Features", () => {
             assert.deepEqual(fills(), ["#00FF00"]);
         });
 
-        test("a numeric notification badge over 999 is capped at 999+", () => {
+        test("a numeric notification badge over 999 draws 1500 as 1k", () => {
             build({ text: "1500", badge: "notification" });
+
+            assert.deepEqual(drawnText(), ["1k"]);
+        });
+
+        test("with overflowMode cap, a notification badge honors maxNumber and overflowSuffix in the thousands", () => {
+            build({ text: "1000000", badge: "notification", maxNumber: 99, overflowSuffix: "++", overflowMode: "cap" });
+
+            assert.deepEqual(drawnText(), ["99++"]);
+        });
+
+        test("smart overflow alone draws a count of 1500 as 1k", () => {
+            build({ text: "1500", smartOverflow: true });
+
+            assert.deepEqual(drawnText(), ["1k"]);
+        });
+
+        test("overflowMode cap draws a count of 1500 as 999+", () => {
+            build({ text: "1500", smartOverflow: true, overflowMode: "cap" });
 
             assert.deepEqual(drawnText(), ["999+"]);
         });
 
-        test("a notification badge honors maxNumber and overflowSuffix for counts in the thousands", () => {
-            build({ text: "1000000", badge: "notification", maxNumber: 99, overflowSuffix: "++" });
+        test("the abbreviation also reaches setText", () => {
+            const { label } = build({ text: "5", badge: "notification" });
+            label.setText("2500000");
 
-            assert.deepEqual(drawnText(), ["99++"]);
+            assert.deepEqual(drawnText(), ["5", "2M"]);
         });
 
         test("a non-numeric notification badge is left alone", () => {

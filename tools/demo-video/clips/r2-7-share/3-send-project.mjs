@@ -12,6 +12,7 @@ import { bankCase, CASE_CLIP, exportOnCamera } from "./case.js";
 
 export default {
     id: "send-project",
+    forceOnCamera: false, // the project opens at its own positions (lib/cut-rules.mjs)
     ...CASE_CLIP,
     caption: "Send one file; others see your view",
     async setup(h) {

@@ -214,7 +214,8 @@ import {
     type StyleRepaintCause,
     type StyleRepaintFailure,
 } from "./styles";
-import { placementLayers } from "./styles/autoApply";
+import { floorLayerIds, placementLayers } from "./styles/autoApply";
+import { savedPaletteDescriptor } from "./styles/carried";
 import { atStylePath, channelsFor } from "./styles/channels";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
@@ -2603,6 +2604,9 @@ function configOf(
         get pinnedStyle() {
             return read().pinnedStyle;
         },
+        get hoveredStyle() {
+            return read().hoveredStyle;
+        },
         get startingRows() {
             return read().startingRows;
         },
@@ -4512,7 +4516,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const held = heldItems(
                 [
                     ...keptSets.list().map((set) => set.definition),
-                    ...layerScopesOf(stack),
+                    ...layerScopesOf(stack, working.enabled),
                     visibility.rule,
                     // A note's item target selects what its run held (design/notes 5.6).
                     ...[...dispatcher.state.notes.values()].flatMap((entry) =>
@@ -4542,11 +4546,16 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // the console, the panel, an agent's tool call and a bare `runs.start()` all end at this
         // one API, and a decision made at the doors is a decision made more than once.
         styling: createAutoApplyPolicy({
-            // With the base look in the Everything row, Everything never holds a run back.
+            // With the base look in the stack, the floor row never holds a run back.
             styles: () =>
                 stack === null
                     ? undefined
-                    : { list: () => placementLayers(stack?.list() ?? [], readProject().editableBase) },
+                    : {
+                          list: () => {
+                              const layers = stack?.list() ?? [];
+                              return placementLayers(layers, floorLayerIds(layers, readProject().editableBase));
+                          },
+                      },
             placement: () => readProject().runPlacement,
             // WHERE A REFUSAL GOES WHEN NOBODY ASKED FOR THE LAYER. The element paints a run's
             // suggestion in the step that records the run, which nobody called for layer by
@@ -5615,6 +5624,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             nodeIndex,
             edgeIndex,
             scope: (spec: Scope) => layerScopes.live(spec),
+            workingGraph: () => working.enabled,
             inState: elementInState,
             inStateRows: elementRowsInState,
             reading: readingStates,
@@ -5686,7 +5696,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
-            layerScopes.keep(layerScopesOf(stack));
+            layerScopes.keep(layerScopesOf(stack, working.enabled));
             publish(watchers, "style:changed", change);
         },
         onRefused: (refusal) => {
@@ -6226,6 +6236,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             attributes: () => data.attributes(),
             results: () => results,
             projectShaders: () => shaders.descriptors(),
+            projectPalettes: () => styles.savedPalettes().map((palette) => savedPaletteDescriptor(palette)),
             nodeValues: (path) => planning.nodeValues?.(path) ?? null,
             // The input tick less the pointer's moves: a write, a freeze or a run moves a column.
             columnsRevision: () => inputs.tick.value - pointerTicks,
@@ -6493,11 +6504,12 @@ function readsAnyField(entry: CompiledLayer, changed: { readonly node: string[];
 /**
  * The scopes a stack's `{match:"member"}` and `{match:"rule"}` layers name.
  * @param stack - The stack, or null before it exists.
+ * @param shownByDefault - Whether the session reads the working graph (`selectorScope`).
  * @returns The scopes.
  */
-function layerScopesOf(stack: SessionStylesApi | null): Scope[] {
+function layerScopesOf(stack: SessionStylesApi | null, shownByDefault: boolean): Scope[] {
     return (stack?.list() ?? []).flatMap((layer) => {
-        const scope = selectorScope(layer.selector);
+        const scope = selectorScope(layer.selector, shownByDefault);
         return scope === null ? [] : [scope];
     });
 }

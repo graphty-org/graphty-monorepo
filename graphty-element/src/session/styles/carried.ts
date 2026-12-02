@@ -15,13 +15,18 @@
 import { labelLook, type LabelLookDescriptor } from "../../catalog/label-looks";
 import type { LabelStyle } from "../../catalog/label-style";
 import { paletteDescriptor } from "../../catalog/palettes";
-import type { LayerSpec, PaletteDescriptor } from "../../catalog/types";
+import type { LayerSpec, PaletteDescriptor, SavedPalette } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
 
 /** What a session holds because a file carried it, by id. */
 export interface CarriedLooks {
     readonly palettes: Map<string, PaletteDescriptor>;
     readonly labelLooks: Map<string, LabelLookDescriptor>;
+    /**
+     * A palette the project saved (`styles.savePalette`), by id, read from the stack as it stands
+     * now so undo and redo reach it; set by the styles API.
+     */
+    saved?: (id: string) => PaletteDescriptor | undefined;
 }
 
 /**
@@ -55,7 +60,57 @@ export function createCarriedLooks(): CarriedLooks {
  * @returns The descriptor, or undefined.
  */
 export function resolvePalette(carried: CarriedLooks, id: string): PaletteDescriptor | undefined {
-    return carried.palettes.get(id) ?? paletteDescriptor(id);
+    return carried.saved?.(id) ?? carried.palettes.get(id) ?? paletteDescriptor(id);
+}
+
+/** Each saved palette's descriptor, so it is one object for as long as the palette is. */
+const described = new WeakMap<SavedPalette, PaletteDescriptor>();
+
+/**
+ * A saved palette as the catalog lists it and a binding resolves it.
+ * @param palette - The saved palette.
+ * @returns Its descriptor.
+ */
+export function savedPaletteDescriptor(palette: SavedPalette): PaletteDescriptor {
+    const kept = described.get(palette);
+    if (kept !== undefined) {
+        return kept;
+    }
+
+    const descriptor: PaletteDescriptor = Object.freeze({
+        id: palette.id,
+        plainName: palette.name,
+        kind: palette.kind,
+        colors: palette.colors,
+        capacity: palette.kind === "categorical" ? palette.colors.length : null,
+        colorblindSafe: Object.freeze([]),
+    });
+    described.set(palette, descriptor);
+    return descriptor;
+}
+
+/**
+ * A layer with the palettes it names renamed: a document's saved palette that took another id here.
+ * @param spec - The layer.
+ * @param renamed - Each palette's id in the document, to its id here.
+ * @returns The layer, itself when it names none of them.
+ */
+export function withPalettesRenamed<T extends LayerSpec>(spec: T, renamed: ReadonlyMap<string, string>): T {
+    const encode = spec.encode as Record<string, unknown> | undefined;
+    if (renamed.size === 0 || encode === undefined) {
+        return spec;
+    }
+
+    let changed = false;
+    const next: Record<string, unknown> = {};
+    for (const [channel, binding] of Object.entries(encode)) {
+        const named = (binding as { palette?: unknown } | undefined)?.palette;
+        const to = typeof named === "string" ? renamed.get(named) : undefined;
+        next[channel] = to === undefined ? binding : { ...(binding as object), palette: to };
+        changed ||= to !== undefined;
+    }
+
+    return changed ? { ...spec, encode: next } : spec;
 }
 
 /**

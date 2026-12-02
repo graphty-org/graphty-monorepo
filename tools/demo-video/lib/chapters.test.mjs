@@ -4,7 +4,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { bigNameFade, CHAPTER_FLOOR, nameHoldSeconds, numberNames, readingSeconds } from "./chapters.mjs";
+import {
+    bigNameFade,
+    CHAPTER_FLOOR,
+    fasterThanFilmed,
+    nameHoldSeconds,
+    numberNames,
+    readingSeconds,
+} from "./chapters.mjs";
 
 const CUTS = join(import.meta.dirname, "../cuts");
 const cuts = readdirSync(CUTS)
@@ -63,4 +70,41 @@ test("the openings sell understanding, not the shape of a network", () => {
     const titles = JSON.stringify(intro.sections.flatMap((s) => s.items.filter((i) => i.card === "title")));
     for (const text of [caption, titles]) assert.doesNotMatch(text, /shape/i, text);
     assert.match(titles, /hiding/);
+});
+
+test("the main demo is shortened by cutting footage, never by speeding a shot up (owner, 2026-11-26)", () => {
+    const main = cuts.find((c) => c.file === "main-chapters.json");
+    assert.equal(main.realTime, true, "the main cut must be realTime, so assemble.mjs refuses a sped-up shot");
+    assert.ok(
+        main.maxSeconds > 0 && main.maxSeconds <= 270,
+        "the main cut needs a maxSeconds that keeps intro + main under 5 min",
+    );
+    assert.deepEqual(fasterThanFilmed(main.sections), []);
+    // every realTime cut, whatever its name
+    for (const cut of cuts.filter((c) => c.realTime)) assert.deepEqual(fasterThanFilmed(cut.sections), [], cut.file);
+});
+
+test("any stretch above 1x counts as speeding up, even when the ramp lands at 1x", () => {
+    const one = (item) => fasterThanFilmed([{ items: [{ clip: "c", ...item }] }]);
+    assert.deepEqual(
+        one({
+            ramp: [
+                [0, 5],
+                [10, 1],
+            ],
+        }),
+        ["c: ramp plays at 5x"],
+    );
+    assert.deepEqual(one({ speed: 2 }), ['c: "speed: 2"']);
+    assert.deepEqual(
+        one({
+            ramp: [
+                [0, 1],
+                [3, 0.5],
+            ],
+            drop: [4, 8],
+        }),
+        [],
+    );
+    assert.deepEqual(one({ speed: 1 }), []);
 });

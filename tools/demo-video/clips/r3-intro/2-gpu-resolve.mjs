@@ -1,15 +1,17 @@
-// Round 3, intro shot 5 and the Go big chapter's last clip: Force lays out 20,000 nodes on the
-// graphics card, from a random scatter into colored clumps, while the status bar reads "WebGPU:
-// enabled". The graph is the start page's LFR benchmark with large, well separated communities
-// (round 1's 50,000 nodes with the defaults made about 1,200 tiny communities: a hairball), colored
-// by Louvain so each clump gets its own color. Built on round 1's ch7 big.js (git 289685c649).
-// The cosmograph and file-styles experiments are off, as for the other big-graph clips.
+// Round 3, intro shot 5, and the main cut's Big graphs chapter: Force lays out 3,000 nodes on the
+// graphics card, from a random scatter into colored clumps, and settles on screen, while the status
+// bar reads "WebGPU: enabled". The graph is the start page's LFR benchmark with large, well separated
+// communities, colored by Louvain so each clump gets its own color. 3,000 nodes, because the layout
+// must visibly take shape and finish in the take (owner, 2026-11-20: a big hairball that "never takes
+// a shape" and a cut away before it finishes is worse than no layout shot): at 20,000 nodes it took
+// 44 min to settle. Built on round 1's ch7 big.js (git 289685c649). The cosmograph and file-styles
+// experiments are off, as for the other big-graph clips.
 import { analyze } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend } from "../r2-5b-and-more/more.js";
 import { canvasColor, everythingSize } from "./intro.js";
 
 /** The LFR benchmark's form, as the dialog labels its fields. */
-const LFR = { Nodes: "20000", "Smallest community": "400", "Largest community": "1500", Mixing: "0.03" };
+const LFR = { Nodes: "3000", "Smallest community": "150", "Largest community": "500", Mixing: "0.03" };
 
 /**
  * Toolbar Layout, a layout by name, then Apply (setup only: straight clicks).
@@ -36,7 +38,7 @@ export default {
     id: "gpu-resolve",
     chapter: 8,
     featuresOff: ["file-styles", "cosmograph"],
-    caption: "20,000 nodes, laid out on your GPU",
+    caption: "3,000 nodes settle into their groups",
     async setup(h) {
         const { page } = h;
         page.setDefaultTimeout(0); // big-graph steps take their own time; every wait is on a condition
@@ -46,7 +48,10 @@ export default {
         const dialog = page.getByRole("dialog", { name: "LFR benchmark" });
         for (const [name, v] of Object.entries(LFR)) await dialog.getByRole("textbox", { name, exact: true }).fill(v);
         await dialog.getByRole("button", { name: "Generate" }).click({ noWaitAfter: true });
-        await page.getByRole("treeitem", { name: /^Everything, .*\b20,000 nodes\b/ }).waitFor({ state: "attached" });
+        const count = Number(LFR.Nodes).toLocaleString("en-US");
+        await page
+            .getByRole("treeitem", { name: new RegExp(String.raw`^Everything, .*\b${count} nodes\b`) })
+            .waitFor({ state: "attached" });
         await h.app.settled();
         await analyze(h, "louv", "Louvain"); // categorical colors (the planted column is a numeric ramp)
         await hideLegend(page);
@@ -69,7 +74,7 @@ export default {
         await h.click(page.getByRole("button", { name: "Apply", exact: true }));
         h.mark("layout started");
         // down along the bottom edge to the chip, never across the drawing (hover picking over
-        // 20,000 nodes stalls the page)
+        // thousands of nodes stalls the page)
         await h.move(webGpuChip(page));
         await h.app.settled();
         h.mark("settled");

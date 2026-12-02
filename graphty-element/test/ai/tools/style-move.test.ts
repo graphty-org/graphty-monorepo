@@ -8,6 +8,7 @@ import { assert, describe, it } from "vitest";
 
 import type { GraphSession } from "../../../session";
 import { assistantSession, ScriptedAssistant } from "../../helpers/assistant";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 const NODES = ["n1", "n2"].map((id) => ({ id }));
 
@@ -25,7 +26,7 @@ function stack(session: GraphSession): string[] {
  * @returns The session and its assistant.
  */
 async function twoLayers(): Promise<{ session: GraphSession; assistant: ScriptedAssistant }> {
-    const session = await assistantSession({ nodes: NODES, edges: [] });
+    const session = await withoutDefaultLook(await assistantSession({ nodes: NODES, edges: [] }));
     const assistant = new ScriptedAssistant(session);
     await assistant.say(
         "add",

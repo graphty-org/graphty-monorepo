@@ -14,11 +14,24 @@ import type { DocumentProblem, JsonObject } from "../../../src/session/document2
 const ON = { features: ["save-files-v2"] };
 
 /**
+ * A new session whose default look has been deleted, so a test reads only the layers it wrote.
+ * @returns The session.
+ */
+async function blankSession(): Promise<GraphSession> {
+    const session = createGraphSession(ON);
+    for (const row of session.styles.tree()) {
+        await session.styles.deleteRow(row.id);
+    }
+
+    return session;
+}
+
+/**
  * A session holding three nodes and two edges.
  * @returns The session.
  */
 async function graph(): Promise<GraphSession> {
-    const session = createGraphSession(ON);
+    const session = await blankSession();
     await session.data.addNodes([
         { id: "a", dept: 1 },
         { id: "b", dept: 2 },

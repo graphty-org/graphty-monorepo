@@ -44,6 +44,7 @@ import {
 import type { Binding, Channel, EdgeId, LayerSpec, NodeId, Path, Rgba } from "../../../catalog/types";
 import { parseArrowStack } from "../../../meshes/arrowStack";
 import { toColorValue } from "../channels";
+import { floorLayerIds } from "../defaultLook";
 import type { ExplainTarget, StyleExplanation } from "../explain";
 import type { CompiledLayer } from "../Layer";
 import type { ResolvedStyle } from "../repaint";
@@ -450,9 +451,9 @@ class KindExport {
     run(): { rules: StyleRule[]; ranks: number[]; columns: Map<string, StyleColumn> } {
         const { stack } = this.#input;
         const own = stack.filter((entry) => entry.layer.target === this.#kind);
-        const base = own.filter(
-            (entry) => entry.layer.source.by === "element" && entry.layer.source.reason === "default",
-        );
+        // The floor, the bottom row that selects everything, is the look every element starts from.
+        const floor = floorLayerIds(stack.map((entry) => entry.layer));
+        const base = own.filter((entry) => floor.has(entry.layer.id) && entry.layer.enabled);
         // Each rule's place in the whole stack, so the two kinds' rules interleave as their layers do.
         const ranks: number[] = [];
         const ranked = (rank: number): void => {
@@ -467,7 +468,7 @@ class KindExport {
         ranked(-1);
         own.forEach((entry, at) => {
             const { layer } = entry;
-            if (layer.source.by !== "element" && layer.enabled && !readsViewState(layer.selector)) {
+            if (!floor.has(layer.id) && layer.enabled && !readsViewState(layer.selector)) {
                 this.#layer(entry, at);
                 ranked(stack.indexOf(entry));
             }

@@ -173,31 +173,21 @@ function degreeRunner(): Runner {
     return runner;
 }
 
-describe("the element's own layers", () => {
-    it("sit at the bottom of every stack, one for nodes and one for edges", () => {
+describe("a new project's default look", () => {
+    it("is one ordinary row at the bottom of the stack, a part for nodes and one for edges", () => {
         const harness = harnessOf();
 
         const stack = harness.session.styles.list();
 
-        // The look, then, with the timeline on, what hides what lies outside a time window.
         assert.strictEqual(stack.length, 2, "a layer paints nodes or edges, never both");
         assert.deepStrictEqual(
             stack.map((layer) => layer.target),
-            ["node", "edge"],
+            ["edge", "node"],
         );
-        assert.isTrue(stack.every((layer) => layer.kind === "base"));
-        harness.session.dispose();
-    });
-
-    it("are marked as the element's, which is what a consumer tests instead of the name", () => {
-        const harness = harnessOf();
-
-        const stack = harness.session.styles.list();
-
+        assert.lengthOf(harness.session.styles.tree(), 1, "one row");
         for (const layer of stack) {
-            assert.strictEqual(layer.source.by, "element");
-            assert.include(["default", "time"], layer.source.by === "element" ? layer.source.reason : "");
-            assert.isTrue(layer.locked, "an element-owned layer is locked by construction");
+            assert.deepStrictEqual(layer.source, { by: "user" });
+            assert.isFalse(layer.locked);
         }
 
         harness.session.dispose();
@@ -206,7 +196,7 @@ describe("the element's own layers", () => {
     it("paint the element's own defaults rather than a second copy of them", () => {
         const harness = harnessOf();
 
-        const [nodes, edges] = harness.session.styles.list();
+        const [edges, nodes] = harness.session.styles.list();
 
         assert.strictEqual(nodes?.set?.["node.color"], literal(defaultNodeStyle.texture?.color));
         assert.strictEqual(nodes?.set?.["node.size"], literal(defaultNodeStyle.shape?.size));
@@ -220,24 +210,32 @@ describe("the element's own layers", () => {
     it("write no channel the element draws nothing for", () => {
         const harness = harnessOf();
 
-        const [nodes] = harness.session.styles.list();
+        const [, nodes] = harness.session.styles.list();
 
         assert.notProperty(nodes?.set ?? {}, "node.marker");
         harness.session.dispose();
     });
 
-    it("cannot be removed, edited or moved by a consumer", async () => {
+    it("is removed, edited and moved like any layer", async () => {
         const harness = harnessOf();
+        const added = await harness.session.styles.add(hostLayer());
         const [base] = harness.session.styles.list();
         assert.isDefined(base);
 
-        assert.strictEqual(await codeOf(() => harness.session.styles.remove(base.id)), "E_PROTECTED");
-        assert.strictEqual(
-            await codeOf(() => harness.session.styles.update(base.id, { name: "Mine now" })),
-            "E_PROTECTED",
+        await harness.session.styles.update(base.id, { name: "Mine now" });
+        await harness.session.styles.move(base.id, null);
+        const ids = harness.session.styles.list().map((layer) => layer.id);
+        assert.isAbove(ids.indexOf(base.id), ids.indexOf(added.id), "moved above the layer added after it");
+        assert.strictEqual(harness.session.styles.get(base.id)?.name, "Mine now");
+        await harness.session.styles.remove(base.id);
+        assert.notInclude(
+            harness.session.styles.list().map((layer) => layer.id),
+            base.id,
         );
-        assert.strictEqual(await codeOf(() => harness.session.styles.move(base.id, null)), "E_PROTECTED");
-        assert.strictEqual(harness.session.styles.list().length, 2, "a refusal changes nothing");
+        assert.include(
+            harness.session.styles.list().map((layer) => layer.id),
+            added.id,
+        );
         harness.session.dispose();
     });
 

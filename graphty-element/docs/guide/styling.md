@@ -929,17 +929,23 @@ pins, a reader's lock and hidden rows. The tree is the paint order. See
 [Previewing a Binding](./binding-preview.md), [One Color for One Value](./value-entries.md) and
 [Colors Across Rows](./colors-across-rows.md).
 
-## Layers the element owns
+## The default look is an ordinary row
 
-Every graph starts with two layers the element owns, with `source: { by: "element" }`: the
-defaults every node and edge is drawn from (`reason: "default"`), and the one that paints the
-selection. How elements outside a time window look is never one of them: that is an ordinary
-layer selecting `{ match: "state", state: "outsideWindow" }`, such as the Timeline Hidden row the
-timeline adds. See [What lies outside the window](./timeline.md#what-lies-outside-the-window).
+Every new project starts with one row, Everything, that selects every node and edge and sets the
+look they are drawn with before anything else is asked for. It is data written once, not a layer
+the element keeps for itself: like any row it can be renamed, edited, moved, hidden, locked or
+deleted, and a save keeps whatever was done to it. `toDocument()` writes it with the rest and
+marks the document `defaultLookInLayers: true`; a file written before that mark gets the default
+look back, at the bottom, when it opens as a project.
 
-They are `locked`: removing, editing or moving one is refused with `E_PROTECTED`, and `add()` will
-not mint an element source at all. You paint over them by adding your own layer on top, which is
-what a layer on top is for.
+The bottom row, when every layer of it selects everything, is the stack's floor: the base look.
+A run's suggested layers are never held back by it, a legend leaves its fixed values out, and a
+style document that holds a whole look puts its own floor in place of the stack's. Which row is
+the floor follows from where it sits and what it selects, never from who made it.
+
+How elements outside a time window look is an ordinary layer too, selecting
+`{ match: "state", state: "outsideWindow" }`, such as the Timeline Hidden row the timeline adds.
+See [What lies outside the window](./timeline.md#what-lies-outside-the-window).
 
 ## What is not a style
 

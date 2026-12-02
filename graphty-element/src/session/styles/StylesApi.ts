@@ -152,7 +152,7 @@ import type { CodedFact, ColumnRef } from "../shared";
 import type { HistoryCause, SourceElementRef } from "../types";
 import { valueLabelsAt } from "../valueLabels";
 import { type HiddenNotDrawn, hiddenNotDrawn } from "../visibility/VisibilityApi";
-import { beneathAuthored, floorLayerIds, placementLayers } from "./autoApply";
+import { beneathAuthored, placementLayers } from "./autoApply";
 import { branchLayers, draftLayers, draftRings, isStateMark } from "./branchesView";
 import { carriedFor, checkCarried, holdCarried, savedPaletteDescriptor, withPalettesRenamed } from "./carried";
 import {
@@ -173,6 +173,7 @@ import {
     type StyleGrayCollision,
     type StyleGrayCollisionOptions,
 } from "./colors";
+import { floorLayerIds, specsHoldFloor } from "./defaultLook";
 import {
     type BindingPreview,
     type PreparedBinding,
@@ -395,7 +396,8 @@ export interface TemplateOptions extends RunOptions {
     readonly templateId?: string;
     /**
      * Where the document's layers go: `"top"` (the default) above every layer, `"aboveBase"`
-     * directly above the element's own base layers and beneath every layer added since, or
+     * directly above the floor (the bottom row, when it selects everything: a new project's
+     * default look) and beneath every layer added since, or
      * `{ before: id }` directly beneath one layer. A file's styles land above the base so that
      * the layers a reader added stay on top of them.
      */
@@ -1458,9 +1460,10 @@ export interface StylesApi {
     /**
      * The stack as a portable document, for saving, sharing and applying to another dataset.
      *
-     * SYNCHRONOUS. The element's own layers are NOT in it: they come with the element, they cannot
-     * be added by a consumer, and a document carrying them would either duplicate them or be
-     * refused wherever it was applied. What a document holds is what somebody chose.
+     * SYNCHRONOUS. It holds every layer, a new project's default look (the Everything row, an
+     * ordinary row) included, and says so with `defaultLookInLayers: true`. Applied with
+     * {@link StylesApi.applyTemplate}, such a document's floor (its bottom row, when it selects
+     * everything) takes the place of the stack's floor, so the stack keeps one base look.
      *
      * It carries the text of every shader the project holds (`shaders`), so it opens the same on a
      * build that no longer ships a shader it used. A layer use, an encode key or the background
@@ -1473,7 +1476,7 @@ export interface StylesApi {
      * hidden rows, BOTTOM FIRST at every level.
      *
      * Flattening it gives the consumer's layers in exactly {@link StylesApi.list}'s order, so the
-     * tree order is the paint order. The element's own layers are not rows: they are the floor.
+     * tree order is the paint order. A new project's default look is a row like any other.
      * Within one folder, rows pinned to the bottom come first and rows pinned to the top last. A
      * folder's eye and lock reach every row in it. The same array comes back until the stack
      * changes.
@@ -1739,12 +1742,10 @@ export interface StylesSources {
     /** See {@link LayerCheckOptions.admitRule}. */
     readonly admitRule?: LayerCheckOptions["admitRule"];
     /**
-     * The element's own layers, seeded at the bottom of the stack in the order given.
-     *
-     * Checked at construction like any other layer; a malformed one is `E_INTERNAL`, because a
-     * layer the element ships is the element's bug and not the caller's.
+     * The row a new project's look starts from, written once at construction as an ordinary row:
+     * it takes every operation any row takes.
      */
-    readonly base?: readonly ElementLayerSpec[];
+    readonly base?: RowSpec;
     /**
      * Element layers painted above the whole stack and never part of it: not listed, saved or
      * undone, so a passing look (a peek) costs the project nothing. Answer the same array until
@@ -2483,25 +2484,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
-     * Whether the project holds the base look in the Everything row (`editableBase`), read from
-     * live state so a step that sets it and adds the row sees it at once.
-     * @returns True when the element's own base layers paint nothing.
+     * The floor of a stack: its bottom row, when every layer of it selects everything (see
+     * {@link floorLayerIds}). Which row that is follows from where it sits and what it selects,
+     * never from who made it, so every row is read the same way.
+     * @param stack - The stack.
+     * @returns The floor's layer ids.
      */
-    const editableBase = (): boolean => dispatcher.state.config.get("editableBase") === true;
-    /**
-     * Whether a stack entry is one of the element's own base layers.
-     * @param entry - The entry.
-     * @returns True for a base layer.
-     */
-    const isBaseEntry = (entry: CompiledLayer): boolean => entry.layer.kind === "base";
-    /**
-     * Whether a stack entry is one of the element's base layers that give every element its look,
-     * which the Everything row holds while `editableBase` is on.
-     * @param entry - The entry.
-     * @returns True for one.
-     */
-    const isBaseLook = (entry: CompiledLayer): boolean =>
-        isBaseEntry(entry) && entry.layer.selector.match === "everything";
+    const floorOf = (stack: readonly CompiledLayer[]): ReadonlySet<LayerId> =>
+        floorLayerIds(stack.map((entry) => entry.layer));
 
     /**
      * Everything a reading of the whole stack (`agreement`) depends on besides its own
@@ -2626,15 +2616,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         sources.stateRevisionBesidesPointer,
     );
 
-    /** One disabled stand-in per element base layer, so a repaint sees the same object each time. */
-    const baseStandIns = new WeakMap<CompiledLayer, CompiledLayer>();
-
     /**
-     * The stack as it paints: a hidden row's layers read as disabled, and so do the element's own
-     * base layers while the Everything row holds the base look. A branches view suspends the
-     * Everything row with every other layer, so under one the base layers paint the base look
-     * again: without it every node would be drawn unstyled, a new mesh for each of them, and again
-     * for each when the view ends.
+     * The stack as it paints: a hidden row's layers read as disabled. A branches view suspends
+     * every layer but the floor, so under one the floor paints the base look: without it every
+     * node would be drawn unstyled, a new mesh for each of them, and again for each when the view
+     * ends.
      * @param stack - The stack.
      * @returns The stack the repaint and every reading of it use.
      */
@@ -2671,7 +2657,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const suspended = new WeakMap<CompiledLayer, CompiledLayer>();
 
     /**
-     * The stack a branches view paints: the element's base layers as they are, every other layer
+     * The stack a branches view paints: the floor as it is, every other layer
      * suspended in its place, the view's layers on top, and the selection ring and hover mark
      * above them, so a reader still sees what is selected and what the pointer is on.
      * @param stack - The stack as it paints without the view.
@@ -2682,11 +2668,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         stack: readonly CompiledLayer[],
         layers: readonly CompiledLayer[],
     ): readonly CompiledLayer[] => {
-        const marks = stack.filter((entry) => !isBaseEntry(entry) && entry.layer.enabled && isStateMark(entry));
+        const floor = floorOf(stack);
+        const marks = stack.filter((entry) => !floor.has(entry.layer.id) && entry.layer.enabled && isStateMark(entry));
         const rest = stack
             .filter((entry) => !marks.includes(entry))
             .map((entry) => {
-                if (isBaseEntry(entry) || !entry.layer.enabled) {
+                if (floor.has(entry.layer.id) || !entry.layer.enabled) {
                     return entry;
                 }
 
@@ -2737,42 +2724,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     let shownKeys: readonly string[] = [];
 
     /**
-     * The stack as it paints without a branches view: a hidden row's layers read as disabled, and
-     * so do the element's own base look layers while the Everything row holds the base look.
+     * The stack as it paints without a branches view: a hidden row's layers read as disabled.
      * @param stack - The stack.
      * @returns The stack.
      */
-    const basePainting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => {
-        const painted = paintedStack(stack);
-        if (!editableBase() || !painted.some((entry) => isBaseLook(entry) && entry.layer.enabled)) {
-            return painted;
-        }
-
-        return painted.map((entry) => {
-            if (!isBaseLook(entry) || !entry.layer.enabled) {
-                return entry;
-            }
-
-            let standIn = baseStandIns.get(entry);
-            if (standIn === undefined) {
-                standIn = Object.freeze({ ...entry, layer: Object.freeze({ ...entry.layer, enabled: false }) });
-                baseStandIns.set(entry, standIn);
-            }
-
-            return standIn;
-        });
-    };
-
-    /**
-     * The base look the element's own layers write for one kind, which the Everything row holds
-     * while `editableBase` is on.
-     * @param target - Nodes or edges.
-     * @returns The values, by channel.
-     */
-    const baseValues = (target: "node" | "edge"): StaticStyle =>
-        (sources.base ?? [])
-            .filter((spec) => spec.target === target && spec.selector.match === "everything")
-            .reduce<StaticStyle>((all, spec) => Object.assign(all, spec.set), {});
+    const basePainting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => paintedStack(stack);
 
     /**
      * The layers of the stack by id, cached until the stack changes.
@@ -3124,11 +3080,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const legendSources: LegendSources = {
         // The stack's own layers: a branches view's stand-ins are not layers and never reach a key.
         layers: () => basePainting(current()).map((entry) => entry.layer),
-        holdsBase: (layer) =>
-            floorLayerIds(
-                current().map((entry) => entry.layer),
-                editableBase(),
-            ).has(layer.id),
+        holdsBase: (layer) => floorOf(current()).has(layer.id),
         encoding: encodingOf,
         ...(sources.field === undefined ? {} : { field: sources.field }),
         ...(sources.groupRanks === undefined ? {} : { groupRanks: sources.groupRanks }),
@@ -3272,10 +3224,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * session (nor an earlier layer of the document) holds, else one minted from its name. The
      * saved ids are claimed first, so a minted id never takes one a later layer saved.
      * @param document - The document.
+     * @param freed - Ids the same step takes out of the session, which the document may have.
      * @returns The ids, by place.
      */
-    const documentIds = (document: StyleDocument): LayerId[] => {
-        const taken = new Set(byId().keys());
+    const documentIds = (document: StyleDocument, freed: ReadonlySet<LayerId> = new Set()): LayerId[] => {
+        const taken = new Set([...byId().keys()].filter((id) => !freed.has(id)));
         const kept = document.layers.map((_spec, index) => {
             const saved = document.ids?.[index];
             if (typeof saved !== "string" || !SAVED_ID.test(saved) || taken.has(saved)) {
@@ -3535,15 +3488,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         }
 
         if (at === "aboveBase") {
-            // Directly above the last of the element's own base layers, wherever it sits.
-            let index = 0;
-            stack.forEach((entry, position) => {
-                const { source } = entry.layer;
-                if (source.by === "element" && source.reason === "default") {
-                    index = position + 1;
-                }
-            });
-            return index;
+            // Directly above the floor, the bottom row that selects everything.
+            const floor = floorOf(stack);
+            return stack.filter((entry) => floor.has(entry.layer.id)).length;
         }
 
         if (typeof at === "object" && at !== null && typeof at.before === "string") {
@@ -3816,10 +3763,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ? beneathAuthored(
                       placementLayers(
                           stack.map((entry) => entry.layer),
-                          floorLayerIds(
-                              stack.map((entry) => entry.layer),
-                              editableBase(),
-                          ),
+                          floorOf(stack),
                       ),
                       [spec.channel],
                   )
@@ -3919,10 +3863,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ? beneathAuthored(
                   placementLayers(
                       kept.map((entry) => entry.layer),
-                      floorLayerIds(
-                          kept.map((entry) => entry.layer),
-                          editableBase(),
-                      ),
+                      floorOf(kept),
                   ),
                   added.flatMap((entry) => Object.keys(entry.layer.set ?? {}) as Channel[]),
               )
@@ -3988,6 +3929,68 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
+     * Where a style document's layers land: at `index`, with the document's floor (when it brings
+     * one) at the very bottom in place of the stack's, and its tree read into the stack's rows.
+     * @param document - The document.
+     * @param final - Its layers, compiled, in its order.
+     * @param where - The index they go at, the document's floor and the stack's floor it replaces.
+     * @param where.index - The index.
+     * @param where.documentFloor - The document's floor.
+     * @param where.replacedFloor - The stack's floor it replaces.
+     * @returns The stack, and its rows when the document has a tree.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND` for a tree naming a layer it does not hold.
+     */
+    const placedTemplate = (
+        document: StyleDocument,
+        final: readonly CompiledLayer[],
+        where: { index: number; documentFloor: ReadonlySet<LayerId>; replacedFloor: ReadonlySet<LayerId> },
+    ): { stack: CompiledLayer[]; rows: Rows | undefined } => {
+        const { index, documentFloor, replacedFloor } = where;
+        const kept = current().filter((entry) => !replacedFloor.has(entry.layer.id));
+        const stack = [...kept];
+        stack.splice(
+            Math.max(0, index - replacedFloor.size),
+            0,
+            ...final.filter((entry) => !documentFloor.has(entry.layer.id)),
+        );
+        stack.unshift(...final.filter((entry) => documentFloor.has(entry.layer.id)));
+        const replacedRows = new Set(
+            current()
+                .filter((entry) => replacedFloor.has(entry.layer.id))
+                .map((entry) => rowKeyOf(entry)),
+        );
+        const keptRows = rowsOf(current()).filter((row) => !replacedRows.has(row.id));
+        const written = document.tree;
+        let rows: Rows | undefined;
+        if (written !== undefined) {
+            const read = readDocumentRows(
+                written,
+                (at) => {
+                    const entry = final[at];
+                    return entry === undefined ? undefined : rowKeyOf(entry);
+                },
+                folderMinter(rowsOf(current())),
+            );
+            if (read === null) {
+                throw badCommand("The style document's tree names a layer it does not hold, or one twice.", {
+                    layers: document.layers.length,
+                });
+            }
+
+            const floorRows = new Set(
+                final.filter((entry) => documentFloor.has(entry.layer.id)).map((entry) => rowKeyOf(entry)),
+            );
+            rows = Object.freeze([
+                ...read.filter((row) => floorRows.has(row.id)),
+                ...keptRows,
+                ...read.filter((row) => !floorRows.has(row.id)),
+            ]);
+        }
+
+        return { stack, rows };
+    };
+
+    /**
      * The plan for applying a style document: every layer lands, bound or disabled, or none does.
      * @param document - The document.
      * @param templateId - What to record as the template.
@@ -4002,10 +4005,17 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         checkDocument(document);
         const index = templateIndex(at);
 
+        // A document holding a whole look brings its base look: its floor takes the place of the
+        // project's floor at the bottom, so the project is not left with two base looks, the
+        // document's painting over every layer the project had. Read by position, like every
+        // floor: who wrote either row does not matter. The project's floor frees its ids.
+        const bringsFloor = document.defaultLookInLayers === true && specsHoldFloor(document.layers);
+        const replacedFloor = bringsFloor ? floorOf(current()) : new Set<LayerId>();
+
         const imported: ImportedLayer[] = [];
         const unresolved = new Set<Path>();
         const warnings: CodedFact<GraphtyWarningCode>[] = [];
-        const ids = documentIds(document);
+        const ids = documentIds(document, replacedFloor);
         const rowKeys = documentRowKeys(document.layers, ids);
 
         for (const [index, saved] of document.layers.entries()) {
@@ -4059,27 +4069,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return off.layer;
         });
 
-        const stack = [...current()];
-        stack.splice(index, 0, ...final);
-        const written = document.tree;
-        let rows: Rows | undefined;
-        if (written !== undefined) {
-            const read = readDocumentRows(
-                written,
-                (at) => {
-                    const entry = final[at];
-                    return entry === undefined ? undefined : rowKeyOf(entry);
-                },
-                folderMinter(rowsOf(current())),
-            );
-            if (read === null) {
-                throw badCommand("The style document's tree names a layer it does not hold, or one twice.", {
-                    layers: document.layers.length,
-                });
-            }
-
-            rows = Object.freeze([...rowsOf(current()), ...read]);
-        }
+        const documentFloor = bringsFloor ? floorLayerIds(final.map((entry) => entry.layer)) : new Set<LayerId>();
+        const { stack, rows } = placedTemplate(document, final, { index, documentFloor, replacedFloor });
 
         return {
             ...(rows === undefined ? {} : { rows }),
@@ -4168,24 +4159,30 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     /**
      * The plan that writes the default rows once, as plain data: Everything at the very bottom of
      * the reader's rows, the rest at the top; or, for the timeline, only Timeline Hidden at the top.
-     * It adds every one of them; it never looks for a row already there, so a row a reader deleted
-     * or changed stays as the reader left it.
+     * Everything takes the place of the floor (the bottom row that selects everything, a new
+     * project's default look) and its values, so the look does not change and no second row
+     * holds it. Every other row is added; it never looks for a row already there, so a row a
+     * reader deleted or changed stays as the reader left it.
      * @param timelineHidden - True for the timeline's row alone.
      * @returns The plan.
      */
     const planDefaultRows = (timelineHidden: boolean): EditPlan<readonly RowParts[]> => {
         const config = dispatcher.services.config?.();
+        const floor = timelineHidden ? new Set<LayerId>() : floorOf(current());
+        const everything = current()
+            .filter((entry) => floor.has(entry.layer.id))
+            .reduce<StaticStyle>((all, entry) => Object.assign(all, entry.layer.set), {});
         const rowsToAdd = startingRows(
             timelineHidden
                 ? { timelineHidden: config?.timelineHiddenLook ?? "hidden" }
                 : {
                       selection: config?.selectionStyle ?? DEFAULT_SELECTION_STYLE,
-                      ...(editableBase() ? { everything: { ...baseValues("node"), ...baseValues("edge") } } : {}),
+                      ...(floor.size === 0 ? {} : { everything }),
                       ...(config?.pinnedStyle === undefined ? {} : { pinned: config.pinnedStyle }),
                       ...(config?.hoveredStyle === undefined ? {} : { hovered: config.hoveredStyle }),
                   },
         );
-        let stack = current();
+        let stack: readonly CompiledLayer[] = current().filter((entry) => !floor.has(entry.layer.id));
         const added: RowParts[] = [];
         const layers: LayerId[] = [];
         const pins: [LayerId, "top" | "bottom"][] = [];
@@ -5205,11 +5202,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         });
     }
 
-    // The element's own layers are the baseline: seeded once, and never a step.
-    const seeded = compileElementLayers(sources.base ?? [], minter());
-    if (seeded.length > 0) {
+    // A new project's default look is an ordinary row, written once as the baseline: never a
+    // step, so undo does not take it away, and from then on a row like any other.
+    if (sources.base !== undefined) {
+        const { stack: seeded } = planAddRow(sources.base, undefined);
         dispatcher.seed((draft) => {
-            draft.styles = Object.freeze([...current(), ...seeded]);
+            draft.styles = Object.freeze(seeded);
         });
     }
 
@@ -6372,6 +6370,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return Object.freeze({
                 version: DOCUMENT_VERSION,
                 layers: Object.freeze(layers),
+                defaultLookInLayers: true,
                 ids: Object.freeze(mine.map((entry) => entry.layer.id)),
                 // Every palette and label look a layer names, built-ins included, so a later build
                 // that no longer ships one, or ships it changed, paints what this one did.

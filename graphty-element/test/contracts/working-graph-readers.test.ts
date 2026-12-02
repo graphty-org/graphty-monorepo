@@ -223,6 +223,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "config.layoutTransition": "not the graph",
     "config.name": "not the graph",
     "config.pinnedStyle": "not the graph",
+    "config.hoveredStyle": "not the graph",
     "config.runAlgorithmsOnLoad": "not the graph",
     "config.runPlacement": "not the graph",
     "config.selectionStyle": "not the graph",

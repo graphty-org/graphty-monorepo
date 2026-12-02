@@ -86,6 +86,29 @@ test("the key is drawn as text in its corner", async () => {
     assert.ok(svg.querySelector('rect[fill="#00ff00"]'), "the row's chip");
 });
 
+test("a key row painted with a list of colors draws a chip per color, side by side", async () => {
+    graph = await createTestGraphWithData();
+
+    const svg = await parse(
+        (
+            await exportFigure(graph, {
+                legend: [
+                    { title: "Stripe colors", rows: [{ label: "Bands", colors: ["#ff0000", "#00ff00", "#0000ff"] }] },
+                ],
+            })
+        ).blob,
+    );
+    const chips = ["#ff0000", "#00ff00", "#0000ff"].map((color) => svg.querySelector(`rect[fill="${color}"]`));
+    assert.notInclude(chips, null, "a chip per color");
+    const xs = chips.map((chip) => Number(chip?.getAttribute("x")));
+    assert.deepEqual(
+        xs,
+        [...xs].sort((a, b) => a - b),
+        "in order, left to right",
+    );
+    assert.equal(new Set(xs).size, 3, "side by side, not on top of one another");
+});
+
 test("a label's solid background is a box behind its text", async () => {
     graph = await createTestGraphWithData();
     await graph.getSession().styles.add({

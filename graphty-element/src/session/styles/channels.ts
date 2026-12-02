@@ -5007,7 +5007,9 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "The points the edge's route passes through, as `along,across` pairs separated by spaces: " +
             "`along` is the fraction of the way from the source node's center to the target's, " +
             "`across` the distance to the left of that line as a fraction of its length. The edge is " +
-            "drawn as straight segments through them, with rounded corners when it is also curved.",
+            "drawn as straight segments through them, with rounded corners when it is also curved. " +
+            "In 3D the route bends in the x-y plane: `across` is measured in x and y, and each bend's " +
+            "depth is `along` of the way from the source node's depth to the target's.",
     },
     "edge.fanSpacing": {
         channel: "edge.fanSpacing",
@@ -5258,7 +5260,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its source node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     "edge.targetPort": {
         channel: "edge.targetPort",
@@ -5272,7 +5275,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its target node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     ...arrowEndChannels("Head"),
     ...arrowEndChannels("Tail"),

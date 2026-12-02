@@ -246,8 +246,9 @@ export class Graphty extends LitElement {
         }
 
         /* The ring is for keyboard focus. A press focuses the canvas from script (its pointerdown
-           default is prevented), and Chrome then draws the ring whenever a key was the last input
-           anywhere on the page; see the constructor. */
+           default is prevented), and so does a dialog handing focus back as it closes; Chrome then
+           draws the ring by its own reading of the input before. Hidden while the page's last
+           input was a pointer press; see #watchInputKind. */
         [data-pointer-focus] canvas:focus-visible {
             outline: none;
         }
@@ -307,6 +308,8 @@ export class Graphty extends LitElement {
     #unwatchProgress: (() => void) | null = null;
     /** Unsubscribes the three shader mirrors. */
     #unwatchShaders: (() => void) | null = null;
+    /** Removes the page listeners that track whether the last input was a pointer or a key. */
+    #unwatchInputKind: (() => void) | null = null;
     /** See {@link Graphty.accessibleDescription}. */
     #accessibleDescription: ((facts: AccessibleGraphFacts) => string) | undefined;
     /** See {@link Graphty.accessibleAnnouncement}. */
@@ -347,14 +350,30 @@ export class Graphty extends LitElement {
         // the host's box, never from the canvas's intrinsic 2:1 ratio; being positioned also
         // anchors the absolutely positioned XR UI overlay.
         this.#element.setAttribute("style", "position: absolute; inset: 0; display: block;");
-        // A press on the drawing hides the keyboard focus ring until a key is pressed in it or
-        // focus leaves it. On the container, so a replaced canvas is covered too.
-        const pointerFocus = (on: boolean) => (): void => {
-            this.#element.toggleAttribute("data-pointer-focus", on);
+    }
+
+    /**
+     * Hides the canvas's keyboard focus ring while the reader's last input anywhere on the page was
+     * a pointer press, and shows it again after a key. Watched on the whole page, not the drawing:
+     * a menu or dialog opened from the drawing takes focus and hands it back from script when it
+     * closes, and Chrome would draw the ring on that return whenever the dialog's own field had
+     * shown one (#10992). The flag sits on the container, so a replaced canvas is covered too.
+     * @returns Removes the listeners.
+     */
+    #watchInputKind(): () => void {
+        const view = this.ownerDocument.defaultView ?? globalThis;
+        const pointer = (): void => {
+            this.#element.toggleAttribute("data-pointer-focus", true);
         };
-        this.#element.addEventListener("pointerdown", pointerFocus(true), { capture: true });
-        this.#element.addEventListener("keydown", pointerFocus(false), { capture: true });
-        this.#element.addEventListener("focusout", pointerFocus(false));
+        const key = (): void => {
+            this.#element.toggleAttribute("data-pointer-focus", false);
+        };
+        view.addEventListener("pointerdown", pointer, { capture: true });
+        view.addEventListener("keydown", key, { capture: true });
+        return () => {
+            view.removeEventListener("pointerdown", pointer, { capture: true });
+            view.removeEventListener("keydown", key, { capture: true });
+        };
     }
 
     /**
@@ -905,6 +924,7 @@ export class Graphty extends LitElement {
         }
 
         this.#wired = true;
+        this.#unwatchInputKind = this.#watchInputKind();
         this.renderRoot.appendChild(this.#element);
         if (this.#minimapOn) {
             this.#minimapView.attach(this.renderRoot);
@@ -1544,6 +1564,8 @@ export class Graphty extends LitElement {
      */
     #shutDown(): void {
         this.#wired = false;
+        this.#unwatchInputKind?.();
+        this.#unwatchInputKind = null;
         this.#carried = new Map(
             [...Graphty.elementProperties.keys()].map((name) => [String(name), Reflect.get(this, name) as unknown]),
         );

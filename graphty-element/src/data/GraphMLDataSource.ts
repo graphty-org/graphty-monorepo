@@ -1,6 +1,7 @@
 import type { Column, GraphSnapshot } from "@graphty/graph-format";
 import { GRAPHML_ISSUE, graphmlImporter } from "@graphty/graph-io/graphml";
 
+import type { AdHocData } from "../config";
 import { BaseDataSourceConfig, DataSource, DataSourceChunk } from "./DataSource.js";
 import {
     aggregateErrors,
@@ -11,6 +12,8 @@ import {
     type RecordMapping,
     toRecords,
 } from "./graph-io-import.js";
+import { earlyRecordsAllowed, noteLateRecords } from "./lateRecords.js";
+import type { SourceInput } from "./source-bytes.js";
 
 // GraphML has no additional config currently, so just use the base config
 type GraphMLDataSourceConfig = BaseDataSourceConfig;
@@ -155,9 +158,18 @@ export class GraphMLDataSource extends DataSource {
      * @yields DataSourceChunk objects containing parsed nodes and edges
      */
     async *sourceFetchData(): AsyncGenerator<DataSourceChunk, void, unknown> {
-        const imported = await importDocument(graphmlImporter, await this.getInput(), {
-            errorLimit: this.config.errorLimit ?? 100,
-        });
+        const input = await this.getInput();
+        const options = { errorLimit: this.config.errorLimit ?? 100 };
+        // The first nodes, read from the head of the file and drawn while the rest is read.
+        const early =
+            this.config.styles === "file" || !earlyRecordsAllowed(this)
+                ? null
+                : await headNodes(input, this.chunkSize, options);
+        if (early !== null) {
+            yield { nodes: early, edges: [], moreToRead: true };
+        }
+
+        const imported = await importDocument(graphmlImporter, input, options);
         aggregateErrors(imported.report, this.errorAggregator);
 
         const direction = readDirection(imported.snapshot, new Set(imported.report.issues.map((issue) => issue.code)));
@@ -171,6 +183,168 @@ export class GraphMLDataSource extends DataSource {
             this,
             this.config.styles,
         );
-        yield* this.chunkData(nodes, edges);
+        yield* this.chunkData(early === null ? nodes : this.afterEarly(early, nodes), edges);
     }
+
+    /**
+     * The node records the whole file holds after the ones yielded early. An early record the
+     * whole file reads differently (a node the file repeats further on) is kept for the load to
+     * write again.
+     * @param early - The records yielded early.
+     * @param nodes - Every node record of the whole file, in order.
+     * @returns The rest.
+     */
+    private afterEarly(early: readonly AdHocData[], nodes: AdHocData[]): AdHocData[] {
+        const byId = new Map(early.map((record) => [record.id as unknown, record]));
+        const late: AdHocData[] = [];
+        const rest: AdHocData[] = [];
+        for (const record of nodes) {
+            const before = byId.get(record.id);
+            if (before === undefined) {
+                rest.push(record);
+            } else if (!sameValue(before, record)) {
+                late.push(record);
+            }
+        }
+
+        noteLateRecords(this, late);
+        return rest;
+    }
+}
+
+/** The byte order marks of UTF-16, whose text holds no ASCII tag as plain bytes. */
+const UTF16_MARKS: readonly (readonly [number, number])[] = [
+    [0xff, 0xfe],
+    [0xfe, 0xff],
+];
+
+/** What closes a node, and what closes the document cut short after one. */
+const NODE_END = "</node>";
+const DOCUMENT_END = "</graph></graphml>";
+
+/**
+ * Where the `count`-th `</node>` of a file ends, when more nodes or edges follow it.
+ * @param input - The file's text or bytes.
+ * @param count - How many nodes to cut after.
+ * @returns The offset just past it, or -1 when the file holds fewer nodes or nothing after them.
+ */
+function nodesEnd(input: SourceInput, count: number): number {
+    const text = typeof input === "string";
+    const find = (what: string, from: number): number =>
+        text ? input.indexOf(what, from) : indexOfAscii(input, what, from);
+    let at = 0;
+    for (let found = 0; found < count; found++) {
+        const next = find(NODE_END, at);
+        if (next < 0) {
+            return -1;
+        }
+        at = next + NODE_END.length;
+    }
+
+    return find("<node", at) >= 0 || find("<edge", at) >= 0 ? at : -1;
+}
+
+/**
+ * Where an ASCII string first occurs in bytes, from an offset.
+ * @param bytes - The bytes.
+ * @param what - The string, ASCII only.
+ * @param from - Where to start.
+ * @returns The offset, or -1.
+ */
+function indexOfAscii(bytes: Uint8Array, what: string, from: number): number {
+    const first = what.codePointAt(0) ?? -1;
+    for (let at = bytes.indexOf(first, from); at >= 0; at = bytes.indexOf(first, at + 1)) {
+        let k = 1;
+        while (k < what.length && bytes[at + k] === what.codePointAt(k)) {
+            k++;
+        }
+        if (k === what.length) {
+            return at;
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * The records of the first nodes of a large file, read from its head alone: the file up to the
+ * `count`-th node, closed as a document. Null when the head cannot stand for the file -- a short
+ * file, a UTF-16 one, a head that does not read on its own (a node inside a nested graph, a
+ * prefixed root element), or one with stored positions, which are placed by the whole file.
+ * @param input - The file's text or bytes.
+ * @param count - How many nodes to read.
+ * @param options - The importer's options.
+ * @param options.errorLimit - How many errors the importer tolerates.
+ * @returns The records, or null.
+ */
+async function headNodes(
+    input: SourceInput,
+    count: number,
+    options: { readonly errorLimit: number },
+): Promise<AdHocData[] | null> {
+    if (typeof input !== "string" && UTF16_MARKS.some(([a, b]) => input[0] === a && input[1] === b)) {
+        return null;
+    }
+
+    const end = nodesEnd(input, count);
+    if (end < 0) {
+        return null;
+    }
+
+    const head =
+        typeof input === "string"
+            ? input.slice(0, end) + DOCUMENT_END
+            : concatBytes(input.subarray(0, end), new TextEncoder().encode(DOCUMENT_END));
+    try {
+        const imported = await importDocument(graphmlImporter, head, options);
+        const { nodes } = toRecords(imported, graphmlMapping(imported.snapshot, null));
+        return nodes.some((record) => "position" in record) ? null : nodes;
+    } catch {
+        // The head does not read alone; the whole file says why, if anything is wrong with it.
+        return null;
+    }
+}
+
+/**
+ * Two byte arrays, one after the other.
+ * @param a - The first.
+ * @param b - The second.
+ * @returns Both.
+ */
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+    const out = new Uint8Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return out;
+}
+
+/**
+ * Whether two record values are the same: plain data compared member by member.
+ * @param a - One value.
+ * @param b - The other.
+ * @returns True when they hold the same.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+    if (Object.is(a, b)) {
+        return true;
+    }
+    if (a instanceof Date && b instanceof Date) {
+        return a.getTime() === b.getTime();
+    }
+    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+        return false;
+    }
+    if (Array.isArray(a) !== Array.isArray(b)) {
+        return false;
+    }
+
+    const keys = Object.keys(a);
+    return (
+        keys.length === Object.keys(b).length &&
+        keys.every(
+            (key) =>
+                Object.hasOwn(b, key) &&
+                sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+        )
+    );
 }

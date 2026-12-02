@@ -1,5 +1,17 @@
 [
     {
+        "file": "test/browser/edge-grid-stories-name-alike.test.ts",
+        "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
+    },
+    {
+        "file": "test/browser/label-cut-by-neighbors.test.ts",
+        "reason": "Reads a node object's label mesh to find the label's rectangle on the canvas"
+    },
+    {
+        "file": "test/browser/label-size-under-view-scale.test.ts",
+        "reason": "Measures a node object's label mesh in the world"
+    },
+    {
         "file": "test/browser/view-masks.test.ts",
         "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
     },
@@ -16,6 +28,10 @@
         "reason": "Counts the objects path's world-matrix recomputes, set by hand"
     },
     { "file": "test/interactions/pick-parity.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/view-switch-moves-edge-lines.test.ts",
+        "reason": "Counts how the objects path moves each Edge object's line on a 2D/3D switch, so it names renderPath objects by hand"
+    },
     {
         "file": "test/browser/node-outline-follows-shape.test.ts",
         "reason": "Its nodes have an outline, which no batch draws (effect.outline is not a batchable effect), so they are objects on either path"
@@ -95,6 +111,7 @@
         "file": "test/browser/node-label-table-unfitted.test.ts",
         "reason": "Its one node has a table label, which no batch draws (shape.labelTable is not a batchable key), so it is an object on either path"
     },
+    { "file": "test/browser/hide-layer-keeps-meshes.test.ts", "reason": "Sets each case's render path by hand" },
     { "file": "test/browser/edge-pick-objects-index.test.ts", "reason": "Sets each case's render path by hand" },
     {
         "file": "test/browser/labels-on-spreads-over-frames.test.ts",
@@ -119,6 +136,14 @@
     {
         "file": "test/browser/node-chart-replaces-shape.test.ts",
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
+    },
+    {
+        "file": "test/browser/label-fit-solid-size.test.ts",
+        "reason": "Reads a node object's drawn half extents, its mesh path's size"
+    },
+    {
+        "file": "test/browser/camera/screen-size-projection.test.ts",
+        "reason": "Reads a node object's drawn scale, its mesh path's screen-size pass"
     },
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",

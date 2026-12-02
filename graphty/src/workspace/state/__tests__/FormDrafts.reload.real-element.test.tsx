@@ -4,8 +4,9 @@
  * editor's code, the Export dialog's Report words, Report a problem's message, the Custom score's
  * name, the Notes place's Sort and a selection workspace's folded card, Preview and new step
  * (issue #10356), Load custom model's address and Name, and the shader editor opened from a layer's
- * Shaders or the Background (issue #10430), and a source's or a chat's name being renamed (issue
- * #10479). Safari ends
+ * Shaders or the Background (issue #10430), a source's or a chat's name being renamed (issue
+ * #10479), the find box's text (issue #10519), and a layer's open condition cards and a selection
+ * step with what the reader typed in them before committing it (issue #10549). Safari ends
  * a background tab and loads it again, often with its session storage emptied, so each case runs
  * with that storage kept and with it emptied. Real element, real autosave, real input.
  */
@@ -15,12 +16,14 @@ import "@graphty/graphty-element";
 
 import { EditorView } from "@codemirror/view";
 import { MockLlmProvider } from "@graphty/graphty-element/ai";
+import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { forgetAutosave, openAutosaved, reload } from "../../../test/reload";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { selectWithTwin } from "../../../test/twin-layer";
 import { scriptEnable } from "../../assistant/__tests__/script-enable";
 import { writeAssistantChoice } from "../../assistant-door/provider";
 import { setUsageSenderForTests } from "../../privacy/usageData";
@@ -200,6 +203,100 @@ function cardA(): HTMLElement {
     const ws = document.querySelector<HTMLElement>(".sel-ws");
     assert.isNotNull(ws, "the workspace is open");
     return within(ws).getAllByRole("region", { name: /^A, / })[0];
+}
+
+/**
+ * Adds a condition on a field to the open Which nodes cards and waits for its card.
+ * @param region - the Which nodes group.
+ * @param name - the field's name.
+ * @returns the card.
+ */
+async function addCondition(region: HTMLElement, name: string): Promise<HTMLElement> {
+    if (screen.queryByRole("listbox") === null) {
+        await userEvent.click(
+            page.elementLocator(region).getByRole("button", { name: "Add a condition", exact: true }),
+        );
+    }
+    await screen.findByRole("listbox");
+    await userEvent.keyboard(`${name}{Enter}`);
+    return waitFor(() => within(region).getByRole("group", { name: new RegExp(`^${name}(,|$)`) }));
+}
+
+/**
+ * Gives the open project's nodes a number score, a date joined and a category team, adds the layer
+ * Busy on every node, selects it and opens its Which nodes cards.
+ * @returns the Which nodes group.
+ */
+async function openWhichNodes(): Promise<HTMLElement> {
+    const { session } = await elementNow();
+    const ids = session.data.nodes().map((node) => node.id);
+    await session.data.updateNodes(
+        ids.map((id, at) => ({
+            id,
+            values: { score: at, joined: `${String(2000 + (at % 20))}-01-01`, team: `t${String(at % 12)}` },
+        })),
+    );
+    await session.data.setType({ kind: "node", name: "joined" }, "date");
+    await session.data.setType({ kind: "node", name: "team" }, "category");
+    await session.styles.add({
+        name: "Busy",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.color": "#d55e00" },
+    });
+    await session.styles.settled();
+    await selectWithTwin(session, "Busy");
+    await userEvent.click(page.getByRole("button", { name: /^Which nodes, / }));
+    return screen.findByRole("group", { name: "Which nodes" });
+}
+
+/**
+ * Les Miserables with a layer of its own, "Busy", selected in the style tree, as a reader picks it.
+ * @param more - what else the layer sets.
+ * @param encode - what the layer reads from the data.
+ * @returns the element's session and the layer's Text list.
+ */
+async function openBusyText(
+    more: Record<string, string> = {},
+    encode: Record<string, { by: string }> = {},
+): Promise<{ session: GraphSession; text: () => HTMLElement }> {
+    const { session } = await elementNow();
+    await session.styles.add({
+        name: "Busy",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.color": "#d55e00", ...more },
+        encode,
+    });
+    await session.styles.settled();
+    const tree = await screen.findByRole("tree", { name: "Style layers" });
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+    const text = (): HTMLElement => screen.getByRole("group", { name: "Text" });
+    await waitFor(text);
+    return { session, text };
+}
+
+/**
+ * A property row of the Style tab.
+ * @param channel - the property.
+ * @returns the row, once it is drawn.
+ */
+async function styleLine(channel: string): Promise<HTMLElement> {
+    const tab = await screen.findByTestId("style-tab");
+    return waitFor(() => {
+        const found = tab.querySelector<HTMLElement>(`.ws-row[data-line="${channel}"]`);
+        assert.isNotNull(found);
+        return found;
+    });
+}
+
+/**
+ * The words the Busy layer writes as its label.
+ * @param session - the element's session.
+ * @returns them, if any.
+ */
+function busyLabel(session: GraphSession): unknown {
+    return session.styles.list().find((each) => each.name === "Busy")?.set?.["node.label"];
 }
 
 const LINKS = "source,target\nB1,B2\nB2,B3";
@@ -419,8 +516,8 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await waitFor(() => {
                 assert.deepEqual(notesListed(), ["second", "first"]);
             });
-            await userEvent.click(page.getByRole("combobox", { name: "Sort", exact: true }));
-            await userEvent.click(page.getByRole("option", { name: "Oldest", exact: true }));
+            // Sort is grouped buttons (the input rules).
+            await userEvent.click(page.getByRole("radiogroup", { name: "Sort" }).getByText("Oldest", { exact: true }));
             await waitFor(() => {
                 assert.deepEqual(notesListed(), ["first", "second"]);
             });
@@ -429,7 +526,8 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await waitFor(() => {
                 assert.deepEqual(notesListed(), ["first", "second"]);
             });
-            assert.strictEqual(screen.getByRole<HTMLInputElement>("combobox", { name: "Sort" }).value, "Oldest");
+            const sort = screen.getByRole("radiogroup", { name: "Sort" });
+            assert.isTrue(within(sort).getByRole("radio", { name: "Oldest" }).matches(":checked"));
             after.view.unmount();
         });
 
@@ -456,7 +554,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
         it("reopens a selection workspace on the step the reader was adding", async () => {
             const before = await openAutosaved("Les Miserables");
             await newDegreeFilter();
-            await userEvent.click(page.elementLocator(cardA()).getByRole("button", { name: "Keep", exact: true }));
+            await userEvent.click(page.elementLocator(cardA()).getByRole("button", { name: "Condition", exact: true }));
             await screen.findByRole("combobox", { name: "Find attributes, results" });
 
             const after = await reload(before, { lostSession });
@@ -616,6 +714,390 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await userEvent.keyboard("{Enter}");
             await screen.findByRole("button", { name: "Departments" });
             after.view.unmount();
+        });
+
+        it("puts back the text the reader typed in the find box, which still finds and picks", async () => {
+            const before = await openAutosaved("Les Miserables");
+            await screen.findByRole("combobox", { name: "Find" });
+            await userEvent.click(page.getByRole("combobox", { name: "Find", exact: true }));
+            await userEvent.keyboard("Valjean");
+            await screen.findByRole("listbox", { name: "Find results" });
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole<HTMLInputElement>("combobox", { name: "Find" });
+            await waitFor(() => {
+                assert.strictEqual(back.value, "Valjean");
+            });
+            const { session } = await elementNow();
+            await userEvent.click(page.getByRole("combobox", { name: "Find", exact: true }));
+            await screen.findByRole("listbox", { name: "Find results" });
+            // Enter picks the first row, the node Valjean.
+            await userEvent.keyboard("{Enter}");
+            await waitFor(() => {
+                assert.lengthOf(session.selection.nodes, 1);
+            });
+            after.view.unmount();
+        });
+        it("reopens a layer's condition cards on the number, date and value search the reader typed", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const region = await openWhichNodes();
+            await addCondition(region, "score");
+            await addCondition(region, "joined");
+            await addCondition(region, "team");
+            // Looked up on the page each time: an edit draws the cards again.
+            // Each card holds a value first: a card with none yet is not written to the layer.
+            const before2005 = page.getByRole("combobox", { name: "joined before, a date or a year", exact: true });
+            await userEvent.click(before2005);
+            // Leaving the box commits it; Enter would close the cards.
+            await userEvent.keyboard("2005");
+            await userEvent.click(page.getByRole("checkbox", { name: /^t0, / }));
+            // Text that names no date stays in its box, refused when focus leaves it.
+            await userEvent.click(before2005);
+            await userEvent.keyboard("{Control>}a{/Control}Spring");
+            await userEvent.click(page.getByRole("textbox", { name: "Search team", exact: true }));
+            await userEvent.keyboard("t1");
+            // Typed and not committed: neither Enter nor leaving the box.
+            await userEvent.click(page.getByRole("textbox", { name: "score from, number", exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}5");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole("group", { name: "Which nodes" });
+            const card = (name: string): HTMLElement =>
+                within(back).getByRole("group", { name: new RegExp(`^${name}(,|$)`) });
+            await waitFor(() => {
+                assert.strictEqual(
+                    within(card("score")).getByRole<HTMLInputElement>("textbox", { name: "score from, number" }).value,
+                    "5",
+                );
+            });
+            assert.strictEqual(
+                within(card("joined")).getByRole<HTMLInputElement>("combobox", {
+                    name: "joined before, a date or a year",
+                }).value,
+                "Spring",
+            );
+            assert.strictEqual(
+                within(card("team")).getByRole<HTMLInputElement>("textbox", { name: "Search team" }).value,
+                "t1",
+            );
+            after.view.unmount();
+        });
+
+        it("reopens a layer's condition cards with the cards that have no value yet, in their order", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const region = await openWhichNodes();
+            // Neither card is given a value, so neither is written to the layer.
+            await addCondition(region, "joined");
+            await addCondition(region, "score");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole("group", { name: "Which nodes" });
+            // Both cards, in the order they were added: joined, then score.
+            await waitFor(() => {
+                const cards = within(back).getAllByRole("group", { name: /^(joined|score)(,|$)/ });
+                assert.lengthOf(cards, 2);
+                assert.strictEqual(cards[0], within(back).getByRole("group", { name: /^joined(,|$)/ }));
+            });
+            after.view.unmount();
+        });
+
+        it("reopens a new label's words box on the words the reader was typing, which Enter still writes", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { text } = await openBusyText();
+            await userEvent.click(
+                page.elementLocator(text()).getByRole("button", { name: "Add to node text", exact: true }),
+            );
+            await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+            const list = await findValuePicker();
+            await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Fixed text", exact: true }));
+            await within(text()).findByRole("textbox", { name: "Node label text" });
+            await userEvent.keyboard("Hello");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
+            assert.strictEqual(back.value, "Hello");
+            const reopened = (await elementNow()).session;
+            assert.isUndefined(busyLabel(reopened), "nothing is written before Enter");
+            await userEvent.click(page.getByRole("textbox", { name: "Node label text", exact: true }));
+            await userEvent.keyboard("{Enter}");
+            await waitFor(() => {
+                assert.strictEqual(busyLabel(reopened), "Hello");
+            });
+            after.view.unmount();
+        });
+
+        it("reopens a label's settings, and its words box on the words the reader was typing", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { text } = await openBusyText({ "node.label": "Hello" });
+            await userEvent.click(
+                page.elementLocator(text()).getByRole("button", { name: "Node label settings", exact: true }),
+            );
+            await screen.findByRole("dialog", { name: "Label settings" });
+
+            const middle = await reload(before, { lostSession });
+            await screen.findByRole("dialog", { name: "Label settings" });
+            await userEvent.keyboard("{Escape}");
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("dialog", { name: "Label settings" }));
+            });
+            await userEvent.click(page.getByRole("textbox", { name: "Node label text", exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}Bye");
+
+            const after = await reload(middle, { lostSession });
+            const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
+            assert.strictEqual(back.value, "Bye");
+            after.view.unmount();
+        });
+
+        it("reopens a bound size's binding pop-out, and its Range on the one end the reader gave", async () => {
+            const before = await openAutosaved("Paper citations");
+            await openBusyText({}, { "node.size": { by: "data.year" } });
+            const tab = await screen.findByTestId("style-tab");
+            const size = page.elementLocator(tab).getByRole("button", { name: /^Node size: / });
+            await userEvent.click(size);
+            await screen.findByRole("dialog", { name: /^Size by / });
+
+            const middle = await reload(before, { lostSession });
+            const popover = await screen.findByRole("dialog", { name: /^Size by / });
+            await userEvent.click(page.elementLocator(popover).getByLabelText("Size from", { exact: true }));
+            // Tab gives the end, and moves on to Size to.
+            await userEvent.keyboard("{Control>}a{/Control}2{Tab}");
+
+            const after = await reload(middle, { lostSession });
+            const back = await screen.findByRole("dialog", { name: /^Size by / });
+            const from = within(back).getByLabelText<HTMLInputElement>("Size from");
+            assert.strictEqual(from.value, "2");
+            const reopened = (await elementNow()).session;
+            const binding = (): unknown =>
+                reopened.styles.list().find((each) => each.name === "Busy")?.encode?.["node.size"];
+            assert.notProperty(binding(), "range", "one end alone writes nothing");
+            await userEvent.click(page.elementLocator(back).getByLabelText("Size to", { exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}6{Tab}");
+            await waitFor(() => {
+                assert.deepEqual((binding() as { range?: unknown }).range, [2, 6], "both ends written together");
+            });
+            after.view.unmount();
+        });
+
+        it("reopens a binding's group list as left: the whole list, its search, and a group's detail with its Name typed", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { session } = await elementNow();
+            await session.data.updateNodes(
+                session.data.nodes().map((node, at) => ({ id: node.id, values: { team: `t${String(at % 12)}` } })),
+            );
+            await session.data.setType({ kind: "node", name: "team" }, "category");
+            await openBusyText({}, { "node.shape": { by: "data.team" } });
+            const tab = await screen.findByTestId("style-tab");
+            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node shape: / }));
+            const popover = await screen.findByRole("dialog", { name: /^Shape by / });
+            await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "4 more", exact: true }));
+            await userEvent.type(page.elementLocator(popover).getByRole("textbox", { name: /groups$/ }), "t1");
+
+            const middle = await reload(before, { lostSession });
+            const list = await screen.findByRole("dialog", { name: /^Shape by / });
+            const search = await within(list).findByRole<HTMLInputElement>("textbox", { name: /groups$/ });
+            assert.strictEqual(search.value, "t1");
+            assert.isNotNull(within(list).queryByRole("button", { name: "Show the first 8" }), "the whole list");
+            assert.isNotNull(within(list).queryByRole("combobox", { name: "No value" }), "the list has No value");
+            await userEvent.click(page.elementLocator(list).getByCss('[data-group-row="t1"] [data-group-name]'));
+            const detail = await screen.findByRole("group", { name: "t1 properties" });
+            const name = page.elementLocator(detail).getByRole("textbox", { name: /^Name of .* t1$/ });
+            await userEvent.clear(name);
+            await userEvent.type(name, "Bishops");
+
+            const after = await reload(middle, { lostSession });
+            const back = await screen.findByRole("group", { name: "t1 properties" });
+            const typed = within(back).getByRole<HTMLInputElement>("textbox", { name: /^Name of .* t1$/ });
+            assert.strictEqual(typed.value, "Bishops");
+            assert.isNull(screen.queryByRole("combobox", { name: "No value" }), "the detail has the popover");
+            const reopened = (await elementNow()).session;
+            assert.isUndefined(reopened.data.valueLabels("data.team").get("t1"), "typing alone names nothing");
+            await userEvent.click(page.elementLocator(back).getByRole("textbox", { name: /^Name of .* t1$/ }));
+            await userEvent.keyboard("{Enter}");
+            await waitFor(() => {
+                assert.strictEqual(reopened.data.valueLabels("data.team").get("t1"), "Bishops");
+            });
+            after.view.unmount();
+        });
+
+        it("reopens several layers' binding pop-out as left: by Layer, then on the value of the data picked in it", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const { session } = await openBusyText();
+            await selectWithTwin(session, "Busy");
+            const fill = await styleLine("node.color");
+            await userEvent.hover(fill);
+            await userEvent.click(
+                page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
+            );
+            await screen.findByRole("dialog", { name: "Node color by attribute" });
+            await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
+            await screen.findByRole("dialog", { name: "Color from each layer" });
+
+            const middle = await reload(before, { lostSession });
+            const byLayer = await screen.findByRole("dialog", { name: "Color from each layer" });
+            await userEvent.click(
+                page.elementLocator(byLayer).getByRole("button", { name: "Change source", exact: true }),
+            );
+            await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
+            await screen.findByRole("dialog", { name: /^Color by / });
+
+            const after = await reload(middle, { lostSession });
+            await screen.findByRole("dialog", { name: /^Color by / });
+            await userEvent.click(page.getByRole("button", { name: /^Close Color by / }));
+            const reopened = (await elementNow()).session;
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("dialog", { name: /^Color by / }));
+                for (const name of ["Busy", "Busy too"]) {
+                    const binding = reopened.styles.list().find((each) => each.name === name)?.encode?.["node.color"];
+                    assert.isTrue(binding !== undefined && "by" in binding, `${name} holds its own copy`);
+                }
+            });
+            after.view.unmount();
+        });
+
+        it("reopens several layers' shared binding pop-out on the Range the reader gave, written when it closes", async () => {
+            const before = await openAutosaved("Paper citations");
+            const { session } = await openBusyText({}, { "node.size": { by: "data.year" } });
+            await session.styles.add({
+                name: "Busy too",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.color": "#d55e00" },
+                encode: { "node.size": { by: "data.year" } },
+            });
+            await session.styles.settled();
+            const tree = await screen.findByRole("tree", { name: "Style layers" });
+            await userEvent.keyboard("{Control>}");
+            await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy too, / }));
+            await userEvent.keyboard("{/Control}");
+            const size = await styleLine("node.size");
+            await userEvent.click(page.elementLocator(size).getByRole("button", { name: /^Node size: / }));
+            const popover = await screen.findByRole("dialog", { name: /^Size by / });
+            await userEvent.click(page.elementLocator(popover).getByLabelText("Size from", { exact: true }));
+            await userEvent.keyboard("{Control>}a{/Control}2{Tab}{Control>}a{/Control}6{Tab}");
+
+            const after = await reload(before, { lostSession });
+            const back = await screen.findByRole("dialog", { name: /^Size by / });
+            assert.strictEqual(within(back).getByLabelText<HTMLInputElement>("Size from").value, "2");
+            assert.strictEqual(within(back).getByLabelText<HTMLInputElement>("Size to").value, "6");
+            const reopened = (await elementNow()).session;
+            const ranges = (): unknown[] =>
+                ["Busy", "Busy too"].map(
+                    (name) =>
+                        (
+                            reopened.styles.list().find((each) => each.name === name)?.encode?.["node.size"] as
+                                { range?: unknown } | undefined
+                        )?.range,
+                );
+            assert.notDeepEqual(
+                ranges(),
+                [
+                    [2, 6],
+                    [2, 6],
+                ],
+                "held until the pop-out closes",
+            );
+            await userEvent.click(page.getByRole("button", { name: /^Close Size by / }));
+            await waitFor(() => {
+                assert.deepEqual(ranges(), [
+                    [2, 6],
+                    [2, 6],
+                ]);
+            });
+            after.view.unmount();
+        });
+
+        it("reopens a selection step on the number the reader typed and the Edges where ... they picked", async () => {
+            const before = await openAutosaved("Les Miserables");
+            await newDegreeFilter();
+            await userEvent.click(page.getByRole("button", { name: "Settings for Degree", exact: true }));
+            const settings = await screen.findByRole("dialog", { name: "Degree" });
+            await userEvent.click(page.elementLocator(settings).getByText("Edges where ...", { exact: true }));
+            await screen.findByRole("button", { name: "Edge value: none" });
+            const from = page
+                .elementLocator(cardA())
+                .getByRole("textbox", { name: "Degree from, number", exact: true });
+            await userEvent.click(from);
+            await userEvent.keyboard("{Control>}a{/Control}7");
+
+            const after = await reload(before, { lostSession });
+            await screen.findByRole("button", { name: "Edge value: none" });
+            await waitFor(() => {
+                assert.strictEqual(
+                    within(cardA()).getByRole<HTMLInputElement>("textbox", { name: "Degree from, number" }).value,
+                    "7",
+                );
+            });
+            after.view.unmount();
+        });
+
+        describe("with styles from files on, whose Style tab draws every property's own field", () => {
+            withFeatures(["file-styles"]);
+
+            it("puts back the words typed in a property row's text field, which Enter then writes", async () => {
+                const before = await openAutosaved("Les Miserables");
+                const { session } = await elementNow();
+                await session.styles.add({
+                    name: "Busy",
+                    target: "node",
+                    selector: { match: "everything" },
+                    set: { "node.glyph": "A" },
+                });
+                await session.styles.settled();
+                const tree = await screen.findByRole("tree", { name: "Style layers" });
+                await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+                const field = page.elementLocator(await styleLine("node.glyph")).getByRole("textbox");
+                await userEvent.click(field);
+                await userEvent.keyboard("{Control>}a{/Control}Z");
+
+                const after = await reload(before, { lostSession });
+                const back = await styleLine("node.glyph");
+                const box = within(back).getByRole<HTMLInputElement>("textbox");
+                assert.strictEqual(box.value, "Z");
+                assert.strictEqual(
+                    (await elementNow()).session.styles.list().find((each) => each.name === "Busy")?.set?.[
+                        "node.glyph"
+                    ],
+                    "A",
+                    "nothing is written until the reader commits",
+                );
+                await userEvent.click(page.elementLocator(back).getByRole("textbox"));
+                await userEvent.keyboard("{End}{Enter}");
+                const reopened = (await elementNow()).session;
+                await waitFor(() => {
+                    assert.strictEqual(
+                        reopened.styles.list().find((each) => each.name === "Busy")?.set?.["node.glyph"],
+                        "Z",
+                    );
+                });
+                after.view.unmount();
+            });
+
+            it("puts back the words typed in a binding's one value for no value", async () => {
+                const before = await openAutosaved("Paper citations");
+                const { session } = await elementNow();
+                await session.styles.add({
+                    name: "Busy",
+                    target: "node",
+                    selector: { match: "everything" },
+                    encode: { "node.glyph": { by: "data.year", missing: { value: "A" } } },
+                });
+                await session.styles.settled();
+                const tree = await screen.findByRole("tree", { name: "Style layers" });
+                await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+                const glyph = await styleLine("node.glyph");
+                await userEvent.click(page.elementLocator(glyph).getByRole("button", { name: /^Node glyph: / }));
+                const popover = await screen.findByRole("dialog", { name: /^Glyph by / });
+                await userEvent.click(
+                    page.elementLocator(popover).getByRole("textbox", { name: "Value", exact: true }),
+                );
+                await userEvent.keyboard("{Control>}a{/Control}Z");
+
+                const after = await reload(before, { lostSession });
+                const back = await screen.findByRole("dialog", { name: /^Glyph by / });
+                assert.strictEqual(within(back).getByRole<HTMLInputElement>("textbox", { name: "Value" }).value, "Z");
+                after.view.unmount();
+            });
         });
     },
 );

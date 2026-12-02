@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data for Nodes</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f4f6; --panel:#ffffff; --pop:#ffffff; --line:#e5e7eb; --ctl:#f5f5f5; --ctl-h:#ebebeb;
+  --text:#1f2937; --muted:#6b7280; --cap:#8b8f97; --accent:#2563eb; --accent-t:#ffffff; --accent-s:#dbeafe;
+  --warn:#b45309; --bad:#dc2626; --shadow:0 4px 16px rgba(0,0,0,.12); --node:#e0e7ff; --node-s:#6366f1;
+  --card:#ffffff; --card-s:#d1d5db;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111214; --panel:#1e1f22; --pop:#2a2b2f; --line:#3a3b40; --ctl:#33343a; --ctl-h:#3d3e44;
+    --text:#e5e7eb; --muted:#9ca3af; --cap:#8f939b; --accent:#3b82f6; --accent-t:#ffffff; --accent-s:#1e3a5f;
+    --warn:#f59e0b; --bad:#f87171; --shadow:0 4px 16px rgba(0,0,0,.5); --node:#312e81; --node-s:#818cf8;
+    --card:#2a2b2f; --card-s:#4b5563;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:11px/16px Inter,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:13px;margin:0;font-weight:600}
+.otabs{display:flex;gap:2px;background:var(--ctl);border-radius:6px;padding:2px}
+.otabs button{border:0;background:none;padding:4px 10px;border-radius:4px;cursor:pointer}
+.otabs button.on{background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.15);font-weight:600}
+.osum{color:var(--muted);flex:1 1 300px}
+main{display:flex;gap:16px;padding:16px;align-items:flex-start}
+nav{flex:0 0 210px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;position:sticky;top:8px}
+nav h3{margin:8px 4px 2px;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:4px 6px;border-radius:4px;cursor:pointer}
+nav button.on{background:var(--accent-s);font-weight:600}
+nav button:hover:not(.on){background:var(--ctl)}
+.stage{flex:1;min-width:0}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px;max-width:900px}
+.note b.p{color:var(--accent)}
+.note .nx{margin-top:6px;display:flex;gap:8px}
+.note .nx button{border:1px solid var(--line);background:var(--ctl);border-radius:4px;padding:2px 10px;cursor:pointer}
+.screen{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+/* sidebar */
+.side{width:240px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding-bottom:8px;flex:0 0 auto}
+.side .lh{padding:8px 8px 4px;border-bottom:1px solid var(--line)}
+.side .lh .ln{padding:0}
+.side .ntabs{display:flex;gap:2px;margin-top:6px}
+.side .ntabs span{flex:1;text-align:center;padding:2px;border-radius:4px;background:var(--ctl)}
+.side .ntabs span.on{background:var(--accent);color:var(--accent-t)}
+.sec{border-bottom:1px solid var(--line);padding:4px 0}
+.sec.sep{border-bottom:3px double var(--line)}
+.sech{display:flex;align-items:center;height:24px;padding:0 0 0 8px;font-weight:600}
+.sech span{flex:1}
+.ib{width:24px;height:24px;border:0;background:none;border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);padding:0;flex:0 0 24px}
+.ib:hover{background:var(--ctl-h);color:var(--text)}
+.ib.on{color:var(--accent)}
+.row{display:grid;grid-template-columns:16px 80px 96px 24px 24px;align-items:center;height:28px}
+.rname{display:flex;align-items:center;gap:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rname i{font-style:normal;color:var(--muted);font-size:10px}
+.sub{padding:2px 0 2px 16px}
+/* line: caption above, control, slot, slot */
+.ln{padding:2px 0}
+.cap{font-size:9px;line-height:14px;color:var(--cap)}
+.lr{display:flex;align-items:center;gap:0}
+.lr .ctl{flex:1;min-width:0;display:flex;gap:4px;align-items:center}
+.slot{width:24px;flex:0 0 24px;display:inline-flex;justify-content:center}
+.hov{visibility:hidden}
+.ln:hover .hov,.row:hover .hov,.ln:focus-within .hov{visibility:visible}
+@media (hover:none){.hov{visibility:visible}}
+.ctl>*{flex:1;min-width:0}
+.vb,.fb,select,input[type=text],input[type=number],.num,.sw{height:24px;border:1px solid transparent;background:var(--ctl);border-radius:4px;padding:0 6px;min-width:0}
+.vb,.fb{display:flex;align-items:center;gap:4px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vb:hover,.fb:hover,select:hover{background:var(--ctl-h)}
+.fb i,.ty{font-style:normal;font-size:9px;color:var(--muted);min-width:14px;display:inline-block}
+.num{display:flex;align-items:center;padding:0 0 0 6px}
+.num i{font-style:normal;color:var(--muted);width:12px;cursor:ew-resize}
+.num input{border:0;background:none;width:100%;height:22px;padding:0 4px}
+input[type=text]{width:100%}
+select{width:100%;cursor:pointer}
+.sw{display:flex;align-items:center;gap:6px;padding:0 4px;cursor:pointer}
+.sw input{width:16px;height:16px;border:0;padding:0;background:none;cursor:pointer}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;flex:0 0 10px;border:1px solid rgba(0,0,0,.15)}
+.seg{display:flex;background:var(--ctl);border-radius:4px;padding:2px;gap:0;height:24px}
+.seg button{flex:1;border:0;background:none;border-radius:3px;cursor:pointer;padding:0 4px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.seg button.on{background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.18);font-weight:500}
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin:0 0 4px}
+.tabs button{flex:1;border:0;background:none;padding:4px 2px 5px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.tg{display:flex;gap:2px}
+.tg button{width:24px;height:24px;border:0;border-radius:4px;background:var(--ctl);cursor:pointer;flex:0 0 24px}
+.tg button.on{background:var(--accent);color:var(--accent-t)}
+/* popover */
+.col{display:flex;flex-direction:column;gap:4px;flex:0 0 auto}
+.pop{width:264px;background:var(--pop);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:0 8px 8px}
+.ph{display:flex;align-items:center;height:32px;font-weight:600}
+.ph b{flex:1;font-weight:600}
+.lvl{font-size:9px;color:var(--muted);padding:0 4px}
+.cnt{font-size:9px;color:var(--muted);text-align:right;padding:0 4px}
+.cnt.bad{color:var(--bad);font-weight:600}
+.menu{width:200px;background:var(--pop);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:4px}
+.menu .mh{font-size:9px;color:var(--muted);padding:4px 8px 2px;text-transform:uppercase;letter-spacing:.04em}
+.menu .mi{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;text-align:left;padding:4px 8px;border-radius:4px;cursor:pointer}
+.menu .mi:hover,.menu .mi.hl{background:var(--accent-s)}
+.menu .mi .set{margin-left:auto;width:6px;height:6px;border-radius:3px;background:var(--accent)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+/* picker */
+.pick{width:264px;background:var(--pop);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:0 0 8px}
+.pick .ph{padding:0 8px}
+.pick .sr{padding:0 8px 4px}
+.pick .act{display:block;width:100%;border:0;background:none;text-align:left;padding:4px 12px;cursor:pointer;color:var(--accent)}
+.pick .act:hover{background:var(--ctl)}
+.pick .gh{font-size:9px;color:var(--muted);padding:6px 12px 2px;text-transform:uppercase;letter-spacing:.04em}
+.pick .pr{display:flex;align-items:center;gap:6px;padding:3px 12px;cursor:pointer;min-height:24px}
+.pick .pr:hover{background:var(--ctl)}
+.pick .pr input{margin:0}
+.pick .pr .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick .pr .sm{color:var(--muted)}
+.pick .pr.dis{opacity:.5;cursor:not-allowed}
+.pick .pr .why{display:block;font-size:9px;color:var(--muted)}
+.pick .ft{display:flex;gap:6px;align-items:flex-end;padding:6px 8px 0;border-top:1px solid var(--line);margin-top:4px}
+.pick .ft .ln{flex:1}
+.btn{height:24px;border:0;border-radius:4px;background:var(--accent);color:var(--accent-t);padding:0 12px;cursor:pointer}
+.tpl{width:100%;height:64px;border:1px solid transparent;background:var(--ctl);border-radius:4px;padding:4px 6px;font:11px/16px ui-monospace,monospace;resize:none;color:inherit}
+/* preview */
+.prev{width:264px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;flex:0 0 auto}
+.prev h4{margin:0 0 4px;font-size:10px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.05em}
+.prev svg{display:block;width:100%;height:auto}
+.prev svg text{fill:var(--text);font-family:Inter,system-ui,sans-serif}
+.leg{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;color:var(--muted)}
+.leg span{display:inline-flex;align-items:center;gap:4px}
+.rule{color:var(--muted);font-size:10px;margin-top:6px}
+@media (max-width:900px){
+  main{flex-direction:column;padding:8px 16px}
+  nav{position:static;flex:none;width:100%;display:flex;flex-wrap:wrap;gap:2px}
+  nav h3{width:100%}
+  nav button{width:auto}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Data for pie, chart, card and record nodes</h1>
+  <div class="otabs" id="otabs"></div>
+  <div class="osum" id="osum"></div>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <div class="stage">
+    <div class="note" id="note"></div>
+    <div class="screen" id="screen"></div>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- persona data (what graphty-element would hold) ---------- */
+const PAL=['#4f46e5','#0891b2','#d97706','#16a34a','#db2777','#7c3aed','#dc2626','#0d9488','#ca8a04','#2563eb','#9333ea','#65a30d'];
+const OTHER='#9ca3af';
+// Fraud analyst: account ACC-20417's transaction edges [direction, channel, amount, far-node region, alert]
+const EDGES=[['Out','wire',120000,'EU'],['Out','wire',90000,'Asia'],['Out','ach',30900,'US'],['Out','ach',18000,'US'],
+ ['Out','card',7400,'US'],['Out','card',5000,'US'],['Out','p2p',3100,'US'],['Out','check',900,'US'],
+ ['In','ach',150000,'US'],['In','wire',62000,'EU'],['In','card',4000,'US']];
+const ACC={account_id:'ACC-20417',txn_count_card:42,txn_count_ach:18,txn_count_wire:9,channels_used:['card','ach','wire'],risk_score:0.91};
+// Genomics postdoc: expression per sample, three genes of the layer (TP53 has one missing sample)
+const GENES={TP53:{c:[5.2,4.9,5.6],t:[8.1,null,7.7]},BRCA1:{c:[3.1,3.4,2.9],t:[2.2,2.0,2.5]},MYC:{c:[9.8,10.4,9.9],t:[11.2,11.9,10.7]}};
+const EXPR=['expr_ctrl_1','expr_ctrl_2','expr_ctrl_3','expr_trt_1','expr_trt_2','expr_trt_3'];
+function exprVal(g,f){const m=f.match(/expr_(ctrl|trt)_(\d)/);return GENES[g][m[1]=='ctrl'?'c':'t'][+m[2]-1];}
+// TP53 node fields
+const TP53={name:'TP53',display_name:'TP53',degree:34,betweenness:0.2134,closeness:0.512,eigenvector:0.881,logFC:-2.31,padj:3.2e-8,mutations:412,go_terms:['apoptosis','DNA repair','cell cycle']};
+const PLAIN={degree:'Degree',betweenness:'Betweenness',closeness:'Closeness',eigenvector:'Eigenvector',logFC:'logFC',padj:'padj',mutations:'Mutations',name:'name',display_name:'display_name'};
+const CALC_PIE='Sum of amount, out, by channel';
+
+/* ---------- formatting (stands in for graphty-element's formatter) ---------- */
+const PRESETS={
+ 'Auto':{ftab:'Number',dec:'Auto',not:'Plain',sign:'Auto',wrap:'None'},
+ 'Whole 34':{ftab:'Number',dec:'0',not:'Plain',sign:'Auto',wrap:'None'},
+ 'Fixed 2':{ftab:'Number',dec:'2',not:'Plain',sign:'Auto',wrap:'None'},
+ 'Signed +1.20':{ftab:'Number',dec:'2',not:'Plain',sign:'Always',wrap:'None'},
+ 'Percent 87%':{ftab:'Percent',dec:'0',not:'Plain',sign:'Auto',wrap:'None'},
+ 'Compact 48.2K':{ftab:'Number',dec:'1',not:'Compact',sign:'Auto',wrap:'None'},
+ 'Scientific 3.2e-8':{ftab:'Number',dec:'1',not:'Scientific',sign:'Auto',wrap:'None'},
+ 'Money $210,000':{ftab:'Money',dec:'0',not:'Plain',sign:'Auto',wrap:'None'},
+ 'In parentheses (34)':{ftab:'Number',dec:'Auto',not:'Plain',sign:'Auto',wrap:'( )'},
+ 'Rank #4':{ftab:'Number',dec:'0',not:'Plain',sign:'Auto',wrap:'#'}
+};
+function presetOf(e){for(const k in PRESETS){const p=PRESETS[k];if(['ftab','dec','not','sign','wrap'].every(x=>p[x]==e[x]))return k;}return 'Custom';}
+function F(p){return Object.assign({},PRESETS[p]);}
+function fmt(v,e){
+  if(v==null||v==='')return e.miss=='Drop line'?null:e.miss=='Text'?(e.missText||'n/a'):'-';
+  if(Array.isArray(v))return v.join(', ');
+  if(typeof v=='string')return v;
+  let d=e.dec=='Auto'?(Number.isInteger(v)?0:Math.abs(v)<1?2:2):+e.dec;
+  let s;
+  if(e.ftab=='Percent')s=(v*100).toFixed(d)+'%';
+  else if(e.ftab=='Money')s=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+  else if(e.not=='Compact')s=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:d}).format(v);
+  else if(e.not=='Scientific')s=v.toExponential(Math.max(d,1));
+  else s=v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+  if(e.sign=='Always'&&v>0)s='+'+s;
+  if(e.wrap=='( )')s='('+s+')';else if(e.wrap=='#')s='#'+s;else if(e.wrap=='Unit d')s=s+' d';
+  return s;
+}
+
+/* ---------- state ---------- */
+function ent(f,label,preset,extra){return Object.assign({f,label,src:'Field',miss:'Dash',join:'New line',color:'',b:false,i:false,u:false,st:false,cond:'None',size:11,wrapText:'Wrap',tag:'Plain',show:'Always',text:'Text'},F(preset),extra||{});}
+function initState(thing){
+  if(thing=='pie')return{src:'Graph',over:'Edges',dir:'Out',only:'All edges',measure:'Sum',of:'amount',group:'channel',then:'None',
+    keep:'Top N',n:3,order:'Largest first',otherLabel:'Other',whole:'Node total',max:1,hole:35,palette:'Graphty 12',cat:'wire',col:{},
+    vlabels:'Share',legend:true,hops:1,membersOf:'This node',period:'Month',assign:'By name',eachv:'Equal slice',otherColor:OTHER,legendTitle:'Out by channel',missing:'Gray',zero:'Value',q:'',cols:['txn_count_card','txn_count_ach','txn_count_wire'],
+    drawAs:'Pie',endpoints:'Shown',e:ent(CALC_PIE,'Slices','Money $210,000',{src:'Graph'}),ptab:'Edges'};
+  if(thing=='chart')return{kind:'Bar',src:'Columns',picked:EXPR.slice(),series:'By name part',split:'_',scale:'Shared',shareOver:'Layer',min:0,max:12,center:0,
+    norm:'Raw',clipLo:0,clipHi:100,missing:'Gap',zero:'Value',palette:'Graphty 12',q:'expr_',sample:'TP53',ci:4,items:EXPR.map(f=>ent(f,f,'Fixed 2',{miss:'Gap'})),
+    drawAs:'Bar',order:'As listed',legend:true,assign:'By name',legendTitle:'Expression (log2)',endpoints:'Shown',cat:'ctrl',col:{ctrl:PAL[1],trt:PAL[2]}};
+  if(thing=='card')return{look:'Card',src:'Fields',q:'deg',ci:1,drawAs:'Card',sample:'TP53',
+    ctext:'TP53',items:[ent('name','name','Auto',{b:true}),ent('degree','degree','In parentheses (34)',{join:'Same line'})],tpl:'{name} {degree:(0)}'};
+  if(thing=='record')return{src:'Rows',layout:'Table',header:true,title:'name',dividers:'Lines',cap:8,align:'Numbers right',columns:'None',ci:4,q:'',drawAs:'Record',sample:'TP53',
+    items:[ent('degree','Degree','Whole 34'),ent('betweenness','Betweenness','Fixed 2'),ent('closeness','Closeness','Fixed 2'),
+      ent('eigenvector','Eigenvector','Fixed 2'),ent('logFC','logFC','Signed +1.20',{cond:'By sign'}),ent('mutations','Mutations','Whole 34')]};
+}
+const OPTS={
+  A:{name:'A. Columns first',sum:'Pick fields first; graphty-element proposes the visual. Items live as lines under the row; data settings live in the thing\'s "..." groups.'},
+  B:{name:'B. Presets first',sum:'Pick the shape of the data first: each pop-over opens on tabs (Fixed, Columns, List, Graph, Time) with slots already filled. Tabs keep their settings when you switch back.'},
+  C:{name:'C. Entries first',sum:'Every pie, chart, card and record is a list of entries under its row. Each line shows the sample node\'s value in its format; each entry picks its own source (Field, Graph, Text).'}
+};
+const ST={};for(const o in OPTS){ST[o]={};for(const t of ['pie','chart','card','record'])ST[o][t]=initState(t);}
+let cur={opt:'C',step:0};
+try{const saved=JSON.parse(localStorage.getItem('dfn-cur')||'null');if(saved&&OPTS[saved.opt])cur=saved;}catch(e){}
+
+/* ---------- control builders ---------- */
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+function get(s,p){return p.split('.').reduce((o,k)=>o==null?o:o[k],s);}
+function setp(s,p,v){const ks=p.split('.');let o=s;for(let i=0;i<ks.length-1;i++)o=o[ks[i]];o[ks.at(-1)]=v;}
+const LINK='<button class="ib" title="Link to data">&#8734;</button>';
+const MORE=(go)=>`<button class="ib" title="Settings" ${go!=null?`data-go="${go}"`:''}>...</button>`;
+const MINUS='<button class="ib" title="Remove">-</button>';
+function ln(cap,ctrl,o){o=o||{};return `<div class="ln">${cap?`<div class="cap">${cap}</div>`:''}<div class="lr"><div class="ctl">${ctrl}</div><span class="slot ${o.show?'':'hov'}">${o.link?LINK:o.more!==undefined?MORE(o.more):''}</span><span class="slot">${o.minus?MINUS:''}</span></div></div>`;}
+function seg(s,k,opts){const v=get(s,k);return `<div class="seg">${opts.map(x=>`<button data-k="${k}" data-v="${esc(x)}" class="${v==x?'on':''}">${x}</button>`).join('')}</div>`;}
+function tabs(s,k,opts){const v=get(s,k);return `<div class="tabs" role="tablist">${opts.map(x=>`<button role="tab" data-k="${k}" data-v="${esc(x)}" class="${v==x?'on':''}">${x}</button>`).join('')}</div>`;}
+function sel(s,k,opts){const v=get(s,k);return `<select data-k="${k}">${opts.map(x=>`<option ${v==x?'selected':''}>${esc(x)}</option>`).join('')}</select>`;}
+function num(s,k,l){return `<label class="num"><i>${l}</i><input type="number" step="any" data-k="${k}" value="${esc(get(s,k))}"></label>`;}
+function txt(s,k){return `<input type="text" data-k="${k}" value="${esc(get(s,k))}">`;}
+function sw(s,k,def){const v=get(s,k)||def;return `<label class="sw"><input type="color" data-k="${k}" value="${v}"><span>${v.slice(1).toUpperCase()}</span></label>`;}
+function fb(name,go,glyph){return `<button class="fb" ${go!=null?`data-go="${go}"`:''}><i>${glyph||'#'}</i>${esc(name)}</button>`;}
+function vb(v,go){return `<button class="vb" ${go!=null?`data-go="${go}"`:''}>${esc(v)}</button>`;}
+function bius(s,p){return `<div class="tg">${[['b','B','Bold'],['i','I','Italic'],['u','U','Underline'],['st','S','Strikethrough']].map(([k,l,t])=>`<button title="${t}" data-k="${p}.${k}" data-v="${get(s,p+'.'+k)?'':'1'}" class="${get(s,p+'.'+k)?'on':''}" style="${k=='b'?'font-weight:700':k=='i'?'font-style:italic':k=='u'?'text-decoration:underline':'text-decoration:line-through'}">${l}</button>`).join('')}</div>`;}
+function presetSel(s,p){const e=get(s,p);const cur=presetOf(e);const keys=Object.keys(PRESETS);if(cur=='Custom')keys.unshift('Custom');
+  return `<select data-preset="${p}">${keys.map(k=>`<option ${k==cur?'selected':''}>${k}</option>`).join('')}</select>`;}
+function pop(title,body,o){o=o||{};
+  const n=(body.match(/class="ln"/g)||[]).length+(body.includes('class="tabs"')?1:0);
+  return `<div class="col"><div class="pop"><div class="ph"><b>${title}</b>${o.more!==undefined?MORE(o.more):''}<button class="ib" title="Close">x</button></div>${body}</div>
+  <div class="cnt ${n>6?'bad':''}">${o.lvl||'Level 1'} - ${n} of 6 rows</div></div>`;}
+function menu(title,groups,o){o=o||{};return `<div class="col"><div class="menu">${groups.map(([h,items])=>`${h?`<div class="mh">${h}</div>`:'<hr>'}${items.map(it=>{const [l,go,set,hl]=Array.isArray(it)?it:[it];return `<button class="mi ${hl?'hl':''}" ${go!=null?`data-go="${go}"`:''}>${l}${set?'<span class="set" title="Set"></span>':''}</button>`;}).join('')}`).join('')}</div>
+  <div class="cnt">${o.lvl||'"..." menu'} - ${groups.reduce((a,g)=>a+g[1].length,0)} entries</div></div>`;}
+
+/* ---------- the field picker (DataFieldPicker, multi mode) ---------- */
+const CAT={
+ pie:{Data:[['txn_count_card','#',42],['txn_count_ach','#',18],['txn_count_wire','#',9],['channels_used','[ ]','card, ach, wire'],['account_id','Aa','ACC-20417',"Text: slices need numbers"],['opened','D','2026-09-30',"Date: slices need numbers"]],
+   Results:[['PageRank','#','runs when picked'],['Community','Aa','runs when picked',"Category: use it as a Group by"]],Calculated:[[CALC_PIE,'#','wire $210,000'],['Sum of amount, by direction','#','in $216,000']]},
+ chart:{Data:[...EXPR.map(f=>[f,'#',exprVal('TP53',f)??'missing']),['name','Aa','TP53',"Text: a chart needs numbers"],['go_terms','[ ]','3 terms',"List of text: a chart needs numbers"]],
+   Results:[['Degree','#','34'],['Betweenness','#','runs when picked']],Calculated:[]},
+ card:{Data:[['name','Aa','TP53'],['display_name','Aa','TP53'],['degree','#','34'],['logFC','#','-2.31'],['padj','#','3.2e-8'],['go_terms','[ ]','3 terms']],
+   Results:[['Betweenness','#','0.21'],['PageRank','#','runs when picked']],Calculated:[['Count of neighbors, alert open','#','2']]},
+ record:{Data:[['degree','#','34'],['logFC','#','-2.31'],['padj','#','3.2e-8'],['mutations','#','412'],['name','Aa','TP53'],['go_terms','[ ]','3 terms']],
+   Results:[['betweenness','#','0.21'],['closeness','#','0.51'],['eigenvector','#','0.88']],Calculated:[['Members: mean logFC','#','-']]}
+};
+function picker(s,thing,o){o=o||{};
+  const picked=thing=='chart'?s.picked:thing=='pie'?(s.src=='Graph'?[CALC_PIE]:s.cols):s.items.map(e=>e.f);
+  const q=(s.q||'').toLowerCase();
+  const rows=g=>CAT[thing][g].filter(r=>!q||r[0].toLowerCase().includes(q)).map(([n,t,v,why])=>
+    `<div class="pr ${why?'dis':''}" ${why?'':`data-toggle="${esc(n)}"`}><input type="checkbox" ${picked.includes(n)?'checked':''} ${why?'disabled':''} tabindex="-1"><span class="ty">${t}</span><span class="nm">${esc(n)}${why?`<span class="why">${why}</span>`:''}</span><span class="sm">${esc(v)}</span></div>`).join('');
+  const grp=g=>{const r=rows(g);return r?`<div class="gh">${g=='Results'?'Algorithm results':g}</div>${r}`:'';};
+  return `<div class="col"><div class="pick"><div class="ph"><b>${o.title||'Fields'}</b><button class="ib" title="Close">x</button></div>
+   <div class="sr"><input type="text" data-k="q" value="${esc(s.q||'')}" aria-label="Search fields"></div>
+   ${q?`<button class="act" data-allmatch="1">All matching "${esc(s.q)}"</button><button class="act">All except matching</button>`:''}
+   ${o.calc?`<button class="act" ${o.calcGo!=null?`data-go="${o.calcGo}"`:''}>Calculate...</button>`:''}
+   ${o.text?'<button class="act">Text</button>':''}
+   ${grp('Data')}${grp('Results')}${grp('Calculated')}
+   <div class="ft">${o.drawAs?ln('Draw as',seg(s,'drawAs',o.drawAs)):'<span style="flex:1"></span>'}<button class="btn">Done</button></div></div>
+   <div class="cnt">Dedicated picker - one undo step; Esc rolls back</div></div>`;}
+
+/* ---------- Calculate pop-over (computed field) ---------- */
+function calcPop(s,o){o=o||{};
+  const over=s.ptab;
+  const l2=over=='Neighbors'?ln('Hops / direction',`${num(s,'hops','H')}${seg(s,'dir',['In','Out','Both'])}`):over=='Members'?ln('Members of',seg(s,'membersOf',['This node','Same category'])):ln('Direction',seg(s,'dir',['In','Out','Both']));
+  const timeGroup=s.group.startsWith('Time');
+  return pop('Calculate',tabs(s,'ptab',['Edges','Neighbors','Members'])+l2+
+    ln('Only where',sel(s,'only',['All edges','amount over 10,000','channel is wire','alert_status is open']))+
+    ln('Measure / of',`${sel(s,'measure',['Count','Sum','Mean','Min','Max','Most common'])}${sel(s,'of',['amount','fee'])}`)+
+    ln('Group by',timeGroup?`${sel(s,'group',['None','channel','Direction','Far node region','Time: timestamp'])}${sel(s,'period',['Hour','Day','Week','Month','Quarter','Year'])}`:sel(s,'group',['None','channel','Direction','Far node region','Time: timestamp']))+
+    ln('Then by',sel(s,'then',['None','channel'])),{more:null,lvl:o.lvl||'Dedicated (like the link dialog), level 3 at most'});}
+
+/* ---------- sidebar ---------- */
+function sidebar(s,thing,o){o=o||{};
+  const fill=(thing=='pie'||thing=='chart')&&!o.hideRow;
+  const text=(thing=='card'||thing=='record')&&!o.hideRow;
+  const row=(name,main,go)=>`<div class="row"><span></span><span class="rname"><i>&lt;&gt;</i>&nbsp;${name}</span>${main}<span class="slot">${MORE(go)}</span><span class="slot">${MINUS}</span></div>`;
+  const items=(o.items||[]).map(([cap,ctrl,go])=>`<div class="sub">${ln(cap,ctrl,{more:go,minus:true})}</div>`).join('');
+  const thingRow=o.row?row(o.row[0],o.row[1],o.row[2]):'';
+  return `<div class="side"><div class="lh">${ln('Layer',vb(o.layer||'All nodes'))}<div class="ntabs"><span class="on">Node</span><span>Edge</span></div></div>
+   <div class="sec"><div class="sech"><span>Fill</span><button class="ib ${o.plus=='fill'?'on':''}" title="Add">+</button></div>
+    ${fill?thingRow+items:row('Solid',`<span class="sw"><span class="dot" style="background:#6366f1"></span>6366F1</span>`)}</div>
+   <div class="sec"><div class="sech"><span>Text</span><button class="ib ${o.plus=='text'?'on':''}" title="Add">+</button></div>
+    ${text?thingRow+items:o.labelRow||row('Label',fb('name',null,'Aa'))}</div>
+   <div class="sec"><div class="sech"><span>Shape</span><button class="ib">+</button></div></div>
+   <div class="sec sep"><div class="sech"><span>Border</span><button class="ib">+</button></div></div>
+   <div class="sec"><div class="sech"><span>Visibility</span><button class="ib">+</button></div></div>
+   <div class="sec" style="border:0"><div class="sech"><span>Effects</span><button class="ib">+</button></div></div></div>`;}
+
+/* ---------- graphty-element stand-ins: resolving data for the preview ---------- */
+function pieSlices(s){
+  let parts;
+  if(s.src=='Fixed')parts=[['Slice 1',0.5],['Slice 2',0.3],['Slice 3',0.2]];
+  else if(s.src=='Columns'||s.src=='Fields')parts=s.cols.map(c=>[c.replace('txn_count_',''),ACC[c]]);
+  else if(s.src=='List')parts=ACC.channels_used.map(c=>[c,1]);
+  else{
+    const key=e=>s.group=='channel'?e[1]:s.group=='Direction'?e[0]:s.group=='Far node region'?e[3]:s.group=='None'?'Total':'Month';
+    const m={};
+    for(const e of EDGES){
+      if(s.ptab=='Edges'&&s.dir!='Both'&&e[0]!=s.dir&&s.group!='Direction')continue;
+      if(s.only=='amount over 10,000'&&e[2]<=10000)continue;
+      if(s.only=='channel is wire'&&e[1]!='wire')continue;
+      const k=key(e);(m[k]=m[k]||[]).push(e[2]);}
+    parts=Object.entries(m).map(([k,a])=>[k,s.measure=='Count'?a.length:s.measure=='Mean'?a.reduce((x,y)=>x+y,0)/a.length:s.measure=='Max'?Math.max(...a):s.measure=='Min'?Math.min(...a):a.reduce((x,y)=>x+y,0)]);
+  }
+  const all=parts.map(p=>p[0]).slice().sort();
+  if(s.order=='Largest first')parts.sort((a,b)=>b[1]-a[1]);else if(s.order=='Name')parts.sort((a,b)=>a[0]<b[0]?-1:1);
+  if(s.keep=='Top N'&&parts.length>s.n){const rest=parts.slice(s.n).reduce((a,p)=>a+p[1],0);parts=parts.slice(0,s.n).concat([[s.otherLabel||'Other',rest,true]]);}
+  return parts.map(p=>({name:p[0],v:p[1],color:p[2]?(s.otherColor||OTHER):(s.col[p[0]]||PAL[all.indexOf(p[0])%12]),other:!!p[2]}));
+}
+function arc(cx,cy,r,a0,a1){const p=a=>[cx+r*Math.sin(a),cy-r*Math.cos(a)];const [x0,y0]=p(a0),[x1,y1]=p(a1);return `M${cx},${cy}L${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${a1-a0>Math.PI?1:0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}Z`;}
+function previewPie(s,show){
+  if(!show)return nodeOnly('ACC-20417');
+  const sl=pieSlices(s);const tot=s.whole=='Set max'?Math.max(+s.max,1e-9):sl.reduce((a,x)=>a+x.v,0)||1;
+  let a=0,paths='';
+  for(const x of sl){const da=Math.min(x.v/tot,1)*2*Math.PI;if(da>=2*Math.PI-1e-6)paths+=`<circle cx="110" cy="90" r="60" fill="${x.color}"/>`;else paths+=`<path d="${arc(110,90,60,a,a+da)}" fill="${x.color}" stroke="var(--panel)" stroke-width="1"/>`;
+    if(s.vlabels!='None'&&da>0.35){const m=a+da/2;const lab=s.vlabels=='Share'?Math.round(x.v/tot*100)+'%':fmt(x.v,s.e);paths+=`<text x="${(110+45*Math.sin(m)).toFixed(1)}" y="${(90-45*Math.cos(m)+3).toFixed(1)}" font-size="9" text-anchor="middle" style="fill:#fff;font-weight:600">${lab}</text>`;}
+    a+=da;}
+  if(s.whole=='Set max'&&a<2*Math.PI)paths+=`<path d="${arc(110,90,60,a,2*Math.PI-1e-4)}" fill="var(--ctl-h)"/>`;
+  const hole=s.hole>0?`<circle cx="110" cy="90" r="${60*s.hole/100}" fill="var(--panel)"/>`:'';
+  return svg(200,`${paths}${hole}<text x="110" y="172" font-size="10" text-anchor="middle">ACC-20417</text>`)+
+   (s.legend?`<div class="leg"><b style="width:100%;color:var(--text)">${esc(s.legendTitle)}</b>${sl.map(x=>`<span><i class="dot" style="background:${x.color}"></i>${esc(x.name)} ${fmt(x.v,s.e)}</span>`).join('')}</div>`:'');
+}
+function nodeOnly(n){return svg(200,`<circle cx="110" cy="90" r="40" fill="var(--node)" stroke="var(--node-s)" stroke-width="2"/><text x="110" y="150" font-size="10" text-anchor="middle">${n}</text>`);}
+function svg(h,inner){return `<svg viewBox="0 0 220 ${h}" role="img" aria-label="Node preview">${inner}</svg>`;}
+function seriesColor(s,f,i){if(s.series=='By name part'){const g=f.includes('ctrl')?'ctrl':'trt';return s.col[g];}return s.items.find(e=>e.f==f)?.color||PAL[i%12];}
+function previewChart(s,show){
+  if(!show)return nodeOnly('TP53');
+  const fields=s.picked.filter(f=>EXPR.includes(f));
+  const gs=Object.keys(GENES);
+  const allv=gs.flatMap(g=>fields.map(f=>exprVal(g,f)).filter(v=>v!=null));
+  const lo=s.scale=='Set'?+s.min:0, hiShared=s.scale=='Set'?+s.max:Math.max(...allv,1);
+  let out='';
+  gs.forEach((g,gi)=>{
+    const x0=8+gi*72,w=64,top=10,h=70;
+    const vals=fields.map(f=>exprVal(g,f));
+    const hi=s.scale=='Per node'?Math.max(...vals.filter(v=>v!=null),1):hiShared;
+    const sc=v=>top+h-Math.max(0,Math.min(1,(v-lo)/((hi-lo)||1)))*h;
+    out+=`<rect x="${x0}" y="${top}" width="${w}" height="${h}" fill="none" stroke="var(--line)"/>`;
+    const bw=w/Math.max(vals.length,1);
+    if(s.kind=='Bar'||s.kind=='Cells'){
+      vals.forEach((v,i)=>{const c=seriesColor(s,fields[i],i);
+        if(v==null){if(s.missing=='Gray')out+=`<rect x="${x0+i*bw+2}" y="${top+h-6}" width="${bw-4}" height="6" fill="${OTHER}"/>`;else if(s.missing=='Zero')out+=`<rect x="${x0+i*bw+2}" y="${top+h-1}" width="${bw-4}" height="1" fill="${c}"/>`;else out+=`<line x1="${x0+i*bw+bw/2}" x2="${x0+i*bw+bw/2}" y1="${top+h-3}" y2="${top+h+3}" stroke="${OTHER}"/>`;return;}
+        if(s.kind=='Bar')out+=`<rect x="${x0+i*bw+2}" y="${sc(v)}" width="${bw-4}" height="${top+h-sc(v)}" fill="${c}"/>`;
+        else{const t=Math.max(0,Math.min(1,(v-lo)/((hi-lo)||1)));out+=`<rect x="${x0+i*bw}" y="${top+h/2-10}" width="${bw}" height="20" fill="${c}" fill-opacity="${(0.15+0.85*t).toFixed(2)}"/>`;}
+      });
+    }else if(s.kind=='Line'){let pts=[];vals.forEach((v,i)=>{if(v==null){if(pts.length)out+=`<polyline fill="none" stroke="${PAL[0]}" stroke-width="2" points="${pts.join(' ')}"/>`;pts=[];}else pts.push(`${x0+i*bw+bw/2},${sc(v)}`);});
+      if(pts.length)out+=`<polyline fill="none" stroke="${PAL[0]}" stroke-width="2" points="${pts.join(' ')}"/>`;}
+    else if(s.kind=='Box'){['ctrl','trt'].forEach((grp,k)=>{const a=fields.filter(f=>f.includes(grp)).map(f=>exprVal(g,f)).filter(v=>v!=null).sort((p,q)=>p-q);if(!a.length)return;
+      const q=p=>a[Math.min(a.length-1,Math.floor(p*(a.length-1)+0.5))];const bx=x0+8+k*28;
+      out+=`<line x1="${bx+10}" x2="${bx+10}" y1="${sc(a.at(-1))}" y2="${sc(a[0])}" stroke="${s.col[grp]}"/><rect x="${bx}" y="${sc(q(.75))}" width="20" height="${Math.max(2,sc(q(.25))-sc(q(.75)))}" fill="${s.col[grp]}" fill-opacity=".5" stroke="${s.col[grp]}"/><line x1="${bx}" x2="${bx+20}" y1="${sc(q(.5))}" y2="${sc(q(.5))}" stroke="${s.col[grp]}" stroke-width="2"/>`;});}
+    out+=`<circle cx="${x0+w/2}" cy="${top+h+26}" r="14" fill="var(--node)" stroke="var(--node-s)" stroke-width="1.5"/><text x="${x0+w/2}" y="${top+h+56}" font-size="9" text-anchor="middle">${g}</text>`;
+  });
+  const leg=s.legend?`<div class="leg"><b style="width:100%;color:var(--text)">${esc(s.legendTitle)}</b>${s.series=='By name part'?['ctrl','trt'].map(gk=>`<span><i class="dot" style="background:${s.col[gk]}"></i>${gk}</span>`).join(''):''}${s.endpoints=='Shown'?`<span>scale ${lo} to ${s.scale=='Per node'?'per node':(+hiShared.toFixed(1))}</span>`:''}</div>`:'';
+  return svg(150,out)+leg+`<div class="rule">Scale: ${s.scale=='Shared'?'shared over '+s.shareOver.toLowerCase():s.scale.toLowerCase()}. TP53 expr_trt_2 is missing: drawn as ${s.missing.toLowerCase()}, never as zero unless chosen.</div>`;
+}
+function valOf(f){if(f in TP53)return TP53[f];const k=Object.keys(TP53).find(x=>x.toLowerCase()==f.toLowerCase());return k?TP53[k]:undefined;}
+function cardLines(s){
+  const lines=[];
+  s.items.forEach((e,i)=>{let v=e.src=='Text'?(e.text||'Text'):e.src=='Graph'?2:valOf(e.f);const t=fmt(v,e);if(t==null)return;
+    const piece={t,e};if(i>0&&e.join=='Same line'&&lines.length)lines.at(-1).push(piece);else lines.push([piece]);});
+  return lines;}
+function styleOf(e){const c=e.cond=='By sign'&&valOf(e.f)<0?'#dc2626':e.cond=='By sign'?'#16a34a':e.color||'';
+  return `${e.b?'font-weight:700;':''}${e.i?'font-style:italic;':''}${e.u?'text-decoration:underline;':''}${e.st?'text-decoration:line-through;':''}${c?`fill:${c};`:''}`;}
+function previewCard(s,show){
+  if(!show)return nodeOnly('');
+  const lines=s.src=='Text'?[[{t:s.ctext||'TP53',e:{}}]]:cardLines(s);const w=Math.max(60,...lines.map(l=>l.reduce((a,p)=>a+p.t.length*6.2+4,0)))+16,h=lines.length*15+10;
+  const x=110-w/2,y=50-h;
+  const dark=s.look=='Dark';
+  const box=s.look=='Text'?'':`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${s.look=='Pill'?h/2:4}" fill="${dark?'#111827':'var(--card)'}" stroke="var(--card-s)"/>`;
+  const txts=lines.map((l,i)=>`<text x="110" y="${y+17+i*15}" font-size="11" text-anchor="middle" ${dark?'style="fill:#fff"':''}>${l.map(p=>`<tspan style="${styleOf(p.e)}">${esc(p.t)}</tspan>`).join(' ')}</text>`).join('');
+  return svg(160,`${box}${txts}<circle cx="110" cy="95" r="32" fill="var(--node)" stroke="var(--node-s)" stroke-width="2"/>`)+
+   `<div class="rule">Explorer Elena's gene TP53. The card is graphty-element's label; the text comes from the entries.</div>`;}
+function previewRecord(s,show){
+  if(!show)return nodeOnly('TP53');
+  const rows=s.items.slice(0,s.cap).map(e=>[e.label,fmt(e.src=='Text'?(e.text||''):valOf(e.f),e),e]).filter(r=>r[1]!=null);
+  const more=s.items.length-Math.min(s.items.length,s.cap);
+  const rh=15,w=150,x=60,y=8,hh=s.header?18:0;
+  let o=`<rect x="${x}" y="${y}" width="${w}" height="${hh+rows.length*rh+(more?rh:0)+6}" rx="4" fill="var(--card)" stroke="var(--card-s)"/>`;
+  if(s.header)o+=`<text x="${x+8}" y="${y+13}" font-size="11" style="font-weight:700">${esc(TP53[s.title]||'')}</text><line x1="${x}" x2="${x+w}" y1="${y+hh}" y2="${y+hh}" stroke="var(--card-s)"/>`;
+  rows.forEach((r,i)=>{const yy=y+hh+i*rh+13;
+    if(s.dividers=='Zebra'&&i%2)o+=`<rect x="${x+1}" y="${yy-11}" width="${w-2}" height="${rh}" fill="var(--ctl)"/>`;
+    if(s.dividers=='Lines'&&i)o+=`<line x1="${x+6}" x2="${x+w-6}" y1="${yy-11}" y2="${yy-11}" stroke="var(--line)"/>`;
+    o+=`<text x="${x+8}" y="${yy}" font-size="10" style="fill:var(--muted)">${esc(r[0])}</text><text x="${s.align=='Numbers right'?x+w-8:x+80}" y="${yy}" font-size="10" text-anchor="${s.align=='Numbers right'?'end':'start'}" style="${styleOf(r[2])}">${esc(r[1])}</text>`;});
+  if(more)o+=`<text x="${x+8}" y="${y+hh+rows.length*rh+13}" font-size="10" style="fill:var(--muted)">+${more} more</text>`;
+  o+=`<circle cx="30" cy="60" r="22" fill="var(--node)" stroke="var(--node-s)" stroke-width="2"/><line x1="52" x2="60" y1="60" y2="60" stroke="var(--card-s)"/>`;
+  return svg(Math.max(140,hh+rows.length*rh+40),o)+`<div class="rule">Hub gene record (W23) for TP53. The record is graphty-element's label table, filled from the rows.</div>`;}
+function preview(thing,s,show){const f={pie:previewPie,chart:previewChart,card:previewCard,record:previewRecord}[thing];
+  return `<div class="prev"><h4>Node on the canvas</h4>${f(s,show!==false)}</div>`;}
+
+/* ---------- shared pop-overs ---------- */
+function orderPop(s){return pop('Order and Other',ln('Order',seg(s,'order',['As listed','Largest first','Name']))+ln('Keep',seg(s,'keep',['All','Top N','Under %']))+
+  (s.keep!='All'?ln(s.keep=='Top N'?'Top N':'Under %',num(s,'n','N')):'')+ln('Other name',txt(s,'otherLabel'))+ln('Other color',sw(s,'otherColor',OTHER)),{lvl:'Level 2'});}
+function colorsPop(s,cats){if(!cats.includes(s.cat))s.cat=cats[0];
+  return pop('Colors',ln('Palette',sel(s,'palette',['Graphty 12','Okabe-Ito 8','Tableau 20','Viridis ramp']))+ln('Category',sel(s,'cat',cats))+
+   ln(null,sw(s,'col.'+s.cat,PAL[cats.slice().sort().indexOf(s.cat)%12]))+ln('Assign',seg(s,'assign',['By name','As first seen'])),{lvl:'Level 2'});}
+function scalePop(s){return pop('Scale',ln('Scale',seg(s,'scale',['Shared','Per node','Set']))+
+  (s.scale=='Shared'?ln('Shared over',seg(s,'shareOver',['Layer','Graph','Named group'])):s.scale=='Set'?ln('Min / Max',`${num(s,'min','L')}${num(s,'max','H')}`):'')+
+  ln('Center',num(s,'center','C'))+ln('Normalize',seg(s,'norm',['Raw','Share','Percentile','Rank']))+ln('Clip low / high %',`${num(s,'clipLo','L')}${num(s,'clipHi','H')}`),{lvl:'Level 2'});}
+function missingPop(s,draws){return pop('Missing values',ln('Drawn on',sel(s,'drawnOn',[draws,'Not numeric: 0 nodes','No matching field: 12 nodes','All values missing: 76 nodes']))+
+  ln('Missing value',seg(s,'missing',['Gap','Gray','Zero']))+ln('Zero is',seg(s,'zero',['Value','Missing'])),{lvl:'Level 2'});}
+function legendPop(s){return pop('Legend',ln(null,`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${s.legend?'checked':''} data-k="legend" data-v="${s.legend?'':'1'}">Show in the key card</label>`)+ln('Title',txt(s,'legendTitle'))+ln('Scale ends',seg(s,'endpoints',['Shown','Hidden'])),{lvl:'Level 2'});}
+function formatPop(s,p,lvl){const e=get(s,p);const v=valOf(e.f);
+  return pop('Format',tabs(s,p+'.ftab',['Number','Percent','Money','Date','Text'])+ln('Decimals / notation',`${sel(s,p+'.dec',['Auto','0','1','2','3'])}${sel(s,p+'.not',['Plain','Compact','Scientific'])}`)+
+   ln('Sign',seg(s,p+'.sign',['Auto','Always','Never']))+ln('Text around',sel(s,p+'.wrap',['None','( )','#','Unit d']))+ln('Sample',`<input type="text" readonly value="${esc(fmt(v??0.87,e)??'-')}">`),{lvl:lvl||'Level 2'});}
+
+/* item pop-over: variant A (Source line), B (tabs + Item drop-down), C (tabs, rendered sample) */
+function itemPop(s,thing,opt,o){o=o||{};const i=s.ci,p='items.'+i,e=s.items[i];
+  const lines=[];
+  if(opt!='A')lines.push(tabs(s,p+'.src',['Field','Graph','Text']));
+  if(o.itemDrop)lines.push(ln('Item',`<select data-k="ci" data-num="1">${s.items.map((x,j)=>`<option value="${j}" ${j==i?'selected':''}>${esc(x.label)}</option>`).join('')}</select>`));
+  if(e.src=='Text')lines.push(ln('Text',txt(s,p+'.text')));
+  else if(e.src=='Graph')lines.push(ln('Value',sel(s,p+'.f',['Count of neighbors, alert open','Sum of amount, out']),{more:null}));
+  else lines.push(ln(opt=='A'?'Source':'Field',fb(e.f,null),{link:false}));
+  if(!o.itemDrop)lines.push(ln('Name',txt(s,p+'.label')));
+  lines.push(ln('Format',presetSel(s,p),{more:o.fmtGo,show:true}));
+  if(thing=='card')lines.push(ln('Join',seg(s,p+'.join',['New line','Same line'])));
+  else if(thing=='record'&&!o.itemDrop)lines.push(ln('Color',`${sel(s,p+'.cond',['None','By sign','Above 0.8'])}`,{link:true}));
+  else if(thing=='chart'&&!o.itemDrop)lines.push(ln(null,sw(s,p+'.color',PAL[i%12]),{link:true}));
+  lines.push(ln('If missing',sel(s,p+'.miss',['Dash','Drop line','Gray','Gap','Zero','Text'])));
+  return pop(o.title||esc(e.label),lines.join(''),{more:o.styleGo??null,lvl:o.lvl});}
+function textStylePop(s){const p='items.'+s.ci;return pop('Text style',ln(null,bius(s,p))+ln('Size',num(s,p+'.size','S'))+ln('Long text',seg(s,p+'.wrapText',['Wrap','Truncate']))+
+  ln('Look',seg(s,p+'.tag',['Plain','Tag']))+ln('Show when',sel(s,p+'.show',['Always','When present','degree over 10'])),{lvl:'Level 2'});}
+
+/* ---------- item lines under a row, by option ---------- */
+function itemLines(s,thing,opt,go){
+  return s.items.map((e,i)=>{
+    const sample=thing=='chart'?exprVal(s.sample||'TP53',e.f):valOf(e.f);
+    let ctrl;
+    if(opt=='C')ctrl=`<button class="vb" data-ci="${i}" ${go!=null?`data-go="${go}"`:''}>${esc(fmt(e.src=='Text'?(e.text||''):sample,e)??'(line dropped)')}</button>`;
+    else ctrl=`${thing=='chart'?`<span class="sw" style="flex:0 0 24px;padding:0 6px"><i class="dot" style="background:${seriesColor(s,e.f,i)}"></i></span>`:''}<button class="fb" data-ci="${i}" ${go!=null?`data-go="${go}"`:''}><i>${e.src=='Text'?'T':'#'}</i>${esc(e.f)}</button>`;
+    return [esc(e.label),ctrl,go];});}
+function syncChartItems(s){s.items=s.picked.map(f=>s.items.find(e=>e.f==f)||ent(f,f,'Fixed 2',{miss:'Gap'}));if(s.ci>=s.items.length)s.ci=0;}
+
+/* ---------- steps ---------- */
+const T={pie:'Pie',chart:'Chart',card:'Card',record:'Record'};
+const P={pie:'Fraud Detection Analyst (fraud-analyst.yaml, W06)',chart:'Genomics Cytoscape User, a postdoc (genomics-cytoscape-user.yaml, W20)',card:'Explorer Elena, new graph user (explorer-elena.yaml)',record:'Genomics Cytoscape User, hub gene record (W23)'};
+const LAYER={pie:'Flagged accounts',chart:'Up-regulated genes',card:'All nodes',record:'Hub genes'};
+const PIEROW=s=>['Pie',fb(s.src=='Graph'?CALC_PIE:(s.src=='Columns'||s.src=='Fields')?s.cols[0]:s.src=='List'?'channels_used':'Fixed',null)];
+const pieItem=(s,opt,go)=>[['Slices',opt=='C'?`<button class="vb" ${go!=null?`data-go="${go}"`:''}>${esc(fmt(pieSlices(s)[0]?.v,s.e))}</button>`:fb(s.src=='Graph'?'Each '+(s.group=='None'?'total':s.group.toLowerCase()):(s.src=='Columns'||s.src=='Fields')?'txn_count_*':s.src,go),go]];
+const catsOf=s=>pieSlices(s).filter(x=>!x.other).map(x=>x.name);
+
+const STEPS={
+A:[
+ {t:'pie',h:'"+" in Fill: From data...',n:'The fraud analyst wants to see, on each flagged account, where its money goes. In option A she starts from the data: Fill\'s "+" menu begins with "From data..." (and "Paste data setup" for reuse).',
+  v:(s)=>[sidebar(s,'pie',{hideRow:true,plus:'fill',layer:LAYER.pie}),menu('',[['Data',[['From data...',1,false,true],'Paste data setup']],['Fill',['Solid','Gradient','Image','Pie','Chart']]],{lvl:'"+" menu'})],show:false},
+ {t:'pie',h:'Picker: Calculate a total over edges',n:'The money per channel is not a column; it is a sum over the account\'s outgoing edges. "Calculate..." opens beside the picker. Try Group by "Direction" (inflow versus outflow), or Only where "amount over 10,000". The result joins the picker\'s Calculated group.',
+  v:(s)=>[sidebar(s,'pie',{hideRow:true,plus:'fill',layer:LAYER.pie}),picker(s,'pie',{calc:true,drawAs:['Pie','Bar','Card']}),calcPop(s)]},
+ {t:'pie',h:'Proposed Pie, and its main pop-over',n:'graphty-element proposed a Pie (parts of one whole) and the picker footer showed it, so a wrong guess is fixed before Done. The row shows "<> Pie"; its one item line is the computed field. The "..." opens the main pop-over: the source is a one-of with different settings, so it is tabs.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([2]),items:pieItem(s,'A',null),layer:LAYER.pie}),pop('Pie',tabs(s,'src',['Fixed','Fields','List','Graph'])+(s.src=='Graph'?ln('Value',fb(CALC_PIE,1),{more:1}):s.src=='Fields'?ln('Fields',fb('txn_count_*')):s.src=='List'?ln('List',fb('channels_used',null,'[ ]')):'')+ln('Whole',seg(s,'whole',['Node total','Set max']))+(s.whole=='Set max'?ln('Max',num(s,'max','M')):'')+ln('Hole',`<input type="range" min="0" max="80" data-k="hole" value="${s.hole}" style="flex:1">${num(s,'hole','%')}`)+ln('Values on slices',seg(s,'vlabels',['None','Share','Value'])),{more:3})]},
+ {t:'pie',h:'"..." groups: Order and Other',n:'Top 3 plus Other keeps the pie readable (vendor guidance: about 5 slices). Each group is its own pop-over beside the main one; the menu marks the groups that are set.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([2]),items:pieItem(s,'A',null),layer:LAYER.pie}),menu('',[['Data',[['Order and Other',3,true,true],['Missing values',null],['Time',null]]],['Look',[['Colors',4],['Values on slices'],['Legend',5,true]]]]),orderPop(s)]},
+ {t:'pie',h:'Colors: stable per category',n:'Category colors are assigned in name order and remembered, so "wire" is the same color on every account. Override one category with the Category drop-down and its swatch: two rows, however many categories.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([2]),items:pieItem(s,'A',null),layer:LAYER.pie}),menu('',[['Data',[['Order and Other',3,true],'Missing values','Time']],['Look',[['Colors',4,true,true],'Values on slices',['Legend',5,true]]]]),colorsPop(s,catsOf(s))]},
+ {t:'pie',h:'Legend',n:'The legend facts (names, colors) come from graphty-element; the app draws them in the existing key card. The pop-over holds no list.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([2]),items:pieItem(s,'A',null),layer:LAYER.pie}),menu('',[['Data',[['Order and Other',3,true],'Missing values','Time']],['Look',[['Colors',4,true],'Values on slices',['Legend',5,true,true]]]]),legendPop(s)]},
+
+ {t:'chart',h:'Picker: All matching "expr_"',n:'The postdoc has six expression columns. Typing "expr_" and "All matching" adds them as one pattern entry. Text and list-of-text fields show why they cannot feed a chart. Draw as is proposed as Bar.',
+  v:(s)=>[sidebar(s,'chart',{hideRow:true,plus:'fill',layer:LAYER.chart}),picker(s,'chart',{calc:true,drawAs:['Bar','Cells','Line','Box']})]},
+ {t:'chart',h:'Series lines under the row',n:'Each column is a line under the Bar row, with its name above it, its color, and "..." for its own settings. Forty columns would be forty lines in the scrolling sidebar; no pop-over grows. The row\'s kind drop-down changes the chart kind.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','A',2),layer:LAYER.chart}),menu('',[['Data',[['Series groups',null,true],['Scale',1,true,true],['Missing values',3],['Order']]],['Look',['Colors','Values on bars',['Legend',null,true]]]]),scalePop(s)]},
+ {t:'chart',h:'One series\' settings',n:'Every series has the same item pop-over, however many there are. Source, Name, Format, Color (with its link to color by value) and If missing.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','A',2),layer:LAYER.chart}),itemPop(s,'chart','A',{fmtGo:null})]},
+ {t:'chart',h:'Missing values and "Drawn on"',n:'TP53 has no value for expr_trt_2. Missing is a gap by default, never zero; zero is a separate choice. "Drawn on" says how many nodes draw, and its drop-down lists the reasons, so a blank chart is never silent.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','A',2),layer:LAYER.chart}),menu('',[['Data',[['Series groups',null,true],['Scale',1,true],['Missing values',3,true,true],'Order']],['Look',['Colors','Values on bars',['Legend',null,true]]]]),missingPop(s,'Drawn on 412 of 500 nodes')]},
+
+ {t:'card',h:'Elena\'s label: click its field',n:'Elena has a label showing "name". She wants "TP53 (34)". The label\'s field is its main control: clicking it opens the picker, where she checks degree. Clicking a row toggles it; Done closes.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),1],items:itemLines(s,'card','A',1)}),picker(s,'card',{text:true,calc:true,drawAs:['Card','Record']})]},
+ {t:'card',h:'degree\'s settings: format and join',n:'Each card line has its own settings. Format "In parentheses (34)" and Join "Same line" give "TP53 (34)" with no template syntax. Six rows; Text style and Show when are in its "...".',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),1],items:itemLines(s,'card','A',1)}),itemPop(s,'card','A',{fmtGo:2,styleGo:3})]},
+ {t:'card',h:'Format pop-over',n:'One Format pop-over for every value: tabs for the value type, then decimals and notation, sign, text around, and a sample formatted by graphty-element\'s own formatter.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),1],items:itemLines(s,'card','A',1)}),itemPop(s,'card','A',{fmtGo:2,styleGo:3}),formatPop(s,'items.'+s.ci)]},
+ {t:'card',h:'Text style and Show when',n:'B / I / U / S toggles on one line, size, wrap or truncate, a tag look (alert_status as a colored tag), and Show when (a field shown only when a condition holds).',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),1],items:itemLines(s,'card','A',1)}),itemPop(s,'card','A',{fmtGo:2,styleGo:3}),textStylePop(s)]},
+
+ {t:'record',h:'Picker: six fields, Draw as Record',n:'For each hub gene the postdoc wants Degree, Betweenness, Closeness, Eigenvector, logFC and Mutations. Algorithm results sit in the same picker under plain names.',
+  v:(s)=>[sidebar(s,'record',{hideRow:true,plus:'text',layer:LAYER.record}),picker(s,'record',{text:true,calc:true,drawAs:['Card','Record']})]},
+ {t:'record',enter:s=>{if(s.src!='Fixed')s.src='Fields';},h:'Rows under the row; the main pop-over',n:'Each row is a line with its caption above. The main pop-over holds the record\'s layout: Table or Points, header, dividers, alignment, how many rows before "+N more".',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),1],items:itemLines(s,'record','A',2),layer:LAYER.record}),pop('Record',tabs(s,'src',['Fixed','Fields'])+ln('Layout',seg(s,'layout',['Table','Points']))+ln('Header',sel(s,'title',['name','display_name']))+ln('Rows',seg(s,'dividers',['Plain','Lines','Zebra']))+ln('Align',seg(s,'align',['Numbers right','Left']))+ln('Most rows',num(s,'cap','N')),{more:null})]},
+ {t:'record',h:'logFC row: signed, colored by sign',n:'logFC is formatted Signed and colored by sign (red below zero). Change the format or Name and the record on the node follows.',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),1],items:itemLines(s,'record','A',2),layer:LAYER.record}),itemPop(s,'record','A',{})]}
+],
+B:[
+ {t:'pie',h:'"+" Pie opens on the tab that fits',n:'In option B the fraud analyst adds a Pie as today; its pop-over opens on the tab graphty-element ranks first for this data, with every slot already filled. Click the other tabs: each keeps its settings, so looking around destroys nothing.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([0]),items:pieItem(s,'B',null),layer:LAYER.pie}),pieMainB(s)]},
+ {t:'pie',h:'Inflow versus outflow',n:'Set Group by to "Direction" and Direction to Both: a 2-slice pie of money in against money out. Group by can be a column on the edge, on the far node, the direction, or a time bucket.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([0]),items:pieItem(s,'B',null),layer:LAYER.pie}),pieMainB(s)],enter:s=>{s.src='Graph';s.group='Direction';s.dir='Both';s.keep='All';}},
+ {t:'pie',h:'"..." menu: Order and Other',n:'Back to channels: Order and Other keeps the top 3. The "..." menu groups Data and Look settings.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([0]),items:pieItem(s,'B',null),layer:LAYER.pie}),pieMainB(s),menu('',[['Data',[['Order and Other',2,true,true],'Missing values','Counting window']],['Look',[['Colors',3],'Values on slices',['Legend',null,true]]]]),orderPop(s)],enter:s=>{s.group='channel';s.dir='Out';s.keep='Top N';}},
+ {t:'pie',h:'Colors',n:'Category colors stay the same on every account; override one with the Category drop-down and its swatch.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([0]),items:pieItem(s,'B',null),layer:LAYER.pie}),pieMainB(s),menu('',[['Data',[['Order and Other',2,true],'Missing values','Counting window']],['Look',[['Colors',3,true,true],'Values on slices',['Legend',null,true]]]]),colorsPop(s,catsOf(s))]},
+
+ {t:'chart',h:'"+" Bar: Columns tab',n:'The postdoc adds a Bar. The Columns tab is ranked first because the layer\'s nodes carry many numeric columns. Its Columns slot takes a pattern typed as text (the path that works before the picker\'s multi mode is approved) or opens the picker.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),0],items:itemLines(s,'chart','B',2),layer:LAYER.chart}),chartMainB(s)]},
+ {t:'chart',h:'Picker beside the Columns slot',n:'The picker opens beside the pop-over (a dedicated component, allowed as the third level). Clicking a row toggles it; there is one meaning per click.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),0],items:itemLines(s,'chart','B',2),layer:LAYER.chart}),chartMainB(s),picker(s,'chart',{})]},
+ {t:'chart',h:'"..." menu: One item',n:'"One item" opens the item pop-over with an Item drop-down at the top, so a keyboard reader walks every series without leaving the pop-over chain. The item lines\' "..." open the same pop-over.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),0],items:itemLines(s,'chart','B',2),layer:LAYER.chart}),chartMainB(s),menu('',[['Data',[['One item',2,false,true],['Scale',3,true],'Missing values','Order and Other']],['Look',['Colors','Values on bars',['Legend',null,true]]]]),itemPop(s,'chart','B',{itemDrop:true,title:'One item',lvl:'Level 2'})]},
+ {t:'chart',h:'Scale shared over the Graph',n:'Shared over "Graph" lets the up-regulated and down-regulated layers use one scale, so they compare. Try Per node to see the bars stop being comparable.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),0],items:itemLines(s,'chart','B',2),layer:LAYER.chart}),chartMainB(s),menu('',[['Data',[['One item',2],['Scale',3,true,true],'Missing values','Order and Other']],['Look',['Colors','Values on bars',['Legend',null,true]]]]),scalePop(s)]},
+
+ {t:'card',h:'Card: Fields tab',n:'Elena adds a Card. Its strip is Text / Fields / Template; Fields opens with "name" picked. Join sets how a second field sits; "Between" is the text between fields on one line.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),0],items:itemLines(s,'card','B',1)}),cardMainB(s),picker(s,'card',{text:true,calc:true})]},
+ {t:'card',h:'degree: Field / Graph / Text',n:'Each card field\'s pop-over starts with its source tabs, so a card can mix a column with a total over edges (Graph). Format "In parentheses (34)" and Join "Same line" give "TP53 (34)".',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),0],items:itemLines(s,'card','B',1)}),cardMainB(s),itemPop(s,'card','B',{fmtGo:2,lvl:'Level 2'})]},
+ {t:'card',h:'Format',n:'The shared Format pop-over opens beside the field\'s pop-over from its Format line\'s "...": level 2 when the field pop-over is opened from its line in the sidebar.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),0],items:itemLines(s,'card','B',1)}),itemPop(s,'card','B',{fmtGo:2}),formatPop(s,'items.'+s.ci)]},
+ {t:'card',h:'Template tab (Expert Emma)',n:'Expert Emma writes the card as a template. The Template tab keeps the fields\' formats: {degree:(0)} is degree wrapped in parentheses. Switching back to Fields restores the field list.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),0],items:[]}),pop('Card',tabs(s,'src',['Text','Fields','Template'])+ln('Template',`<textarea class="tpl" data-k="tpl">${esc(s.tpl)}</textarea>`)+ln('Insert field',fb('degree'))+ln('If a field is missing',seg(s,'tplMiss',['Dash','Drop line'])),{more:null})],enter:s=>{s.src='Template';if(!s.tplMiss)s.tplMiss='Dash';}},
+
+ {t:'record',h:'Record: Rows tab',n:'The Record\'s strip is Points / Rows / Grid. Rows is a table of label and value. Its Rows slot opens the picker; All matching and All except add many at once.',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),0],items:itemLines(s,'record','B',1),layer:LAYER.record}),recordMainB(s)],enter:s=>{s.src='Rows';}},
+ {t:'record',h:'One row\'s settings',n:'The row pop-over: source tabs, the field, format and If missing. Its Color line (by sign, by threshold) is in the "...".',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),0],items:itemLines(s,'record','B',1),layer:LAYER.record}),recordMainB(s),itemPop(s,'record','B',{itemDrop:true,title:'One item',lvl:'Level 2'})]},
+ {t:'record',h:'Grid tab: conditions as columns',n:'For W24, Grid splits degree_tumor into row "degree", column "tumor", by name part or by hand (By hand puts a Column drop-down in each row\'s pop-over).',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb('degree_tumor'),0],items:[],layer:LAYER.record}),pop('Record',tabs(s,'src',['Points','Rows','Grid'])+ln('Fields',fb('degree_*, betweenness_*'))+ln('Columns',seg(s,'columns',['By name part','By hand']))+ln('Split at',txt(s,'splitAt'))+ln('Header',sel(s,'title',['name','display_name'])),{more:null})],enter:s=>{s.src='Grid';s.columns='By name part';s.splitAt='_';}}
+],
+C:[
+ {t:'pie',h:'The Pie\'s entry and the picker',n:'In option C every thing is a list of entries under its row. The fraud analyst clicks the Pie\'s main control; the picker opens, and "Calculate..." builds the sum over edges beside it.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([1]),items:pieItem(s,'C',2),layer:LAYER.pie}),picker(s,'pie',{calc:true}),calcPop(s)]},
+ {t:'pie',h:'Data pop-over and the Sample',n:'The row\'s "..." opens shared settings: shares, order, top N, and the Sample node. Each entry line shows the sample\'s value in its format, here the biggest channel in Money. Step the Sample to "A node that draws nothing" to see the reason.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([1]),items:pieItem(s,'C',2),layer:LAYER.pie}),pop('Pie data',ln('Whole',seg(s,'whole',['Node total','Set max']))+ln('Order',seg(s,'order',['As listed','Largest first','Name']))+ln('Keep / top N',`${seg(s,'keep',['All','Top N','Under %'])}<span style="flex:0 0 56px">${num(s,'n','N')}</span>`)+ln('Values on slices',seg(s,'vlabels',['None','Share','Value']))+ln('Sample',sel(s,'sample',['ACC-20417','Next node','A node that draws nothing: no edges','A node with a missing value'])),{more:3})]},
+ {t:'pie',h:'The entry: Graph source',n:'The entry\'s pop-over: its source tab is Graph, its value the calculated field, its format Money. A list column or several columns would be Field entries instead.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([1]),items:pieItem(s,'C',2),layer:LAYER.pie}),pop('Slices',tabs(s,'e.src',['Field','Graph','Text'])+ln('Value',sel(s,'group',['channel','Direction','Far node region']),{more:0})+ln('Name',txt(s,'e.label'))+ln('Format',presetSel(s,'e'),{show:true,more:null})+ln('If missing',sel(s,'missing',['Gray','Gap','Zero'])),{more:null})]},
+ {t:'pie',h:'"..." menu: Colors',n:'Look settings are in the Data pop-over\'s "..." menu. Colors are stable per category and set one category at a time.',
+  v:(s)=>[sidebar(s,'pie',{row:PIEROW(s).concat([1]),items:pieItem(s,'C',2),layer:LAYER.pie}),menu('',[['Values',[['Other',null,true],'Scale','Missing']],['Look',[['Colors',3,true,true],['Legend',null,true],'Write as text']]]),colorsPop(s,catsOf(s))]},
+
+ {t:'chart',h:'Picker: All matching "expr_"',n:'The postdoc clicks the Bar\'s main control and adds the six expression columns as one pattern entry.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','C',3),layer:LAYER.chart}),picker(s,'chart',{calc:true})]},
+ {t:'chart',h:'Entries show the sample\'s values',n:'Each line shows TP53\'s value in the chosen format; expr_trt_2 shows "-" because TP53 has none. The Data pop-over splits ctrl from trt by name part. Change the Sample to MYC and every line follows.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','C',3),layer:LAYER.chart}),pop('Bar data',ln('Series',seg(s,'series',['Each entry','By name part']))+ln('Order',seg(s,'order',['As listed','Value','Name']))+ln('Scale',seg(s,'scale',['Shared','Per node','Set']))+ln('Missing value',seg(s,'missing',['Gap','Gray','Zero']))+ln('Sample',sel(s,'sample',['TP53','BRCA1','MYC'])),{more:2})]},
+ {t:'chart',h:'"..." menu: Scale',n:'The Scale group: shared over the Layer, the Graph or a named group; center and normalization; clipping as two percentiles.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','C',3),layer:LAYER.chart}),menu('',[['Values',[['Other'],['Scale',2,true,true],['Missing',null,true],'Time']],['Look',['Colors',['Legend',null,true]]]]),scalePop(s)]},
+ {t:'chart',h:'One entry',n:'An entry\'s pop-over: Field / Graph / Text tabs, the field, name, format, color with its link, and If missing.',
+  v:(s)=>[sidebar(s,'chart',{row:['Bar',sel(s,'kind',['Bar','Line','Cells','Box','Stacked bar','Grouped bar']),1],items:itemLines(s,'chart','C',3),layer:LAYER.chart}),itemPop(s,'chart','C',{})]},
+
+ {t:'card',h:'Pick degree',n:'Elena clicks her card\'s main control (its first field, "name") and checks degree. Each line under the card now shows TP53\'s value.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),2],items:itemLines(s,'card','C',1)}),picker(s,'card',{text:true,calc:true})]},
+ {t:'card',h:'The degree line is its format',n:'The degree line already reads "(34)": its control is the format, shown on the sample. She picks presets and sees the result before the canvas. Join "Same line" puts it beside the name.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),2],items:itemLines(s,'card','C',1)}),itemPop(s,'card','C',{fmtGo:3,styleGo:null})]},
+ {t:'card',h:'Card data and "Write as text"',n:'The card\'s data pop-over and its "Write as text" group: the same entries as a template. Edit either and the other follows.',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),2],items:itemLines(s,'card','C',1)}),pop('Card data',ln('Look',seg(s,'look',['Text','Card','Dark','Pill']))+ln('Sample',sel(s,'sample',['TP53','Next node','A node with a missing value'])),{more:null}),pop('Write as text',ln('Template',`<textarea class="tpl" data-k="tpl">${esc(s.tpl)}</textarea>`)+ln('Insert field',fb('degree')),{lvl:'Level 2'})]},
+ {t:'card',h:'Format pop-over',n:'The full Format pop-over for one entry, opened from its Format line\'s "...".',
+  v:(s)=>[sidebar(s,'card',{row:['Card',fb(s.items[0].f,null,'Aa'),2],items:itemLines(s,'card','C',1)}),itemPop(s,'card','C',{fmtGo:3}),formatPop(s,'items.'+s.ci)]},
+
+ {t:'record',h:'Rows show values',n:'The hub gene record: each row line shows TP53\'s formatted value, so formatting is done by looking at the panel. The Data pop-over sets layout, header, dividers and the row cap.',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),1],items:itemLines(s,'record','C',1),layer:LAYER.record}),pop('Record data',ln('Layout',seg(s,'layout',['Table','Points']))+ln('Header',sel(s,'title',['name','display_name']))+ln('Rows',seg(s,'dividers',['Plain','Lines','Zebra']))+ln('Most rows',num(s,'cap','N'))+ln('Sample',sel(s,'sample',['TP53','Next node','A node with a missing value'])),{more:null})]},
+ {t:'record',h:'One row',n:'A row can be a Field, a Graph value (say "mean logFC of members" on a cluster node) or typed Text. Try the source tabs and the Color choice.',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),1],items:itemLines(s,'record','C',1),layer:LAYER.record}),itemPop(s,'record','C',{})]},
+ {t:'record',h:'Text style and Show when',n:'Every row\'s "..." groups: text style and when to show it.',
+  v:(s)=>[sidebar(s,'record',{row:['Record',fb(s.items[0].label),1],items:itemLines(s,'record','C',1),layer:LAYER.record}),itemPop(s,'record','C',{styleGo:2}),textStylePop(s)]}
+]};
+function pieMainB(s){
+  const t=tabs(s,'src',['Fixed','Columns','List','Graph']);let b='';
+  if(s.src=='Fixed')b=ln('Slices',vb('3 fixed slices (lines under the row)'))+ln('Whole',seg(s,'whole',['Node total','Set max']));
+  else if(s.src=='Columns')b=ln('Columns',fb('txn_count_*'))+ln('Whole',seg(s,'whole',['Node total','Set max']))+ln('Hole',num(s,'hole','%'));
+  else if(s.src=='List')b=ln('List',fb('channels_used',null,'[ ]'))+ln('Each value',seg(s,'eachv',['Equal slice','Count']))+ln('Hole',num(s,'hole','%'));
+  else b=ln('Over / direction',`${sel(s,'ptab',['Edges','Neighbors','Members'])}${seg(s,'dir',['In','Out','Both'])}`)+ln('Only where',sel(s,'only',['All edges','amount over 10,000','channel is wire']))+ln('Measure / of',`${sel(s,'measure',['Count','Sum','Mean','Min','Max'])}${sel(s,'of',['amount','fee'])}`)+ln('Group by',sel(s,'group',['None','channel','Direction','Far node region']))+ln('Hole',num(s,'hole','%'));
+  return pop('Pie',t+b,{more:2});}
+function chartMainB(s){return pop('Bar',tabs(s,'src',['Fixed','Columns','List','Graph','Time'])+
+  (s.src=='Columns'?ln('Columns',`<input type="text" data-k="pattern" value="${esc(s.pattern||'expr_*')}">`,{more:1})+ln('Series',seg(s,'series',['Each entry','By name part']))+ln('Scale',seg(s,'scale',['Shared','Per node','Set']))+ln('Colors',sel(s,'palette',['Graphty 12','Okabe-Ito 8','Viridis ramp'])):
+   s.src=='Time'?ln('Over',seg(s,'tover',['Edges','Members']))+ln('Date / period',`${sel(s,'tdate',['timestamp','created_at'])}${sel(s,'period',['Hour','Day','Week','Month','Quarter','Year'])}`)+ln('Window',sel(s,'twin',['Last 30 days, from newest date','Last 30 days, from now','All']))+ln('Split by',sel(s,'tsplit',['None','channel'])):
+   ln('Source',vb(s.src=='List'?'activity':s.src=='Graph'?'Count of edges by type':'4 fixed values'))+ln('Scale',seg(s,'scale',['Shared','Per node','Set']))),{more:2});}
+function cardMainB(s){if(!s.between)s.between=' ';return pop('Card',tabs(s,'src',['Text','Fields','Template'])+
+  (s.src=='Text'?ln('Text',txt(s,'ctext')):s.src=='Template'?ln('Template',`<textarea class="tpl" data-k="tpl">${esc(s.tpl)}</textarea>`):ln('Fields',fb(s.items.map(e=>e.f).join(', ')))+ln('Between fields',sel(s,'between',[' ',', ',' | ',' - '])))+ln('Look',seg(s,'look',['Text','Card','Dark','Pill'])),{more:1});}
+function recordMainB(s){return pop('Record',tabs(s,'src',['Points','Rows','Grid'])+ln('Rows',fb(s.items.map(e=>e.label).join(', ')))+ln('Header',sel(s,'title',['name','display_name']))+ln('Rows look',seg(s,'dividers',['Plain','Lines','Zebra']))+ln('Align',seg(s,'align',['Numbers right','Left']))+ln('Most rows',num(s,'cap','N')),{more:1});}
+
+/* ---------- render ---------- */
+function render(){
+  const steps=STEPS[cur.opt];if(cur.step>=steps.length)cur.step=0;
+  const st=steps[cur.step],s=ST[cur.opt][st.t];
+  try{localStorage.setItem('dfn-cur',JSON.stringify(cur));}catch(e){}
+  document.getElementById('otabs').innerHTML=Object.keys(OPTS).map(o=>`<button data-opt="${o}" class="${o==cur.opt?'on':''}">${OPTS[o].name}</button>`).join('');
+  document.getElementById('osum').textContent=OPTS[cur.opt].sum;
+  let nav='',last='';
+  steps.forEach((x,i)=>{if(x.t!=last){nav+=`<h3>${T[x.t]}</h3>`;last=x.t;}nav+=`<button data-step="${i}" class="${i==cur.step?'on':''}">${i+1}. ${x.h}</button>`;});
+  document.getElementById('nav').innerHTML=nav;
+  document.getElementById('note').innerHTML=`<div><b class="p">${P[st.t]}</b></div><div><b>${st.h}.</b> ${st.n}</div>
+   <div class="nx"><button data-step="${Math.max(0,cur.step-1)}">Back</button><button data-step="${Math.min(steps.length-1,cur.step+1)}">Next</button><button data-reset="1">Reset this flow</button></div>`;
+  if(st.t=='chart')syncChartItems(s);
+  document.getElementById('screen').innerHTML=st.v(s).join('')+preview(st.t,s,st.show);
+}
+function goStep(i){cur.step=i;const st=STEPS[cur.opt][i];if(st.enter)st.enter(ST[cur.opt][st.t]);render();}
+function goLocal(n){/* data-go numbers are step offsets within the current thing */
+  const steps=STEPS[cur.opt],t=steps[cur.step].t;const first=steps.findIndex(x=>x.t==t);const idx=first+n;if(steps[idx]&&steps[idx].t==t)goStep(idx);}
+document.addEventListener('click',ev=>{
+  const el=ev.target.closest('[data-opt],[data-step],[data-reset],[data-k][data-v],[data-toggle],[data-allmatch],[data-go],[data-ci]');if(!el)return;
+  if(el.dataset.opt){cur.opt=el.dataset.opt;cur.step=0;render();return;}
+  if(el.dataset.step!=null){goStep(+el.dataset.step);return;}
+  if(el.dataset.reset){const t=STEPS[cur.opt][cur.step].t;ST[cur.opt][t]=initState(t);goStep(cur.step);return;}
+  const st=STEPS[cur.opt][cur.step],s=ST[cur.opt][st.t];
+  if(el.dataset.k&&el.dataset.v!=null&&el.tagName!='INPUT'){setp(s,el.dataset.k,el.dataset.v==='1'?true:el.dataset.v===''?false:el.dataset.v);render();return;}
+  if(el.dataset.k&&el.tagName=='INPUT'&&el.type=='checkbox'){setp(s,el.dataset.k,el.checked);render();return;}
+  if(el.dataset.toggle){const n=el.dataset.toggle;
+    if(st.t=='chart'){const i=s.picked.indexOf(n);if(i>=0)s.picked.splice(i,1);else if(EXPR.includes(n))s.picked.push(n);}
+    else if(st.t=='pie'){if(n==CALC_PIE){s.src='Graph';s.group='channel';}else if(n=='Sum of amount, by direction'){s.src='Graph';s.group='Direction';s.dir='Both';}else if(n.startsWith('txn_')){s.src='Columns';const i=s.cols.indexOf(n);if(i>=0&&s.cols.length>1)s.cols.splice(i,1);else if(i<0)s.cols.push(n);}else if(n=='channels_used')s.src='List';}
+    else{const i=s.items.findIndex(e=>e.f==n);if(i>=0&&s.items.length>1){s.items.splice(i,1);s.ci=Math.min(s.ci,s.items.length-1);}else if(i<0){const isNum=typeof valOf(n)=='number';s.items.push(ent(n,PLAIN[n]||n,isNum?'Fixed 2':'Auto',st.t=='card'?{join:'Same line'}:{}));s.ci=s.items.length-1;}}
+    render();return;}
+  if(el.dataset.allmatch){if(st.t=='chart')s.picked=EXPR.filter(f=>f.includes((s.q||'').toLowerCase())||!s.q);render();return;}
+  if(el.dataset.ci!=null)s.ci=+el.dataset.ci;
+  if(el.dataset.go!=null){goLocal(+el.dataset.go);return;}
+  if(el.dataset.ci!=null)render();
+});
+document.addEventListener('change',ev=>{
+  const el=ev.target,st=STEPS[cur.opt][cur.step],s=ST[cur.opt][st.t];
+  if(el.dataset.preset){const e=get(s,el.dataset.preset);if(PRESETS[el.value])Object.assign(e,PRESETS[el.value]);render();return;}
+  if(el.dataset.k&&el.type!='checkbox'){let v=el.value;if(el.type=='number'||el.type=='range'||el.dataset.num)v=+v;setp(s,el.dataset.k,v);
+    if(el.dataset.k=='tpl')syncTpl(s);render();}
+});
+document.addEventListener('input',ev=>{const el=ev.target;if(el.type=='range'){const s=ST[cur.opt][STEPS[cur.opt][cur.step].t];setp(s,el.dataset.k,+el.value);render();const r=document.querySelector(`input[type=range][data-k="${el.dataset.k}"]`);r&&r.focus();}});
+/* template <-> entries (stands in for graphty-element's parse and compile) */
+function syncTpl(s){const parts=[...s.tpl.matchAll(/\{(\w+)(?::\(0\))?\}/g)];if(!parts.length)return;
+  s.items=parts.map((m,i)=>{const old=s.items.find(e=>e.f==m[1]);const e=old||ent(m[1],m[1],'Auto');if(m[0].includes(':('))Object.assign(e,PRESETS['In parentheses (34)']);e.join=i&&!/\n/.test(s.tpl.slice(parts[i-1].index,m.index))?'Same line':'New line';return e;});}
+function tplOf(s){return s.items.map((e,i)=>(i?(e.join=='Same line'?' ':'\n'):'')+`{${e.f}${e.wrap=='( )'?':(0)':''}}`).join('');}
+const _render=render;render=function(){for(const o in ST){const c=ST[o].card;if(c&&document.activeElement?.dataset?.k!='tpl')c.tpl=tplOf(c);}_render();};
+render();
+</script>
+</body>
+</html>

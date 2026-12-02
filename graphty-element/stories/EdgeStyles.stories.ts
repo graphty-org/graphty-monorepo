@@ -166,9 +166,10 @@ const arrowCapOpacities = (scene: Drawn): number[] => scene.arrowCaps.map((cap) 
 /**
  * Every layer in a grid story painted the one edge it names, and every edge is captioned.
  *
- * A CAPTION IS EITHER THE ARROW'S OWN OR THE EDGE'S. The arrow grids hang each name from the cap
- * it names, with `edge.arrowHeadText`; the one edge with no cap has nothing to hang a caption
- * from, so it carries its name as an ordinary edge label, as the line grids do for every edge.
+ * A CAPTION IS EITHER THE ARROW'S OWN OR THE EDGE'S. Every grid hangs each name from the edge's
+ * arrow head, with `edge.arrowHeadText`, so the arrow and line grids put their names in the same
+ * place; the one arrow edge with no cap has nothing to hang a caption from, so it carries its name
+ * as an ordinary edge label.
  * `edgeLabelPlanes` counts both kinds -- they are planes of one class -- so the arrow captions are
  * read off the edges that own them and the rest of the planes are the edge labels.
  * @param scene - What the story drew.
@@ -1287,7 +1288,7 @@ export const ThreeDAllLines: Story = {
     play: async ({ canvasElement }) => {
         const scene = await drawn(canvasElement, "Styles/Edge ThreeDAllLines");
 
-        await assertGridPainted(scene, LINE_GRID);
+        await assertGridPainted(scene, LINE_GRID, LINE_GRID.length);
 
         // Solid is the element's own line and the other eight are drawn by the patterned-line
         // renderer, which names one mesh per pattern.
@@ -1311,12 +1312,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "solid",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "solid",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "solid",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1330,12 +1330,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "dot",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "dot",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "dot",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1349,12 +1348,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "star",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "star",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "star",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1368,12 +1366,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "box",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "box",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "box",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1387,12 +1384,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "dash",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "dash",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "dash",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1406,12 +1402,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "diamond",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "diamond",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "diamond",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1425,12 +1420,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "dash-dot",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "dash-dot",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "dash-dot",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1444,12 +1438,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "sinewave",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "sinewave",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "sinewave",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1463,12 +1456,11 @@ export const ThreeDAllLines: Story = {
                         "edge.style": "zigzag",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "zigzag",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "zigzag",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1527,7 +1519,7 @@ export const TwoDAllLines: Story = {
     play: async ({ canvasElement }) => {
         const scene = await drawn(canvasElement, "Styles/Edge TwoDAllLines");
 
-        await assertGridPainted(scene, LINE_GRID);
+        await assertGridPainted(scene, LINE_GRID, LINE_GRID.length);
         await assertLinePatternsDrawn(
             scene,
             LINE_GRID.filter((line) => line !== "solid").map((line) => `pattern-${line}`),
@@ -1548,12 +1540,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "solid",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "solid",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "solid",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1567,12 +1558,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "dot",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "dot",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "dot",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1586,12 +1576,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "star",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "star",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "star",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1605,12 +1594,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "box",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "box",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "box",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1624,12 +1612,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "dash",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "dash",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "dash",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1643,12 +1630,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "diamond",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "diamond",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "diamond",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1662,12 +1648,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "dash-dot",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "dash-dot",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "dash-dot",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1681,12 +1666,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "sinewave",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "sinewave",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "sinewave",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },
@@ -1700,12 +1684,11 @@ export const TwoDAllLines: Story = {
                         "edge.style": "zigzag",
                         "edge.arrowHead": "normal",
                         "edge.arrowHeadSize": 2,
-                        "edge.label": "zigzag",
-                        "edge.labelStyle": {
+                        "edge.arrowHeadText": "zigzag",
+                        "edge.arrowHeadTextStyle": {
                             sizePx: 32,
                             color: "#000000",
                             background: "transparent",
-                            location: "top",
                             attachOffset: 1,
                         },
                     },

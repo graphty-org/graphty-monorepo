@@ -1836,7 +1836,13 @@ export function styleCounts(
             ...shaders.facts(),
             ...(flatLifts > 0 ? [{ code: "edge.lift-needs-flat-layout" as const, params: { count: flatLifts } }] : []),
         ]),
-        ...topFacts(layer.selector, columns, indices, layer.target === "node" ? shown?.nodes : shown?.edges),
+        ...topFacts(
+            layer.selector,
+            columns,
+            indices,
+            layer.target === "node" ? shown?.nodes : shown?.edges,
+            sources.elements.workingGraph?.() === true,
+        ),
         adjusted: Object.freeze(facts),
         revision,
     };
@@ -1946,9 +1952,10 @@ interface NamedTop {
  * Every "top N" a selector names, as a path, a count and a tie policy: a `top` selector, and each
  * `threshold` leaf with a `top` in a rule.
  * @param selector - The layer's selector.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown (`selectorScope`).
  * @returns The tops.
  */
-function topsOf(selector: Layer["selector"]): NamedTop[] {
+function topsOf(selector: Layer["selector"], shownByDefault: boolean): NamedTop[] {
     if (selector.match === "top") {
         return [{ path: selector.path, n: selector.n, ties: selector.ties ?? "fewer" }];
     }
@@ -1962,7 +1969,9 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
                 path: tree.path,
                 n: tree.top,
                 ties: tree.ties ?? "fewer",
-                ...(tree.within === "visible" ? { visible: true } : {}),
+                ...(tree.within === "visible" || (tree.within === undefined && shownByDefault)
+                    ? { visible: true }
+                    : {}),
             });
         } else if (tree.kind === "all" || tree.kind === "any") {
             tree.of.forEach(walk);
@@ -1982,17 +1991,19 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
  * @param columns - The layer's kind of element.
  * @param elements - The elements of that kind, as dense indices.
  * @param shown - The elements drawn, which a top within what is shown ranks.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown.
  * @returns A `top.tie` fact per top a tie stopped short, and a fact per top for what it took.
  */
 function topFacts(
     selector: Layer["selector"],
     columns: ElementColumns,
     elements: readonly number[],
-    shown?: Iterable<number>,
+    shown: Iterable<number> | undefined,
+    shownByDefault: boolean,
 ): Pick<StyleCounts, "leftOut" | "tops"> {
     const leftOut: CodedFact<LeftOutCode>[] = [];
     const tops: CodedFact<TopFactCode>[] = [];
-    for (const { path, n, ties, visible } of topsOf(selector)) {
+    for (const { path, n, ties, visible } of topsOf(selector, shownByDefault)) {
         const population: { id: NodeId; value: number }[] = [];
         // A top within what is shown is ranked over what is shown, as its selector ranks it.
         for (const index of visible === true && shown !== undefined ? shown : elements) {

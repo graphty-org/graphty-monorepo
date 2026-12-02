@@ -15,6 +15,7 @@ import { MANTINE_REPLACEMENTS } from "../compact-mantine/eslint/mantine-replacem
 import noElementMutation from "./eslint-rules/no-element-mutation.js";
 import noSpecialLayers from "./eslint-rules/no-special-layers.js";
 import screenStateDeclared, { readBaselineFile, readKindsFile } from "./eslint-rules/screen-state-declared.js";
+import noValueFreePills from "./eslint-rules/no-value-free-pills.js";
 import styleSidebarControls from "./eslint-rules/style-sidebar-controls.js";
 
 // The graphty app is only HTML around graphty-element (CLAUDE.md, "Architectural Principles"):
@@ -31,6 +32,7 @@ const graphtyPlugin = {
     rules: {
         "no-element-mutation": noElementMutation,
         "no-special-layers": noSpecialLayers,
+        "no-value-free-pills": noValueFreePills,
         "screen-state-declared": screenStateDeclared,
         "style-sidebar-controls": styleSidebarControls,
     },
@@ -230,6 +232,25 @@ export default tseslint.config(
         rules: {
             "graphty/screen-state-declared": ["error", { baseline: readBaselineFile(), kinds: readKindsFile() }],
         },
+    },
+
+    // ============================================
+    // NO PILL THAT ADDS NO VALUE (owner, 2026-11-17; issue #10857)
+    // ============================================
+    // eslint-rules/no-value-free-pills.js: a Badge or Pill is a control or a status dot, never decoration
+    // around a name or a value. Every surface of the app; stories, demos and mocks are not the app.
+    {
+        files: ["src/**/*.tsx"],
+        ignores: [
+            "**/__tests__/**",
+            "**/*.test.*",
+            "**/*.stories.*",
+            "**/stories/**",
+            "src/components/demo/**",
+            "src/workspace/project/save-v2-mock/**",
+        ],
+        plugins: { graphty: graphtyPlugin },
+        rules: { "graphty/no-value-free-pills": "error" },
     },
 
     // ============================================

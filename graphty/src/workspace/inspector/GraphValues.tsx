@@ -13,6 +13,8 @@ import React, { useState } from "react";
 
 import { weightName } from "../analyze/words";
 import { TEXT_WORD, YES_NO_WORD } from "../data-place/words";
+import { GLYPHS } from "../glyphs";
+import { SettingsPopout } from "../options/SettingsPopout";
 import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { designate } from "../time/timeActions";
@@ -49,6 +51,7 @@ function DegreeSection({
     statistics,
     label,
 }: Readonly<{ statistics: GraphStatistics; label: string }>): React.JSX.Element {
+    // on reload: fresh: pointer: which degree the histogram shows, picked for a look
     const [kind, setKind] = useState<DegreeKind>("all");
     const directed = statistics.inDegreeHistogram !== undefined && statistics.outDegreeHistogram !== undefined;
     const histograms: Record<DegreeKind, Histogram | undefined> = {
@@ -170,6 +173,8 @@ export function Overview(): React.JSX.Element | null {
     const filtered = session.visibility.conditions.some((c) => c.on && c.effect !== "select");
     const showing = session.visibility.summary;
 
+    // The basic statistics are the section's rows; the advanced ones are in its pop-over (the
+    // owner, 2026-09-07: basic inline, advanced statistics in the pop-over).
     const whole = (
         <>
             <DataRow stat name="Nodes" value={statistics.nodeCount} />
@@ -183,7 +188,6 @@ export function Overview(): React.JSX.Element | null {
             {weight !== null && (
                 <DataRow stat name="Loaded weight" value={weightName(weight.attribute, weight.meaning)} />
             )}
-            <DataRow stat name="Density" value={formatNumber(statistics.density)} />
             <DataRow stat name="Components" value={statistics.components.count} />
             {statistics.components.count > 1 && (
                 <DataRow
@@ -193,6 +197,11 @@ export function Overview(): React.JSX.Element | null {
                     onClick={select("largest-component")}
                 />
             )}
+        </>
+    );
+    const advanced = (
+        <>
+            <DataRow stat name="Density" value={formatNumber(statistics.density)} />
             {/* Text, not links, until graphty-element can select the isolated nodes it counts
                 (#931) and the self-loops and repeated edges (#899). */}
             {statistics.components.isolatedCount > 0 && (
@@ -205,6 +214,11 @@ export function Overview(): React.JSX.Element | null {
                 <DataRow name={count(statistics.repeatedEdgeCount, "repeated edge")} />
             )}
         </>
+    );
+    const more = (
+        <SettingsPopout label="More statistics" icon={<GLYPHS.measure size={14} aria-hidden />}>
+            {advanced}
+        </SettingsPopout>
     );
 
     const otherView = settingsNotInEffect(session).length;
@@ -222,7 +236,7 @@ export function Overview(): React.JSX.Element | null {
     if (!filtered) {
         return (
             <>
-                <ControlSection label="Overview" collapsible={false} headingLevel={3}>
+                <ControlSection label="Overview" collapsible={false} headingLevel={3} actions={more}>
                     {timeFound}
                     {whole}
                 </ControlSection>
@@ -237,7 +251,7 @@ export function Overview(): React.JSX.Element | null {
                 <DataRow stat name="Nodes showing" value={ofWords(showing.visibleNodes, showing.totalNodes)} />
                 <DataRow stat name="Edges showing" value={ofWords(showing.visibleEdges, showing.totalEdges)} />
             </ControlSection>
-            <ControlSection label="Full graph" collapsible={false} headingLevel={3}>
+            <ControlSection label="Full graph" collapsible={false} headingLevel={3} actions={more}>
                 {whole}
             </ControlSection>
             {tail}

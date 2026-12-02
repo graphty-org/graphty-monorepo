@@ -690,7 +690,7 @@ export class Node implements ModelUser {
             decorations: node.decorations,
         });
         rebuildsFor = (node, paint) => {
-            if (node.disposed) {
+            if (node.disposed || node.hidesOverDrawn(paint.style)) {
                 return false;
             }
 
@@ -2334,7 +2334,9 @@ export class Node implements ModelUser {
 
             // The paint's own style, not the one the mesh was fitted from: an `instance` channel
             // painted while batched (`node.visible`) changed no mesh key, so `#fit` never saw it.
-            this.applyInstancePaint(this.drawnStyle ?? this.#fit.style, this.drawnColor);
+            // A node hidden over the mesh it drew (`hideOverDrawn`) still holds the shown look's style: it stays hidden.
+            const style = this.drawnStyle ?? this.#fit.style;
+            this.applyInstancePaint(this.hiddenOverDrawn ? { ...style, visible: false } : style, this.drawnColor);
             this.applyRenderState();
         }
     }
@@ -3923,6 +3925,53 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Whether a paint that hides this node can leave the mesh it draws as it is, hidden, rather than build the
+     * paint's own: a hidden node draws nothing, so the mesh it would be built from is never seen. Hiding a layer
+     * over 10,000 nodes built every node's mesh again for the look under it, and showing the layer built them back
+     * (issue #10323); kept, showing it finds the mesh it had (`keepsMeshFor`). Only a plain node drawn as it is:
+     * a filter's context point, a group's region, a model and a shader drawing are painted in full, and so is a
+     * hidden look of another shape, border or label: its edges stop at the outline it is painted with, as they do on the
+     * batched path.
+     * @param o - The paint's style.
+     * @returns True when the paint only hides the node.
+     */
+    private hidesOverDrawn(o: NodeStyleConfig): boolean {
+        return (
+            o.visible === false &&
+            this.drawnStyle !== null &&
+            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
+            isEqual(o.shape, this.drawnStyle.shape) &&
+            isEqual(o.border, this.drawnStyle.border) &&
+            isEqual(o.label, this.drawnStyle.label) &&
+            this.drawnStyle.visible !== false &&
+            this.renderState === "visible" &&
+            !this.drawnAsGroup &&
+            this.shaderPath === null &&
+            this.drawnModel === null &&
+            this.#kept === null &&
+            this.#mesh !== null &&
+            !this.#anchor.isDisposed()
+        );
+    }
+
+    /** Hide this node over the mesh it draws: see {@link Node.hidesOverDrawn}. */
+    private hideOverDrawn(): void {
+        this.hiddenOverDrawn = true;
+        if (!this.styleHidden) {
+            this.styleHidden = true;
+            this.applyRenderState();
+            // an edge pulled from the row table onto this node's row draws nothing to a hidden row: its edges look again
+            this.context.getUpdateManager?.()?.noteEndsChanged(this.index);
+        }
+    }
+
+    /**
+     * Whether this node is hidden over a mesh drawn for an earlier paint ({@link Node.hidesOverDrawn}), so a mask
+     * that draws it in context paints it in full first.
+     */
+    private hiddenOverDrawn = false;
+
+    /**
      * Draw a paint as it is, with its shader path taken into account: see `paintFrom` and
      * `shadedPaint`.
      * @param paintKey - Which source mesh the paint draws from.
@@ -3946,6 +3995,12 @@ export class Node implements ModelUser {
      * @param color - The per-instance color.
      */
     private drawShadedPaint(paintKey: string, paintStyle: NodeStyleConfig, color: Rgba | null): void {
+        if (this.hidesOverDrawn(paintStyle)) {
+            this.hideOverDrawn();
+            return;
+        }
+
+        this.hiddenOverDrawn = false;
         const shaded = this.shadedPaint(paintKey, paintStyle);
         const { meshKey, style: o } = shaded;
         this.shaderPath = shaded.path;
@@ -4269,6 +4324,13 @@ export class Node implements ModelUser {
         }
 
         this.renderState = state;
+        const paint = this.sessionPaint;
+        if (this.hiddenOverDrawn && state === "context" && paint !== null) {
+            // drawn in context from its own paint, as it was before it kept the mesh it was shown with
+            this.paintFrom(paint.meshKey, paint.style, paint.color);
+            this.measureRow();
+        }
+
         this.applyRenderState();
 
         return true;
@@ -4601,9 +4663,10 @@ export class Node implements ModelUser {
         const grow = haloAxisScale(
             halo.getBoundingInfo().boundingBox.extendSize,
             this.haloScale,
-            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it
-            // was counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
-            this.borderReach,
+            // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it (#10435);
+            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it was
+            // counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
+            this.borderReach - this.fillInset(),
         );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);
@@ -5029,9 +5092,15 @@ export class Node implements ModelUser {
         const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
         const shape = kind === "halo" ? this.nodeSourceMesh() : null;
         const flat = kind === "halo" && this.context.is2D();
-        const overlay = this.context
-            .getMeshCache()
-            .get(name, () => Node.createOverlaySource(name, color, alpha, scene, shape, flat));
+        const overlay = this.context.getMeshCache().get(name, () => {
+            // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
+            // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
+            // to the halo's size was thrown far off the node (#10435).
+            const plain = shape === null ? null : this.plainShapeMesh();
+            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat);
+            plain?.dispose();
+            return source;
+        });
 
         if (kind === "halo") {
             this.haloKey = name;
@@ -5143,6 +5212,22 @@ export class Node implements ModelUser {
         source.material = material;
 
         return source;
+    }
+
+    /**
+     * This node's shape at its plain outline, as it is drawn with no border, when a border drew its fill in from it.
+     * @returns A new mesh the caller disposes, or null when the fill is drawn at the outline.
+     */
+    private plainShapeMesh(): Mesh | null {
+        const shape = this.drawnStyle?.shape;
+        if (shape?.type === undefined || this.drawnModel !== null || this.fillInset() <= 0) {
+            return null;
+        }
+        return NodeMesh.createPlain(
+            { styleId: `${this.#anchor.name}|plain`, is2D: this.context.is2D(), size: this.size },
+            shape,
+            this.context.getScene(),
+        );
     }
 
     /**

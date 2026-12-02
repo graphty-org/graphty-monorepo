@@ -743,6 +743,14 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         },
         { root, members: ["toFile"], reason: "whole-document", kind: BY_DESIGN },
         { root, members: ["setHighlightColor"], reason: "app-default", kind: BY_DESIGN },
+        // A saved palette paints nothing until a binding names it; the assistant reads saved ones
+        // through catalog.palettes() and names them with style.update like any palette.
+        {
+            root,
+            members: ["savedPalettes", "savePalette", "removeSavedPalette"],
+            reason: "panel-state",
+            kind: BY_DESIGN,
+        },
     ]),
     { root: "SessionStylesApi", members: ["modelUrlFromCode"], reason: "reader-trust", kind: BY_DESIGN },
 

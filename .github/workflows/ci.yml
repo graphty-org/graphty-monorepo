@@ -1352,6 +1352,18 @@ jobs:
                   mkdir -p "$out"
                   nohup sh -c 'node tools/release-dry-run.mjs > "$1/log" 2>&1; echo $? > "$1/rc"' sh "$out" < /dev/null > /dev/null 2>&1 &
 
+            # The demo video's caption test renders its pictures in Chromium (tools/demo-video/lib/look.test.mjs).
+            - uses: ./.github/actions/drop-microsoft-apt-source
+              if: needs.packages.outputs.light != 'true'
+
+            - name: Install Playwright system packages
+              if: needs.packages.outputs.light != 'true'
+              uses: ./.github/actions/playwright-system-deps
+
+            - name: Install Chromium for the tool tests
+              if: needs.packages.outputs.light != 'true'
+              run: pnpm exec playwright install --only-shell chromium
+
             # The shard groups and the conditions that decide what a pull request, master and a full run do.
             # The files run side by side, one per core (tools/run-ci-workflow-tests.mjs): about 1 minute, not 3.5.
             # Recorded in the results store like every test job; RESULTS_RECORD_ONLY: run once, exit code untouched

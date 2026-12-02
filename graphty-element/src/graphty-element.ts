@@ -5610,7 +5610,9 @@ export class Graphty extends LitElement {
      * @param options - The writer's options; `{ variant: "neo4j" }` with "csv" writes a Neo4j
      *     admin-import file; `{ notes: true }` adds the `graphty.notes.count` and
      *     `graphty.notes.text` columns (notes are left out by default, and reported as
-     *     `W_GRAPHTY_NOTES`)
+     *     `W_GRAPHTY_NOTES`); `{ reuse: true }` hands back the export the last `reuse: true` call
+     *     made for the same format and options while nothing it writes has changed, so a preview
+     *     and the save after it build the file once
      * @returns What the export loses, and the document as `text()` or as UTF-8 `bytes`
      * @since 3.0.0
      * @example

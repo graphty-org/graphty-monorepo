@@ -39,6 +39,7 @@ import { keepSourceMetaExtra, readerMetaExtra } from "../../data/graph-io-import
 import type { GraphStore } from "../../data/GraphStore";
 import { containersOf, GROUPS_VALUE, RANK_SETS_VALUE, readGroups, readRankSets, withMembers } from "../../data/groups";
 import { JsonDataSource, setKnownEnds } from "../../data/JsonDataSource";
+import { allowEarlyRecords, lateRecordsOf } from "../../data/lateRecords";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import {
     type ImportReport,
@@ -2563,6 +2564,11 @@ export class Ingest<K extends KnownEdge> {
         // Whether the file's own direction has been dealt with, so the work and the log
         // line happen once per import rather than once per chunk.
         let directionSettled = false;
+        // Whether the pause before this chunk was taken already, after the chunk before it.
+        let paused = false;
+        // The caller writes the late records once the reader ends (writeLateRecords), so the
+        // reader may yield its first nodes before it has read the whole file.
+        allowEarlyRecords(reader);
 
         for await (const chunk of untilAborted(reader.getData(), signal)) {
             // Nothing is written once the load has been canceled: its writes are being
@@ -2571,13 +2577,10 @@ export class Ingest<K extends KnownEdge> {
             // A frame between chunks, so the first chunk's nodes are drawn before the rest are
             // written. Taken before the next chunk rather than after each one: after the last there
             // is nothing left to draw ahead of, and the load ends at once.
-            if (progress.chunks > start.chunks) {
-                const pause = this.host.betweenChunks?.(progress.chunks);
-                if (pause !== undefined) {
-                    await pause;
-                    signal?.throwIfAborted();
-                }
+            if (progress.chunks > start.chunks && !paused) {
+                await this.pauseBetweenChunks(progress.chunks, signal);
             }
+            paused = false;
             // BEFORE this chunk's edges, every time: the builder accepts a direction only
             // while it holds none. Read per chunk rather than once before the loop because
             // a source parses nothing until its first chunk is pulled, so before the loop
@@ -2604,6 +2607,49 @@ export class Ingest<K extends KnownEdge> {
             load.onChunk(progress);
             this.host.loadProgress(progress);
             this.host.progress?.(loadProgressChange(progress, "progress"));
+            // The reader has more of the file to read before its next chunk: what is in is drawn
+            // first, rather than after that read.
+            if (chunk.moreToRead === true) {
+                await this.pauseBetweenChunks(progress.chunks, signal);
+                paused = true;
+            }
+        }
+    }
+
+    /**
+     * Write again the node records a reader yielded before it had read the whole file and that the
+     * whole file reads differently, so the load holds what one read of the whole file would.
+     * ponytail: data only; a stored position read only from such a node's repeat does not move it.
+     * @param reader - The source.
+     * @param idPath - Where a node record holds its id, or undefined for the default.
+     * @param writer - The graph primitives to write through.
+     */
+    private writeLateRecords(reader: ChunkReader, idPath: string | undefined, writer: GraphWriter): void {
+        const late = lateRecordsOf(reader);
+        if (late.length === 0) {
+            return;
+        }
+
+        const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
+        for (const record of late) {
+            const id = loadedKey(searchRecord(record, query)) as NodeIdType;
+            if (this.hasNode(id)) {
+                writer.setAttributes("node", id, frozenRecord(record), true);
+            }
+        }
+        writer.announce();
+    }
+
+    /**
+     * The pause between two chunks of a load, in which a frame draws what is in.
+     * @param chunks - How many chunks are in.
+     * @param signal - The load's cancel signal, checked once the pause ends.
+     */
+    private async pauseBetweenChunks(chunks: number, signal: AbortSignal | undefined): Promise<void> {
+        const pause = this.host.betweenChunks?.(chunks);
+        if (pause !== undefined) {
+            await pause;
+            signal?.throwIfAborted();
         }
     }
 
@@ -2744,6 +2790,7 @@ export class Ingest<K extends KnownEdge> {
                     { type, signal, writer, nodeIdPath, endpointOverrides, onChunk },
                     progress,
                 );
+                this.writeLateRecords(reader, nodeIdPath, writer);
 
                 keepRequestedLayout(reader, writer);
                 keepMetaExtra(held === undefined ? source : HELD_READERS.get(held), writer);

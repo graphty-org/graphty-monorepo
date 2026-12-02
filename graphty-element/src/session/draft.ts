@@ -835,7 +835,9 @@ function guessTable(
     }
 
     const { pair, idColumn } = readTableColumns(held, source, guess, has);
-    const readsAsNodes = source.variant === "node-list" || (pair === undefined && idColumn !== undefined);
+    // A table of one column has no edge's two ends: its rows are nodes, whatever its values.
+    const oneColumn = held.order.length === 1;
+    const readsAsNodes = source.variant === "node-list" || oneColumn || (pair === undefined && idColumn !== undefined);
     const ownKind: "nodes" | "edges" = readsAsNodes ? "nodes" : "edges";
     // One file of a pair says what it holds by its columns, whichever half it was handed over as;
     // only a file whose columns say nothing is read as the half it was handed over as.

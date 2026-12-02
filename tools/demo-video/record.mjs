@@ -134,7 +134,11 @@ async function recordReal(clip, origin) {
             problems.push("the drawing is still moving as filming starts: settle it in setup (h.app.ready2D)");
         h.events.length = 0;
         h.path.length = 0;
-        await page.evaluate(watchLayout); // which data's layout runs on camera, for assemble.mjs
+        // which data's layout runs on camera, for assemble.mjs; again on every page a clip goes to
+        const layout = [];
+        await page.exposeFunction("__layoutLogged", (e) => layout.push(e));
+        await page.addInitScript(watchLayout);
+        await page.evaluate(watchLayout);
         // filmed to a temporary name, renamed only when the encode is done: a killed recorder leaves the old take whole
         const tmpMp4 = join(CLIPS, `${clip.id}.part.mp4`);
         const cap = await screencast(page, join(CLIPS, `${clip.id}.frames`), tmpMp4);
@@ -146,7 +150,6 @@ async function recordReal(clip, origin) {
         await h.pause(clip.holdMs ?? HOLD_MS);
         const res = await cap.stop();
         const rel = (t) => t - res.t0;
-        const layout = await page.evaluate(() => globalThis.__layoutLog);
         renameSync(tmpMp4, join(CLIPS, `${clip.id}.mp4`));
         rmSync(join(CLIPS, `${clip.id}.frames`), { recursive: true, force: true });
         return {

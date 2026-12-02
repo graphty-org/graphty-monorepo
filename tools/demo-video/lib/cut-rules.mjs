@@ -74,12 +74,12 @@ export function cutProblems(cut, clips) {
 
 /**
  * Runs in the page being filmed (record.mjs): from now on, every animation frame reads the graph's
- * layout through graphty-element's public API and logs each change of `session.layout.motion` in
- * `globalThis.__layoutLog`, with the data's topology fingerprint and the layout's id, so assemble.mjs
- * knows which part of a take shows a layout running and on what data -- measured, not declared.
+ * layout through graphty-element's public API and hands each change of `session.layout.motion` to
+ * `globalThis.__layoutLogged` (record.mjs exposes it, so the log outlives a page.goto in `run`), with
+ * the data's topology fingerprint and the layout's id, so assemble.mjs knows which part of a take
+ * shows a layout running and on what data -- measured, not declared.
  */
 export function watchLayout() {
-    const log = (globalThis.__layoutLog = []);
     let last;
     const step = () => {
         let now = { motion: "settled", data: null, layout: null };
@@ -90,7 +90,7 @@ export function watchLayout() {
             // no graph open yet: nothing is moving
         }
         const key = `${now.motion} ${now.data} ${now.layout}`;
-        if (key !== last) log.push({ t: Date.now(), ...now });
+        if (key !== last) globalThis.__layoutLogged({ t: Date.now(), ...now });
         last = key;
         globalThis.requestAnimationFrame(step);
     };

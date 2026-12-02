@@ -57,6 +57,7 @@ tools/demo-video/lib/cut-rules.test.mjs
 tools/demo-video/lib/film.test.mjs
 tools/demo-video/lib/look.test.mjs
 tools/demo-video/lib/chapters.test.mjs
+tools/demo-video/lib/cut-data.test.mjs
 tools/demo-video/lib/cut-shows.test.mjs
 tools/demo-video/lib/intro-music.test.mjs
 tools/demo-video/clips/r5-intro-growth/growth.test.js

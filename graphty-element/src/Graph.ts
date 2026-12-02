@@ -11225,10 +11225,11 @@ export class Graph implements GraphContext {
         options?: { extent?: CameraViewExtent } & import("./screenshot/types.js").CameraAnimationOptions,
     ): Promise<void> {
         // Each id is looked up the way getNode looks it up, so either spelling of an integer id
-        // frames the node, and the scope is handed the ids the graph itself holds.
+        // frames the node, and the scope is handed the ids the graph itself holds. The lookup
+        // builds no `Node`: a row drawn with none is framed by its row (#11222).
         // A lone id is not iterated: a string is iterable, and its characters name no node.
         const ids = typeof nodeIds === "string" || typeof nodeIds === "number" ? [nodeIds] : nodeIds;
-        const nodes = ids.flatMap((id) => this.getNode(id)?.id ?? []);
+        const nodes = ids.flatMap((id) => dataManagerInternals.storedIdOf(this.dataManager, id) ?? []);
         if (nodes.length === 0) {
             return undefined;
         }

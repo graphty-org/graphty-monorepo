@@ -10,7 +10,7 @@
  * and it has to be rebuilt from scratch every time the set moves.
  *
  * Id arrays still exist, because a consumer that wants to iterate should not have to learn what
- * a dense index is. They are a LAZY MATERIALISATION of the mask ({@link ElementMask.ids}), and
+ * a dense index is. They are a LAZY MATERIALIZATION of the mask ({@link ElementMask.ids}), and
  * they are IDENTITY-STABLE: the same frozen array object comes back until the contents actually
  * change, so `previous === next` is a valid staleness test and a read of an unchanged set costs
  * nothing. Handing back a fresh array each read would turn every consumer's equality check into

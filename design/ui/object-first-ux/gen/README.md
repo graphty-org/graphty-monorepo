@@ -82,7 +82,7 @@ export default {
   canvas: {
     graph: "karate",             // "karate" (default) | "football" | "email"; false -> no graph SVG (screen 1)
     nodes: {
-      default: { fill: "#e69f00" },      // omitted -> the theme's node grey
+      default: { fill: "#e69f00" },      // omitted -> the theme's node gray
       sizeBy: "degree",                  // or { values: {id: number}, from: 0.8, to: 2.4 } (multiples of the 6 px base)
       colorBy: { values: PAGERANK, colors: VIRIDIS },   // a ramp over a value map
       byId: { 34: { fill: "#d55e00", r: 9, halo: true, label: true,

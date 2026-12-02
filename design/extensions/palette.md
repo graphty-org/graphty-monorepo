@@ -165,7 +165,7 @@ a palette takes no options (section 6).
    built-in palettes. A document is thereby self-describing: it carries everything needed to paint
    it again except the element itself.
 3. Applying a document (today): every palette it carries MUST already be registered with equal
-   COLOURS, or the document is refused as a whole with `E_UNKNOWN_PALETTE` -- never half-applied.
+   COLORS, or the document is refused as a whole with `E_UNKNOWN_PALETTE` -- never half-applied.
    A document that carries a palette whose id is registered with different colors MUST be refused
    too. "Equal colours" means the same `kind` and the same normalized anchors in the same order,
    compared case-insensitively, and nothing else: a different `plainName`, `version`,
@@ -331,7 +331,7 @@ registerPalette({
 });
 // throws GraphtyError { code: "E_BAD_COMMAND", source: "registry",
 //   details: { kind: "palette", name: "acme-bad", field: "colors" },
-//   message: '"nope" in the palette "acme-bad" is not a colour' }
+//   message: '"nope" in the palette "acme-bad" is not a color' }
 ```
 
 ## 12. Known gaps

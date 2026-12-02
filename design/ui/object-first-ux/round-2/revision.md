@@ -551,7 +551,7 @@ edge 12 px above the bar's top, so the two never collide.
 Left to right:
 
 ```
-[Select v][Hand]  |  [Filter v][Neighbours][Path v][Groups v][Rank v][Structure v]  |  [Note][Ask]  |  [2D|3D|VR|AR]
+[Select v][Hand]  |  [Filter v][Neighbors][Path v][Groups v][Rank v][Structure v]  |  [Note][Ask]  |  [2D|3D|VR|AR]
     V       H            F          E         P        G        R         S             N     `
 ```
 

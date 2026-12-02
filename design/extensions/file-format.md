@@ -714,7 +714,7 @@ class SifDataSource extends DataSource {
 }
 
 DataSource.register(SifDataSource);
-await graph.loadFromFile(droppedFile); // recognised by ".sif"; by content alone, the CSV
+await graph.loadFromFile(droppedFile); // recognized by ".sif"; by content alone, the CSV
 // sniffer claims tab-separated text first (section 4)
 ```
 

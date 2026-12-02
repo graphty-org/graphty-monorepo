@@ -283,7 +283,7 @@ Definition                                     (varies by how the set was made)
             Within    [Graph v]                        (the parent scope; "Group 2" when nested)
   path:     From      [Mr. Hi   ]  To        [John A.]  (node pickers; click the canvas to fill)
             Method    [Dijkstra v] Weights   [distance v]
-  neighbours: Seeds   [3 nodes  ]  Steps     [2   v]
+  neighbors: Seeds   [3 nodes  ]  Steps     [2   v]
             Direction [all v]
   static:   "Saved from a selection on 2026-09-25"     (one secondary line, no fields)
   + Add a rule                                         (AND another rule; the "+" of the section)
@@ -344,7 +344,7 @@ Definition
   [Run again]                                           (secondary; primary while stale)
 
 Appearance
-  Colour      [palette strip: viridis v]  [reverse]     (the ramp; palette select shows swatches)
+  Color      [palette strip: viridis v]  [reverse]     (the ramp; palette select shows swatches)
   Scale       [Even steps v]                             (session.catalog.scales(), plain names)
   Domain      [ 0.012  ] to [ 0.097 ]   [auto]          (two-column + a toggle)
   Missing     [skip v]                                   (skip / a fixed value)
@@ -387,8 +387,8 @@ Definition
   [Run again]
 
 Appearance
-  Colours     [palette strip: okabe-ito v]
-  More groups than colours   [Grey the rest v]           (other / shape / extend, in plain words)
+  Colors     [palette strip: okabe-ito v]
+  More groups than colors   [Gray the rest v]           (other / shape / extend, in plain words)
   Legend      [eye]
 
 Export
@@ -434,9 +434,9 @@ Default appearance
   Background [chit]
 
 Attributes                                               (the schema)
-  name      text     34/34   [Label by] [Colour by]       (one row per attribute; the verbs create objects)
+  name      text     34/34   [Label by] [Color by]       (one row per attribute; the verbs create objects)
   club      category 34/34   [Group by] [Filter by]
-  weight    number   78/78   [Size by]  [Colour by]
+  weight    number   78/78   [Size by]  [Color by]
 
 Export
   [Image...]  [Data...]  [Report...] (issue #187)
@@ -471,18 +471,18 @@ Values                                                   (one row per measure)
   Influence      0.097   rank 1 of 34
   Connections    17      rank 1 of 34
 
-Neighbours    17  [In | Out | All]
+Neighbors    17  [In | Out | All]
   Mr. Hi        edge   weight 4                           (click selects; 20 rows then "See all")
   ...
   [Select these]  [Show in table]
 
 Appearance                                               (why it looks like this)
-  Colour   #E69F00   from Group 2 (Communities)          (each channel names its winning layer)
+  Color   #E69F00   from Group 2 (Communities)          (each channel names its winning layer)
   Size     2.0       from Influence
   [Fill this node...]                                    (creates a one-node set; section 7.5)
 
 Actions
-  [Neighbours]  [Path from here]  [Pin]  [Hide]
+  [Neighbors]  [Path from here]  [Pin]  [Hide]
 ```
 
 Element members: `session.data.node(id)`; `session.styles.explain({node})` for Appearance;

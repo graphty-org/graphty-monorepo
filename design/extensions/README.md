@@ -71,7 +71,7 @@ appear in capitals.
    is consistent with the declaration files; where the two could differ (a function-valued member,
    which JSON cannot hold) the declaration file governs the in-memory form and the schema governs
    what may be persisted or published.
-3. The prose is normative for BEHAVIOUR: validation, errors, ordering, lifecycle, versioning.
+3. The prose is normative for BEHAVIOR: validation, errors, ordering, lifecycle, versioning.
 4. Examples are informative, but every TypeScript example MUST type-check against the published
    `./extend` and `./logging` of the version it names, under `strict` and `noImplicitOverride`, with
    no cast of an element type: `node design/extensions/check-examples.mjs` extracts and checks them.

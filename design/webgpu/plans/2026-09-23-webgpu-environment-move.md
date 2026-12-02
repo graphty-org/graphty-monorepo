@@ -277,7 +277,7 @@ export GRAPHTY_GPU_REQUIRE=hardware XDG_RUNTIME_DIR=/tmp
 ### 7.3 The commit subjects of this phase
 
 ```
-ci(workflows): name ubuntu-24.04 and record the lane's rasteriser versions
+ci(workflows): name ubuntu-24.04 and record the lane's rasterizer versions
 build(deps): move the webgpu devDependency from 0.4.0 to 0.6.1
 docs(webgpu-graph-algorithms): record the environment move and its gate
 ```

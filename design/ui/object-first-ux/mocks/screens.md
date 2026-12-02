@@ -224,7 +224,7 @@ glyph.
 - VALUES: "Bridges  0.031  rank 12 of 115" (name as a clickable row); "Conference  0";
   "Communities  Group 3".
 - MEMBER OF: one chip row: "[ring chip] Top 10 by Bridges" as a clickable 24 px chip.
-- NEIGHBOURS: header "Neighbours  12" with actions "Select" and a Neighbors-tool glyph; eight
+- NEIGHBORS: header "Neighbors  12" with actions "Select" and a Neighbors-tool glyph; eight
   rows "Clemson", "Duke", "GeorgiaTech", "Maryland", "NorthCarolina", "NCState", "Virginia",
   "WakeForest", each with "played" in secondary text at the right; "See all 12 in table".
 - LOOK: "Colour [chit] from Conference" (clickable); "Size 2.1 from Bridges" (clickable);

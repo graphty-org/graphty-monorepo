@@ -5414,7 +5414,7 @@ Four obligations make a pop-out legal.
   pop-out opened from the ramp pop-out -- which becomes a section of that
   pop-out instead (5.3 Style).
 
-The trailing slot of a section header, by state. A closed section SUMMARISES
+The trailing slot of a section header, by state. A closed section SUMMARIZES
 and an open section OPERATES. Closed, the slot carries the one fact that says
 what is inside without opening it, from the stub vocabulary above: a count, the
 highest severity glyph, an On switch, a progress string, the active member's
@@ -8431,7 +8431,7 @@ left to drift.
   had already settled, and each is dated in place at the clause it overrides.
   None of them softens what the clause said; each records that it was overruled,
   by whom and why. (1) 7.1's closing "No tour, no wizard, no modal" stands as
-  written, and is now explicitly a rule about modal BEHAVIOUR: Welcome carries
+  written, and is now explicitly a rule about modal BEHAVIOR: Welcome carries
   its own opaque ground as a modal SURFACE, with no scrim, no dialog role, no
   focus trap and no full-bleed layer, because the real canvas is
   graphty-element's near-white Babylon clear color and the artboard's ink on it

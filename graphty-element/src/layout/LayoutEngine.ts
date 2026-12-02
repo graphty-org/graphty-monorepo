@@ -1728,7 +1728,7 @@ export abstract class LayoutEngine {
                     code: "E_BAD_COMMAND",
                     message:
                         `the layout "${type}" declares no \`static descriptor\`, so nothing could offer it: a ` +
-                        "picker reads the catalogue, and an engine the catalogue does not carry is reachable " +
+                        "picker reads the catalog, and an engine the catalog does not carry is reachable " +
                         "only by a consumer who already knows its name",
                     source: "registry",
                     details: { kind: "layout", name: type, field: "descriptor" },
@@ -1752,7 +1752,7 @@ export abstract class LayoutEngine {
                 code: "E_BAD_COMMAND",
                 message:
                     `the layout "${type}" describes itself as "${descriptor.id}". A layout has ONE key: the name ` +
-                    "`setLayout` takes and the name the catalogue publishes are the same string, so nothing has " +
+                    "`setLayout` takes and the name the catalog publishes are the same string, so nothing has " +
                     "to be named twice and a saved document means one thing",
                 source: "registry",
                 details: { kind: "layout", name: type, field: "descriptor.id", id: descriptor.id },

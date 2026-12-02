@@ -465,7 +465,7 @@ describe("the P7 views (spec 4.3 lines 1180-1190)", () => {
             const s = directedWeighted();
             const plain = ctx.residency.view(s, "reverse");
             const packed = ctx.residency.view(s, "reverse", { packViews: true });
-            // Both builders upload through this.upload(), which memoises on the KEY object and does NOT compare
+            // Both builders upload through this.upload(), which memoizes on the KEY object and does NOT compare
             // byte lengths (src/memory/residency.ts:624-638). s.reverse() is cached (graph-format
             // graph-snapshot.ts:600-601), so both builders see the SAME rev.rowPtr object: keying the packed
             // buffer on it would hand one of the two views the other's buffer.
@@ -565,7 +565,7 @@ views: Map<string, ViewBinding>;
 /**
  * One fresh marker object per PACKED view, keyed the same way as `views`. It is the `key` argument of
  * upload(): a packed view must never be keyed on one of the snapshot's own arrays, because upload()
- * memoises on the key object and does NOT compare byte lengths (`:624-638`), and `s.reverse()` is cached
+ * memoizes on the key object and does NOT compare byte lengths (`:624-638`), and `s.reverse()` is cached
  * (graph-format `graph-snapshot.ts:600-601`) so the packed and the unpacked builder see the same
  * `rev.rowPtr` object.
  */
@@ -848,7 +848,7 @@ export const PR_PARAMS: UniformBlock = UniformBlock.define("PrParams", [
 /**
  * `PrPartial` (storage record, 32 B; spec 8.2). Element 0 is the HEADER, whose first 16 bytes are exactly the four
  * fields the design names -- `danglingMass` @0, `delta` @4, `firstConvergedIteration` @8, `iteration` @12 -- plus
- * `norm` @16, which M8b adds so HITS / eigenvector / Katz keep their normaliser on the device (PD-10). Element
+ * `norm` @16, which M8b adds so HITS / eigenvector / Katz keep their normalizer on the device (PD-10). Element
  * `1 + g` is workgroup g's partial: it uses `danglingMass`, `delta` and `norm` as three sums and leaves the two u32
  * fields zero.
  */
@@ -867,7 +867,7 @@ export const PR_PARTIAL: UniformBlock = UniformBlock.define(
     { layout: "storage" },
 );
 
-/** `WccParams` (uniform, 32 B; spec 8.3): `n` @0, `items` @4 (rows for a sample round, edges for an edge round, 1024 for the sampler), `stride` @8, `r` @12 (the neighbour index of the sampled round, and the sampler's seed), `flagIndex` @16 (the changed word inside `comp`, PD-4), `giant` @20 (`U32_MAX` before the sample), `maxSteps` @24, `pad0` @28. */
+/** `WccParams` (uniform, 32 B; spec 8.3): `n` @0, `items` @4 (rows for a sample round, edges for an edge round, 1024 for the sampler), `stride` @8, `r` @12 (the neighbor index of the sampled round, and the sampler's seed), `flagIndex` @16 (the changed word inside `comp`, PD-4), `giant` @20 (`U32_MAX` before the sample), `maxSteps` @24, `pad0` @28. */
 export const WCC_PARAMS: UniformBlock = UniformBlock.define("WccParams", [
     ["n", "u32"],
     ["items", "u32"],
@@ -1033,7 +1033,7 @@ Create `$PKG/src/wgsl/wcc-link-sample.wgsl.ts`:
 ```ts
 /**
  * The `wcc-link-sample` kernel body (spec 8.3): one of Afforest's sampled link rounds -- every vertex links its
- * r-th neighbour, `colIdx[rowPtr[v] + P.r]`, when it has one. `link_pair` is GAP's `Link` (gapbs/cc.cc lines
+ * r-th neighbor, `colIdx[rowPtr[v] + P.r]`, when it has one. `link_pair` is GAP's `Link` (gapbs/cc.cc lines
  * 40-150) transcribed for WGSL: all-u32 CAS on `comp`, which is `array<atomic<u32>>` because WGSL forbids mixing
  * atomic and plain access to one element, with a bounded retry loop (PD-5). The changed flag is the word at
  * `P.flagIndex` inside the same array (PD-4). The body is normative: a sabotage mutation is a textual edit of it,
@@ -1644,7 +1644,7 @@ Expected: FAIL (`Cannot find module '../../src/algorithms/spectral.js'`).
 /** What one power iteration run needs. `adjacency` is the CoreBinding the pull walks -- the forward core for hubs
  * and eigenvector, coreOfView(view(s, "reverse")) for authorities and Katz (spec 8.2 lines 2603-2606). */
 export interface PowerIterationConfig {
-    /** 1 = L1 (sum) normalise, 2 = L2 normalise, 4 = identity (Katz: no normaliser). Never 0 or 3 here: 0 is
+    /** 1 = L1 (sum) normalize, 2 = L2 normalize, 4 = identity (Katz: no normalizer). Never 0 or 3 here: 0 is
      *  PageRank's per-node divisor and 3 is the internal scale pass this driver issues itself. */
     readonly normMode: 1 | 2 | 4;
     readonly adjacency: CoreBinding;
@@ -2122,7 +2122,7 @@ export async function spmvWorstFactor(ctx: GpuContext, checks: readonly SpmvChec
         const expected = spmvPullOracle(check.snapshot, check.xNorm, check.coefficients);
         // maxRelError(actual, expected, absFloor) -- test/helpers/matchers.ts:143; relTolerance(s, "sum") is
         // 2 * dmax * 2^-24 -- test/helpers/segmented-reduce.ts:133-143. The 1e-12 floor is the SR_FACTOR_FLOOR
-        // analogue: a tolerance of 0 would make every factor Infinity.
+        // analog: a tolerance of 0 would make every factor Infinity.
         const err = maxRelError(actual, expected, 1e-6);
         const tolerance = Math.max(relTolerance(check.snapshot, "sum"), 1e-12);
         worst = Math.max(worst, Number.isNaN(err) ? Number.POSITIVE_INFINITY : err / tolerance);
@@ -2180,7 +2180,7 @@ export function wccChecks(): readonly WccCheck[] {
 
 /**
  * The worst error factor over the checks: the share of nodes whose label differs from the oracle's AFTER both
- * label arrays are normalised to first-seen order (so a correct partition under different names scores 0),
+ * label arrays are normalized to first-seen order (so a correct partition under different names scores 0),
  * divided by WCC_NOISE_FLOOR.
  * @param ctx - the context (a fresh one per mutation under withSabotage)
  * @param checks - the checks

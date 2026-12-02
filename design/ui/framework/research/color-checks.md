@@ -308,7 +308,7 @@ follows them if they change; the others copy the colors they test.
 ### 8.1 First round
 
 ```ts
-// Colour measurements for design/ui/framework/visual-language.md. Maths copied from
+// Color measurements for design/ui/framework/visual-language.md. Maths copied from
 // graphty-element/test/catalog/default-palette-quality.test.ts (OKLab dE x100, Machado 2009, WCAG 2).
 import * as cat from "/home/apowers/Projects/graphty-monorepo/graphty-element/src/config/palettes/categorical";
 import * as bin from "/home/apowers/Projects/graphty-monorepo/graphty-element/src/config/palettes/binary";
@@ -359,8 +359,8 @@ for (const [canvas, bg] of Object.entries(CANVASES)) {
     for (const p of PARTNERS) {
         for (const [outer, inner] of [[acc, p], [p, acc]]) {
             const between = cr(outer, inner);
-            // C40 as written: 9:1 between the bands. Per-neighbour reading (as in trials section 2):
-            // for the canvas and for each node colour, at least one band clears 3:1.
+            // C40 as written: 9:1 between the bands. Per-neighbor reading (as in trials section 2):
+            // for the canvas and for each node color, at least one band clears 3:1.
             const bgOk = Math.max(cr(outer, bg), cr(inner, bg));
             const fails = ALL.filter((c) => Math.max(cr(outer, c), cr(inner, c)) < 3);
             const adjFails = ALL.filter((c) => cr(inner, c) < 3);
@@ -372,7 +372,7 @@ for (const [canvas, bg] of Object.entries(CANVASES)) {
 console.log("reference black/white", f2(cr("#000000", "#FFFFFF")), "#1A1A1A/white", f2(cr("#1A1A1A", "#FFFFFF")));
 console.log("accent vs white", f2(cr(ACCENTS.light, "#FFFFFF")), f2(cr(ACCENTS.dark, "#FFFFFF")), "accent vs black", f2(cr(ACCENTS.light, "#000000")), f2(cr(ACCENTS.dark, "#000000")));
 
-// ---- 2. unstyled greys ----
+// ---- 2. unstyled grays ----
 console.log("\n== 2. unstyled greys ==");
 const GREYS = ["#6366F1(today)", "#FFFFFF(edge today)", "#9E9E9E", "#8A8A8A", "#808080", "#767676", "#757575", "#707070", "#6B6B6B", "#666666", "#5A5A5A", "#A0A0A0", "#B0B0B0"];
 const cats37 = [...new Set(Object.entries(CATS).filter(([k]) => !k.includes("highlight")).flatMap(([, v]) => v).map((h) => h.toUpperCase()))];
@@ -400,7 +400,7 @@ for (const h of ["#0072B2", "#009E73", "#E69F00", "#FFD700", "#FF00FF", "#00E5FF
     const r = hueCheck(h);
     console.log(`${h}: light ${f2(r.l)} dark ${f2(r.d)} | min dE ${f2(r.minN)} | min CVD dE ${f2(r.minC)}`);
 }
-// exhaustive sRGB grid, step 17 (16 levels per channel = 4096 colours)
+// exhaustive sRGB grid, step 17 (16 levels per channel = 4096 colors)
 let found = 0, bestDE: [number, string] = [0, ""];
 const step = 17;
 for (let r = 0; r <= 255; r += step) for (let g = 0; g <= 255; g += step) for (let b = 0; b <= 255; b += step) {
@@ -670,7 +670,7 @@ import { PALETTE_DESCRIPTORS } from "../../src/catalog/palettes";
 const CANVASES = { light: "#f5f5f5", dark: "#1e1e1e" } as const;
 const allColours = [...new Set([...PALETTE_DESCRIPTORS.flatMap((p) => p.colors), OTHER_GROUP_COLOR].map((c) => c.toLowerCase()))];
 
-/** A band marks its node only if it has 3:1 against both neighbours. Bands inside to outside. */
+/** A band marks its node only if it has 3:1 against both neighbors. Bands inside to outside. */
 function outlined(fill: string, bands: readonly string[], canvas: string): boolean {
     const seq = [fill, ...bands, canvas];
     return bands.some((_, k) => contrast(seq[k + 1], seq[k]) >= 3 && contrast(seq[k + 1], seq[k + 2]) >= 3);
@@ -678,7 +678,7 @@ function outlined(fill: string, bands: readonly string[], canvas: string): boole
 
 describe("the selection ring", () => {
     for (const [name, canvas] of Object.entries(CANVASES)) {
-        // replace with the element's ring colours once they are exported
+        // replace with the element's ring colors once they are exported
         const bands = name === "light" ? ["#ffffff", "#000000"] : ["#000000", "#ffffff"];
         it(`stands apart from every shipped palette colour on the ${name} canvas`, () => {
             const failing = allColours.filter((c) => !outlined(c, bands, canvas));
@@ -725,11 +725,11 @@ describe("a highlight and the selection ring on the same node", () => {
 
 describe("a highlighted edge in a coloured edge set", () => {
     it("is not carried by edge.width alone", () => {
-        // documents the known failure: a width-only highlight is unseen on every edge colour under
+        // documents the known failure: a width-only highlight is unseen on every edge color under
         // 3:1 against the canvas (58 on light, 32 on dark), so the highlight must be a casing
     });
     it("is not a recolour that lands within 15 (OKLab x100) of a shipped colour", () => {
-        // fails today: the default highlight #0072B2 is within 15 of 11 shipped colours
+        // fails today: the default highlight #0072B2 is within 15 of 11 shipped colors
     });
 });
 ```

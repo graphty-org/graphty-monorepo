@@ -2213,7 +2213,7 @@ export class NodeMesh {
                 // flat: whatever the scene's lighting asks of a node material.
                 lightNodeMaterial(mat, sceneLighting(scene));
 
-                // THE COLOUR ABOVE IS USUALLY NEUTRAL WHITE, because nodes that differ only in
+                // THE COLOR ABOVE IS USUALLY NEUTRAL WHITE, because nodes that differ only in
                 // color share this material and carry their own color in a per-instance buffer
                 // instead. Babylon multiplies that buffer in after it clamps the light term, which
                 // flattens every surface lit past four fifths into one patch of unshaded color --

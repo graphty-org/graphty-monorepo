@@ -72,6 +72,33 @@ test("the openings sell understanding, not the shape of a network", () => {
     assert.match(titles, /hiding/);
 });
 
+// The owner's asks for the main video (2026-11-27, 2026-11-29): 3 to 5 minutes; a first chapter that teaches the
+// basics, running a layout, an algorithm and a style, not only opening files; notes, voice and graph databases shown;
+// and chapter subtitles that say what a viewer gets from graphty, not which part of the screen a feature sits in.
+const main = cuts.find((c) => c.file === "main-chapters.json");
+const clipsOf = (section) => section.items.filter((i) => i.clip).map((i) => i.clip);
+
+test("the main video runs 3 to 5 minutes once its intro of about half a minute is joined in front", () => {
+    const parts = main.sections.flatMap((s) => s.items);
+    const seconds = parts.reduce((t, i) => t + (i.seconds ?? 3), 0) - ((parts.length - 1) * main.crossfadeMs) / 1000;
+    assert.ok(seconds + 30 >= 180 && seconds + 30 <= 300, `${seconds.toFixed(1)} s of chapters`);
+});
+
+test("the first chapter opens a network and runs a layout, an algorithm and a style on it", () => {
+    const first = clipsOf(main.sections[0]);
+    for (const clip of ["basics-open-sample", "basics-circle", "basics-communities", "basics-bigger"])
+        assert.ok(first.includes(clip), `chapter 1 lacks ${clip}: ${first.join(", ")}`);
+    for (const id of first) assert.ok(clipOf(id), `no clip has id ${id}`);
+    const opens = first.filter((id) => /open|import|drop|load/.test(id));
+    assert.ok(opens.length <= 2, `chapter 1 spends itself on ways to open a file: ${opens.join(", ")}`);
+});
+
+test("the video shows notes, voice input and a graph database", () => {
+    const all = main.sections.flatMap(clipsOf);
+    for (const clip of ["advanced-notes", "advanced-say-and-point", "data-graph-query", "data-expand-node"])
+        assert.ok(all.includes(clip), `the cut lacks ${clip}`);
+});
+
 test("the main video follows the owner's chapter outline (2026-11-26), with no developer, privacy or accessibility chapter", () => {
     const main = cuts.find((c) => c.file === "main-chapters.json");
     const chapters = main.sections.filter((s) => s.name);

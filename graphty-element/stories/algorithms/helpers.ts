@@ -11,6 +11,7 @@ import {
     assertDrawnVariety,
     assertEdgeVariety,
     assertGraphLoaded,
+    assertGroupsDrawnDifferently,
     type Drawn,
     drawn,
     holds,
@@ -117,6 +118,11 @@ interface AlgorithmStoryExpectations {
      * the palette, so groups N apart share a color.
      */
     readonly overflow?: "wrap";
+    /**
+     * The exact grouping a community story must draw: every node in one group shares one color
+     * and no two groups share one. Name every node, so a group that splits or merges fails.
+     */
+    readonly groups?: Readonly<Record<string, readonly string[]>>;
     /** The algorithm's options, such as the seed a randomized method needs to draw the same picture every time. */
     readonly params?: Readonly<Record<string, unknown>>;
 }
@@ -217,6 +223,16 @@ export const createAlgorithmStory = (
                 );
             }
 
+            if (asked.groups !== undefined) {
+                const named = Object.values(asked.groups).flat().length;
+
+                await holds(
+                    named === scene.nodes.length,
+                    `${algorithmId}: the story names ${String(named)} grouped nodes and drew ${String(scene.nodes.length)}`,
+                );
+                await assertGroupsDrawnDifferently(scene, "hex", asked.groups);
+            }
+
             if (asked.edgeVariety !== undefined) {
                 await assertEdgeVariety(scene, asked.edgeVariety);
             }
@@ -285,7 +301,7 @@ export async function assertSizedBy(
  * @param algorithm - The catalog key of the run, such as "degree".
  * @param palette - The palette id the story asked for.
  */
-export async function assertPaintedFrom(scene: Drawn, algorithm: string, palette: string): Promise<void> {
+async function assertPaintedFrom(scene: Drawn, algorithm: string, palette: string): Promise<void> {
     const colors = paletteDescriptor(palette)?.colors ?? [];
     const run = scene.session.runs
         .list()
@@ -308,7 +324,7 @@ export async function assertPaintedFrom(scene: Drawn, algorithm: string, palette
  * @param scene - What the story drew.
  * @param palette - The palette id the story asked for.
  */
-export async function assertWrappedFrom(scene: Drawn, palette: string): Promise<void> {
+async function assertWrappedFrom(scene: Drawn, palette: string): Promise<void> {
     const colors = (paletteDescriptor(palette)?.colors ?? []).map((color) => color.toLowerCase());
     // A 1.x key such as "scc" starts the catalog algorithm it now names ("components"), so the run
     // is found by the group it published rather than by its key.

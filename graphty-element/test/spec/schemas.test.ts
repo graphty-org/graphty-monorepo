@@ -880,6 +880,7 @@ describe("the built-ins registry", () => {
         skyboxProjections: settingChoices("background"),
         timelineHiddenLooks: settingChoices("timelineHiddenLook"),
         runPlacements: settingChoices("runPlacement"),
+        overflowPolicies: settingChoices("data.algorithms"),
         framingExtents: settingChoices("framing"),
         formats: KNOWN_FORMAT_IDS.filter((id) => id !== "graphty"),
         dtypes: FILE_DTYPES,

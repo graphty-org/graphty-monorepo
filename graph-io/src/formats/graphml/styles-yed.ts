@@ -1384,10 +1384,12 @@ function hasStoredBox(label: unknown): boolean {
  * @param put - receives the values
  */
 function readLabelBoxSize(label: unknown, position: string | null, put: PutValue): void {
-    if (!hasStoredBox(label)) {
+    const policy = treeAttr(label, "autoSizePolicy");
+    // a header band sized to its node's width says so by its policy, stored width or not (graphml-synthetic-nodes "Nested group")
+    if (!hasStoredBox(label) && !yedLabelFillsNodeWidth(policy)) {
         return;
     }
-    put("labelBox", yedLabelBox(treeAttr(label, "autoSizePolicy"), position));
+    put("labelBox", yedLabelBox(policy, position));
     put("labelTextAlign", treeAttr(label, "alignment") ?? null);
 }
 

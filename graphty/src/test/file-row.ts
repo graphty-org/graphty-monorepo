@@ -14,9 +14,10 @@ import { waitFor } from "./test-utils";
  * lets go of it there.
  * @param field - the row's address field.
  * @param file - the file's path on disk.
+ * @param whileHeld - more checks of what the page shows while the file is held over the row.
  * @returns the words the row showed while the file was held over it.
  */
-export async function dropOnFileRow(field: HTMLInputElement, file: string): Promise<string> {
+export async function dropOnFileRow(field: HTMLInputElement, file: string, whileHeld?: () => void): Promise<string> {
     const row = field.closest(".cm-file-source");
     assert.isNotNull(row, "the field is in a file source");
     assert.strictEqual(row?.getAttribute("data-variant"), "row", "drawn as a row");
@@ -45,6 +46,7 @@ export async function dropOnFileRow(field: HTMLInputElement, file: string): Prom
     assert.isAbove(box.width * box.height, 0, "the drop cue is drawn");
     const words = cue.textContent.trim();
     assert.match(words, /drop/i);
+    whileHeld?.();
     await dropFileOn(field, file);
     return words;
 }

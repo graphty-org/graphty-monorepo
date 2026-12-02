@@ -738,9 +738,12 @@ describe("the Load custom model dialog, on the real element", () => {
         assert.isNull(empty.querySelector("svg, canvas"), "and draws nothing");
 
         // A model file brought in from the desktop over the address row: the row says what a drop
-        // does, and letting go there loads it.
+        // does, the whole dialog is lit as the drop target, and letting go there loads it.
         const body = within(dialog).getByTestId("custom-model");
-        assert.strictEqual(await dropOnFileRow(address, POLICE_FILE), "Drop to load model");
+        const words = await dropOnFileRow(address, POLICE_FILE, () => {
+            assert.equal(body.dataset.over, "true", "the whole dialog is lit as the drop target");
+        });
+        assert.strictEqual(words, "Drop to load model");
         // police.glb is loaded: it asks for its picture.
         await within(dialog).findByRole("group", { name: "colormap.png" });
         assert.isUndefined(body.dataset.over, "the dialog is no longer lit");

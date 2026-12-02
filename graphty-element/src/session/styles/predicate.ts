@@ -2124,7 +2124,7 @@ export function idsPredicate(columns: ElementColumns, ids: ReadonlySet<EdgeId | 
             code: "E_UNSUPPORTED",
             message:
                 'This session cannot evaluate an "ids" selector, because it cannot say which id sits at which ' +
-                "row. Painting the layer anyway would colour elements it never named.",
+                "row. Painting the layer anyway would color elements it never named.",
             source: "style",
             details: { match: "ids" },
         });

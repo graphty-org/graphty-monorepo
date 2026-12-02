@@ -44,7 +44,7 @@ export default {
         { label: "Animation" },
         { label: "More...", note: "wireframe, flat" },
         "-",
-        { head: "EDGES + lists: Colour, Opacity, Width, Pattern, Curve, Arrows, Animation, Label" },
+        { head: "EDGES + lists: Color, Opacity, Width, Pattern, Curve, Arrows, Animation, Label" },
       ]),
   }],
   inspector: {
@@ -62,6 +62,6 @@ export default {
   },
   caption: {
     title: "Screen 92: the NODES and EDGES channel menus, and a Shape block.",
-    text: "Screen 7's Conference grouping on its Style tab. The NODES \"+\" menu is drawn beside the section, tagged as the moment before, with Shape highlighted. Look at: every channel a node can take (Colour greyed because this object already writes it; Opacity, Size, Shape, Outline, Glow, Label, Tooltip, Marker, Animation, More... for wireframe and flat), and the EDGES \"+\" list as its footnote; the Colour block collapsed to its header and the new Shape block open: one row per conference with its mesh (the element's 25 node shapes), \"and 3 more\", Other and Overflow. The canvas draws each of the five conferences in its shape (flat silhouettes of the meshes) and the legend adds the shape beside each swatch.",
+    text: "Screen 7's Conference grouping on its Style tab. The NODES \"+\" menu is drawn beside the section, tagged as the moment before, with Shape highlighted. Look at: every channel a node can take (Color grayed because this object already writes it; Opacity, Size, Shape, Outline, Glow, Label, Tooltip, Marker, Animation, More... for wireframe and flat), and the EDGES \"+\" list as its footnote; the Color block collapsed to its header and the new Shape block open: one row per conference with its mesh (the element's 25 node shapes), \"and 3 more\", Other and Overflow. The canvas draws each of the five conferences in its shape (flat silhouettes of the meshes) and the legend adds the shape beside each swatch.",
   },
 };

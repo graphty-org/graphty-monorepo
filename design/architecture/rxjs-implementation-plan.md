@@ -972,7 +972,7 @@ test("layout operations are cancelled when new data or layout arrives", async ()
 
     await delay(200);
 
-    // Verify force was cancelled and circular completed
+    // Verify force was canceled and circular completed
     assert.equal(layoutsCompleted.length, 1);
     assert.equal(layoutsCompleted[0], "circular");
     assert.equal(forceLayoutCancelled, true);
@@ -1009,7 +1009,7 @@ test("new data cancels in-progress layout", async () => {
 
     await delay(200);
 
-    // Verify first layout was cancelled
+    // Verify first layout was canceled
     assert.equal(layoutCancelled, true, "First layout should have been cancelled");
 });
 ```
@@ -1103,7 +1103,7 @@ test("obsolescence cancels running operations", async () => {
     await delay(100);
 
     assert.equal(dataCompleted, true);
-    assert.equal(layoutCompleted, false); // Cancelled
+    assert.equal(layoutCompleted, false); // Canceled
 });
 ```
 

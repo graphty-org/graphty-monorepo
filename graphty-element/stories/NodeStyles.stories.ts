@@ -319,7 +319,7 @@ export const Halo: Story = {
         );
         await holds(
             halos.get("teal")?.name.toLowerCase().includes("#00bcd4") === true,
-            "Styles/Node Halo: one highlight is drawn in the layer's own colour",
+            "Styles/Node Halo: one highlight is drawn in the layer's own color",
         );
         await assertDistinctPicture(scene, "Styles/Node");
     },

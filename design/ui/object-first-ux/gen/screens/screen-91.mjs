@@ -68,7 +68,7 @@ export default {
     width: 220,
     rows: menuItems([
       { label: "Width by", chosen: true },
-      { label: "Colour by" },
+      { label: "Color by" },
       { label: "Opacity by" },
       { label: "Label by" },
       { label: "Filter by..." },
@@ -100,6 +100,6 @@ export default {
   status: { counts: { nodes: 1204, edges: 5830 }, mask: { text: "2019-03 to 2019-05: 412 of 1,204" }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 91: edge width by an edge column.",
-    text: "The table's Edges tab is open; the \"size\" column's menu is drawn over its header, tagged as the moment before, with \"Width by\" highlighted. Look at: the edge verbs (Width by, Colour by, Opacity by, Label by, Filter by, Set as weight; Set as time greyed with its reason); the result, a new edge Measure \"size\" in the tree with a line chip, also heading the table column; its Style tab with the NODES section empty and EDGES > Width open (scale by order of magnitude, values 1 to 2,400 KB, widths 0.4 to 4 px, the missing width, a three-step width legend) and Colour collapsed; every edge on the canvas drawn by its size. The legend card's width block keys three widths with their values.",
+    text: "The table's Edges tab is open; the \"size\" column's menu is drawn over its header, tagged as the moment before, with \"Width by\" highlighted. Look at: the edge verbs (Width by, Color by, Opacity by, Label by, Filter by, Set as weight; Set as time grayed with its reason); the result, a new edge Measure \"size\" in the tree with a line chip, also heading the table column; its Style tab with the NODES section empty and EDGES > Width open (scale by order of magnitude, values 1 to 2,400 KB, widths 0.4 to 4 px, the missing width, a three-step width legend) and Color collapsed; every edge on the canvas drawn by its size. The legend card's width block keys three widths with their values.",
   },
 };

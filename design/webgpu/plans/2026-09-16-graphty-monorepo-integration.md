@@ -292,7 +292,7 @@ Every later task of Phases M1-M3 runs in this worktree; `WT` below means `/home/
 #
 # Land @graphty/webgpu-graph-algorithms in graphty-monorepo with its git history.
 #
-# Modelled on tools/commit-graph-format-landing.sh (the graph-format landing): the same
+# Modeled on tools/commit-graph-format-landing.sh (the graph-format landing): the same
 # narrowed core.hooksPath (commitlint runs, Commitizen's tty wizard does not), the same
 # "every changed path is claimed by exactly one step" guard, the same --dry-run. It differs
 # in that the package arrives through a history merge, so the FIRST commit on the landing
@@ -1732,7 +1732,7 @@ The staging `gpu.yml` with the three changes of design 12.5 (paths without `pack
 name: GPU
 on:
     # push and the nightly schedule are OFF until the hosted gpu-linux-t4 runner exists (design 12.4, an owner item;
-    # integration plan Phase M4): a job whose runner does not exist queues for 24 h and is then cancelled, on every
+    # integration plan Phase M4): a job whose runner does not exist queues for 24 h and is then canceled, on every
     # push. Restore both lines when the runner is registered and the monorepo is in runner group `gpu`:
     #   push: { branches: [master] }
     #   schedule: [{ cron: "17 6 * * *" }]          # nightly

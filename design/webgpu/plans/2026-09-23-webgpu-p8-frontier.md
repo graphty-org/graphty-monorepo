@@ -287,7 +287,7 @@ export interface GpuBellmanFordResult extends GpuSsspResult {
 breadthFirstSearch(ctx, s, source, options?: BfsOptions & GpuRunOptions): Promise<GpuBfsResult>     // BfsOptions = { maxDepth?: number }
 sssp(ctx, s, source, options?: SsspOptions & GpuRunOptions): Promise<GpuSsspResult>                  // SsspOptions = { cutoff?: number, weights?: NumericVector }
 bellmanFord(ctx, s, source, options?: SsspOptions & GpuRunOptions): Promise<GpuBellmanFordResult>
-closenessCentrality(ctx, s, options?: HitsOptionsLike & GpuRunOptions): Promise<GpuScoresResult>     // HitsOptionsLike = { maxIterations?, tolerance?, weighted? }; only weighted is honoured, the other two are E_UNSUPPORTED when defined (PD-25)
+closenessCentrality(ctx, s, options?: HitsOptionsLike & GpuRunOptions): Promise<GpuScoresResult>     // HitsOptionsLike = { maxIterations?, tolerance?, weighted? }; only weighted is honored, the other two are E_UNSUPPORTED when defined (PD-25)
 ```
 
 What each option means on the device: `maxDepth` is the level cap, exactly the CPU port's -- a node at depth `maxDepth` is reached and not expanded (`algorithms/src/indexed/bfs.ts` line 43), so `visitedCount` includes it; `cutoff` is the CPU port's `dv <= cutoff` guard on every relaxation (`dijkstra.ts` line 121), so a node whose shortest distance exceeds it is unreached; `weights` is a per-ARC vector `arcCount` long that REPLACES the snapshot's column for this run (narrowed to `Float32Array` on the host when it is not one already, the way `personalizedPageRank` narrows an f64 vector -- `NumericVector` admits `U32` and `I32` too, and a value above 2^24 in either is rounded to the nearest f32 silently, the package-wide f32 caveat, said in the driver's JSDoc beside the narrowing rather than refused) and is scanned once on the host for the routing flags the snapshot's own column carries in `s.flags`; `weighted` on closeness is PD-25's, and PD-25 refuses `maxIterations` / `tolerance` when they are defined. `GpuRunOptions.dest` is `depth` for BFS, `dist` for SSSP and Bellman-Ford, `scores` for closeness.
@@ -1323,7 +1323,7 @@ fn bfs_bottom_up(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocatio
         v = sweepIn[i];
         if (atomicLoad(&depth[v]) == INVALID_INDEX) {                // a stale entry, claimed since the rebuild, is skipped
             let end = min(rowPtr[v + 1u], P.arcEnd);
-            for (var a = max(rowPtr[v], P.arcBase); a < end; a = a + 1u) {   // in-neighbours through the reverse core
+            for (var a = max(rowPtr[v], P.arcBase); a < end; a = a + 1u) {   // in-neighbors through the reverse core
                 reads = reads + 1u;
                 let u = colIdx[a - P.arcBase];
                 if (mask_bit(sweepIn[P.bitsBase + (u >> 5u)], u)) { won = 1u; break; }   // the early exit: a real break, never a flag

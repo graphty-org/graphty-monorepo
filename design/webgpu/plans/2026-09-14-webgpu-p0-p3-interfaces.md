@@ -1346,7 +1346,7 @@ export const MAX_1D_ITEMS = MAX_WORKGROUPS_PER_DIM * WORKGROUP_SIZE;
 export const U32_MAX = 0xffffffff;
 /** Arc-window boundaries are multiples of 64 arcs = 256 bytes (design 10.6). */
 export const ARC_WINDOW_ALIGN = 64;
-/** Storage-binding offset alignment the package always honours (spec 2.6): the graph-format arena is 256-aligned. */
+/** Storage-binding offset alignment the package always honors (spec 2.6): the graph-format arena is 256-aligned. */
 export const STORAGE_ALIGN = 256;
 /** Stride of one UniformRing slot: minUniformBufferOffsetAlignment is 256 on every runtime the package targets (spec 5.3). */
 export const UNIFORM_SLOT_BYTES = 256;
@@ -1932,7 +1932,7 @@ export function formatCompilationInfo(info: GPUCompilationInfo, preludeLines: nu
 /** Creates buffers, wrapping sizes >= OOM_SCOPE_THRESHOLD_BYTES in an "out-of-memory" scope whose pop is collected; `check()` surfaces the first OOM (spec 4.4, 5.7). Owned by the context, shared by the residency and the pool. */
 export class AllocationTracker {
     constructor(device: GPUDevice, thresholdBytes?: number | undefined);
-    /** createBuffer with the scope rule; every buffer is labelled. */
+    /** createBuffer with the scope rule; every buffer is labeled. */
     createBuffer(descriptor: GPUBufferDescriptor): GPUBuffer;
     /** Destroys a buffer created here and decrements `resident`. */
     destroy(buffer: GPUBuffer): void;
@@ -2210,7 +2210,7 @@ export class GraphResidency {
         allocator: AllocationTracker,
         options: { readonly warnUnreleasedSnapshots: number; readonly warn?: ((message: string) => void) | undefined },
     );
-    /** Uploads (or finds) the core; `need` defaults to ["rowPtr", "colIdx", "weights"]; cold segments on demand (spec 4.2). Never materialises an identity permutation. */
+    /** Uploads (or finds) the core; `need` defaults to ["rowPtr", "colIdx", "weights"]; cold segments on demand (spec 4.2). Never materializes an identity permutation. */
     core(s: GraphSnapshot, need?: readonly CoreArrayName[] | undefined): CoreBinding;
     /** Uploads (or finds) a view; P1-P3 support outDegree / inDegree / degreeOrder / reverseDegreeOrder; the others -> E_UNSUPPORTED until P7. packViews is accepted and ignored until P7. */
     view(
@@ -2553,7 +2553,7 @@ export class Kernel {
     readonly layouts: readonly GPUBindGroupLayout[];
     readonly workgroupSize: number;
     readonly entryPoint: string;
-    /** Creates (or reuses, keyed by every buffer identity + offset + size) the bind groups, each labelled `<spec.id>/<group>`; a missing or extra name is E_INVALID_ARGUMENT; two bindings of one call whose ranges intersect on one buffer while either slot is `storage` (read_write) is E_INVALID_ARGUMENT { argument: "aliasing" } (the host-side mirror of WebGPU's writable buffer-binding-aliasing rule, 3.10.1, so the failure is synchronous and labelled). CONTRACT DECISION: bind() is synchronous, so a createBindGroup validation error (a wrong-size uniform binding, a usage mismatch) is NOT thrown here -- it reaches the pending-error slot as E_VALIDATION { label: "<spec.id>/<group>" } and is thrown by the batch's readback (Dawn-node) or the next assertReady() (browser), spec 5.7. An empty bind group is created for every empty layout index so setBindGroup is called for 0..maxGroup. */
+    /** Creates (or reuses, keyed by every buffer identity + offset + size) the bind groups, each labeled `<spec.id>/<group>`; a missing or extra name is E_INVALID_ARGUMENT; two bindings of one call whose ranges intersect on one buffer while either slot is `storage` (read_write) is E_INVALID_ARGUMENT { argument: "aliasing" } (the host-side mirror of WebGPU's writable buffer-binding-aliasing rule, 3.10.1, so the failure is synchronous and labeled). CONTRACT DECISION: bind() is synchronous, so a createBindGroup validation error (a wrong-size uniform binding, a usage mismatch) is NOT thrown here -- it reaches the pending-error slot as E_VALIDATION { label: "<spec.id>/<group>" } and is thrown by the batch's readback (Dawn-node) or the next assertReady() (browser), spec 5.7. An empty bind group is created for every empty layout index so setBindGroup is called for 0..maxGroup. */
     bind(resources: KernelBindings): BoundKernel;
     /** setPipeline + setBindGroup for every group (dynamic offsets in dynamicGroups order) + dispatchWorkgroups(plan.x, plan.y, 1); a plan with x === 0 records nothing (spec 5.6). */
     dispatch(
@@ -2696,7 +2696,7 @@ export class Profiler {
     constructor(device: GPUDevice, enabled: boolean, quantised: boolean, slots?: number | undefined);
     /** True when the feature was granted and a query set exists. */
     readonly enabled: boolean;
-    /** True in browsers (100 us quantisation), false under Dawn-node (spec 2.6). */
+    /** True in browsers (100 us quantization), false under Dawn-node (spec 2.6). */
     readonly quantised: boolean;
     /** The timestampWrites descriptor for a new pass, or undefined when disabled / out of slots. */
     beginPass(label: string): GPUComputePassTimestampWrites | undefined;
@@ -3130,7 +3130,7 @@ export interface ModelInputs {
     readonly mass: F32;
     readonly weights: ResolvedWeights;
 }
-/** Spec 7.19 ForceModel (kind, buffers, overrides, paramsFor, recordIteration, onLoad, onReheat, onSetParams, readStats) with SEVEN additions (CONTRACT DECISION, each with its reason): `stages` (the kernel stage names for debugRunStages / inspect, spec 11.9 item 2); `params` (the model's uniform block, which must declare the shared field names n, dim, flags, iterationIndex, seed, scale, center, settleThreshold, so the simulation can write them); `state` and `trace` (the model's generated Fa2State / Fa2Trace blocks, so the simulation allocates, initialises and decodes the state buffer through the model's own layouts, D20); `specs` (the module specs of an override set, for warm() and the compile matrix); `bind` (the model compiles and binds after load(), when the buffers exist); `inputs` (mass and weight resolution need the model's option names -- nodeMass / weight are ForceAtlas2Options, not CommonLayoutOptions -- so the simulation calls it at load() and derives USE_PERM / HAS_WEIGHTS from ModelResources, 3.10); and the optional `upTo` argument of `recordIteration` (truncates the sequence after a stage, for debugRunStages / inspect). */
+/** Spec 7.19 ForceModel (kind, buffers, overrides, paramsFor, recordIteration, onLoad, onReheat, onSetParams, readStats) with SEVEN additions (CONTRACT DECISION, each with its reason): `stages` (the kernel stage names for debugRunStages / inspect, spec 11.9 item 2); `params` (the model's uniform block, which must declare the shared field names n, dim, flags, iterationIndex, seed, scale, center, settleThreshold, so the simulation can write them); `state` and `trace` (the model's generated Fa2State / Fa2Trace blocks, so the simulation allocates, initializes and decodes the state buffer through the model's own layouts, D20); `specs` (the module specs of an override set, for warm() and the compile matrix); `bind` (the model compiles and binds after load(), when the buffers exist); `inputs` (mass and weight resolution need the model's option names -- nodeMass / weight are ForceAtlas2Options, not CommonLayoutOptions -- so the simulation calls it at load() and derives USE_PERM / HAS_WEIGHTS from ModelResources, 3.10); and the optional `upTo` argument of `recordIteration` (truncates the sequence after a stage, for debugRunStages / inspect). */
 export interface ForceModel<Options, Stats extends LayoutStatsBase> {
     readonly kind: "forceatlas2" | "fruchtermanReingold" | "springElectrical";
     readonly stages: readonly string[];
@@ -3807,7 +3807,7 @@ fn segmented_reduce(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invoca
     let a1 = min(rowPtr[i + 1u], P.arcEnd);
     var acc = identity();
     for (var arc = a0; arc < a1; arc = arc + 1u) {
-        let nbr = colIdx[arc - P.arcBase];               // the neighbour index (`target` is a WGSL reserved word)
+        let nbr = colIdx[arc - P.arcBase];               // the neighbor index (`target` is a WGSL reserved word)
         var weight = 1.0;
         if (HAS_WEIGHTS) { weight = weights[arc - P.arcBase]; }
         var v = 0.0;

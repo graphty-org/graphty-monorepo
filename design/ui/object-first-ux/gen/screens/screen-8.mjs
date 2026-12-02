@@ -82,12 +82,12 @@ export default {
       { type: "swatchHex", label: "Colour", color: PURPLE, hex: "7B3294", opacity: "100", actions: ["eye", "minus"] },
       { type: "number", label: "Width", fields: [{ value: "3" }], actions: ["eye", "minus"] },
       { type: "select", label: "Pattern", value: "Dash", actions: ["eye", "minus"] },
-      { type: "note", text: "Shares 1 edge with Path: 1 -> 34; this path wins Colour, Width and Pattern on it" },
+      { type: "note", text: "Shares 1 edge with Path: 1 -> 34; this path wins Color, Width and Pattern on it" },
     ],
   },
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", selection: "6 selected", zoom: "100%" },
   caption: {
     title: "Screen 8 of 15: two Paths layered as edge styles, with the legend.",
-    text: "Look at: two Path rows in the tree at once (the path icon, the edge count an edge Set carries, a line chip each; the summary row has both counts), each an edge style layer; every node keeps its community colour because a path outlines rather than fills; route 1 -> 34 is 5 px solid magenta with arrowheads that stop at the node's edge, route 12 -> 30 is 3 px dashed purple with the gold selection halo; on the shared edge 3-33 the higher row wins Colour, Width and Pattern while the lower row's arrowhead still shows (drawn purple here to make the per-channel rule visible); nodes 1, 3 and 33 carry both rings, purple outside; the legend lists Communities then a Paths block with both line swatches; the Style tab has NODES (Outline 2 px) and EDGES (Colour, Width, Pattern, each with eye and minus) and a wrapped note about the shared edge.",
+    text: "Look at: two Path rows in the tree at once (the path icon, the edge count an edge Set carries, a line chip each; the summary row has both counts), each an edge style layer; every node keeps its community color because a path outlines rather than fills; route 1 -> 34 is 5 px solid magenta with arrowheads that stop at the node's edge, route 12 -> 30 is 3 px dashed purple with the gold selection halo; on the shared edge 3-33 the higher row wins Color, Width and Pattern while the lower row's arrowhead still shows (drawn purple here to make the per-channel rule visible); nodes 1, 3 and 33 carry both rings, purple outside; the legend lists Communities then a Paths block with both line swatches; the Style tab has NODES (Outline 2 px) and EDGES (Color, Width, Pattern, each with eye and minus) and a wrapped note about the shared edge.",
   },
 };

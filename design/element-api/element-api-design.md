@@ -386,12 +386,12 @@ type KnownAlgorithm =
     | "prim"
     | "bipartite-matching"
     | "link-prediction";
-// KnownAlgorithm is generated from the built-in catalogue at build time; the list above is
+// KnownAlgorithm is generated from the built-in catalog at build time; the list above is
 // the 2.0 built-in set. A plugin name type-checks through the (string & {}) arm below.
 // Four members are NOT registered in 1.10.0 and are implementation work for 2.0, not API
 // work: all-paths and clustering-coefficient are new algorithms; k-core and link-prediction
 // are wrappers over @graphty/algorithms, which already implements both. They are listed
-// because the catalogue is generated from what actually ships: if one slips it leaves the
+// because the catalog is generated from what actually ships: if one slips it leaves the
 // union, and catalog.algorithms() stays honest either way.
 type AlgorithmKey = KnownAlgorithm | (string & {});
 type LayoutId =
@@ -865,7 +865,7 @@ change.
 #### 4.2.4 Worked example: Compare, and a session in Node
 
 ```js
-// Synchronised Compare: two views of one dataset, one picture, two cameras.
+// Synchronized Compare: two views of one dataset, one picture, two cameras.
 import { createGraphSession } from "@graphty/graphty-element/session";
 const session = createGraphSession();
 await session.data.import({ url: "network.json" });
@@ -918,7 +918,7 @@ instead of sharing a core:
 import { createComparison } from "@graphty/graphty-element/session";
 const cmp = createComparison({ a: sessionA, b: sessionB, match: { on: "id" } });
 cmp.copyPositions("a", "b"); // matched nodes take A's positions
-cmp.settleUnmatched("b"); // a short force pass pinned to matched neighbours
+cmp.settleUnmatched("b"); // a short force pass pinned to matched neighbors
 await cmp.delta("degree"); // writes the difference as a computed attribute on both
 cmp.onlyIn("a"); // ids present on one side only
 ```
@@ -1229,7 +1229,7 @@ interface DataApi {
     nodeIds(scope?: Scope): Promise<readonly NodeId[]>;
     edgeIds(scope?: Scope): Promise<readonly EdgeId[]>;
     neighbors(id: NodeId, o?: NeighborOptions): Promise<NeighborPage>;
-    /** The synchronous, allocation-free form an interaction needs: neighbour highlighting on
+    /** The synchronous, allocation-free form an interaction needs: neighbor highlighting on
      *  hover cannot await a page of 100. Indices into the session's node order. */
     neighborIndices(id: NodeId, o?: { direction?: "in" | "out" | "both" }): Uint32Array;
     attributes(): readonly AttributeDescriptor[];
@@ -1531,8 +1531,8 @@ interface StartOptions extends RunOptions {
     sample?: number; // sample size for an approximable algorithm
 }
 
-// true / omitted: the derived colour suggestion. false: nothing.
-// { size: true | [min, max] }: the colour suggestion PLUS a node.size encoding of the same field
+// true / omitted: the derived color suggestion. false: nothing.
+// { size: true | [min, max] }: the color suggestion PLUS a node.size encoding of the same field
 // for a "node-metric" run, or an edge.width encoding for an "edge-metric" run (ignored, without an
 // error, for any other shape). size: true is the range [1, 3] on nodes -- 1 is the default node
 // size, so the lowest node is unchanged -- and the default edge width to twice it on edges.
@@ -1890,7 +1890,7 @@ type SelectionTarget =
 
 interface SelectionApi {
     /** Frozen and IDENTITY-STABLE: the same array object until the contents change, so
-     *  `prev === next` is a valid staleness test and a read costs nothing. Materialised lazily
+     *  `prev === next` is a valid staleness test and a read costs nothing. Materialized lazily
      *  from the mask below; a consumer that only needs membership should not touch it. */
     readonly nodes: readonly NodeId[];
     readonly edges: readonly EdgeId[];
@@ -1960,7 +1960,7 @@ interface VisibilityApi {
     nodeMask(): Uint8Array;
     edgeMask(): Uint8Array;
     isVisible(id: NodeId | EdgeId): boolean;
-    /** Lazy materialisations of the masks, for a consumer that wants to iterate ids. Frozen and
+    /** Lazy materializations of the masks, for a consumer that wants to iterate ids. Frozen and
      *  identity-stable; not the boundary type, because a set of every visible id is unbounded. */
     readonly nodes: ReadonlySet<NodeId>;
     readonly edges: ReadonlySet<EdgeId>;
@@ -2320,7 +2320,7 @@ interface EncodingSpec {
     range?: Binding["range"]; // a numeric channel's output, e.g. [1, 5] for a size
     missing?: Binding["missing"];
     reverse?: boolean;
-    overflow?: "other" | "shape" | "extend"; // DEFAULT "other" for a categorical colour with no
+    overflow?: "other" | "shape" | "extend"; // DEFAULT "other" for a categorical color with no
     // palette named; see the overflow rule above
     name?: string;
 }
@@ -3163,7 +3163,7 @@ const receipt = await s.data.apply({
     into: "acct:17",
     policy: { attributes: "keep-first", edges: "sum-weights", dropSelfLoops: true },
 });
-undoStack.push(receipt.inverse); // a Command; serialises, replays, exports
+undoStack.push(receipt.inverse); // a Command; serializes, replays, exports
 // later in the session
 await s.run(undoStack.pop());
 
@@ -4771,7 +4771,7 @@ interface HighlightSpec {
     set?: StaticStyle;
 }
 type ChannelValue = string | number | boolean | LabelStyle | Rgba;
-/** Pre-parsed colour. The repaint reads this; the string form is for authoring and export.
+/** Pre-parsed color. The repaint reads this; the string form is for authoring and export.
  *  Components are 0..255, alpha 0..1. Parsing a hex string per element is a repaint cost the
  *  encoding already knows how to avoid (4.6.1a rule 6). */
 type Rgba = { r: number; g: number; b: number; a: number };
@@ -4830,7 +4830,7 @@ interface BindingReport {
     readonly needsRerun?: readonly { what: string; estimateSeconds: number }[];
 }
 
-// --- catalogue descriptors (all plain JSON) --------------------------------------
+// --- catalog descriptors (all plain JSON) --------------------------------------
 interface OptionDescriptor {
     name: string;
     plainName: string;

@@ -174,56 +174,56 @@ const LABEL_RESIDUE: Readonly<Record<string, string>> = {
     textOutline:
         "The outline switch follows the outline COLOUR: writing `outline` in the label " +
         "vocabulary turns it on, and omitting it leaves it off. A switch of its own would let a " +
-        "layer ask for an outline with no colour, which draws nothing.",
+        "layer ask for an outline with no color, which draws nothing.",
     textOutlineJoin:
         "How the corners of a letter's outline are mitred. The vocabulary publishes the outline's " +
-        "colour and its width, which are what a reader can see at any size a graph is read at.",
+        "color and its width, which are what a reader can see at any size a graph is read at.",
     textPath:
         "The data column a label's words are read from. That is what binding the channel that " +
         'carries those words to a path already does -- `{by: "data.name"}" -- so a second ' +
         "route would be two spellings of one thing, and the two could disagree.",
     "backgroundColor.colorType":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.value":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.colors":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.direction":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.stops":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.centerX":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.centerY":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.radius":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`. A " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`. A " +
         "gradient panel is reached through `gradient`, `gradientType`, `gradientColors` and " +
         "`gradientDirection`, which is the pair of fields the renderer actually draws a gradient " +
-        "from; this object form of the colour is the older of two ways to say it.",
+        "from; this object form of the color is the older of two ways to say it.",
     "backgroundColor.opacity":
-        "The panel behind a label takes a plain colour from the vocabulary's `background`, which " +
+        "The panel behind a label takes a plain color from the vocabulary's `background`, which " +
         "carries its own alpha when it is written as `#rrggbbaa`.",
 };
 
@@ -285,8 +285,8 @@ export const UNREACHABLE_STYLE_FIELDS: readonly UnreachableStyleField[] = [
     },
     {
         reason:
-            "Pinned to a neutral white by the paint path: one material per colour would be one " +
-            "source mesh per colour, so the colour a reader sees is written into the node's own " +
+            "Pinned to a neutral white by the paint path: one material per color would be one " +
+            "source mesh per color, so the color a reader sees is written into the node's own " +
             "instance, beside the style, through the `node.color` channel.",
         kind: "by-design",
         target: "node",
@@ -398,7 +398,7 @@ export const UNPAINTED_CHANNELS: readonly UnpaintedChannel[] = [
             "paints into a RESTING scene, which is the one moment a tooltip must not be on " +
             "screen. `test/browser/node-tooltip-style-draws.test.ts` is where it is proved -- it " +
             "hovers a node with a real pointer, reads the tooltip mesh the element built, and " +
-            "requires the typeface, the panel colour and the size a layer asked for to be the " +
+            "requires the typeface, the panel color and the size a layer asked for to be the " +
             "ones drawn.",
     },
     ...(
@@ -417,8 +417,8 @@ export const UNPAINTED_CHANNELS: readonly UnpaintedChannel[] = [
             "the tooltip is hover-only and this gate paints into a RESTING scene. " +
             "`test/browser/edge-tooltip-on-hover.test.ts` hovers straight, curved and patterned " +
             "edges with a real pointer on both render paths and requires the words a layer asked " +
-            "for, and reads the drawn tooltip's texture and plane to require the panel colour " +
-            "(`edge.tooltipStyle`, `edge.tooltipBackground`), the letter colour " +
+            "for, and reads the drawn tooltip's texture and plane to require the panel color " +
+            "(`edge.tooltipStyle`, `edge.tooltipBackground`), the letter color " +
             "(`edge.tooltipColor`) and the size (`edge.tooltipSize`) a layer asked for.",
     })),
     ...(["node.modelAnimationSpeed", "node.modelAnimationOffset"] as const).map((channel): UnpaintedChannel => ({
@@ -453,7 +453,7 @@ export const UNPAINTED_CHANNELS: readonly UnpaintedChannel[] = [
                 "A NODE TOOLTIP IS DRAWN and this look reaches it, so this waiver is about the " +
                 "reading, as for `node.tooltipStyle` above: the tooltip is hover-only and this " +
                 "gate paints into a RESTING scene. `test/browser/node-tooltip-style-draws.test.ts` " +
-                "hovers a node with a real pointer and requires the size and the panel colour " +
+                "hovers a node with a real pointer and requires the size and the panel color " +
                 "these channels write to be the ones drawn.",
         }),
     ),

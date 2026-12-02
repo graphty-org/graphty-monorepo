@@ -80,6 +80,6 @@ export default {
   ...STATE,
   caption: {
     title: "Screen 3 of 15: the tree after two runs and a filter, Group 2 selected, its Style tab.",
-    text: "Look at: three objects under the root (a Set with a ring chip, a Measure with a size chip, a Grouping with a four-colour strip) and the Grouping's four Group rows; Group 2 selected with its override dot (the eye and the lock appear on hover and in the inspector header); its eleven members orange with the gold halo, sizes by degree, the five high-degree nodes outlined, six labels; the legend's two blocks; the Style tab's override row above the inherited row (\"From Communities\"), the EDGES section, and \"Covered by nothing\"; \"11 selected\" in the status bar.",
+    text: "Look at: three objects under the root (a Set with a ring chip, a Measure with a size chip, a Grouping with a four-color strip) and the Grouping's four Group rows; Group 2 selected with its override dot (the eye and the lock appear on hover and in the inspector header); its eleven members orange with the gold halo, sizes by degree, the five high-degree nodes outlined, six labels; the legend's two blocks; the Style tab's override row above the inherited row (\"From Communities\"), the EDGES section, and \"Covered by nothing\"; \"11 selected\" in the status bar.",
   },
 };

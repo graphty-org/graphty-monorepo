@@ -262,8 +262,8 @@ export declare class GraphSnapshot implements AdjacencyView {
     readonly rowPtr: U32; // nodeCount + 1
     readonly colIdx: U32; // arcCount; target node index of each arc; sorted within each row; length 0 when arcCount === 0
     readonly weights: F32 | null; // arcCount; null when unweighted (every weight is 1)
-    readonly arcToEdge: U32; // arcCount; logical edge of each arc (lazily materialised when identity)
-    readonly edgeToArc: U32; // edgeCount; arc holding the declared orientation (lazily materialised when identity)
+    readonly arcToEdge: U32; // arcCount; logical edge of each arc (lazily materialized when identity)
+    readonly edgeToArc: U32; // edgeCount; arc holding the declared orientation (lazily materialized when identity)
 
     // ---- flags kernels branch on (section 3.8) ----
     readonly flags: SnapshotFlags;
@@ -1317,7 +1317,7 @@ export interface GraphMeta {
     readonly mode: "static" | "dynamic" | "slice" | null; // GEXF graph mode
     readonly declaredMultigraph: boolean | null; // node-link / graphology "multigraph" flag as declared, independent of flags.multigraph
     readonly weightOrigin: ColumnOrigin | null; // declared source type of the weight (section 3.7)
-    readonly extra: Readonly<Record<string, unknown>>; // JSON-serialisable; reserved per-format keys in section 8.5
+    readonly extra: Readonly<Record<string, unknown>>; // JSON-serializable; reserved per-format keys in section 8.5
 }
 ```
 
@@ -3045,7 +3045,7 @@ export interface ColumnBase<D extends Dtype> {
     readonly paddedByteLength: number; // byteLength, or roundUp(byteLength, 4) for u8 (section 5.7)
     readonly version: number; // bumped by markDirty()
     isSet(row: number): boolean;
-    value(row: number): DtypeValue<D> | undefined; // typed read honouring meta.default; undefined for an unset row without default; components > 1 returns a subarray view
+    value(row: number): DtypeValue<D> | undefined; // typed read honoring meta.default; undefined for an unset row without default; components > 1 returns a subarray view
     materializeDefault(): ColumnOf<D>; // this column when fill === default; else a cached copy with defaults written into unset rows; E_NO_DEFAULT when none
     paddedU32View(): U32; // u8: zero-copy padded view; u32 / bool: the data itself; else E_GPU_INELIGIBLE
     markDirty(): void; // mutable columns only (E_COLUMN_IMMUTABLE otherwise)
@@ -3085,7 +3085,7 @@ export interface DictColumn extends ColumnBase<"dict"> {
     mutableData(): U32; // codes
 }
 export interface StringColumn extends ColumnBase<"string"> {
-    readonly offsets: U32; // rows + 1 (materialised lazily from the decoded cache when needed)
+    readonly offsets: U32; // rows + 1 (materialized lazily from the decoded cache when needed)
     readonly utf8: U8;
     valueAt(row: number): string; // decoded, cached per row
     decodeAll(): string[]; // one pass; not cached
@@ -4404,7 +4404,7 @@ export function pageRank(s: GraphSnapshot, o: PageRankOptions = {}): PageRankRes
     const d = o.dampingFactor ?? 0.85;
     const maxIter = o.maxIterations ?? 100;
     const tol = o.tolerance ?? 1e-6;
-    const rev = s.reverse(); // in-adjacency; weights materialised
+    const rev = s.reverse(); // in-adjacency; weights materialized
     const weighted = o.weighted === true && rev.weights !== null;
     const outW: NumericVector = weighted ? s.weightedOutDegree() : s.outDegree(); // f64 view: read, never written
     let rank = new Float64Array(n).fill(1 / n);
@@ -4522,7 +4522,7 @@ export interface LayoutResult {
     readonly positions: F32;
     readonly dim: 2 | 3;
     readonly n: number;
-} // layout units (normalised), not scene units
+} // layout units (normalized), not scene units
 export interface CommonLayoutOptions {
     readonly dim?: 2 | 3 | undefined;
     readonly scale?: number | undefined;
@@ -4536,7 +4536,7 @@ export function fromPositionMap(
     dim: 2 | 3,
     fill: (i: number, out: F32) => void,
 ): F32;
-export function toPositionColumn(r: LayoutResult, scale: number, center: ArrayLike<number> | null, out?: F32): F32; // n * 3 SCENE units; a 2D row's z is the centre's z (0 for a null centre); writes into `out` (the owner's array) when given (C14, section 5.2)
+export function toPositionColumn(r: LayoutResult, scale: number, center: ArrayLike<number> | null, out?: F32): F32; // n * 3 SCENE units; a 2D row's z is the center's z (0 for a null center); writes into `out` (the owner's array) when given (C14, section 5.2)
 export function fromPositionColumn(
     column: F32,
     dim: 2 | 3,

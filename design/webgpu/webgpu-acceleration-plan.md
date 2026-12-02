@@ -843,10 +843,10 @@ Layouts:
 
 ```ts
 export interface LayoutStatsBase {
-    readonly iteration: number; readonly meanDisplacement: number; readonly rmsRadius: number; readonly layoutRadius: number;   // rmsRadius = sqrt(mean |p - centroid|^2), the settle normaliser (7.17); layoutRadius = max |p - centroid|
+    readonly iteration: number; readonly meanDisplacement: number; readonly rmsRadius: number; readonly layoutRadius: number;   // rmsRadius = sqrt(mean |p - centroid|^2), the settle normalizer (7.17); layoutRadius = max |p - centroid|
     readonly centroid: readonly [number, number, number];
     readonly repulsionTier: "exact" | "grid"; readonly maxCellOccupancy: number | null; readonly outsideGrid: number | null;   // grid tier: the largest finest-cell population (graft: A 7.7 stats) and the number of nodes beyond the grid extent (7.7)
-    readonly msPerIteration: number | null;                                               // from the profiler when present, else wall time (labelled)
+    readonly msPerIteration: number | null;                                               // from the profiler when present, else wall time (labeled)
 }
 export interface ForceAtlas2Stats extends LayoutStatsBase {
     readonly swing: number; readonly traction: number; readonly speed: number; readonly speedEfficiency: number;
@@ -928,7 +928,7 @@ resolved by the caller through `snapshot.ids.requireIndex`, note 07 section
 // ./browser
 export interface BrowserGpuOptions extends Omit<GpuContextOptions, "gpu" | "device"> {}   // rejectSoftware and adapter come from GpuContextOptions (2.2)
 export function probeBrowserWebGpu(options?: BrowserGpuOptions): Promise<ProbeResult>;   // never requests a device; the returned adapter is unused
-export function requestGpuContext(options?: BrowserGpuOptions): Promise<GpuContext>;     // pass { adapter: probe.adapter } to reuse the probed adapter; create() honours rejectSoftware (E_SOFTWARE_ONLY)
+export function requestGpuContext(options?: BrowserGpuOptions): Promise<GpuContext>;     // pass { adapter: probe.adapter } to reuse the probed adapter; create() honors rejectSoftware (E_SOFTWARE_ONLY)
 
 // ./node
 export interface NodeGpuOptions extends Omit<GpuContextOptions, "gpu" | "adapter" | "device"> {
@@ -1003,7 +1003,7 @@ override WG: u32 = ${WORKGROUP_SIZE}u;
 override USE_PERM: bool = false;      // design 10.1: select(a, arcToEdge[a], USE_PERM)
 override HAS_WEIGHTS: bool = false;   // weights === null -> 1.0; the weights slot is bound to colIdx and never read
 override SUBGROUP_MAX: u32 = 0u;      // 0 = no subgroups; adapter.info.subgroupMaxSize otherwise: sizes workgroup-memory scratch ONLY (D16)
-fn linear_id(wid: vec3<u32>, lid: u32) -> u32 { return (wid.x + wid.y * ${MAX_WORKGROUPS_PER_DIM}u) * WG + lid; }   // 2D grid linearisation (5.2)
+fn linear_id(wid: vec3<u32>, lid: u32) -> u32 { return (wid.x + wid.y * ${MAX_WORKGROUPS_PER_DIM}u) * WG + lid; }   // 2D grid linearization (5.2)
 fn lowbias32(x: u32) -> u32 { ... }   // integer hash (cosmos: sin() hashes diverge across vendors, note 03 section 1.3)
 fn mask_bit(w: u32, i: u32) -> bool { return ((w >> (i & 31u)) & 1u) == 1u; }
 fn unpack_u8(w: u32, i: u32) -> u32 { return (w >> (8u * (i & 3u))) & 0xFFu; }
@@ -3026,7 +3026,7 @@ export interface LayoutSimulation {                       // design 14.3 lines 3
     setPosition(index: number, x: number, y: number, z: number): void;
     dispose(): void;
 }
-export interface SimulationOptions {                      // shared by every simulation type; the CPU simulations honour the first three and ignore maxInFlight
+export interface SimulationOptions {                      // shared by every simulation type; the CPU simulations honor the first three and ignore maxInFlight
     readonly settleThreshold?: number; readonly settleWindow?: number;   // 7.17
     readonly iterationsPerStep?: number;                    // default 1; the element passes its stepMultiplier (9.4 item 4)
     readonly maxInFlight?: number;                          // default 2; GPU simulations only (7.19); layout-owned so the element's behavior.layout.maxInFlight has a typed path

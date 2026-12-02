@@ -4,16 +4,18 @@
 //   node tools/check-spelling.mjs [file...]        fail on a British spelling in these files (default: every tracked file)
 //   node tools/check-spelling.mjs --fix [file...]  rewrite them in American spelling instead
 //   node tools/check-spelling.mjs --diff <base>     fail only on the lines this branch adds since it left <base>
-//                                                   (git diff <base>...HEAD), so spelling already in a file never blocks
+//                                                   (git diff <base>...HEAD), so spelling already in a file never blocks;
+//                                                   CI checks every file instead when a pull request changes this check
 //
-// It reads Markdown whole, and only the comments of code (TypeScript and JavaScript), CSS, WGSL,
-// YAML, shell and HTML; other files (JSON, plain text, data, fixtures, test outputs) are not read. Left alone, as names and data that
+// It reads Markdown whole (in its code blocks, only the comments), the comments of code (TypeScript and JavaScript),
+// CSS, WGSL, YAML, shell and HTML, and in code outside tests the sentences in strings (error messages, labels) and the
+// text between JSX tags; other files (JSON, plain text, data, fixtures, test outputs) are not read. Left alone, as names and data that
 // are not ours to respell: code and quotes (`...`, "...", fenced blocks, {@link ...}, JSDoc types and @param names), camelCase,
 // snake_case and CONSTANT names (public names keep their spelling until they are renamed with an alias),
 // URLs, link targets and file names, GitHub Actions' cancelled(), the Graph Modelling Language (GML's name), event names ending -cancelled, aria-labelledby, and
 // the paths in SKIP (lockfiles, changelogs, transcripts, screenshots, fixtures and test corpora, and the
 // files that guard the owner).
-// Runs with --diff in CI's lint job and in .husky/pre-push, on the lines a branch adds.
+// Runs with --diff in CI's lint job and in .husky/pre-push, on the lines a branch adds (CI runs it whole when this file changes).
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -242,7 +244,7 @@ export const RULES = [
     [/centred/gi, "centered"],
     [/centring/gi, "centering"],
     [/centre/gi, "center"],
-    [/metre/gi, "meter"],
+    [/metre(?=s?\b)/gi, "meter"], // kilometre, not Demetrescu
     [/litre/gi, "liter"],
     [/fibre/gi, "fiber"],
     [/theatre/gi, "theater"],
@@ -331,6 +333,8 @@ export const SKIP = new RegExp(
         "^visual-review/",
         "^visual-fonts/",
         "^graphty-element/test/saved-format/",
+        "^graph-samples/data/", // place and stop names, as their sources spell them
+        "^githerd/", // retired: its messages are pinned by its own tests and recorded fixtures
         String.raw`\.storybook/vitest\.setup\.`,
         String.raw`^\.claude/settings\.json$`,
         "^patches/",
@@ -376,9 +380,23 @@ function codeComments(file, text) {
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, kind);
     const seen = new Map();
     const add = (rs) => rs?.forEach((r) => seen.set(r.pos, r.end));
+    // A string with a space in it is a sentence a reader sees (an error message, a label, a caption), and the text
+    // between JSX tags is UI text: both are prose. A string with no space ("grey", "colour") is a name or a value,
+    // and one holding = { or } is code or a table (a shader, "grey=808080 ...").
+    const test = /(^|\/)(test|tests|__tests__)\/|\.(test|spec|bench)\.[cm]?[jt]sx?$/.test(file);
+    const lead = { [ts.SyntaxKind.TemplateMiddle]: 1, [ts.SyntaxKind.TemplateTail]: 1 };
+    const tail = { [ts.SyntaxKind.TemplateHead]: 2, [ts.SyntaxKind.TemplateMiddle]: 2 };
     const visit = (n) => {
         add(ts.getLeadingCommentRanges(text, n.pos));
         add(ts.getTrailingCommentRanges(text, n.end));
+        if (test) {
+            // a test's names and messages are read by us, not by a reader of the docs or the app
+        } else if (n.kind === ts.SyntaxKind.JsxText) seen.set(n.pos, n.end);
+        else if (ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n)) {
+            const s = n.getStart(sf) + (lead[n.kind] ?? 1);
+            const e = n.end - (tail[n.kind] ?? 1);
+            if (/\s/.test(text.slice(s, e)) && !/[={}]/.test(text.slice(s, e))) seen.set(s, e);
+        }
         for (const c of n.getChildren(sf)) visit(c);
     };
     visit(sf);
@@ -387,13 +405,32 @@ function codeComments(file, text) {
 const spans = (text, re) => [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
 
 /**
+ * The prose of a Markdown file: all of it outside code blocks, and the comments inside them (a guide's
+ * examples are read as closely as its paragraphs).
+ * @param text - the file's text
+ * @returns [start, end) pairs
+ */
+function markdownRanges(text) {
+    const out = [];
+    let at = 0;
+    for (const m of text.matchAll(/```[\s\S]*?```/g)) {
+        out.push([at, m.index]);
+        for (const [s, e] of spans(m[0], /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm))
+            out.push([m.index + s, m.index + e]);
+        at = m.index + m[0].length;
+    }
+    out.push([at, text.length]);
+    return out;
+}
+
+/**
  * The ranges of `text` that are prose or comments.
  * @param file - the file's path, which picks its kind
  * @param text - the file's text
  * @returns [start, end) pairs, or null for a file this check does not read
  */
 export function proseRanges(file, text) {
-    if (/\.(md|mdx|rst)$/i.test(file)) return [[0, text.length]];
+    if (/\.(md|mdx|rst)$/i.test(file)) return markdownRanges(text);
     if (/\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(file)) return codeComments(file, text);
     if (/\.(css|scss)$/.test(file)) return spans(text, /\/\*[\s\S]*?\*\//g);
     if (/\.wgsl$/.test(file)) return spans(text, /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g);

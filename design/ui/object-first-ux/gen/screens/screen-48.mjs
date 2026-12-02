@@ -69,6 +69,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, mask: { text: `Focused on Degree 2 or less: ${SHOWN.size} of 34`, exit: true }, tool: "Path: Shortest route", selection: "2 picked", zoom: "100%" },
   caption: {
     title: "Screen 48: a tool that finds nothing.",
-    text: "Karate Club focused on its twelve least-linked nodes; the Path tool is armed and the reader picked 15 and 16. Look at: the secondary bar saying there is no route among what is showing, with Search everything (runs the same route on the whole graph and says it went outside the focus) and Cancel; both picked nodes still haloed; no new row in the tree; the tool still armed (Path in the status bar) so another pick can follow; the Focus mask and its Exit. The inset lists the same rule for a Path across separate parts, a Filter that matches nothing, and Neighbours of an isolated node.",
+    text: "Karate Club focused on its twelve least-linked nodes; the Path tool is armed and the reader picked 15 and 16. Look at: the secondary bar saying there is no route among what is showing, with Search everything (runs the same route on the whole graph and says it went outside the focus) and Cancel; both picked nodes still haloed; no new row in the tree; the tool still armed (Path in the status bar) so another pick can follow; the Focus mask and its Exit. The inset lists the same rule for a Path across separate parts, a Filter that matches nothing, and Neighbors of an isolated node.",
   },
 };

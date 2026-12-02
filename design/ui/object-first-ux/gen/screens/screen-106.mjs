@@ -81,7 +81,7 @@ export default {
   ...SHOT,
   left: STYLES(),
   tooltips: [{
-    lines: ["Colour: covered by Communities on all 34 nodes", "Drag Bridges above Communities to show it"],
+    lines: ["Color: covered by Communities on all 34 nodes", "Drag Bridges above Communities to show it"],
     anchor: { row: "Bridges", side: "right", align: "center", dx: 8 },
   }],
   insets: [{
@@ -91,14 +91,14 @@ export default {
       { type: "table", columns: ["120px", "1fr"], head: ["Palette", "Used by"], rows: [
         [{ chip: { type: "strip", colors: OKABE_4 } , text: "Okabe-Ito" }, "Communities"],
         [{ chip: { type: "ramp", colors: VIRIDIS }, text: "Viridis" }, "Bridges"],
-        [{ chip: { type: "strip", colors: TOL_MUTED.slice(0, 5) }, text: "Nine soft colours" }, { text: "nothing", secondary: true }],
+        [{ chip: { type: "strip", colors: TOL_MUTED.slice(0, 5) }, text: "Nine soft colors" }, { text: "nothing", secondary: true }],
       ] },
       { type: "link", text: "17 more built in" },
-      { type: "note", text: "Apply from any colour row's palette picker; rename or delete your own here." },
+      { type: "note", text: "Apply from any color row's palette picker; rename or delete your own here." },
     ],
   }],
   caption: {
     title: "Screen 106: the Styles panel.",
-    text: "Styles (Alt+3) is the active rail item. Look at: LOOK (the Look select, background, the default node and edge); PAINT ORDER, the tree's objects by what they paint, top wins: Bridges' Colour is struck and its chip faded because Communities above it colours every node (the tooltip says so and how to fix it; dragging a row moves it in the tree too), Dataset defaults locked at the bottom; LABELS; LEGEND (switch, key L; Sets; position); Canvas and Library folded; FILES: Import styles... and Export styles.... Inset: Library > Palettes, which object uses which. The title row's \"+\" is Save current look... (screen 111).",
+    text: "Styles (Alt+3) is the active rail item. Look at: LOOK (the Look select, background, the default node and edge); PAINT ORDER, the tree's objects by what they paint, top wins: Bridges' Color is struck and its chip faded because Communities above it colors every node (the tooltip says so and how to fix it; dragging a row moves it in the tree too), Dataset defaults locked at the bottom; LABELS; LEGEND (switch, key L; Sets; position); Canvas and Library folded; FILES: Import styles... and Export styles.... Inset: Library > Palettes, which object uses which. The title row's \"+\" is Save current look... (screen 111).",
   },
 };

@@ -4330,7 +4330,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "texture.color.colors",
         renderable: true,
         caveat:
-            "Fills the node with a linear gradient from its `node.color` into this colour, running " +
+            "Fills the node with a linear gradient from its `node.color` into this color, running " +
             "the way `node.gradientDirection` says. A gradient is part of the node's mesh rather " +
             "than of its instance, so each distinct gradient is its own source mesh and its own ramp " +
             "texture; past 32 distinct ramps in a scene a node is filled flat with its `node.color`.",

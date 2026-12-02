@@ -1628,11 +1628,11 @@ interface RowUpdate<Id> {
 }
 
 interface SessionLayout {
-    readonly id: LayoutId; // the catalogue name, e.g. "force"
+    readonly id: LayoutId; // the catalog name, e.g. "force"
     readonly engine: string; // the engine chosen for it, e.g. "d3"; stored in the slice
     readonly options: Readonly<Record<string, unknown>>;
     readonly dimension: "2d" | "3d";
-    /** `engine` defaults to the catalogue's default engine for `id`; options are validated against it. */
+    /** `engine` defaults to the catalog's default engine for `id`; options are validated against it. */
     set(
         id: LayoutId,
         options?: { readonly engine?: string; readonly options?: Record<string, unknown> },

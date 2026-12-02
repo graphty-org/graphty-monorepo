@@ -289,7 +289,7 @@ export interface ResolvedFruchtermanReingoldOptions {
 
 /**
  * The resolved spring-electrical option record (spec 7.20, 9.3; ngraph's names): `gravity` is the Coulomb constant
- * (negative repels), never FA2's centre gravity. Exported for src/layouts/spring-electrical.ts and the option tests.
+ * (negative repels), never FA2's center gravity. Exported for src/layouts/spring-electrical.ts and the option tests.
  * @public
  */
 export interface ResolvedSpringElectricalOptions {
@@ -758,7 +758,7 @@ export interface FrOracleTraceRecord extends FruchtermanReingoldTraceRecord {
     readonly centroid: readonly [number, number, number];
 }
 export class FruchtermanReingoldOracle {
-    constructor(s: GraphSnapshot, positions: F32, options: FrOracleOptions); // layout-unit positions (scale 1, zero centre), rows as given
+    constructor(s: GraphSnapshot, positions: F32, options: FrOracleOptions); // layout-unit positions (scale 1, zero center), rows as given
     readonly positions: Float64Array | Float32Array;
     get stages(): FrOracleStages;
     get trace(): readonly FrOracleTraceRecord[];

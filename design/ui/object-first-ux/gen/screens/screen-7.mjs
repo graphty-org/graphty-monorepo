@@ -64,7 +64,7 @@ export default {
     rows: [
       { type: "section", title: "Nodes", plus: true },
       { type: "block", label: "Colour", chip: strip, open: true },
-      { type: "select", label: "Palette", value: "Nine Soft Colours", strip: TOL_MUTED, note: "9 colours" },
+      { type: "select", label: "Palette", value: "Nine Soft Colors", strip: TOL_MUTED, note: "9 colors" },
       ...SHOWN.slice(0, 5).map((v) => ({ type: "groupSwatch", name: String(v), count: CONF_SIZE[v], color: colorOf[v], override: v === OVERRIDDEN })),
       { type: "text", text: "and 3 more" },
       { type: "swatchHex", label: "Other", color: OTHER },
@@ -76,6 +76,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 7 of 15: a Grouping selected, the group palette with one override.",
-    text: "College football grouped by conference: 12 groups named by the raw value. Look at: the Grouping row selected with eight Group rows and one collapsed \"Other\" row under it (the legend says \"Other (4 more)\", one spelling of the overflow); conference 4 overridden to D55E00 with the override dot on its tree chip, its legend swatch and its Style row; the four smallest conferences grey because \"Show the largest\" is 8; the Style tab's Colour block with the palette select showing the nine soft colours themselves, five swatch rows led by their chits, \"and 3 more\", Other, Overflow and \"Largest 8, rest as Other\" on the same 68 px label grid as every other row, then an empty EDGES section; Select active.",
+    text: "College football grouped by conference: 12 groups named by the raw value. Look at: the Grouping row selected with eight Group rows and one collapsed \"Other\" row under it (the legend says \"Other (4 more)\", one spelling of the overflow); conference 4 overridden to D55E00 with the override dot on its tree chip, its legend swatch and its Style row; the four smallest conferences gray because \"Show the largest\" is 8; the Style tab's Color block with the palette select showing the nine soft colors themselves, five swatch rows led by their chits, \"and 3 more\", Other, Overflow and \"Largest 8, rest as Other\" on the same 68 px label grid as every other row, then an empty EDGES section; Select active.",
   },
 };

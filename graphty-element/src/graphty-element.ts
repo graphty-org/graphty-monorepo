@@ -3487,7 +3487,7 @@ export class Graphty extends LitElement {
             try {
                 this.#graph.setLayoutBehavior(value);
             } catch (error: unknown) {
-                elementLogger.error("the layout behaviour was refused. Keeping the one already set.", asError(error));
+                elementLogger.error("the layout behavior was refused. Keeping the one already set.", asError(error));
 
                 return;
             }

@@ -783,7 +783,7 @@ if (cost.seconds > 5) {
 }
 ```
 
-## 5. Colour by what you measured
+## 5. Color by what you measured
 
 `encode()` binds a result field to a visual channel and returns the style layer it created.
 It is the one path an analysis layer takes.

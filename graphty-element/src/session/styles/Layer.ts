@@ -716,7 +716,7 @@ export function checkStaticValue(
             return toColorValue(asColorInput(value)) === null
                 ? {
                       code: "E_BAD_LAYER",
-                      message: `${descriptor.plainName} takes a colour, such as "#ff9900" or "orange".`,
+                      message: `${descriptor.plainName} takes a color, such as "#ff9900" or "orange".`,
                       path,
                   }
                 : null;

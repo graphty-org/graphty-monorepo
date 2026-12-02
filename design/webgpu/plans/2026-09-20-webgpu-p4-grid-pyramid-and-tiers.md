@@ -693,7 +693,7 @@ Create `src/wgsl/radix-hist.wgsl.ts`:
 ```ts
 /**
  * The `radix-hist` kernel body (spec 6 row 6; P4-T4): the 256-bin digit histogram of one WG-wide block of keys,
- * privatised in workgroup memory (atomics on workgroup memory are order-independent) and written DIGIT-MAJOR,
+ * privatized in workgroup memory (atomics on workgroup memory are order-independent) and written DIGIT-MAJOR,
  * `hist[digit * P.groups + group]`, so one exclusiveScan over the table yields, per digit, the offsets of the
  * workgroups in workgroup order -- what a stable LSD scatter needs. The bitwise operators act on a KEY and a DIGIT,
  * never on an arc index (house rule). Body only; normative text.
@@ -861,7 +861,7 @@ fn row_fold(i: u32, lane: u32, step: u32) -> f32 {              // the arcs of r
     let a1 = min(rowPtr[i + 1u], P.arcEnd);
     var acc = identity();
     for (var arc = a0 + lane; arc < a1; arc = arc + step) {
-        let nbr = colIdx[arc - P.arcBase];               // the neighbour index (\`target\` is a WGSL reserved word)
+        let nbr = colIdx[arc - P.arcBase];               // the neighbor index (\`target\` is a WGSL reserved word)
         var weight = 1.0;
         if (HAS_WEIGHTS) { weight = weights[arc - P.arcBase]; }
         var v = 0.0;
@@ -1399,7 +1399,7 @@ Create `src/wgsl/grid-cell-key.wgsl.ts`:
 ```ts
 /**
  * G1, the `grid-cell-key` kernel body (spec 7.7; P4-T8): the finest cell of every node from the state's robust extent,
- * `floor((p - gridMin) * invCellSize)` (a multiply, correctly rounded everywhere: PD-10), linearised when every axis
+ * `floor((p - gridMin) * invCellSize)` (a multiply, correctly rounded everywhere: PD-10), linearized when every axis
  * is in [0, G) and the outside pseudo-cell `cells` otherwise; `cellVal[i] = i`. The clamp before the floor keeps a
  * far-away or NaN coordinate out of an out-of-range float-to-int conversion. Body only; normative text.
  */
@@ -1832,7 +1832,7 @@ fn cell_sum(i: u32, pi: vec4f, c: u32, own: bool) -> vec3f {     // one finest c
     }
     if (sampled == 0u) { return vec3f(0.0); }
     let others = select(count, count - 1u, own);
-    return f * (f32(others) / f32(sampled));                     // others / sampled over the realised sample (DEP-P4-K)
+    return f * (f32(others) / f32(sampled));                     // others / sampled over the realized sample (DEP-P4-K)
 }
 
 @compute @workgroup_size(WG)

@@ -70,4 +70,24 @@ const changed = "the colour\nthe color\nthe colour\n";
 const onAdded = (file, text) => problems(file, text).filter((p) => addedLines(diff).get(file).has(p.line));
 assert.deepEqual(onAdded("a.md", changed), [{ line: 3, words: ["colour"] }], "line 1 is untouched, line 3 is added");
 assert.deepEqual(onAdded("a.md", "the colour\nthe color\nthe color\n"), [], "untouched British spelling passes");
+// a sentence in a string (an error message, a label) and the text between JSX tags are prose a reader sees
+assert.equal(
+    fixFile("a.ts", 'throw new Error(`the palette "${id}" has no colours`);\nconst grey = "grey";\n'),
+    'throw new Error(`the palette "${id}" has no colors`);\nconst grey = "grey";\n',
+);
+assert.equal(
+    fixFile("a.tsx", "const x = <Text>Highlight colour</Text>;\n"),
+    "const x = <Text>Highlight color</Text>;\n",
+);
+// a string holding code or a table keeps its spelling, and so do a test's own names and messages
+assert.equal(fixFile("a.ts", "const s = `vec3 centre = tip;`;\n"), "const s = `vec3 centre = tip;`;\n");
+assert.equal(fixFile("a.ts", 'const t = "grey=808080 silver=c0c0c0";\n'), 'const t = "grey=808080 silver=c0c0c0";\n');
+assert.equal(fixFile("x/test/a.test.ts", 'it("honours a colour", f);\n'), 'it("honours a colour", f);\n');
+// the comments in a guide's code blocks are read like its paragraphs; the code is not
+assert.equal(
+    fixFile("a.md", "```ts\nconst colour = 1; // the neighbours\n```\n"),
+    "```ts\nconst colour = 1; // the neighbors\n```\n",
+);
+// a name that only holds a British-looking piece keeps its spelling
+assert.equal(fixFile("a.md", "C. Demetrescu, 5 kilometres\n"), "C. Demetrescu, 5 kilometers\n");
 console.log("check-spelling: ok");

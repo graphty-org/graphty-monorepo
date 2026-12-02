@@ -953,7 +953,7 @@ function converterFor(descriptor: ChannelDescriptor, format?: BindingNumberForma
 function requireColor(value: unknown, what: string): ColorValue {
     const parsed = typeof value === "string" || isRgba(value) ? toColorValue(value) : null;
     if (parsed === null) {
-        throw badBinding(`${what} is not a colour.`, { value });
+        throw badBinding(`${what} is not a color.`, { value });
     }
 
     return parsed;
@@ -1427,7 +1427,7 @@ function colorMissing(missing: RuleBinding["missing"], descriptor: ChannelDescri
     }
 
     if (typeof missing.value !== "string") {
-        throw badBinding(`What a missing value paints on ${descriptor.channel} is a colour, not a number.`, {
+        throw badBinding(`What a missing value paints on ${descriptor.channel} is a color, not a number.`, {
             channel: descriptor.channel,
             missing: missing.value,
         });
@@ -1456,7 +1456,7 @@ function colorOverrides(
         // Folded by an overflow policy with no bucket declared, the lumped groups get the gray.
         const color = requireColor(
             other?.value ?? OTHER_GROUP_COLOR,
-            `The colour the "other" bucket paints on ${descriptor.channel}`,
+            `The color the "other" bucket paints on ${descriptor.channel}`,
         );
         for (const name of lumped) {
             overrides.set(name, color);
@@ -1468,7 +1468,7 @@ function colorOverrides(
             name,
             descriptor.off !== undefined && value === descriptor.off
                 ? OFF_COLOR
-                : requireColor(value, `The colour "${name}" is mapped to on ${descriptor.channel}`),
+                : requireColor(value, `The color "${name}" is mapped to on ${descriptor.channel}`),
         );
     }
 
@@ -2022,7 +2022,7 @@ function prepareRule(
     if (described === undefined) {
         throw new GraphtyError({
             code: "E_INTERNAL",
-            message: `The scale "${scale}" is registered with no catalogue entry, so nothing can say what domain it reads.`,
+            message: `The scale "${scale}" is registered with no catalog entry, so nothing can say what domain it reads.`,
             source: "style",
             details: { scale },
         });

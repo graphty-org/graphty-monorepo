@@ -5353,7 +5353,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             const batch = (): StyleCommand[] => {
                 const before = toColorValue(from);
                 if (before === null || toColorValue(to) === null) {
-                    throw badCommand(`"${before === null ? from : to}" is not a colour.`, { from, to });
+                    throw badCommand(`"${before === null ? from : to}" is not a color.`, { from, to });
                 }
 
                 const rows = rowsOf(current());
@@ -5524,16 +5524,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
             const verdict = check(
                 {
-                    name: "Highlight colour",
+                    name: "Highlight color",
                     target: "node",
                     selector: { match: "everything" },
                     set: { "node.color": color },
                 },
-                mint("Highlight colour"),
+                mint("Highlight color"),
             ).result;
 
             if (!verdict.ok) {
-                throw badCommand(`"${color}" is not a colour a layer accepts, so it cannot be the highlight colour.`, {
+                throw badCommand(`"${color}" is not a color a layer accepts, so it cannot be the highlight color.`, {
                     color,
                 });
             }

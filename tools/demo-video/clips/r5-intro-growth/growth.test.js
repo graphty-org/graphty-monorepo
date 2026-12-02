@@ -525,3 +525,12 @@ test("watchEdges reports an edge that changes width on screen, color, glow or vi
     watchEdges(s.el, { minPx: 3 });
     assert.match(edgeWatchProblems(globalThis.__edgeWatch.stop())[0], /a shader/);
 });
+
+test("the route's line stays fully drawn until the cut dissolves to the globe (owner, 2026-11-29)", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const src = await readFile(new URL("./1-growth-world.mjs", import.meta.url), "utf8");
+    // the route layer is only grown in and handed to the globe: no tween, update or fade of its look
+    for (const line of src.split("\n").filter((l) => l.includes("route.edges")))
+        assert.match(line, /sweep\(h, \{ id: route\.edges[^}]*grow: true|routeEdges: route\.edges/, line.trim());
+    for (const [, opacity] of src.matchAll(/routeLine\(([^,)]+),/g)) assert.equal(opacity.trim(), "1");
+});

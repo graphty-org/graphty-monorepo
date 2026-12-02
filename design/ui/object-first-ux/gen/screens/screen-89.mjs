@@ -27,7 +27,7 @@ const tree = FOOTBALL.left.objects.rows.map((r) => ({ ...r, children: r.children
 
 export default {
   id: 89,
-  title: "Hovering a node: tooltip and neighbours",
+  title: "Hovering a node: tooltip and neighbors",
   theme: "light",
   ...FOOTBALL,
   left: { ...FOOTBALL.left, objects: { rows: tree } },
@@ -48,7 +48,7 @@ export default {
   inspector: { ...FOOTBALL_DATASET, rows: CANVAS_ROWS },
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", zoom: "Fit" },
   caption: {
-    title: "Screen 89: hovering a node, its tooltip and its neighbours.",
-    text: `The pointer rests on BrighamYoung; nothing is selected. Look at: the dark tooltip with the label and the three values the Tooltip row asks for (conference name, Bridges with its rank, neighbours); its ${near.size - 1} neighbours and the edges to them at full strength with labels beyond the budget, everything else dimmed; the tree rows of the objects it belongs to (Top 10 by Bridges, Conference) in the hover fill while the selection stays empty. The Canvas tab's Tooltip row [Label + 3 values] and its gear choose the values; Settings > Canvas holds "Highlight neighbours on hover [Off | Neighbours | 2 steps]" and the tooltip delay. Leaving the node restores the picture; nothing is written to the tree.`,
+    title: "Screen 89: hovering a node, its tooltip and its neighbors.",
+    text: `The pointer rests on BrighamYoung; nothing is selected. Look at: the dark tooltip with the label and the three values the Tooltip row asks for (conference name, Bridges with its rank, neighbors); its ${near.size - 1} neighbors and the edges to them at full strength with labels beyond the budget, everything else dimmed; the tree rows of the objects it belongs to (Top 10 by Bridges, Conference) in the hover fill while the selection stays empty. The Canvas tab's Tooltip row [Label + 3 values] and its gear choose the values; Settings > Canvas holds "Highlight neighbours on hover [Off | Neighbours | 2 steps]" and the tooltip delay. Leaving the node restores the picture; nothing is written to the tree.`,
   },
 };

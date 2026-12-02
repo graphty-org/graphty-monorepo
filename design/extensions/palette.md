@@ -331,7 +331,7 @@ registerPalette({
 });
 // throws GraphtyError { code: "E_BAD_COMMAND", source: "registry",
 //   details: { kind: "palette", name: "acme-bad", field: "colors" },
-//   message: '"nope" in the palette "acme-bad" is not a colour' }
+//   message: '"nope" in the palette "acme-bad" is not a color' }
 ```
 
 ## 12. Known gaps

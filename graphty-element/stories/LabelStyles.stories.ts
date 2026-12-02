@@ -1086,7 +1086,7 @@ export const BackgroundGradient: Story = {
         await holds(
             flat.length === 0,
             `Styles/Label BackgroundGradient: the panel is asked to run from indigo on the left to green on the ` +
-                `right, and on ${String(flat.length)} labels the two sides are the same colour -- ${flat
+                `right, and on ${String(flat.length)} labels the two sides are the same color -- ${flat
                     .map((label) => `${label.id} ${label.sides.left} to ${label.sides.right}`)
                     .join("; ")}`,
         );

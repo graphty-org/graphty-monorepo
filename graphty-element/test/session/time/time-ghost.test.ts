@@ -271,8 +271,7 @@ describe("timeline ghosts", () => {
     });
 
     it("leaves a held condition's ghosts drawn and apart from what lies outside the window", async () => {
-        // No starting rows: no Filtered Out row draws what the filters leave out, so only the hold does.
-        const session = await trace(false);
+        const session = await trace();
         await session.time.window({ from: 3, to: 6 });
         const { id } = await session.visibility.addCondition({
             effect: "keep",

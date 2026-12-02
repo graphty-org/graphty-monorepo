@@ -141,4 +141,47 @@ describe("a filter hides through the Filtered Out style layer", () => {
             assert.strictEqual(element.session.visibility.summary.visibleNodes, 3, "the counts never move");
         });
     }
+
+    it("keeps a held condition's removals drawn, and keeps the filtered out hidden in a branches view", async () => {
+        // The working graph off: on, a hold draws nothing outside the view (`visibility.notDrawn`).
+        const element = await line(false);
+        const session = element.session as ElementSession;
+        const { id } = await session.visibility.addCondition({
+            effect: "keep",
+            rule: { kind: "member", of: { nodes: ["a", "b", "c"] } },
+        });
+        await settle(element);
+        assert.isFalse(drawn(element).get("e")?.shown, "the condition's removals are hidden by the layer");
+
+        // Editing the condition: what it would remove stays drawn, as ghosts, under the Filtered Out row.
+        session.visibility.hold(id);
+        await settle(element);
+        assert.isTrue(drawn(element).get("e")?.shown, "a held condition's removals stay drawn");
+        session.visibility.hold(null);
+        await settle(element);
+        assert.isFalse(drawn(element).get("e")?.shown);
+
+        // A branches view suspends the stack: what the filters leave out stays hidden there.
+        const view = session.styles.showBranches({
+            rule: {
+                kind: "union",
+                side: "nodes",
+                within: "visible",
+                branches: [
+                    {
+                        start: "none",
+                        color: "#009E73",
+                        steps: [{ op: "add", rule: { kind: "member", of: { nodes: ["a"] } } }],
+                    },
+                ],
+            },
+            rest: "faint",
+        });
+        await settle(element);
+        const now = drawn(element);
+        assert.isTrue(now.get("a")?.shown);
+        assert.isFalse(now.get("d")?.shown, "d stays hidden in the view");
+        assert.isFalse(now.get("e")?.shown, "e stays hidden in the view");
+        view.end();
+    });
 });

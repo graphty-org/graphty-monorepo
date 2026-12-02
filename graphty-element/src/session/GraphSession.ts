@@ -3075,6 +3075,9 @@ const PIN_STATES: readonly ElementState[] = ["pinned"];
 const SELECTION_STATES: readonly ElementState[] = ["selected", "hovered"];
 const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsideWindow"];
 
+/** Which bytes each of {@link WINDOW_STATES} is read from. */
+const STATE_BYTES = { ghosted: "ghosts", filteredOut: "filtered", outsideWindow: "outside" } as const;
+
 /**
  * The layers the element owns, which sit at the bottom of every stack.
  *
@@ -5351,8 +5354,70 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // The ghosts and what lies outside the time window, as last repainted: a window move, a slide
     // or a held condition repaints the elements that entered or left either state.
     type StateBytes = ReturnType<typeof visibility.ghosts>;
-    const painted: { ghosts: StateBytes; outside: StateBytes } = { ghosts: null, outside: null };
-    const seen: { ghosts: StateBytes; outside: StateBytes } = { ghosts: null, outside: null };
+    const painted: { ghosts: StateBytes; outside: StateBytes; filtered: StateBytes } = {
+        ghosts: null,
+        outside: null,
+        filtered: null,
+    };
+    const seen: { ghosts: StateBytes; outside: StateBytes; filtered: StateBytes } = {
+        ghosts: null,
+        outside: null,
+        filtered: null,
+    };
+    /** What {@link filteredOutNow} answered this turn and under what, or null in a new turn. */
+    let filteredTurn: {
+        readonly state: unknown;
+        readonly graph: GraphSnapshot;
+        readonly ghosts: StateBytes;
+        readonly bytes: StateBytes;
+    } | null = null;
+    /**
+     * One byte per element, 1 for what the filters leave out while a layer selecting
+     * `"filteredOut"` draws it, a held condition's ghosts aside; null while none does or nothing
+     * is left out. Kept for one turn, as the ghosts are, since a set a filter names can move with
+     * no command.
+     * @returns The bytes, or null.
+     */
+    const filteredOutNow = (): StateBytes => {
+        if (!stylesFilteredOut(dispatcher.state.styles)) {
+            return null;
+        }
+
+        const ghosts = visibility.ghosts();
+        const graph = snapshot();
+        const turn = filteredTurn;
+        if (turn?.state === dispatcher.state && turn.graph === graph && turn.ghosts === ghosts) {
+            return turn.bytes;
+        }
+
+        if (filteredTurn === null) {
+            queueMicrotask(() => {
+                filteredTurn = null;
+            });
+        }
+
+        const passing = visibility.passingBytes();
+        let bytes: StateBytes = null;
+        if (passing.nodes !== null || passing.edges !== null) {
+            const out = (kept: Uint8Array | null, held: Uint8Array | undefined, count: number): Uint8Array => {
+                const row = new Uint8Array(count);
+                if (kept !== null) {
+                    for (let at = 0; at < count; at++) {
+                        row[at] = kept[at] === 1 || held?.[at] === 1 ? 0 : 1;
+                    }
+                }
+
+                return row;
+            };
+            bytes = {
+                node: out(passing.nodes, ghosts?.node, graph.nodeCount),
+                edge: out(passing.edges, ghosts?.edge, graph.edgeCount),
+            };
+        }
+
+        filteredTurn = { state: dispatcher.state, graph, ghosts, bytes };
+        return bytes;
+    };
     /**
      * The rows of one state that moved since it was last repainted, and remember it repainted.
      * @param which - The state.
@@ -5360,7 +5425,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * @param moved - The rows a slide moved, which are all that can have moved when its bytes were brought forward.
      * @returns The rows, by kind.
      */
-    const movedRows = (which: "ghosts" | "outside", now: StateBytes, moved?: SlideCounts): ElementIndices => {
+    const movedRows = (
+        which: "ghosts" | "outside" | "filtered",
+        now: StateBytes,
+        moved?: SlideCounts,
+    ): ElementIndices => {
         const before = painted[which];
         painted[which] = now;
         if (now === null && before === null) {
@@ -5387,10 +5456,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     repaintGhosts = (moved?: SlideCounts): void => {
         const ghosts = visibility.ghosts();
         const outside = visibility.outsideWindowBytes();
+        const filtered = filteredOutNow();
         // A slide can carry the same bytes forward with different rows in them.
-        if (ghosts !== seen.ghosts || outside !== seen.outside || moved !== undefined) {
+        if (ghosts !== seen.ghosts || outside !== seen.outside || filtered !== seen.filtered || moved !== undefined) {
             seen.ghosts = ghosts;
             seen.outside = outside;
+            seen.filtered = filtered;
             stateRevision++;
             stateRevisionBesidesPointer++;
             notifier.notify({ kind: "state" });
@@ -5399,18 +5470,25 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         if (!readsState(WINDOW_STATES)) {
             painted.ghosts = null;
             painted.outside = null;
+            painted.filtered = null;
             return;
         }
 
         // Only a slide's rows, carried forward in place, are all that changed.
         const carried = moved !== undefined && outside !== null && outside.node === painted.outside?.node;
         const held = movedRows("ghosts", ghosts);
+        const left = movedRows("filtered", filtered);
         const window = movedRows("outside", outside, moved);
-        const rowsOnly = carried && held.node.length === 0 && held.edge.length === 0;
+        const rowsOnly =
+            carried &&
+            held.node.length === 0 &&
+            held.edge.length === 0 &&
+            left.node.length === 0 &&
+            left.edge.length === 0;
         repaintStates(
             {
-                node: [...Array.from(held.node), ...Array.from(window.node)],
-                edge: [...Array.from(held.edge), ...Array.from(window.edge)],
+                node: [...Array.from(held.node), ...Array.from(left.node), ...Array.from(window.node)],
+                edge: [...Array.from(held.edge), ...Array.from(left.edge), ...Array.from(window.edge)],
             },
             WINDOW_STATES,
             rowsOnly,
@@ -5468,18 +5546,25 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         target: "node" | "edge",
         mask: () => { readonly version: number; forEachMember(visit: (index: number) => void): void },
     ) => {
-        let kept: { of: unknown; version: number; ghosts: unknown; rows: number[] } | null = null;
+        let kept: { of: unknown; version: number; ghosts: unknown; filtered: unknown; rows: number[] } | null = null;
         return (): number[] => {
             const now = mask();
             const ghosts = visibility.ghosts()?.[target] ?? null;
-            if (kept?.of !== now || kept.version !== now.version || kept.ghosts !== ghosts) {
+            // What the filters leave out is drawn for its layer, never counted.
+            const filtered = filteredOutNow()?.[target] ?? null;
+            if (
+                kept?.of !== now ||
+                kept.version !== now.version ||
+                kept.ghosts !== ghosts ||
+                kept.filtered !== filtered
+            ) {
                 const rows: number[] = [];
                 now.forEachMember((index) => {
-                    if (ghosts?.[index] !== 1) {
+                    if (ghosts?.[index] !== 1 && filtered?.[index] !== 1) {
                         rows.push(index);
                     }
                 });
-                kept = { of: now, version: now.version, ghosts, rows };
+                kept = { of: now, version: now.version, ghosts, filtered, rows };
             }
 
             return kept.rows;
@@ -5513,6 +5598,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let resolved: {
         ghosts?: Bytes;
         outside?: Bytes;
+        filtered?: Bytes;
         hovered?: number | undefined | null;
         nodes?: ReturnType<SelectionOwner["nodeMembers"]>;
         edges?: ReturnType<SelectionOwner["edgeMembers"]>;
@@ -5557,23 +5643,32 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         resolved.edges ??= owner.edgeMembers();
         return resolved.edges;
     };
-    const resolvedBytes = (key: "ghosts" | "outside"): Bytes => {
+    const resolvedBytes = (key: "ghosts" | "outside" | "filtered"): Bytes => {
         const now = resolved as NonNullable<typeof resolved>;
         if (now[key] === undefined) {
-            now[key] = key === "ghosts" ? visibility.ghosts() : visibility.outsideWindowBytes();
+            if (key === "ghosts") {
+                now[key] = visibility.ghosts();
+            } else {
+                now[key] = key === "outside" ? visibility.outsideWindowBytes() : filteredOutNow();
+            }
         }
 
         return now[key] ?? null;
     };
     elementInState = (state, target, index) => {
         if (state === "ghosted" || state === "filteredOut" || state === "outsideWindow") {
-            // Filtered out and ghosted are the same elements: drawn, but left out by a filter.
-            const outside = state === "outsideWindow";
-            if (resolved === null) {
-                return outside ? visibility.outsideWindow(target, index) : visibility.ghosted(target, index);
+            const key = STATE_BYTES[state];
+            if (resolved !== null) {
+                return resolvedBytes(key)?.[target][index] === 1;
             }
 
-            return resolvedBytes(outside ? "outside" : "ghosts")?.[target][index] === 1;
+            if (key === "ghosts") {
+                return visibility.ghosted(target, index);
+            }
+
+            return key === "outside"
+                ? visibility.outsideWindow(target, index)
+                : filteredOutNow()?.[target][index] === 1;
         }
 
         if (state === "pinned") {
@@ -5908,7 +6003,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * @returns The states.
      */
     const rowLocalStates = (): ReadonlySet<string> =>
-        visibility.ghosts() === null ? ROW_LOCAL_STATES_UNFILTERED : ROW_LOCAL_STATES;
+        filteredOutNow() === null ? ROW_LOCAL_STATES_UNFILTERED : ROW_LOCAL_STATES;
     const rowsNow = (): { readonly renumbers: number; readonly nodes: number; readonly edges: number } => {
         const graph = snapshot();
         return {

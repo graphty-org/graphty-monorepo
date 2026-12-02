@@ -1377,6 +1377,9 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     // What the filter alone keeps, for drawing ghosts: evaluated only while ghosting.
     const drawnNodes = new ElementMask<NodeId>(() => currentFrame().nodeSpace, 1);
     const drawnEdges = new ElementMask<EdgeId>(() => currentFrame().edgeSpace, 1);
+    // What a hold leaves drawn, while a style layer draws everything (`ghostBytes`).
+    const heldNodes = new ElementMask<NodeId>(() => currentFrame().nodeSpace, 1);
+    const heldEdges = new ElementMask<EdgeId>(() => currentFrame().edgeSpace, 1);
     let drawnTag: {
         readonly graph: GraphSnapshot;
         readonly filter: RuleTree | null;
@@ -1780,20 +1783,22 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     } | null = null;
 
     /**
-     * What is drawn by: the rule in force, or while a condition that removes anything is held,
-     * the rule without it. The same object until its inputs move.
+     * What is drawn by: everything while a style layer decides how what the filters leave out
+     * looks, as the time window's do (the working graph on or off; readers still read the view),
+     * else {@link heldRuleNow}.
      * @returns The rule.
      */
-    const drawnRuleNow = (): RuleTree | null => {
+    const drawnRuleNow = (): RuleTree | null => (sources.stylesFilteredOut?.() === true ? null : heldRuleNow());
+
+    /**
+     * What a hold leaves drawn: the rule in force, or while a condition that removes anything is
+     * held, the rule without it. The same object until its inputs move.
+     * @returns The rule.
+     */
+    const heldRuleNow = (): RuleTree | null => {
         const { filter, conditions } = dispatcher.state.visibility;
         const holding = conditions.find((each) => each.id === held);
         const lifts = heldAll ? held !== null : holding !== undefined && holding.on && holding.effect !== "select";
-        // A style layer decides how what the filters leave out looks, as the time window's do:
-        // every element is drawn, the working graph on or off. Readers still read the view.
-        if (sources.stylesFilteredOut?.() === true) {
-            return null;
-        }
-
         // The working graph draws only the view: a held condition lifts nothing.
         if (held === null || !lifts || workingOn()) {
             return ruleNow();
@@ -1997,7 +2002,8 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
      */
     const ghostBytes = (): ElementBytes | null => {
         slideCounters.ghostChecks++;
-        if (drawnRuleNow() === ruleNow()) {
+        const heldBy = heldRuleNow();
+        if (heldBy === ruleNow()) {
             return null;
         }
 
@@ -2005,6 +2011,7 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const key = [
             state.graph.token,
             ruleNow(),
+            heldBy,
             drawnRuleNow(),
             windowInForce() ? null : state.visibility.window,
             state.runs,
@@ -2014,15 +2021,38 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
             return ghostCache.bytes;
         }
 
-        // Drawn but not kept by every filter: the window aside, as what lies outside it is not a ghost.
-        const active = drawnUpToDate();
+        // Kept by the hold but not by every filter: the window aside, as what lies outside it is
+        // not a ghost. The drawn masks hold that, unless a style layer draws everything.
+        let active: VisibilityFrame;
+        let nodes: ElementMask<NodeId> = drawnNodes;
+        let edges: ElementMask<EdgeId> = drawnEdges;
+        if (drawnRuleNow() === heldBy) {
+            active = drawnUpToDate();
+        } else {
+            active = upToDate();
+            nodes = heldNodes;
+            edges = heldEdges;
+            nodes.grow(active.graph.nodeCount);
+            edges.grow(active.graph.edgeCount);
+            nodes.clear();
+            edges.clear();
+            const window = windowInForce() ? null : state.visibility.window;
+            if (heldBy === null && window === null) {
+                nodes.fill();
+                edges.fill();
+            } else {
+                const compiled = compileVisibility(active.graph, heldBy, window, passSources(active.graph));
+                runPass({ compiled, edges, graph: active.graph, nodes });
+            }
+        }
+
         const passing = passingOf(active.graph);
         const node = new Uint8Array(active.graph.nodeCount);
         const edge = new Uint8Array(active.graph.edgeCount);
-        drawnNodes.forEachMember((index) => {
+        nodes.forEachMember((index) => {
             node[index] = passing.nodes === null || passing.nodes[index] === 1 ? 0 : 1;
         });
-        drawnEdges.forEachMember((index) => {
+        edges.forEachMember((index) => {
             edge[index] = passing.edges === null || passing.edges[index] === 1 ? 0 : 1;
         });
         ghostCache = { key, bytes: { node, edge } };

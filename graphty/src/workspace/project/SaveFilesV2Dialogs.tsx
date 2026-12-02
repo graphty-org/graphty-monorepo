@@ -709,6 +709,7 @@ function ReferencedRow({
         <Input.Wrapper label={name} labelElement="div" description={picked?.name ?? where}>
             {onPick === undefined ? null : (
                 <FileSource
+                    chooseGlyph="fileUpload"
                     variant="button"
                     label="Locate..."
                     onFiles={(files) => {
@@ -987,9 +988,11 @@ function OpenV2Dialog(): React.JSX.Element {
     const [fetch, setFetch] = useState(false);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [bind, setBind] = useState(false);
-    // Whether a recipe the file holds runs on the open data, or is only kept for the next save.
+    // Whether a recipe the file holds runs on the open data, or is only kept for the next save;
+    // undefined until the reader flips it, when it runs unless the file's own data opens too (that
+    // data already holds what the recipe made).
     // on reload: fresh: in flight: the open asked about, which a reload ends
-    const [apply, setApply] = useState(false);
+    const [apply, setApply] = useState<boolean | undefined>(undefined);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [files, setFiles] = useState<Record<string, File>>({});
     // The column mapping of a section file added to the project.
@@ -1007,7 +1010,7 @@ function OpenV2Dialog(): React.JSX.Element {
         setRestore(new Set());
         setFetch(false);
         setBind(false);
-        setApply(false);
+        setApply(undefined);
         setFiles({});
         setColumns({});
         // Closed without an answer (another dialog took the slot): the open is canceled.
@@ -1048,7 +1051,7 @@ function OpenV2Dialog(): React.JSX.Element {
     const other = (bound?.sections ?? [])
         .filter((section) => section.binding === "other-data")
         .map((section) => section.section);
-    const applying = apply && chosen.includes("recipe");
+    const applying = chosen.includes("recipe") && (apply ?? !chosen.includes("data"));
     const open = (): void => {
         const mapped = columnsOption(columns);
         finish({
@@ -1077,12 +1080,11 @@ function OpenV2Dialog(): React.JSX.Element {
                 }}
             />
         ) : null;
-    // A recipe is kept for the next save unless the reader applies it: its filters, sets, runs and
-    // layout then run on the open data, in order.
+    // A recipe applied runs its filters, sets, runs and layout on the open data, in order.
     const applyChoice = chosen.includes("recipe") ? (
         <Switch
             label="Apply recipe to this data"
-            checked={apply}
+            checked={applying}
             onChange={(event) => {
                 setApply(event.currentTarget.checked);
             }}

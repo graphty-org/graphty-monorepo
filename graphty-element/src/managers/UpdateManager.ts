@@ -2472,7 +2472,13 @@ export class UpdateManager implements Manager {
      */
     paintShownAgain(row: number): Node | undefined | false {
         const painter = this.graphContext.getStylePainter?.();
-        if (painter === undefined || !this.styleHiddenRows.has(row) || !this.endShownByPendingPaint(row)) {
+        // A pass in progress may have half-written the style a mesh key is read from (#9414, #9442).
+        if (
+            painter === undefined ||
+            painter.isPainting ||
+            !this.styleHiddenRows.has(row) ||
+            !this.endShownByPendingPaint(row)
+        ) {
             return false;
         }
 

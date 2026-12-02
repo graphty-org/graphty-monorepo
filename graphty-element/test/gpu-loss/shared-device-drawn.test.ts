@@ -10,6 +10,7 @@
 import { assert, describe, it } from "vitest";
 
 import { WRITABLE_LANE } from "../../src/data/lane";
+import { loadBatchedRenderer } from "../../src/render/rowPathShared";
 import { click } from "../helpers/real-input";
 import { edgeBetween } from "../helpers/testSetup";
 import {
@@ -25,6 +26,9 @@ import {
     textureDiff,
     toldRowsLanded,
 } from "./shared-device";
+
+// `openRowTable` builds from the batched renderer, which a graph on "objects" never loads itself.
+await loadBatchedRenderer();
 
 describe("the layout filling the row table on a shared device", () => {
     it("copies each landing into the texture and uploads no positions while it runs", async () => {

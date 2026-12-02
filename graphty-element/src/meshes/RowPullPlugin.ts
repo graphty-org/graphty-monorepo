@@ -1,16 +1,18 @@
-import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
 import type { EffectLayer } from "@babylonjs/core/Layers/effectLayer.js";
 import type { GlowLayer } from "@babylonjs/core/Layers/glowLayer.js";
 import type { Effect } from "@babylonjs/core/Materials/effect.js";
 import type { Material } from "@babylonjs/core/Materials/material.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
-import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+
+import { isUnscaledRowBatch, rewriteMissedListeners, rowPlacesOf } from "../render/rowPathShared";
+
+export { isRowBatch, isUnscaledRowBatch, onRewriteMissed } from "../render/rowPathShared";
 
 /**
  * @file Place a thin instance from the row table instead of from its matrix.
@@ -129,45 +131,8 @@ worldPos = vec4f((worldPos.xyz - grOrigin) * grPlace.w + grOrigin + grLinear * g
 `,
 };
 
-/** What a batch mesh carries in its metadata. */
-interface RowBatchMetadata {
-    /** The table that places its rows. */
-    readonly rowPlaces: { readonly positionTexture: RawTexture };
-    /** Whether the batch sends no matrices, its rows all unscaled. */
-    readonly rowUnscaled?: boolean;
-}
-
-/**
- * The row table of a batch mesh.
- * @param mesh - Any mesh.
- * @returns What places its rows, or undefined for anything but a batch.
- */
-function rowPlacesOf(mesh: AbstractMesh | undefined): RowBatchMetadata["rowPlaces"] | undefined {
-    return (mesh?.metadata as Partial<RowBatchMetadata> | null | undefined)?.rowPlaces;
-}
-
-/**
- * Whether a mesh is a node batch, for the walks that must leave one alone.
- * @param mesh - Any mesh.
- * @returns True for a batch.
- */
-export function isRowBatch(mesh: AbstractMesh): boolean {
-    return rowPlacesOf(mesh) !== undefined;
-}
-
-/**
- * Whether a batch sends no matrices, its rows all unscaled: a shader drawing it takes each row's matrix as the identity.
- * @param mesh - The mesh.
- * @returns True for such a batch.
- */
-export function isUnscaledRowBatch(mesh: AbstractMesh): boolean {
-    return (mesh.metadata as Partial<RowBatchMetadata> | null | undefined)?.rowUnscaled === true;
-}
-
 /** The batch shaders already checked. */
 const checked = new WeakSet<Effect>();
-/** Each engine's listener for rewrites a batch shader it built lacks. */
-const missedListeners = new WeakMap<AbstractEngine, (patterns: string[]) => void>();
 
 /**
  * The rewrites of a table that the shader text they were made on does not hold.
@@ -192,18 +157,8 @@ function checkRewrites(effect: Effect): void {
         ...missedIn(effect.fragmentSourceCodeBeforeMigration, wgsl ? WGSL_FRAGMENT : GLSL_FRAGMENT),
     ];
     if (misses.length > 0) {
-        missedListeners.get(effect.getEngine())?.(misses);
+        rewriteMissedListeners.get(effect.getEngine())?.(misses);
     }
-}
-
-/**
- * Hear the rewrites a batch shader an engine built lacks, once per shader; replaces the engine's
- * earlier listener.
- * @param engine - The engine.
- * @param listener - Called with the patterns that matched nothing.
- */
-export function onRewriteMissed(engine: AbstractEngine, listener: (patterns: string[]) => void): void {
-    missedListeners.set(engine, listener);
 }
 
 /** Reads a batch's rows from the row table; see the file comment. */

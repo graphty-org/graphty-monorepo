@@ -19,7 +19,6 @@ import { NGraphEngine } from "./layout/NGraphLayoutEngine";
 import { SimulationLayoutEngine } from "./layout/SimulationLayoutEngine";
 import type { GraphContext } from "./managers/GraphContext";
 import type { Node as GraphNode, NodeIdType } from "./Node";
-import { HOVER_RADIUS_PX } from "./render/NodeIdTarget";
 import {
     filterPointerPicks,
     hoverNodeId,
@@ -28,6 +27,7 @@ import {
     pickPressedNodeId,
     rowUnderPoint,
 } from "./render/PickService";
+import { HOVER_RADIUS_PX } from "./render/rowPathShared";
 import { dispatcherOf } from "./session/GraphSession";
 import {
     cancelReasonOf,

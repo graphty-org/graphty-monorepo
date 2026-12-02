@@ -6,6 +6,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { GraphtyError } from "../errors/GraphtyError";
+import { STRAIGHT_PIECE_HOLDERS, switchingLineBatches } from "../render/rowPathShared";
 import { DirtyRuns } from "./DirtyRuns";
 import { LEAN_TEMPLATE_INDICES, LEAN_TEMPLATE_OF } from "./edgeJoinShader";
 import { type EdgeLineMeta, markEdgeLineBatchMesh, patternSpacing } from "./EdgeLineBatch";
@@ -13,6 +14,8 @@ import { batchUploadFrames } from "./FrameRoster";
 import { takePoolReserve } from "./poolReserve";
 import { CURVE_STRIDE, curveShape, type CurveSpan, STRAIGHT_SPAN } from "./pulledCurve";
 import { placedEnds, type PulledCapLook, type RestSource, RestWatch, roundRowsEnds } from "./restPlacement";
+
+export { antialiasDefault, drawLinesLean, holdStraightPieces, pulledEdgesDefault } from "../render/rowPathShared";
 
 /**
  * @file Straight edges drawn from the row table: a piece is two row numbers, not twenty floats.
@@ -44,20 +47,6 @@ import { placedEnds, type PulledCapLook, type RestSource, RestWatch, roundRowsEn
  * cut path, its ends and the bends between, one (x, y, z) to a texel, in a block of its own that its span names
  * ({@link PulledLineBatch.writeRoute}). A move of either node writes them again.
  */
-
-/**
- * The internal switch that routes qualifying edges here (`Edge.createLine`) on any render path. The
- * `"batched"` path pulls them without it; off by default, only the test projects that prove the
- * path on `"objects"` write it.
- */
-export const pulledEdgesDefault: { value: boolean } = { value: false };
-
-/**
- * Whether an element with no `antialias` property or attribute multisamples. True, the documented
- * default; only render-parity's `VITE_PARITY_ANTIALIAS=false` run writes it, so every story's three
- * loads draw without multisampling and the batched one uses the lean line program.
- */
-export const antialiasDefault: { value: Antialias } = { value: true };
 
 /**
  * How the canvas multisamples (graphty-element's `antialias`): always (`true`), never (`false`),
@@ -177,46 +166,6 @@ export interface StraightPieceHolder {
     straightPieces(
         batch: PulledLineBatch,
     ): Iterable<{ piece: number; moved: (to: PulledLineBatch, piece: number) => void }>;
-}
-
-/** Each scene's {@link StraightPieceHolder}s. */
-const HOLDERS = new WeakMap<Scene, Set<StraightPieceHolder>>();
-
-/**
- * Name a holder of a scene's straight pieces ({@link PulledLineBatch.moveStraightInto}).
- * @param scene - The scene.
- * @param holder - The holder.
- */
-export function holdStraightPieces(scene: Scene, holder: StraightPieceHolder): void {
-    let holders = HOLDERS.get(scene);
-    if (holders === undefined) {
-        holders = new Set();
-        HOLDERS.set(scene, holders);
-    }
-
-    holders.add(holder);
-}
-
-/** Each scene's batches that can draw their pieces with either program; see {@link drawLinesLean}. */
-const SWITCHING = new WeakMap<Scene, Set<PulledLineBatch>>();
-
-/**
- * Draw every straight line batch of a scene with the lean program (`EDGE_PULLED_LEAN`) or with
- * the join template, from the next frame on: `antialias: "at-rest"` draws its moving frames lean
- * and the frame it rests on joined, the picture `antialias: true` draws. Neither moves a piece or
- * sends a table again; the first use of each program compiles it.
- * @param scene - The scene.
- * @param lean - Whether to draw the lean program.
- * @returns How many batches draw the lean program now.
- */
-export function drawLinesLean(scene: Scene, lean: boolean): number {
-    let count = 0;
-    for (const batch of SWITCHING.get(scene) ?? []) {
-        batch.drawLean(lean);
-        count += lean ? 1 : 0;
-    }
-
-    return count;
 }
 
 /** Floats in one texel. */
@@ -488,13 +437,7 @@ export class PulledLineBatch {
         }
 
         if (switches) {
-            let switching = SWITCHING.get(scene);
-            if (switching === undefined) {
-                switching = new Set();
-                SWITCHING.set(scene, switching);
-            }
-
-            switching.add(this);
+            switchingLineBatches(scene).add(this);
         }
 
         this.stopFlush = batchUploadFrames.join(scene, () => {
@@ -1311,7 +1254,7 @@ export class PulledLineBatch {
 
     /** Stop following the frames and free the mesh and the table. */
     dispose(): void {
-        SWITCHING.get(this.scene)?.delete(this);
+        switchingLineBatches(this.scene).delete(this);
         this.stopFlush();
         this.stopRestore();
         this.table.dispose();
@@ -1496,7 +1439,7 @@ export class PulledLineBatch {
      * @param to - The curve batch.
      */
     moveStraightInto(to: PulledLineBatch): void {
-        const moving = [...(HOLDERS.get(this.scene) ?? [])]
+        const moving = [...(STRAIGHT_PIECE_HOLDERS.get(this.scene) ?? [])]
             .flatMap((holder) => [...holder.straightPieces(this)])
             .filter(({ piece }) => this.rows[piece * this.pieceFloats + 7] === 0 && !this.endLooks.has(piece))
             .sort((a, b) => this.drawsBefore(a.piece, b.piece));

@@ -389,7 +389,7 @@ import { columnCenter, type ColumnFraming } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
-import { EdgeRowLines, pulledLineSortsWith } from "./meshes/EdgeRowLines";
+import type { EdgeRowLines } from "./meshes/EdgeRowLines";
 import { payLabelAnimations } from "./meshes/labelAnimationDebt";
 import { closeRectOnScreen, hasCloseLabels, inRect, isCloseLabel } from "./meshes/labelClose";
 import { labelFontsLoading, watchFontLoads } from "./meshes/labelFonts";
@@ -401,7 +401,7 @@ import type {
     ModelPreviewOptions,
     PreviewEngines,
 } from "./meshes/ModelPreview";
-import { type ColumnRow, NodeBatches, type RenderPath, renderPathDefault, type RowCounts } from "./meshes/NodeBatch";
+import type { ColumnRow, NodeBatches, RenderPath, RowCounts } from "./meshes/NodeBatch";
 import { forgetGlyphs } from "./meshes/NodeDecorationMesh";
 import { NodeEffects } from "./meshes/NodeEffects";
 import { sceneLighting } from "./meshes/NodeLighting";
@@ -414,9 +414,8 @@ import {
     type NodeThumbnailOptions,
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
-import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
+import type { Antialias, LeanLines } from "./meshes/PulledLineBatch";
 import { RichTextLabel } from "./meshes/RichTextLabel";
-import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
 import { TextureCache } from "./models/TextureCache";
@@ -429,8 +428,8 @@ import {
     SELECTION_HALO_MESH,
 } from "./Node";
 import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
-import { EdgeIdTarget } from "./render/EdgeIdTarget";
-import { NodeIdTarget } from "./render/NodeIdTarget";
+import type { EdgeIdTarget } from "./render/EdgeIdTarget";
+import type { NodeIdTarget } from "./render/NodeIdTarget";
 import {
     type CanvasPoint,
     clickEdgeAt,
@@ -450,7 +449,16 @@ import {
     useFrozenRows,
     useNodeIdTarget,
 } from "./render/PickService";
-import { type DrawnTarget, RowTable } from "./render/RowTable";
+import {
+    batchedRenderer,
+    batchedRendererLoaded,
+    loadBatchedRenderer,
+    onRewriteMissed,
+    pulledEdgesDefault,
+    pulledLineSortsWith,
+    renderPathDefault,
+} from "./render/rowPathShared";
+import type { DrawnTarget, RowTable } from "./render/RowTable";
 import { ScreenshotCapture } from "./screenshot/ScreenshotCapture.js";
 import type { ScreenshotOptions, ScreenshotResult } from "./screenshot/types.js";
 import { createElementSession, type ElementSession, type GraphSession } from "./session";
@@ -3037,7 +3045,7 @@ export class Graph implements GraphContext {
             await this.openWebGPU(requested);
             // The render path opens before the held loads run: resumed first, a load under "batched"
             // finds no batch yet and gives every row a `Node` (#8734).
-            this.#openRenderPath();
+            await this.#openRenderPath();
         } finally {
             if (holdQueue) {
                 queue.resume();
@@ -3580,7 +3588,7 @@ export class Graph implements GraphContext {
 
             this.watchRenderLoss();
             this.#watchViewForLog();
-            this.#openRenderPath();
+            await this.#openRenderPath();
 
             // Enable profiling if configured (needs to be done after statsManager is created but before use)
             if (this.enableDetailedProfiling) {
@@ -5997,18 +6005,79 @@ export class Graph implements GraphContext {
         };
     }
 
-    /** Start applying the render path, once, unless the graph shut down while its renderer opened. */
-    #openRenderPath(): void {
+    /**
+     * Start applying the render path, once, unless the graph shut down while its renderer opened. A path that draws
+     * from the row table loads the batched renderer first, with the loads held, so none arrives before the batches
+     * and gives every row a `Node` (#8734).
+     */
+    async #openRenderPath(): Promise<void> {
         if (this.#renderPathOpen || this.#teardown.signal.aborted) {
             return;
         }
 
-        this.#renderPathOpen = true;
-        this.#applyRenderPath();
+        const open = (): void => {
+            if (!this.#renderPathOpen && !this.#teardown.signal.aborted) {
+                this.#renderPathOpen = true;
+                this.#applyRenderPath();
+            }
+        };
+        if (this.#drawsFromRows() && batchedRendererLoaded() === null) {
+            // opened before the loads are let go, so a resumed load finds the batches
+            await this.#holdingLoads(loadBatchedRenderer().then(open));
+            return;
+        }
+
+        open();
+    }
+
+    /**
+     * Whether the path draws from the row table, and so needs the batched renderer (`render/batchedRenderer.ts`),
+     * which loads on first use (issue #10153).
+     * @returns True for `"batched"`, or the pulled-edge switch, on an engine that draws.
+     */
+    #drawsFromRows(): boolean {
+        return (this.#batchesDraw() || pulledEdgesDefault.value) && !(this.engine instanceof NullEngine);
+    }
+
+    /**
+     * Wait for some work with the operation queue paused, unless something else already holds it. It is entered in
+     * the record of pending work, so `waitForStableFrame()` and `waitForSettled()` wait for it too.
+     * @param work - The work.
+     */
+    async #holdingLoads(work: Promise<unknown>): Promise<void> {
+        work = this.updateManager.pending.track("render-path", "the batched renderer is still loading", work, "wait");
+        const queue = this.operationQueue;
+        const hold = !queue.getStats().isPaused;
+        if (hold) {
+            queue.pause();
+        }
+
+        try {
+            await work;
+        } finally {
+            if (hold) {
+                queue.resume();
+            }
+        }
     }
 
     /** Open or close the batches to match the path. Proxies stay, so neither way rebuilds a row. */
     #applyRenderPath(): void {
+        if (this.#drawsFromRows() && batchedRendererLoaded() === null) {
+            // A switch to "batched" after the graph opened: the batches open once the renderer has loaded.
+            // The loads wait for it too, as they do when the graph opens on "batched" (#8734).
+            this.#holdingLoads(
+                loadBatchedRenderer().then(() => {
+                    if (!this.#teardown.signal.aborted) {
+                        this.#applyRenderPath();
+                    }
+                }),
+            ).catch((error: unknown) => {
+                graphLogger.error("The batched renderer could not load.", asError(error));
+            });
+            return;
+        }
+
         const batched = this.#batchesDraw() && !(this.engine instanceof NullEngine);
         // On WebGL1 the ceilings asked for are not in force: every row is an object there. Said only
         // when that is news: `setRenderPath` and `setLimits` already said it for a path they set aside.
@@ -6045,6 +6114,7 @@ export class Graph implements GraphContext {
                     }
                 },
             });
+            const { EdgeIdTarget, EdgeRowLines, NodeBatches, NodeIdTarget } = batchedRenderer();
             this.#nodeBatches = new NodeBatches(
                 {
                     cache: this.dataManager.meshCache,
@@ -6187,7 +6257,7 @@ export class Graph implements GraphContext {
      */
     openRowTable(): RowTable {
         if (this.#rowTable === null) {
-            this.#rowTable = new RowTable(this.scene, () => this.dataManager[WRITABLE_LANE]);
+            this.#rowTable = new (batchedRenderer().RowTable)(this.scene, () => this.dataManager[WRITABLE_LANE]);
             this.#rowTable.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
             openRowScan(
                 this.scene,

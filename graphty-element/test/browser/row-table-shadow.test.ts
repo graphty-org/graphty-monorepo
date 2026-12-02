@@ -20,10 +20,14 @@ import {
 import type { Graphty } from "../../index.js";
 import { writableLane } from "../../src/data/lane";
 import { operationQueueOf } from "../../src/Graph";
+import { loadBatchedRenderer } from "../../src/render/rowPathShared";
 import type { RowTable } from "../../src/render/RowTable";
 import { transitionsOf } from "../../src/transitions/LayoutTransitionRunner";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { drag, moveHeld, press, release } from "../helpers/real-input";
+
+// `openRowTable` builds from the batched renderer, which a graph on "objects" never loads itself.
+await loadBatchedRenderer();
 
 const cleanups: (() => void)[] = [];
 

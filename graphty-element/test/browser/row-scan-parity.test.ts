@@ -22,10 +22,14 @@ import type { Graphty } from "../../index.js";
 import { NodeShapes } from "../../src/config";
 import { operationQueueOf } from "../../src/Graph";
 import { pickNodeId, pickWork, rowScanOf } from "../../src/render/PickService";
+import { loadBatchedRenderer } from "../../src/render/rowPathShared";
 import { transitionsOf } from "../../src/transitions/LayoutTransitionRunner";
 import type { GraphSceneMetadata } from "../../src/types/sceneMetadata";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { click } from "../helpers/real-input";
+
+// `openRowTable` builds from the batched renderer, which a graph on "objects" never loads itself.
+await loadBatchedRenderer();
 
 const NODES = 24;
 const POINTS = 400;

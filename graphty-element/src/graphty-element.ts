@@ -70,7 +70,8 @@ import type { PixelRatio, RendererRequest, RendererStatus } from "./managers/Ren
 import type { ModelCheck, ModelCheckOptions, ModelPreview, ModelPreviewOptions } from "./meshes/ModelPreview";
 import type { RenderPath, RowCounts } from "./meshes/NodeBatch";
 import type { ModelThumbnailOptions, NodeThumbnailOptions } from "./meshes/NodeThumbnail";
-import { type Antialias, antialiasDefault } from "./meshes/PulledLineBatch";
+import type { Antialias } from "./meshes/PulledLineBatch";
+import { antialiasDefault } from "./render/rowPathShared";
 import type { FigureOptions, FigureResult } from "./screenshot/figure.js";
 import type { ScreenshotLegendPosition, ScreenshotOptions, ScreenshotResult } from "./screenshot/types.js";
 import type { GraphSession } from "./session";

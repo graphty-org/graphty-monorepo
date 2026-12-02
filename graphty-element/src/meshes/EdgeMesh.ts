@@ -20,6 +20,7 @@ import type { EdgeStyleConfig } from "../config";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { animatesEveryFrame } from "../managers/everyFrameAnimations";
+import { batchedRenderer } from "../render/rowPathShared";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { ArrowCap } from "./ArrowCapBatch";
 import { parseArrowStack } from "./arrowStack";
@@ -40,7 +41,7 @@ import type { MeshCache } from "./MeshCache";
 import { PatternedLineMesh } from "./PatternedLineMesh";
 import { PatternedLineRenderer, type PatternType } from "./PatternedLineRenderer";
 import { ANIMATED_TEMPLATE, createPulledAnimatedLineMesh, followRenderSize } from "./pulledAnimatedLine";
-import { LEAN_TEMPLATE, type LeanLines, PulledLineBatch, type PulledRowTextures } from "./PulledLineBatch";
+import type { LeanLines, PulledLineBatch, PulledRowTextures } from "./PulledLineBatch";
 import type { WaveShape } from "./shapeOutlines";
 import { Simple2DLineRenderer } from "./Simple2DLineRenderer";
 
@@ -827,7 +828,8 @@ export class EdgeMesh {
                 : this.createStaticLine(options, style, scene, false, kind, pattern);
             // The rows are in graph-root's space, as a line batch's slots are.
             mesh.parent = scene.getTransformNodeByName("graph-root");
-            const batch = new PulledLineBatch(
+            const { LEAN_TEMPLATE, PulledLineBatch: Batch } = batchedRenderer();
+            const batch = new Batch(
                 mesh,
                 scene,
                 () => rows().positionTexture,
@@ -955,7 +957,8 @@ export class EdgeMesh {
             releaseFrames();
             stopFrames();
         });
-        return new PulledLineBatch(mesh, scene, () => rows().positionTexture, false, ANIMATED_TEMPLATE, false, rows);
+        const { PulledLineBatch: Batch } = batchedRenderer();
+        return new Batch(mesh, scene, () => rows().positionTexture, false, ANIMATED_TEMPLATE, false, rows);
     }
 
     /**

@@ -42,8 +42,7 @@ import type { Point2 } from "./shapeOutlines";
 /** How `render-path` draws: every node an object of its own, or eligible rows in batches. */
 export type RenderPath = "objects" | "batched";
 
-/** The path a graph starts on. Only the test projects that force `"batched"` write it. */
-export const renderPathDefault: { value: RenderPath } = { value: "objects" };
+export { renderPathDefault } from "../render/rowPathShared";
 
 /** How many rows each render path is drawing. */
 export interface RowCounts {

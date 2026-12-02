@@ -9,7 +9,9 @@ import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
-import { isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
+import { HOVER_RADIUS_PX, ID_NONE, ID_OBJECT, isRowBatch, isUnscaledRowBatch } from "./rowPathShared";
+
+export { HOVER_RADIUS_PX, ID_NONE, ID_OBJECT } from "./rowPathShared";
 
 /**
  * @file The node ID target: what hover reads instead of picking (design/rendering/row-renderer.md 4.4).
@@ -27,26 +29,12 @@ import { isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
  * make the next move redraw.
  */
 
-/** A read that landed on nothing. */
-export const ID_NONE = -1;
-/** A read that landed on a mesh that is not a batched row: the mesh pick answers. */
-export const ID_OBJECT = -2;
-
 /**
  * The least radius, in device pixels, a row is drawn with in the target. A row smaller than a pixel
  * may cover no pixel center at all; drawn this large, a pointer within it finds it in the pixel it is
  * in. Larger rows are drawn as they are.
  */
 export const MIN_RADIUS_PX = 1.5;
-
-/**
- * The radius, in device pixels, within which a row smaller than it keeps its own depth: half a pixel's
- * diagonal, the farthest a point can be from a pixel center, so its center pixel is always at its own
- * depth. A pointer this close to a row's center finds it unless something nearer is drawn there; out to
- * {@link MIN_RADIUS_PX}, only where nothing else is drawn at its own size. Hover reports this radius, or
- * MIN_RADIUS_PX when it found the row in that outer ring.
- */
-export const HOVER_RADIUS_PX = 0.71;
 
 /**
  * The most meshes that are not batched rows (labels, nodes drawn as objects, models) the target

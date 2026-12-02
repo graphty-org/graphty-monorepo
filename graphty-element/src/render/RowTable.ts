@@ -28,6 +28,9 @@ import { batchUploadFrames } from "../meshes/FrameRoster";
 import type { Node } from "../Node";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { GpuBufferHandle, GpuDeviceHandle } from "./gpuHandles";
+import { exactOf } from "./rowPathShared";
+
+export { exactOf } from "./rowPathShared";
 
 /** Texels across both textures: a shader reads texel `i` at `(i % 1024, i / 1024)`. */
 const ROW_TEXTURE_WIDTH = 1024;
@@ -104,17 +107,6 @@ export interface RowExtent {
      * screen pixels, whose reach changes with the zoom.
      */
     border: number;
-}
-
-/**
- * A row's measure as the CPU took it, when the row table's 32-bit copy is that measure rounded: the object path
- * works in the doubles it measured, and a last bit of difference moves a trimmed edge end by a pixel (#6287).
- * @param stored - What the row table holds.
- * @param measured - What the row measured when it was written, or null.
- * @returns The measure, or what the table holds when it holds something else (a shrink part of the way).
- */
-export function exactOf(stored: number, measured: number | null): number {
-    return measured !== null && Math.fround(measured) === stored ? measured : stored;
 }
 
 /** One float texture and the CPU copy it is uploaded from. */

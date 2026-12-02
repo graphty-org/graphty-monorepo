@@ -34,8 +34,9 @@ import { isCloseLabel } from "../meshes/labelClose";
 import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
-import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
-import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, type NodeIdTarget } from "./NodeIdTarget";
+import type { EdgeCandidates, EdgeIdTarget } from "./EdgeIdTarget";
+import type { IdDrawn, IdPick, NodeIdTarget } from "./NodeIdTarget";
+import { edgeDrawChanges, ID_NONE, ID_OBJECT } from "./rowPathShared";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:

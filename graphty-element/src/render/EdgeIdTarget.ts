@@ -11,6 +11,9 @@ import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { Edge } from "../Edge";
 import type { EdgeRowLines } from "../meshes/EdgeRowLines";
+import { edgeDrawChanges } from "./rowPathShared";
+
+export { edgeDrawChanges } from "./rowPathShared";
 
 /**
  * @file The edge ID target: what an edge hover reads instead of measuring every edge on screen
@@ -39,13 +42,6 @@ import type { EdgeRowLines } from "../meshes/EdgeRowLines";
  * when none of the edges it names is under the point any more, the pick measures every edge instead. A hover and a
  * click wait for a window's read of their own, and start no whole reads.
  */
-
-/**
- * How many times any edge's drawn line may have changed between straight and bent, been shown or
- * hidden, added or removed. The target rebuilds its list when this moved.
- * ponytail: one count for every graph, so one graph's change rebuilds another's list too; a count per scene if that shows up.
- */
-export const edgeDrawChanges = { count: 0 };
 
 const VERTEX = `precision highp float;
 attribute vec3 position;

@@ -76,13 +76,17 @@ describe("the modules loaded before a first 2D frame", () => {
 
 /**
  * graphty-element's own modules that load only when called, never up front: the version 2 save code
- * (projectFile.ts loads it through document2/onDemand.ts; issue #10135), the figure export and the
+ * (projectFile.ts loads it through document2/onDemand.ts; issue #10135), the figure export, the batched renderer and the
  * live model preview. basics.ts and types.ts are the save code every session uses.
  */
 const ON_DEMAND: readonly [RegExp, string][] = [
     [/^src\/session\/document2\/(?!(?:basics|types)\.ts$)/, "the version 2 save code, loaded by document2/onDemand"],
     [/^src\/screenshot\/figure(?:Pdf)?\.ts$/, "the figure export, loaded by exportFigure()"],
     [/^src\/meshes\/ModelPreview\.ts$/, "the live model preview, loaded by modelPreview()"],
+    [
+        /^src\/(meshes\/(NodeBatch|EdgeRowLines|PulledLineBatch|RowPullPlugin)|render\/(RowTable|NodeIdTarget|EdgeIdTarget|batchedRenderer))\.ts$/,
+        "the batched renderer, loaded by loadBatchedRenderer() when a graph first draws from the row table (issue #10153)",
+    ],
 ];
 
 describe("the main entry's own modules", () => {

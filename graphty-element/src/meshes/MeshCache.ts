@@ -8,8 +8,9 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
+import { batchedRenderer } from "../render/rowPathShared";
 import { EdgeLineBatch } from "./EdgeLineBatch";
-import { NodeBatch } from "./NodeBatch";
+import type { NodeBatch } from "./NodeBatch";
 import type { PulledLineBatch } from "./PulledLineBatch";
 
 type MeshCreatorFn = () => Mesh;
@@ -151,7 +152,7 @@ export class MeshCache {
     batchFor(source: Mesh, places: ConstructorParameters<typeof NodeBatch>[1], root: TransformNode | null): NodeBatch {
         let batch = this.nodeBatchMap.get(source);
         if (batch === undefined) {
-            batch = new NodeBatch(source, places, root);
+            batch = new (batchedRenderer().NodeBatch)(source, places, root);
             this.nodeBatchMap.set(source, batch);
         }
 

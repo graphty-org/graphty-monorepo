@@ -13,6 +13,7 @@ import { LAYOUT_SEED, MAP_LAYOUT } from "../layout/methods";
 import { ACCELERATION, readPreference } from "../settings/preferences";
 import { bindShaderSettings } from "../settings/shaderPreferences";
 import { useWorkspaceState } from "../state/WorkspaceContext";
+import { attachXrMenu } from "../xr/xrMenu";
 import { useLayoutId } from "./useLayoutId";
 import { useSizeBound } from "./useSizeBound";
 
@@ -177,6 +178,8 @@ export function ElementHost({
             }
             // The reader's shader preferences and remembered approvals (Graph settings).
             const unbindShaders = bindShaderSettings(element);
+            // The app's XR layer: Analyze from inside the headset, on the element's in-headset menu.
+            const detachXrMenu = attachXrMenu(element, session);
             setHosted(session);
             onReady(element, session);
             // The element disposes its session when it leaves the page, which React does not always
@@ -187,6 +190,7 @@ export function ElementHost({
             });
             return () => {
                 unbindShaders();
+                detachXrMenu();
                 off();
                 // Already handed down when the element left the page first.
                 if (session.status.ready) {

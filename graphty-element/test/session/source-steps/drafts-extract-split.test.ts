@@ -199,6 +199,25 @@ describe("source-steps drafts: Extract from node rows", () => {
         session.dispose();
     });
 
+    it("types a file whose rows are of several kinds by its kind column's values, as one undo step", async () => {
+        const session = createGraphSession({ features: ["source-steps"] });
+        await session.data.import(
+            csv("all.csv", "id,kind,name", "P1,person,Ann", "C1,company,Acme", "P2,person,Bo", "X1,,"),
+            {
+                key: "id",
+            },
+        );
+        assert.deepStrictEqual(await session.data.typeByValue("kind"), ["person", "company"]);
+        assert.deepStrictEqual(session.data.count({ type: "person" }), { nodes: 2, edges: 0 });
+        assert.deepStrictEqual(session.data.count({ type: "company" }), { nodes: 1, edges: 0 });
+        assert.deepStrictEqual(await reopened(session), now(session));
+        await session.undo();
+        assert.lengthOf(session.data.types(), 0, "one step takes back every type");
+        const refused = await session.data.typeByValue("nope").catch((e: unknown) => e);
+        assert.isTrue(isGraphtyError(refused) && refused.code === "E_UNKNOWN_ATTRIBUTE");
+        session.dispose();
+    });
+
     it("edits in place: the separator, and any choice by making the act again", async () => {
         const session = createGraphSession({ features: ["source-steps"] });
         const d = session.data.draft();

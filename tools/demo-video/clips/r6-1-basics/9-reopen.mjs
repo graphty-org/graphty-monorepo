@@ -5,6 +5,7 @@ import { BASICS_DATA, keepDownload, lifted, REST } from "./basics.js";
 
 export default {
     id: "basics-reopen",
+    forceOnCamera: false, // the project comes back on its circle layout, not a force layout (lib/cut-rules.mjs)
     ...BASICS_DATA,
     caption: "Reopen it just as you left it",
     async setup(h) {

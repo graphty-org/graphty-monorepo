@@ -12,67 +12,83 @@ export const FLIGHTS = "OpenFlights airline routes";
  * @param page - the Playwright page
  * @returns its locator
  */
-export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout" });
+export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout", exact: true });
+
+/**
+ * The Map layout's form: the pop-over beside the Layout list, with its fields and Apply.
+ * @param page - the Playwright page
+ * @returns its locator
+ */
+const mapForm = (page) => page.getByRole("dialog", { name: "Map" });
 
 /**
  * Toolbar Layout, then the Map entry: the Map layout's form is open.
  * @param page - the Playwright page
- * @returns the popover's locator
+ * @returns the form's locator (its fields and Apply)
  */
 export async function openMapForm(page) {
     await page.getByRole("button", { name: "Layout", exact: true }).click();
-    const panel = layoutPanel(page);
-    const entry = panel.getByRole("option", { name: /^Map / });
+    const entry = layoutPanel(page).getByRole("option", { name: /^Map / });
     await entry.scrollIntoViewIfNeeded();
     await entry.click();
-    await panel.getByRole("form", { name: "Map" }).waitFor();
-    return panel;
+    const form = mapForm(page);
+    await form.getByRole("form", { name: "Map" }).waitFor();
+    return form;
 }
 
 /**
  * The recorded path to the Map layout's form: Layout, the list scrolled down to Map, Map.
  * @param h - the hand
- * @returns the Layout popover's locator
+ * @returns the form's locator (its fields and Apply)
  */
 export async function mapOnCamera(h) {
     await h.click("Layout");
     const panel = layoutPanel(h.page);
-    await h.scroll(panel.getByRole("listbox"), 2400);
+    await h.scroll(panel.getByRole("listbox", { name: "Layouts" }), 2400);
     await h.click(panel.getByRole("option", { name: /^Map / }));
-    return panel;
+    const form = mapForm(h.page);
+    await form.getByRole("form", { name: "Map" }).waitFor();
+    return form;
 }
 
 /**
- * Pick a value from one of the Map form's lists (Fit, Transition, Map).
+ * Pick a value from one of the Map form's lists (Map).
  * @param page - the Playwright page
  * @param field - the list's label
  * @param value - the entry to pick
  */
-export async function pick(page, field, value) {
-    await layoutPanel(page).getByRole("combobox", { name: field }).click();
+async function pick(page, field, value) {
+    await mapForm(page).getByRole("combobox", { name: field }).click();
     const option = page.getByRole("option", { name: value, exact: true });
     await option.scrollIntoViewIfNeeded();
     await option.click();
 }
 
 /**
- * How nodes travel to the next layout: a graph setting written as soon as it is picked, so the
- * form is left with Back and Esc without applying anything.
+ * How nodes travel to the next layout: a graph setting in Layout settings (the "..." beside the
+ * Layout list), written as soon as it is picked; the pop-over is then closed.
  * @param page - the Playwright page
- * @param name - the transition ("Arc move")
- * @param seconds - how long it takes
+ * @param name - the transition ("Arc move", "None")
+ * @param [seconds] - how long it takes (left alone when missing)
  */
 export async function setTransition(page, name, seconds) {
-    const panel = await openMapForm(page);
-    await pick(page, "Transition", name);
-    const field = panel.getByRole("textbox", { name: "Seconds" });
-    await field.fill(String(seconds));
-    await field.press("Tab");
+    if (!(await layoutPanel(page).isVisible())) await page.getByRole("button", { name: "Layout", exact: true }).click();
+    await layoutPanel(page).getByRole("button", { name: "Layout settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Layout settings" });
+    await settings.getByRole("combobox", { name: "Transition" }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+    const field = settings
+        .getByRole("textbox", { name: "Seconds" })
+        .or(settings.getByRole("spinbutton", { name: "Seconds" }));
+    if (seconds !== undefined && (await field.count())) {
+        await field.fill(String(seconds));
+        await field.press("Tab");
+    }
     await closeLayout(page);
 }
 
 /**
- * Esc until the Layout popover is gone (the form steps back to the list first).
+ * Esc until the Layout pop-over is gone (a form or the settings step back to the list first).
  * @param page - the Playwright page
  */
 export async function closeLayout(page) {
@@ -94,11 +110,10 @@ export async function closeLayout(page) {
  */
 export async function onMap(h, { map, flat = false } = {}) {
     const { page } = h;
-    const panel = await openMapForm(page);
-    await pick(page, "Fit", "World");
+    const form = await openMapForm(page);
     if (map) await pick(page, "Map", map);
-    await panel.getByRole("button", { name: "Apply" }).click();
-    await panel.waitFor({ state: "hidden" });
+    await form.getByRole("button", { name: "Apply" }).click();
+    await layoutPanel(page).waitFor({ state: "hidden" });
     if (flat) {
         await h.app.mode("2D");
         await h.app.settled();

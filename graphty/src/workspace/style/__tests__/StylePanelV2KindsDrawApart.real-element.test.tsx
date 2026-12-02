@@ -100,16 +100,8 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
         it(`${group.side} ${group.plainName} (${group.id}): ${group.members.map((each) => each.plainName).join(", ")}`, async () => {
             const { session, element, nodes, edges } = await openGraph();
             const layer = group.side === "node" ? nodes : edges;
-            // Nodes drawn at a size a reader looks at (the circle's default spans 160 world units, which frames a
-            // one-unit node, and the arrowhead sized from it, at a few pixels).
-            await session.layout.set("circular", { options: { scale: 0.2 } });
-            if (group.id === "edge.arrow") {
-                // A directed edge draws a target arrowhead when no style picks one: "nothing" is no arrow at all.
-                await session.styles.update(layer, {
-                    set: { ...session.styles.get(layer)?.set, "edge.arrowHead": "none" },
-                });
-            }
-            await session.styles.settled();
+            // The graph as a reader sees it: the default framing, and a directed edge's own target arrowhead in
+            // "nothing", so an Arrow row's Target kind must draw something besides the arrow the graph already has.
             // The 2D view draws every kind (a plate and an Over line are 2D only, and hidden in 3D).
             await switchView("2D");
             const bare = await picture(element);

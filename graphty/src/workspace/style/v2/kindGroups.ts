@@ -290,6 +290,17 @@ function textLooks(side: "node" | "edge", thing: string, head: Channel, style: C
 }
 
 /**
+ * A tooltip's size at graphty-element's start: the size a reader reads at the default camera.
+ * @param side - nodes or edges.
+ * @returns the writes.
+ */
+function readableTooltip(side: "node" | "edge"): Readonly<Record<string, unknown>> {
+    const size = `${side}.tooltipSize` as Channel;
+    const value = channelDescriptor(size)?.start;
+    return value === undefined ? {} : { [size]: value };
+}
+
+/**
  * A label's Tooltip preset: graphty-element's hover-only text. A switch carries the label's words, style, color and
  * size to the tooltip's same-named channels and back (the label looks' prefix), and the tooltip draws in its own
  * look, so a label's Card or Pill is not carried over.
@@ -308,16 +319,17 @@ function tooltipPreset(side: "node" | "edge"): KindMember {
             color: [`${side}.tooltipColor` as Channel, { style, field: "color" }],
             size: [{ style, field: "size" }],
         },
-        // An empty style keeps the row while no words are written yet.
-        start: () => ({ [style]: {} }),
+        // An empty style keeps the row while no words are written yet; the tooltip starts at graphty-element's
+        // readable size, as a label "+" adds does, unless a switch carries the label's own size over.
+        start: () => ({ [style]: {}, ...readableTooltip(side) }),
         prefix,
         onSwitch: (moved) => {
             const held = moved[style];
             if (typeof held !== "object" || held === null) {
-                return {};
+                return readableTooltip(side);
             }
             const { look: _look, ...rest } = held as Readonly<Record<string, unknown>>;
-            return { [style]: rest };
+            return { [style]: rest, ...("sizePx" in rest || "size" in rest ? {} : readableTooltip(side)) };
         },
         preset: true,
     };
@@ -377,6 +389,7 @@ export const KIND_GROUPS: readonly KindGroup[] = [
         thing: "endCaption",
         items: ["targetCaption", "sourceCaption"],
         moveHead: true,
+        startsSize: true,
         looks: true,
         members: [
             prefixKind("target", "Target", "edge.arrowHeadText", {

@@ -46,18 +46,33 @@ function nodes(from: number, count: number): { id: number; position: { x: number
     return Array.from({ length: count }, (_, i) => ({ id: from + i, position: { x: from + i, y: 0, z: 0 } }));
 }
 
+/**
+ * Start on the objects path by hand: `batchedAboveNodes` switches from there, and the forced-batched project
+ * starts every element on batched.
+ * @param setup - What else to set before it is attached.
+ * @returns The setup for {@link mount}.
+ */
+function onObjects(setup: (element: Graphty) => void = () => undefined): (element: Graphty) => void {
+    return (element) => {
+        element.renderPath = "objects";
+        setup(element);
+    };
+}
+
 describe("batchedAboveNodes", () => {
     it("is unset by default, and the path stays objects however many nodes arrive", async () => {
-        const element = await mount();
+        const element = await mount(onObjects());
         assert.isUndefined(element.batchedAboveNodes);
         await element.session.data.addNodes(nodes(0, 20));
         assert.strictEqual(element.renderPath, "objects");
     });
 
     it("switches to batched on the write that crosses it, nodes split over writes, and stays", async () => {
-        const element = await mount((e) => {
-            e.batchedAboveNodes = 5;
-        });
+        const element = await mount(
+            onObjects((e) => {
+                e.batchedAboveNodes = 5;
+            }),
+        );
         await element.session.data.addNodes(nodes(0, 3));
         await element.session.data.addNodes(nodes(3, 2));
         assert.strictEqual(element.renderPath, "objects", "at the threshold nothing changes");
@@ -74,9 +89,11 @@ describe("batchedAboveNodes", () => {
     });
 
     it("switches before the nodes of one large write are stored", async () => {
-        const element = await mount((e) => {
-            e.setAttribute("batched-above-nodes", "4");
-        });
+        const element = await mount(
+            onObjects((e) => {
+                e.setAttribute("batched-above-nodes", "4");
+            }),
+        );
         assert.strictEqual(element.batchedAboveNodes, 4);
         await element.session.data.addNodes(nodes(0, 10));
         assert.strictEqual(element.renderPath, "batched");
@@ -85,7 +102,7 @@ describe("batchedAboveNodes", () => {
     });
 
     it("switches at once when set on a graph already past it, and ignores a value below 0", async () => {
-        const element = await mount();
+        const element = await mount(onObjects());
         await element.session.data.addNodes(nodes(0, 8));
         element.batchedAboveNodes = -1;
         assert.isUndefined(element.batchedAboveNodes);
@@ -95,9 +112,11 @@ describe("batchedAboveNodes", () => {
     });
 
     it("switches once: a renderPath the consumer sets afterwards survives later writes", async () => {
-        const element = await mount((e) => {
-            e.batchedAboveNodes = 5;
-        });
+        const element = await mount(
+            onObjects((e) => {
+                e.batchedAboveNodes = 5;
+            }),
+        );
         await element.session.data.addNodes(nodes(0, 10));
         assert.strictEqual(element.renderPath, "batched");
         element.renderPath = "objects";
@@ -107,9 +126,11 @@ describe("batchedAboveNodes", () => {
     });
 
     it("reads an empty attribute as no threshold", async () => {
-        const element = await mount((e) => {
-            e.setAttribute("batched-above-nodes", "");
-        });
+        const element = await mount(
+            onObjects((e) => {
+                e.setAttribute("batched-above-nodes", "");
+            }),
+        );
         assert.isUndefined(element.batchedAboveNodes);
         await element.session.data.addNodes(nodes(0, 3));
         assert.strictEqual(element.renderPath, "objects");

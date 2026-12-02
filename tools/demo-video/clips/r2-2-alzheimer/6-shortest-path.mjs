@@ -11,7 +11,17 @@
 // box drawn over the graph, so the thick line never strikes through them. The app draws a path's
 // layer in one frame: it has no way to fade a style layer in, so the path cannot appear over 0.5 s.
 import { hideLegend } from "../r2-5b-and-more/more.js";
-import { alz2D, ALZ_CLIP, alzPathBold, everythingNodes, frameNodes, LONG_FROM, LONG_TO, runPath } from "./alz.js";
+import {
+    alz2D,
+    ALZ_CLIP,
+    alzPathBold,
+    everythingNodes,
+    frameNodes,
+    haloLabels,
+    LONG_FROM,
+    LONG_TO,
+    runPath,
+} from "./alz.js";
 
 /** The rest of the network, paled: light gray nodes under the path's orange ones. */
 const PALE_NODES = "CDD2D9";
@@ -31,31 +41,6 @@ async function paleNodes(h) {
     }
     await fill.fill(PALE_NODES);
     await fill.press("Enter");
-}
-
-/**
- * The path's names on a white box drawn over the graph, a little off their nodes (setup only, the
- * Shortest path layer's Node tab showing).
- * @param page - the Playwright page
- */
-async function haloLabels(page) {
-    await page.getByRole("button", { name: "Node label settings" }).click();
-    const settings = page.getByRole("dialog", { name: "Label settings" });
-    const bg = settings.getByRole("textbox", { name: /^Background color\b/ });
-    await bg.fill("FFFFFF");
-    await bg.press("Enter");
-    const pad = settings.getByRole("spinbutton", { name: /^Padding\b/ });
-    await pad.fill("6");
-    await pad.press("Enter");
-    const offset = settings.getByRole("spinbutton", { name: /^Offset(,|$)/ });
-    await offset.fill("1");
-    await offset.press("Enter");
-    await settings.getByLabel("Draw over the graph").first().click();
-    await page.getByRole("option", { name: "On", exact: true }).click();
-    const close = page.getByRole("button", { name: "Close Label settings" });
-    if (await close.isVisible()) await close.click();
-    else await page.keyboard.press("Escape");
-    await settings.waitFor({ state: "hidden" });
 }
 
 export default {

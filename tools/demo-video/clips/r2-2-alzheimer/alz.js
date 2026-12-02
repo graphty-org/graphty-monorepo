@@ -227,7 +227,11 @@ export async function runPath(h, from, to) {
 export async function readPath(h) {
     const section = insp(h.page).getByRole("region", { name: "Nodes in order" });
     const text = (await section.count()) ? await section.innerText() : await insp(h.page).innerText();
-    const lines = text.slice(text.indexOf("Nodes in order") + 14).split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = text
+        .slice(text.indexOf("Nodes in order") + 14)
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
     const ids = [];
     for (let i = 0; i + 1 < lines.length && lines[i + 1] === String(ids.length + 1); i += 2) ids.push(lines[i]);
     if (ids.length < 2) throw new Error(`no path read from the inspector:\n${text.slice(0, 800)}`);
@@ -292,4 +296,29 @@ export async function alzPathBold(h, { width = 60, labels = true, from = "ACHE",
     await closeToasts(h);
     await h.app.settled();
     return path;
+}
+
+/**
+ * The path's names on a white box drawn over the graph, a little off their nodes (setup only, the
+ * Shortest path layer's Node tab showing).
+ * @param page - the Playwright page
+ */
+export async function haloLabels(page) {
+    await page.getByRole("button", { name: "Node label settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Label settings" });
+    const bg = settings.getByRole("textbox", { name: /^Background color\b/ });
+    await bg.fill("FFFFFF");
+    await bg.press("Enter");
+    const pad = settings.getByRole("spinbutton", { name: /^Padding\b/ });
+    await pad.fill("6");
+    await pad.press("Enter");
+    const offset = settings.getByRole("spinbutton", { name: /^Offset(,|$)/ });
+    await offset.fill("1");
+    await offset.press("Enter");
+    await settings.getByLabel("Draw over the graph").first().click();
+    await page.getByRole("option", { name: "On", exact: true }).click();
+    const close = page.getByRole("button", { name: "Close Label settings" });
+    if (await close.isVisible()) await close.click();
+    else await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
 }

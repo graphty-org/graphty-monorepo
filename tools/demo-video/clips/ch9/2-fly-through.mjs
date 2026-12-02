@@ -1,6 +1,7 @@
 // Present and share: a video tour of saved cameras on College football in 3D, colored by community.
 // Setup saves three views that differ a lot (the whole graph, close on one community, round to the
-// far side; the community view is zoomed toward it from the far side) and builds a tour of them. On camera: Play, so the camera flies the tour on the open
+// far side; the community view is aimed from the far side at the light blue community until it
+// fills the frame) and builds a tour of them. On camera: Play, so the camera flies the tour on the open
 // canvas; then More > Export video..., Record: the dialog's bar and "Stop n of 3" show the video
 // being made while the camera flies again behind it, and the file is saved (a cut shows it playing
 // after this clip, from ~/ch9/). Marks: "play" (the click), "glided" (the tour ends), "record" (the
@@ -42,11 +43,82 @@ async function openViews(page) {
     await save.waitFor();
 }
 
-/** Where the light blue community sits in the far side view (px), and the wheel notches toward it. */
-const COMMUNITY_AT = { x: 1330, y: 880 };
-const COMMUNITY_ZOOM = 4;
+/** The light blue community's color as drawn (lit spheres vary about it), and how near counts. */
+const COMMUNITY_RGB = [157, 197, 235];
+const COMMUNITY_TOLERANCE = 32;
+/** How tall (px) the middle 80% of the community should stand at its stop: it fills the frame. */
+const COMMUNITY_HEIGHT = 480;
 /** How far (px) the drag that turns the whole graph round to its far side goes. */
 const FAR_DRAG = 600;
+
+/**
+ * Where the light blue community is drawn now: the middle and height of its pixels on the canvas
+ * (setup only).
+ * @param page - the Playwright page
+ * @param box - the canvas's box
+ * @returns `{ x, y, height }` in page pixels (height: of the middle 80% of its pixels, top to bottom)
+ */
+async function communityOnScreen(page, box) {
+    const { PNG } = await import("pngjs");
+    const png = PNG.sync.read(await page.screenshot());
+    let n = 0;
+    let sx = 0;
+    let sy = 0;
+    const ys = [];
+    for (let y = Math.round(box.y); y < box.y + box.height; y += 2) {
+        for (let x = Math.round(box.x); x < box.x + box.width; x += 2) {
+            const i = (y * png.width + x) * 4;
+            const near = COMMUNITY_RGB.every((c, k) => Math.abs(png.data[i + k] - c) < COMMUNITY_TOLERANCE);
+            if (!near) continue;
+            n++;
+            sx += x;
+            sy += y;
+            ys.push(y);
+        }
+    }
+    if (n < 50) throw new Error("fly-through: the light blue community is not on the canvas");
+    // the middle 80% of its pixels, so a stray node far off does not count as the group's size
+    return { x: sx / n, y: sy / n, height: ys[Math.floor(n * 0.9)] - ys[Math.floor(n * 0.1)] };
+}
+
+/**
+ * Aim the camera at the light blue community: a middle-button drag (the 3D pan) brings its middle to the
+ * canvas's middle, then the wheel zooms in on it, until it stands COMMUNITY_HEIGHT tall (setup only).
+ * Louvain's groups mix on screen from the front, and Frame selection on a group framed several
+ * others with it, so the camera is aimed by what is drawn.
+ * @param h - the hand
+ */
+async function aimAtCommunity(h) {
+    const { page } = h;
+    const box = await page.getByRole("region", { name: "Graph drawing" }).boundingBox();
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 - 40 };
+    for (let step = 0; step < 12; step++) {
+        const seen = await communityOnScreen(page, box);
+        const dx = middle.x - seen.x;
+        const dy = middle.y - seen.y;
+        if (Math.hypot(dx, dy) > 30) {
+            // a middle-button drag (no context menu, unlike the right) from an empty corner of the
+            // canvas, on the side the drag moves away from
+            const from = {
+                x: dx < 0 ? box.x + box.width - 80 : box.x + 80,
+                y: dy < 0 ? box.y + box.height - 140 : box.y + 80,
+            };
+            await page.mouse.move(from.x, from.y);
+            await page.mouse.down({ button: "middle" });
+            await page.mouse.move(from.x + dx, from.y + dy, { steps: 30 });
+            await page.mouse.up({ button: "middle" });
+            await h.app.settled();
+            const after = await communityOnScreen(page, box);
+            if (Math.hypot(after.x - seen.x, after.y - seen.y) < 5)
+                throw new Error("fly-through: the pan did not move");
+            continue;
+        }
+        if (seen.height >= COMMUNITY_HEIGHT) return;
+        await page.mouse.move(middle.x, middle.y);
+        await page.mouse.wheel(0, -100);
+        await h.app.settled();
+    }
+}
 
 /**
  * A still of a saved camera, to check the tour's stops differ (setup only).
@@ -77,12 +149,9 @@ export default {
         await h.app.settled();
         await saveCamera(page, STOPS[2][0]);
         await shot(page, "far-side");
-        // close on one community: from the far side, the wheel zooms toward the pointer on the light
-        // blue community (Louvain's groups mix on screen from the front, and Frame selection on a
-        // group framed several others with it)
-        await page.mouse.move(COMMUNITY_AT.x, COMMUNITY_AT.y);
-        for (let i = 0; i < COMMUNITY_ZOOM; i++) await page.mouse.wheel(0, -100);
-        await h.app.settled();
+        // close on one community: from the far side, the camera aimed at the light blue community
+        // until it fills most of the frame
+        await aimAtCommunity(h);
         await saveCamera(page, STOPS[1][0]);
         await shot(page, "one-community");
         // the tour

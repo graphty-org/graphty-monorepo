@@ -1,10 +1,20 @@
 // Present and share: the Comets shader on a long path's edges only (its own layer): APOE to NDUFS1,
 // 6 hops, the same route as the shortest-path clip, the whole route framed. The rest of the network
 // is pale gray (no community colors) and the path is thick and near-black, so the comets' white-hot
-// heads and orange tails read at 1x. The comets are made bigger and brighter (Tail, Spacing,
+// heads and orange tails read at 1x; the path's names sit on white boxes drawn over the graph, so
+// the line never strikes through them. The comets are made bigger and brighter (Tail, Spacing,
 // Intensity, Bloom in Comets settings) in setup: the shot is the comets running, not the settings.
 // A looping shader keeps the drawing changing, so nothing waits for settled once it is on.
-import { alz2D, ALZ_CLIP, alzPathBold, everythingNodes, frameNodes, LONG_FROM, LONG_TO } from "../r2-2-alzheimer/alz.js";
+import {
+    alz2D,
+    ALZ_CLIP,
+    alzPathBold,
+    everythingNodes,
+    frameNodes,
+    haloLabels,
+    LONG_FROM,
+    LONG_TO,
+} from "../r2-2-alzheimer/alz.js";
 import { closeToasts } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend, inspector, MORE } from "./more.js";
 
@@ -34,6 +44,10 @@ export default {
         await fill.fill(PALE_NODES);
         await fill.press("Enter");
         const path = await alzPathBold(h, { width: 110, from: LONG_FROM, to: LONG_TO });
+        // the proteins' names on a white box over the graph, so the thick line never strikes them
+        await page.getByRole("treeitem", { name: /^Shortest path, / }).click();
+        await page.getByRole("tablist", { name: "Style for" }).getByRole("tab", { name: /^Node/ }).click();
+        await haloLabels(page);
         // the whole route framed, so its proteins and the comets on it read
         await frameNodes(h, path);
         // the comets on the path's edges, tuned bigger and brighter

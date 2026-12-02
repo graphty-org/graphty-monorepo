@@ -269,7 +269,7 @@ function meanwhile(p) {
  * The reveal's camera: the close-up on San Francisco's place on the globe, straight down on it
  * and creeping in into the dissolve, then the long pull back, turning toward the North Atlantic,
  * to the whole globe, about 760 px of the output's 1,080 and its middle 80 px above the frame's
- * (`drop`), behind the title's logo, with the title's line under it (cuts/intro-growth.json's
+ * (`drop`), behind the title's logo, with the title's line just under the logo (cuts/intro-growth.json's
  * `logoY` and `linesY`),
  * and on, turning (also flown once in setup, so the map's tiles are cached for the take).
  * @param spot - where the globe puts San Francisco

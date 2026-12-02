@@ -103,6 +103,7 @@ import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } fr
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
 import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
+import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
 import {
@@ -2302,6 +2303,11 @@ export class Node implements ModelUser {
             this.followRow();
         }
 
+        // Drawn from its row, or from its mesh again: `drawnPosition` reads the other one now.
+        if ((source === null) !== (this.batchSource === null)) {
+            nodeMeshMoves.count++;
+        }
+
         this.batchSource = source;
         this.followedMoves = -1;
         if (
@@ -4367,6 +4373,7 @@ export class Node implements ModelUser {
         }
 
         this.selected = selected;
+        sceneWrites.count++;
         this.applyRenderState();
         this.shaderStateChanged("selected", selected);
         if (!this.selectionShowsOnlyHalo) {
@@ -4663,9 +4670,10 @@ export class Node implements ModelUser {
         const grow = haloAxisScale(
             halo.getBoundingInfo().boundingBox.extendSize,
             this.haloScale,
-            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it
-            // was counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
-            this.borderReach,
+            // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it (#10435);
+            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it was
+            // counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
+            this.borderReach - this.fillInset(),
         );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);
@@ -5091,9 +5099,15 @@ export class Node implements ModelUser {
         const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
         const shape = kind === "halo" ? this.nodeSourceMesh() : null;
         const flat = kind === "halo" && this.context.is2D();
-        const overlay = this.context
-            .getMeshCache()
-            .get(name, () => Node.createOverlaySource(name, color, alpha, scene, shape, flat));
+        const overlay = this.context.getMeshCache().get(name, () => {
+            // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
+            // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
+            // to the halo's size was thrown far off the node (#10435).
+            const plain = shape === null ? null : this.plainShapeMesh();
+            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat);
+            plain?.dispose();
+            return source;
+        });
 
         if (kind === "halo") {
             this.haloKey = name;
@@ -5205,6 +5219,22 @@ export class Node implements ModelUser {
         source.material = material;
 
         return source;
+    }
+
+    /**
+     * This node's shape at its plain outline, as it is drawn with no border, when a border drew its fill in from it.
+     * @returns A new mesh the caller disposes, or null when the fill is drawn at the outline.
+     */
+    private plainShapeMesh(): Mesh | null {
+        const shape = this.drawnStyle?.shape;
+        if (shape?.type === undefined || this.drawnModel !== null || this.fillInset() <= 0) {
+            return null;
+        }
+        return NodeMesh.createPlain(
+            { styleId: `${this.#anchor.name}|plain`, is2D: this.context.is2D(), size: this.size },
+            shape,
+            this.context.getScene(),
+        );
     }
 
     /**

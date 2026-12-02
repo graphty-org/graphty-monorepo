@@ -103,7 +103,7 @@ export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutp
                 <Text fw={550} size="md" role="heading" aria-level={3}>
                     {TITLES[kind]}
                 </Text>
-                <Group gap={6}>
+                <Group gap={12}>
                     {contents?.rows.map((row) => (
                         // Plain counts, never text pills (owner, 2026-11-07).
                         <Text key={row.label} size="xs" c={row.warn === true ? "orange" : "dimmed"} span>

@@ -1197,7 +1197,7 @@ function SettingChips({
                 const value = params[option.name];
                 const said = `${option.plainName} ${typeof value === "number" ? formatNumber(value) : String(value)}`;
                 return (
-                    <Group key={option.name} gap={0} wrap="nowrap" className="ws-chip sel-setting-chip">
+                    <Group key={option.name} gap={0} wrap="nowrap" className="sel-setting-chip">
                         <UnstyledButton aria-label={`${said}, settings`} onClick={onOpen}>
                             <Text size="sm" span>
                                 {said}

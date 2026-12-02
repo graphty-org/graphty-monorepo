@@ -90,7 +90,11 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             // the load's report arrives after the blocks it keys.
             const fileLayers = new Set(session.data.lastImport()?.styles?.layers ?? []);
             const keyHasEntries = blocks.some((block) => !isEffectBlock(block) && !fileLayers.has(block.layerId));
-            if (store.get().keyHasEntries !== keyHasEntries) {
+            // While a load's step is still pending the stack already draws the file's layers, but
+            // `lastImport()` names them only once the step commits (#11051, temporary until it is fixed): the key is decided by
+            // the read at the commit, not opened over a file's own drawing for the seconds between.
+            const loading = session.history.pending.some((step) => step.fact.code === "data.import");
+            if (!loading && store.get().keyHasEntries !== keyHasEntries) {
                 store.set({ keyHasEntries });
             }
             // The card names and groups each block from the session (a layer's or a run's name, a

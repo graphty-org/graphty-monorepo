@@ -60,10 +60,11 @@
     white-space: nowrap;
 }
 
-.dp-auto {
-    margin-inline-start: 4px;
-    color: var(--cm-text-secondary);
-    font-size: 11px;
+/* The load's counts: stat rows side by side, never a sentence. */
+.dp-model {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 180px));
+    column-gap: 16px;
 }
 
 .dp-report {

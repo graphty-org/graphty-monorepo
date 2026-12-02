@@ -4,6 +4,7 @@ import { DUCK, everything, inspector, ready3D, REST } from "./adv.js";
 
 export default {
     id: "advanced-own-model",
+    forceOnCamera: false, // the file is a 3D model, not graph data (lib/cut-rules.mjs)
     chapter: 9,
     caption: "Your own 3D model as a node",
     dataset: "Les Miserables",

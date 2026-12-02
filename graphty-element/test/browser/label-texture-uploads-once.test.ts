@@ -24,6 +24,7 @@ import { Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { setMinimumWorkPerFrame } from "../../src/managers/minimumWork";
 import { LabelTexture } from "../../src/meshes/LabelTexture";
 import { TEXTURE_FIT_CHECKS_PER_FRAME } from "../../src/meshes/labelTextureFit";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
@@ -192,6 +193,9 @@ describe("a label made while a force layout runs", () => {
         container.style.width = "640px";
         container.style.height = "480px";
         document.body.appendChild(container);
+        // At full speed: the minimum-work mode paints 4 nodes a frame, so the labels of 3,000 nodes are made
+        // thousands of frames in, after the layout has settled, and none is made while it runs.
+        setMinimumWorkPerFrame(false);
         const graph = new Graph(container);
         try {
             await graph.init();
@@ -207,7 +211,7 @@ describe("a label made while a force layout runs", () => {
 
             // Auto-framing follows the layout until it settles; the labels arrive while it moves.
             const uploads = countUploads();
-            const engine = graph.scene.getEngine();
+            let frame = 0;
             let firstMade = -1;
             let runningAtFirst = false;
             const textures = (): LabelTexture[] =>
@@ -217,14 +221,15 @@ describe("a label made while a force layout runs", () => {
                     .filter((texture): texture is LabelTexture => texture instanceof LabelTexture);
             const allUploaded = new Promise<number>((resolve) => {
                 const watch = graph.scene.onAfterRenderObservable.add(() => {
+                    frame++;
                     const all = textures();
                     if (all.length > 0 && firstMade < 0) {
-                        firstMade = engine.frameId;
+                        firstMade = frame;
                         runningAtFirst = graph.getLayoutManager().layoutEngine?.isSettled !== true;
                     }
                     if (all.length === COUNT * 5 && all.every((texture) => uploads.count.has(texture))) {
                         graph.scene.onAfterRenderObservable.remove(watch);
-                        resolve(engine.frameId);
+                        resolve(frame);
                     }
                 });
             });

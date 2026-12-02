@@ -6,6 +6,10 @@
  * forces per step, where the engine it stands in for repels by Barnes-Hut. What is asserted is
  * counted work: the steps settle runs, how often it publishes the positions, and the pair forces
  * each node takes per step, which must not grow with the graph.
+ *
+ * The force layout is the default's engine (ngraph, stepped as ForceAtlas2) with a seed. The default
+ * choice has none, so its start positions are random, and ForceAtlas2 rests early -- after
+ * `settleWindow` quiet steps, short of its cap of 100 -- on about one start in forty (#11122).
  */
 
 import { barabasiAlbertGraph } from "@graphty/graph-samples/generators";
@@ -50,6 +54,7 @@ async function settleAfterUndo(nodes: number): Promise<{ steps: number; moved: n
         edges: Array.from(graph.src, (src, e) => ({ source: `n${String(src)}`, target: `n${String(graph.dst[e])}` })),
     };
     await session.data.import({ type: "json", config: { data: JSON.stringify(data) } });
+    await session.layout.set("force", { engine: "ngraph", options: { seed: 1 } });
     await session.layout.set("circular");
     await session.layout.settle();
     counted.pairs = 0;

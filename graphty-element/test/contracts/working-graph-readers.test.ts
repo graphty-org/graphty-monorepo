@@ -259,6 +259,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "data.connect()": "writes",
     "data.currentDraft()": "not the graph",
     "data.declareType()": "writes",
+    "data.typeByValue()": "writes",
     "data.draft()": "not the graph",
     "data.edits()": "not the graph",
     "data.extract()": "writes",

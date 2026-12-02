@@ -28,6 +28,8 @@ const EXPORT_MARK: Record<string, RegExp> = {
     // Cytoscape.js and vis-network draw to a canvas, recorded by svgcanvas: the two share this mark
     "Cytoscape.js": /paint-order="fill stroke markers"/,
     "vis-network": /paint-order="fill stroke markers"/,
+    // Cytoscape Web is Cytoscape.js in a hosted app: its export is that canvas recording plus this metadata
+    "Cytoscape Web": /<metadata>Created with Cytoscape Web\./,
     // sigma.js draws with WebGL; @sigma/export-image hands back one PNG of the whole canvas
     "sigma.js": /^<svg [^>]*><image width="\d+" height="\d+" xlink:href="data:image\/png;base64,/,
 };
@@ -80,10 +82,15 @@ describe("reference drawings are the programs' own output", () => {
             program: meta.program,
             svg: readFileSync(join(oracles, `${name}.svg`), "utf8"),
         }));
-        const shared = new Set(["Cytoscape.js", "vis-network"]);
+        // the programs whose marks a program's own export also carries
+        const alsoCarries: Record<string, string[]> = {
+            "Cytoscape.js": ["vis-network"],
+            "vis-network": ["Cytoscape.js"],
+            "Cytoscape Web": ["Cytoscape.js", "vis-network"],
+        };
         const wrong = Object.entries(EXPORT_MARK).flatMap(([program, mark]) =>
             svgs
-                .filter((s) => s.program !== program && !(shared.has(s.program) && shared.has(program)))
+                .filter((s) => s.program !== program && !(alsoCarries[s.program] ?? []).includes(program))
                 .filter((s) => mark.test(s.svg))
                 .map((s) => `${s.name} (${s.program}) carries ${program}'s mark`),
         );

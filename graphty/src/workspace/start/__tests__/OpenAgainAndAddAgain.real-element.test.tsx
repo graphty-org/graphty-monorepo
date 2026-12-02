@@ -11,10 +11,10 @@
 import "@graphty/graphty-element";
 
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { HOSTILE } from "../../../test/hostile-input";
+import { assertAnsweredAndResponsive, FRIENDS_CSV, HOSTILE } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { forgetAutosave } from "../../../test/reload";
 import { render, screen, waitFor } from "../../../test/test-utils";
@@ -26,9 +26,6 @@ withoutFeatures(["source-steps"]);
 
 /** Where a tab keeps its place across a reload (store.ts). */
 const PLACE_ITEM = "app.graphty.workspace.place";
-
-/** A small edge list. */
-const FRIENDS_CSV = "source,target,weight\nann,bob,1\nbob,cy,2\n";
 
 /** The same columns, other rows: next month's copy. */
 const MARCH_CSV = "source,target,weight\nann,dee,3\n";
@@ -63,40 +60,6 @@ async function openedSession(
     )?.session;
     assert.isDefined(session);
     return session;
-}
-
-/**
- * Waits for the app to answer what it was handed (a notice, the join screen or an opened
- * project), then checks it still answers input: the Main menu opens and closes, or, when the
- * input was refused from the empty app, the start page is back and opens a good file.
- * @param store - the workspace store.
- * @param fromEmpty - the app was empty, so an opened project also answers it.
- */
-async function assertAnsweredAndResponsive(store: WorkspaceStore, fromEmpty = false): Promise<void> {
-    if (fromEmpty) {
-        // The open settles first: a project shows while the file is read, and goes if it is refused.
-        await waitFor(() => {
-            assert.isNotNull(store.get().opened, "the open started");
-        });
-        await store.get().opened?.catch(() => undefined);
-    }
-    await waitFor(() => {
-        const { notice, joining, project } = store.get();
-        assert.isTrue(notice !== null || joining !== null || (fromEmpty && project !== null), "the input was answered");
-    });
-    if (store.get().project === null) {
-        // Refused from the empty app: back on the start page, which still opens a good file.
-        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.click(page.getByRole("button", { name: /^Open a file/ })));
-        assert.isAtLeast(session.data.statistics().nodeCount, 3, "a good file opens after the refusal");
-        return;
-    }
-    await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
-    await screen.findByRole("menu");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => {
-        assert.isNull(screen.queryByRole("menu"));
-    });
 }
 
 beforeEach(async () => {

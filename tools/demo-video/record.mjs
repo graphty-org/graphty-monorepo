@@ -22,7 +22,6 @@ import { allClips } from "./lib/clips.mjs";
 import { watchLayout } from "./lib/cut-rules.mjs";
 import { appUrl, FPS, H, launch, mkdirp, OUT, serve, TOOL, W } from "./lib/env.mjs";
 import { duration, run as ffmpeg } from "./lib/ffmpeg.mjs";
-import { captionProblems } from "./lib/chapters.mjs";
 import { gated } from "./lib/gate.mjs";
 import { createHuman } from "./lib/human.mjs";
 import { closeLook, png } from "./lib/look.mjs";

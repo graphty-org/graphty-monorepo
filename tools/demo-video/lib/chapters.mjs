@@ -62,49 +62,6 @@ export function numberNames(sections) {
 }
 
 /**
- * Words that name a part of the screen instead of what a viewer does with it or learns from it
- * (owner, 2026-11-29: "'toolbar names every tool' isn't what a user needs to know").
- */
-const SCREEN_PARTS = /\b(toolbar|menus?|panels?|buttons?|sidebar|dialogs?|every tool)\b/i;
-
-/**
- * What is wrong with a caption, by the craft rules (research-craft.md, rule 9): one line a viewer reads
- * in a glance, a real em dash, never "--", and what the viewer does or gets, never which part of the
- * screen a feature sits in.
- * @param text - the caption
- * @returns the problems, in words (none for a good caption)
- */
-export function captionProblems(text) {
-    const out = [];
-    const words = text.split(/\s+/).filter((w) => w && w !== "\u2014").length;
-    if (words > 10) out.push(`CAPTION ${words} words (at most 10, aim at 3-7)`);
-    if (text.length > 42) out.push(`CAPTION ${text.length} characters (at most 42)`);
-    if (text.includes("--")) out.push(String.raw`CAPTION uses "--": write the em dash as \u2014`);
-    if (/\bdots?\b/i.test(text)) out.push('CAPTION says "dots": they are nodes');
-    if (SCREEN_PARTS.test(text))
-        out.push(
-            `CAPTION names a part of the screen ("${SCREEN_PARTS.exec(text)[0]}"): say what it does for the viewer`,
-        );
-    return out;
-}
-
-/**
- * What is wrong with a chapter subtitle: it says what graphty does for a viewer and their data, so it
- * names no part of the screen, no key, and no audience or speed in place of a result.
- * @param text - the subtitle
- * @returns the problems, in words (none for a good subtitle)
- */
-export function subtitleProblems(text) {
-    if (!text) return ["SUBTITLE missing"];
-    const out = [];
-    if (SCREEN_PARTS.test(text)) out.push(`SUBTITLE names a part of the screen ("${SCREEN_PARTS.exec(text)[0]}")`);
-    const how = /\b(keys|keyboard|shortcuts?|hotkeys?|press|faster|quicker|for a talk)\b/i.exec(text);
-    if (how) out.push(`SUBTITLE says how or how fast ("${how[0]}") instead of what the viewer gets`);
-    if (text.split(/\s+/).length > 10) out.push("SUBTITLE over 10 words");
-    return out;
-}
-
-/**
  * The cut items that play any of their footage faster than it was filmed: a `speed` above 1, or a
  * `ramp` with any stretch above 1. A `realTime` cut (the main demo: owner, 2026-11-26, "don't just
  * speed up the clips") is shortened by cutting footage (`drop`, `dropMarks`, `from`, `seconds`) or

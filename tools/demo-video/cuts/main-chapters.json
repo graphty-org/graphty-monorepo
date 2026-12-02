@@ -12,7 +12,7 @@
             "name": {
                 "number": 1,
                 "title": "The basics",
-                "subtitle": "Open a network, find groups and key nodes"
+                "subtitle": "Open a network, see how it fits together"
             },
             "items": [
                 {
@@ -410,7 +410,7 @@
                     "clip": "flat-map",
                     "at": ["flat", -1],
                     "seconds": 2.6,
-                    "caption": "One key flattens the globe"
+                    "caption": "Flatten the globe to see every route"
                 },
                 {
                     "clip": "map-styles",
@@ -421,11 +421,11 @@
             ]
         },
         {
-            "marker": "Keyboard and camera",
+            "marker": "Get around the graph",
             "name": {
                 "number": 11,
-                "title": "Keyboard and camera",
-                "subtitle": "Get around and back to any saved view"
+                "title": "Get around the graph",
+                "subtitle": "Fly in close, then back to any saved view"
             },
             "items": [
                 {

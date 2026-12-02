@@ -6,13 +6,11 @@ import test from "node:test";
 
 import {
     bigNameFade,
-    captionProblems,
     CHAPTER_FLOOR,
     fasterThanFilmed,
     nameHoldSeconds,
     numberNames,
     readingSeconds,
-    subtitleProblems,
 } from "./chapters.mjs";
 
 const CUTS = join(import.meta.dirname, "../cuts");
@@ -99,47 +97,6 @@ test("the video shows notes, voice input and a graph database", () => {
     const all = main.sections.flatMap(clipsOf);
     for (const clip of ["advanced-notes", "advanced-say-and-point", "data-graph-query", "data-expand-node"])
         assert.ok(all.includes(clip), `the cut lacks ${clip}`);
-});
-
-// Every caption a clip can burn in, every caption a cut sets over it, and every chapter subtitle in every cut: a new
-// clip or cut that names a part of the screen instead of what the viewer gets fails here.
-const clipFiles = () => {
-    const dir = join(import.meta.dirname, "../clips");
-    return readdirSync(dir, { withFileTypes: true })
-        .filter((e) => e.isDirectory())
-        .flatMap((d) =>
-            readdirSync(join(dir, d.name))
-                .filter((n) => /\.m?js$/.test(n) && !n.includes(".test."))
-                .map((n) => [`${d.name}/${n}`, readFileSync(join(dir, d.name, n), "utf8")]),
-        );
-};
-
-test("every caption and chapter subtitle says what a viewer does or gets, never which part of the screen", () => {
-    const bad = [];
-    let seen = 0;
-    for (const [file, src] of clipFiles())
-        for (const [, cap] of src.matchAll(/caption: "([^"]*)"/g)) {
-            seen++;
-            for (const p of captionProblems(cap)) bad.push(`${file}: "${cap}": ${p}`);
-        }
-    for (const cut of cuts)
-        for (const s of cut.sections ?? []) {
-            if (s.name) {
-                seen++;
-                for (const p of subtitleProblems(s.name.subtitle)) bad.push(`${cut.file}: "${s.name.subtitle}": ${p}`);
-            }
-            for (const i of s.items ?? [])
-                if (typeof i.caption === "string" && i.caption) {
-                    seen++;
-                    for (const p of captionProblems(i.caption)) bad.push(`${cut.file}: "${i.caption}": ${p}`);
-                }
-        }
-    assert.ok(seen > 50, `only ${seen} captions and subtitles found`);
-    assert.deepEqual(bad, []);
-    // the rules catch what the owner flagged (2026-11-29) and the subtitles an earlier cut used
-    assert.ok(captionProblems("The toolbar names every tool").length);
-    for (const sub of ["Move faster with keys and saved views", "Make it stand out for a talk"])
-        assert.ok(subtitleProblems(sub).length, sub);
 });
 
 test("the main demo is shortened by cutting footage, never by speeding a shot up (owner, 2026-11-26)", () => {

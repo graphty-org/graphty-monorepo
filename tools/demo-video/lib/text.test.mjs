@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { allClips } from "./clips.mjs";
-import { cutText, cutTextProblems, textProblems } from "./text.mjs";
+import { cutText, cutTextProblems, repeatedSubtitles, textProblems } from "./text.mjs";
 
 const CUTS = join(import.meta.dirname, "../cuts");
 const cuts = readdirSync(CUTS)
@@ -22,6 +22,38 @@ test("the rules catch a wrong term, a double hyphen and a long line", () => {
     assert.deepEqual(textProblems("Data: Open Targets Platform; STRING v12.5, and more", { long: true }), []);
 });
 
+// The owner (2026-11-29): "'toolbar names every tool' isn't what a user needs to know ... the chapters are subtitled
+// with what the user needs to know about the graphty app -- how to use it, what it does, how it helps them understand
+// their data". Every line says what the viewer does or gets, never which part of the screen; a chapter's title and
+// subtitle never sell keys or speed; no two chapters say the same thing.
+test("the rules catch a part of the screen, a chapter sold by its keys, and two chapters saying the same", () => {
+    assert.match(textProblems("The toolbar names every tool").join(), /part of the screen/);
+    assert.match(textProblems("Table, inspector, clean-up and export").join(), /"inspector"/);
+    for (const t of ["Keyboard and camera", "Move faster with keys and saved views", "Make it stand out for a talk"])
+        assert.match(textProblems(t, { chapter: true }).join(), /how or how fast/, t);
+    assert.deepEqual(textProblems("Find key nodes, groups and paths", { chapter: true }), []);
+    assert.deepEqual(textProblems("Press F to fit the graph"), [], "a caption under a shot may name its key");
+    assert.equal(
+        repeatedSubtitles(["Open a network, find groups and key nodes", "Find key nodes, groups and paths"]).length,
+        1,
+    );
+    assert.deepEqual(
+        repeatedSubtitles(["Open a network, explore it, save it", "Find key nodes, groups and paths"]),
+        [],
+    );
+    const cut = { sections: [{ marker: "Keys", items: [{ clip: "c" }, { clip: "d", caption: "Own words" }] }] };
+    const lines = cutText(cut, [
+        { id: "c", caption: "Hover the toolbar" },
+        { id: "d", caption: "Hidden by the cut" },
+    ]);
+    assert.ok(
+        lines.some((l) => l.text === "Hover the toolbar"),
+        "a played clip's own caption is the cut's",
+    );
+    assert.ok(!lines.some((l) => l.text === "Hidden by the cut"));
+    assert.equal(cutTextProblems(cut, [{ id: "c", caption: "Hover the toolbar" }]).length, 2);
+});
+
 test("every clip's caption reads in a glance, with the right words", () => {
     assert.ok(clips.length > 0, "no clips found");
     const bad = clips.flatMap((c) => textProblems(c.caption ?? "").map((p) => `${c.id}: ${p}`));
@@ -35,7 +67,7 @@ test("every line of every cut (captions, cards, chapter names, markers) reads in
             lines.some((l) => l.where.includes(k)),
             `no cut has a ${k}: the sweep misses that field`,
         );
-    const bad = cuts.flatMap(({ file, cut }) => cutTextProblems(cut).map((p) => `${file}: ${p}`));
+    const bad = cuts.flatMap(({ file, cut }) => cutTextProblems(cut, clips).map((p) => `${file}: ${p}`));
     assert.deepEqual(bad, []);
 });
 

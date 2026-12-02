@@ -8,7 +8,6 @@
 
 import type { RunId } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
-import { graphsFileOf } from "../graphs/GraphsApi";
 import type { TransactionOptions } from "../project/Dispatcher";
 import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import { ELEMENT_VERSION } from "../runs";
@@ -23,7 +22,6 @@ import {
     canonicalText,
     type DocumentState,
     documentStateOf,
-    graphFile,
     type HeldSection,
     isJsonObject,
     type ParsedDocument,
@@ -89,6 +87,8 @@ export interface OpenChoices {
     readonly applyRecipe?: boolean;
     /** Whether a data section replaces the open data or is added; default `"replace"`. */
     readonly dataMode?: "replace" | "add";
+    /** Whether a style section opened onto the open project replaces its style rows or is added; default `"add"`. */
+    readonly styleMode?: "replace" | "add";
     /** Load a bound section written on other data (spec 6.4, "No match"); default false. */
     readonly bindOtherData?: boolean;
     /** The open data's column for each column a style section names, by table. */
@@ -398,12 +398,6 @@ export async function saveDocument2(
         sections,
         now,
     );
-    // Every graph of the session, the one shown first (spec 2.2 rule 4).
-    const graphs = graphsFileOf(session)?.entries();
-    if (graphs !== undefined) {
-        document.graphs = graphs;
-    }
-
     if (Array.isArray(document.graphs)) {
         const where = whereOf(session, choices.location);
         document.graphs = document.graphs.map((graph: unknown) => rebasedGraph(graph, where, problems));
@@ -470,7 +464,7 @@ function rebasedData(data: unknown, where: SaveWhere, problems: DocumentProblem[
 
 /**
  * A later graph of the file, written back as read but for its file sources' paths (spec 2.2 rule
- * 4).
+ * 4): this release never builds it.
  * @param graph - The `graphs` entry as read.
  * @param where - The URLs of the file being saved and of the file it was opened from.
  * @param problems - Collects `W_SOURCE_NO_PATH`.
@@ -706,6 +700,14 @@ async function applyDocument(
                 });
             }
 
+            if (!replaced && choices.styleMode === "replace" && chosen.has("style")) {
+                // The style section takes the place of every row of the open project's style tree;
+                // the element's own layers stay, as a project open leaves them.
+                for (const row of tx.styles.tree()) {
+                    await tx.styles.deleteRow(row.id);
+                }
+            }
+
             for (const name of APPLY_ORDER) {
                 const section = chosen.get(name);
                 const codec = codecs[name];
@@ -746,16 +748,5 @@ async function applyDocument(
     }
 
     await rememberOpened(state, parsed, loaded, replaced ? new Map([...parsed.held, ...heldBound]) : undefined);
-    // A project opened: `session.graphs` holds the file's later graphs, and writes them on save.
-    const { graphs: _listed, ...wrapper } = parsed.wrapper;
-    const shared = parsed.graphs?.shared ?? {};
-    if (
-        replaced &&
-        graphsFileOf(session)?.opened(parsed.graphs, (graph) => graphFile(wrapper, graph, shared)) === true
-    ) {
-        const { graphs: _taken, ...kept } = state.wrapper.kept;
-        state.wrapper = { ...state.wrapper, kept };
-    }
-
     return { replaced, restored: [...restored], problems };
 }

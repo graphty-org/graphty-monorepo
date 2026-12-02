@@ -19,7 +19,7 @@ const KEPT: Readonly<Record<string, string>> = {
     ".ws-export-text": "a box of exported text, several lines",
     ".ws-land-said": "the start page graph's caption, a sentence",
     ".ws-land-foot code": "inline code",
-    ".ws-land-net-badge": "a source's logo tile inside its button, hidden from screen readers",
+    ".ws-land-net-mark": "a source's logo tile inside its button, hidden from screen readers",
     "body[data-picking-node] .ws-canvas[data-sel-preview] .ws-canvas-surface::after":
         "an outline over the canvas, no text",
 };

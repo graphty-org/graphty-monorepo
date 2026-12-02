@@ -234,7 +234,7 @@ server.** The dev server sends the app as about 1,400 separate modules (the entr
 link and 39 s on 5G Safari), and its client reloads the whole page whenever its WebSocket drops, which happens on
 every switch away from a Safari tab or a sleeping one. `npm run dev` (also `npm run review`) builds the app once,
 serves it compressed with `vite preview` and rebuilds it whenever the source changes (reload the page to see a
-change); `graphty/bench/dev-server-load.bench.test.ts` holds it to a phone's budget. Use `npm run dev:hot` only for
+change); `graphty/test/dev-server-load.test.ts` holds it to a phone's budget. Use `npm run dev:hot` only for
 hot reload on this machine.
 
 A server you start is yours to stop: before your task ends, `servherd_stop` and then `servherd_remove`

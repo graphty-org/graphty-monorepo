@@ -8,7 +8,7 @@
  * the whole set fits a slow mobile link: at most MAX_REQUESTS requests and MAX_BYTES bytes. Those are counts, not
  * times, so the test measures the same on any machine.
  *
- * Run with: npx vitest run --project=bench bench/dev-server-load.bench.test.ts (in graphty/, after the packages it
+ * Run with: npx vitest run --project=node test/dev-server-load.test.ts (in graphty/, after the packages it
  * depends on are built; the server builds the app itself).
  */
 
@@ -26,6 +26,9 @@ const MAX_REQUESTS = 60;
 // About 3 s at 5G's slow end (10 Mbit/s); the dev server's uncompressed modules were tens of megabytes.
 const MAX_BYTES = 4_000_000;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Vite colors its address (bold port) whenever CI is set, even without a terminal.
+// eslint-disable-next-line no-control-regex -- matching the terminal's own escape codes
+const ANSI = /\u001b\[[0-9;]*m/g;
 
 let server: ChildProcess | undefined;
 let origin = "";
@@ -48,23 +51,18 @@ function freePort(): Promise<number> {
 }
 
 /**
- * Starts `npm run dev` and resolves once it prints the address it serves.
- * @param port - the port it is told to use
- * @returns the started process
+ * Resolves once a started `npm run dev` prints the address it serves.
+ * @param child - the started process
+ * @param port - the port it was told to use
+ * @returns a promise that settles when it serves, or rejects when it exits first
  */
-function startDev(port: number): Promise<ChildProcess> {
-    const child = spawn("npm", ["run", "dev"], {
-        cwd: root,
-        env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", HTTPS_CERT_PATH: "", HTTPS_KEY_PATH: "" },
-        detached: true,
-        stdio: ["ignore", "pipe", "pipe"],
-    });
+function serving(child: ChildProcess, port: number): Promise<void> {
     return new Promise((resolve, reject) => {
         let log = "";
         const hear = (chunk: Buffer): void => {
-            log += chunk.toString();
-            if (log.includes(`:${port}/`)) {
-                resolve(child);
+            log += chunk.toString().replaceAll(ANSI, "");
+            if (log.includes(`:${String(port)}/`)) {
+                resolve();
             }
         };
         child.stdout?.on("data", hear);
@@ -75,8 +73,22 @@ function startDev(port: number): Promise<ChildProcess> {
 
 beforeAll(async () => {
     const port = await freePort();
-    origin = `http://127.0.0.1:${port}`;
-    server = await startDev(port);
+    origin = `http://127.0.0.1:${String(port)}`;
+    // Its own process group, so afterAll can end npm, the shell, the build watcher and the server together.
+    server = spawn("npm", ["run", "dev"], {
+        cwd: root,
+        env: {
+            ...process.env,
+            PORT: String(port),
+            HOST: "127.0.0.1",
+            HTTPS_CERT_PATH: "",
+            HTTPS_KEY_PATH: "",
+            NO_COLOR: "1",
+        },
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+    });
+    await serving(server, port);
 });
 
 afterAll(() => {

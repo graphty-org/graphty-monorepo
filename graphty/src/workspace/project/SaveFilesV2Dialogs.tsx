@@ -18,20 +18,7 @@ import {
     type ProjectSourceChoice,
     type SourceStorage,
 } from "@graphty/graphty-element/session";
-import {
-    Alert,
-    Badge,
-    Button,
-    Group,
-    Input,
-    Modal,
-    MultiSelect,
-    Select,
-    Stack,
-    Switch,
-    Table,
-    Text,
-} from "@mantine/core";
+import { Alert, Button, Group, Input, Modal, MultiSelect, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { useSessionEvents } from "../sessionEvents";
@@ -111,9 +98,9 @@ function SectionsField({
                         <Group gap={6}>
                             {option.label}
                             {facts.held === undefined ? null : (
-                                <Badge size="xs" color="yellow" variant="light">
+                                <Text span size="xs" c={SECONDARY}>
                                     Held
-                                </Badge>
+                                </Text>
                             )}
                         </Group>
                         <Text size="xs" c={SECONDARY}>
@@ -1007,7 +994,9 @@ function OpenV2Dialog(): React.JSX.Element {
         setRestore(new Set());
         setFetch(false);
         setBind(false);
-        setApply(false);
+        // A file with no data (a recipe, a starting kit) is opened onto the data open now, so its
+        // recipe runs there unless the reader turns it off; a project's recipe is only kept.
+        setApply(!(openQuestion(store)?.facts.sections ?? []).some((section) => section.section === "data"));
         setFiles({});
         setColumns({});
         // Closed without an answer (another dialog took the slot): the open is canceled.

@@ -3,6 +3,8 @@
     "title": "Main video: chapters (no intro)",
     "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately.",
     "crossfadeMs": 400,
+    "realTime": true,
+    "maxSeconds": 270,
     "music": null,
     "sections": [
         {
@@ -10,7 +12,7 @@
             "name": {
                 "number": 1,
                 "title": "The basics",
-                "subtitle": "Open a network, find its groups and key nodes"
+                "subtitle": "Open a network, find groups and key nodes"
             },
             "items": [
                 {
@@ -171,8 +173,7 @@
                 {
                     "clip": "data-algorithms-menu",
                     "at": ["centrality", -0.4],
-                    "seconds": 3,
-                    "speed": 2
+                    "seconds": 3
                 },
                 {
                     "clip": "size-by-importance",
@@ -236,9 +237,12 @@
                     "seconds": 3.5
                 },
                 {
-                    "clip": "fifty-thousand",
-                    "caption": "No big network? Generate 50,000 nodes",
-                    "seconds": 3
+                    "clip": "gpu-resolve",
+                    "ramp": [
+                        [["layout started", -0.3], 0.5],
+                        [["layout started", 2], 1]
+                    ],
+                    "to": ["settled", 0.5]
                 },
                 {
                     "clip": "fade-long-edges",
@@ -252,7 +256,7 @@
             "name": {
                 "number": 7,
                 "title": "Your data",
-                "subtitle": "Bring in your own data, check it, keep what matters"
+                "subtitle": "Bring in your data and keep what matters"
             },
             "items": [
                 {
@@ -315,7 +319,7 @@
             "name": {
                 "number": 8,
                 "title": "Make it look your way",
-                "subtitle": "Pictures and effects that make what matters stand out"
+                "subtitle": "Make what matters stand out"
             },
             "items": [
                 {
@@ -367,11 +371,9 @@
                 },
                 {
                     "clip": "advanced-say-and-point",
+                    "drop": [4.6, 7.8],
                     "dropMarks": ["heard", 0.8, "path", -0.8],
-                    "ramp": [
-                        [0.6, 2.5],
-                        [6.4, 2]
-                    ],
+                    "from": 3.4,
                     "to": ["path", 1]
                 }
             ]
@@ -386,8 +388,12 @@
             "items": [
                 {
                     "clip": "assign-location",
-                    "at": ["location set", -1.5],
-                    "seconds": 2.5
+                    "to": ["location set", 1]
+                },
+                {
+                    "clip": "money-map",
+                    "from": 1.3,
+                    "to": ["landed", 1.5]
                 },
                 {
                     "clip": "data-place-names",
@@ -419,7 +425,7 @@
             "name": {
                 "number": 11,
                 "title": "Keyboard and camera",
-                "subtitle": "Get around the graph and back to any saved view"
+                "subtitle": "Get around and back to any saved view"
             },
             "items": [
                 {
@@ -430,8 +436,7 @@
                 {
                     "clip": "hotkeys-fly",
                     "from": 0.6,
-                    "seconds": 3,
-                    "speed": 2
+                    "seconds": 3
                 },
                 {
                     "clip": "hotkeys-fit-frame",

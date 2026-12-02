@@ -333,6 +333,8 @@ const css = `
     outline-offset: 1px;
 }
 .cm-sc-inner { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+/* A tipped option's words or icon: the hover target of its tooltip, laid out as the inner box. */
+.cm-sc-tip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
 
 /* The toolbar mode switch: a padded track and a raised thumb under the selected option. */
 .cm-sc[data-variant="toolbar"] {

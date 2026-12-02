@@ -8,6 +8,7 @@ import {
     bigNameFade,
     captionProblems,
     CHAPTER_FLOOR,
+    fasterThanFilmed,
     nameHoldSeconds,
     numberNames,
     readingSeconds,
@@ -139,4 +140,41 @@ test("every caption and chapter subtitle says what a viewer does or gets, never 
     assert.ok(captionProblems("The toolbar names every tool").length);
     for (const sub of ["Move faster with keys and saved views", "Make it stand out for a talk"])
         assert.ok(subtitleProblems(sub).length, sub);
+});
+
+test("the main demo is shortened by cutting footage, never by speeding a shot up (owner, 2026-11-26)", () => {
+    const main = cuts.find((c) => c.file === "main-chapters.json");
+    assert.equal(main.realTime, true, "the main cut must be realTime, so assemble.mjs refuses a sped-up shot");
+    assert.ok(
+        main.maxSeconds > 0 && main.maxSeconds <= 270,
+        "the main cut needs a maxSeconds that keeps intro + main under 5 min",
+    );
+    assert.deepEqual(fasterThanFilmed(main.sections), []);
+    // every realTime cut, whatever its name
+    for (const cut of cuts.filter((c) => c.realTime)) assert.deepEqual(fasterThanFilmed(cut.sections), [], cut.file);
+});
+
+test("any stretch above 1x counts as speeding up, even when the ramp lands at 1x", () => {
+    const one = (item) => fasterThanFilmed([{ items: [{ clip: "c", ...item }] }]);
+    assert.deepEqual(
+        one({
+            ramp: [
+                [0, 5],
+                [10, 1],
+            ],
+        }),
+        ["c: ramp plays at 5x"],
+    );
+    assert.deepEqual(one({ speed: 2 }), ['c: "speed: 2"']);
+    assert.deepEqual(
+        one({
+            ramp: [
+                [0, 1],
+                [3, 0.5],
+            ],
+            drop: [4, 8],
+        }),
+        [],
+    );
+    assert.deepEqual(one({ speed: 1 }), []);
 });

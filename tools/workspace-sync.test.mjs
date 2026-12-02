@@ -95,6 +95,25 @@ describe("workspace-sync", () => {
         assert.match(r.line, /master would overwrite uncommitted b\.txt/);
     });
 
+    it("names the untracked files master would overwrite ahead of a conflict behind them (#10926)", () => {
+        const { seed, main } = repos();
+        mkdirSync(join(seed, "design"));
+        commit(seed, "design/new.md", "master's\n", "add design");
+        commit(seed, "a.txt", "theirs\n", "theirs");
+        git(seed, "push", "-q", "origin", "HEAD:master");
+        commit(main, "a.txt", "ours\n", "ours");
+        mkdirSync(join(main, "design"));
+        writeFileSync(join(main, "design", "new.md"), "owner's draft\n");
+        const head = git(main, "rev-parse", "HEAD");
+        const r = syncWorkspace(main, { now: NOW });
+        assert.deepEqual(r.dirtyBlocked, ["design/new.md"], r.line);
+        assert.equal(r.conflict, false);
+        assert.equal(r.error, null);
+        assert.equal(git(main, "rev-parse", "HEAD"), head);
+        assert.equal(readFileSync(join(main, "design", "new.md"), "utf8"), "owner's draft\n");
+        assert.match(r.line, /master would overwrite uncommitted design\/new\.md$/);
+    });
+
     it("never merges into a branch other than master", () => {
         const { seed, main } = repos();
         commit(seed, "a.txt", "a2\n", "a2");

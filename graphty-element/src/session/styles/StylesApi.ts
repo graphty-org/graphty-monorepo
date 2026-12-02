@@ -152,7 +152,7 @@ import type { CodedFact, ColumnRef } from "../shared";
 import type { HistoryCause, SourceElementRef } from "../types";
 import { valueLabelsAt } from "../valueLabels";
 import { type HiddenNotDrawn, hiddenNotDrawn } from "../visibility/VisibilityApi";
-import { beneathAuthored, placementLayers } from "./autoApply";
+import { beneathAuthored, floorLayerIds, placementLayers } from "./autoApply";
 import { branchLayers, draftLayers, draftRings, isStateMark } from "./branchesView";
 import { carriedFor, checkCarried, holdCarried, savedPaletteDescriptor, withPalettesRenamed } from "./carried";
 import {
@@ -3125,9 +3125,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // The stack's own layers: a branches view's stand-ins are not layers and never reach a key.
         layers: () => basePainting(current()).map((entry) => entry.layer),
         holdsBase: (layer) =>
-            editableBase() &&
-            layer.source.by === "template" &&
-            layer.source.templateId === "graphty:starting-everything",
+            floorLayerIds(
+                current().map((entry) => entry.layer),
+                editableBase(),
+            ).has(layer.id),
         encoding: encodingOf,
         ...(sources.field === undefined ? {} : { field: sources.field }),
         ...(sources.groupRanks === undefined ? {} : { groupRanks: sources.groupRanks }),
@@ -3815,7 +3816,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ? beneathAuthored(
                       placementLayers(
                           stack.map((entry) => entry.layer),
-                          editableBase(),
+                          floorLayerIds(
+                              stack.map((entry) => entry.layer),
+                              editableBase(),
+                          ),
                       ),
                       [spec.channel],
                   )
@@ -3915,7 +3919,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ? beneathAuthored(
                   placementLayers(
                       kept.map((entry) => entry.layer),
-                      editableBase(),
+                      floorLayerIds(
+                          kept.map((entry) => entry.layer),
+                          editableBase(),
+                      ),
                   ),
                   added.flatMap((entry) => Object.keys(entry.layer.set ?? {}) as Channel[]),
               )
@@ -4175,6 +4182,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       selection: config?.selectionStyle ?? DEFAULT_SELECTION_STYLE,
                       ...(editableBase() ? { everything: { ...baseValues("node"), ...baseValues("edge") } } : {}),
                       ...(config?.pinnedStyle === undefined ? {} : { pinned: config.pinnedStyle }),
+                      ...(config?.hoveredStyle === undefined ? {} : { hovered: config.hoveredStyle }),
                   },
         );
         let stack = current();

@@ -906,6 +906,7 @@ export class UpdateManager implements Manager {
         (scene.metadata as GraphSceneMetadata).thawActiveMeshes = () => {
             this.thawActiveMeshes();
         };
+        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.needsZoomToFit || this.forceZoomToFit;
     }
 
     /**
@@ -3998,9 +3999,10 @@ export class UpdateManager implements Manager {
      * selection change that holds the camera (a cause `camera.pivotOnSelectionCauses` leaves out)
      * then leaves it where the selections put it, not wherever the glide had reached on the frame
      * the change arrived (issue #5097). Not when the camera had already stopped following it.
-     * @param following - The selection the camera was following before the change.
+     * @param followingIds - The selection the camera was following before the change, by node id.
      */
-    holdSelectionFollow(following: readonly Node[] = []): void {
+    holdSelectionFollow(followingIds: readonly NodeIdType[] = []): void {
+        const following = this.placesOf(followingIds);
         if (following.length > 0 && !isHeld(following, this.heldSelection)) {
             this.finishGlideTo(following);
         }
@@ -4016,9 +4018,11 @@ export class UpdateManager implements Manager {
      * selected, as `followSelection` does for a clear made mid-glide. Also when the clear came
      * before any pass had seen that selection, which otherwise left the camera where it was
      * (issue #10256).
-     * @param nodes - The nodes the clear took out of the selection.
+     * @param ids - The nodes the clear took out of the selection, by id: read where they are drawn,
+     *     building no `Node` (clearing a 100,000-node selection built one for every row, #10801).
      */
-    glideToCleared(nodes: readonly Node[]): void {
+    glideToCleared(ids: readonly NodeIdType[]): void {
+        const nodes = this.placesOf(ids);
         if (nodes.length > 0) {
             this.glidingTo = nodes;
         }
@@ -4056,6 +4060,15 @@ export class UpdateManager implements Manager {
             return manager?.getSelectedNodes() ?? [];
         }
 
+        return this.placesOf(ids);
+    }
+
+    /**
+     * Nodes where they are drawn, building no `Node` (see `selectedPlaces`).
+     * @param ids - The nodes, by id.
+     * @returns The places of those the graph holds, in order.
+     */
+    private placesOf(ids: readonly NodeIdType[]): SelectedPlace[] {
         const table = this.graphContext.getRowTable?.() ?? null;
         const places: SelectedPlace[] = [];
         for (const id of ids) {

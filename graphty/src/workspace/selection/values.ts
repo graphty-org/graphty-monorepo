@@ -460,7 +460,9 @@ export function pickSections(
 }
 
 /**
- * On the canvas's entries: the states a side's elements can be in. No edge is hovered or pinned.
+ * On the canvas's entries: the states a side's elements can be in. No edge is pinned. Hovered is
+ * not offered: a reader cannot hover a node and work a menu at once (the Hovered starting row's
+ * selector still reads and shows).
  * @param side - nodes or edges.
  * @param item - makes an entry.
  * @returns the entries.
@@ -470,7 +472,7 @@ function stateItems(
     item: (key: string, name: string, glyph: ExtraItem["glyph"], leaf: RuleTree) => ExtraItem,
 ): ExtraItem[] {
     const states: readonly ElementState[] =
-        side === "node" ? ["selected", "hovered", "pinned", "outsideWindow"] : ["selected", "outsideWindow"];
+        side === "node" ? ["selected", "pinned", "outsideWindow"] : ["selected", "outsideWindow"];
     return states.map((state) => item(state, STATE_WORDS[state], GLYPHS.selection, { kind: "state", state }));
 }
 

@@ -7,6 +7,7 @@
  * tests each get their own.
  */
 
+import type { DataTableSort } from "@graphty/compact-mantine";
 import type { AutosaveEntry, Graphty as GraphtyElement, Lighting } from "@graphty/graphty-element";
 import type { AiPointing } from "@graphty/graphty-element/ai";
 import type { AiResultCode, AiResultParams, GeneratorParams } from "@graphty/graphty-element/catalog";
@@ -165,6 +166,16 @@ export interface WorkspaceState {
     readonly styleRow: string | null;
     /** The tab last chosen per inspected kind. */
     readonly tabs: Readonly<Record<string, InspectorTab>>;
+    /**
+     * The inspector tab the reader last picked and the item it was picked on (its identity), which
+     * wins over the tab that item opens on until a link opens a row on a tab of its own; null: none.
+     */
+    readonly inspectorPick: { readonly identity: string; readonly tab: InspectorTab } | null;
+    /**
+     * A run's settings as the reader changed them in the inspector and has not yet run again, by
+     * the run's id in graphty-element; null: none.
+     */
+    readonly runDraft: { readonly run: string; readonly values: Readonly<Record<string, unknown>> } | null;
     /**
      * The Style tab's Node or Edge tab, one for the whole panel: kept while the next row styles
      * that kind, else the kind the row styles (combined Style panel, 2026-10-16).
@@ -587,6 +598,11 @@ export interface WorkspaceState {
      */
     readonly groupLists: Readonly<Record<string, KeptGroupList>>;
     /**
+     * The selection workspace's matches strip as the reader left it (`strip`): the search typed and
+     * the column it is sorted by.
+     */
+    readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -684,6 +700,8 @@ export const ON_RELOAD = {
     inspected: "kept: element-id",
     styleRow: "kept: element-id",
     tabs: "kept",
+    inspectorPick: "kept",
+    runDraft: "kept",
     styleSide: "kept",
     leftWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     assistantWidth: "this tab: changes on every drag step, too often to write to autosaved work",
@@ -770,6 +788,7 @@ export const ON_RELOAD = {
     bulkBindings: "kept",
     bulkFields: "kept",
     groupLists: "kept",
+    matchesWork: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -867,6 +886,8 @@ const INITIAL: WorkspaceState = {
     inspected: null,
     styleRow: null,
     tabs: {},
+    inspectorPick: null,
+    runDraft: null,
     styleSide: "node",
     leftWidth: PANEL_MIN,
     assistantWidth: null,
@@ -960,6 +981,7 @@ const INITIAL: WorkspaceState = {
     bulkBindings: {},
     bulkFields: {},
     groupLists: {},
+    matchesWork: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,
@@ -986,6 +1008,8 @@ export interface Opening {
     readonly load: (session: GraphSession, element: GraphtyElement) => Promise<void>;
     /** Where focus goes once it is loaded, when not to the opened graph's heading. */
     readonly focus?: () => void;
+    /** The load brings back kept work, its own style included, so the reader's default style is not added. */
+    readonly restores?: true;
     /** Called by the workspace once the load is read and focus handed on, or it failed. */
     readonly settle: SettleOpen;
 }
@@ -1091,6 +1115,8 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                     : given;
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
+            // A link that opens a row on a tab of its own (a layer's look opens on Style) wins over the last pick.
+            const linked = fields.inspected?.tab !== undefined && !("inspectorPick" in fields);
             // Another project opening starts with nothing pinned, unless the write puts its kept pins back.
             const otherProject =
                 fields.project !== undefined && fields.project?.id !== state.project?.id && !("reportPins" in fields);
@@ -1107,6 +1133,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                 ...(otherProject ? { reportPins: [] } : {}),
                 ...fields,
                 ...(opened === undefined ? {} : { styleRow: opened }),
+                ...(linked ? { inspectorPick: null } : {}),
                 ...("announcement" in fields ? { announced: state.announced + 1 } : {}),
             };
             listeners.forEach((listener) => {

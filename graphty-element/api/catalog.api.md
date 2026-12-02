@@ -1883,6 +1883,9 @@ export interface LabelLookDescriptor {
 export type LabelLookId = "default" | "card" | "dark" | "pill" | "callout";
 
 // @public
+export type LabelOverflowMode = "cap" | "abbreviate";
+
+// @public
 export type LabelPointerDirection = "top" | "bottom" | "left" | "right" | "auto";
 
 // @public
@@ -1949,6 +1952,7 @@ export interface LabelStyle {
     outline?: string;
     outlineOpacity?: number;
     outlineWidth?: number;
+    overflowMode?: LabelOverflowMode;
     overflowSuffix?: string;
     padding?: number;
     panelShadow?: boolean;

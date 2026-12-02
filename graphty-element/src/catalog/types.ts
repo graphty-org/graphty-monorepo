@@ -2958,10 +2958,12 @@ export type RuleTree =
            */
           readonly missing?: MissingValues;
           /**
-           * Which elements are ranked: `"graph"` (the default) ranks the whole column, so a node's
-           * place does not move as a filter changes; `"visible"` ranks only what the filter and the
-           * time window leave shown. Inside a step, the step's own population is ranked. A filter
-           * cannot rank within what it shows itself.
+           * Which elements are ranked: `"graph"` ranks the whole column, so a node's place does not
+           * move as a filter changes; `"visible"` ranks only what the filter and the time window
+           * leave shown. Unset, a style layer's rule ranks what is shown while the session reads the
+           * working graph (`workingGraph`, on by default), and every other rule ranks the whole
+           * column. Inside a step, the step's own population is ranked. A filter cannot rank within
+           * what it shows itself.
            * @since 3.40.0
            */
           readonly within?: "graph" | "visible";

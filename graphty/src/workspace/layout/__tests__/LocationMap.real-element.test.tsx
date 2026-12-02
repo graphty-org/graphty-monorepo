@@ -456,13 +456,14 @@ describe("the location map", () => {
         assert.strictEqual(element.session.layout.id, "force", "the layout it had stays");
     });
 
-    it("tags Map Recommended for nodes with locations", async () => {
+    it("marks Map Recommended, with a glyph, for nodes with locations", async () => {
         await openAirports();
         await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         await waitFor(() => {
             const map = within(popover).getByRole("option", { name: /^Map/ });
-            assert.include(map.textContent, "Recommended");
+            within(map).getByRole("img", { name: "Recommended" });
+            assert.notInclude(map.textContent, "Recommended", "a glyph, never a text pill");
         });
     });
 

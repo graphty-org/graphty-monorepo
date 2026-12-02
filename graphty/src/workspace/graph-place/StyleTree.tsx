@@ -389,8 +389,8 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
             <Tooltip key="eye" label={<TooltipShortcut label={eyeLabel} shortcut={formatKey(HIDE_KEY)} />}>
                 <ToggleIconButton
                     variant="swap"
-                    // Drawn at rest on every row, and named for what it does now.
-                    data-at-rest=""
+                    // Shown, as Figma's eye is, only on a hovered or focused row, or while the layer is
+                    // hidden; named for what it does now.
                     // Its tooltip is its name and key, as every icon button's is (decided.md, Names and looks).
                     label={eyeLabel}
                     withTooltip={false}

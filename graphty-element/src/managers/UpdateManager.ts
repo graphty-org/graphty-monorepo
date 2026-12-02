@@ -227,16 +227,20 @@ function* columnBoxes(
             continue;
         }
 
-        // A batched row is never turned and carries no border, so its box is its half extents about its source's box
-        // center, which a shape not centered on its origin holds off its place.
-        const { half, scale: drawn } = table.extentOf(row);
+        // A batched row is never turned, so its box is its half extents about its source's box center, which a shape
+        // not centered on its origin holds off its place, grown by its border as `Node.framingBounds` grows a node's.
+        const { half, scale: drawn, border } = table.extentOf(row);
         const off = boxCenterOf?.(row);
         if (off !== undefined) {
             local.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
         }
 
         const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-        const size = new Vector3(half.x, half.y, half.z);
+        const size = new Vector3(
+            Math.fround(half.x + border),
+            Math.fround(half.y + border),
+            Math.fround(half.z + border),
+        );
         if (scale !== undefined) {
             size.multiplyInPlace(scale);
         }

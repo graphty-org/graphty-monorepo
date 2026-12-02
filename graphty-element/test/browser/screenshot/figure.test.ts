@@ -323,13 +323,17 @@ test("an edge's line stops at its arrowhead instead of running to the node's cen
     }
 });
 
-test("a node's border is a ring in its color around the node", async () => {
+// a flat shape's border is drawn by a batch on renderPath "batched", for a row with no `Node` (issue #10928)
+test.each([
+    ["a solid", {}],
+    ["a flat shape", { "node.shape": "rectangle" }],
+] as const)("the border of %s is a ring in its color around the node", async (_, shape) => {
     graph = await createTestGraphWithData();
     await graph.getSession().styles.add({
         name: "Green borders",
         target: "node",
         selector: { match: "everything" },
-        set: { "node.borderColor": "#00ff00", "node.borderWidth": 0.2 },
+        set: { "node.borderColor": "#00ff00", "node.borderWidth": 0.2, ...shape },
     });
     await graph.waitForStableFrame();
 

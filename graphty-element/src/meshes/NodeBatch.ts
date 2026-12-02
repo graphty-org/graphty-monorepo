@@ -1482,6 +1482,17 @@ export class NodeBatches {
     }
 
     /**
+     * The batch mesh that draws a row's border, for a row with no `Node` whose border a batch draws: its geometry is
+     * the border source's, about the row's place, in the border's material.
+     * @param row - The row.
+     * @returns The mesh, or null when no batch draws the row's border.
+     * @internal
+     */
+    borderMeshOf(row: number): Mesh | null {
+        return this.borderRows.get(row)?.mesh ?? null;
+    }
+
+    /**
      * Upload the halo batches written since the last flush.
      * @returns Whether one started or stopped drawing.
      */

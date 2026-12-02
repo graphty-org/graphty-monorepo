@@ -1047,15 +1047,44 @@ function meshTriangles(graph: Graph, mesh: Mesh, place: (x: number, y: number, z
 }
 
 /**
+ * The border a node batch draws for a row with no `Node` (issue #10928), as {@link nodeRings} reads a `Node`'s: the
+ * border source's triangles about the row's place, turned and scaled as the graph root draws them.
+ * @param graph - The graph.
+ * @param row - The row.
+ * @param centre - Where the row is drawn, in the world.
+ * @returns The ring, or none.
+ */
+function rowRing(graph: Graph, row: number, centre: Vector3): FigureShape[] {
+    const mesh = graph.getNodeBatches()?.borderMeshOf(row) ?? null;
+    const material = mesh?.material;
+    if (mesh === null || !(material instanceof StandardMaterial) || material.alpha <= 0) {
+        return [];
+    }
+    const root = mesh.parent?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly;
+    const place = (x: number, y: number, z: number): Vector3 =>
+        Vector3.TransformNormal(new Vector3(x, y, z), root).addInPlace(centre);
+    const c = material.emissiveColor;
+    return [
+        {
+            triangles: meshTriangles(graph, mesh, place),
+            fill: rgb({ r: c.r * 255, g: c.g * 255, b: c.b * 255 }),
+            opacity: material.alpha,
+        },
+    ];
+}
+
+/**
  * A node's border and outer border as the canvas draws them: each ring's triangles, placed by its
  * instance (turned to the camera for a solid in 3D), in its material's color.
  * @param graph - The graph.
- * @param node - The node, or null for a row drawn with no `Node`, which draws no border.
+ * @param node - The node, or null for a row drawn with no `Node`, whose border its batch draws.
+ * @param row - The node's row.
+ * @param centre - Where the row is drawn, in the world.
  * @returns The rings, border first.
  */
-function nodeRings(graph: Graph, node: Node | null): FigureShape[] {
+function nodeRings(graph: Graph, node: Node | null, row: number, centre: Vector3): FigureShape[] {
     if (node === null) {
-        return [];
+        return rowRing(graph, row, centre);
     }
     const { border, outerBorder } = nodeInternals.drawn(node);
     const out: FigureShape[] = [];
@@ -1173,7 +1202,7 @@ function figureDrawing(graph: Graph, options: FigureOptions = {}): FigureDrawing
         const paint = { fill: rgb(color), opacity: color.a * opacity };
         const depth = depthOf(spot.centre);
         nodes.push({ depth, shape: { ...nodeOutline(graph, spot), ...paint } });
-        for (const ring of nodeRings(graph, node)) {
+        for (const ring of nodeRings(graph, node, row, spot.centre)) {
             nodes.push({ depth, shape: ring });
         }
         // ponytail: a glyph is drawn with the labels, over every node, not under a nearer node that covers it.

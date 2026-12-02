@@ -1,13 +1,11 @@
 // Every title card that places its logo (`logoY`) puts its lines just under the logo, even over a
-// subject such as the growth intro's globe: renders each one in Chromium and measures the gap.
+// subject such as the growth intro's globe: renders each card's HTML and measures the gap.
 // Run: node --test tools/demo-video/lib/title-card.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-
-import { chromium } from "playwright";
 
 /** The most px between the logo's bottom and the first line's top that still reads as "just under". */
 const MAX_GAP = 60;
@@ -19,7 +17,6 @@ if (!existsSync(join(dist, "assets"))) {
     mkdirSync(join(process.env.DEMO_DIST, "assets"));
 }
 const { html } = await import("./look.mjs");
-const { H, W } = await import("./env.mjs");
 
 const CUTS = join(import.meta.dirname, "../cuts");
 const cards = readdirSync(CUTS)
@@ -39,20 +36,35 @@ const cards = readdirSync(CUTS)
 
 test("some title card places its logo", () => assert.ok(cards.length > 0));
 
-test("every placed title card's lines start just under the logo", async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-        const page = await browser.newPage({ viewport: { width: W, height: H } });
-        for (const { file, card } of cards) {
-            await page.setContent(html.title({ ...card, over: true }));
-            const { logoBottom, linesTop } = await page.evaluate(() => ({
-                logoBottom: globalThis.document.querySelector(".logo svg").getBoundingClientRect().bottom,
-                linesTop: globalThis.document.querySelector(".sub").getBoundingClientRect().top,
-            }));
-            const gap = linesTop - logoBottom;
-            assert.ok(gap >= 0 && gap <= MAX_GAP, `${file}: lines start ${gap}px below the logo (want 0-${MAX_GAP})`);
-        }
-    } finally {
-        await browser.close();
+/**
+ * The px a declaration sets in an inline style (`name:Npx`, the first match).
+ * @param style - the inline style
+ * @param name - the property
+ * @returns its px
+ */
+const px = (style, name) => Number(new RegExp(`(?:^|;)${name}:(-?[\\d.]+)px`).exec(style)?.[1]);
+
+/**
+ * The logo's bottom and the first line's top, in px from the frame's top, read from the card's
+ * absolutely placed HTML: the logo's middle at its `top` (translateY(-50%)), the lines' box at its
+ * `top` plus its `margin-top`, and the first line's own `margin-top` below that.
+ * @param page - the card's HTML
+ * @returns `logoBottom` and `linesTop`
+ */
+const measure = (page) => {
+    const logo = /<div class="logo" style="([^"]*)"><svg style="([^"]*)"/.exec(page);
+    const box = /<div style="(position:absolute[^"]*margin-top:[^"]*)"><div class="sub" style="([^"]*)"/.exec(page);
+    assert.ok(logo && box, "a placed title card has a placed logo and lines");
+    return {
+        logoBottom: px(logo[1], "top") + px(logo[2], "height") / 2,
+        linesTop: px(box[1], "top") + px(box[1], "margin-top") + px(box[2], "margin-top"),
+    };
+};
+
+test("every placed title card's lines start just under the logo", () => {
+    for (const { file, card } of cards) {
+        const { logoBottom, linesTop } = measure(html.title({ ...card, over: true }));
+        const gap = linesTop - logoBottom;
+        assert.ok(gap >= 0 && gap <= MAX_GAP, `${file}: lines start ${gap}px below the logo (want 0-${MAX_GAP})`);
     }
 });

@@ -252,6 +252,12 @@ const meta: Meta = {
             table: { category: "Overflow" },
             name: "node.labelStyle.overflowSuffix",
         },
+        labelOverflowMode: {
+            control: "select",
+            options: ["cap", "abbreviate"],
+            table: { category: "Overflow" },
+            name: "node.labelStyle.overflowMode",
+        },
     },
     parameters: {
         controls: {
@@ -1339,6 +1345,46 @@ export const SmartOverflow: Story = {
         await holds(
             wrong.length === 0,
             `Styles/Label SmartOverflow: every label asks for 1500 with smart overflow on and should read 999+; ` +
+                `${String(wrong.length)} read otherwise -- ${wrong
+                    .map(
+                        ({ label, read }) =>
+                            `${label.id} reads ${read.best || "nothing"} ${JSON.stringify(read.errors)}`,
+                    )
+                    .join("; ")}`,
+        );
+
+        await assertDistinctPicture(scene, "Styles/Label", labelDigest(scene));
+    },
+};
+
+/**
+ * Shortening a number too big to show by abbreviating it.
+ *
+ * Every cat is given a count of 1500 in an ordinary label, as in SmartOverflow, with
+ * `overflowMode: "abbreviate"`, so each one draws `1k` instead of `999+`.
+ */
+export const SmartOverflowAbbreviate: Story = {
+    args: {
+        ...CAT_NETWORK,
+        setup: storySetup({
+            node: { "node.label": "1500", "node.labelStyle": { smartOverflow: true, overflowMode: "abbreviate" } },
+        }),
+    },
+    parameters: {
+        controls: {
+            include: ["node.labelStyle.smartOverflow", "node.labelStyle.overflowMode", "node.label"],
+        },
+    },
+    play: async ({ canvasElement }) => {
+        const scene = await labelled(canvasElement, "SmartOverflowAbbreviate");
+        // Read as ink, as SmartOverflow does.
+        const wrong = labelGeometry(scene)
+            .map((label) => ({ label, read: drawnText(label, ["1k", "999+", "1500"], DEFAULT_LABEL_FONT, 10) }))
+            .filter(({ read }) => read.best !== "1k");
+
+        await holds(
+            wrong.length === 0,
+            `Styles/Label SmartOverflowAbbreviate: every label asks for 1500 abbreviated and should read 1k; ` +
                 `${String(wrong.length)} read otherwise -- ${wrong
                     .map(
                         ({ label, read }) =>

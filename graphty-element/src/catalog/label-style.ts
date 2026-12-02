@@ -85,6 +85,13 @@ export type LabelBadge =
 export type LabelIconPosition = "left" | "right";
 
 /**
+ * How a smart-overflow label shortens a count above its `maxNumber`: `"cap"` draws the maximum and
+ * the suffix (`999+`); `"abbreviate"` draws the count in thousands, millions, billions or trillions,
+ * rounded down (`1500` as `1k`, `2500000` as `2M`), and caps a count under 1000 as `"cap"` does.
+ */
+export type LabelOverflowMode = "cap" | "abbreviate";
+
+/**
  * What a label's `sizePx` is measured in: `"world"` scales the label with the scene, so it grows
  * as the camera comes closer; `"screen"` keeps its letters `sizePx` CSS pixels tall at any zoom.
  */
@@ -471,6 +478,11 @@ export interface LabelStyle {
     maxNumber?: number;
     /** What is drawn after a shortened number. */
     overflowSuffix?: string;
+    /**
+     * How a number above {@link LabelStyle.maxNumber} is shortened: `"cap"` (the default) draws
+     * `999+`, `"abbreviate"` draws `1500` as `1k`. See {@link LabelOverflowMode}.
+     */
+    overflowMode?: LabelOverflowMode;
 
     /**
      * Whether the panel draws an x in its top-right corner, in the label's text color.
@@ -590,6 +602,7 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     smartOverflow: 0,
     maxNumber: 0,
     overflowSuffix: 0,
+    overflowMode: 0,
     closeButton: 0,
 } satisfies Record<keyof LabelStyle, 0>) as (keyof LabelStyle)[];
 
@@ -696,6 +709,7 @@ export const RICH_TEXT_KEYS = {
     smartOverflow: "smartOverflow",
     maxNumber: "maxNumber",
     overflowSuffix: "overflowSuffix",
+    overflowMode: "overflowMode",
     closeButton: "closeButton",
     pickable: "pickable",
 } as const satisfies Partial<Record<keyof LabelStyle, string>>;
@@ -914,6 +928,7 @@ const FIELD_ROWS = {
     smartOverflow: flag("Smart Overflow"),
     maxNumber: num("Max Number"),
     overflowSuffix: text("Overflow Suffix"),
+    overflowMode: choice("Overflow Mode", ["cap", "abbreviate"] satisfies readonly LabelOverflowMode[]),
     closeButton: flag("Close Button"),
 } satisfies Record<keyof LabelStyle, FieldRow>;
 

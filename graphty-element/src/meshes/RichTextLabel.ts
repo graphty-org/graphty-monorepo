@@ -828,6 +828,7 @@ export class RichTextLabel {
             smartOverflow: false,
             maxNumber: 999,
             overflowSuffix: "+",
+            overflowMode: "cap",
             closeButton: false,
             _badgeType: undefined,
             _smartSizing: undefined,
@@ -3038,7 +3039,12 @@ export class RichTextLabel {
      */
     public setText(text: string): void {
         this.options.text = this.options.smartOverflow
-            ? BadgeStyleManager.overflowText(text, this.options.maxNumber, this.options.overflowSuffix)
+            ? BadgeStyleManager.overflowText(
+                  text,
+                  this.options.maxNumber,
+                  this.options.overflowSuffix,
+                  this.options.overflowMode,
+              )
             : text;
 
         this._parseRichText();

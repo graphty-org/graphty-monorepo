@@ -572,6 +572,33 @@ describe("a label entry's size, keys, lists and widths", () => {
         });
     });
 
+    it("Label settings shortens a count of 1500 to 1k on the canvas", async () => {
+        const { session, element } = await openWithGraph();
+        await screen.findByTestId("style-tab", {});
+        await userEvent.click(
+            page.elementLocator(textList()).getByRole("button", { name: "Add to node text", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: "Fixed text", exact: true }),
+        );
+        await within(textList()).findByRole("textbox", { name: "Node label text" });
+        await userEvent.keyboard("1500{Enter}");
+        await waitFor(() => {
+            assert.equal(element.labelOf("1")?.text, "1500");
+        });
+        const settings = await openSettings();
+        await choose("Shorten large numbers", "On", settings);
+        await waitFor(() => {
+            assert.equal(element.labelOf("1")?.text, "999+", "the default shortening caps the count");
+        });
+        await choose("Shorten as", "1k", settings);
+        await waitFor(() => {
+            assert.equal(labelStyle(session).overflowMode, "abbreviate");
+            assert.equal(element.labelOf("1")?.text, "1k", "the canvas label reads 1k");
+        });
+    });
+
     it("Escape after typing in the settings' Size box keeps the settings open and says the discard", async () => {
         const { session } = await openWithGraph();
         await addNameLabel(session);

@@ -189,7 +189,13 @@ const LABEL_SETTINGS: readonly FieldGroup[] = [
                 ]),
             ],
             number("progress", "Progress", 0.05),
-            toggle("smartOverflow", "Shorten large numbers"),
+            [
+                toggle("smartOverflow", "Shorten large numbers"),
+                choice("overflowMode", "Shorten as", [
+                    ["cap", "999+"],
+                    ["abbreviate", "1k"],
+                ]),
+            ],
             [number("maxNumber", "Largest number shown"), words("overflowSuffix", "After a shortened number")],
         ],
     },

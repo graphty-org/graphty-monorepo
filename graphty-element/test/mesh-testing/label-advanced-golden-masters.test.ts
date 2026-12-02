@@ -220,6 +220,19 @@ describe("Label Golden Masters - Advanced Features", () => {
             assert.deepEqual(drawnText(), ["99++"]);
         });
 
+        test("overflowMode abbreviate draws a count of 1500 as 1k", () => {
+            build({ text: "1500", smartOverflow: true, overflowMode: "abbreviate" });
+
+            assert.deepEqual(drawnText(), ["1k"]);
+        });
+
+        test("overflowMode abbreviate also reaches setText", () => {
+            const { label } = build({ text: "5", badge: "notification", overflowMode: "abbreviate" });
+            label.setText("2500000");
+
+            assert.deepEqual(drawnText(), ["5", "2M"]);
+        });
+
         test("a non-numeric notification badge is left alone", () => {
             build({ text: "Badge Test", badge: "notification" });
 

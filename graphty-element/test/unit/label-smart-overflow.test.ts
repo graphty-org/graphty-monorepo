@@ -50,6 +50,22 @@ describe("smartOverflow", () => {
         );
     });
 
+    it("abbreviates a count of 1000 or more when overflowMode is abbreviate", () => {
+        const abbreviated = (text: string, maxNumber?: number): string | undefined =>
+            shortened({ text, smartOverflow: true, overflowMode: "abbreviate", maxNumber });
+
+        assert.strictEqual(abbreviated("1500"), "1k");
+        assert.strictEqual(abbreviated("999"), "999");
+        assert.strictEqual(abbreviated("25000"), "25k");
+        assert.strictEqual(abbreviated("2500000"), "2M");
+        assert.strictEqual(abbreviated("3000000000"), "3B");
+        assert.strictEqual(abbreviated("4000000000000"), "4T");
+        // Under 1000 there is nothing to abbreviate, so the count is capped as "cap" does.
+        assert.strictEqual(abbreviated("150", 99), "99+");
+        assert.strictEqual(abbreviated("1500", 9999), "1500");
+        assert.strictEqual(abbreviated("12abc", 9), "12abc");
+    });
+
     it("reads the text as one number and leaves anything but a whole number alone", () => {
         assert.strictEqual(shortened({ text: "1e5", smartOverflow: true, maxNumber: 99 }), "99+");
         assert.strictEqual(shortened({ text: "150.5", smartOverflow: true, maxNumber: 99 }), "150.5");

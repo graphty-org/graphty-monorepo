@@ -38,7 +38,7 @@ import { fontFamilies, noteLabelFont } from "./labelFonts";
 import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelScreenFit";
 import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
 import { LabelTexture } from "./LabelTexture";
-import { fitTexturesToScreen } from "./labelTextureFit";
+import { fitTexturesToScreen, noteUploadOwed } from "./labelTextureFit";
 import { labelBoxOf } from "./NodeShapeGeometry";
 import { drawablePicture } from "./pictureSize";
 import { type ContentArea as PointerContentArea, type PointerDirection, PointerRenderer } from "./PointerRenderer";
@@ -637,6 +637,12 @@ export class RichTextLabel {
     /** Set while the label is made: its texture is drawn but not uploaded until its size on screen is known. */
     private uploadHeld = false;
 
+    /**
+     * Set when the label was made while the camera was still to frame the graph: its texture is drawn and not yet
+     * uploaded, and the texture sweep uploads it at its size once it is on screen (issue #10552).
+     */
+    private uploadOwed = false;
+
     /** Whether the scene's label atlas draws the label, its plane drawing nothing; see {@link drawInAtlas}. */
     private inAtlas = false;
 
@@ -681,7 +687,8 @@ export class RichTextLabel {
             perEm = this.screenFontPx(camera) * scale;
         }
 
-        if (this.uploadAt(texture, perEm)) {
+        if (this.uploadAt(texture, perEm) || this.uploadOwed) {
+            this.uploadOwed = false;
             uploadPremultiplied(texture);
         }
     }
@@ -1480,15 +1487,20 @@ export class RichTextLabel {
     public fitTextureToScreen(camera: Camera): boolean {
         const { mesh, texture } = this;
         const shown = mesh?.isEnabled() === true && mesh.isVisible && mesh.visibility > 0;
-        if (!(texture instanceof LabelTexture) || !shown) {
+        if (!(texture instanceof LabelTexture)) {
             return false;
         }
 
-        const target = this.screenFit(camera, texture);
-        if (target === undefined || target === this.screenTexelsPerEm) {
+        const target = shown ? this.screenFit(camera, texture) : undefined;
+        if (target === undefined) {
+            return this.payOwedUpload();
+        }
+
+        if (target === this.screenTexelsPerEm && !this.uploadOwed) {
             return false;
         }
 
+        this.uploadOwed = false;
         this.screenTexelsPerEm = target;
         this.uploadAt(texture, this.screenTexelsPerEm);
         uploadPremultiplied(texture);
@@ -1505,8 +1517,7 @@ export class RichTextLabel {
      */
     private screenFit(camera: Camera, texture: LabelTexture): number | null | undefined {
         const { mesh } = this;
-        const fittable = this.options.autoSize && this.captureScale === 1 && !capturing.has(this.scene);
-        if (!fittable || !mesh) {
+        if (!this.screenFittable() || !mesh) {
             return undefined;
         }
 
@@ -1526,6 +1537,30 @@ export class RichTextLabel {
     }
 
     /**
+     * Give a label still owed its first upload that upload, once the camera has framed the graph, when the sweep
+     * cannot fit it: it is hidden, or has no plane in front of the camera. Babylon's scene is ready only when every
+     * mesh's texture is, hidden ones included, so a label left owed kept the picture from ever being final.
+     * @returns True when it was uploaded.
+     */
+    private payOwedUpload(): boolean {
+        if (!this.uploadOwed || (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true) {
+            return false;
+        }
+
+        this.uploadOwed = false;
+        this.firstUpload();
+        return true;
+    }
+
+    /**
+     * Whether the label's texture is sized to its words on screen: it sizes itself, and is not drawn for a capture.
+     * @returns True when the texture sweep fits it.
+     */
+    private screenFittable(): boolean {
+        return this.options.autoSize && this.captureScale === 1 && !capturing.has(this.scene);
+    }
+
+    /**
      * Upload a new label's texture for the first time, at its size on screen when it has a plane where the camera
      * sees it (issue #10018).
      *
@@ -1542,6 +1577,24 @@ export class RichTextLabel {
 
         // Undefined, not null, in a scene that never had a camera.
         const camera = this.scene.activeCamera;
+        // While the camera is still to frame the graph, the size a label covers now says nothing about the size it
+        // will be drawn at: from the camera's starting place, 50,000 labels fitted at 117 texels each filled the label
+        // atlas, uploaded 4 GB of textures of their own beside it, and the first frame lost the WebGL context. Left for
+        // the texture sweep, each is uploaded once, at its size from the camera that draws it.
+        if (
+            texture instanceof LabelTexture &&
+            camera &&
+            this.screenFittable() &&
+            (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true
+        ) {
+            this.uploadOwed = true;
+            noteUploadOwed(this.scene);
+            // Its drawing is painted again when it is uploaded: held until then, 100,000 drawings of a load took
+            // about 7 GB beside everything else, and the page crashed before the first frame (issue #10552).
+            texture.release();
+            return;
+        }
+
         if (texture instanceof LabelTexture && camera) {
             const fit = this.screenFit(camera, texture);
             if (fit !== undefined) {
@@ -1850,7 +1903,10 @@ export class RichTextLabel {
             : texture.getContext()) as unknown as CanvasRenderingContext2D;
         const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
-        if (!this.uploadHeld) {
+        // A label owed its first upload gets it, at its size, from the texture sweep, which paints it again then.
+        if (this.uploadOwed && texture instanceof LabelTexture) {
+            texture.release();
+        } else if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);
         }
     }

@@ -13,6 +13,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { assertNoPills } from "../../../test/pills";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -161,6 +162,12 @@ describe("the Layout popover", () => {
             .map((layout) => layoutEntry(layout.id)?.implementations.length ?? 1)
             .reduce((sum, count) => sum + count, 0);
         assert.strictEqual(rows.length, engines, "every catalog layout and each of its engines is listed");
+        // "Recommended" and "Slow" are glyphs named by their tooltips beside the name, not pills.
+        assert.isTrue(
+            rows.some((row) => row.querySelector('[aria-label="Recommended"]') !== null),
+            "the element's recommendation is marked",
+        );
+        assertNoPills(popover, "the Layout pop-over");
         for (const row of rows) {
             const line = row.querySelector('[data-testid="layout-description"]')?.textContent ?? "";
             assert.isNotEmpty(line.trim(), `${row.textContent} has a description`);

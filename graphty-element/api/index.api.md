@@ -9045,6 +9045,7 @@ export interface ScreenshotLegendSection {
     rows?: readonly {
         label: string;
         color?: string;
+        colors?: readonly string[];
         value?: string;
     }[];
     title: string;

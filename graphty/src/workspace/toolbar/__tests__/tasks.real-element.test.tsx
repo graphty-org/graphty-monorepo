@@ -293,7 +293,8 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         const current = within(popover)
             .getAllByRole("option")
             .find((row) => row.getAttribute("aria-selected") === "true");
-        assert.include(current?.textContent, "Recommended");
+        assert.isDefined(current);
+        assert.isNotNull(current?.querySelector('[role="img"][aria-label="Recommended"]'), "the Recommended mark");
 
         await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Circle(?!s)/ }));
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));

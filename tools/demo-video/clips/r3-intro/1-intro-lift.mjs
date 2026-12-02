@@ -2,6 +2,7 @@
 // community, bursts into 3D (Mode > 3D, key 5 badged), settles, Fit (0), then Auto-rotate (9).
 // The cosmograph experiment is off: with it on, a mode switch re-lays the graph from a jumble of
 // giant spheres (tmp/demo-video/rework/app-defects.md).
+import { modeChoice } from "../../lib/app.mjs";
 import { BANK_CLIP, bankLouvain } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend } from "../r2-5b-and-more/more.js";
 
@@ -27,7 +28,7 @@ export default {
         const camera = page.getByRole("button", { name: "Camera", exact: true });
         await h.badge("5", { near: mode, label: "3D" });
         await h.click(mode);
-        await h.click(page.getByRole("menuitemradio", { name: "3D", exact: true }));
+        await h.click(modeChoice(page, "3D"));
         await h.waitFor(page.getByRole("button", { name: "Mode, 3D" }));
         h.mark("3D");
         await h.move({ x: 1560, y: 900, width: 80, height: 60 }); // off the drawing while it lifts

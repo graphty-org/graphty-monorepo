@@ -48,7 +48,7 @@ import {
 import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
 import type { KeptGroupList } from "../style/Groups";
-import type { DataBinding, KeptBulk } from "../style/row";
+import type { DataBinding, DataChoice, KeptBulk } from "../style/row";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 import type { KeptArrangement } from "../table/TableDock";
 
@@ -592,6 +592,11 @@ export interface WorkspaceState {
      */
     readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
     /**
+     * The field last picked for a property of several layers, by side and layer rows
+     * (`node:<row ids>`): another property of the same layers opens on it.
+     */
+    readonly bulkFields: Readonly<Record<string, DataChoice>>;
+    /**
      * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
      * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
      * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
@@ -788,6 +793,7 @@ export const ON_RELOAD = {
     textDrafts: "kept",
     bindingDrafts: "kept",
     bulkBindings: "kept",
+    bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
     customModelDraft: "kept",
@@ -981,6 +987,7 @@ const INITIAL: WorkspaceState = {
     textDrafts: {},
     bindingDrafts: {},
     bulkBindings: {},
+    bulkFields: {},
     groupLists: {},
     matchesWork: {},
     customModelDraft: null,

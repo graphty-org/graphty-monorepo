@@ -27,8 +27,7 @@ describe("the selection editor on 50,000 nodes", () => {
         });
         assert.isTrue(
             listed().options.every(
-                (each) =>
-                    ["Pick on canvas", "Hovered or selected", "So far"].includes(each) || each.startsWith("Selected"),
+                (each) => ["Pick on canvas", "So far"].includes(each) || each.startsWith("Selected"),
             ),
             listed().options.join(", "),
         );
@@ -37,10 +36,10 @@ describe("the selection editor on 50,000 nodes", () => {
             const nodes = listed().headings.find((each) => each.startsWith("Nodes"));
             assert.match(nodes ?? "", /^Nodes 8 of [\d,]+$/);
         });
-        assert.isAtMost(listed().options.length, 4 + 8);
+        assert.isAtMost(listed().options.length, 3 + 8);
         // A graph with no label column is searched in every column (spec 4.3), so the node whose id
         // is exactly what was typed comes first.
-        const live = ["Pick on canvas", "Hovered or selected", "So far"];
+        const live = ["Pick on canvas", "So far"];
         const nodes = listed().options.filter((each) => !live.includes(each) && !each.startsWith("Selected"));
         assert.strictEqual(nodes[0], "12", nodes.join(", "));
         await userEvent.keyboard("{Escape}");

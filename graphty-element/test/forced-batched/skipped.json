@@ -4,6 +4,10 @@
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },
     {
+        "file": "test/browser/label-cut-by-neighbors.test.ts",
+        "reason": "Reads a node object's label mesh to find the label's rectangle on the canvas"
+    },
+    {
         "file": "test/browser/label-size-under-view-scale.test.ts",
         "reason": "Measures a node object's label mesh in the world"
     },
@@ -116,6 +120,10 @@
     {
         "file": "test/browser/node-border-keeps-shape-3d-zoom.test.ts",
         "reason": "Its nodes have a border, which no batch draws (a node batch has no border), so they are objects on either path"
+    },
+    {
+        "file": "test/browser/halo-inside-border.test.ts",
+        "reason": "Measures the halo mesh a node object builds (nodeInternals.drawn) against that object's own mesh, which a batched row does not have"
     },
     {
         "file": "test/browser/node-plates-own-silhouette-3d.test.ts",

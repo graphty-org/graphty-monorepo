@@ -16,10 +16,12 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it, vi } from "vitest";
-import { commands, type Locator, page, userEvent } from "vitest/browser";
+import { commands, type Locator, page, server, userEvent } from "vitest/browser";
 
 import animatedCubeUrl from "../../../../../babylonjs-models/test/fixtures/variants/gltf-animated/cube.glb?url";
 import { withoutFeatures } from "../../../test/features";
+import { dropOnFileRow } from "../../../test/file-row";
+import { assertNoPills as assertNoDrawnPills } from "../../../test/pills";
 import { dragAcross, dragTo, wheelOver } from "../../../test/real-pointer";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
@@ -48,6 +50,9 @@ withoutFeatures(["file-styles"]);
 
 /** The car kit's folder, as the file chooser reads it (relative to the graphty project). */
 const KIT_FOLDER = "src/workspace/style/__fixtures__/car-kit";
+
+/** police.glb on disk, for a file dragged in from the desktop. */
+const POLICE_FILE = `${server.config.root}/${KIT_FOLDER}/police.glb`;
 
 /** A folder of two models, points.ply and damaged.ply (which graphty-element accepts but cannot draw). */
 const VARIANTS_FOLDER = "src/workspace/style/__fixtures__/variants";
@@ -131,8 +136,9 @@ async function closeSettings(): Promise<void> {
  * @param where - what it shows, for the message.
  */
 function assertNoPills(root: HTMLElement, where: string): void {
-    const pills = root.querySelectorAll(".mantine-Badge-root, .mantine-Pill-root, .mantine-Chip-root, [class*='chip']");
-    assert.lengthOf(pills, 0, `no pill, chip or badge (${where}): ${[...pills].map((p) => p.textContent).join(", ")}`);
+    assertNoDrawnPills(root, where);
+    const chips = root.querySelectorAll(".mantine-Chip-root, [class*='chip']");
+    assert.lengthOf(chips, 0, `no chip (${where}): ${[...chips].map((p) => p.textContent).join(", ")}`);
 }
 
 /**
@@ -723,7 +729,7 @@ describe("the Load custom model dialog, on the real element", () => {
         assert.equal(chooser.querySelector("svg")?.getAttribute("data-glyph"), "fileUpload");
         const folder = within(dialog).getByRole("button", { name: "Choose folder" });
         assert.equal(folder.querySelector("svg")?.getAttribute("data-glyph"), "folderUpload");
-        const address = within(dialog).getByRole("textbox", { name: "Model address" });
+        const address = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Model address" });
         assert.equal(address.getAttribute("placeholder"), "Model address, or drop a file");
         // Before a model loads the preview is blank: no drop area drawn in it, no words.
         const empty = within(dialog).getByTestId("model-preview");
@@ -731,18 +737,16 @@ describe("the Load custom model dialog, on the real element", () => {
         assert.equal(empty.textContent, "", "and says nothing");
         assert.isNull(empty.querySelector("svg, canvas"), "and draws nothing");
 
+        // A model file brought in from the desktop over the address row: the row says what a drop
+        // does, the whole dialog is lit as the drop target, and letting go there loads it.
         const body = within(dialog).getByTestId("custom-model");
-        const dataTransfer = new DataTransfer();
-        dataTransfer.items.add(quadFile());
-        for (const type of ["dragenter", "dragover"]) {
-            body.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
-        }
-        await waitFor(() => {
-            assert.equal(dialog.querySelector(".cm-file-drop-cue")?.textContent, "Drop to load model");
+        const words = await dropOnFileRow(address, POLICE_FILE, () => {
+            assert.equal(body.dataset.over, "true", "the whole dialog is lit as the drop target");
         });
-        assert.equal(body.dataset.over, "true", "the whole dialog is lit as the drop target");
-        body.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
-        await previewOf(dialog, "quad");
+        assert.strictEqual(words, "Drop to load model");
+        // police.glb is loaded: it asks for its picture.
+        await within(dialog).findByRole("group", { name: "colormap.png" });
+        assert.isUndefined(body.dataset.over, "the dialog is no longer lit");
         assert.isNull(dialog.querySelector(".cm-file-drop-cue"), "the cue goes with the drag");
     });
 

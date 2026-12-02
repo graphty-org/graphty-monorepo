@@ -15,6 +15,7 @@ import { MANTINE_REPLACEMENTS } from "../compact-mantine/eslint/mantine-replacem
 import noElementMutation from "./eslint-rules/no-element-mutation.js";
 import noSpecialLayers from "./eslint-rules/no-special-layers.js";
 import screenStateDeclared, { readBaselineFile, readKindsFile } from "./eslint-rules/screen-state-declared.js";
+import noValueFreePills from "./eslint-rules/no-value-free-pills.js";
 import styleSidebarControls from "./eslint-rules/style-sidebar-controls.js";
 
 // The graphty app is only HTML around graphty-element (CLAUDE.md, "Architectural Principles"):
@@ -31,6 +32,7 @@ const graphtyPlugin = {
     rules: {
         "no-element-mutation": noElementMutation,
         "no-special-layers": noSpecialLayers,
+        "no-value-free-pills": noValueFreePills,
         "screen-state-declared": screenStateDeclared,
         "style-sidebar-controls": styleSidebarControls,
     },
@@ -102,6 +104,14 @@ const NO_ERROR_MESSAGE = {
     selector: "MemberExpression[object.name=/^(e|err|error|reason|cause)$/][property.name='message']",
     message:
         "Never show an error's message to a reader: word it from its code and details with errorWords (src/workspace/project/words.ts).",
+};
+// The owner (2026-11-07): "text in pills like \"assistant result\" is not minimalistic or polished. it should
+// also be included only if absolutely necessary." A fact gets a glyph with a tooltip (src/workspace/GlyphMark.tsx)
+// or plain words; the few pills that are the thing itself (a note's tags, a status dot) are listed below.
+const NO_TEXT_PILL = {
+    selector: "ImportDeclaration[source.value='@mantine/core'] > ImportSpecifier[imported.name=/^(Badge|Pill)$/]",
+    message:
+        "No text pills (owner, 2026-11-07): show a fact as a glyph with a tooltip (GlyphMark) or as plain words. A pill that is the thing itself goes in eslint.config.js's list with its reason.",
 };
 const NO_LUCIDE = { name: "lucide-react", message: "Use GLYPHS from src/workspace/glyphs.ts: one icon per concept." };
 
@@ -222,6 +232,25 @@ export default tseslint.config(
         rules: {
             "graphty/screen-state-declared": ["error", { baseline: readBaselineFile(), kinds: readKindsFile() }],
         },
+    },
+
+    // ============================================
+    // NO PILL THAT ADDS NO VALUE (owner, 2026-11-17; issue #10857)
+    // ============================================
+    // eslint-rules/no-value-free-pills.js: a Badge or Pill is a control or a status dot, never decoration
+    // around a name or a value. Every surface of the app; stories, demos and mocks are not the app.
+    {
+        files: ["src/**/*.tsx"],
+        ignores: [
+            "**/__tests__/**",
+            "**/*.test.*",
+            "**/*.stories.*",
+            "**/stories/**",
+            "src/components/demo/**",
+            "src/workspace/project/save-v2-mock/**",
+        ],
+        plugins: { graphty: graphtyPlugin },
+        rules: { "graphty/no-value-free-pills": "error" },
     },
 
     // ============================================
@@ -350,6 +379,31 @@ export default tseslint.config(
     {
         files: ["src/**/*.{ts,tsx}"],
         ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.stories.{ts,tsx}", "src/**/__tests__/**", "src/test/**"],
+        rules: { "no-restricted-syntax": ["error", NO_MODULE_MOCK, NO_ERROR_MESSAGE, NO_TEXT_PILL] },
+    },
+    // The pills that stay, each the thing itself rather than words about it (owner, 2026-11-07: "only if
+    // absolutely necessary"). A new pill is a glyph or plain words instead.
+    {
+        files: [
+            // Status dots: the save state, the site and WebGPU, each a colored dot with its word.
+            "src/workspace/autosave/AutosaveChip.tsx",
+            "src/workspace/frame/SiteChip.tsx",
+            "src/workspace/frame/WebGpuChip.tsx",
+            // Removable values: an attachment, a note's tags, a table filter, each with its own remove button.
+            "src/components/FeedbackModal.tsx",
+            "src/workspace/notes/NotesPlace.tsx",
+            "src/workspace/table/TableDock.tsx",
+            // Data the reader is reading: a run's scope, a join's files and key matches, a server's sample values.
+            "src/workspace/data-place/Runs.tsx",
+            "src/workspace/join/JoinScreen.tsx",
+            "src/workspace/join/MatchChips.tsx",
+            "src/workspace/server/PreviewRows.tsx",
+            // A held section's mark inside a drop-down's option, where a glyph's tooltip cannot open.
+            "src/workspace/project/SaveFilesV2Dialogs.tsx",
+            // The component gallery (?demo) and a design mock show the components themselves.
+            "src/components/demo/**",
+            "src/workspace/project/save-v2-mock/**",
+        ],
         rules: { "no-restricted-syntax": ["error", NO_MODULE_MOCK, NO_ERROR_MESSAGE] },
     },
 

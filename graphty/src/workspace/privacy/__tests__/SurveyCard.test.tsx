@@ -268,7 +268,11 @@ describe("SurveyCard", () => {
         moment(succeeded);
 
         await userEvent.click(page.getByRole("combobox", { name: "What are you trying to do?", exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "Other", exact: true }));
+        // The card sits at the window's foot: its choices open inside the window, where a reader
+        // can pick them without scrolling the card (drawn inside it, they ran below the window).
+        const other = page.getByRole("option", { name: "Other", exact: true });
+        assert.isAtMost(other.element().getBoundingClientRect().bottom, window.innerHeight);
+        await userEvent.click(other);
         assert.isNotNull(screen.getByText("Do not paste data from your graph. What you type here is sent."));
         await userEvent.type(page.getByRole("textbox", { name: "Your answer", exact: true }), "mapping supply chains");
         await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));

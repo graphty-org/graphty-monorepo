@@ -26,6 +26,7 @@ import { focusOpenedGraphLater } from "../frame/focus";
 import { openProjectFile } from "../project/actions";
 import { notReadWords } from "../project/words";
 import { replaceWith } from "../replace/commands";
+import { addDefaultStyle } from "../settings/defaultStyle";
 import { FILE_STYLE_OPTIONS, fileStylesChoice } from "../settings/preferences";
 import { askIfDraftOpen } from "../source-steps/preview";
 import { newProjectId, type Opener, startOpening, useStoreValue, type WorkspaceStore } from "../state/store";
@@ -648,6 +649,8 @@ async function openFirst(
     }
     const focusLater = focusOpenedGraphLater();
     try {
+        // A new project read from a file is data, not a saved project: it starts with the reader's default style.
+        await addDefaultStyle(session);
         await drawFirst(workspace, session, incoming.source, true, read, incoming.origin, incoming.callerKey);
         focusLater();
     } catch (error) {

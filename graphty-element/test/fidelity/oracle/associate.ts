@@ -6314,6 +6314,8 @@ export interface RasterDrawing {
         y: number;
         r: number;
         label: string | null;
+        /** The px tall the program drew the label (sigma's labelSize), where the record says. */
+        labelSize?: number;
         fill?: string | null;
         alpha?: number | null;
     }[];
@@ -6328,7 +6330,7 @@ export interface RasterDrawing {
     }[];
 }
 
-/** How tall a raster oracle draws a label's line: sigma's default `labelSize`. */
+/** How tall a raster oracle draws a label's line where its record does not say: sigma's default `labelSize`. */
 const RASTER_LABEL_PX = 14;
 
 /** A label the raster oracle names but does not place: only its words are judged (`labelGeometry: false`). */
@@ -6348,8 +6350,9 @@ const wordsAt = (content: string, x: number, y: number): PText => ({
 });
 
 /**
- * A node's label as a raster oracle draws it, which its record names but does not place: a line as tall as sigma's
- * default `labelSize` where the label starts, beside the disc (sigma's drawDiscNodeLabel: x + size + 3), its length
+ * A node's label as a raster oracle draws it, which its record names but does not place: a line as tall as the record
+ * says the program drew it (sigma's labelSize; then its size is judged, #10932), else as sigma's default `labelSize`
+ * and of no judged size, where the label starts, beside the disc (sigma's drawDiscNodeLabel: x + size + 3), its length
  * unknown. Where the words are matters when the node is not drawn and its label is a free text (a node painted over,
  * json-graphology-synth n13, n41 and n53, whose labels start right of where the nodes are).
  * @param content - the words
@@ -6357,11 +6360,14 @@ const wordsAt = (content: string, x: number, y: number): PText => ({
  * @param n.x - its center's x
  * @param n.y - its center's y
  * @param n.r - its radius
+ * @param n.labelSize - the px tall the program drew its label, where its record says
  * @returns the label
  */
-function nodeLabelAt(content: string, n: { x: number; y: number; r: number }): PText {
+function nodeLabelAt(content: string, n: { x: number; y: number; r: number; labelSize?: number }): PText {
     const at = wordsAt(content, n.x + Math.max(0, n.r) + 3, n.y);
-    return { ...at, box: { ...at.box, y0: n.y - RASTER_LABEL_PX / 2, y1: n.y + RASTER_LABEL_PX / 2 } };
+    const recorded = typeof n.labelSize === "number" && n.labelSize > 0 ? n.labelSize : null;
+    const tall = recorded ?? RASTER_LABEL_PX;
+    return { ...at, sizePx: recorded ?? 0, box: { ...at.box, y0: n.y - tall / 2, y1: n.y + tall / 2 } };
 }
 
 /**

@@ -1021,6 +1021,8 @@ export interface Opening {
     readonly load: (session: GraphSession, element: GraphtyElement) => Promise<void>;
     /** Where focus goes once it is loaded, when not to the opened graph's heading. */
     readonly focus?: () => void;
+    /** The load brings back kept work, its own style included, so the reader's default style is not added. */
+    readonly restores?: true;
     /** Called by the workspace once the load is read and focus handed on, or it failed. */
     readonly settle: SettleOpen;
 }

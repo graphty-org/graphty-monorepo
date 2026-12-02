@@ -7,7 +7,8 @@
 //                                                   (git diff <base>...HEAD), so spelling already in a file never blocks;
 //                                                   CI checks every file instead when a pull request changes this check
 //
-// It reads Markdown whole (a block with no language whole, a markdown block as Markdown, in other code blocks only the comments), the comments of code (TypeScript and JavaScript),
+// It reads Markdown whole (a block with no language whole, a markdown block as Markdown, in an html block the comments
+// and the text between tags, in other code blocks only the comments), the comments of code (TypeScript and JavaScript),
 // CSS, WGSL, YAML, shell and HTML, in code outside tests the words a reader sees in strings (sentences such as error
 // messages, one capitalized word such as a label or a category) and the comments in strings that hold code (CSS, a
 // shader), the text between JSX tags, and in JSON the values of prose members (description, title, caption, note,
@@ -441,18 +442,45 @@ function markdownRanges(text, base = 0) {
         const body = m.index + m[0].length + 1;
         const close = new RegExp(String.raw`^ {0,3}${m[1][0]}{${m[1].length},}[ \t]*$`, "m").exec(text.slice(body));
         const end = close ? body + close.index : text.length;
-        out.push([base + at, base + m.index]);
-        const inner = text.slice(body, end);
-        const lang = m[2].toLowerCase();
-        if (/^(md|mdx|markdown)$/.test(lang)) out.push(...markdownRanges(inner, base + body));
-        else if (lang === "") out.push([base + body, base + end]);
-        else
-            for (const [s, e] of spans(inner, /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm))
-                out.push([base + body + s, base + body + e]);
+        out.push([base + at, base + m.index], ...blockRanges(m[2].toLowerCase(), text.slice(body, end), base + body));
         at = close ? end + close[0].length : text.length;
         open.lastIndex = at;
     }
     out.push([base + at, base + text.length]);
+    return out;
+}
+
+/**
+ * The prose of one fenced block of Markdown, by its language.
+ * @param lang - the block's language, in lower case ("" for none)
+ * @param inner - the block's text
+ * @param base - where `inner` starts in the whole file
+ * @returns [start, end) pairs
+ */
+function blockRanges(lang, inner, base) {
+    if (/^(md|mdx|markdown)$/.test(lang)) return markdownRanges(inner, base);
+    if (lang === "") return [[base, base + inner.length]];
+    const local = /^(html?|xml|svg|vue)$/.test(lang)
+        ? htmlRanges(inner)
+        : spans(inner, /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm);
+    return local.map(([s, e]) => [base + s, base + e]);
+}
+
+/**
+ * The words a reader sees in HTML: its comments and the text between its tags, but not tag names, attributes or the
+ * code inside script and style elements (only that code's comments).
+ * @param text - the HTML
+ * @returns [start, end) pairs
+ */
+function htmlRanges(text) {
+    const out = [];
+    for (const m of text.matchAll(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>([\s\S]*?)<\/\1\s*>|<[^>]*>|[^<]+/gi)) {
+        if (m[0].startsWith("<!--") || !m[0].startsWith("<")) out.push([m.index, m.index + m[0].length]);
+        else if (m[2]) {
+            const s = m.index + m[0].indexOf(">") + 1;
+            for (const [a, b] of spans(m[2], CODE_COMMENT)) out.push([s + a, s + b]);
+        }
+    }
     return out;
 }
 

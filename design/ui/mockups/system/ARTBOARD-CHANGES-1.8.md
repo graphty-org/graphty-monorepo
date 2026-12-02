@@ -2887,8 +2887,8 @@ This board spends 548px of legend on 832px of canvas and is the whole of DECISIO
    ladder (the toolbar does not move):
    ```html
    <!-- C5: the shared-channel strip. Size is encoded identically in both halves, so it is drawn once.
-        Bottom 60 = 12 (toolbar offset) + 36 (toolbar height) + 12 (gap). Centred on the canvas rect, the
-        same centre the toolbar takes, 256 wide so the strip and the legends are one component at one width. -->
+        Bottom 60 = 12 (toolbar offset) + 36 (toolbar height) + 12 (gap). Centered on the canvas rect, the
+        same center the toolbar takes, 256 wide so the strip and the legends are one component at one width. -->
    <div style="position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); width: 256px; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 4px; background: #1f2428; border: 1px solid #48525c; box-sizing: border-box; z-index: 5;">
      <span style="font-size: 11px; line-height: 1.2; color: #d5d7da;">Size: Most connected <span style="font-weight: 400; font-size: 11px; color: #7a828e;">(Degree centrality)</span></span>
      <div style="display: flex; align-items: center; gap: 8px; height: 16px;">

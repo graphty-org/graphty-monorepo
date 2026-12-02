@@ -107,6 +107,14 @@ assert.equal(
     ),
     "````markdown\nderived color layer\n```ts\nconst colour = 1; // the neighbors\n```\nthe end color\n````\nafter color\n",
 );
+// an html block: its comments and the text between tags are read; tag names, attributes and script code are not
+assert.equal(
+    fixFile(
+        "a.md",
+        '```html\n<!-- Centred on the centre, grey -->\n<div class="grey" style="color: grey">Colour by</div>\n<script>const grey = 1; // the neighbours</script>\n```\n',
+    ),
+    '```html\n<!-- Centered on the center, gray -->\n<div class="grey" style="color: grey">Color by</div>\n<script>const grey = 1; // the neighbors</script>\n```\n',
+);
 // a text block is a program's recorded output, and GitHub's status words are its own
 assert.equal(fixFile("a.md", "```text\ncolor=lightgrey cancelled\n```\n"), "```text\ncolor=lightgrey cancelled\n```\n");
 assert.equal(fixFile("a.md", "```\nstatus=completed/cancelled\n```\n"), "```\nstatus=completed/cancelled\n```\n");

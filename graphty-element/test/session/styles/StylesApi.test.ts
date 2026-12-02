@@ -1589,6 +1589,26 @@ describe("a style document, out and back in", () => {
         assert.isTrue(styles.get(applied[0] ?? "")?.enabled);
     });
 
+    it("keeps a layer on every element enabled when only its encodings wait (issue #11011)", async () => {
+        const { styles } = makeStyles();
+
+        const report = await styles.applyTemplate({
+            version: 1,
+            layers: [
+                {
+                    name: "Wide",
+                    target: "edge",
+                    selector: { match: "everything" },
+                    set: { "edge.width": 12 },
+                    encode: { "edge.label": { by: "data.shared_chapters", scale: "passthrough" } },
+                },
+            ],
+        });
+
+        assert.deepStrictEqual(report.unbound, []);
+        assert.isTrue(styles.get(report.applied[0] ?? "")?.enabled);
+    });
+
     it("files a layer that named no source under the template it arrived in", async () => {
         const { styles } = makeStyles();
 

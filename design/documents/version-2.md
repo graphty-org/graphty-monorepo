@@ -701,7 +701,9 @@ that name columns list them in `dependencies.columns`.
   can both name a run `pagerank` and the run id keeps them apart. A recipe-made run keeps
   `namespace` and `as` as fields, so it is matched to its view run record by id and to a style
   layer by `as`. A hand-started run writes neither `namespace` nor `as`; its run id is its only
-  name, and binding by `as` considers only runs that carry one.
+  name, and binding by `as` matches it by that id (the name its algorithm suggests, such as
+  `louvain`, the same on every graph), so a style coloring by a hand-started run applies to
+  another graph that ran it (#11011).
 - Each run holds what actually ran: `algorithm`, `params`, `engine` (graphty-element's
   `EngineVersions`: `element`, `algorithms`, `layout`, and `plugins` when an extension computed
   it), `seed` (the seed it used, the authority), `durationMs` (left out when the run was not

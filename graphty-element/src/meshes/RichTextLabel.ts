@@ -1588,6 +1588,9 @@ export class RichTextLabel {
         ) {
             this.uploadOwed = true;
             noteUploadOwed(this.scene);
+            // Its drawing is painted again when it is uploaded: held until then, 100,000 drawings of a load took
+            // about 7 GB beside everything else, and the page crashed before the first frame (issue #10552).
+            texture.release();
             return;
         }
 
@@ -1899,8 +1902,10 @@ export class RichTextLabel {
             : texture.getContext()) as unknown as CanvasRenderingContext2D;
         const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
-        // A label owed its first upload gets it, at its size, from the texture sweep.
-        if (!this.uploadHeld && !this.uploadOwed) {
+        // A label owed its first upload gets it, at its size, from the texture sweep, which paints it again then.
+        if (this.uploadOwed && texture instanceof LabelTexture) {
+            texture.release();
+        } else if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);
         }
     }

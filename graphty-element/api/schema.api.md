@@ -116,7 +116,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingStop {

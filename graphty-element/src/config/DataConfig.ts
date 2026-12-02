@@ -215,6 +215,8 @@ const AlgorithmWithOptions = z.strictObject({
                 size: z.union([z.boolean(), z.tuple([z.number(), z.number()]).readonly()]).optional(),
                 /** The palette the color suggestion paints from, such as `"viridis"`. */
                 palette: z.string().min(1).optional(),
+                /** What a partition does past the palette's colors, such as `"wrap"`. See `BindingOverflow`. */
+                overflow: z.enum(["other", "shape", "pattern", "extend", "wrap"]).optional(),
                 /** `false` to suggest no color, so only a size is drawn. */
                 color: z.boolean().optional(),
             }),

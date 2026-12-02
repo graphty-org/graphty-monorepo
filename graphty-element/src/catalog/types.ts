@@ -1273,10 +1273,15 @@ export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
  *   categorical palette that fits, else the sequential default sampled once per group; with a
  *   palette named, its colors and then samples of the sequential default. Distinctness is NOT
  *   guaranteed past the palette's capacity.
+ * - `"wrap"`: each group is painted by its own number: a group whose value is a whole number v
+ *   is color v mod N, so a group keeps its color whatever its size, and groups N apart share
+ *   one. A group whose value is not a whole number is numbered by its place, largest group
+ *   first. This is how graphty-element 1.x colored communities and components. Nothing tells
+ *   two groups that share a color apart. @since 3.64.0
  *
  * Ignored by a scale that reads numbers, which has no groups to overflow.
  */
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 /**
  * How a binding writes a number as text: a label, a tooltip or a caption bound to a number value.

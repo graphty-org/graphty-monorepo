@@ -42,7 +42,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import type { Channel, FieldDescriptor, PaletteId, StaticStyle } from "../../catalog/types";
+import type { BindingOverflow, Channel, FieldDescriptor, PaletteId, StaticStyle } from "../../catalog/types";
 import { EDGE_CONSTANTS } from "../../constants/meshConstants";
 import { resultShapeContract } from "../results/types";
 import type { RunStyle } from "../runs/types";
@@ -190,7 +190,8 @@ function halvesCarrying(fields: readonly FieldDescriptor[], name: string): reado
  * behind it, so a consumer can ask before it decides whether to paint, and the auto-apply policy
  * asks the same question the same way.
  *
- * `style: { palette }` names the palette the color suggestion paints from, and `{ color: false }`
+ * `style: { palette }` names the palette the color suggestion paints from, `{ overflow }` what a
+ * partition does past that palette's colors, and `{ color: false }`
  * drops the color suggestion of a measurement or a partition. Otherwise `style` adds to the
  * suggestions and never takes from them: `{ size }` appends a node size over
  * the same field for a node measurement, or an edge width for an edge measurement, and everything else -- `true`, `false`, left off --
@@ -219,7 +220,7 @@ export function suggestStyles(run: EncodingRun, style: RunStyle = true): readonl
     if (layer === "highlight") {
         primary = [markOf(run, primaryField, halves)];
     } else if (colored) {
-        primary = halves.map((half) => encodingOf(run, primaryField, half, options.palette));
+        primary = halves.map((half) => encodingOf(run, primaryField, half, options.palette, options.overflow));
     }
 
     const grouping = layer === "highlight" || colored ? groupingOf(run, primaryField, primary) : null;
@@ -295,15 +296,28 @@ function markOf(run: EncodingRun, field: string, halves: readonly SelectorTarget
  * @param field - The field.
  * @param half - The half it is published on.
  * @param palette - The palette the run asked for, when it asked for one.
+ * @param overflow - What the run asked a partition to do past the palette, when it asked.
  * @returns The encoding.
  */
-function encodingOf(run: EncodingRun, field: string, half: SelectorTarget, palette?: PaletteId): EncodingSuggestion {
+function encodingOf(
+    run: EncodingRun,
+    field: string,
+    half: SelectorTarget,
+    palette?: PaletteId,
+    overflow?: BindingOverflow,
+): EncodingSuggestion {
     const channel = COLOR_CHANNEL[half];
 
     return {
         as: "encoding",
         channels: Object.freeze([channel]),
-        spec: { run: run.id, field, channel, ...(palette === undefined ? {} : { palette }) },
+        spec: {
+            run: run.id,
+            field,
+            channel,
+            ...(palette === undefined ? {} : { palette }),
+            ...(overflow === undefined ? {} : { overflow }),
+        },
     };
 }
 

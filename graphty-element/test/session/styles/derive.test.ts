@@ -504,6 +504,11 @@ describe("choosing the color, asked for with style: { palette } and style: { col
         assert.strictEqual(colorOf(suggestStyles(LOUVAIN, { palette: "tol-vibrant" }))?.spec.palette, "tol-vibrant");
     });
 
+    it("passes a partition's overflow policy to its color", () => {
+        assert.strictEqual(colorOf(suggestStyles(LOUVAIN, { overflow: "wrap" }))?.spec.overflow, "wrap");
+        assert.isUndefined(colorOf(suggestStyles(LOUVAIN, { palette: "okabe-ito" }))?.spec.overflow);
+    });
+
     it("leaves the palette to the shape when none is named", () => {
         assert.isUndefined(colorOf(suggestStyles(BETWEENNESS, { size: true }))?.spec.palette);
     });

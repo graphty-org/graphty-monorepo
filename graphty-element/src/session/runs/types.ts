@@ -18,6 +18,7 @@
 
 import type {
     AlgorithmKey,
+    BindingOverflow,
     EdgeReading,
     FieldDescriptor,
     FilterCondition,
@@ -631,6 +632,13 @@ export type RunStyle =
            * @since 3.64.0
            */
           readonly palette?: PaletteId;
+          /**
+           * What a partition's color suggestion does with more groups than the palette has colors.
+           * See {@link BindingOverflow}; `"wrap"` paints group v in color v mod N, as 1.x did.
+           * Ignored for a measurement and for a run that marks a chosen subset.
+           * @since 3.64.0
+           */
+          readonly overflow?: BindingOverflow;
           /**
            * `false` drops the color suggestion, so a run started with `{ size, color: false }` sizes
            * its nodes and leaves their color alone. Ignored for a run that marks a chosen subset,

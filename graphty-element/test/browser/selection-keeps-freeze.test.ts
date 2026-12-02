@@ -15,6 +15,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
+import { LabelAtlas } from "../../src/meshes/LabelAtlas";
 import { pickWork } from "../../src/render/PickService";
 import { assertScalesLinearly } from "../helpers/cost";
 import { drawnFrames } from "../helpers/drawn-frames";
@@ -249,6 +250,34 @@ function emptyPoint(element: Graphty, middle: string[]): Point {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
+/**
+ * Where the label atlas draws a node's label: the plane's translation, checked against the instances the atlas
+ * draws. A frozen draw list never recomputes a plane the atlas draws for it, so the atlas must be told a label moved;
+ * reading only the plane's own matrix recomputes it and would pass with a stale drawn label.
+ * @param element - The element.
+ * @param id - The node id.
+ * @returns The translation, rounded, as JSON.
+ */
+function labelDrawnAt(element: Graphty, id: string): string {
+    const plane = element.graph.getNode(id)?.label?.labelMesh;
+    const atlas = LabelAtlas.of(element.graph.scene) as unknown as {
+        matrices: Float32Array;
+        mesh: { thinInstanceCount: number };
+    } | null;
+    if (!plane || !atlas) {
+        throw new Error("the label is not drawn by the atlas");
+    }
+
+    const at = plane.getWorldMatrix().getTranslation().asArray();
+    let drawn = false;
+    for (let i = 0; i < atlas.mesh.thinInstanceCount && !drawn; i++) {
+        const offset = i * 16 + 12;
+        drawn = at.every((value, axis) => Math.abs(atlas.matrices[offset + axis] - value) < 1e-3);
+    }
+    assert.isTrue(drawn, `the atlas draws the label where its plane is: ${JSON.stringify(at)}`);
+    return JSON.stringify(at.map((value) => value.toFixed(3)));
+}
+
 describe("a click on empty canvas that clears the selection on the objects path", () => {
     for (const labelled of [false, true]) {
         it(`takes the last halo off the frozen list without a thaw${labelled ? ", with every node labeled" : ""}`, async () => {
@@ -257,17 +286,7 @@ describe("a click on empty canvas that clears the selection on the objects path"
             // labeled node thawed the whole list on every selection instead, which hid that and cost 60 to 90 ms of
             // a deselect at 10,000 nodes (issue #10728).
             const { element, middle } = await grid(500, labelled);
-            const placed = (): string =>
-                labelled
-                    ? JSON.stringify(
-                          element.graph
-                              .getNode(middle[11])
-                              ?.label?.labelMesh?.getWorldMatrix()
-                              .getTranslation()
-                              .asArray()
-                              .map((value) => value.toFixed(3)),
-                      )
-                    : "";
+            const placed = (): string => (labelled ? labelDrawnAt(element, middle[11]) : "");
             const before = placed();
             const select = await clickCounted(element, middle[11]);
             assert.isTrue(await haloDrawn(element, middle[11]), "the selected node's halo is drawn");

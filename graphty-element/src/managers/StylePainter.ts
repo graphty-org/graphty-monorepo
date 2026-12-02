@@ -237,6 +237,17 @@ const NEUTRAL_HEX = "#FFFFFF";
 /** The node style every painted node is filled out from, parsed once. */
 const NODE_BASE: NodeStyleConfig = NodeStyle.parse(defaultNodeStyle);
 
+/**
+ * A node's tooltip channels: every channel whose value lands in the style's `tooltip` block. They are left out
+ * of a node's paint and answered on hover by {@link StylePainter.nodeTooltip}.
+ */
+const NODE_TOOLTIP_CHANNELS: ReadonlySet<Channel> = new Set(
+    (Object.keys(CHANNEL_DESCRIPTORS) as Channel[]).filter((channel) => {
+        const { stylePath } = CHANNEL_DESCRIPTORS[channel];
+        return channel.startsWith("node.") && (stylePath === "tooltip" || stylePath.startsWith("tooltip."));
+    }),
+);
+
 /** The edge style every painted edge is filled out from, parsed once. */
 const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
 
@@ -737,7 +748,10 @@ function nodePaintOf(
     const bag: Record<string, unknown> = {};
     const fill: FillChannels = {};
 
-    for (const [name, value] of inWriteOrder(resolved)) {
+    // A tooltip is drawn on hover only, so it is no part of the row's look: StylePainter.nodeTooltip
+    // answers it for the one node it is shown on (issue #11206).
+    const drawn = inWriteOrder(resolved).filter(([name]) => !NODE_TOOLTIP_CHANNELS.has(name as Channel));
+    for (const [name, value] of drawn) {
         const channel = name as Channel;
         const read = FILL_READERS[channel];
 
@@ -1084,6 +1098,11 @@ function nodeIdentity(resolved: ResolvedStyle, meshKey: number): string | null {
     let halo = "";
     for (const name in resolved) {
         const channel = name as Channel;
+        if (NODE_TOOLTIP_CHANNELS.has(channel)) {
+            // not in the paint at all (see nodePaintOf): a tooltip on every row built and compared a style per row
+            continue;
+        }
+
         if (channelRole(channel) === "mesh") {
             gradient ||= channel.startsWith("node.gradient");
         } else if (HALO_CHANNELS.has(channel)) {
@@ -2034,6 +2053,36 @@ export class StylePainter {
 
         this.nodeLooks.set(identity, { mesh, paint: made, byHex });
         return made;
+    }
+
+    /**
+     * The tooltip block of one node, resolved only when it is asked for: when the pointer arrives on the node.
+     * A tooltip is no part of a node's paint (issue #11206), so a layer that gives every node one builds nothing
+     * per node until one is shown.
+     * @param index - The node's dense index.
+     * @returns The block, filled from the element's defaults (switched off when a layer said so), or undefined
+     * when no layer wrote a tooltip channel.
+     */
+    nodeTooltip(index: number): NodeStyleConfig["tooltip"] {
+        const { paint } = this;
+        if (paint === null || index < 0) {
+            return undefined;
+        }
+
+        const resolved = paint.styleOf("node", index);
+        const bag: Record<string, unknown> = {};
+        for (const [name, value] of inWriteOrder(resolved)) {
+            const channel = name as Channel;
+            if (NODE_TOOLTIP_CHANNELS.has(channel)) {
+                writeChannel(bag, channel, value, paint.plainText("node", index, channel));
+            }
+        }
+
+        if (bag.tooltip === undefined) {
+            return undefined;
+        }
+
+        return fillDefaults<NodeStyleConfig>(bag, { tooltip: NODE_BASE.tooltip }).tooltip;
     }
 
     /**

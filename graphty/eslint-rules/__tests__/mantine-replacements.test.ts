@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
+import { MANTINE_REPLACEMENTS } from "../../../compact-mantine/eslint/mantine-replacements.js";
+
 const graphtyDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const repoDir = resolve(graphtyDir, "..");
 
@@ -73,12 +75,13 @@ describe("compact-mantine's stories teach only its own components", () => {
     const folders = storyFolders();
 
     it("finds the story folders", () => {
-        expect(folders).toContain("compact-mantine/stories/mantine/selection");
+        expect(folders).toContain("compact-mantine/stories/components/navigation");
         expect(folders).toContain("compact-mantine/stories/components/selection");
     });
 
     it.each(folders)("fails a stock replaced component in %s", async (folder) => {
-        const imports = ["SegmentedControl", "Slider", "RangeSlider", "ScrollArea", "ColorInput", "ColorPicker"];
+        const imports = MANTINE_REPLACEMENTS.flatMap((entry) => entry.importNames);
+        expect(imports).toContain("FileInput");
         const failed = await Promise.all(
             imports.map(async (component) => {
                 const messages = await restrictedImports(

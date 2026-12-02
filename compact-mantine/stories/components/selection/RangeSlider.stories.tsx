@@ -33,6 +33,8 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  */
 const meta: Meta<typeof RangeSlider> = {
     title: "Components/Selection/RangeSlider",
+    // The id from before the page joined Components, so its stories keep their ids and screenshots.
+    id: "themed-mantine-selection-rangeslider",
     component: RangeSlider,
     tags: ["autodocs"],
     decorators: [

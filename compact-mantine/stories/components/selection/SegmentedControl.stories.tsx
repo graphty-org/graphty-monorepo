@@ -61,6 +61,8 @@ import { StoryPanel } from "../../helpers/story-panel";
  */
 const meta: Meta<typeof SegmentedControl> = {
     title: "Components/Selection/SegmentedControl",
+    // The id from before the page joined Components, so its stories keep their ids and screenshots.
+    id: "themed-mantine-selection-segmentedcontrol",
     component: SegmentedControl,
     tags: ["autodocs"],
 };

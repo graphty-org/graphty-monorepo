@@ -31,7 +31,7 @@ Yes or no, and one of a few. [Overview](https://graphty.app/storybook/compact-ma
 
 Two to six options whose difference can be drawn are this package's `SegmentedControl` with a
 glyph and a visually hidden word in each segment; its
-[Storybook page](https://graphty.app/storybook/compact-mantine/?path=/docs/components-selection-segmentedcontrol--docs) shows the recipe in a panel
+[Storybook page](https://graphty.app/storybook/compact-mantine/?path=/docs/themed-mantine-selection-segmentedcontrol--docs) shows the recipe in a panel
 row. (`IconGroupRow` did this until 0.9.)
 
 ## Actions
@@ -137,11 +137,12 @@ readers, because the control around them carries the name. `FIELD_LETTERS` is th
 capital letters a field may show when a concept has no picture. See every drawing on the
 [Glyphs page](https://graphty.app/storybook/compact-mantine/?path=/docs/foundations-glyphs--docs).
 
-## Themed Mantine components
+## Mantine components the theme draws
 
-The Mantine components the theme restyles but does not wrap have their own section in Storybook,
-[Themed Mantine](https://graphty.app/storybook/compact-mantine/?path=/docs/themed-mantine-actions-button--docs), grouped as actions, inputs,
-selection, navigation, feedback and surfaces. Their props are Mantine's. Looks the theme adds through
+The Mantine components the theme restyles but does not wrap have their pages among the others
+under Components in Storybook (for example
+[Button](https://graphty.app/storybook/compact-mantine/?path=/docs/themed-mantine-actions-button--docs)),
+in the group for their job. Their props are Mantine's. Looks the theme adds through
 `variant`: `Checkbox` `neutral` (Figma's gray panel checkbox; the default is the blue dialog one),
 `SegmentedControl` `toolbar` (the sliding mode switch) and `loose`, `Anchor` `secondary`, and
 `Tabs` `default` (the underline tabs; pills are the default).

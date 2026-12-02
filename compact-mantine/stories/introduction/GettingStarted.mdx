@@ -133,19 +133,19 @@ import { compactTheme, LabelsProvider, PopoutManager } from "@graphty/compact-ma
 
 ## How this Storybook is organized
 
-The sidebar has five sections, in the order a new reader needs them:
+The sidebar has four sections, in the order a new reader needs them:
 
 - **Introduction** -- these pages: setup, [choosing a component](?path=/docs/introduction-choosing-a-component--docs),
   [customizing the theme](?path=/docs/introduction-customizing-the-theme--docs), languages and direction, the event and
   prop conventions, accessibility, and [upgrading to 0.9](?path=/docs/introduction-upgrading-to-0-9--docs).
 - **Foundations** -- what the theme sets: color, type, spacing and the panel grid, elevation,
   focus and motion, and the glyphs.
-- **Components** -- this package's own components, grouped by the job you are doing: panels and
-  rows, inputs, selection, color, actions, overlays, lists and trees, data display, and the app
-  shell. Each group opens with an Overview page that says when to reach for which.
+- **Components** -- every component, grouped by the job you are doing: panels and rows, inputs,
+  selection, color, actions, overlays, navigation, lists and trees, data display, feedback,
+  surfaces, and the app shell. Each group's Overview page says when to reach for which. A
+  component this package does not wrap, such as `Button` or `Tabs`, is Mantine's own, drawn by the
+  theme to the Figma design; its props are Mantine's, and its page links to mantine.dev.
 - **Patterns** -- whole settings panels assembled from the components.
-- **Themed Mantine** -- Mantine components the theme restyles but does not wrap, so you can see
-  that they fit. Their props are Mantine's; each page links to mantine.dev.
 
 Every component has one page. It opens with what the component is for and when to use it
 instead of its nearest alternative, then a `Default` example whose props you can edit in the

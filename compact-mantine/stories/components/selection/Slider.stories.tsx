@@ -38,6 +38,8 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  */
 const meta: Meta<typeof Slider> = {
     title: "Components/Selection/Slider",
+    // The id from before the page joined Components, so its stories keep their ids and screenshots.
+    id: "themed-mantine-selection-slider",
     component: Slider,
     tags: ["autodocs"],
     decorators: [

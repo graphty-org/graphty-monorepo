@@ -34,6 +34,8 @@ import { BOTH_SCHEMES } from "../../helpers/schemes";
  */
 const meta: Meta<typeof ScrollArea> = {
     title: "Components/Panels and rows/ScrollArea",
+    // The id from before the page joined Components, so its stories keep their ids and screenshots.
+    id: "themed-mantine-surfaces-scrollarea",
     component: ScrollArea,
     tags: ["autodocs"],
     parameters: { layout: "padded" },

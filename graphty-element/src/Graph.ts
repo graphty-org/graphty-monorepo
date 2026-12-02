@@ -1199,7 +1199,8 @@ export class Graph implements GraphContext {
      */
     #openingSignal: AbortSignal | undefined;
     /** The build of a value of the `layout` slice under way, which a second call for it joins. */
-    #applying: { readonly choice: LayoutChoice; readonly done: Promise<void> } | null = null;
+    #applying: { readonly choice: LayoutChoice; readonly begun: Promise<void>; readonly done: Promise<void> } | null =
+        null;
     #enableDetailedProfiling?: boolean;
 
     /**
@@ -7739,19 +7740,27 @@ export class Graph implements GraphContext {
         choice: LayoutChoice,
         how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
     ): Promise<void> {
-        // A build of this value already under way is joined, not started again: a long one waits a
-        // frame before its work (`beginLongWork`), and the pass after the command that started it
-        // finds the scene not yet switched in that frame.
+        // A build of this value already under way is not started again: a long one waits a frame
+        // before its work (`beginLongWork`), and the pass after the command that started it finds
+        // the scene not yet switched in that frame. That pass waits only until the build has begun,
+        // as it would have found it without the frame, not until it ends: a pass still running when
+        // the switch settles makes the switch frame every node itself, which the pass's own framing
+        // then repeats (about 200 ms at 100,000 nodes, issue #10226).
         if (this.#applying?.choice === choice) {
-            await this.#applying.done;
+            await this.#applying.begun;
             return;
         }
 
-        const done = this.applyLayoutNow(choice, how);
-        this.#applying = { choice, done };
+        let begin: () => void = () => undefined;
+        const begun = new Promise<void>((resolve) => {
+            begin = resolve;
+        });
+        const done = this.applyLayoutNow(choice, how, begin);
+        this.#applying = { choice, begun, done };
         try {
             await done;
         } finally {
+            begin();
             if (this.#applying?.done === done) {
                 this.#applying = null;
             }
@@ -7765,11 +7774,13 @@ export class Graph implements GraphContext {
      * @param how.restoring - Whether this is a restore.
      * @param how.signal - The asking command's signal.
      * @param how.explicitScope - Whether the command named the scope.
+     * @param begin - Called as the build's work starts, after a long one's frame.
      * @returns Settles once the engine is built and its pre-steps have landed.
      */
     private async applyLayoutNow(
         choice: LayoutChoice,
         how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
+        begin: () => void,
     ): Promise<void> {
         // The default nobody chose is built only until a layout the consumer asked for replaces
         // it, and a build of it already under way stops when that happens. See `openingSignalFor`.
@@ -7786,7 +7797,10 @@ export class Graph implements GraphContext {
         }
 
         const switching = !this.sceneDrawn(choice);
-        const build = (): Promise<boolean> => this.buildLayoutValue(choice, how, opening, switching);
+        const build = (): Promise<boolean> => {
+            begin();
+            return this.buildLayoutValue(choice, how, opening, switching);
+        };
         const task = this.longWorkOf(choice, switching);
         if (task === null) {
             await build();

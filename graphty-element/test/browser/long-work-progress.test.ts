@@ -8,11 +8,12 @@
 
 import "../../src/graphty-element";
 
-import { afterEach, assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import type { ProgressChange } from "../../src/session/shared";
+import { nextFrame } from "../helpers/real-input";
 
 /** 17,000 nodes and 34,000 edges: 51,000 together, over the 50,000 from which the work is reported. */
 const N = 17_000;
@@ -39,13 +40,16 @@ afterEach(() => {
 });
 
 /**
- * Mount a batched element in 3D under a fixed layout and load a ring of `n` nodes.
+ * Mount an element in 3D and load a ring of `n` nodes.
  * @param n - The nodes.
- * @returns The element, at rest.
+ * @param path - The render path.
+ * @param fixed - Lay it out with `fixed` and wait for rest; otherwise the default force layout runs,
+ *     as on a page a reader just opened.
+ * @returns The element.
  */
-async function loaded(n: number): Promise<Graphty> {
+async function loaded(n: number, path: "objects" | "batched", fixed: boolean): Promise<Graphty> {
     const element = document.createElement("graphty-element");
-    element.renderPath = "batched";
+    element.renderPath = path;
     element.viewMode = "3d";
     element.style.display = "block";
     element.style.width = "400px";
@@ -55,10 +59,16 @@ async function loaded(n: number): Promise<Graphty> {
     await operationQueueOf(element.graph).waitForCompletion();
     const { nodes, edges } = ring(n);
     await element.session.data.addNodes(nodes);
-    await element.graph.setLayout("fixed", { dim: 3 });
+    if (fixed) {
+        await element.graph.setLayout("fixed", { dim: 3 });
+    }
     await element.session.data.addEdges(edges);
     await operationQueueOf(element.graph).waitForCompletion();
-    await element.waitForStableFrame();
+    if (fixed) {
+        await element.waitForStableFrame();
+    } else {
+        await nextFrame();
+    }
     return element;
 }
 
@@ -125,19 +135,25 @@ async function watch(element: Graphty, look: () => string, work: () => Promise<u
 
 describe("long work on a graph of 51,000 nodes and edges", () => {
     it("reports a 2D/3D switch, with a frame of the old scene before the work and the end once it is drawn", async () => {
-        const element = await loaded(N);
+        const element = await loaded(N, "objects", false);
         const dimension = (): string =>
             (element.graph.getScene().metadata as { twoD?: boolean } | null)?.twoD === true ? "2d" : "3d";
+
+        // The switch's own framing walks every node. The pass after the command frames the switched
+        // scene anyway, so the switch leaves it out when that pass is coming; a pass left waiting on
+        // the switch through its frame made it frame on its own as well (issue #10226).
+        const framed = vi.spyOn(element.graph as unknown as { frameSwitchedNodes: () => void }, "frameSwitchedNodes");
 
         const seen = await watch(element, dimension, () => element.setViewMode("2d"));
 
         assert.deepEqual(seen.reports, ["dimension:progress", "dimension:end:succeeded"]);
         assert.strictEqual(seen.frameAfterStart, "3d", "the page presented a frame before the switch ran");
         assert.include(seen.drawnBeforeEnd, "2d", "the end came once the switched scene was drawn");
+        assert.strictEqual(framed.mock.calls.length, 0, "the switch left the framing to the pass after it");
     });
 
     it("reports a change of layout engine, with a frame of the old layout before the work", async () => {
-        const element = await loaded(N);
+        const element = await loaded(N, "batched", true);
         const engine = (): string => element.graph.getLayoutManager().layoutType ?? "none";
 
         const seen = await watch(element, engine, () => element.session.layout.set("circular"));
@@ -150,7 +166,7 @@ describe("long work on a graph of 51,000 nodes and edges", () => {
 
 describe("work on a small graph", () => {
     it("reports neither a 2D/3D switch nor a change of layout", async () => {
-        const element = await loaded(100);
+        const element = await loaded(100, "batched", true);
         const reports: string[] = [];
         const off = element.session.on("progress:changed", (change: ProgressChange) => {
             reports.push(change.task);

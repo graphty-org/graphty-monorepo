@@ -98,9 +98,11 @@ import {
     yedFontName,
     yedNearestShape,
     yedNestedGroupPut,
+    type YedOutline,
     yedSpelled,
     yedValue,
 } from "../graphml/styles-yed.js";
+import { yedNodePicture } from "../graphml/styles-yed-drawing.js";
 import type { YedBox } from "../graphml/yed-group-bounds.js";
 import { gmlGroupBounds } from "./groups.js";
 import { gmlWrittenPositions, writtenByGv2gml } from "./positions.js";
@@ -635,6 +637,39 @@ function readNodeShape(g: Rec, writer: GmlWriter, put: Put, at: At): void {
         if (outline !== null) {
             putOutline(outline, boxSide(g.w), boxSide(g.h), put);
         }
+        putFlowchartMarks(g, outline, writer, at, put);
+    }
+}
+
+/**
+ * Reads the lines yEd draws inside a flowchart node (`yedNodePicture`, as the yEd GraphML reader draws them) as a
+ * picture over the node's box: a node kept square in a box of another shape is drawn in the middle square.
+ * @param g - the graphics record
+ * @param outline - its outline, if known
+ * @param writer - the writer
+ * @param at - the sites
+ * @param put - receives the values
+ */
+function putFlowchartMarks(g: Rec, outline: YedOutline | null, writer: GmlWriter, at: At, put: Put): void {
+    const [w, h] = [boxSide(g.w), boxSide(g.h)];
+    if (w === null || h === null) {
+        return;
+    }
+    const aspect = outline?.aspect;
+    const width = aspect === undefined ? w : Math.min(w, h * aspect);
+    const lined = Number(g.hasOutline) !== 0;
+    const read = g.outlineWidth === undefined ? null : canonNumber(g.outlineWidth, at("borderWidth"));
+    const picture = yedNodePicture({
+        kind: String(g.customconfiguration),
+        width,
+        height: aspect === undefined ? h : width / aspect,
+        line: lined ? (canonColor(g.outline ?? "#000000", writer.spelling, at("borderColor"))?.color ?? null) : null,
+        border: lined ? (yedDrawnWidth(read) ?? 1) : 0,
+    });
+    if (picture !== null) {
+        put("image", picture);
+        put("imageFit", "fill");
+        put("imageClip", "none");
     }
 }
 
@@ -707,7 +742,7 @@ function readGv2gmlNode(g: Rec, writer: GmlWriter, put: Put, at: At): void {
     if (graphvizHasNoOutline(shape)) {
         put("borderWidth", 0);
     } else {
-        readColor(g.outline, "borderColor", null, writer, put, at);
+        readColor(g.outline, "borderColor", "borderOpacity", writer, put, at);
         put("borderWidth", g.width === undefined ? null : canonNumber(g.width, at("borderWidth")));
     }
     const borderStyle = strokeStyle(g.outlineStyle, "borderStyle", writer, at("borderStyle"));
@@ -726,6 +761,18 @@ function readGv2gmlNode(g: Rec, writer: GmlWriter, put: Put, at: At): void {
     if (Number(g.visible) === 0 && g.visible !== undefined) {
         put("visible", false);
     }
+    readGv2gmlShape(g, shape, writer, put, at);
+}
+
+/**
+ * Reads a gv2gml node's Graphviz shape: a polygon, a glyph, a shape with no outline, or a named shape.
+ * @param g - the record
+ * @param shape - its `type`, trimmed and lowercased
+ * @param writer - the writer
+ * @param put - receives the values
+ * @param at - the sites
+ */
+function readGv2gmlShape(g: Rec, shape: string, writer: GmlWriter, put: Put, at: At): void {
     const outline = graphvizOutline(shape);
     if (shape === "polygon") {
         // ponytail: Graphviz's polygon is a box unless its sides, skew or distortion say otherwise; gv2gml copies
@@ -752,6 +799,9 @@ function readGv2gmlNode(g: Rec, writer: GmlWriter, put: Put, at: At): void {
                 canonColor(g.outline ?? "black", writer.spelling, at("outerBorderColor"), { use: "line" })?.color ??
                 null,
         );
+    } else if (graphvizHasNoOutline(shape)) {
+        // as the DOT reader reads it: a filled none, plain or plaintext is its box filled, an unfilled one its label
+        put("shape", Number(g.hasFill) === 1 ? "rectangle" : "none");
     } else if (g.type !== undefined) {
         put("shape", canonEnum("shape", g.type, "graphviz", at("shape")));
     }
@@ -859,7 +909,8 @@ function readNodeOutline(g: Rec, writer: GmlWriter, put: Put, at: At): void {
         return;
     }
     // OGDF's GraphIO::writeGML writes the stroke color as `outline`; older OGDF wrote `line`
-    readColor(v === "ogdf" ? first(g, "outline", "line") : g.outline, "borderColor", null, writer, put, at);
+    // a #RRGGBBAA outline's alpha is the line's, as yEd draws it (gml-specimen-node-fills-borders-p2 outline-0000ff80)
+    readColor(v === "ogdf" ? first(g, "outline", "line") : g.outline, "borderColor", "borderOpacity", writer, put, at);
     const width = outlineWidthOf(g, v);
     const read = width === undefined ? null : canonNumber(width, at("borderWidth"));
     if (drawnByDraft(writer)) {

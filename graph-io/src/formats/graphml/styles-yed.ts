@@ -2577,13 +2577,14 @@ function umlNameDrop(r: unknown): number {
 
 /**
  * The width yEd draws a line or a node's border of a given width: the whole pixels of it, at least 1. 0.2, 0.5, 1.5
- * and 1.9 draw 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
+ * and 1.9 draw 1, 0 draws 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
  * lines and borders alike; yed-graphml-specimen-arrows, yed-graphml-specimen-node-fills-borders).
  * @param width - the file's width
  * @returns the drawn width
  */
 export function yedDrawnWidth(width: number | null): number | null {
-    return width !== null && width > 0 ? Math.max(1, Math.floor(width)) : width;
+    // Java draws a stroke of width 0 as its thinnest line, one pixel (gml-specimen-node-fills-borders-p2 outlinewidth-0)
+    return width !== null && width >= 0 ? Math.max(1, Math.floor(width)) : width;
 }
 
 /**

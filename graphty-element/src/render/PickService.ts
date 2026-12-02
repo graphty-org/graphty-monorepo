@@ -632,7 +632,11 @@ export interface DrawnHit {
 
 const drawnPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isVisible && mesh.isEnabled();
 const rayPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isEnabled();
-/** Whether a mesh draws a face: a node of shape "none" keeps a slab with no faces, and nothing of it is drawn to pick. */
+/**
+ * Whether a mesh draws a face: a node of shape "none" keeps a slab with no faces, and nothing of it is drawn to pick.
+ * @param mesh - The mesh.
+ * @returns True when it has faces.
+ */
 const drawsFaces = (mesh: AbstractMesh): boolean => mesh.getTotalIndices() > 0;
 
 /** What a node mesh's metadata says of its file's draw order, for {@link drawnLaterOver}. */

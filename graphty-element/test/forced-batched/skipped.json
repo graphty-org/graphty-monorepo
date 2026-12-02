@@ -4,6 +4,10 @@
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },
     {
+        "file": "test/browser/label-cut-by-neighbors.test.ts",
+        "reason": "Reads a node object's label mesh to find the label's rectangle on the canvas"
+    },
+    {
         "file": "test/browser/label-size-under-view-scale.test.ts",
         "reason": "Measures a node object's label mesh in the world"
     },

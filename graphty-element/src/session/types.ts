@@ -8481,6 +8481,7 @@ export type PendingId = string & {
  * | `style.lock-row` | `row`: its name, or its id; `rowId`: its id; `locked` |
  * | `style.hide-row` | `row`: its name, or its id; `rowId`: its id; `hidden` |
  * | `style.add-default-rows` | none |
+ * | `style.save-palette`, `style.remove-palette` | `palette`: its name |
  * | `visibility.filter` | `kind`: the filter's kind |
  * | `visibility.clear-filter`, `visibility.window`, `visibility.clear-window` | none |
  * | `visibility.show-context`, `visibility.hide-context` | none |
@@ -8584,6 +8585,8 @@ export type HistoryCode =
     | "style.delete-row"
     | "style.duplicate-row"
     | "style.add-default-rows"
+    | "style.save-palette"
+    | "style.remove-palette"
     | "shader.add"
     | "shader.replace"
     | "shader.remove"

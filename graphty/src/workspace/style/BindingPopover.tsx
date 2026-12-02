@@ -21,6 +21,7 @@ import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
+import { NewPaletteButton } from "./NewPaletteButton";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
 import { focusLineNext } from "./useFocusLine";
 import { ValueField } from "./ValueField";
@@ -140,6 +141,8 @@ type BindingPopoverProps = {
     readonly descriptor: ChannelDescriptor;
     /** Reads another attribute or result instead. */
     readonly onSource: (choice: DataChoice) => void;
+    /** Several layers: Change source offers Layer, each layer back on its own value. */
+    readonly byLayer?: { readonly count: number; readonly onPick: () => void };
 } & (
     | {
           /** The layer that holds the binding (several layers: the first one it is written to). */
@@ -175,7 +178,7 @@ type BindingPopoverProps = {
  */
 export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.Element | null {
     const { session } = useWorkspace();
-    const { descriptor, onSource } = props;
+    const { descriptor, onSource, byLayer } = props;
     const { channel } = descriptor;
     const writesTo = `${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`;
     const groupsKept = `groups:${writesTo}`;
@@ -202,6 +205,7 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
                 byLayer={parts.noun === "layers"}
                 inUse={parts.inUse}
                 onSource={onSource}
+                layerChoice={parts.noun === "layers" ? undefined : byLayer}
             />
             {parts.ramp}
             {parts.categorical ? (
@@ -259,7 +263,7 @@ function GroupsSection({
                 <PaletteSelect
                     session={session}
                     channel={descriptor.channel}
-                    value={binding.palette}
+                    binding={binding}
                     shown={parts.palette}
                     patch={patch}
                 />
@@ -522,6 +526,8 @@ function layerParts(
  * @param props.byLayer - the source is Layer: set off as the field's pill sets it off
  * @param props.inUse - the path it reads now, listed first; none for Layer
  * @param props.onSource - reads another attribute or result instead
+ * @param props.layerChoice - several layers on a value of the data: the Layer choice, back to each
+ *     layer's own value
  * @returns The line and, while choosing, the list
  */
 function SourceHeader({
@@ -530,12 +536,14 @@ function SourceHeader({
     byLayer,
     inUse,
     onSource,
+    layerChoice,
 }: Readonly<{
     descriptor: ChannelDescriptor;
     source: string;
     byLayer: boolean;
     inUse: readonly string[];
     onSource: (choice: DataChoice) => void;
+    layerChoice?: { readonly count: number; readonly onPick: () => void };
 }>): React.JSX.Element {
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [choosing, setChoosing] = useState(false);
@@ -572,6 +580,17 @@ function SourceHeader({
                     target={descriptor.target}
                     channel={descriptor.channel}
                     inUse={inUse}
+                    byLayer={
+                        layerChoice === undefined
+                            ? undefined
+                            : {
+                                  count: layerChoice.count,
+                                  onPick: () => {
+                                      setChoosing(false);
+                                      layerChoice.onPick();
+                                  },
+                              }
+                    }
                     onPick={(choice) => {
                         setChoosing(false);
                         onSource(choice);
@@ -586,11 +605,33 @@ function SourceHeader({
 }
 
 /**
- * The categorical palettes, each drawn as a strip.
+ * The colors a binding paints with now: its own, else its palette's, else the one in force.
+ * @param session - the element's session
+ * @param binding - the binding's own colors and palette
+ * @param binding.colors - its own colors
+ * @param binding.palette - the palette it names
+ * @param inForce - the palette it paints with when it names none
+ * @returns the colors, lowest first
+ */
+function colorsInForce(
+    session: GraphSession,
+    binding: { readonly colors?: readonly string[]; readonly palette?: string },
+    inForce: string | undefined,
+): readonly string[] {
+    if (binding.colors !== undefined) {
+        return binding.colors;
+    }
+    const id = binding.palette ?? inForce;
+    return session.catalog.palettes().find((palette) => palette.id === id)?.colors ?? ["#ffffff", "#000000"];
+}
+
+/**
+ * The categorical palettes graphty-element lists (the project's saved ones among them), each drawn
+ * as a strip, with the "+" that saves a new one.
  * @param props - Component props
  * @param props.session - the element's session
  * @param props.channel - the property the palette paints, which its reset names
- * @param props.value - the palette the binding names
+ * @param props.binding - the binding
  * @param props.shown - the palette it paints with when it names none
  * @param props.patch - writes the pick
  * @returns The select
@@ -598,18 +639,20 @@ function SourceHeader({
 function PaletteSelect({
     session,
     channel,
-    value,
+    binding,
     shown,
     patch,
 }: Readonly<{
     session: GraphSession;
     channel: ChannelDescriptor["channel"];
-    value: string | undefined;
+    binding: LayerBinding;
     shown: string | undefined;
-    patch: (change: { palette: string | undefined }) => void;
+    patch: (change: Partial<LayerBinding>) => void;
 }>): React.JSX.Element {
+    const value = binding.palette;
     const palettes = session.catalog.palettes().filter((p) => p.kind === "categorical");
     const inForce = shown ?? palettes.at(0)?.id;
+    const nameOf = (id: string): string => paletteWord(id, palettes.find((p) => p.id === id)?.plainName);
     const strips = Object.fromEntries(
         palettes.map((p) => [
             p.id,
@@ -629,7 +672,7 @@ function PaletteSelect({
     );
     // Unset, the field holds nothing: the palette in force is its placeholder and its name says
     // it is not set, so the open list checks no palette as if one were chosen.
-    const name = value === undefined && inForce !== undefined ? `Palette, not set, ${paletteWord(inForce)}` : "Palette";
+    const name = value === undefined && inForce !== undefined ? `Palette, not set, ${nameOf(inForce)}` : "Palette";
     return (
         <Stack gap={2}>
             <span className="cm-field-label" aria-hidden="true">
@@ -637,24 +680,34 @@ function PaletteSelect({
             </span>
             <FieldRow
                 trailing={
-                    value !== undefined && (
-                        <ResetButton
-                            label="Palette"
-                            fullLabel={`Reset the ${channelPhrase(channel)} palette to default`}
-                            onClick={() => {
-                                patch({ palette: undefined });
+                    <>
+                        <NewPaletteButton
+                            session={session}
+                            kind="categorical"
+                            colors={colorsInForce(session, binding, shown)}
+                            onSaved={(saved) => {
+                                patch({ palette: saved.id, colors: undefined });
                             }}
                         />
-                    )
+                        {value !== undefined && (
+                            <ResetButton
+                                label="Palette"
+                                fullLabel={`Reset the ${channelPhrase(channel)} palette to default`}
+                                onClick={() => {
+                                    patch({ palette: undefined });
+                                }}
+                            />
+                        )}
+                    </>
                 }
             >
                 <PanelField
                     label={name}
                     kind="select"
                     width="fill"
-                    data={palettes.map((p) => ({ value: p.id, label: paletteWord(p.id) }))}
+                    data={palettes.map((p) => ({ value: p.id, label: nameOf(p.id) }))}
                     value={value ?? null}
-                    placeholder={value === undefined && inForce !== undefined ? paletteWord(inForce) : undefined}
+                    placeholder={value === undefined && inForce !== undefined ? nameOf(inForce) : undefined}
                     glyph={strips[value ?? inForce ?? ""]}
                     optionGlyphs={strips}
                     onChange={(palette) => {
@@ -845,7 +898,7 @@ function Ramp({
                           defaultPalette: preview.palette ?? shownPalette ?? palettes[0]?.id,
                           palettes: palettes.map((p) => ({
                               value: p.id,
-                              label: paletteWord(p.id),
+                              label: paletteWord(p.id, p.plainName),
                               stops: [...p.colors],
                           })),
                           onPaletteChange: (palette: string | undefined) => {
@@ -863,6 +916,18 @@ function Ramp({
                       }
                     : {})}
             />
+            {isColor ? (
+                <Group gap={4} justify="flex-end">
+                    <NewPaletteButton
+                        session={session}
+                        kind={diverging ? "diverging" : "sequential"}
+                        colors={colorsInForce(session, binding, shownPalette)}
+                        onSaved={(saved) => {
+                            patch({ palette: saved.id, colors: undefined });
+                        }}
+                    />
+                </Group>
+            ) : null}
             {binding.domain !== undefined && binding.domain !== "auto" ? (
                 <Button
                     size="compact-xs"

@@ -18,6 +18,6 @@ test("every intro listed first on the review page plays the wind-led score, with
     assert.ok(top.length > 0, "no intro is listed first on the review page");
     for (const cut of top) {
         assert.equal(cut.music?.file, SCORE, `${cut.file} plays ${cut.music?.file}`);
-        assert.doesNotMatch(JSON.stringify(cut.sections), /whoosh/i, `${cut.file} lays a whoosh effect`);
+        assert.doesNotMatch(JSON.stringify({ ...cut, note: "" }), /whoosh/i, `${cut.file} lays a whoosh effect`);
     }
 });

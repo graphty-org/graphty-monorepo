@@ -142,6 +142,11 @@
 }
 
 /* A chip in the selection step pane. */
+/* How many a number or date card leaves out: a mark the size of its glyph, never a stretched row. */
+.ws-not-measured {
+    align-self: flex-start;
+}
+
 .ws-chip {
     padding: 0 6px;
     font-size: 11px;

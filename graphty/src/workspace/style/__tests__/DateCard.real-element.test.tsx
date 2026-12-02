@@ -211,7 +211,7 @@ describe("the date condition card", () => {
     });
 
     it.each([["the selection workspace", []]])(
-        "in %s: says how many have no date as a chip, and a typed non-date as a short field message",
+        "in %s: marks how many have no date with a warning glyph, and a typed non-date as a short field message",
         async (_where, features) => {
             await siteFeatures(features);
             await openWithDates("data");
@@ -233,14 +233,11 @@ describe("the date condition card", () => {
                 assert.isNotNull(found);
                 return found;
             });
-            // Eight nodes, six with an install date: the card says how many it leaves out, as a chip.
-            const said = await waitFor(() => {
-                const text = card?.textContent ?? "";
-                assert.match(text, /Not measured|left out/, "the card says the two without a date");
-                return text;
-            });
-            assert.notInclude(said, "left out", "no sentence");
-            assert.include(said, "Not measured: 2");
+            // Eight nodes, six with an install date: the card marks how many it leaves out, as a warning
+            // glyph named by its tooltip, never as words in a pill (owner, 2026-11-07).
+            await within(card ?? document.body).findByRole("img", { name: "2 nodes have no value and are left out" });
+            assert.notInclude(card?.textContent ?? "", "Not measured", "no text pill");
+            assert.notInclude(card?.textContent ?? "", "left out", "no sentence");
             await userEvent.click(
                 page
                     .elementLocator(card ?? document.body)

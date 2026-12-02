@@ -290,7 +290,7 @@ export function jumpToSelection(session: GraphSession, store: WorkspaceStore): v
 }
 
 /**
- * Whether the window is a phone's, where the brush lives in a sheet and the dock replaces the panels.
+ * Whether the window is a phone's, where the brush lives in a sheet.
  * @returns true on a phone.
  */
 function onPhone(): boolean {

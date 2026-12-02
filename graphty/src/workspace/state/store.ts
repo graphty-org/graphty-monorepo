@@ -225,8 +225,8 @@ export interface WorkspaceState {
     readonly dockOpen: boolean;
     /**
      * Whether both side panels (the left panel and the inspector) are hidden. Only Hide panels hides
-     * them, except on a phone, where opening the timeline's dock hides them so the dock and the canvas
-     * fit; Show panels, going to any place, or closing that dock brings them back (panelsRule).
+     * them, at every window width; Show panels or going to any place brings them back (panelsRule).
+     * Nothing else, the timeline's dock included, opens or closes them.
      */
     readonly panelsHidden: boolean;
     /** How fast the timeline plays: 1, 2 or 4 steps a second. The reader's choice, not saved with the project. */
@@ -1050,27 +1050,14 @@ export const PHONE_WIDTH = "(max-width: 720px)";
 
 /**
  * What a write does to the side panels besides what it names, for every writer at once (owner,
- * 2026-09-14: the panels are always open unless the reader hides them, with one button for both):
- * going to a place shows them; on a phone, where they leave no room for the timeline's dock, opening
- * the dock hides them, closing it shows them, and showing them closes it.
- * @param state - the state before the write.
+ * 2026-09-14: "remove the panel locks and remove autohide. the panels are always open unless the
+ * user clicks the button to hide them"): going to a place shows them. Nothing else hides or shows
+ * them, and showing or hiding them changes nothing else.
  * @param fields - the write.
  * @returns the fields to merge in besides the write's own.
  */
-function panelsRule(state: WorkspaceState, fields: Partial<WorkspaceState>): Partial<WorkspaceState> {
-    const phone = globalThis.matchMedia(PHONE_WIDTH).matches;
-    let { panelsHidden } = fields;
-    if (panelsHidden === undefined && "place" in fields) {
-        panelsHidden = false;
-    }
-    if (panelsHidden === undefined && phone && fields.timelineOpen !== undefined) {
-        panelsHidden = fields.timelineOpen;
-    }
-    const extra: Partial<WorkspaceState> = panelsHidden === undefined ? {} : { panelsHidden };
-    if (phone && panelsHidden === false && fields.timelineOpen === undefined && state.timelineOpen) {
-        return { ...extra, timelineOpen: false };
-    }
-    return extra;
+function panelsRule(fields: Partial<WorkspaceState>): Partial<WorkspaceState> {
+    return fields.panelsHidden === undefined && "place" in fields ? { panelsHidden: false } : {};
 }
 
 /** The store. */
@@ -1121,10 +1108,6 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
         ...(initial.autosave === true ? readWorkspaceLayout() : {}),
         ...initial,
     };
-    // On a phone, a dock kept open hides the panels, as opening it does (panelsRule).
-    if (state.timelineOpen && globalThis.matchMedia(PHONE_WIDTH).matches) {
-        state = { ...state, panelsHidden: true };
-    }
     const listeners = new Set<() => void>();
     return {
         get: () => state,
@@ -1146,7 +1129,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                 !("announcement" in given)
                     ? { ...given, announcement: given.notice.message }
                     : given;
-            const fields = { ...spoken, ...panelsRule(state, spoken) };
+            const fields = { ...spoken, ...panelsRule(spoken) };
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
             // A link that opens a row on a tab of its own (a layer's look opens on Style) wins over the last pick.

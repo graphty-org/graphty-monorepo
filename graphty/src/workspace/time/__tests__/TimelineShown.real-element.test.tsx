@@ -290,27 +290,41 @@ describe("the timeline on a phone", () => {
         await page.viewport(390, 844);
     });
 
-    it("hides the side panels for the dock through Hide panels' own state, and Show panels brings them back", async () => {
+    it("leaves both side panels open with the dock, and only the panels button hides and shows them", async () => {
         const store = createWorkspaceStore({ project: { name: "Phone", id: 1 }, place: "graph" });
         const session = await mount("graph", store);
         await session.project.open(await timedProject(), { discard: true });
         await screen.findByRole("complementary", { name: "Left panel" });
 
-        // Opening the dock on a phone (T, on the drawing: the canvas tools sit past the panels)
-        // hides both panels, and the one panels button says so.
+        // Opening the dock on a phone (T, on the drawing) leaves both panels where they are: no
+        // autohide (owner, 2026-09-14).
         document.querySelector("graphty-element")?.focus();
         await userEvent.keyboard("t");
-        await screen.findByRole("region", { name: "Timeline" });
+        const dock = await screen.findByRole("region", { name: "Timeline" });
         assert.isNotNull(document.querySelector(".tl-phone"));
+        assert.isAtLeast(dock.getBoundingClientRect().width, 300);
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Inspector" }));
+
+        // The one button hides both and leaves the dock alone; pressed again it shows both.
+        await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
             assert.isNull(screen.queryByRole("complementary", { name: "Inspector" }));
         });
-
-        // Show panels brings both back, and the dock they leave no room for closes.
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
         await userEvent.click(page.getByRole("button", { name: "Show panels", exact: true }));
         await screen.findByRole("complementary", { name: "Left panel" });
         await screen.findByRole("complementary", { name: "Inspector" });
-        assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
+
+        // Closing the dock leaves the panels open too.
+        document.querySelector("graphty-element")?.focus();
+        await userEvent.keyboard("t");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
+        });
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Inspector" }));
     });
 });

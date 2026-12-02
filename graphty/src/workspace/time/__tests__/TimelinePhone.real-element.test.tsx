@@ -144,32 +144,36 @@ describe("the timeline dock on a phone", () => {
         assert.isAbove(Math.max(...expected), 0);
     });
 
-    it("moves the side panels aside for the canvas until the timeline closes", async () => {
+    it("keeps the side panels open beside the dock, which keeps a phone's width", async () => {
         const { dock } = await openDock();
         assert.isAbove(dock.getBoundingClientRect().width, 300);
         assert.isAbove(screen.getByTestId("canvas").getBoundingClientRect().width, 300);
-        assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Inspector" }));
 
         await tap(screen.getByRole("button", { name: "Timeline" }));
 
         await waitFor(() => {
             assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
-            assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
         });
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
     });
 
-    it.each(["Notes", "Graph"])("closes the timeline for the panel a tap on %s in the rail asks for", async (name) => {
-        await openDock();
+    it.each(["Notes", "Graph"])(
+        "opens the panel a tap on %s in the rail asks for and leaves the timeline open",
+        async (name) => {
+            await openDock();
 
-        await tap(screen.getByRole("button", { name }));
+            await tap(screen.getByRole("button", { name }));
 
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
-            assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
-        });
-    });
+            await waitFor(() => {
+                assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
+            });
+            assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
+        },
+    );
 
-    it("closes the timeline for the Filters list Quick actions asks for", async () => {
+    it("opens the Filters list Quick actions asks for and leaves the timeline open", async () => {
         await openDock();
 
         await tap(screen.getByRole("button", { name: "Quick actions" }));
@@ -177,22 +181,22 @@ describe("the timeline dock on a phone", () => {
         await tap(await screen.findByRole("option", { name: /^Filters/ }));
 
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
             assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
         });
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
     });
 
-    it("closes the timeline for the draft Add note opens", async () => {
+    it("opens the draft Add note asks for and leaves the timeline open", async () => {
         await openDock();
 
         await userEvent.keyboard("n");
 
         const panel = await screen.findByRole("complementary", { name: "Left panel" });
         assert.isNotNull(await within(panel).findByRole("textbox", { name: "Note" }));
-        assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
     });
 
-    it("closes the timeline for the box Find puts focus in", async () => {
+    it("puts focus in the Find box with the timeline open", async () => {
         await openDock();
 
         await userEvent.keyboard("/");

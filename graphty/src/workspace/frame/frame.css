@@ -224,10 +224,12 @@
     overflow: hidden auto;
 }
 
-/* A phone has no room for both panels: the body scrolls sideways, so the inspector's values can
-   be read. */
+/* A phone has no room for both panels beside the canvas, and they stay open until the reader hides
+   them: the body scrolls sideways, and the canvas (with the timeline's dock under it) keeps a
+   phone's width, so the inspector's values and the drawing can both be reached. */
 @media (max-width: 720px) {
     .ws-body {
+        grid-template-columns: auto var(--ws-left) minmax(320px, 1fr) var(--ws-right);
         overflow-x: auto;
     }
 }

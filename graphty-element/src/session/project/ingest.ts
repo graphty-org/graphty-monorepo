@@ -1065,8 +1065,12 @@ export class Ingest<K extends KnownEdge> {
         const earlier = command.mode === "merge" ? listed : [];
         const earlierProvenance =
             command.mode === "merge" ? (writer.graphValue(PROVENANCE_VALUE) as Provenance | undefined) : undefined;
-        // Read before a replacing load empties the list, so a key is never reused.
-        this.sourceSerial = Math.max(this.sourceSerial, ...listed.map((each) => serialOf(each.key)));
+        // Read before a replacing load empties the list, so a key is never reused. An entry saved
+        // before loads had keys has its place in the list as its key, as `sources()` reads it (#11099).
+        this.sourceSerial = Math.max(
+            this.sourceSerial,
+            ...listed.map((each, at) => serialOf(each.key ?? `s${String(at + 1)}`)),
+        );
         if (loads && command.mode !== "merge") {
             this.apply({ kind: "clear" }, writer);
         }

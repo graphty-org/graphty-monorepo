@@ -17,7 +17,7 @@ import { watchDownloads } from "../../../test/downloads";
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
 import { chosenSections, closeSections, openSections, pickSection } from "../../../test/sections-field";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { clearRecent } from "../recent";
@@ -83,6 +83,18 @@ async function openFile(name: string, text: string): Promise<HTMLElement> {
     await commands.chooseNextFile(name, "application/json", text);
     await userEvent.keyboard("{Control>}o{/Control}");
     return screen.findByRole("dialog", { name: `Open ${name}` });
+}
+
+/**
+ * Every layer the project holds, as "name/target", sorted, so a style added twice shows.
+ * @param session - the project's session.
+ * @returns the layers.
+ */
+function styleTree(session: GraphSession): string[] {
+    return session.styles
+        .list()
+        .map((layer) => `${layer.name}/${layer.target}`)
+        .sort();
 }
 
 beforeEach(async () => {
@@ -159,8 +171,9 @@ describe("version 2 save files", () => {
             assert.isNull(screen.queryByRole("dialog"), "Save as is gone, so Open's key reaches the page");
         });
 
-        // The style file is added through its preview: what it is and what it adds.
-        const layers = session.styles.list().length;
+        // The style file is added through its preview: what it is and what it adds. It takes the
+        // place of the project's style, so opening a project's own style changes nothing.
+        const layers = styleTree(session);
         await commands.chooseNextFile(`${SAMPLE}.graphty-style.json`, "application/json", style);
         await userEvent.keyboard("{Control>}o{/Control}");
         const add = await screen.findByRole("dialog", { name: `Add ${SAMPLE}.graphty-style.json` });
@@ -168,8 +181,9 @@ describe("version 2 save files", () => {
         assert.isNull(within(add).queryByRole("checkbox"));
         await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add style", exact: true }));
         await waitFor(() => {
-            assert.isAbove(session.styles.list().length, layers);
+            assert.isTrue(session.project.dirty, "the style was applied");
         });
+        assert.deepEqual(styleTree(session), layers);
     });
 
     it("keeps an Enter pressed before graphty-element answers, and saves once it does", async () => {
@@ -358,6 +372,71 @@ describe("version 2 save files, a style file on other data", () => {
             const layer = session.styles.list().find((each) => each.name === "Big payments");
             assert.deepEqual(layer?.selector, { match: "expression", where: "data.amount_usd > `500`" });
         });
+    });
+});
+
+describe("version 2 save files, a saved style on new data", () => {
+    /**
+     * Saves Florentine families' style, with a red layer of its own, as a style file, then opens
+     * Marvel films in a fresh app.
+     * @returns the style file, its style tree, and Marvel films' session.
+     */
+    async function saveStyleThenOpenOther(): Promise<{ text: string; saved: string[]; session: GraphSession }> {
+        const first = (await openSample()).session;
+        await first.styles.add({
+            name: "Saved red",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#c62828" },
+        });
+        const { text } = await first.project.save({ format: 2, sections: ["style"], form: "section", markSaved: false });
+        const saved = styleTree(first);
+        cleanup();
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        return { text, saved, session: await openBy(store, () => pickSample("Marvel films")) };
+    }
+
+    /**
+     * Opens the style file onto the open graph through Open's key and its Add dialog.
+     * @param text - the style file.
+     * @param replace - whether "Replace this graph's style" stays on.
+     */
+    async function addStyleFile(text: string, replace: boolean): Promise<void> {
+        await commands.chooseNextFile("mine.graphty-style.json", "application/json", text);
+        await userEvent.keyboard("{Control>}o{/Control}");
+        const add = await screen.findByRole("dialog", { name: "Add mine.graphty-style.json" });
+        const toggle = within(add).getByRole<HTMLInputElement>("switch", { name: "Replace this graph's style" });
+        assert.isTrue(toggle.checked, "a style file replaces by default");
+        if (!replace) {
+            await userEvent.click(page.elementLocator(add).getByText("Replace this graph's style"));
+            await waitFor(() => {
+                assert.isFalse(toggle.checked);
+            });
+        }
+        await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add style", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Add mine.graphty-style.json" }));
+        });
+    }
+
+    it("gives the new data exactly the saved style, each starting row once", async () => {
+        const { text, saved, session } = await saveStyleThenOpenOther();
+        await addStyleFile(text, true);
+        await waitFor(() => {
+            assert.include(styleTree(session), "Saved red/node");
+        });
+        assert.deepEqual(styleTree(session), saved);
+    });
+
+    it("adds the saved style beside the open one when the reader turns Replace off", async () => {
+        const { text, saved, session } = await saveStyleThenOpenOther();
+        const before = styleTree(session);
+        await addStyleFile(text, false);
+        await waitFor(() => {
+            assert.include(styleTree(session), "Saved red/node");
+        });
+        assert.deepEqual(styleTree(session), [...before, ...saved].sort());
     });
 });
 

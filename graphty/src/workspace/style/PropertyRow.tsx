@@ -10,7 +10,7 @@ import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { count } from "../inspector/words";
 import { useKeptEntry } from "../state/useKeptEntry";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useAssetLine } from "./ModelField";
@@ -1018,6 +1018,31 @@ function TextValue({
     );
 }
 
+/**
+ * Keeps the field just picked for a property of several layers edited together, so the vary glyph
+ * of another property of the same layers opens on it, as a single layer's property opens on its own
+ * binding.
+ * @param store - the workspace store
+ * @param ctx - the row
+ * @param choice - the field
+ */
+function keepBulkField(store: Store, ctx: RowContext, choice: DataChoice): void {
+    if (ctx.many === undefined) {
+        return;
+    }
+    const key = bulkFieldKey(ctx);
+    store.set((state) => ({ bulkFields: { ...state.bulkFields, [key]: choice } }));
+}
+
+/**
+ * Where the field last picked for several layers is kept: by side and the rows edited together.
+ * @param ctx - the row
+ * @returns the key
+ */
+function bulkFieldKey(ctx: RowContext): string {
+    return `${ctx.side}:${ctx.row.join(",")}`;
+}
+
 /** What a property row's vary column needs. */
 interface VarySlotProps {
     readonly ctx: RowContext;
@@ -1269,7 +1294,13 @@ export function Field({
         });
     // Every layer a write reaches, those holding no value among them.
     const reachedLayers = ctx.many?.inOrder?.(channel) ?? [];
+    const pickedField = (choice: DataChoice): void => {
+        keepBulkField(store, ctx, choice);
+    };
     const openBulk = (start: DataChoice | "layer"): void => {
+        if (start !== "layer") {
+            pickedField(start);
+        }
         keepBulk(bulkOpened(session, descriptor, reachedLayers.length, start, start === "layer" ? spread : undefined));
     };
     const onLayers = (): void => {
@@ -1403,6 +1434,7 @@ export function Field({
                     layers={reachedLayers}
                     kept={bulk}
                     onKeep={keepBulk}
+                    onPicked={pickedField}
                     anchor={box}
                     onApplyEach={(sequence, combine, last) => {
                         bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
@@ -1527,7 +1559,16 @@ function VaryButton({
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     const channel = to ?? descriptor.channel;
+    // Several layers: the field last picked for any of their properties, which this one takes at
+    // once (the binding's own Change source picks another).
+    const lastField = useWorkspaceState((state) =>
+        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+    );
     const openList = (next: boolean): void => {
+        if (next && lastField !== undefined && propose(ctx.session, lastField, channel).ok) {
+            onPick(lastField);
+            return;
+        }
         if (!next) {
             openListNext(null);
         }
@@ -1586,6 +1627,7 @@ function VaryButton({
                         if (ctx.many === undefined) {
                             focusLineNext(ctx.session, channel, true);
                         }
+                        keepBulkField(store, ctx, choice);
                         onPick(choice);
                     }}
                     onClose={() => {
@@ -1810,7 +1852,7 @@ function dataView(
     // text field (Tooltip), whose words are the source's own values: it shows the source.
     // A pill with no swatch shows its detail in place of the source's name, so a shape or a
     // pattern by data shows the source ("Louvain"), never the property's own name.
-    let detail: string | undefined = palette === undefined ? word : paletteWord(palette.id);
+    let detail: string | undefined = palette === undefined ? word : paletteWord(palette.id, palette.plainName);
     if (descriptor.accepts !== "color") {
         detail = undefined;
     }

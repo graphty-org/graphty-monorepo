@@ -2116,6 +2116,11 @@ async function clearInto(tx: TransactionScope, playback: unknown): Promise<void>
 
     await clearStyleRows(tx);
 
+    // So no saved palette carries from one project into the next.
+    for (const palette of tx.styles.savedPalettes()) {
+        await tx.styles.removeSavedPalette(palette.id);
+    }
+
     for (const set of tx.sets.list()) {
         tx.sets.remove(set.id);
     }

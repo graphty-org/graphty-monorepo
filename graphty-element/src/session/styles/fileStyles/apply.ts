@@ -250,16 +250,34 @@ export async function applyFileStyles(
         await ctx.inline({ op: "config.set", values: { framing: fileFraming(read, sceneScale ?? 1) } });
     }
 
+    writeReport(outcome, layers, notes, lengthScale, ctx);
+    return { sceneScale, layout: spacedLayout(read, sceneScale) };
+}
+
+/**
+ * Write the load's report with the layers its styles made, so `session.data.lastImport()` names them.
+ * @param outcome - What the load left.
+ * @param layers - The layers the file's styles made.
+ * @param notes - What the styles could not draw as the file has it.
+ * @param lengthScale - The scene units one unit of the file's lengths was drawn as, when known.
+ * @param ctx - The import's context.
+ */
+function writeReport(
+    outcome: ImportOutcome,
+    layers: readonly LayerId[],
+    notes: readonly FileStyleNote[],
+    lengthScale: number | undefined,
+    ctx: UndoableContext,
+): void {
     const report: LoadReport = Object.freeze({
         ...outcome.report,
         styles: Object.freeze({
-            layers: Object.freeze(layers),
-            notes: Object.freeze(notes),
+            layers: Object.freeze([...layers]),
+            notes: Object.freeze([...notes]),
             ...(lengthScale === undefined ? {} : { lengthScale }),
         }),
     });
     ctx.services.data?.values?.({ importReport: report }, ctx.draft);
-    return { sceneScale, layout: spacedLayout(read, sceneScale) };
 }
 
 /**
@@ -470,6 +488,10 @@ async function applyRead(
             at: "aboveBase",
         })) as { result?: { applied?: readonly LayerId[]; unbound?: readonly { layerId: LayerId }[] } } | undefined;
         layers.push(...(value?.result?.applied ?? []), ...(value?.result?.unbound ?? []).map((entry) => entry.layerId));
+        // The report names the layers as soon as they are drawn, not at the end of the step: the steps below await, a
+        // frame can show the layers meanwhile, and a reader of `style:batch-changed` would find layers the report does
+        // not yet call the file's (issue #10939). The step's end writes it again with every note and the length scale.
+        writeReport(outcome, layers, notes, undefined, ctx);
     }
 
     // graph-io gives the background as a color it read; a refusal is a defect, reported with its own code.

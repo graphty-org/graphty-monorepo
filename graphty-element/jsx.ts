@@ -313,6 +313,14 @@ export interface GraphtyElementJSXProps {
      */
     renderPath?: Graphty["renderPath"];
     /**
+     * Sets the node threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    batchedAboveNodes?: Graphty["batchedAboveNodes"];
+    /**
+     * Sets the edge threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    atRestAboveEdges?: Graphty["atRestAboveEdges"];
+    /**
      * Sets how the canvas multisamples. Once the engine is built, a change it cannot make raises
      * `W_ANTIALIAS_LATE` and changes nothing.
      */
@@ -514,6 +522,14 @@ export interface GraphtyElementJSXProps {
      * Sets how nodes are drawn. An unknown value is reported and ignored, as `renderer`'s is.
      */
     "render-path"?: string;
+    /**
+     * Sets the node threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    "batched-above-nodes"?: string;
+    /**
+     * Sets the edge threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    "at-rest-above-edges"?: string;
     /**
      * Sets whether the canvas keeps each drawn frame. Once the engine is built a different value
      * changes nothing and raises `W_PRESERVE_DRAWING_BUFFER_LATE`.

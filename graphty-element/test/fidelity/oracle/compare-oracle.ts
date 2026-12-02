@@ -4185,8 +4185,9 @@ const JAVA_DRAWABLE: ReadonlySet<string> = new Set([
 
 /**
  * Whether the program drew Java's Dialog in place of the face graphty's label asks for, one the oracles' Java did not
- * have: the drawing then tells nothing of the family the file named, which graphty draws, so `label.family` does not
- * judge it.
+ * have, in another class than Dialog's (a serif or monospace face): the drawing then tells nothing of the family the
+ * file named, which graphty draws, so `label.family` does not judge it. Keyed on graphty's family, as the comparator
+ * never sees the file: graph-io's own tests hold its reading of the file's font name.
  * @param o - the oracle's label
  * @param g - graphty's label
  * @returns true when the oracle's face is Java's stand-in
@@ -4194,7 +4195,13 @@ const JAVA_DRAWABLE: ReadonlySet<string> = new Set([
 function javaStandInFace(o: PText, g: PText): boolean {
     const drawn = programFamilyNames(o.family)[0]?.replace(/\.(plain|bold|italic|bolditalic)$/, "");
     const asked = familyNames(g.family)[0];
-    return drawn === "dialog" && asked !== undefined && !JAVA_DRAWABLE.has(asked);
+    // a face of Dialog's own class (Arial) is still judged by its class, which Java's stand-in tells
+    return (
+        drawn === "dialog" &&
+        asked !== undefined &&
+        !JAVA_DRAWABLE.has(asked) &&
+        browserFontClass(g.family) !== "sans-serif"
+    );
 }
 
 function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {

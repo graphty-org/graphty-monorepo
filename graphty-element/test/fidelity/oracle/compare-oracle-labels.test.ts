@@ -171,6 +171,8 @@ describe("label checks", () => {
         // the file asks Times New Roman or Courier New, Java has no such font and draws the root's 'Dialog'
         assert.deepEqual(labelPair({ family: "Times New Roman, DejaVu Sans, sans-serif" }, { family: "Dialog" }), {});
         assert.deepEqual(labelPair({ family: "Courier New, DejaVu Sans, sans-serif" }, { family: "'Dialog'" }), {});
+        // a missing face of Dialog's own class is still judged by its class: Arial passes, as before
+        assert.deepEqual(labelPair({ family: "Arial, DejaVu Sans, sans-serif" }, { family: "Dialog" }), {});
         // a face Java had, drawn in Dialog, is still judged
         assert.deepEqual(labelPair({ family: "DejaVu Serif" }, { family: "Dialog" }), { "label.family": ["a"] });
         assert.deepEqual(labelPair({ family: "Serif" }, { family: "Dialog" }), { "label.family": ["a"] });

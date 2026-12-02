@@ -20,6 +20,7 @@ import { commands, type Locator, page, userEvent } from "vitest/browser";
 
 import animatedCubeUrl from "../../../../../babylonjs-models/test/fixtures/variants/gltf-animated/cube.glb?url";
 import { withoutFeatures } from "../../../test/features";
+import { assertNoPills as assertNoDrawnPills } from "../../../test/pills";
 import { dragAcross, dragTo, wheelOver } from "../../../test/real-pointer";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
@@ -131,8 +132,9 @@ async function closeSettings(): Promise<void> {
  * @param where - what it shows, for the message.
  */
 function assertNoPills(root: HTMLElement, where: string): void {
-    const pills = root.querySelectorAll(".mantine-Badge-root, .mantine-Pill-root, .mantine-Chip-root, [class*='chip']");
-    assert.lengthOf(pills, 0, `no pill, chip or badge (${where}): ${[...pills].map((p) => p.textContent).join(", ")}`);
+    assertNoDrawnPills(root, where);
+    const chips = root.querySelectorAll(".mantine-Chip-root, [class*='chip']");
+    assert.lengthOf(chips, 0, `no chip (${where}): ${[...chips].map((p) => p.textContent).join(", ")}`);
 }
 
 /**

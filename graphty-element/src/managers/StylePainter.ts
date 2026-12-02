@@ -17,7 +17,7 @@ import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
-import { isFlatShape, isPatternedBorder } from "../meshes/shapeOutlines";
+import { drawnAgainstBox, isFlatShape, isPatternedBorder } from "../meshes/shapeOutlines";
 import type { ModelDefaults } from "../session/assets/AssetsApi";
 import {
     asColorValue,
@@ -91,12 +91,22 @@ export type { NodeSizeSpace } from "../config/NodeStyle";
 /**
  * The shape options a batch draws: everything else about a shape waits for a wider batch. A z order
  * (`zIndex`, `drawOrder`) is baked into the source's vertices in 2D, which the batch's geometry copy keeps, and so
- * are a round rectangle's corners.
+ * are a node's extents, its rotation, a polygon's corners and a round rectangle's corners (`NodeMesh` builds them into
+ * the source's geometry).
  */
 const BATCHABLE_SHAPE_KEYS: ReadonlySet<string> = new Set([
     "type",
     "size",
     "detail",
+    "width",
+    "height",
+    "depth",
+    "relativeExtents",
+    "planar",
+    "sizeMode",
+    "rotation",
+    "points",
+    "stretchPoints",
     "zIndex",
     "drawOrder",
     "sizeSpace",
@@ -158,6 +168,8 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
         set(style).every((key) => BATCHABLE_STYLE_KEYS.has(key)) &&
         batchableBorder(style) &&
         set(style.shape).every((key) => BATCHABLE_SHAPE_KEYS.has(key)) &&
+        // a polygon drawn against its box (`-1+24` corners) ends its edges at that box, which only a `Node` measures
+        !(style.shape?.type === "polygon" && drawnAgainstBox(style.shape.points)) &&
         set(style.effect).every((key) => BATCHABLE_EFFECT_KEYS.has(key)) &&
         set(style.texture).every((key) => key === "color" || key === "image")
     );

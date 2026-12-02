@@ -4,6 +4,7 @@ import { inspector, ready3D, REST, SKY, everything, setNumber } from "./adv.js";
 
 export default {
     id: "advanced-background-light",
+    forceOnCamera: false, // the file is a picture, not graph data (lib/cut-rules.mjs)
     chapter: 9,
     caption: "Add a background and studio lighting",
     dataset: "Les Miserables",

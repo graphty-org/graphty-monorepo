@@ -4,7 +4,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { bigNameFade, CHAPTER_FLOOR, nameHoldSeconds, numberNames, readingSeconds } from "./chapters.mjs";
+import {
+    bigNameFade,
+    CHAPTER_FLOOR,
+    fasterThanFilmed,
+    nameHoldSeconds,
+    numberNames,
+    readingSeconds,
+} from "./chapters.mjs";
 
 const CUTS = join(import.meta.dirname, "../cuts");
 const cuts = readdirSync(CUTS)
@@ -63,4 +70,81 @@ test("the openings sell understanding, not the shape of a network", () => {
     const titles = JSON.stringify(intro.sections.flatMap((s) => s.items.filter((i) => i.card === "title")));
     for (const text of [caption, titles]) assert.doesNotMatch(text, /shape/i, text);
     assert.match(titles, /hiding/);
+});
+
+test("the main video follows the owner's chapter outline (2026-11-26), with no developer, privacy or accessibility chapter", () => {
+    const main = cuts.find((c) => c.file === "main-chapters.json");
+    const chapters = main.sections.filter((s) => s.name);
+    assert.deepEqual(
+        chapters.map((s) => s.name.title),
+        [
+            "The basics",
+            "Style by your data",
+            "Arrange your network",
+            "Analyze",
+            "Present and share",
+            "Big graphs",
+            "Data sources",
+            "Data management",
+            "Ask AI",
+            "Keyboard and camera",
+            "Styles and recipes",
+            "Advanced styling",
+            "Maps and globes",
+            "VR and AR",
+        ],
+    );
+    const clips = (title) => chapters.find((s) => s.name.title === title).items.map((i) => i.clip);
+    const has = (title, ids) => {
+        for (const id of ids) assert.ok(clips(title).includes(id), `"${title}" lacks ${id}`);
+    };
+    has("The basics", ["basics-toolbar", "basics-save"]);
+    has("Data sources", ["spreadsheet", "data-filter", "combine-data"]);
+    has("Data management", ["data-table", "data-inspector", "data-clean-up"]);
+    has("Keyboard and camera", ["hotkeys-fly", "hotkeys-save-camera"]);
+    has("Styles and recipes", ["styles-save", "styles-recipes"]);
+    has("Advanced styling", ["advanced-own-model", "advanced-shader-gallery"]);
+    has("VR and AR", ["ar-vr"]);
+    for (const s of main.sections)
+        assert.doesNotMatch(`${s.marker} ${s.name?.title ?? ""}`, /develop|privacy|accessib/i);
+    // the takes the outline added are real clips
+    for (const id of ["basics-toolbar", "styles-save", "styles-drop", "styles-recipes", "ar-vr"])
+        assert.ok(clipOf(id), `no clip ${id}`);
+});
+
+test("the main demo is shortened by cutting footage, never by speeding a shot up (owner, 2026-11-26)", () => {
+    const main = cuts.find((c) => c.file === "main-chapters.json");
+    assert.equal(main.realTime, true, "the main cut must be realTime, so assemble.mjs refuses a sped-up shot");
+    assert.ok(
+        main.maxSeconds > 0 && main.maxSeconds <= 270,
+        "the main cut needs a maxSeconds that keeps intro + main under 5 min",
+    );
+    assert.deepEqual(fasterThanFilmed(main.sections), []);
+    // every realTime cut, whatever its name
+    for (const cut of cuts.filter((c) => c.realTime)) assert.deepEqual(fasterThanFilmed(cut.sections), [], cut.file);
+});
+
+test("any stretch above 1x counts as speeding up, even when the ramp lands at 1x", () => {
+    const one = (item) => fasterThanFilmed([{ items: [{ clip: "c", ...item }] }]);
+    assert.deepEqual(
+        one({
+            ramp: [
+                [0, 5],
+                [10, 1],
+            ],
+        }),
+        ["c: ramp plays at 5x"],
+    );
+    assert.deepEqual(one({ speed: 2 }), ['c: "speed: 2"']);
+    assert.deepEqual(
+        one({
+            ramp: [
+                [0, 1],
+                [3, 0.5],
+            ],
+            drop: [4, 8],
+        }),
+        [],
+    );
+    assert.deepEqual(one({ speed: 1 }), []);
 });

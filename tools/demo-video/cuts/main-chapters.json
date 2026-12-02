@@ -1,8 +1,10 @@
 {
     "name": "main-chapters",
     "title": "Main video: chapters (no intro)",
-    "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately.",
+    "note": "The 14 chapters of the main demo video, silent, in the owner's outline of 2026-11-26; the intro is joined in front separately. Styles and recipes and VR and AR hold placeholder takes until they are filmed (build with --draft until then).",
     "crossfadeMs": 400,
+    "realTime": true,
+    "maxSeconds": 270,
     "music": null,
     "sections": [
         {
@@ -17,6 +19,11 @@
                     "clip": "basics-open-sample",
                     "at": ["opened", 0.1],
                     "seconds": 4
+                },
+                {
+                    "clip": "basics-toolbar",
+                    "at": ["tour", -1.0],
+                    "seconds": 4.6
                 },
                 {
                     "clip": "basics-circle",
@@ -171,8 +178,7 @@
                 {
                     "clip": "data-algorithms-menu",
                     "at": ["centrality", -0.4],
-                    "seconds": 3,
-                    "speed": 2
+                    "seconds": 3
                 },
                 {
                     "clip": "size-by-importance",
@@ -236,9 +242,12 @@
                     "seconds": 3.5
                 },
                 {
-                    "clip": "fifty-thousand",
-                    "caption": "No big network? Generate 50,000 nodes",
-                    "seconds": 3
+                    "clip": "gpu-resolve",
+                    "ramp": [
+                        [["layout started", -0.3], 0.5],
+                        [["layout started", 2], 1]
+                    ],
+                    "to": ["settled", 0.5]
                 },
                 {
                     "clip": "fade-long-edges",
@@ -248,11 +257,11 @@
             ]
         },
         {
-            "marker": "Your data",
+            "marker": "Data sources",
             "name": {
                 "number": 7,
-                "title": "Your data",
-                "subtitle": "Open, clean, filter and export"
+                "title": "Data sources",
+                "subtitle": "Load, filter and join your data"
             },
             "items": [
                 {
@@ -278,6 +287,26 @@
                     "seconds": 3.5
                 },
                 {
+                    "clip": "data-filter",
+                    "at": ["filtered", -2],
+                    "seconds": 3.2
+                },
+                {
+                    "clip": "combine-data",
+                    "caption": "Join a second file to your nodes",
+                    "seconds": 3.5
+                }
+            ]
+        },
+        {
+            "marker": "Data management",
+            "name": {
+                "number": 8,
+                "title": "Data management",
+                "subtitle": "Table, inspector, clean-up and export"
+            },
+            "items": [
+                {
                     "clip": "data-table",
                     "at": ["sorted", -1.6],
                     "seconds": 3
@@ -293,16 +322,6 @@
                     "seconds": 3.2
                 },
                 {
-                    "clip": "data-filter",
-                    "at": ["filtered", -2],
-                    "seconds": 3.2
-                },
-                {
-                    "clip": "combine-data",
-                    "caption": "Join a second file to your nodes",
-                    "seconds": 3.5
-                },
-                {
                     "clip": "back-to-gephi",
                     "at": ["exported", -1.5],
                     "seconds": 2.5,
@@ -311,11 +330,102 @@
             ]
         },
         {
-            "marker": "Make it look your way",
+            "marker": "Ask AI",
             "name": {
-                "number": 8,
-                "title": "Make it look your way",
-                "subtitle": "Make it stand out for a talk"
+                "number": 9,
+                "title": "Ask AI",
+                "subtitle": "Change the graph by asking in words"
+            },
+            "items": [
+                {
+                    "clip": "advanced-ask",
+                    "at": ["sent", -0.8],
+                    "seconds": 4.4,
+                    "dropMarks": ["sent", 0.5, "answered", -0.5]
+                },
+                {
+                    "clip": "advanced-ask-selected",
+                    "at": ["sent", -0.8],
+                    "seconds": 4.5,
+                    "dropMarks": ["sent", 0.5, "answered", -0.5]
+                },
+                {
+                    "clip": "advanced-say-and-point",
+                    "drop": [4.6, 7.8],
+                    "dropMarks": ["heard", 0.8, "path", -0.8],
+                    "from": 3.4,
+                    "to": ["path", 1]
+                }
+            ]
+        },
+        {
+            "marker": "Keyboard and camera",
+            "name": {
+                "number": 10,
+                "title": "Keyboard and camera",
+                "subtitle": "Move faster with keys and saved views"
+            },
+            "items": [
+                {
+                    "clip": "hotkeys-shortcuts",
+                    "at": ["dialog", -0.9],
+                    "seconds": 2.6
+                },
+                {
+                    "clip": "hotkeys-fly",
+                    "from": 0.6,
+                    "seconds": 3
+                },
+                {
+                    "clip": "hotkeys-fit-frame",
+                    "at": ["fit", -1.4],
+                    "seconds": 4
+                },
+                {
+                    "clip": "hotkeys-save-camera",
+                    "at": ["saved", -1],
+                    "seconds": 5,
+                    "dropMarks": ["saved", 0.3, "keyed", 0]
+                },
+                {
+                    "clip": "hotkeys-neighbors",
+                    "at": ["neighbors", -2],
+                    "seconds": 3
+                },
+                {
+                    "clip": "hotkeys-auto-rotate",
+                    "at": ["turning", -1.7],
+                    "seconds": 2.6
+                }
+            ]
+        },
+        {
+            "marker": "Styles and recipes",
+            "name": {
+                "number": 11,
+                "title": "Styles and recipes",
+                "subtitle": "Save your styles and steps, reuse them"
+            },
+            "items": [
+                {
+                    "clip": "styles-save",
+                    "at": ["saved", -1.8],
+                    "seconds": 3
+                },
+                {
+                    "clip": "styles-drop"
+                },
+                {
+                    "clip": "styles-recipes"
+                }
+            ]
+        },
+        {
+            "marker": "Advanced styling",
+            "name": {
+                "number": 12,
+                "title": "Advanced styling",
+                "subtitle": "Load shaders and your own models"
             },
             "items": [
                 {
@@ -346,48 +456,21 @@
             ]
         },
         {
-            "marker": "Ask AI",
-            "name": {
-                "number": 9,
-                "title": "Ask AI",
-                "subtitle": "Change the graph by asking in words"
-            },
-            "items": [
-                {
-                    "clip": "advanced-ask",
-                    "at": ["sent", -0.8],
-                    "seconds": 4.4,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5]
-                },
-                {
-                    "clip": "advanced-ask-selected",
-                    "at": ["sent", -0.8],
-                    "seconds": 4.5,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5]
-                },
-                {
-                    "clip": "advanced-say-and-point",
-                    "dropMarks": ["heard", 0.8, "path", -0.8],
-                    "ramp": [
-                        [0.6, 2.5],
-                        [6.4, 2]
-                    ],
-                    "to": ["path", 1]
-                }
-            ]
-        },
-        {
             "marker": "Maps and globes",
             "name": {
-                "number": 10,
+                "number": 13,
                 "title": "Maps and globes",
                 "subtitle": "Put nodes where they are in the world"
             },
             "items": [
                 {
                     "clip": "assign-location",
-                    "at": ["location set", -1.5],
-                    "seconds": 2.5
+                    "to": ["location set", 1]
+                },
+                {
+                    "clip": "money-map",
+                    "from": 1.3,
+                    "to": ["landed", 1.5]
                 },
                 {
                     "clip": "data-place-names",
@@ -415,44 +498,15 @@
             ]
         },
         {
-            "marker": "Keyboard and camera",
+            "marker": "VR and AR",
             "name": {
-                "number": 11,
-                "title": "Keyboard and camera",
-                "subtitle": "Move faster with keys and saved views"
+                "number": 14,
+                "title": "VR and AR",
+                "subtitle": "Put it on your desk, or step inside"
             },
             "items": [
                 {
-                    "clip": "hotkeys-shortcuts",
-                    "at": ["dialog", -0.9],
-                    "seconds": 2.6
-                },
-                {
-                    "clip": "hotkeys-fly",
-                    "from": 0.6,
-                    "seconds": 3,
-                    "speed": 2
-                },
-                {
-                    "clip": "hotkeys-fit-frame",
-                    "at": ["fit", -1.4],
-                    "seconds": 4
-                },
-                {
-                    "clip": "hotkeys-save-camera",
-                    "at": ["saved", -1],
-                    "seconds": 5,
-                    "dropMarks": ["saved", 0.3, "keyed", 0]
-                },
-                {
-                    "clip": "hotkeys-neighbors",
-                    "at": ["neighbors", -2],
-                    "seconds": 3
-                },
-                {
-                    "clip": "hotkeys-auto-rotate",
-                    "at": ["turning", -1.7],
-                    "seconds": 2.6
+                    "clip": "ar-vr"
                 }
             ]
         },

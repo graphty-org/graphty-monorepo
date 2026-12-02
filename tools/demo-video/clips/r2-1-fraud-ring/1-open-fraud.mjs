@@ -4,6 +4,7 @@ import { BANK, BANK_CLIP, BANK_FOLDER } from "./bank.js";
 
 export default {
     id: "open-fraud",
+    forceOnCamera: "fraud-network.json", // the bank's network settles on camera (lib/cut-rules.mjs)
     ...BANK_CLIP,
     // cosmograph off: with it on, the file opens as a ball of giant spheres that re-lays (app-defects.md)
     featuresOff: ["file-styles", "cosmograph"],
@@ -15,6 +16,7 @@ export default {
     async run(h) {
         const { page } = h;
         await h.openFile(page.getByRole("button", { name: /^Open a file/ }), h.file(BANK), BANK_FOLDER);
+        h.mark("file chosen"); // the bank's force layout starts right after: a cut that ends here leaves it to settle-2d
         await h.waitFor(page.getByRole("treeitem", { name: /^Everything, .*\b623 nodes\b/ }));
         h.mark("network drawn");
         await h.move({ x: 1560, y: 900, width: 80, height: 60 }); // the hand steps off the drawing

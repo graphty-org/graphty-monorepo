@@ -1,5 +1,5 @@
 /**
- * @file A label that hangs into a neighbouring node and an arrowhead: hidden behind them by
+ * @file A label that hangs into a neighboring node and an arrowhead: hidden behind them by
  * default, whole over them with `onTop`.
  *
  * THE BEHAVIOR. A label is a flat plane in the 3D scene. By default it is depth-tested like the
@@ -8,7 +8,7 @@
  * behavior of the scene and it stays the default. A style that wants every label whole sets
  * `labelStyle.onTop`, which draws the label after the graph with the depth cleared.
  *
- * WHAT IS MEASURED. A labeled node's label has an opaque green panel. A neighbouring node in pure
+ * WHAT IS MEASURED. A labeled node's label has an opaque green panel. A neighboring node in pure
  * blue and an arrowhead in pure red stand between that label and the camera, both inside the
  * label's screen rectangle. Inside that rectangle, the blue and red pixels are counted: with
  * `onTop` there are none, and by default both show through, cutting the label.
@@ -22,9 +22,9 @@ import { styleEveryEdge, styleEveryNode } from "../helpers/testSetup";
 
 /**
  * The labeled node sits below the middle so its label, attached above it, is near y = 0. The
- * neighbour sits at y = 0, nearer the camera (the default camera looks along +z from the -z side),
+ * neighbor sits at y = 0, nearer the camera (the default camera looks along +z from the -z side),
  * in the label's left half. An edge comes up to it from below, so its arrowhead stands just under
- * the neighbour, also in front of the label.
+ * the neighbor, also in front of the label.
  */
 const NODES = [
     { id: "alpha", position: { x: 0, y: -2, z: 0 } },
@@ -35,10 +35,10 @@ const NODES = [
 /** The edge whose arrowhead hangs into the label. */
 const EDGES = [{ src: "gamma", dst: "beta" }];
 
-/** The label's panel: opaque green, so blue or red inside it can only be the neighbour or the arrowhead. */
+/** The label's panel: opaque green, so blue or red inside it can only be the neighbor or the arrowhead. */
 const LABEL_STYLE = { sizePx: 120, background: "#10B981", color: "#FFFFFF" };
 
-/** Long enough that the label is wider than the neighbour and the arrowhead together. */
+/** Long enough that the label is wider than the neighbor and the arrowhead together. */
 const WORDS = "WWWWW";
 
 /** How wide the canvas the graph is drawn on is. */
@@ -50,7 +50,7 @@ const HEIGHT = 480;
 /** How many pixels in from the label's projected edge to start counting, past antialiasing and rounded corners. */
 const INSET = 6;
 
-describe("a label that hangs into a neighbouring node and an arrowhead", () => {
+describe("a label that hangs into a neighboring node and an arrowhead", () => {
     let container: HTMLElement;
     let graph: Graph;
 
@@ -66,10 +66,10 @@ describe("a label that hangs into a neighbouring node and an arrowhead", () => {
         await graph.addEdges(EDGES);
         await graph.setLayout("fixed", { dim: 3 });
         await operationQueueOf(graph).waitForCompletion();
-        // Gray nodes and a magenta line: neither passes for the neighbour's blue or the arrowhead's red.
+        // Gray nodes and a magenta line: neither passes for the neighbor's blue or the arrowhead's red.
         await styleEveryNode(graph, { "node.color": "#808080" });
         await graph.getSession().styles.add({
-            name: "the neighbour",
+            name: "the neighbor",
             selector: { match: "ids", nodes: ["beta"] },
             set: { "node.color": "#0000FF" },
         });
@@ -108,7 +108,7 @@ describe("a label that hangs into a neighbouring node and an arrowhead", () => {
     }
 
     /**
-     * Label alpha, draw the frame and count the neighbour's and the arrowhead's pixels inside the label.
+     * Label alpha, draw the frame and count the neighbor's and the arrowhead's pixels inside the label.
      * @param onTop - Whether the label's style sets `onTop`.
      * @returns The blue and red pixels inside the label's rectangle, and the label's green ones.
      */
@@ -140,7 +140,7 @@ describe("a label that hangs into a neighbouring node and an arrowhead", () => {
         const beta = projected(new Vector3(-0.6, 0.3, -2));
         assert.isTrue(
             beta.x > left && beta.x < right && beta.y > bottom && beta.y < top,
-            `the neighbour at ${String(beta.x)},${String(beta.y)} is not inside the label's rectangle ` +
+            `the neighbor at ${String(beta.x)},${String(beta.y)} is not inside the label's rectangle ` +
                 `${String(left)}..${String(right)} x ${String(bottom)}..${String(top)}, so this fixture no longer ` +
                 "puts it in front of the label",
         );
@@ -163,7 +163,7 @@ describe("a label that hangs into a neighbouring node and an arrowhead", () => {
         return counts;
     }
 
-    // The default: the label is depth-tested against the graph, so the nearer neighbour and the
+    // The default: the label is depth-tested against the graph, so the nearer neighbor and the
     // arrowhead hide the parts of it behind them.
     it("hides the parts of a label behind a nearer node and arrowhead by default", async () => {
         const { blue, red, green } = await graphInsideLabel(false);

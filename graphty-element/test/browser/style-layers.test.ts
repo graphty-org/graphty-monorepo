@@ -243,47 +243,49 @@ describe("a layer over a real loaded graph", () => {
     });
 });
 
-describe("the element's own layers, on a rendered graph", () => {
-    it("are at the bottom of the stack and marked as the element's", () => {
+describe("a new project's default look, on a rendered graph", () => {
+    it("is one ordinary row at the bottom of the stack, a part for edges and one for nodes", () => {
         const stack = session.styles.list();
 
         assert.strictEqual(stack.length, 2, "one for nodes, one for edges");
         assert.deepStrictEqual(
             stack.map((layer) => layer.target),
-            ["node", "edge"],
+            ["edge", "node"],
         );
+        assert.lengthOf(session.styles.tree(), 1, "one row");
 
         for (const layer of stack) {
-            assert.deepStrictEqual(layer.source, { by: "element", reason: "default" });
-            assert.isTrue(layer.locked);
+            assert.deepStrictEqual(layer.source, { by: "user" });
+            assert.isFalse(layer.locked);
         }
     });
 
-    it("refuse to be removed, edited or moved, and the stack is unchanged by the refusal", async () => {
-        const [base] = session.styles.list();
+    it("is edited like any row, and undo puts it back", async () => {
+        const [row] = session.styles.tree();
 
-        assert.isDefined(base);
-        assert.strictEqual(await codeOf(() => session.styles.remove(base.id)), "E_PROTECTED");
-        assert.strictEqual(await codeOf(() => session.styles.update(base.id, { name: "Mine now" })), "E_PROTECTED");
-        assert.strictEqual(await codeOf(() => session.styles.move(base.id, null)), "E_PROTECTED");
-        assert.strictEqual(session.styles.list().length, 2);
+        assert.isDefined(row);
+        await session.styles.renameRow(row.id, "Mine now");
+        assert.strictEqual(session.styles.tree()[0]?.name, "Mine now");
+        await session.undo();
+        assert.strictEqual(session.styles.tree()[0]?.name, "Everything");
     });
 
-    it("are never swept away by a source sweep that names everything", async () => {
+    it("is swept away like any layer by a source sweep that names everything", async () => {
         await session.styles.add(typeLayer("host"));
 
         const swept = await session.styles.removeBySource(() => true);
 
-        assert.strictEqual(swept.length, 1, "the consumer's layer went, the element's stayed");
-        assert.strictEqual(session.styles.list().length, 2);
+        assert.strictEqual(swept.length, 3, "the consumer's layer and the default look's two parts");
+        assert.strictEqual(session.styles.list().length, 0);
     });
 
-    it("are not in a document a consumer saves", async () => {
+    it("is in a document a consumer saves, which says it holds the whole look", async () => {
         await session.styles.add(typeLayer("host"));
 
         const saved = session.styles.toDocument();
 
-        assert.strictEqual(saved.layers.length, 1, "what a document holds is what somebody chose");
+        assert.strictEqual(saved.layers.length, 3, "the default look's two parts and the consumer's layer");
+        assert.isTrue(saved.defaultLookInLayers);
     });
 });
 
@@ -626,13 +628,13 @@ describe("a stack that outlives its dataset", () => {
         assert.strictEqual(painted().nodes, 0);
     });
 
-    it("keeps refusing to give up the element's own layers across the boundary", async () => {
+    it("keeps the default look, an ordinary row, across the boundary", async () => {
         await reload();
 
         const stack = session.styles.list();
 
         assert.strictEqual(stack.length, 2);
-        assert.isTrue(stack.every((layer) => layer.locked));
+        assert.isTrue(stack.every((layer) => !layer.locked));
     });
 });
 

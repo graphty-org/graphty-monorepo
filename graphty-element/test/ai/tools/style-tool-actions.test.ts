@@ -153,6 +153,30 @@ describe("layers in the stack", () => {
         assert.deepStrictEqual(ownLayers(session), ["Small clients", "Big servers", "Reds", "Wide"]);
     });
 
+    it("adds at the bottom of what the reader painted, above a new project's default look", async () => {
+        const session = await assistantSession();
+        const assistant = new ScriptedAssistant(session);
+        await assistant.say("add", [
+            {
+                tool: "style",
+                args: {
+                    action: "add",
+                    where: "all",
+                    values: { "node.color": "red" },
+                    name: "Reds",
+                    position: "bottom",
+                },
+            },
+        ]);
+        const [result] = assistant.lastResults();
+        assert.strictEqual(result.code, "style.add-layer", JSON.stringify(result));
+        assert.deepStrictEqual(
+            session.styles.tree().map((row) => row.name),
+            ["Everything", "Reds"],
+            "the default look stays the floor",
+        );
+    });
+
     it("updates by merging values, removing a channel set to null, renaming, rescoping and hiding", async () => {
         const { session, call } = await styleAssistant();
         await call({ action: "add", where: "all", values: { node: { color: "red", size: 2 } }, name: "Reds" });

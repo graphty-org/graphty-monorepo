@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import type { Channel, LayerSource, LayerSpec, Selector, StaticStyle } from "../../../catalog/types";
 import type { ChannelDescriptor } from "../../../session/styles/channels";
+import { floorLayerIds } from "../../../session/styles/defaultLook";
 import type { Layer } from "../../../session/styles/Layer";
 import type { TransactionScope } from "../../../session/types";
 import { styleEffects } from "../effects";
@@ -322,21 +323,31 @@ function validate(tx: TransactionScope, spec: LayerSpec): JsonObject {
  * Where a call puts a layer.
  * @param tx - The session.
  * @param args - The call.
+ * @param moving - The layer being moved, which is read as already out of the stack.
  * @returns The position, or undefined for the top.
  */
 function positionOf(
     tx: TransactionScope,
     args: Record<string, unknown>,
+    moving?: string,
 ): { above?: string; below?: string } | undefined {
     const position = args.position as string | undefined;
     if (position === undefined || position === "top") {
         return undefined;
     }
 
-    const layers = tx.styles.list();
     if (position === "bottom") {
-        const lowest = layers.find((layer) => layer.source.by !== "element");
-        return lowest === undefined ? undefined : { below: lowest.id };
+        // The bottom of what the reader painted: directly above the floor (the bottom row that
+        // selects everything, the base look), which would otherwise cover the layer.
+        const layers = tx.styles.list().filter((layer) => layer.id !== moving);
+        const floor = floorLayerIds(layers);
+        const lowest = layers.find((layer) => !floor.has(layer.id));
+        if (lowest !== undefined) {
+            return { below: lowest.id };
+        }
+
+        const top = layers.at(-1);
+        return top === undefined ? undefined : { above: top.id };
     }
 
     const relative = layerOf(tx, args.relativeTo);
@@ -646,7 +657,7 @@ async function encodeLayer(tx: TransactionScope, spec: LayerSpec): Promise<Layer
 }
 
 /** The channels `values` lists by name and type; every other channel is still taken (catalog search). */
-const LISTED_CHANNELS: readonly Channel[] = ["node.color", "node.size", "edge.color", "edge.width"];
+const LISTED_CHANNELS: ReadonlySet<Channel> = new Set(["node.color", "node.size", "edge.color", "edge.width"]);
 
 /**
  * The `values` field: channel to value, with the common channels listed by type, so a model sees
@@ -658,7 +669,7 @@ const LISTED_CHANNELS: readonly Channel[] = ["node.color", "node.size", "edge.co
 function valuesField(channels: readonly ChannelDescriptor[]): z.ZodType {
     const listed = Object.fromEntries(
         channels
-            .filter((descriptor) => LISTED_CHANNELS.includes(descriptor.channel))
+            .filter((descriptor) => LISTED_CHANNELS.has(descriptor.channel))
             .map((descriptor) => [
                 descriptor.channel,
                 (descriptor.accepts === "number" ? z.number() : z.string()).nullable().optional(),
@@ -818,7 +829,7 @@ export function styleTool(catalog: CatalogView): ToolDefinition {
             reaches: [{ door: "StylesApi.move" }, { op: "style.patch" }],
             run: async ({ tx }, args) => {
                 const target = layerOf(tx, args.layer);
-                const where = positionOf(tx, { ...args, position: args.position ?? "top" });
+                const where = positionOf(tx, { ...args, position: args.position ?? "top" }, target.id);
                 const layers = tx.styles.list();
                 let before: string | null = null;
                 if (where?.below !== undefined) {
@@ -830,7 +841,8 @@ export function styleTool(catalog: CatalogView): ToolDefinition {
 
                 // Below itself is where the layer already is (the bottom it holds, or right above
                 // the layer it already sits on): nothing to move, which the stack would refuse.
-                if (before === target.id) {
+                const after = layers[layers.findIndex((each) => each.id === target.id) + 1]?.id ?? null;
+                if (before === target.id || before === after) {
                     return ok(undefined, { layer: target.id, moved: false });
                 }
 

@@ -61,6 +61,12 @@
     animation: ws-long-work-in 150ms ease-out 500ms both;
 }
 
+/* A change of layout that is not animated is often done within 0.5 s: its card shows from the first
+   frame, so the reader sees a bar for every one. */
+.ws-long-work-now > .ws-state-card {
+    animation: none;
+}
+
 @keyframes ws-long-work-in {
     from {
         opacity: 0;

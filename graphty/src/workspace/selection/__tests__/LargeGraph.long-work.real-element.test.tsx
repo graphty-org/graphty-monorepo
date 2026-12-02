@@ -26,11 +26,24 @@ describe("long work on a large graph", () => {
         assert.isAtLeast(nodeCount + edgeCount, 50_000, "the graph is large enough to be long work");
         assert.strictEqual(session.layout.dimension, "3d");
 
+        const element = document.querySelector("graphty-element");
+        assert.isNotNull(element);
         const reports: string[] = [];
+        // The first frame the page presents after the element reports the switch: whether the card
+        // was in it, and which view the canvas still drew. The element waits out that frame before the
+        // switch holds the main thread, so the reader sees the card while the old view stands.
+        let frameAfterStart: string | undefined;
         session.on("progress:changed", (change: ProgressChange) => {
-            if (change.task === "dimension") {
-                reports.push(change.phase === "end" ? `end:${change.outcome}` : change.phase);
+            if (change.task !== "dimension") {
+                return;
             }
+            if (reports.length === 0) {
+                requestAnimationFrame(() => {
+                    const card = document.querySelector(".ws-long-work") !== null;
+                    frameAfterStart = `card:${card}|view:${element.getCameraState().mode ?? "none"}`;
+                });
+            }
+            reports.push(change.phase === "end" ? `end:${change.outcome}` : change.phase);
         });
         // What the reader sees on each change of the page: the card's title and its bar.
         const seen: string[] = [];
@@ -61,6 +74,7 @@ describe("long work on a large graph", () => {
         observer.disconnect();
 
         assert.strictEqual(session.layout.dimension, "2d");
+        assert.strictEqual(frameAfterStart, "card:true|view:3d", "a frame showed the card before the switch ran");
         assert.include(seen, "Switching to 2D|bar:true", "the card and its bar were on the page");
         assert.strictEqual(seen.at(-1), "none", "the card left once the switch was drawn");
     });

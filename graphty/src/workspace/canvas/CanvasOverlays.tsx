@@ -211,39 +211,60 @@ const LONG_WORK_TITLES: Readonly<Record<"dimension" | "layout", (session: GraphS
 
 /** Long work under way: what the card says, and how far along it is (null: not known). */
 interface LongWork {
+    /** The task the report is about: `"dimension"`, `"layout"`, or `"run:<id>"` for one analysis run. */
+    readonly key: string;
     readonly title: string;
     readonly fraction: number | null;
+    /**
+     * Shown from the first frame, not faded in: a change of layout that is not animated ends on its
+     * first frame, often within 0.5 s, and the reader is owed a bar for it all the same.
+     */
+    readonly now: boolean;
 }
 
 /**
  * The 2D/3D switch, change of layout or analysis run the element reports while it runs, or null.
  * The element sends a switch's start a frame before the work, which may hold the main thread until
- * it ends, so the card mounts on the start and its CSS fades it in after 0.5 s: work done sooner
- * never shows it, and work that may pass 1.5 s shows it for at least the last second.
+ * it ends, so the card mounts on the start. A switch's card is faded in by CSS after 0.5 s: work done
+ * sooner never shows it, and work that may pass 1.5 s shows it for at least the last second. A change
+ * of layout's card shows at once. Each task's end clears only its own card; while several run, the
+ * last one started shows.
  * @param session - the element's session, or null.
  * @returns the work, or null.
  */
 function useLongWork(session: GraphSession | null): LongWork | null {
     // on reload: fresh: in flight: the element's work under way, which a reload does not carry
-    const [work, setWork] = useState<LongWork | null>(null);
+    const [works, setWorks] = useState<readonly LongWork[]>([]);
     useEffect(() => {
-        setWork(null);
+        setWorks([]);
         if (session === null) {
             return undefined;
         }
         return session.on("progress:changed", (change) => {
             const { task, phase, fraction } = change;
-            if (phase === "end" && task !== "load" && task !== "prepare" && task !== "asset") {
-                setWork(null);
-            } else if (task === "dimension" || task === "layout") {
-                setWork({ title: LONG_WORK_TITLES[task](session), fraction: null });
+            let work: LongWork | null = null;
+            if (task === "dimension" || task === "layout") {
+                work = { key: task, title: LONG_WORK_TITLES[task](session), fraction: null, now: task === "layout" };
             } else if (task === "run" && change.run !== undefined) {
                 const run = session.runs.get(change.run);
-                setWork(run === undefined ? null : { title: `Running ${runName(session, run)}`, fraction });
+                const title = run === undefined ? "" : `Running ${runName(session, run)}`;
+                work = { key: `run:${change.run}`, title, fraction, now: false };
             }
+            if (work === null) {
+                return;
+            }
+            const { key } = work;
+            const shown = phase === "end" || work.title === "" ? null : work;
+            setWorks((current) => {
+                const at = current.findIndex((each) => each.key === key);
+                if (shown === null) {
+                    return at === -1 ? current : current.filter((each) => each.key !== key);
+                }
+                return at === -1 ? [...current, shown] : current.map((each, i) => (i === at ? shown : each));
+            });
         });
     }, [session]);
-    return work;
+    return works.at(-1) ?? null;
 }
 
 /**
@@ -448,7 +469,7 @@ export function CanvasOverlays(): React.JSX.Element | null {
         );
     } else if (longWork !== null) {
         card = (
-            <div className="ws-long-work">
+            <div className={longWork.now ? "ws-long-work ws-long-work-now" : "ws-long-work"}>
                 <StateCard icon={<GLYPHS.loading size={20} />} title={longWork.title} progress={longWork.fraction} />
             </div>
         );

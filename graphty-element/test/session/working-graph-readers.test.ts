@@ -458,6 +458,67 @@ describe("a Top-N style rule", () => {
     });
 });
 
+describe("a style binding's automatic scale", () => {
+    /**
+     * A session with a layer coloring every node by `data.seen`, and only the hosts shown.
+     * @param working - Whether the session reads the working graph.
+     * @returns The harness and the layer's id.
+     */
+    async function bySeen(working: boolean): Promise<{ harness: Harness; id: string }> {
+        const harness = harnessOf(working);
+        const layer = await harness.session.styles.add({
+            name: "By seen",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.color": { by: "data.seen", scale: "linear" } },
+        });
+        await harness.session.visibility.set(HOSTS);
+        await harness.session.styles.settled();
+        return { harness, id: layer.id };
+    }
+
+    /**
+     * The domain the legend reads from the binding the repaint prepared.
+     * @param harness - The session.
+     * @param id - The layer.
+     * @returns The domain's two ends.
+     */
+    const domainOf = (harness: Harness, id: string): [number, number] | undefined => {
+        const block = harness.session.styles.legend().find((each) => each.layerId === id);
+        return block?.domain === undefined ? undefined : [block.domain.min, block.domain.max];
+    };
+
+    it("spans only what the filters show by default, and the whole graph again when the filter is cleared", async () => {
+        const { harness, id } = await bySeen(true);
+        const { styles, visibility } = harness.session;
+        // The hosts are seen at 1, 2 and 3; the hidden services at 4 and 5 move no color.
+        assert.deepStrictEqual(domainOf(harness, id), [1, 3], "the painted scale spans what is shown");
+        assert.deepStrictEqual(
+            styles.preview({ by: "data.seen", scale: "linear" }, { channel: "node.color" }).domain,
+            [1, 3],
+            "a preview reads the scale the paint will",
+        );
+        const block = styles.legend().find((each) => each.layerId === id);
+        assert.strictEqual(block?.painted, 3, "the legend counts what it paints among what is shown");
+
+        await visibility.set(null);
+        await styles.settled();
+        assert.deepStrictEqual(domainOf(harness, id), [1, 5], "with nothing hidden it spans the whole graph");
+        harness.session.dispose();
+    });
+
+    it("spans the whole graph with the option off, and follows the switch", async () => {
+        const { harness, id } = await bySeen(false);
+        assert.deepStrictEqual(domainOf(harness, id), [1, 5]);
+        assert.strictEqual(harness.session.styles.legend().find((each) => each.layerId === id)?.painted, 5);
+
+        harness.session.workingGraph = true;
+        await harness.session.styles.settled();
+        assert.deepStrictEqual(domainOf(harness, id), [1, 3], "switched on, it spans what is shown");
+        harness.session.dispose();
+    });
+});
+
 describe("a style layer's categories", () => {
     /**
      * A session with a layer coloring every node by its type, and only the hosts shown.
@@ -481,19 +542,14 @@ describe("a style layer's categories", () => {
         const { harness, id } = await byType(true);
         const { styles } = harness.session;
 
+        // The scale reads only what is shown, so a hidden category is none of its groups.
         assert.deepStrictEqual(
             styles.categories(id, "node.color").map(({ value, count }) => [value, count]),
-            [
-                ["host", 3],
-                ["service", 0],
-            ],
+            [["host", 3]],
         );
         assert.deepStrictEqual(
             styles.groups(id, "data.type").map(({ value, count }) => [value, count]),
-            [
-                ["host", 3],
-                ["service", 0],
-            ],
+            [["host", 3]],
         );
         const block = styles.legend().find((each) => each.layerId === id && each.channel === "node.color");
         assert.deepStrictEqual(

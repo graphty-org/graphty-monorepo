@@ -115,6 +115,23 @@ describe("the graph's Overview", () => {
         assert.isNull(screen.queryByRole("radio", { name: "In" }));
     });
 
+    it("shows the basic statistics in the Overview and the advanced ones in its More statistics pop-over", async () => {
+        const { session: on } = await renderInspector(async (made) => {
+            await made.data.addNodes(["a", "b", "c"].map((id) => ({ id })));
+            await made.data.addEdges([{ source: "a", target: "b" }]);
+        });
+        const overview = screen.getByRole("group", { name: "Overview" });
+        for (const name of ["Nodes", "Edges", "Direction", "Components"]) {
+            within(overview).getByRole("group", { name });
+        }
+        assert.isNull(within(overview).queryByRole("group", { name: "Density" }), "Density is advanced");
+
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
+        const panel = await screen.findByRole("dialog", { name: "More statistics" });
+        assert.equal(statValue(panel, "Density"), formatNumber(on.data.statistics().density));
+        assert.isNotNull(within(panel).getByText("1 node joined to no other node"));
+    });
+
     it("selects the largest component from its row, and counts the nodes joined to nothing", async () => {
         const { session: on } = await renderInspector(async (made) => {
             await made.data.addNodes(["a", "b", "c", "d", "e", "lone"].map((id) => ({ id })));
@@ -128,7 +145,9 @@ describe("the graph's Overview", () => {
         assert.equal(components.count, 3);
         assert.equal(components.largestSize, 3);
         assert.equal(statValue(screen.getByRole("group", { name: "Overview" }), "Components"), "3");
-        assert.isNotNull(screen.getByText("1 node joined to no other node"));
+        assert.isNull(screen.queryByText("1 node joined to no other node"), "an advanced statistic is in the pop-over");
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
+        assert.isNotNull(await screen.findByText("1 node joined to no other node"));
 
         await userEvent.click(page.getByRole("button", { name: /^Largest component/ }));
         await waitFor(() => {

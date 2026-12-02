@@ -32,8 +32,10 @@ import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
 import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
+import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
+import { sceneWrites } from "../render/sceneWrites";
 import type { ElementMask } from "../session/scope/index";
 import type { EdgeAgeFade } from "../session/time/ageFade";
 import type { GraphFraming } from "../session/types";
@@ -906,7 +908,9 @@ export class UpdateManager implements Manager {
         (scene.metadata as GraphSceneMetadata).thawActiveMeshes = () => {
             this.thawActiveMeshes();
         };
-        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.needsZoomToFit || this.forceZoomToFit;
+        // A request still unanswered, not the follow of a moving layout: once the camera has framed the graph, a
+        // label made while the layout runs is uploaded where it is made, as the camera stands close to where it ends.
+        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.forceZoomToFit;
     }
 
     /**
@@ -5076,6 +5080,9 @@ export class UpdateManager implements Manager {
     /** Which meshes were shown last frame ({@link shownMeshesChecksum}), so one shown or hidden unfreezes it. */
     private lastShownMeshes = Number.NaN;
 
+    /** {@link sceneWrites} when {@link lastShownMeshes} was read. */
+    private lastSceneWrites = -1;
+
     /** Set by a freeze that renumbered rows, so the next edge pass writes every pulled line's rows again. */
     private pulledRowsMoved = false;
 
@@ -5576,6 +5583,7 @@ export class UpdateManager implements Manager {
         }
 
         this.lastNodePositions = moved;
+        this.positionWritesSeen.fill(Number.NaN);
     }
 
     /**
@@ -5621,7 +5629,13 @@ export class UpdateManager implements Manager {
      *     every edge is cheaper than finding theirs; false when none did.
      */
     private nodesMoved(): boolean | readonly Node[] {
-        this.positionsUnnoted = false;
+        // AT REST, NO WALK: while no write that can move a node was made since a walk that saw every node, none
+        // moved (`drawnPositionWrites`, issue #10582).
+        const writes = this.nodesAtRest();
+        if (writes === null) {
+            return false;
+        }
+
         const moved: Node[] = [];
         let unseen = false;
         let nodeCount = 0;
@@ -5664,12 +5678,43 @@ export class UpdateManager implements Manager {
             return true;
         }
 
+        this.positionWritesSeen = writes.slice();
+
         if (moved.length === 0) {
             return false;
         }
 
         return moved.length > nodeCount * MOST_MOVED_SHARE ? true : moved;
     }
+
+    /**
+     * Whether no write that can move a node was made since a walk of the nodes that saw every one: then none moved,
+     * and the rows with no Node are noted as a walk would note them.
+     * @returns Null when they are at rest; else the counts now, for the walk to note once it saw every node.
+     */
+    private nodesAtRest(): number[] | null {
+        const writes = drawnPositionWrites(
+            this.dataManager,
+            this.graphContext.getRowTable?.(),
+            this.heldMeshes.keys(),
+            this.positionWritesNow,
+        );
+        const unchanged = !this.positionsUnnoted && sameWrites(writes, this.positionWritesSeen);
+        this.positionsUnnoted = false;
+        if (unchanged) {
+            this.noteUnbuiltRows(false, false);
+            return null;
+        }
+
+        this.positionWritesSeen.fill(Number.NaN);
+        return writes;
+    }
+
+    /** {@link drawnPositionWrites} at the last walk of the nodes that saw every one, or NaN to walk again. */
+    private positionWritesSeen: number[] = [Number.NaN];
+
+    /** {@link drawnPositionWrites} now, reused each frame. */
+    private readonly positionWritesNow: number[] = [];
 
     /**
      * Record which rows with no Node moved since the last walk of the nodes, for {@link nodesMoved}.
@@ -6128,6 +6173,15 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * The nodes whose mesh a consumer read ({@link UpdateManager.holdsMesh}): it can move them with no method of ours.
+     * @returns They.
+     * @internal
+     */
+    nodesWithHeldMeshes(): Iterable<Node> {
+        return this.heldMeshes.keys();
+    }
+
+    /**
      * Before every render, a frame of the loop's or one drawn by hand: the loop's own pass does not
      * run for a frame drawn by hand, and a consumer's change asks for no frame. So a read mesh shown,
      * hidden or moved, or a camera moved while the list is frozen, thaws it here. A frozen list
@@ -6351,8 +6405,13 @@ export class UpdateManager implements Manager {
         // NOR IS A MESH SHOWN OR HIDDEN. A consumer's own mesh in `graph.scene`, hidden with
         // `setEnabled(false)` or `isVisible = false` at rest, stayed in the frozen list and on
         // screen (issue #9923); one shown stayed missing. Babylon tells nobody about either, so
-        // which meshes are shown is read here, as one checksum: a read per mesh, no allocation.
-        const shown = shownMeshesChecksum(scene);
+        // which meshes are shown is read here, as one checksum: a read per mesh, no allocation. Only when a mesh could
+        // have been shown or hidden, though: every such write is counted where Babylon makes it (`sceneWrites`), so a
+        // frame at rest asks no mesh (issue #10582).
+        const writes = sceneWrites.count;
+        const shown =
+            structureChanged || writes !== this.lastSceneWrites ? shownMeshesChecksum(scene) : this.lastShownMeshes;
+        this.lastSceneWrites = writes;
         const shownChanged = shown !== this.lastShownMeshes;
         const shownBefore = this.lastShownMeshes;
 

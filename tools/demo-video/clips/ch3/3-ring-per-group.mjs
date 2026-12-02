@@ -6,7 +6,7 @@ import { base, pickLayout } from "./base.js";
 export default {
     id: "ring-per-group",
     chapter: 3,
-    caption: "Rings by group: each group on a ring of its own.",
+    caption: "Each group on a ring of its own",
     dataset: "Les Miserables",
     async setup(h) {
         await base(h);

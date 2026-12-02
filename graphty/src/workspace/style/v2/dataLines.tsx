@@ -8,7 +8,8 @@ import { ActionIcon, Group } from "@mantine/core";
 import React, { useState } from "react";
 
 import { GLYPHS } from "../../glyphs";
-import { tippedWord } from "../segmentTips";
+import { useInTabStrip } from "../segmentGlyphs";
+import { segmentLabels } from "../segmentTips";
 import { LineFrame } from "./RubricLine";
 
 /**
@@ -78,7 +79,7 @@ export function PopLine({
 }
 
 /**
- * A row of word segments.
+ * A row of grouped buttons: icons, each named by its tooltip, where every option has one (`segmentLabels`).
  * @param props - Component props
  * @param props.label - its name
  * @param props.value - the segment in force
@@ -97,6 +98,11 @@ export function Segments({
     options: readonly (readonly [string, string, string?])[];
     onPick: (value: string) => void;
 }>): React.JSX.Element {
+    // Icons, each named by its tooltip (owner, 2026-11-28: buttons use icons); a tab strip's are words.
+    const labels = segmentLabels(
+        options.map(([, words, disabled]) => ({ name: words, tip: disabled })),
+        useInTabStrip(),
+    );
     return (
         <SegmentedControl
             label={label}
@@ -104,9 +110,9 @@ export function Segments({
             size="xs"
             value={value}
             onChange={onPick}
-            data={options.map(([each, words, disabled]) => ({
+            data={options.map(([each, , disabled], at) => ({
                 value: each,
-                label: tippedWord(words, disabled),
+                label: labels[at],
                 disabled: disabled !== undefined,
             }))}
         />

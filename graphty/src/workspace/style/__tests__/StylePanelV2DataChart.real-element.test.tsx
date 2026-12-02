@@ -13,7 +13,7 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { linkTo, openGroup, openProject, openStyle, sectionOf, settingsName, written } from "./v2Harness";
+import { clickOption, linkTo, openGroup, openProject, openStyle, sectionOf, settingsName, written } from "./v2Harness";
 
 /**
  * The project with expression columns on each node.
@@ -117,18 +117,18 @@ describe("Style panel v2's chart from data", () => {
         await addChart(tab);
         await pickMatching("expr");
         const pop = await openChartSettings(tab);
-        await userEvent.click(within(pop).getByText("Name part"));
+        await clickOption(pop, "Name part");
         await waitFor(() => {
             const spec = written(session, layer, "node.chartData") as { series?: unknown };
             assert.deepEqual(spec.series, { separator: "_" });
         });
         const scale = await openGroup(pop, "Scale");
-        await userEvent.click(within(scale).getByText("Graph"));
+        await clickOption(scale, "Graph");
         await waitFor(() => {
             const spec = written(session, layer, "node.chartData") as { scale?: { share?: string } };
             assert.strictEqual(spec.scale?.share, "graph");
         });
-        await userEvent.click(within(scale).getByText("Rank"));
+        await clickOption(scale, "Rank");
         await waitFor(() => {
             const spec = written(session, layer, "node.chartData") as { scale?: { normalize?: string } };
             assert.strictEqual(spec.scale?.normalize, "rank");

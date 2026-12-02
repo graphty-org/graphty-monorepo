@@ -566,7 +566,52 @@ Added 2026-11-27:
 This replaces the earlier wording that the Advanced "..." opens a new pop-over: "..." opens a menu of the
 thing's groups when it has more than one, and each opens a new pop-over.
 
+Added 2026-11-28:
+
+- "in the advanced icons for strips are two buttons that I can't read because they are text and the button size is
+  very small. add a rule that buttons must use icons."
+- "we MUST show items on different lines where the inheritance configured separately for each option -- e.g. color
+  and opacity must be on separate lines with separate `-` so that they can be modified or removed separately"
+- "when figma does on-hover for drop-downs or text-entry fields, it shows the buttons over the drop-down. research
+  when figma adds a button over an input when a row is selected or hovered." (The finding is "Buttons beside
+  inputs" below.)
+
 ### How they are applied (decisions)
+
+- **Buttons are icons.** Every grouped button, toggle button and action button in the panel, its pop-overs, the link
+  dialog and Graph settings is an icon, named by its tooltip on hover and to a screen reader. A grouped button's icon
+  is its option's own glyph (`OPTION_NAMES`, `LABEL_OPTION_NAMES`), else its word's (`WORD_GLYPHS` in
+  `graphty/src/workspace/style/segmentGlyphs.ts`: one icon per word, the same on every line); an action button is
+  `IconButton` (`IconButtons.tsx`). So the Stripes' Direction (Rows / Columns) and its Band frame (Whole / Rim) are
+  icons, and so is every other grouped-buttons line (Lighting, a size's Mode, a model's Tint, a line's Style and
+  the rest). Still words: a pop-over's tab strip, which keeps the tab rule (all icons when each tab has its own
+  glyph, else all words), a dialog's commit buttons (Done, OK, Cancel), and the entries of a drop-down or a menu,
+  which are not buttons. A shader's own choices, which only the shader names, show words where no word has an icon.
+  The input rules test reports any button on a line that shows words ("Buttons showing words, not icons").
+- **One inheritance a line.** A line holds one setting: what it sets, links and removes, a layer inherits as one.
+  Two numbers on one line (an Offset's X | Y, a Fade's start | end) are one setting: typing either writes both,
+  the other as it is drawn, emptying either unsets both, and the line's one "-" removes both. Two values a layer
+  holds apart are two lines, each with its own link and its own "-": one varies by data, the layer sets one and not
+  the other (as a file may), or one has no value while unset (a node's W and H, each of which keeps the shape's
+  proportions until set). A color and its opacity are two lines: a line's color has its opacity box off, and
+  Opacity is a line of its own. Parts of one item are set and removed with it, so they share its line: a list item's
+  color, share and opacity, a data category's color, and the pairs inside one data entry, Format or Calculate
+  pop-over. The
+  input rules test types the first number of every unset two-number line and reports a line that wrote only one
+  value ("Two settings inherited apart on one line").
+- **Buttons beside inputs (Figma research, 2026-11-28).** Figma (UI3) shows a field's buttons on hover only, never
+  for a selected row or a focused field: an apply-variable icon inside a number field's right edge (corner radius,
+  padding, gap, stroke weight; W, H and gap reach it through the field's chevron menu), and a bound field's or
+  style's detach icon at its right edge. It puts none over a color's hex field (a fill's variable comes from the
+  section's apply-styles button or the swatch), and its eye and "-" sit beside the field. A focused field is a text
+  editor ("=" or Shift-click applies a variable, Backspace detaches a number's). The panel keeps its link and
+  settings buttons in their own slot right after the control, on the same line, as the owner's rule of 2026-11-23
+  says, never over the input: no value is covered and the input never changes width. They show on hover, and also
+  while focus is within the line, while their pop-out is open, on (hover: none) screens, and at rest when the line
+  is calculated, since Figma has no route for touch. A long value or field name ends in an ellipsis before the
+  link; the link is never pushed out of view (a reported Figma bug). Sources: help.figma.com/hc/en-us/articles/
+  15343107263511, 360040316193 and 360041003694; forum.figma.com threads 55868, 58022, 36658 and 86564;
+  figma.com/blog/our-approach-to-designing-ui3.
 
 - **Settings of one view.** A setting graphty-element draws only in the other view (its `drawnWhen` names a view, a
   value's `valueViews`, a label field's `drawnWhen`, a shader's `views`, a graph setting `config.inEffect` answers
@@ -767,9 +812,9 @@ Widths from 2.2. Panel main controls sit on panel lines (96 named, 176 unnamed);
 unnamed. An icon segment needs 28 px; a word segment 7 px a letter plus 16, at least 40. Pick the first rule that
 matches. The input rules above win over this table where they differ.
 
-**Pictured.** An option can be pictured when `GLYPHS` or lucide-react has a glyph of the same meaning, or the option
-is a direction, side, alignment or geometric kind. When every option of a setting can be pictured, icons are
-required, not permitted. One exception: an icon set may end in a single "Auto" word segment.
+**Pictured.** Grouped buttons are icons (Input rules, "Buttons are icons", owner 2026-11-28): each option draws its own
+glyph, else its word's in `WORD_GLYPHS`, with its word as its tooltip; "Auto" is an icon too. Only a pop-over's tab
+strip may be words, when any tab has no glyph of its own.
 
 **Common lines** (E674). No row or line carries a toggle, an icon or a widget the other lines lack: a boolean
 that modifies another line (italic, keep ratio, separate sides) is its own R7 line. Three glyphs are allowed,
@@ -790,7 +835,7 @@ hovered, and shown while focus is within the line, while their pop-out is open, 
 | R5b  | A number with named presets                                                                       | `ComboInput` with the presets as options: mesh detail (Full, Low, or a number); font weight (Regular, Bold, Thin to Black, or 1-1000), a label's and a glyph's one weight control |
 | R7   | A boolean                                                                                         | `Checkbox` with its name, checked as graphty-element draws it when unset                                                                                                          |
 | R7t  | Font style: bold, italic, underline, strikethrough                                                | `ToggleIconButton`s on one line, lucide glyphs, each with a hover tooltip; Bold is the weight's one control (#10950)                                                              |
-| R8   | 2 to 5 exclusive options (fewer than six) fitting the line where they sit                         | `SegmentedControl`, icons when pictured, else words                                                                                                                               |
+| R8   | 2 to 5 exclusive options (fewer than six) fitting the line where they sit                         | `SegmentedControl`, icons (each named by its tooltip)                                                                                                                             |
 | R8f  | The same, fitting only a popover full line (200)                                                  | `SegmentedControl` on an unnamed popover line under its sub-group legend; popovers only                                                                                           |
 | R9   | 6 to 12 options, without pictures                                                                 | `PanelField kind="select"`                                                                                                                                                        |
 | R10  | 6 or more options with pictures (catalog glyphs, or lucide glyphs named in the option-name table) | Existing `ValueListbox`: today's rows and glyphs, one section at a time (section 8), search placeholder "Search"; fewer than 6 pictured options are R8 icon segments              |

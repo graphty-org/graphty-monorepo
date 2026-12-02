@@ -540,7 +540,17 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                 const inputs = (): HTMLInputElement[] =>
                     [...line.querySelectorAll<HTMLInputElement>("input")].filter((each) => each.type !== "hidden");
                 if (place.how === "pair") {
-                    await typeIn(inputs()[1], String(test.value));
+                    // A pair of one setting shares a line; a pair whose values are set apart (one with no value until
+                    // set) is two lines, the second its own (owner, 2026-11-28: one inheritance a line).
+                    const own = root.querySelector<HTMLElement>(`.ws-row[data-line="node.labelStyle.${field}"]`);
+                    const input =
+                        own === null
+                            ? inputs()[1]
+                            : [...own.querySelectorAll<HTMLInputElement>("input")].find(
+                                  (each) => each.type !== "hidden",
+                              );
+                    assert.isDefined(input, `${field}'s field`);
+                    await typeIn(input, String(test.value));
                     return test.value;
                 }
                 if (place.how === "side") {

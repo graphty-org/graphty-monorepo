@@ -15,7 +15,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { linkTo, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import { clickOption, linkTo, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
  * The project with an animals list on each node.
@@ -285,7 +285,7 @@ describe("Style panel v2's data entries", () => {
         await userEvent.hover(more.closest<HTMLElement>(".ws-row") ?? more);
         await userEvent.click(more);
         const entry = await openFrom("animals settings");
-        await userEvent.click(within(entry).getByText("Equal share"));
+        await clickOption(entry, "Equal share");
         await waitFor(() => {
             const spec = written(session, layer, "node.pieData") as { entries: { each?: string }[] };
             assert.strictEqual(spec.entries[0].each, "equal");
@@ -313,7 +313,7 @@ describe("Style panel v2's data entries", () => {
             assert.deepEqual(spec.categories, { dog: { label: "Dogs" } });
         });
         // No values is a line of Colors, not a group of one line.
-        await userEvent.click(within(colors).getByText("Ring"));
+        await clickOption(colors, "Ring");
         await waitFor(() => {
             assert.strictEqual((written(session, layer, "node.pieData") as { empty?: string }).empty, "ring");
         });

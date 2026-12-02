@@ -21,7 +21,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
-import { openGroup, pickKind, picture, pixelsApart, popoverLine, sectionOf, written } from "./v2Harness";
+import { clickOption, openGroup, pickKind, picture, pixelsApart, popoverLine, sectionOf, written } from "./v2Harness";
 
 /**
  * Opens three nodes, two edges and a layer "Links" over every edge that sets only its color, on
@@ -269,7 +269,9 @@ describe("Style panel v2's edge things", () => {
         await waitFor(() => {
             assert.equal(written(session, id, "edge.dashLength"), 0.4);
         });
-        await typeInto(dash, "0.2", 1);
+        // The gap has no value of its own until set, so a layer sets it apart: a line of its own (owner, 2026-11-28: one
+        // inheritance a line).
+        await typeInto(await found(pop, '.ws-row[data-line="edge.dashGap"]'), "0.2");
         await waitFor(() => {
             assert.equal(written(session, id, "edge.dashGap"), 0.2);
         });
@@ -377,7 +379,7 @@ describe("Style panel v2's edge things", () => {
         const row = await found(sectionOf(tab, "edge-line"), '[data-thing="line"]');
         const colorFrom = await settingsLine(row, "Edge line", '.ws-row[data-line="edge.colorFrom"]');
         // Three choices: grouped buttons (design "Input rules"), in the line's Advanced dialog.
-        await userEvent.click(within(colorFrom).getByText("Source"));
+        await clickOption(colorFrom, "Source");
         await waitFor(() => {
             assert.equal(written(session, id, "edge.colorFrom"), "source");
         });

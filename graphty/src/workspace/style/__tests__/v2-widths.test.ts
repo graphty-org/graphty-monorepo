@@ -265,14 +265,15 @@ describe("Style panel v2's label rubric", () => {
         assert.includeMembers([...names("Icon and image")], ["Icon beside text", "Icon side"]);
     });
 
-    it("a location (R2) draws its Outside / Inside / Auto segments on a full line, its name above them", () => {
+    it("a location (R2) draws its Outside / Inside / Auto segments as icons on a full line, its name above them", () => {
         const locations = lines.filter(({ line }) => line.rule === "R2");
         assert.isAbove(locations.length, 0);
+        // Buttons are icons (owner, 2026-11-28): 28 px each.
         const width = segmentsWidth(["Outside", "Inside", "Auto"].map((name) => ({ name })));
+        assert.strictEqual(width, 3 * 28, "three icon segments");
         for (const { place } of locations) {
             assert.equal(place, "popover");
             // R2 is R8f (design 6): a full popover line whatever the line's name.
-            assert.isAbove(width, LINE_WIDTHS.popoverNamed, "the words need more than a named slot");
             assert.isAtMost(width, LINE_WIDTHS.popoverFull, `location (${String(width)} px)`);
         }
     });

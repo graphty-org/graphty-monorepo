@@ -139,7 +139,7 @@ describe("Style panel v2: a pop-over field tabbed past keeps focus in the pop-ov
                     continue;
                 }
                 await session.styles.settled();
-                // A pair of lines shares one remove button (the springs' length and constant), next in tab order.
+                // The line's link and remove buttons come before the next field in tab order.
                 await skipButtons();
                 await waitFor(() => {
                     const next = root.querySelector(`input[aria-label="${field}"]`);

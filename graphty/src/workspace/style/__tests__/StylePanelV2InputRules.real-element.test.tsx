@@ -27,6 +27,13 @@
  * - no value is edited twice in one pop-over (a list and a line of the whole list), or shown as raw data;
  * - no drop-down has fewer than six options (fewer are grouped buttons), and grouped buttons carry a name above them
  *   unless they are a pop-over's tab strip;
+ * - buttons are icons (owner, 2026-11-28: "add a rule that buttons must use icons"): no grouped button, toggle button
+ *   or action button on a line shows words, each named by its tooltip instead; a pop-over's tab strip keeps the tab
+ *   rule (all icons, or all words) and a dialog's commit buttons keep their words;
+ * - one inheritance a line (owner, 2026-11-28: "we MUST show items on different lines where the inheritance
+ *   configured separately for each option"): a line of two numbers is one setting, so typing either, on a line its
+ *   minus has cleared, writes both, and each is removed with the line's one minus; two values a layer holds apart are
+ *   two lines;
  * - no "..." group is one line tall, but for those `GROWING_GROUPS` names, each checked to grow in another state;
  * - a "..." menu opens fully visible: inside the window, unscrolled;
  * - beyond each thing as "+" adds it, the states `STATES` names are walked (a shader or a model as the Shape, two
@@ -157,6 +164,12 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
     "edge.xlabel",
     "node.xlabel",
 ];
+
+/** Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip. */
+const KNOWN_WORDED_BUTTONS: readonly string[] = [];
+
+/** Lines of two numbers where typing one writes it alone: two settings inherited apart on one line. */
+const KNOWN_TWO_SETTINGS: readonly string[] = [];
 
 /** "..." menus with a group of one line, which joins the main pop-over instead. */
 const KNOWN_ONE_LINE_GROUP: readonly string[] = [];
@@ -819,6 +832,155 @@ function wordsCut(lines: readonly HTMLElement[]): string[] {
     );
 }
 
+/** A dialog's commit buttons, which keep their words (owner's rule "buttons are icons"). */
+const COMMIT_WORDS = new Set(["Done", "OK", "Cancel", "Apply", "Save", "Close"]);
+
+/**
+ * The words an element shows: its text without what is visually hidden (an icon's name for a screen reader).
+ * @param element - the element.
+ * @returns the words.
+ */
+function shownWords(element: HTMLElement): string {
+    const copy = element.cloneNode(true) as HTMLElement;
+    for (const hidden of copy.querySelectorAll(".mantine-VisuallyHidden-root")) {
+        hidden.remove();
+    }
+    return copy.textContent.trim();
+}
+
+/**
+ * Lines with a button that shows words (owner, 2026-11-28: "add a rule that buttons must use icons"): a grouped button,
+ * a toggle button or an action button. A pop-over's tab strip keeps the tab rule (all icons, or all words); a button
+ * showing a value (a value list's, a gradient's) is a field; a dialog's commit buttons keep their words.
+ * @param lines - the lines.
+ * @returns each line's name, with the words its buttons show.
+ */
+function wordedButtons(lines: readonly HTMLElement[]): string[] {
+    return lines.flatMap((line) => {
+        if (line.closest("[data-strip]") !== null) {
+            return [];
+        }
+        const buttons = [
+            ...line.querySelectorAll<HTMLElement>(
+                ".mantine-SegmentedControl-label, button[aria-pressed], .mantine-Button-root:not(.ws-value-listbox):not(.ws-gradient-button)",
+            ),
+        ].filter((each) => laidOut(each) && each.closest("[data-strip]") === null);
+        const words = buttons.map(shownWords).filter((each) => each !== "" && !COMMIT_WORDS.has(each));
+        return words.length === 0 ? [] : [`${nameOf(line)} (${words.join(" / ")})`];
+    });
+}
+
+/**
+ * Every value the session's layers hold, by "<layer> <channel>" and, inside an object value (a label's style), by
+ * "<layer> <channel>.<field>".
+ * @returns each held value's address.
+ */
+function heldValues(): Set<string> {
+    const held = new Set<string>();
+    const add = (at: string, value: unknown, depth: number): void => {
+        held.add(at);
+        if (depth < 3 && value !== null && typeof value === "object" && !Array.isArray(value)) {
+            for (const [key, inner] of Object.entries(value)) {
+                if (inner !== undefined) {
+                    add(`${at}.${key}`, inner, depth + 1);
+                }
+            }
+        }
+    };
+    const current = session();
+    for (const layer of current.styles.list()) {
+        const style = current.styles.get(layer.id);
+        for (const [channel, value] of Object.entries({ ...style?.set, ...style?.encode })) {
+            add(`${layer.id} ${channel}`, value, 0);
+        }
+    }
+    return held;
+}
+
+/**
+ * Lines of two numbers that hold two settings a layer inherits apart (owner, 2026-11-28: "we MUST show items on
+ * different lines where the inheritance configured separately for each option"): each such line is cleared with its
+ * minus when set, its first number is typed, as a reader types it, and the line must then hold both its values, one
+ * setting. Run last: it writes the layer.
+ * @param surface - the surface as drawn now.
+ * @returns each line whose first number wrote only itself, with what it wrote.
+ */
+async function twoSettingsOnALine(surface: () => Promise<HTMLElement>): Promise<string[]> {
+    const numbers = 'input[inputmode="decimal"], input[role="spinbutton"]';
+    const pairs = (root: HTMLElement): string[] =>
+        linesIn(root)
+            .filter(
+                (line) =>
+                    line.closest("[data-strip]") === null &&
+                    line.dataset.line !== undefined &&
+                    // A data entry's, a format's or a calculation's pair is part of one entry, set and removed whole.
+                    !/^(data|entry|format|calc)\./.test(line.dataset.line) &&
+                    own(line, numbers).length === 2,
+            )
+            .map((line) => line.dataset.line ?? "");
+    const found: string[] = [];
+    const lineAt = async (address: string): Promise<HTMLElement | null> =>
+        (await surface()).querySelector<HTMLElement>(`[data-line="${CSS.escape(address)}"]`);
+    for (const address of pairs(await surface())) {
+        const set = await lineAt(address);
+        // A line set as its thing starts (its starting writes) is cleared first with its own minus, as a reader does.
+        const minus =
+            set === null || set.dataset.set === undefined ? undefined : own(set, 'button[aria-label^="Remove "]')[0];
+        if (set !== null && minus !== undefined) {
+            // Located when acted on: the line redraws as it is hovered.
+            const where = page.elementLocator(await surface()).getByCss(`[data-line="${CSS.escape(address)}"]`);
+            await userEvent.hover(where.first());
+            await userEvent.click(where.getByCss('button[aria-label^="Remove "]').first());
+            await waitFor(async () => {
+                assert.isUndefined((await lineAt(address))?.dataset.set, `${address} is cleared`);
+            });
+        }
+        const line = await lineAt(address);
+        const input = line === null ? undefined : own(line, numbers)[0];
+        if (
+            line === null ||
+            !(input instanceof HTMLInputElement) ||
+            input.disabled ||
+            line.dataset.set !== undefined ||
+            own(line, numbers).length !== 2
+        ) {
+            continue;
+        }
+        const before = heldValues();
+        const typed = async (at: number, text: string): Promise<string[]> => {
+            const field = page
+                .elementLocator(await surface())
+                .getByCss(`[data-line="${CSS.escape(address)}"] :is(${numbers})`)
+                .nth(at);
+            await userEvent.click(field);
+            await userEvent.keyboard(`{Control>}a{/Control}${text}{Enter}`);
+            const added = await waitFor(() => {
+                const now = [...heldValues()].filter((each) => !before.has(each));
+                assert.isAbove(now.length, 0, `${address}: typing writes`);
+                return now;
+            });
+            // A value inside an object counts once, by its field: the object's own address is new only once.
+            return added.filter((each) => !added.some((other) => other.startsWith(`${each}.`)));
+        };
+        const first = await typed(0, "2");
+        if (first.length >= 2) {
+            continue;
+        }
+        // One value written: one setting only if the line's other number writes that same value (a point held as one
+        // "x,y" text), never a second one of its own.
+        const now = await lineAt(address);
+        const other = now === null ? undefined : own(now, numbers)[1];
+        if (!(other instanceof HTMLInputElement)) {
+            continue;
+        }
+        const both = await typed(1, "3");
+        if (both.length >= 2) {
+            found.push(`${address} (${both.join(", ")})`);
+        }
+    }
+    return found;
+}
+
 /**
  * Lines with a name the app draws (words outside every control and every compact-mantine component), or a
  * compact-mantine name to the left of an input on its own line (owner, 2026-11-24: "Labels for an input must never go
@@ -935,6 +1097,10 @@ interface Found {
     few?: string[];
     /** Groups of one line. */
     oneLine?: string[];
+    /** Lines with a button that shows words. */
+    worded?: string[];
+    /** Lines of two numbers whose first, typed, writes only itself. */
+    twoSettings?: string[];
     /** Grouped buttons or tabs that opened something. */
     opens?: string[];
     /** Each value's controls, by address: the kinds of control editing it. */
@@ -1487,6 +1653,7 @@ async function walkGroups(
         found.twice = [...(found.twice ?? []), ...at(editedTwice(lines))];
         found.pickers = [...(found.pickers ?? []), ...at(wrongPicker(lines))];
         found.described = [...(found.described ?? []), ...at(notDescribed(lines))];
+        found.worded = [...(found.worded ?? []), ...at(wordedButtons(lines))];
         found.paths = mergePaths(found.paths, controlsOf(lines));
         const reopenGroup = async (): Promise<HTMLElement> => {
             surface = await reopen();
@@ -1512,6 +1679,7 @@ async function walkGroups(
             return live === null ? reopenGroup() : (live.closest<HTMLElement>("[data-popout-id]") ?? live);
         };
         found.opens = [...(found.opens ?? []), ...at(await groupsOpen(await groupNow(), groupNow))];
+        found.twoSettings = [...(found.twoSettings ?? []), ...at(await twoSettingsOnALine(groupNow))];
     }
 }
 
@@ -1615,6 +1783,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 // In the pop-over: the row's own line is the list's main value, its pop-over the list.
                 twice: pop === null ? [] : editedTwice(linesIn(pop)),
                 pickers: wrongPicker(lines),
+                worded: wordedButtons(lines),
                 paths: controlsOf(lines),
             };
             // Hovering a line shows its buttons.
@@ -1660,6 +1829,16 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 ...(await groupsOpen(rowNow(), () => Promise.resolve(rowNow()))),
                 ...(settingsButtons().length === 0 ? [] : await groupsOpen(await openSettings(), popNow)),
             ];
+            // Last of all, as typing writes the layer: each pair line of its pop-over not yet set.
+            found.twoSettings = [
+                ...(found.twoSettings ?? []),
+                ...(settingsButtons().length === 0
+                    ? []
+                    : await twoSettingsOnALine(async () => {
+                          const open = document.querySelector<HTMLElement>("[data-thing-popover]");
+                          return open ?? openSettings();
+                      })),
+            ];
             FOUND.set(walk.key, found);
         });
     }
@@ -1703,6 +1882,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         const tall = componentsTall(dialog);
         assert.isAbove(tall, 2, "the link dialog's parts are counted");
         const names = namesNotBuiltIn(dialogParts(dialog));
+        const worded = wordedButtons(dialogParts(dialog));
         assert.isNull(moreButton(dialog), 'the link dialog has no "..."');
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
@@ -1715,6 +1895,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             notIcon: [],
             covers: [],
             names,
+            worded,
             minus: [],
             slot: [],
             rest: [],
@@ -1765,12 +1946,14 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         });
         const states: string[] = [];
         const names: string[] = [];
+        const worded: string[] = [];
         const measure = (state: string): void => {
             const tall = componentsTall(dialog);
             if (tall > 6) {
                 states.push(`${state}: ${String(tall)}`);
             }
             names.push(...namesNotBuiltIn(dialogParts(dialog)).map((each) => `${state} > ${each}`));
+            worded.push(...wordedButtons(dialogParts(dialog)).map((each) => `${state} > ${each}`));
         };
         measure("plain");
         // Clamp outliers on: its percentiles.
@@ -1800,6 +1983,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             notIcon: [],
             covers: [],
             names,
+            worded,
             minus: [],
             slot: [],
             rest: [],
@@ -1826,6 +2010,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         assert.isAbove(lines.length, 4, "Graph settings' lines are read");
         const names = namesNotBuiltIn(lines);
         const pickers = wrongPicker(lines);
+        const worded = wordedButtons(lines);
         assert.deepEqual(wordsCut(lines), [], "every grouped button's words show whole");
         // Graph settings stays open in the inspector: "reopening" it is finding it again.
         const few = await fewOptions(panel, async () =>
@@ -1847,10 +2032,11 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             empty: [],
             pickers,
             few,
+            worded,
         });
     });
 
-    it("Graph settings: a worded grouped button shows its name as a tooltip on hover (figma-spec 5.2)", async () => {
+    it("Graph settings: a grouped button shows its name as a tooltip on hover (figma-spec 5.2)", async () => {
         const store = createWorkspaceStore({ project: { name: "Pair", id: 1 }, inspected: { kind: "graph" } });
         render(<Workspace store={store} />);
         await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
@@ -1859,7 +2045,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         const label = lighting.querySelector<HTMLElement>(`label[for="${first.id}"]`);
         assert.isNotNull(label);
         const name = label.textContent.trim();
-        assert.isAbove(name.length, 0, "the option is worded");
+        assert.isAbove(name.length, 0, "the option is named");
         await userEvent.hover(label.querySelector("span") ?? label);
         await screen.findByRole("tooltip", { name });
     });
@@ -2003,6 +2189,16 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 "Drop-downs of fewer than six options",
                 by((found) => found.few),
                 KNOWN_FEW_OPTIONS,
+            ),
+            compare(
+                "Buttons showing words, not icons",
+                by((found) => found.worded),
+                KNOWN_WORDED_BUTTONS,
+            ),
+            compare(
+                "Two settings inherited apart on one line",
+                by((found) => found.twoSettings),
+                KNOWN_TWO_SETTINGS,
             ),
             compare(
                 "Groups of one line",
@@ -2417,6 +2613,7 @@ async function checkedLines(what: string, pop: HTMLElement): Promise<string[]> {
         ...editedTwice(lines),
         ...wrongPicker(lines),
         ...notDescribed(lines),
+        ...wordedButtons(lines),
     ].map((each) => `${what}: ${each}`);
 }
 

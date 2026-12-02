@@ -19,11 +19,12 @@ import {
     writeLabelTemplate,
 } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, Stack, Textarea } from "@mantine/core";
+import { ActionIcon, Group, Stack, Textarea } from "@mantine/core";
 import React, { useEffect, useState } from "react";
 
 import { GLYPHS } from "../../glyphs";
 import { useWorkspace } from "../../state/WorkspaceContext";
+import { IconButton } from "../IconButtons";
 import type { RowContext } from "../PropertyRow";
 import { propose, sourceName, type TemplateWrite } from "../row";
 import { useStyleVersion } from "../useStyleVersion";
@@ -496,16 +497,13 @@ function Editor(props: EditorArgs): React.JSX.Element {
                             />
                         </Popout.Panel>
                     </Popout>
-                    <Button
-                        size="compact-xs"
-                        variant="default"
-                        leftSection={<GLYPHS.add size={12} aria-hidden />}
+                    <IconButton
+                        label="New line"
+                        glyph="add"
                         onClick={() => {
                             put([...read(), { bold: false, parts: [] }]);
                         }}
-                    >
-                        New line
-                    </Button>
+                    />
                 </Group>
             </PopLine>
             {formats.length === 0 ? null : (

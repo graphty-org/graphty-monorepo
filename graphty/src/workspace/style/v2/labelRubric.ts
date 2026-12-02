@@ -385,10 +385,10 @@ export const LABEL_OPTION_NAMES: Readonly<Partial<Record<LabelField, Readonly<Re
     runAlign: { baseline: { name: "Baseline" }, hanging: { name: "Hanging" }, middle: { name: "Middle" } },
     // Four segments fit the line only with short names: "Side" for Beside, "Band" for the words moved in the band.
     box: {
-        words: { name: "Words" },
-        "words-at-side": { name: "Side" },
-        "target-width": { name: "Target" },
-        "words-in-target": { name: "Band" },
+        words: { name: "Words", glyph: "optWords" },
+        "words-at-side": { name: "Side", glyph: "optSide" },
+        "target-width": { name: "Target", glyph: "optTarget", tip: "Target's width" },
+        "words-in-target": { name: "Band", glyph: "optBand" },
     },
     shiftOf: { box: { name: "Box" }, words: { name: "Words" } },
     gapOf: { box: { name: "Box" }, words: { name: "Words" } },

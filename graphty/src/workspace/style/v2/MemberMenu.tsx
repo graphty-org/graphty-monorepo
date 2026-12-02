@@ -16,6 +16,7 @@ import {
 import React, { useLayoutEffect, useRef } from "react";
 
 import { useWorkspace } from "../../state/WorkspaceContext";
+import { TabStripOptions } from "../IconButtons";
 import { FieldLine, type RowContext } from "../PropertyRow";
 import { writeIn } from "../row";
 import { ShaderGallery } from "../ShaderGallery";
@@ -175,7 +176,7 @@ function SwitchMenu<T extends { readonly key: string; readonly name: string; rea
     if (shown === "strip") {
         return (
             <span ref={strip} className="ws-member" data-strip="" {...attribute}>
-                {segments}
+                <TabStripOptions>{segments}</TabStripOptions>
             </span>
         );
     }

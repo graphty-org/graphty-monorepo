@@ -9,6 +9,7 @@ import { type ChannelDescriptor, combineDrawn } from "@graphty/graphty-element/c
 import React, { useEffect, useRef } from "react";
 
 import { useWorkspace } from "../../state/WorkspaceContext";
+import { TabStrip } from "../IconButtons";
 import { Field, type RowContext } from "../PropertyRow";
 import { lineIn, writeIn } from "../row";
 import { channelWord, COMBINE_OPTIONS, combineOf, failureWords } from "../words";
@@ -157,9 +158,9 @@ export function ThingPopover({
                 <>
                     {first}
                     {rubric.strip === undefined ? null : (
-                        <div data-strip="">
+                        <TabStrip>
                             <RubricLine ctx={ctx} line={rubric.strip} />
-                        </div>
+                        </TabStrip>
                     )}
                 </>
             }

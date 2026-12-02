@@ -10,6 +10,7 @@
 import type { ChannelDescriptor } from "@graphty/graphty-element/catalog";
 import React from "react";
 
+import { TabStrip } from "../IconButtons";
 import { labelFieldHidden, labelRuledOut } from "./drawn";
 import { LabelFieldLine, type LabelLineContext } from "./LabelFieldLine";
 import {
@@ -124,7 +125,7 @@ export function LabelPopover({
     const background = (group: LabelGroup): React.ReactNode => {
         const tab = backgroundTab(label);
         return [
-            <div key="strip" data-strip="">
+            <TabStrip key="strip">
                 <SegmentsLine
                     label={`${title} background`}
                     options={BACKGROUND_TABS}
@@ -137,7 +138,7 @@ export function LabelPopover({
                         );
                     }}
                 />
-            </div>,
+            </TabStrip>,
             ...group.lines
                 .filter((line) => BACKGROUND_LINES[tab].includes(line.field) || set(line))
                 .map((line) => lineOf(group.name, line)),

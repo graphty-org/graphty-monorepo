@@ -14,7 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
-import { linkTo, moreButton, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import { clickOption, linkTo, moreButton, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
  * Opens the project with fixed stripes on its layer, and the Stripes pop-over.
@@ -371,7 +371,7 @@ describe("Style panel v2's Stripes", () => {
             return found;
         });
         const area = await openGroup(fixed, "Stripe area");
-        await userEvent.click(within(area).getByText("Rim"));
+        await clickOption(area, "Rim");
         for (const side of ["top", "right", "bottom", "left"]) {
             await within(area).findByRole("button", { name: `Band frame ${side} by attribute` });
         }
@@ -422,7 +422,7 @@ describe("Style panel v2's Stripes", () => {
         assert.strictEqual(name.value, "setA", "the name the category is drawn under");
     });
 
-    it("picks a currency from a drop-down and gives Notation its own line, its words whole", async () => {
+    it("picks a currency from a drop-down and gives Notation its own line, of icons", async () => {
         const { session, layer } = await openDataStripes({ entries: [{ field: "data.x1" }] });
         const format = await openFormat("x1");
         await userEvent.click(within(format).getByText("Money"));
@@ -441,9 +441,11 @@ describe("Style panel v2's Stripes", () => {
             return found;
         });
         assert.isNull(within(notation).queryByRole("combobox", { name: "Decimals" }), "Decimals is on its own line");
+        // Buttons are icons, each named by its tooltip (owner, 2026-11-28), so no word is cut.
         for (const word of ["Plain", "Compact", "Scientific"]) {
-            const label = within(notation).getByText(word);
-            assert.isAtMost(label.scrollWidth, label.clientWidth, `${word} fits`);
+            const radio = within(notation).getByRole("radio", { name: word });
+            const label = notation.querySelector<HTMLElement>(`label[for="${CSS.escape(radio.id)}"]`);
+            assert.isNotNull(label?.querySelector("svg"), `${word} is an icon`);
         }
     });
 
@@ -452,15 +454,15 @@ describe("Style panel v2's Stripes", () => {
         const pop = await openSettings("Node stripes settings");
         const empty = pop.querySelector<HTMLElement>('[data-line="data.empty"]');
         assert.isNotNull(empty, "No values joins the main pop-over: a group of one line is not a menu entry");
-        await userEvent.click(within(empty).getByText("Unknown"));
+        await clickOption(empty, "Unknown");
         await waitFor(() => {
             assert.strictEqual((written(session, layer, "node.stripeData") as { empty?: string }).empty, "band");
         });
-        await userEvent.click(within(pop).getByText("Set max"));
+        await clickOption(pop, "Set max");
         await waitFor(() => {
             assert.include(pop.querySelector('[data-line="data.whole"]')?.textContent, "Whole / Max");
         });
-        await userEvent.click(within(pop).getByText("Top N"));
+        await clickOption(pop, "Top N");
         await waitFor(() => {
             assert.include(pop.querySelector('[data-line="data.keep"]')?.textContent, "Keep / How many");
         });

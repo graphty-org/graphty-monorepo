@@ -12,6 +12,7 @@ import type { CompactMantineLabels } from "@graphty/compact-mantine";
 import type { Channel, ChannelValue } from "@graphty/graphty-element/catalog";
 
 import type { GLYPHS } from "../../glyphs";
+import { segmentGlyphs } from "../segmentGlyphs";
 
 /**
  * A rubric rule (design section 6) a line's control follows. Colors, numbers and booleans take
@@ -112,8 +113,6 @@ export interface ThingRubric {
 export interface OptionName {
     readonly name: string;
     readonly glyph?: keyof typeof GLYPHS;
-    /** Draw the word beside the glyph: an icon alone would not say which way it means (stripes' Rows / Columns). */
-    readonly worded?: true;
     /** A word option's hover tooltip, where its short word needs more words. */
     readonly tip?: string;
 }
@@ -138,8 +137,8 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
     },
     // Bands one under another are rows, side by side columns: Down / Right read backwards (stripes design 3.1).
     "node.stripeDirection": {
-        down: { name: "Rows", glyph: "stripesDown", worded: true },
-        right: { name: "Columns", glyph: "stripesRight", worded: true },
+        down: { name: "Rows", glyph: "stripesDown" },
+        right: { name: "Columns", glyph: "stripesRight" },
     },
     "node.imageRepeat": {
         "no-repeat": { name: "None", glyph: "repeatNone" },
@@ -147,41 +146,69 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
         "repeat-x": { name: "Across", glyph: "repeatAcross" },
         "repeat-y": { name: "Down", glyph: "repeatDown" },
     },
-    "node.imageClip": { node: { name: "Node" }, none: { name: "None" } },
-    "node.imageAutoSize": { proportional: { name: "Proportional" }, natural: { name: "Natural" } },
+    "node.imageClip": { node: { name: "Node", glyph: "optClipToNode" }, none: { name: "None", glyph: "optNone" } },
+    "node.imageAutoSize": {
+        proportional: { name: "Proportional", glyph: "optProportional" },
+        natural: { name: "Natural", glyph: "optNatural" },
+    },
     "node.gradientKind": {
         linear: { name: "Linear", glyph: "gradientLinear" },
         radial: { name: "Radial", glyph: "gradientRadial" },
     },
-    "node.sizeMode": { scale: { name: "Scale" }, diameter: { name: "Diameter" }, uniform: { name: "Uniform" } },
-    "node.modelFit": { contain: { name: "Contain" }, stretch: { name: "Stretch" } },
-    // Short words so four fit the line: the model's own colors, tinted, its plain parts painted, or all painted.
-    "node.modelTint": {
-        false: { name: "Off" },
-        true: { name: "Tint" },
-        untextured: { name: "Plain" },
-        replace: { name: "All" },
+    "node.sizeMode": {
+        scale: { name: "Scale", glyph: "optScale" },
+        diameter: { name: "Diameter", glyph: "optDiameter" },
+        uniform: { name: "Uniform", glyph: "optUniform" },
     },
-    "node.modelCenter": { bounds: { name: "Bounds" }, origin: { name: "Origin" } },
-    "node.modelDoubleSided": { file: { name: "File" }, true: { name: "On" }, false: { name: "Off" } },
+    "node.modelFit": {
+        contain: { name: "Contain", glyph: "optContain" },
+        stretch: { name: "Stretch", glyph: "optStretch" },
+    },
+    // The model's own colors, tinted, its plain parts painted, or all painted; each tooltip says it in full.
+    "node.modelTint": {
+        false: { name: "Off", glyph: "optOff", tip: "Own colors" },
+        true: { name: "Tint", glyph: "optTint" },
+        untextured: { name: "Plain", glyph: "optPaintPlain", tip: "Paint plain parts" },
+        replace: { name: "All", glyph: "optPaintAll", tip: "Paint all parts" },
+    },
+    "node.modelCenter": {
+        bounds: { name: "Bounds", glyph: "optBounds" },
+        origin: { name: "Origin", glyph: "optOrigin" },
+    },
+    "node.modelDoubleSided": {
+        file: { name: "File", glyph: "optFile", tip: "As the file says" },
+        true: { name: "On", glyph: "optOn" },
+        false: { name: "Off", glyph: "optOff" },
+    },
     // "": the option drawn while nothing is set, which picking unsets (design "Input rules": no empty line).
-    "node.labelFit": { inside: { name: "Inside" }, bounds: { name: "Bounds" }, "": { name: "Off" } },
+    "node.labelFit": {
+        inside: { name: "Inside", glyph: "borderInside" },
+        bounds: { name: "Bounds", glyph: "optBounds" },
+        "": { name: "Off", glyph: "optOff" },
+    },
     "node.imageFit": {
-        contain: { name: "Inside" },
-        cover: { name: "Cover" },
-        fill: { name: "Fill" },
-        none: { name: "None" },
+        contain: { name: "Inside", glyph: "optContain" },
+        cover: { name: "Cover", glyph: "optCover" },
+        fill: { name: "Fill", glyph: "optFill" },
+        none: { name: "None", glyph: "optNone" },
     },
     // Pictured, with their words as tooltips: the row's name column leaves the words too little room.
     "node.visible": { true: { name: "Shown", glyph: "show" }, false: { name: "Hidden", glyph: "hide" } },
-    "node.wireframe": { true: { name: "On" }, false: { name: "Off" } },
+    "node.wireframe": { true: { name: "On", glyph: "optOn" }, false: { name: "Off", glyph: "optOff" } },
     "edge.gradientKind": {
         linear: { name: "Linear", glyph: "gradientLinear" },
         radial: { name: "Radial", glyph: "gradientRadial" },
         none: { name: "None", glyph: "gradientNone" },
     },
-    "edge.supportScale": { unit: { name: "Unit" }, drawing: { name: "Drawing" } },
-    "edge.colorFrom": { none: { name: "Own" }, source: { name: "Source" }, target: { name: "Target" } },
+    "edge.supportScale": {
+        unit: { name: "Unit", glyph: "optUnit" },
+        drawing: { name: "Drawing", glyph: "optDrawing" },
+    },
+    "edge.colorFrom": {
+        none: { name: "Own", glyph: "optPaintAll", tip: "Own color" },
+        source: { name: "Source", glyph: "optFromSource", tip: "Source node's color" },
+        target: { name: "Target", glyph: "optToTarget", tip: "Target node's color" },
+    },
     "edge.bendCurve": {
         corners: { name: "Corners", glyph: "bendCorners" },
         midpoints: { name: "Midpoints", glyph: "bendMidpoints" },
@@ -196,12 +223,12 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
         "great-circle": { name: "Great circle", glyph: "routeGreatCircle" },
         bundled: { name: "Bundled", glyph: "routeBundled" },
     },
-    // Short words so four fit the pop-over's line; the last one's tooltip says it in full.
+    // Each pattern drawn as the line draws; the last one's tooltip says it in full.
     "edge.outlineStyle": {
-        solid: { name: "Solid" },
-        dash: { name: "Dash" },
-        dot: { name: "Dot" },
-        "dash-dot": { name: "Mixed", tip: "Dash and dot" },
+        solid: { name: "Solid", glyph: "optLineSolid" },
+        dash: { name: "Dash", glyph: "optLineDash" },
+        dot: { name: "Dot", glyph: "optLineDot" },
+        "dash-dot": { name: "Mixed", glyph: "optLineDashDot", tip: "Dash and dot" },
     },
     ...Object.fromEntries(
         (["arrowHead", "arrowTail", "arrowMiddleHead", "arrowMiddleTail"] as const).map((end) => [
@@ -563,8 +590,17 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
             { channel: "node.borderOpacity", name: "Opacity" },
             { channel: "node.borderStyle", name: "Style", rule: "R10" },
             { channel: "node.borderPosition", name: "Position", rule: "R8" },
-            // Drawn for a zigzag or sine wave border only: it appears for them.
-            { channel: "node.borderWaveAmplitude", name: "Wave", pair: "node.borderWavePeriod" },
+        ],
+        // Drawn for a zigzag or sine wave border only. Its height and its length have no value until set, so each is a
+        // line of its own (owner, 2026-11-28: one inheritance a line): a group, so the pop-over stays 6 rows tall.
+        groups: [
+            {
+                name: "Wave",
+                lines: [
+                    { channel: "node.borderWaveAmplitude", name: "Wave height" },
+                    { channel: "node.borderWavePeriod", name: "Wave length" },
+                ],
+            },
         ],
     },
     // A ring: a stroke standing off the node's edge, outside any border (ia-design 2).
@@ -924,21 +960,10 @@ export const LINE_WIDTHS = { panelNamed: 96, panelFull: 176, popoverNamed: 120, 
  * @returns the width.
  */
 export function segmentsWidth(options: readonly OptionName[]): number {
-    const pictured = isPictured(options);
-    const words = (option: OptionName): number => Math.max(40, option.name.length * 7 + 16);
-    return options.reduce((sum, option) => sum + (pictured && option.glyph !== undefined ? 28 : words(option)), 0);
-}
-
-/**
- * Whether a segment line draws icons (design 6, "Pictured"): every option has a glyph, or every
- * one but a last "Auto", which stays a word.
- * @param options - its options.
- * @returns true when it draws icons.
- */
-export function isPictured(options: readonly OptionName[]): boolean {
-    const last = options.at(-1);
-    const icons = last?.glyph === undefined && last?.name === "Auto" ? options.slice(0, -1) : options;
-    return icons.length > 0 && icons.every((option) => option.glyph !== undefined);
+    if (segmentGlyphs(options, false) !== undefined) {
+        return options.length * 28;
+    }
+    return options.reduce((sum, option) => sum + Math.max(40, option.name.length * 7 + 16), 0);
 }
 
 /**

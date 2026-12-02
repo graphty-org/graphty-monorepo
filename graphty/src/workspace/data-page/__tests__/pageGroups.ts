@@ -38,6 +38,24 @@ export async function chooseIn(group: "File settings" | "Load options", label: s
 const LOAD_SENTENCE = [/\d[\d,]* nodes?\b.*\d[\d,]* edges?\b/, /\badds \d/, /^Weight:/, /each edge goes/];
 
 /**
+ * Whether a text is a count told in prose: a number standing alone among four words or more ("Was 3 nodes, 2
+ * edges; now 4, 3", "41 edges in this file are already in friends."). A stat row's name and its
+ * reading are separate texts, so "Nodes" and "3 to 4" never match.
+ * @param text - the text.
+ * @returns true for prose that holds a count.
+ */
+function countInProse(text: string): boolean {
+    return /(^|[\s(])\d/.test(text) && (text.match(/[A-Za-z]+/g) ?? []).length >= 4;
+}
+
+/**
+ * Text that is not the page describing the load: the sample grid's cells are the reader's own
+ * data, and a problem block (role alert) says what went wrong and what to do.
+ */
+const NOT_LOAD_WORDS =
+    "[role='cell'], [role='gridcell'], [role='columnheader'], [role='rowheader'], td, th, [role='alert']";
+
+/**
  * Asserts that nothing a reader sees on the Data page describes the load in a sentence: its counts
  * are stat rows and its weight a pick list (the owner, 2026-10-19: "why are we doing sentences to
  * describe data loading?"). It sweeps every visible text on the page, so a new line of prose fails
@@ -54,7 +72,11 @@ export function assertNoLoadSentences(): void {
             continue;
         }
         const box = parent.getBoundingClientRect();
-        if (box.width > 1 && box.height > 1 && LOAD_SENTENCE.some((sentence) => sentence.test(text))) {
+        if (parent.closest(NOT_LOAD_WORDS) !== null) {
+            continue;
+        }
+        const prose = LOAD_SENTENCE.some((sentence) => sentence.test(text)) || countInProse(text);
+        if (box.width > 1 && box.height > 1 && prose) {
             seen.push(text);
         }
     }

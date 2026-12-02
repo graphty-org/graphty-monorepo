@@ -48,7 +48,7 @@ import {
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { weightName } from "../analyze/words";
-import { missingNodes, NO_NODE_ROW, noNodeRow } from "../data-place/words";
+import { NO_NODE_ROW } from "../data-place/words";
 import { fileStylesOn } from "../features";
 import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
@@ -574,11 +574,6 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                     <Title order={1} size="h4">
                         {title}
                     </Title>
-                    {was === null || page.report === null ? null : (
-                        <Text size="sm" data-testid="replace-report">
-                            {replaceWords(was, page.report.counts)}
-                        </Text>
-                    )}
                 </header>
                 <div className="dp-body">
                     <TablesList
@@ -591,6 +586,7 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                         <MainView
                             page={page}
                             joins={joins}
+                            was={was}
                             onChooseFiles={() => {
                                 chooseFiles(false);
                             }}
@@ -602,11 +598,12 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                 </div>
                 <MatchReport page={page} />
                 {repeats > 0 ? (
-                    <Group gap={6} wrap="nowrap" className="dp-repeats">
+                    <Group gap={6} wrap="nowrap" className="dp-repeats" data-testid="repeats">
                         <GLYPHS.warning size={14} color="var(--cm-text-danger)" aria-hidden />
-                        <Text size="sm" id="dp-repeats" data-testid="repeats">
+                        <DataRow stat name={`Already in ${projectName}`} value={repeats.toLocaleString()} />
+                        <VisuallyHidden id="dp-repeats" data-testid="repeats-words">
                             {repeatsWords(repeats, projectName)}
-                        </Text>
+                        </VisuallyHidden>
                     </Group>
                 ) : null}
                 <Footer
@@ -899,12 +896,16 @@ function ProblemBlock({
 /** The graph an addition joins, its name and size; null when the load makes a new graph. */
 type Joins = { readonly name: string; readonly nodes: number; readonly edges: number } | null;
 
+/** The graph a replacing load replaces, its size; null when the load does not replace. */
+type Was = { readonly nodes: number; readonly edges: number } | null;
+
 /**
  * The selected table: model strip, header strip, roles and the sample grid; or the empty, reading
  * and refused states.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.joins - The graph an addition joins, or null
+ * @param props.was - The graph a replacing load replaces, or null
  * @param props.onChooseFiles - Opens the file picker
  * @param props.onFiles - Reads files dropped or chosen in the empty view
  * @returns The view
@@ -912,9 +913,15 @@ type Joins = { readonly name: string; readonly nodes: number; readonly edges: nu
 function MainView({
     page,
     joins,
+    was,
     onChooseFiles,
     onFiles,
-}: PartProps & { joins: Joins; onChooseFiles: () => void; onFiles: (files: File[]) => void }): React.JSX.Element {
+}: PartProps & {
+    joins: Joins;
+    was: Was;
+    onChooseFiles: () => void;
+    onFiles: (files: File[]) => void;
+}): React.JSX.Element {
     const { draft, source } = page;
     // A source chosen but not yet read (the render before its read starts) counts as reading.
     const reading = page.reading || (source !== null && draft === null && page.readError === null);
@@ -961,7 +968,7 @@ function MainView({
     }
     return (
         <Stack p="md" gap="sm">
-            <ModelStrip page={page} draft={draft} joins={joins} />
+            <ModelStrip page={page} draft={draft} joins={joins} was={was} />
             {/* The table's kind is the pane's tab strip; "..." holds the file's and the load's settings. */}
             <Group justify="space-between" align="flex-end" wrap="nowrap">
                 {table === undefined ? <span /> : <RowsAreTabs page={page} draft={draft} table={table} />}
@@ -974,13 +981,18 @@ function MainView({
 }
 
 /**
- * A stat row's count: the count alone, or the graph's count and what an addition adds to it, so a
- * total is never read as the new file's.
+ * A stat row's count: the count alone; the graph's count and what an addition adds to it, so a
+ * total is never read as the new file's; or, for a replacing load that changes it, the graph's
+ * count before and after.
  * @param now - the count, or the graph's count before an addition.
- * @param more - what the addition adds, or undefined for a new graph.
- * @returns "12", or "20 + 5".
+ * @param more - what the addition adds, or undefined.
+ * @param before - the graph's count before a replacing load, or undefined.
+ * @returns "12", "20 + 5", or "3 to 4".
  */
-function reading(now: number, more: number | undefined): string {
+function reading(now: number, more: number | undefined, before?: number): string {
+    if (before !== undefined && before !== now) {
+        return `${before.toLocaleString()} to ${now.toLocaleString()}`;
+    }
     return more === undefined ? now.toLocaleString() : [now, more].map((n) => n.toLocaleString()).join(" + ");
 }
 
@@ -995,9 +1007,15 @@ const MODEL_STRIP_ID = "dp-model";
  * @param props.page - The page state
  * @param props.draft - The draft
  * @param props.joins - The graph an addition joins, or null
+ * @param props.was - The graph a replacing load replaces, or null: each count reads before and after
  * @returns The line
  */
-function ModelStrip({ page, draft, joins }: PartProps & { draft: LoadDraft; joins: Joins }): React.JSX.Element | null {
+function ModelStrip({
+    page,
+    draft,
+    joins,
+    was,
+}: PartProps & { draft: LoadDraft; joins: Joins; was: Was }): React.JSX.Element | null {
     const { report, source } = page;
     if (report === null || source === null) {
         return null;
@@ -1013,12 +1031,15 @@ function ModelStrip({ page, draft, joins }: PartProps & { draft: LoadDraft; join
             : null;
     const { nodes } = report.counts;
     const added = joins === null ? null : { nodes: nodes - joins.nodes, edges: report.counts.edges - joins.edges };
-    const text =
+    let text =
         joins === null || added === null
             ? modelWords(names, nodes, edges, page.choices.directed)
             : addWords(joins.name, joins, names, added, edges !== null, page.choices.directed);
-    const nodeCount = reading(joins?.nodes ?? nodes, added?.nodes);
-    const edgeCount = reading(joins?.edges ?? report.counts.edges, added?.edges);
+    if (was !== null) {
+        text = `${replaceWords(was, report.counts)}. ${text}`;
+    }
+    const nodeCount = reading(joins?.nodes ?? nodes, added?.nodes, was?.nodes);
+    const edgeCount = reading(joins?.edges ?? report.counts.edges, added?.edges, was?.edges);
     const direction = edges === null || edges === 0 || page.choices.directed === "auto" ? null : page.choices.directed;
     // The sentence is the accessible name only: Load's description and the footer region's name.
     return (
@@ -1556,23 +1577,14 @@ function SampleGrid({ page, table }: PartProps & { table: DraftTable }): React.J
             }),
         ];
     }, [table, rows, missingIn, fitWidth]);
-    const what = page.filter === "unmatched" ? "unmatched row" : "row that could not be read";
-    const missingNames = rows.flatMap((row) =>
-        (row.missingEnds ?? []).flatMap((end) => {
-            const column = endColumns?.[end]?.column;
-            const value = column === undefined ? undefined : row.values[column];
-            return typeof value === "string" || typeof value === "number" ? [String(value)] : [];
-        }),
-    );
-    const missing = missingNames.length === 0 ? "" : `: ${noNodeRow(missingNames)}`;
+    // A count, never a sentence: which ends name no node is marked in their cells.
+    const what = page.filter === "unmatched" ? "unmatched row" : "unread row";
     const caption =
-        page.filter === "all"
-            ? previewCaption(rows.length, table.rowCount)
-            : plural(page.rows?.total ?? 0, what) + missing;
+        page.filter === "all" ? previewCaption(rows.length, table.rowCount) : plural(page.rows?.total ?? 0, what);
     return (
         <Stack gap={4}>
             <Group gap="xs">
-                {/* "All 17 rows" is a caption; "1 unmatched row: z has no node row" is a sentence. */}
+                {/* "All 17 rows" and "1 unmatched row" are captions. */}
                 <Text size={page.filter === "all" ? "xs" : "sm"} c="dimmed">
                     {caption}
                 </Text>
@@ -1638,6 +1650,16 @@ function MatchReport({ page }: PartProps): React.JSX.Element | null {
                 {report.counts.edgeRecords > 0 ? (
                     <RowsRead page={page} kind="edges" count={report.counts.edgeRecords} onShow={show} />
                 ) : null}
+                {report.counts.rejected > 0 ? (
+                    <DataRow
+                        stat
+                        name="Unread rows"
+                        value={report.counts.rejected}
+                        onClick={() => {
+                            show("edges", "rejected");
+                        }}
+                    />
+                ) : null}
             </div>
             <UnmatchedLine
                 page={page}
@@ -1646,20 +1668,6 @@ function MatchReport({ page }: PartProps): React.JSX.Element | null {
                     show("edges", "unmatched");
                 }}
             />
-            {report.counts.rejected > 0 ? (
-                <Text size="sm">
-                    {plural(report.counts.rejected, "row")} could not be read as an edge.{" "}
-                    <Anchor
-                        component="button"
-                        size="sm"
-                        onClick={() => {
-                            show("edges", "rejected");
-                        }}
-                    >
-                        Show them
-                    </Anchor>
-                </Text>
-            ) : null}
         </section>
     );
 }
@@ -1756,17 +1764,15 @@ function UnmatchedLine({
                     }}
                 />
             </Input.Wrapper>
-            <Text size="sm">
-                {plural(report.unmatched.rows, "edge row")} {report.unmatched.rows === 1 ? "names" : "name"}{" "}
-                {missingNodes(report.unmatched.values)}.
-            </Text>
-            {/* After the control, so Add | Leave out stays put when the link goes. While the
-                unmatched rows show, only the way back ("Show all rows") is offered. */}
-            {page.filter === "unmatched" ? null : (
-                <Anchor component="button" size="sm" onClick={onShow}>
-                    Show the {plural(report.unmatched.rows, "unmatched row")}
-                </Anchor>
-            )}
+            {/* Stat rows, never a sentence, after the control so Add | Leave out stays put. The
+                rows' count shows them; while they show, only the way back ("Show all rows") does. */}
+            <DataRow
+                stat
+                name="Unmatched rows"
+                value={report.unmatched.rows}
+                onClick={page.filter === "unmatched" ? undefined : onShow}
+            />
+            <DataRow stat name="Missing nodes" value={report.unmatched.values} />
         </Group>
     );
 }

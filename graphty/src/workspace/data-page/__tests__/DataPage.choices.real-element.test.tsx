@@ -18,7 +18,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";
-import { chooseIn, openGroup } from "./pageGroups";
+import { assertNoLoadSentences, chooseIn, modelCount, openGroup } from "./pageGroups";
 
 // Styles from files on, so the page offers Import styles; source steps off, so an addition loads
 // from the page rather than being staged.
@@ -126,8 +126,10 @@ describe("the Data page's other paths on the real element", () => {
         });
         await screen.findByRole("heading", { name: "Replace: trails-2.csv" });
         await waitFor(() => {
-            assert.equal(screen.getByTestId("replace-report").textContent, "Was 3 nodes, 2 edges; now 4, 3");
+            assert.equal(modelCount("Nodes"), "3 to 4");
         });
+        assert.equal(modelCount("Edges"), "2 to 3");
+        assertNoLoadSentences();
     });
 
     it("Replace with file... carries the replaced load's weight meaning onto the new file's weight", async () => {
@@ -214,16 +216,16 @@ describe("the Data page's other paths on the real element", () => {
         await dropFiles(new File(["id\n1\n2\n"], "ids.csv"), new File(["source,target\n1,2\n2,9\n"], "links.csv"));
         const report = await screen.findByRole("region", { name: "Match report" });
         await userEvent.click(
-            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+            page.elementLocator(within(report).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
-        await screen.findByText("1 unmatched row: 9 has no node row");
+        await screen.findByText("1 unmatched row");
 
         await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         await openFromEmptyApp();
         await dropFiles(new File([PEOPLE], "people.csv"), new File([TIES_SEVERAL_UNMATCHED], "ties.csv"));
         const again = await screen.findByRole("region", { name: "Match report" });
         await userEvent.click(
-            page.elementLocator(again).getByRole("button", { name: "Show the 3 unmatched rows", exact: true }),
+            page.elementLocator(within(again).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
         const grid = await screen.findByRole("grid", { name: "Rows of ties.csv" });
         await waitFor(() => {

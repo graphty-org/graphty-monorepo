@@ -209,13 +209,15 @@ describe("the Data page on the real element", () => {
         assert.equal(strip.textContent, "people and ties: 3 nodes, 2 edges");
         assertNoLoadSentences();
         const report = screen.getByRole("region", { name: "Match report" });
-        assert.include(report.textContent, "1 edge row names a node missing from the node rows.");
+        assert.equal(within(report).getByRole("group", { name: "Unmatched rows" }).textContent, "Unmatched rows1");
+        assert.equal(within(report).getByRole("group", { name: "Missing nodes" }).textContent, "Missing nodes1");
 
         await userEvent.click(
-            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+            page.elementLocator(within(report).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
-        const sentence = await screen.findByText("1 unmatched row: z has no node row");
-        assert.equal(getComputedStyle(sentence).fontSize, "11px", "the unmatched sentence at the body size");
+        const caption = await screen.findByText("1 unmatched row");
+        assert.equal(getComputedStyle(caption).fontSize, "11px", "the unmatched caption at the body size");
+        assertNoLoadSentences();
         const grid = screen.getByRole("grid", { name: "Rows of ties.csv" });
         // The target end names no node, so its cell is marked; the source end, c, is not.
         const marked = [...grid.querySelectorAll(".dp-missing-end")].map((cell) => cell.textContent);
@@ -259,13 +261,15 @@ describe("the Data page on the real element", () => {
             report.getBoundingClientRect().left;
         const before = choice();
         await userEvent.click(
-            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+            page.elementLocator(within(report).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
-        await screen.findByText("1 unmatched row: z has no node row");
-        assert.isNull(within(report).queryByRole("button", { name: /Show the 1 unmatched row/ }));
+        await screen.findByText("1 unmatched row");
+        assert.isNull(within(within(report).getByRole("group", { name: "Unmatched rows" })).queryByRole("button"));
         assert.equal(choice(), before, "Add | Leave out does not move when the link goes");
         await userEvent.click(page.getByRole("button", { name: "Show all rows", exact: true }));
-        await within(report).findByRole("button", { name: "Show the 1 unmatched row" });
+        await waitFor(() => {
+            within(within(report).getByRole("group", { name: "Unmatched rows" })).getByRole("button");
+        });
 
         // Added, nothing is left out: the check is green again.
         await userEvent.click(page.elementLocator(report).getByText("Add", { exact: true }));
@@ -303,7 +307,9 @@ describe("the Data page on the real element", () => {
 
         await screen.findByTestId("model-strip", {});
         const report = screen.getByRole("region", { name: "Match report" });
-        assert.include(report.textContent, "3 edge rows name 2 nodes missing from the node rows.");
+        assert.equal(within(report).getByRole("group", { name: "Unmatched rows" }).textContent, "Unmatched rows3");
+        assert.equal(within(report).getByRole("group", { name: "Missing nodes" }).textContent, "Missing nodes2");
+        assertNoLoadSentences();
     });
 
     it("File settings keeps its place when the table pane grows a scrollbar", async () => {
@@ -672,9 +678,9 @@ describe("the Data page on the real element", () => {
 
         const report = await screen.findByRole("region", { name: "Match report" });
         await userEvent.click(
-            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+            page.elementLocator(within(report).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
-        await screen.findByText("1 unmatched row: z has no node row");
+        await screen.findByText("1 unmatched row");
         const grid = screen.getByRole("grid", { name: "Rows of ties.csv" });
         assert.deepEqual(
             [...grid.querySelectorAll(".dp-missing-end")].map((cell) => cell.textContent),
@@ -1088,15 +1094,19 @@ describe("the Data page's other controls on the real element", () => {
         });
     });
 
-    it("the match report's node rows show the node table, and rows that could not be read show on Show them", async () => {
+    it("the match report's node rows show the node table, and its unread rows show the rows that could not be read", async () => {
         await openFromEmptyApp();
         await chooseFiles(new File([PEOPLE], "people.csv"), new File(["source,target\na,b\n,c\nb,c\n"], "ties.csv"));
         const report = await screen.findByRole("region", { name: "Match report" });
         await waitFor(() => {
-            assert.include(report.textContent, "could not be read as an edge");
+            assert.equal(within(report).getByRole("group", { name: "Unread rows" }).textContent, "Unread rows1");
         });
-        await userEvent.click(page.elementLocator(report).getByRole("button", { name: "Show them", exact: true }));
-        await screen.findByText("1 row that could not be read", { exact: false });
+        assertNoLoadSentences();
+        await userEvent.click(
+            page.elementLocator(within(report).getByRole("group", { name: "Unread rows" })).getByRole("button"),
+        );
+        await screen.findByText("1 unread row");
+        assertNoLoadSentences();
         assert.isNotNull(screen.getByRole("grid", { name: "Rows of ties.csv" }));
 
         await userEvent.click(

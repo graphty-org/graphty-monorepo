@@ -1,4 +1,5 @@
-// Round 6, basics 7: Mode > 3D lifts the drawing into 3D; a short drag turns it so the depth shows.
+// Round 6, basics 7: Mode > 3D lifts the drawing into 3D; 9 (Auto-rotate) turns it so the depth shows.
+import { cameraButton } from "../r6-5-hotkeys/hot.js";
 import { BASICS_DATA, bigger, REST } from "./basics.js";
 
 export default {
@@ -13,15 +14,17 @@ export default {
     async run(h) {
         const { page } = h;
         await h.click(page.getByRole("button", { name: /^Mode, / }));
-        await h.click(page.getByRole("menuitemradio", { name: "3D", exact: true }));
+        // the pop-over's 2D / 3D buttons: a radio hidden under each label, so the label takes the click
+        await h.click(page.getByRole("radiogroup", { name: "Mode" }).locator("label").filter({ hasText: /^3D$/ }));
         await h.waitFor(page.getByRole("button", { name: "Mode, 3D" }));
         h.mark("3D");
         await h.move({ x: 1450, y: 620, width: 40, height: 40 });
         await h.app.settled();
         h.mark("lifted");
-        await h.drag({ x: 1460, y: 650 }, { x: 960, y: 560 }, { slow: 2.4 }); // turn it: the depth shows
+        // turn it: the depth shows (Auto-rotate keeps drawing, so wait on frames, not settled)
+        await h.shortcut("9", { near: cameraButton(page), label: "Auto-rotate" });
         await h.move(REST);
-        await h.app.settled();
+        await h.app.frames(75);
         h.mark("turned");
     },
     holdMs: 1800,

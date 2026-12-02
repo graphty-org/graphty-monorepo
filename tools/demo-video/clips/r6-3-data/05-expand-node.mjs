@@ -1,17 +1,19 @@
 // Chapter 8, Data management: Tom Hanks and three of his films, read from Neo4j's public movies demo
-// database with a Cypher query in setup. Films are labeled by title; people (a live "born > 0" layer
-// made from the find box) are orange and labeled by name, so whoever an expansion brings in arrives
-// orange and named. On camera the hand right-clicks The Green Mile, Expand..., Expand: its cast and
-// director come in from the server; then it expands Tom Hanks the same way and the rest of his films
-// come in. (A double-click on a node, the source's Expand on double-click, zoomed the camera to the
-// node in a dry run and fetched nothing, so both expansions use the menu.) Needs the internet
-// (demo.neo4jlabs.com). The demo's read-only login is Neo4j's published one (movies / movies), typed
-// in setup into the Connection popout; no secret from .env.
+// database with a Cypher query in setup. Those four first nodes are orange (a layer made from the
+// selection, "First query"); everything an expansion brings keeps the default blue, so the new nodes
+// read as new. Films are labeled by title, people by name (a live "born > 0" layer, renamed "People",
+// so whoever an expansion brings in is named). On camera the hand right-clicks The Green Mile,
+// Expand..., Expand: its cast and director come in from the server; then it expands Tom Hanks the
+// same way and the rest of his films come in. (A double-click on a node, the source's Expand on
+// double-click, zoomed the camera to the node in a dry run and fetched nothing, so both expansions
+// use the menu.) Needs the internet (demo.neo4jlabs.com). The demo's read-only login is Neo4j's
+// published one (movies / movies), typed in setup into the Connection popout; no secret from .env.
 //
 // New nodes appear at their places at once (no glide from the seed: the Force row has no Transition
-// to slow), and the canvas reframes to the grown graph.
+// to slow; app defect, reported), and the canvas reframes to the grown graph.
 import { labelPixels } from "../r2-2-alzheimer/alz.js";
-import { hideLegend, inspector, networkForm, nodeWhere, REST } from "./data.js";
+import { focusOff } from "../r6-1-basics/basics.js";
+import { hideLegend, inspector, networkForm, nodeBox, nodeWhere, REST } from "./data.js";
 
 const DEMO = "movies"; // Neo4j's public demo: database, user and password are all "movies"
 const QUERY =
@@ -27,7 +29,9 @@ const PEOPLE = "born > 0";
  */
 const atLeast = (page, n) =>
     page.getByRole("treeitem", {
-        name: new RegExp(String.raw`^Everything, .*\b(${Array.from({ length: 60 - n }, (_, i) => n + i).join("|")}) nodes\b`),
+        name: new RegExp(
+            String.raw`^Everything, .*\b(${Array.from({ length: 60 - n }, (_, i) => n + i).join("|")}) nodes\b`,
+        ),
     });
 
 /**
@@ -48,6 +52,36 @@ async function labelFrom(page, column) {
     await labelPixels(page, 16, { sans: true });
 }
 
+/**
+ * Rename a style layer through its row menu (setup only).
+ * @param page - the Playwright page
+ * @param row - the layer's row
+ * @param name - the new name
+ */
+async function renameRow(page, row, name) {
+    await row.click();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menu").getByRole("menuitem", { name: "Rename", exact: true }).click();
+    const input = page.locator("input:focus");
+    await input.fill(name);
+    await input.press("Enter");
+    await page.getByRole("treeitem", { name: new RegExp(`^${name}, `) }).waitFor();
+}
+
+/**
+ * The orange fill on the layer the inspector shows (setup only).
+ * @param page - the Playwright page
+ */
+async function orange(page) {
+    await inspector(page).getByRole("button", { name: "Add to node fill" }).click();
+    await page.getByRole("menuitem", { name: "Solid", exact: true }).click();
+    const color = inspector(page)
+        .getByRole("textbox", { name: /^Node color/ })
+        .first();
+    await color.fill("F97316");
+    await color.press("Enter");
+}
+
 export default {
     id: "data-expand-node",
     chapter: 8,
@@ -62,7 +96,10 @@ export default {
         for (const k of ["User", "Password", "Database"]) await conn.getByLabel(k, { exact: true }).fill(DEMO);
         await form.getByRole("textbox", { name: "Query" }).fill(QUERY);
         await form.getByRole("button", { name: "Load" }).click();
-        await page.getByText(/\b4 nodes, 3 edges\b/).first().waitFor();
+        await page
+            .getByText(/\b4 nodes, 3 edges\b/)
+            .first()
+            .waitFor();
         await h.app.closeToast();
         await page.getByRole("button", { name: "Graph", exact: true }).click();
         await page.getByRole("treeitem", { name: /^Everything, / }).click();
@@ -77,13 +114,38 @@ export default {
         const people = page.getByRole("treeitem", { name: /^born above 0, / });
         await people.waitFor();
         await page.getByRole("button", { name: "Clear search" }).click();
-        await people.click();
+        await renameRow(page, people, "People");
+        await page.getByRole("treeitem", { name: /^People, / }).click();
         await labelFrom(page, "name");
-        await inspector(page).getByRole("button", { name: "Add to node fill" }).click();
-        await page.getByRole("menuitem", { name: "Solid", exact: true }).click();
-        const color = inspector(page).getByRole("textbox", { name: /^Node color/ }).first();
-        await color.fill("F97316");
-        await color.press("Enter");
+        // the first four nodes: a layer from the selection (their ids), orange; new nodes stay blue
+        const tree = page.getByRole("tree", { name: "Style layers" });
+        const before = new Set(await tree.getByRole("treeitem").allInnerTexts());
+        const ids = await page.evaluate(() =>
+            globalThis.document
+                .querySelector("graphty-element")
+                .getNodes()
+                .map((n) => n.id),
+        );
+        await focusOff(page); // a click on a node would fly the camera to it
+        await h.app.ready2D();
+        await page.keyboard.down("Shift");
+        for (const id of ids) {
+            const b = await nodeBox(h, id);
+            await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+        }
+        await page.keyboard.up("Shift");
+        await inspector(page)
+            .getByRole("button", { name: /actions$/ })
+            .first()
+            .click();
+        await page.getByRole("menuitem", { name: "New layer from selection" }).click();
+        await tree.getByRole("treeitem").nth(before.size).waitFor();
+        const rows = await tree.getByRole("treeitem").all();
+        let first;
+        for (const r of rows) if (!before.has(await r.innerText())) first = r;
+        await renameRow(page, first, "First query");
+        await page.getByRole("treeitem", { name: /^First query, / }).click();
+        await orange(page);
         await page.getByRole("treeitem", { name: /^Everything, / }).click();
         await hideLegend(page);
         // the project named, not Untitled

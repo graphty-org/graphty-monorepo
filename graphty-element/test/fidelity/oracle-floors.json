@@ -44376,7 +44376,8 @@
             "raster.label": 0.91,
             "raster.nodeBody": 0.99,
             "raster.nodeOutline": 0.97,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "label.size": 1
         },
         "json-sigma-lesmis@matched": {
             "node.present": 1,
@@ -44407,7 +44408,8 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "label.size": 1
         }
     },
     "specificationFloors": {

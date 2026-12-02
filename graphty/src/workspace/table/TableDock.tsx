@@ -9,7 +9,7 @@ import {
 } from "@graphty/compact-mantine";
 import type { DataIssue, GraphSession, IssueId, ScopeInput, SummaryGroup } from "@graphty/graphty-element/session";
 import { ActionIcon, Button, Chip, Menu, Pill, Select, Tabs, Text, Tooltip } from "@mantine/core";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { isPanelEscape, isTypingTarget } from "../keys/keys";
@@ -17,6 +17,7 @@ import { runName } from "../runWords";
 import { TABLE_EVENTS, useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import { formatCount, useNumberFormats } from "../settings/numberFormat";
 import type { WorkspaceStore } from "../state/store";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { useBoxSize } from "../useBoxSize";
 import {
@@ -76,8 +77,6 @@ interface Members {
     readonly scope: ScopeInput;
 }
 
-const EMPTY_VIEW: View = { hidden: [], order: [], sort: null, issue: null };
-
 /**
  * The columns a view shows, in the reader's order: the keys first, then the order the reader set.
  * @param choices - every column the table can show.
@@ -108,6 +107,12 @@ interface Arrangement {
 }
 
 /**
+ * The part of the dock's arrangement a reload puts back (the workspace store's `dockArrangement`):
+ * all but a reply's rows, whose edges are named by this page's session ids.
+ */
+export type KeptArrangement = Omit<Arrangement, "rows">;
+
+/**
  * The rows of one tab a reply named: its kind, the scope that lists exactly them, the session whose
  * ids they are (another project's never narrow the table), and which ask it was (the table's key).
  */
@@ -121,19 +126,41 @@ interface Rows {
 /** Counts the reply asks, so each one draws a fresh table without reading its scope. */
 let asks = 0;
 
-const FIRST_ARRANGEMENT: Arrangement = {
-    views: { node: EMPTY_VIEW, edge: EMPTY_VIEW },
-    members: null,
-    all: false,
-    rows: null,
-};
+/**
+ * A reply's rows per workspace, kept while the dock is closed: the Frame unmounts the dock, and
+ * Shift+T twice must bring back the same narrowing (the store keeps the rest of the arrangement).
+ * Keyed by the workspace's store, so each mounted workspace (each story, each test) keeps its own.
+ */
+const REPLY_ROWS = new WeakMap<WorkspaceStore, Rows | null>();
 
 /**
- * The arrangement per workspace, kept while the dock is closed: the Frame unmounts the dock, and
- * Shift+T twice must bring back the same sort, columns and chip (the store keeps the tab). Keyed by the workspace's
- * store, so each mounted workspace (each story, each test) keeps its own.
+ * The dock's arrangement: the kept part from the workspace store, so a reload puts back the sort,
+ * column order, hidden keys and results, members chip, Shown / All and issue narrowing; and a
+ * reply's rows, which stay with this page.
+ * @param store - the workspace store.
+ * @returns the arrangement, and what changes it.
  */
-const ARRANGEMENTS = new WeakMap<WorkspaceStore, Arrangement>();
+function useArrangement(
+    store: WorkspaceStore,
+): readonly [Arrangement, React.Dispatch<React.SetStateAction<Arrangement>>] {
+    const kept = useWorkspaceState((state) => state.dockArrangement);
+    // on reload: fresh: request: a reply's Show in table names its edges by this page's session ids; the reply's table button asks again
+    const [rows, setRows] = useState<Rows | null>(() => REPLY_ROWS.get(store) ?? null);
+    const rowsNow = useRef(rows);
+    const setArrangement = useCallback(
+        (change: React.SetStateAction<Arrangement>) => {
+            const now = { ...store.get().dockArrangement, rows: rowsNow.current };
+            const { rows: nextRows, ...rest } = typeof change === "function" ? change(now) : change;
+            rowsNow.current = nextRows;
+            REPLY_ROWS.set(store, nextRows);
+            setRows(nextRows);
+            store.set({ dockArrangement: rest });
+        },
+        [store],
+    );
+    const arrangement = useMemo(() => ({ ...kept, rows }), [kept, rows]);
+    return [arrangement, setArrangement];
+}
 
 /**
  * The runs that partition the graph into groups, each with its groups as graphty-element's result
@@ -815,11 +842,13 @@ export function TableDock(): React.JSX.Element {
     // A filter step changes which records the table lists.
     useSessionEvents(session, VISIBILITY_EVENTS);
     const { ref: bodyRef, height: bodyHeight } = useBoxSize();
-    const [renaming, setRenaming] = useState<string | null>(null);
-    const [arrangement, setArrangement] = useState<Arrangement>(() => ARRANGEMENTS.get(store) ?? FIRST_ARRANGEMENT);
-    useEffect(() => {
-        ARRANGEMENTS.set(store, arrangement);
-    }, [store, arrangement]);
+    // The column whose name is being typed in its Rename pop-over (the words are the pop-over's).
+    const [renamingEntry, keepRenaming] = useKeptEntry("textDrafts", "dock:rename");
+    const renaming = renamingEntry?.typing ?? null;
+    const setRenaming = (column: string | null): void => {
+        keepRenaming(column === null ? undefined : { typing: column });
+    };
+    const [arrangement, setArrangement] = useArrangement(store);
     // The table never reads a selection an editor holds: the workspace's matches strip lists its
     // matches, and the table stays as the reader arranged it (it is hidden while the workspace is open).
     const { views, all } = arrangement;
@@ -858,7 +887,7 @@ export function TableDock(): React.JSX.Element {
                 ?.scrollIntoView({ block: "nearest", inline: "center" });
         }
         store.set({ dockColumn: null });
-    }, [wanted, session, store, arrangement]);
+    }, [wanted, session, store, arrangement, setArrangement]);
     const arrange = (change: Partial<Arrangement>): void => {
         setArrangement((now) => ({ ...now, ...change }));
     };

@@ -75,6 +75,24 @@ Added 2026-11-27:
 - "options that are only available in 3D should be hidden while in 2D; options that are only available in 2D should
   be hidden while in 3D."
 
+Added 2026-11-28:
+
+- "in the advanced icons for strips are two buttons that I can't read because they are text and the button size is
+  very small. add a rule that buttons must use icons."
+- "we MUST show items on different lines where the inheritance configured separately for each option -- e.g. color
+  and opacity must be on separate lines with separate `-` so that they can be modified or removed separately"
+
+How these two apply everywhere:
+
+- **Buttons are icons.** A grouped button, a toggle button and an action button show an icon, named by a tooltip on
+  hover and to a screen reader, never words. A tab strip keeps the tab rule above (all icons when each tab has a
+  common-knowledge icon, else all words); a dialog's commit buttons (Done, OK, Cancel) and the entries of a drop-down
+  or a menu keep their words.
+- **One inheritance a line.** Where a value is inherited (a style layer over the layers beneath it), a line holds one
+  setting: what it sets, links and removes as one. Two inputs share a line only when they are set and removed
+  together (an X | Y point whose one input writes both); two values set apart are two lines, each with its own
+  remove button. A color and its opacity are two lines.
+
 ## Where they apply
 
 - Every input surface of the graphty app: the start page, project and file dialogs, data import and its server

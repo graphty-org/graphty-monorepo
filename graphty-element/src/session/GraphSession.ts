@@ -4512,7 +4512,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const held = heldItems(
                 [
                     ...keptSets.list().map((set) => set.definition),
-                    ...layerScopesOf(stack),
+                    ...layerScopesOf(stack, working.enabled),
                     visibility.rule,
                     // A note's item target selects what its run held (design/notes 5.6).
                     ...[...dispatcher.state.notes.values()].flatMap((entry) =>
@@ -4661,6 +4661,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         ...(internals.renderedFrame === undefined ? {} : { renderedFrame: internals.renderedFrame }),
         asDates: (kind, name) => {
+            // Converting a column is no source step yet, so under source-steps the column keeps its
+            // type: the time role reads its text dates as they are.
+            if (sourceStepsOn()) {
+                return undefined;
+            }
             const column = data.columns().find((each) => each.kind === kind && each.name === name);
             if (column?.type !== "string" || data.previewType({ kind, name }, "date").fails > 0) {
                 return undefined;
@@ -5610,6 +5615,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             nodeIndex,
             edgeIndex,
             scope: (spec: Scope) => layerScopes.live(spec),
+            workingGraph: () => working.enabled,
             inState: elementInState,
             inStateRows: elementRowsInState,
             reading: readingStates,
@@ -5680,7 +5686,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
-            layerScopes.keep(layerScopesOf(stack));
+            layerScopes.keep(layerScopesOf(stack, working.enabled));
             publish(watchers, "style:changed", change);
         },
         onRefused: (refusal) => {
@@ -6487,11 +6493,12 @@ function readsAnyField(entry: CompiledLayer, changed: { readonly node: string[];
 /**
  * The scopes a stack's `{match:"member"}` and `{match:"rule"}` layers name.
  * @param stack - The stack, or null before it exists.
+ * @param shownByDefault - Whether the session reads the working graph (`selectorScope`).
  * @returns The scopes.
  */
-function layerScopesOf(stack: SessionStylesApi | null): Scope[] {
+function layerScopesOf(stack: SessionStylesApi | null, shownByDefault: boolean): Scope[] {
     return (stack?.list() ?? []).flatMap((layer) => {
-        const scope = selectorScope(layer.selector);
+        const scope = selectorScope(layer.selector, shownByDefault);
         return scope === null ? [] : [scope];
     });
 }

@@ -139,6 +139,7 @@ import {
     keyExpression,
     LABEL_COLUMNS,
     LOAD_ROLES,
+    readsGraph,
     type ReadSource,
     readSource,
     weightAmong,
@@ -1349,6 +1350,8 @@ export class SessionData implements SessionDataApi {
     }>;
     /** Whether an edge column of a name exists, for the current data revision. */
     private readonly edgeColumns: RevisionCache<boolean>;
+    /** `previewType`'s answers, by column and type, for the current data revision (#10801). */
+    private readonly typePreviews: RevisionCache<TypeChangePreview>;
     /** The descriptors with their declarations and roles laid over, and what they were laid from. */
     private attributeOverlay: {
         readonly described: readonly AttributeDescriptor[];
@@ -1478,6 +1481,7 @@ export class SessionData implements SessionDataApi {
         this.neighborLists = new RevisionCache(() => pages.revision(), NEIGHBOR_LISTS_KEPT);
         this.attributeCache = new RevisionCache(() => pages.dataRevision());
         this.edgeColumns = new RevisionCache(() => pages.dataRevision());
+        this.typePreviews = new RevisionCache(() => pages.dataRevision());
         // Autosave keeps an open source draft with the work and opens it again after a restore.
         setSourceDraftHooks(this, {
             saved: () => this.sourceDraft?.saved() ?? null,
@@ -4648,6 +4652,23 @@ export class SessionData implements SessionDataApi {
      */
     drawnReport(): LoadReport | null {
         return this.afterReport;
+    }
+
+    /**
+     * Whether a source is a graph file, whose format sets every column's role, so it loads with no
+     * draft to decide them: any format but a table (CSV, a JSON collection). Internal.
+     * @param source - What `import` takes.
+     * @returns False for a table, or a source whose format cannot be settled.
+     */
+    async readsAsGraph(source: DataSourceInput): Promise<boolean> {
+        try {
+            const resolving = resolveImportSource(source);
+            const resolved = resolving instanceof Promise ? await resolving : resolving;
+            return readsGraph(resolved.type ?? "", resolved.config ?? {});
+        } catch {
+            // The draft's read refuses it, and says why.
+            return false;
+        }
     }
 
     /** Discard the open draft, if any: a project opened or the graph cleared replaces what it drafted. */
@@ -8551,9 +8572,13 @@ export class SessionData implements SessionDataApi {
         this.requireLive("previewType");
         const { kind, name } = resolveColumn(this.columns(), column);
         SessionData.checkType(type);
-        return previewConversion(
-            this.rawRows(kind).map((row) => row.data?.[name]),
-            type,
+        // Read once per column, type and data revision: a panel that lists every column's
+        // choices asks for each on every render, and each answer walks every row (#10801).
+        return this.typePreviews.get(JSON.stringify([kind, name, type]), () =>
+            previewConversion(
+                this.rawRows(kind).map((row) => row.data?.[name]),
+                type,
+            ),
         );
     }
 

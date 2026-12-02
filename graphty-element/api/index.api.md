@@ -1029,6 +1029,7 @@ export abstract class DataSource {
 // @public
 export interface DataSourceChunk {
     edges: AdHocData[];
+    moreToRead?: boolean;
     nodes: AdHocData[];
 }
 
@@ -1654,6 +1655,10 @@ export const EdgeStyle: z.ZodObject<{
             smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+            overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+                cap: "cap";
+                abbreviate: "abbreviate";
+            }>>>;
             closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         }, z.core.$strict>>;
         textDistance: z.ZodOptional<z.ZodNumber>;
@@ -1959,6 +1964,10 @@ export const EdgeStyle: z.ZodObject<{
             smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+            overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+                cap: "cap";
+                abbreviate: "abbreviate";
+            }>>>;
             closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         }, z.core.$strict>>;
         textDistance: z.ZodOptional<z.ZodNumber>;
@@ -2430,6 +2439,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     xlabel: z.ZodOptional<z.ZodObject<{
@@ -2680,6 +2693,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>;
     tooltip: z.ZodOptional<z.ZodPrefault<z.ZodObject<{
@@ -2930,6 +2947,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     band: z.ZodOptional<z.ZodObject<{
@@ -3062,6 +3083,7 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> & CommonExpor
     readonly columns?: readonly string[];
     readonly groupTable?: ExportGroupTable;
     readonly onProgress?: (fact: PendingWorkProgress) => void;
+    readonly reuse?: boolean;
 };
 
 // @public
@@ -5577,7 +5599,8 @@ export type GraphtyWarningCode =
 /**
 * A fetch the page's code did not ask for waits for the reader (`session.network`): a model URL
 * from a project or style file, an AI command or the data, a reopened project's source load, or
-* a part handed to `assets.supply` by its URL on another host (`by: "supplied"`).
+* a part handed to `assets.supply` by its URL on another host (`by: "supplied"`), or a part a
+* model fetched by URL names on another host (`by: "part"`).
 * `params.id`, `params.url` (no query), `params.host`, `params.kind`, `params.by`,
 * `params.layerIds`.
 */
@@ -7397,6 +7420,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     xlabel: z.ZodOptional<z.ZodObject<{
@@ -7647,6 +7674,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>;
     tooltip: z.ZodOptional<z.ZodPrefault<z.ZodObject<{
@@ -7897,6 +7928,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     visible: z.ZodOptional<z.ZodBoolean>;
@@ -8395,6 +8430,7 @@ export interface ProjectOpenOptions {
     readonly limits?: {
         readonly fileBytes?: number;
     };
+    readonly load?: LoadChoices;
     readonly location?: string;
     readonly migrate?: boolean;
     readonly ownWork?: boolean;
@@ -8402,12 +8438,14 @@ export interface ProjectOpenOptions {
     readonly runs?: Readonly<Record<string, boolean>>;
     readonly sections?: readonly DocumentSection[];
     readonly signal?: AbortSignal;
+    readonly styleMode?: "replace" | "add";
 }
 
 // @public
 export interface ProjectOpenReport {
     readonly draft?: LoadDraft;
     readonly extensions: Readonly<Record<string, unknown>>;
+    readonly loaded?: boolean;
     readonly name: string | null;
     readonly opened: "project" | "document" | "graph";
     readonly problems: readonly ProjectProblem[];
@@ -8924,6 +8962,10 @@ export const RichTextStyle: z.ZodObject<{
     smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
     overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+    overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+        cap: "cap";
+        abbreviate: "abbreviate";
+    }>>>;
     closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
 }, z.core.$strict>;
 
@@ -9691,7 +9733,7 @@ export class UpdateManager implements Manager {
     // @internal
     frozenListEpoch(): number | null;
     getRenderFrameCount(): number;
-    glideToCleared(nodes: readonly Node_2[]): void;
+    glideToCleared(ids: readonly NodeIdType_2[]): void;
     // @internal
     gpuFrames: {
         fenced: () => number;
@@ -9700,7 +9742,7 @@ export class UpdateManager implements Manager {
     get graphIsDrawn(): boolean;
     // @internal
     haloTouched(mesh: AbstractMesh, built: number): void;
-    holdSelectionFollow(following?: readonly Node_2[]): void;
+    holdSelectionFollow(followingIds?: readonly NodeIdType_2[]): void;
     // @internal
     holdsMesh(node: Node_2): void;
     init(): Promise<void>;

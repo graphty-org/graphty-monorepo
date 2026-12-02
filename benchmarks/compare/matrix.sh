@@ -3,6 +3,8 @@
 #   BENCH_URL=<url> BENCH_RESULTS=<file> ./matrix.sh <key> [reps]    (reps defaults to 1)
 #   ./matrix.sh list
 # BENCH_TOOLS names the checkout whose tools/with-browser.sh runs the browser (this one by default).
+# BENCH_LOCK, when set, is a lock file (the machine's GPU bench lock) each run holds, taken only once the run has its
+# browser slot, so the lock is never held while a slot is waited for (#10908).
 # A key is <library>-<size>[-suffix]: s is 10,000 nodes and 100,000 edges, m is 100,000 and 1,000,000,
 # l is 1,000,000 and 1,000,000. A quality- key runs only the layout quality stage on a planted partition graph
 # (100 communities; 2,000,000 edges at l), up to BENCH_QUALITY_CAP_S seconds of layout. A -few key keeps one edge per hundred nodes, to measure the node work alone. A -curves key draws every edge as a curve with no caps, in 3D. A -landing key times the GPU layout's frames alone, with no labels, 1 or 1000 nodes labeled (spread evenly over the rows), or every edge arrowed. A -tail key is the same run without the still-frame stage, for builds
@@ -69,5 +71,5 @@ args=${C[$1]:?unknown key, try: ./matrix.sh list}
 for ((i = 1; i <= ${2:-1}; i++)); do
   echo "=== $1 run $i"
   # The slots are the machine's rule for every browser; not low-priority.sh, which would skew the timing.
-  "$tools/tools/with-browser.sh" node run.mjs $args 2>&1 | grep -E '^(renderer|setup|load|canvas|still|orbit|memory|hover|layoutFps|layoutSteps|quality|failure|crash|pageerror)' | cut -c1-${BENCH_CUT:-220}
+  "$tools/tools/with-browser.sh" ${BENCH_LOCK:+flock "$BENCH_LOCK"} node run.mjs $args 2>&1 | grep -E '^(renderer|setup|load|canvas|still|orbit|memory|hover|layoutFps|layoutSteps|quality|failure|crash|pageerror)' | cut -c1-${BENCH_CUT:-220}
 done

@@ -62,19 +62,27 @@ function degrees(radians: number): string {
 }
 
 /**
- * The read-only rows of an unfolded camera: Kind, Mode and its values as they resolve now.
- * @param session - the element's session.
- * @param element - the element.
- * @param name - the camera.
- * @param saved - the camera.
+ * The read-only rows of an unfolded camera: Kind, Mode and its values as they resolve now. A
+ * component, so a folded card, whose body is never drawn, never resolves its camera: resolving a
+ * following one measures every node (#10801).
+ * @param props - Component props
+ * @param props.session - the element's session.
+ * @param props.element - the element.
+ * @param props.name - the camera.
+ * @param props.saved - the camera.
  * @returns the rows.
  */
-function inspectRows(
-    session: GraphSession,
-    element: GraphtyElement | null,
-    name: string,
-    saved: SavedView,
-): React.JSX.Element[] {
+function InspectRows({
+    session,
+    element,
+    name,
+    saved,
+}: Readonly<{
+    session: GraphSession;
+    element: GraphtyElement | null;
+    name: string;
+    saved: SavedView;
+}>): React.JSX.Element {
     const followed =
         saved.follows === undefined ? undefined : session.catalog.cameras().find(({ id }) => id === saved.follows);
     const kind =
@@ -97,9 +105,13 @@ function inspectRows(
     } catch {
         state = saved.camera ?? null;
     }
-    return [...rows, ...valueRows(state)].map(([label, value]) => (
-        <DataRow key={label} name={label} value={value} stat />
-    ));
+    return (
+        <>
+            {[...rows, ...valueRows(state)].map(([label, value]) => (
+                <DataRow key={label} name={label} value={value} stat />
+            ))}
+        </>
+    );
 }
 
 /**
@@ -291,7 +303,7 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
             menu: <RowMore name={name} items={items} />,
             children: (
                 <div className="vp-inspect">
-                    {inspectRows(session, element, name, saved)}
+                    <InspectRows session={session} element={element} name={name} saved={saved} />
                     <Select
                         className="vp-key-select"
                         size="xs"

@@ -2541,6 +2541,22 @@ export function sweepIfStale(dir, o) {
 }
 
 /**
+ * The main checkout's sink from the workspace sync's record: a conflict, or being behind master for over an hour.
+ * Files of the owner's that master would overwrite (dirtyBlocked) are no sink, even with a conflict behind them: only
+ * the owner can commit or drop them, and the merge cannot start until he does (#10926).
+ * @param sync tmp/workspace-sync.json, or null
+ * @param now ms
+ * @returns the sink's words, or null
+ */
+export function workspaceSink(sync, now) {
+    if (!sync || sync.dirtyBlocked?.length) return null;
+    if (sync.conflict) return "conflicts with master: merge it by hand";
+    if (sync.behind > 0 && now - Date.parse(sync.behindSince ?? sync.at) > BEHIND_LIMIT_MS)
+        return `${sync.behind} commits behind master for over 1 h`;
+    return null;
+}
+
+/**
  * The sinks a round can clear, from this machine: how old the claims state is, whether master changed the round's own
  * tools or skills since the main checkout last merged it, and the workspace sync's record.
  * @param dir the ledger's directory
@@ -2564,22 +2580,13 @@ const machineSinks = (dir, now) => {
         // no origin/master here: nothing to compare
     }
     const sync = readJson(join(root, "tmp", "workspace-sync.json"));
-    let workspace = null;
-    if (sync?.conflict) workspace = "conflicts with master: merge it by hand";
-    // dirtyBlocked is no sink: only the owner can commit or drop his files
-    else if (
-        !sync?.dirtyBlocked?.length &&
-        sync?.behind > 0 &&
-        now - Date.parse(sync.behindSince ?? sync.at) > BEHIND_LIMIT_MS
-    )
-        workspace = `${sync.behind} commits behind master for over 1 h`;
     const dirty = sync?.dirtyBlocked?.length
         ? `, master would overwrite uncommitted ${sync.dirtyBlocked.join(" ")}`
         : "";
     return {
         stateAgeMs: now - Date.parse(state?.sweptAt ?? 0),
         toolsBehind: changed.length ? changed.join(" ") : null,
-        workspace,
+        workspace: workspaceSink(sync, now),
         info: sync ? `main checkout behind ${sync.behind}, ahead ${sync.ahead}${dirty}` : null,
     };
 };

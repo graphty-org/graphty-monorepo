@@ -1883,6 +1883,9 @@ export interface LabelLookDescriptor {
 export type LabelLookId = "default" | "card" | "dark" | "pill" | "callout";
 
 // @public
+export type LabelOverflowMode = "cap" | "abbreviate";
+
+// @public
 export type LabelPointerDirection = "top" | "bottom" | "left" | "right" | "auto";
 
 // @public
@@ -1949,6 +1952,7 @@ export interface LabelStyle {
     outline?: string;
     outlineOpacity?: number;
     outlineWidth?: number;
+    overflowMode?: LabelOverflowMode;
     overflowSuffix?: string;
     padding?: number;
     panelShadow?: boolean;
@@ -2370,6 +2374,14 @@ export type PaletteId = (typeof KNOWN_PALETTE_IDS)[number] | (string & {});
 export function palettesOfKind(kind: PaletteDescriptor["kind"]): readonly PaletteDescriptor[];
 
 // @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
+
+// @public
 export function parseScope(value: unknown): Scope;
 
 // @public
@@ -2618,6 +2630,14 @@ export interface SameValueLeaf {
     readonly as?: StepReference;
     readonly kind: "same-value";
     readonly path: Path;
+}
+
+// @public
+export interface SavedPalette {
+    readonly colors: readonly string[];
+    readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
+    readonly name: string;
 }
 
 // @public
@@ -3148,7 +3168,7 @@ export interface StructureValue {
 }
 
 // @public
-export const STYLE_PATCH_ACTIONS: readonly ["add", "update", "remove", "move", "removeBySource", "highlight", "mark", "resolveToStatic", "addRow", "writeRow", "addFolder", "renameRow", "moveRow", "pinRow", "lockRow", "hideRow", "deleteRow", "duplicateRow", "addDefaultRows"];
+export const STYLE_PATCH_ACTIONS: readonly ["add", "update", "remove", "move", "removeBySource", "highlight", "mark", "resolveToStatic", "addRow", "writeRow", "addFolder", "renameRow", "moveRow", "pinRow", "lockRow", "hideRow", "deleteRow", "duplicateRow", "addDefaultRows", "savePalette", "removeSavedPalette"];
 
 // @public
 export interface StyleDocument {
@@ -3157,6 +3177,7 @@ export interface StyleDocument {
     layers: readonly LayerSpec[];
     palettes?: readonly PaletteDescriptor[];
     problems?: readonly ShaderProblem[];
+    savedPalettes?: readonly SavedPalette[];
     shaders?: readonly {
         readonly id: string;
         readonly text: ShaderText;

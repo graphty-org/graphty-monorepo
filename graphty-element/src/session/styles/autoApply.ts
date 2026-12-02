@@ -51,7 +51,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import type { Channel, RunId } from "../../catalog/types";
+import type { Channel, LayerId, RunId } from "../../catalog/types";
 import { isGraphtyError } from "../../errors";
 import { algorithmLog } from "../../logging/algorithmLog";
 import type { StyleCommand } from "../commands/style";
@@ -266,23 +266,57 @@ function authoredCovering(layers: readonly Layer[], channels: readonly Channel[]
 }
 
 /**
- * The stack as run placement reads it: while the Everything starting row holds the element's base
- * look (`editableBase`), its values are the floor, not a decision somebody made, so they neither
- * hold a run back nor put it beneath them. Read as disabled, in place, so indices still match.
+ * The layers that hold the base look while `editableBase` is on: the bottom row of the stack, when
+ * every layer of it selects everything. Which row that is follows from where it sits and what it
+ * selects, never from who made it or what it is called, so every row is read the same way: the
+ * Everything starting row is the floor because it is the bottom everything row, and a reader's row
+ * in its place would be too.
  * @param layers - The stack, bottom first.
- * @param editableBase - Whether the Everything row holds the base look.
+ * @param editableBase - Whether the base look lives in the stack.
+ * @returns The floor's layer ids; none when `editableBase` is off.
+ */
+export function floorLayerIds(layers: readonly Layer[], editableBase: boolean): ReadonlySet<LayerId> {
+    const floor = new Set<LayerId>();
+    if (!editableBase) {
+        return floor;
+    }
+
+    const own = layers.filter((layer) => !layer.locked);
+    const first = own[0];
+    if (first === undefined) {
+        return floor;
+    }
+
+    const row = first.row ?? first.id;
+    for (const layer of own) {
+        if ((layer.row ?? layer.id) !== row) {
+            break;
+        }
+
+        if (layer.selector.match !== "everything") {
+            return new Set();
+        }
+
+        floor.add(layer.id);
+    }
+
+    return floor;
+}
+
+/**
+ * The stack as run placement reads it: the floor's values (see {@link floorLayerIds}) are the base
+ * look, not a decision somebody made, so they neither hold a run back nor put it beneath them.
+ * Read as disabled, in place, so indices still match.
+ * @param layers - The stack, bottom first.
+ * @param floor - The floor's layer ids.
  * @returns The layers to place against.
  */
-export function placementLayers(layers: readonly Layer[], editableBase: boolean): readonly Layer[] {
-    if (!editableBase) {
+export function placementLayers(layers: readonly Layer[], floor: ReadonlySet<LayerId>): readonly Layer[] {
+    if (floor.size === 0) {
         return layers;
     }
 
-    return layers.map((layer) =>
-        layer.source.by === "template" && layer.source.templateId === "graphty:starting-everything"
-            ? { ...layer, enabled: false }
-            : layer,
-    );
+    return layers.map((layer) => (floor.has(layer.id) ? { ...layer, enabled: false } : layer));
 }
 
 /**

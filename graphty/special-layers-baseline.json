@@ -181,26 +181,10 @@
         },
         {
             "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "source-by",
-            "detail": "template",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"template\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
             "rule": "template-id",
             "detail": "templateId",
-            "count": 4,
-            "reason": "editableBase's legend finds the Everything row by its template id",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "template-id",
-            "detail": "graphty:starting-everything",
-            "count": 1,
-            "reason": "editableBase's legend finds the Everything row by its template id",
+            "count": 3,
+            "reason": "records and reads the template a layer was applied from (applyTemplate's templateId), for any template",
             "issue": "#5905"
         },
         {
@@ -225,30 +209,6 @@
             "detail": "editableBase",
             "count": 2,
             "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "source-by",
-            "detail": "template",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"template\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "template-id",
-            "detail": "templateId",
-            "count": 1,
-            "reason": "singles out a starting row by its template id",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "template-id",
-            "detail": "graphty:starting-everything",
-            "count": 1,
-            "reason": "singles out a starting row by its template id",
             "issue": "#5905"
         },
         {
@@ -296,7 +256,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-everything",
             "count": 3,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -304,7 +264,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-selected",
             "count": 3,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -312,7 +272,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-hovered",
             "count": 3,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -320,7 +280,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-pinned",
             "count": 1,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -344,7 +304,7 @@
             "rule": "template-id",
             "detail": "graphty:timeline-ghost",
             "count": 1,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         }
     ],

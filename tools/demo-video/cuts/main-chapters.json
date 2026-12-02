@@ -3,6 +3,8 @@
     "title": "Main video: chapters (no intro)",
     "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately.",
     "crossfadeMs": 400,
+    "realTime": true,
+    "maxSeconds": 270,
     "music": null,
     "sections": [
         {

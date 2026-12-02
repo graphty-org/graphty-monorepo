@@ -26,7 +26,9 @@ for (const d of readdirSync(join(ROOT, "clips"), { withFileTypes: true }).filter
  * @returns the stand-in
  */
 function recorder(log) {
-    const arg = (a) => (typeof a === "string" ? a : a instanceof RegExp ? String(a) : typeof a);
+    const text = (a) => (typeof a === "string" ? a : a instanceof RegExp ? String(a) : typeof a);
+    // getByRole("button", { name }): keep the name, which is what says which sample a button opens
+    const arg = (a) => (a && typeof a === "object" && !(a instanceof RegExp) && "name" in a ? text(a.name) : text(a));
     const make = (path) =>
         new Proxy(function stub() {}, {
             get(_, k) {
@@ -83,6 +85,8 @@ test("the main video shows the bioinformatics and fraud use cases in its example
         if (files.some((f) => /alzheimer-network\./.test(f)) || buttons.some((b) => /BioPlex/.test(b))) bio.push(id);
         if (files.some((f) => /fraud-network\./.test(f))) fraud.push(id);
     }
+    // the BioPlex clip opens its data through a sample button, not a file: it must count too
+    if (named.includes("bioplex-open")) assert.ok(bio.includes("bioplex-open"), `BioPlex not seen: ${bio.join(", ")}`);
     assert.ok(bio.length >= 3, `bioinformatics clips in the main cut: ${bio.join(", ") || "none"}`);
     assert.ok(fraud.length >= 3, `fraud clips in the main cut: ${fraud.join(", ") || "none"}`);
 });

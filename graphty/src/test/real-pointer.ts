@@ -417,6 +417,18 @@ export async function dragFileOver(element: Element, file: string): Promise<void
 }
 
 /**
+ * Moves a file held over the page (`dragFileOver`) to the middle of an element where it is drawn
+ * now, as a reader follows a target that moved under the pointer.
+ * @param element - What the drag moves over.
+ * @param file - The file's path on disk.
+ */
+export async function moveFileOver(element: Element, file: string): Promise<void> {
+    const session = cdp() as unknown as { send: Send };
+    const data = { items: [], files: [file], dragOperationsMask: 1 };
+    await session.send("Input.dispatchDragEvent", { type: "dragOver", ...middleOf(element), data });
+}
+
+/**
  * Lets go of a file dragged over an element with `dragFileOver`, dropping it there.
  * @param element - Where it is dropped.
  * @param file - The file's path on disk.

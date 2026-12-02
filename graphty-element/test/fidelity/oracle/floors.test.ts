@@ -390,6 +390,18 @@ describe("style fidelity gate", () => {
         assert.deepEqual(blank.gone, {});
     });
 
+    it("prunes a node drawn by neither program though an edge has the same number as graphty's edge index", () => {
+        // gml-synthetic-coverage: node 60 is drawn by neither yEd nor graphty, while edge.extra judges graphty's edge
+        // 60 as graphty:60; the edge must not keep the node listed
+        const gate = judgeKey(
+            "s",
+            run({}, {}, { "node.fill": ["a"], "edge.extra": ["graphty:60"] }),
+            { "node.shape": ["60"], "edge.extra": ["graphty:61"] },
+            undefined,
+        );
+        assert.deepEqual(gate.gone, { "node.shape": ["60"], "edge.extra": ["graphty:61"] });
+    });
+
     it("prunes a known failure of a property the sample now judges only on the drawing as a whole", () => {
         // json-vis-siblings: edge.curve is judged once for the drawing ("edges"), so its per-edge entries can never pass
         // or fail, though the edges are still drawn; node.fill still judges node a one by one, so drawn node b, not

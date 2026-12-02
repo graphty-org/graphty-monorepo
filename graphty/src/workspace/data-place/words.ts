@@ -13,7 +13,6 @@ import {
     type Endpoint,
     type GraphSession,
     type JoinShape,
-    type LeftOutEdge,
     type LoadedSource,
     type LocationKind,
     type LocationUnused,
@@ -48,60 +47,42 @@ export interface AttributeRow {
     readonly description: string;
 }
 
-/**
- * The nodes an edge row names that are in no node row: "a node", or "2 nodes".
- * @param values - how many distinct such names.
- * @returns the words.
- */
-function missingNodes(values: number): string {
-    return `${values === 1 ? "a node" : count(values, "node")} missing from the node rows`;
-}
-
-/**
- * The sentence that says why a load left rows out, for the inspector.
- * @param leftOut - `LoadedSource.leftOut`.
- * @returns such as "1 edge row was left out: it names a node missing from the node rows."
- */
-export function leftOutSentence(leftOut: NonNullable<LoadedSource["leftOut"]>): string {
-    const one = leftOut.rows === 1;
-    return `${count(leftOut.rows, "edge row")} ${one ? "was" : "were"} left out: ${one ? "it names" : "they name"} ${missingNodes(leftOut.values)}.`;
-}
-
 /** The words after an unmatched row's end that names no node, in the import grid. */
 export const NO_NODE_ROW = "(no node row)";
 
-/**
- * Says which names have no node row: an unmatched row on the import page, a left-out row in the inspector.
- * @param names - the missing names, in row order, repeats allowed.
- * @returns such as "s11 has no node row" or "s11, p13 and 2 more have no node rows".
- */
-export function noNodeRow(names: readonly string[]): string {
-    const unique = [...new Set(names)];
-    const shown = unique.length > 3 ? [...unique.slice(0, 2), `${String(unique.length - 2)} more`] : unique;
-    const list = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
-    return unique.length === 1 ? `${list} has no node row` : `${list} have no node rows`;
+/** One left-out row in the inspector: where it was, and each of its values as a stat row. */
+export interface LeftOutRowFacts {
+    /** The row's section name, such as "Line 24", or "Row 1" for a project saved before lines were kept. */
+    readonly label: string;
+    /** Its ends under their column names, then its other values under theirs. */
+    readonly facts: readonly SourceFact[];
 }
 
 /**
- * One left-out row as a line: where it was in the file, which of its values has no node row (first,
- * so a narrow inspector still shows it), then its two ends under their column names and its other
- * values under theirs.
- * @param edge - the row, as its load kept it.
- * @param ends - the columns the ends were read from, `LoadedSource.leftOut.endColumns`.
- * @returns such as "Line 24: p13 has no node row; from p11, to p13, emails 6".
+ * What a load left out, as stat rows rather than a sentence (the owner, 2026-10-19: "why are we doing
+ * sentences to describe data loading?"): the names no node row held, then each left-out row.
+ * @param leftOut - `LoadedSource.leftOut`.
+ * @returns the missing names (or their count, for a project saved before ends were kept) and the rows.
  */
-export function leftOutRow(edge: LeftOutEdge, ends?: NonNullable<LoadedSource["leftOut"]>["endColumns"]): string {
+export function leftOutFacts(leftOut: NonNullable<LoadedSource["leftOut"]>): {
+    missing: SourceFact;
+    rows: LeftOutRowFacts[];
+} {
     const text = (value: unknown): string => (value === null || value === undefined ? "" : valueText(value));
-    const named = (name: string | undefined, value: unknown): string =>
-        name === undefined ? text(value) : `${name} ${text(value)}`;
-    const values = [
-        named(ends?.source, edge.source),
-        named(ends?.target, edge.target),
-        ...Object.entries(edge.values).map(([name, value]) => named(name, value)),
-    ].join(", ");
-    const missing = (edge.missingEnds ?? []).map((end) => text(edge[end]));
-    const line = missing.length === 0 ? values : `${noNodeRow(missing)}; ${values}`;
-    return edge.line === undefined ? line : `Line ${String(edge.line)}: ${line}`;
+    const edges = leftOut.edges ?? [];
+    const names = [...new Set(edges.flatMap((edge) => (edge.missingEnds ?? []).map((end) => text(edge[end]))))];
+    const ends = leftOut.endColumns;
+    return {
+        missing: { name: "Missing nodes", value: names.length === 0 ? leftOut.values : names.join(", ") },
+        rows: edges.map((edge, index) => ({
+            label: edge.line === undefined ? `Row ${String(index + 1)}` : `Line ${String(edge.line)}`,
+            facts: [
+                { name: ends?.source ?? "Source", value: text(edge.source) },
+                { name: ends?.target ?? "Target", value: text(edge.target) },
+                ...Object.entries(edge.values).map(([name, value]) => ({ name, value: text(value) })),
+            ],
+        })),
+    };
 }
 
 /**

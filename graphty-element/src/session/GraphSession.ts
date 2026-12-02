@@ -3250,6 +3250,11 @@ function structureCandidate(name: string, data: SessionData): Path | undefined {
  * @returns Whether it is answered.
  */
 function answersReadable(data: SessionData, runs: RunsApi, path: Path, target: "node" | "edge"): boolean {
+    // An edge's endpoints are always answered, from the snapshot, so they describe nothing.
+    if (target === "edge" && (path === "data.source" || path === "data.target")) {
+        return true;
+    }
+
     if (path.startsWith("data.")) {
         return answerablePaths(data, runs, target).includes(path);
     }

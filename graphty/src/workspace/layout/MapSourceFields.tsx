@@ -195,11 +195,14 @@ export function MapSourceFields({
                         error={sameKind && unreachable ? "Not reachable" : undefined}
                     >
                         <FileSource
+                            chooseGlyph="fileUpload"
                             submitOnBlur
                             variant="row"
                             url
                             accept="image/*"
-                            placeholder="Address"
+                            placeholder="Address, or drop a file"
+                            urlLabel="Address"
+                            dropLabel="Drop to use as map"
                             defaultValue={sameKind && !address.startsWith("data:") ? address : ""}
                             label="Upload image"
                             onUrl={(next) => {

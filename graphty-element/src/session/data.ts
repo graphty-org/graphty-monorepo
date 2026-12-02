@@ -1350,6 +1350,8 @@ export class SessionData implements SessionDataApi {
     }>;
     /** Whether an edge column of a name exists, for the current data revision. */
     private readonly edgeColumns: RevisionCache<boolean>;
+    /** `previewType`'s answers, by column and type, for the current data revision (#10801). */
+    private readonly typePreviews: RevisionCache<TypeChangePreview>;
     /** The descriptors with their declarations and roles laid over, and what they were laid from. */
     private attributeOverlay: {
         readonly described: readonly AttributeDescriptor[];
@@ -1479,6 +1481,7 @@ export class SessionData implements SessionDataApi {
         this.neighborLists = new RevisionCache(() => pages.revision(), NEIGHBOR_LISTS_KEPT);
         this.attributeCache = new RevisionCache(() => pages.dataRevision());
         this.edgeColumns = new RevisionCache(() => pages.dataRevision());
+        this.typePreviews = new RevisionCache(() => pages.dataRevision());
         // Autosave keeps an open source draft with the work and opens it again after a restore.
         setSourceDraftHooks(this, {
             saved: () => this.sourceDraft?.saved() ?? null,
@@ -8569,9 +8572,13 @@ export class SessionData implements SessionDataApi {
         this.requireLive("previewType");
         const { kind, name } = resolveColumn(this.columns(), column);
         SessionData.checkType(type);
-        return previewConversion(
-            this.rawRows(kind).map((row) => row.data?.[name]),
-            type,
+        // Read once per column, type and data revision: a panel that lists every column's
+        // choices asks for each on every render, and each answer walks every row (#10801).
+        return this.typePreviews.get(JSON.stringify([kind, name, type]), () =>
+            previewConversion(
+                this.rawRows(kind).map((row) => row.data?.[name]),
+                type,
+            ),
         );
     }
 

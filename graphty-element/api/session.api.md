@@ -5150,6 +5150,7 @@ export interface ProjectOpenOptions {
     readonly runs?: Readonly<Record<string, boolean>>;
     readonly sections?: readonly DocumentSection[];
     readonly signal?: AbortSignal;
+    readonly styleMode?: "replace" | "add";
 }
 
 // @public

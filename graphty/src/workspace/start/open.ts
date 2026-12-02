@@ -32,6 +32,7 @@ import { focusOpenedGraphLater } from "../frame/focus";
 import { openProjectFile } from "../project/actions";
 import { notReadWords } from "../project/words";
 import { replaceWith } from "../replace/commands";
+import { addDefaultStyle, readDefaultStyle } from "../settings/defaultStyle";
 import { FILE_STYLE_OPTIONS, fileStylesChoice } from "../settings/preferences";
 import { askIfDraftOpen } from "../source-steps/preview";
 import { newProjectId, type Opener, startOpening, useStoreValue, type WorkspaceStore } from "../state/store";
@@ -672,6 +673,11 @@ async function openFirst(
     }
     const focusLater = focusOpenedGraphLater();
     try {
+        if (!loaded) {
+            // A new project read from a file is data, not a saved project: it starts with the reader's default style.
+            // A file loaded at once was opened only when no default style is kept (openFiles).
+            await addDefaultStyle(session);
+        }
         await drawFirst(workspace, session, incoming, true, read, loaded);
         focusLater();
     } catch (error) {
@@ -728,8 +734,15 @@ export function openFiles(ctx: CommandContext, files: readonly File[]): void {
     if (files.length === 1 && incoming !== undefined) {
         void openProjectFile(ctx, files[0], {
             name: incoming.name.replace(/\.[^.]*$/, "") || incoming.name,
-            // From the start screen a graph file loads as it is read, its first nodes drawn before the rest is in.
-            loadAtOnce: (session) => firstLoadChoices(session, true, incoming.origin, incoming.callerKey),
+            // From the start screen a graph file loads as it is read, its first nodes drawn before the rest is in. A kept
+            // default style replaces the style tree, so it must go in before the data: such a file is read into a draft
+            // first, and openFirst adds the style before it loads.
+            ...(readDefaultStyle() === null
+                ? {
+                      loadAtOnce: (session: GraphSession) =>
+                          firstLoadChoices(session, true, incoming.origin, incoming.callerKey),
+                  }
+                : {}),
             onData: (next, fresh, draft, refused, loaded) => {
                 if (fresh) {
                     return openFirst(next, incoming, draft, refused, loaded);
@@ -802,13 +815,19 @@ export type Pasted = { readonly kind: "url"; readonly url: string } | { readonly
 /**
  * Paste, wherever it is offered: the clipboard's text, as a web address when it is one (the graph
  * file there opens), else as data graphty-element reads as any file (CSV, TSV, JSON, a graph format).
- * @returns what was pasted, or null when the clipboard holds no text.
+ * @returns what was pasted, or the notice to show when nothing was: the clipboard holds no text, or
+ * the browser refused to read it (a dismissed Paste prompt, a denied permission).
  */
-export async function readPasted(): Promise<Pasted | null> {
-    const text = await navigator.clipboard.readText();
+export async function readPasted(): Promise<Pasted | string> {
+    let text: string;
+    try {
+        text = await navigator.clipboard.readText();
+    } catch {
+        return "Clipboard not readable";
+    }
     const pasted = text.trim();
     if (pasted === "") {
-        return null;
+        return "Clipboard empty";
     }
     return /^https?:\/\/\S+$/.test(pasted) ? { kind: "url", url: pasted } : { kind: "text", text };
 }
@@ -819,8 +838,8 @@ export async function readPasted(): Promise<Pasted | null> {
  */
 export async function pasteSource(ctx: CommandContext): Promise<void> {
     const pasted = await readPasted();
-    if (pasted === null) {
-        ctx.workspace.set({ notice: { message: "Clipboard empty" } });
+    if (typeof pasted === "string") {
+        ctx.workspace.set({ notice: { message: pasted } });
         return;
     }
     addSource(

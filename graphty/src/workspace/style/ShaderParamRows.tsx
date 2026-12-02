@@ -213,30 +213,34 @@ function ChoiceRows({ row, rowName, invalid, onChange }: Readonly<ChoiceRowsProp
                     <Text size="xs" c="dimmed" className="ws-param-choice-index">
                         {index}
                     </Text>
-                    <ActionIcon
-                        variant="subtle"
-                        size="sm"
-                        aria-label={EDITOR_WORDS.removeChoice(rowName, index)}
-                        onClick={() => {
-                            const next = values.filter((_, at) => at !== index);
-                            writeValues(next, row.default === choice.value ? next[0]?.value : undefined);
-                        }}
-                    >
-                        <GLYPHS.remove size={14} aria-hidden />
-                    </ActionIcon>
+                    <Tooltip label={EDITOR_WORDS.removeChoice(rowName, index)}>
+                        <ActionIcon
+                            variant="subtle"
+                            size="sm"
+                            aria-label={EDITOR_WORDS.removeChoice(rowName, index)}
+                            onClick={() => {
+                                const next = values.filter((_, at) => at !== index);
+                                writeValues(next, row.default === choice.value ? next[0]?.value : undefined);
+                            }}
+                        >
+                            <GLYPHS.remove size={14} aria-hidden />
+                        </ActionIcon>
+                    </Tooltip>
                 </Group>
             ))}
-            <ActionIcon
-                variant="subtle"
-                size="sm"
-                aria-label={EDITOR_WORDS.addChoice(rowName)}
-                onClick={() => {
-                    const label = EDITOR_WORDS.newChoice(values.length + 1);
-                    writeValues([...values, { value: label, label }]);
-                }}
-            >
-                <GLYPHS.add size={14} aria-hidden />
-            </ActionIcon>
+            <Tooltip label={EDITOR_WORDS.addChoice(rowName)}>
+                <ActionIcon
+                    variant="subtle"
+                    size="sm"
+                    aria-label={EDITOR_WORDS.addChoice(rowName)}
+                    onClick={() => {
+                        const label = EDITOR_WORDS.newChoice(values.length + 1);
+                        writeValues([...values, { value: label, label }]);
+                    }}
+                >
+                    <GLYPHS.add size={14} aria-hidden />
+                </ActionIcon>
+            </Tooltip>
         </div>
     );
 }

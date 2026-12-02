@@ -105,6 +105,7 @@ function EditorToolbar(props: ToolbarProps): React.JSX.Element {
                 data={[
                     {
                         value: "draw",
+                        tooltip: "Draw",
                         label: (
                             <>
                                 {icons.pen}
@@ -114,6 +115,7 @@ function EditorToolbar(props: ToolbarProps): React.JSX.Element {
                     },
                     {
                         value: "design",
+                        tooltip: "Design",
                         label: (
                             <>
                                 {icons.frame}
@@ -123,6 +125,7 @@ function EditorToolbar(props: ToolbarProps): React.JSX.Element {
                     },
                     {
                         value: "dev",
+                        tooltip: "Dev",
                         label: (
                             <>
                                 {icons.text}

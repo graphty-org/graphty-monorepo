@@ -364,8 +364,13 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
     // pinned on top such as Hovered that paints nothing until a pointer moves.
     const restingId = tree.find((row) => row.pin !== "top")?.id;
 
+    // A selected row draws its lock and eye at rest, as Figma's does: the row's controls show on a
+    // hovered, focused or selected row, and stay hidden on every other (owner, 2026-11-27).
+    const selectedRows = new Set(selectedIds({ inspected, styleRow }, session));
+
     const toItem = (row: StyleRow, folders: readonly StyleRow[]): TreeNodeData => {
         const hidden = isHidden({ row, folders });
+        const atRest = selectedRows.has(row.id) ? { "data-at-rest": "" } : {};
         const states = rowStates(row);
         const lockLabel = `Lock ${row.name}`;
         const eyeLabel = row.hidden ? `Show ${row.name}` : `Hide ${row.name}`;
@@ -375,6 +380,7 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
                 <ToggleIconButton
                     variant="swap"
                     label={lockLabel}
+                    {...atRest}
                     withTooltip={false}
                     aria-keyshortcuts={ariaKey(LOCK_KEY)}
                     checked={row.locked}
@@ -388,10 +394,11 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
             <Tooltip key="eye" label={<TooltipShortcut label={eyeLabel} shortcut={formatKey(HIDE_KEY)} />}>
                 <ToggleIconButton
                     variant="swap"
-                    // Shown, as Figma's eye is, only on a hovered or focused row, or while the layer is
-                    // hidden; named for what it does now.
+                    // Shown, as Figma's eye is, only on a hovered, focused or selected row, or while the
+                    // layer is hidden; named for what it does now.
                     // Its tooltip is its name and key, as every icon button's is (decided.md, Names and looks).
                     label={eyeLabel}
+                    {...atRest}
                     withTooltip={false}
                     aria-keyshortcuts={ariaKey(HIDE_KEY)}
                     checked={row.hidden}

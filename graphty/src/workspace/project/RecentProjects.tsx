@@ -1,4 +1,4 @@
-import { ModalFooter, PageList } from "@graphty/compact-mantine";
+import { ModalFooter, PageList, TargetTooltip } from "@graphty/compact-mantine";
 import { browserProjects } from "@graphty/graphty-element/session";
 import { ActionIcon, Button, Menu, Modal, Text } from "@mantine/core";
 import React, { type RefObject, useEffect, useRef, useState } from "react";
@@ -22,9 +22,11 @@ function RowMenu({ entry, onRemove }: Readonly<{ entry: RecentProject; onRemove:
     return (
         <Menu position="bottom-end" withinPortal>
             <Menu.Target>
-                <ActionIcon variant="subtle" size="sm" aria-label={`More for ${entry.name}`}>
-                    <GLYPHS.more size={14} aria-hidden />
-                </ActionIcon>
+                <TargetTooltip label={`More for ${entry.name}`}>
+                    <ActionIcon variant="subtle" size="sm" aria-label={`More for ${entry.name}`}>
+                        <GLYPHS.more size={14} aria-hidden />
+                    </ActionIcon>
+                </TargetTooltip>
             </Menu.Target>
             <Menu.Dropdown>
                 <Menu.Item onClick={onRemove}>

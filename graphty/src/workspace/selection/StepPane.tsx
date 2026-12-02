@@ -1203,16 +1203,18 @@ function SettingChips({
                                 {said}
                             </Text>
                         </UnstyledButton>
-                        <ActionIcon
-                            variant="subtle"
-                            size="xs"
-                            aria-label={`Reset ${option.plainName}`}
-                            onClick={() => {
-                                onReset(option.name);
-                            }}
-                        >
-                            <GLYPHS.close size={10} aria-hidden />
-                        </ActionIcon>
+                        <Tooltip label={`Reset ${option.plainName}`}>
+                            <ActionIcon
+                                variant="subtle"
+                                size="xs"
+                                aria-label={`Reset ${option.plainName}`}
+                                onClick={() => {
+                                    onReset(option.name);
+                                }}
+                            >
+                                <GLYPHS.close size={10} aria-hidden />
+                            </ActionIcon>
+                        </Tooltip>
                     </Group>
                 );
             })}

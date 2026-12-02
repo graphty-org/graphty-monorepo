@@ -11,7 +11,6 @@ import {
     Stack,
     Text,
     TextInput,
-    Tooltip,
     UnstyledButton,
     useComputedColorScheme,
     VisuallyHidden,
@@ -76,12 +75,10 @@ function ViewChoice({
     glyph: Glyph,
 }: Readonly<{ name: string; glyph: typeof GLYPHS.gridView }>): React.JSX.Element {
     return (
-        <Tooltip label={name}>
-            <span className="ws-land-view-choice">
-                <Glyph size={16} aria-hidden />
-                <VisuallyHidden>{name}</VisuallyHidden>
-            </span>
-        </Tooltip>
+        <span className="ws-land-view-choice">
+            <Glyph size={16} aria-hidden />
+            <VisuallyHidden>{name}</VisuallyHidden>
+        </span>
     );
 }
 
@@ -353,8 +350,8 @@ function SampleLibrary(): React.JSX.Element {
                     label="View"
                     value={view}
                     data={[
-                        { value: "grid", label: <ViewChoice name="Grid" glyph={GLYPHS.gridView} /> },
-                        { value: "list", label: <ViewChoice name="List" glyph={GLYPHS.listView} /> },
+                        { value: "grid", tooltip: "Grid", label: <ViewChoice name="Grid" glyph={GLYPHS.gridView} /> },
+                        { value: "list", tooltip: "List", label: <ViewChoice name="List" glyph={GLYPHS.listView} /> },
                     ]}
                     onChange={(value) => {
                         setView(value === "list" ? "list" : "grid");

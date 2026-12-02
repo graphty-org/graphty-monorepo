@@ -219,6 +219,29 @@ describe("the style tree on the real element", () => {
         assert.equal(shown(keyEye), 0, "the other row keeps its eye hidden");
     });
 
+    it("draws a selected row's lock and eye after focus and the pointer leave it, as Figma does", async () => {
+        await openTree();
+        const keyRow = await row("Key people");
+        await userEvent.click(keyRow);
+        await waitFor(() => {
+            assert.equal(keyRow.getAttribute("aria-selected"), "true");
+        });
+        // Tab takes focus out of the tree, and the pointer rests on the toolbar, away from every row.
+        await userEvent.keyboard("{Tab}");
+        await userEvent.hover(page.getByRole("toolbar", { name: "Canvas tools", exact: true }));
+        assert.isFalse(keyRow.contains(document.activeElement), "focus left the selected row");
+        const shown = (owner: HTMLElement, name: string): number =>
+            Number(getComputedStyle(within(owner).getByRole("button", { name })).opacity);
+        await waitFor(() => {
+            assert.equal(shown(keyRow, "Hide Key people"), 1, "the selected row shows its eye");
+            assert.equal(shown(keyRow, "Lock Key people"), 1, "the selected row shows its lock");
+        });
+        const degreeRow = await row("Degree");
+        await waitFor(() => {
+            assert.equal(shown(degreeRow, "Hide Degree"), 0, "a row not selected keeps its eye hidden");
+        });
+    });
+
     it("keeps focus on the row's lock when it is clicked, never on the page", async () => {
         const { session, key } = await openTree();
         const keyRow = await row("Key people");

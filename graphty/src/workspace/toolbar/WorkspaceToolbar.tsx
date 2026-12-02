@@ -10,7 +10,7 @@ import {
 } from "@graphty/compact-mantine";
 import type { TourProgressEvent } from "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Button, Menu, Popover, Stack, Text, Tooltip } from "@mantine/core";
+import { Button, Menu, Popover, Stack, Text } from "@mantine/core";
 import React, { forwardRef, useEffect, useReducer, useRef } from "react";
 
 import { AnalyzePopover } from "../analyze/AnalyzePopover";
@@ -202,15 +202,14 @@ function ModePicker({ session }: Readonly<{ session: GraphSession | null }>): Re
                     return {
                         value: mode,
                         disabled: door === null || reason !== null,
+                        tooltip: tip,
                         label: (
-                            <Tooltip label={tip}>
-                                <span
-                                    data-ph-capture-attribute-control={door?.command.id}
-                                    aria-keyshortcuts={key === undefined ? undefined : ariaKey(key)}
-                                >
-                                    {words}
-                                </span>
-                            </Tooltip>
+                            <span
+                                data-ph-capture-attribute-control={door?.command.id}
+                                aria-keyshortcuts={key === undefined ? undefined : ariaKey(key)}
+                            >
+                                {words}
+                            </span>
                         ),
                     };
                 })}

@@ -1,3 +1,4 @@
+import { TargetTooltip } from "@graphty/compact-mantine";
 import { ActionIcon, Button, Group, Menu, Text } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -137,9 +138,16 @@ function ChatListRow({ row, current, onOpen, onRename, onDelete }: ChatListRowPr
                     </Text>
                     <Menu position="bottom-end">
                         <Menu.Target>
-                            <ActionIcon variant="subtle" color="gray" size="sm" aria-label={chatMenuName(row.title)}>
-                                <GLYPHS.more size={14} aria-hidden />
-                            </ActionIcon>
+                            <TargetTooltip label={chatMenuName(row.title)}>
+                                <ActionIcon
+                                    variant="subtle"
+                                    color="gray"
+                                    size="sm"
+                                    aria-label={chatMenuName(row.title)}
+                                >
+                                    <GLYPHS.more size={14} aria-hidden />
+                                </ActionIcon>
+                            </TargetTooltip>
                         </Menu.Target>
                         <Menu.Dropdown>
                             <CommandMenuItem

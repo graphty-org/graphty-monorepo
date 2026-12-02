@@ -15,6 +15,7 @@ import { MANTINE_REPLACEMENTS } from "../compact-mantine/eslint/mantine-replacem
 import noElementMutation from "./eslint-rules/no-element-mutation.js";
 import noSpecialLayers from "./eslint-rules/no-special-layers.js";
 import screenStateDeclared, { readBaselineFile, readKindsFile } from "./eslint-rules/screen-state-declared.js";
+import iconButtonTooltip from "./eslint-rules/icon-button-tooltip.js";
 import styleSidebarControls from "./eslint-rules/style-sidebar-controls.js";
 
 // The graphty app is only HTML around graphty-element (CLAUDE.md, "Architectural Principles"):
@@ -33,6 +34,7 @@ const graphtyPlugin = {
         "no-special-layers": noSpecialLayers,
         "screen-state-declared": screenStateDeclared,
         "style-sidebar-controls": styleSidebarControls,
+        "icon-button-tooltip": iconButtonTooltip,
     },
 };
 
@@ -230,6 +232,17 @@ export default tseslint.config(
         rules: {
             "graphty/screen-state-declared": ["error", { baseline: readBaselineFile(), kinds: readKindsFile() }],
         },
+    },
+
+    // ============================================
+    // EVERY ICON BUTTON SHOWS A HOVER TOOLTIP (design/ui/input-rules.md)
+    // ============================================
+    // The rule: eslint-rules/icon-button-tooltip.js; the rendered sweep: untippedButtons in src/test/input-rules.ts.
+    {
+        files: ["src/**/*.tsx"],
+        ignores: ["**/__tests__/**", "**/*.test.*", "**/*.stories.*", "**/stories/**", "src/components/demo/**"],
+        plugins: { graphty: graphtyPlugin },
+        rules: { "graphty/icon-button-tooltip": "error" },
     },
 
     // ============================================

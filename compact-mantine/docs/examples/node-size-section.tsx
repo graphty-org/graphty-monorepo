@@ -52,6 +52,7 @@ export function NodeSizeSection({ openAdvanced }: { openAdvanced: () => void }) 
                     defaultValue="sqrt"
                     data={SCALES.map((s) => ({
                         value: s.value,
+                        tooltip: s.word,
                         label: (
                             <>
                                 <FieldGlyph name={s.glyph} />

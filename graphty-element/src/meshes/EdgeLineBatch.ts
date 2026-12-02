@@ -875,7 +875,7 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Whether a slot draws a whole curve ({@link EdgeLineBatch.placeCurve}).
+     * Whether a slot draws a curve, or one part of a curve ({@link EdgeLineBatch.placeCurve}).
      * @param index - The slot.
      * @returns True for a curve slot.
      */

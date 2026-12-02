@@ -236,11 +236,6 @@
                     "seconds": 3.5
                 },
                 {
-                    "clip": "fifty-thousand",
-                    "caption": "No big network? Generate 50,000 nodes",
-                    "seconds": 3
-                },
-                {
                     "clip": "fade-long-edges",
                     "at": ["faded", -1.5],
                     "seconds": 3

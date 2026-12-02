@@ -148,5 +148,10 @@
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
+    },
+    { "file": "test/browser/any-mesh-ends-cast-no-ray.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/models/model-edge-ends.test.ts",
+        "reason": "Measures each part of a node object's drawn model in the world, which a batched row does not have"
     }
 ]

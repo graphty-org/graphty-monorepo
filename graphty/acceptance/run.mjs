@@ -525,15 +525,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         console.error(`no built app at ${o.dist}: run pnpm exec nx run graphty:build first`);
         process.exit(2);
     } else if (process.env.DRY_RUN_GPU_HELD !== "1") {
-        // take the machine's one GPU slot, then one browser slot inside it, then run again inside both: no browser
-        // slot is held while the run waits for the GPU (#10979)
+        // run again inside the machine's one GPU slot and one browser slot: tools/with-browser.sh runs a
+        // test-slots.mjs --gpu command as test-slots.mjs --gpu with-browser.sh ..., so the GPU slot is taken
+        // first and no browser slot is held while the run waits for the GPU (#10979)
         const child = spawn(
-            process.execPath,
+            "bash", // eslint-disable-line sonarjs/no-os-command-from-path -- developer tooling runs the developer's own bash
             [
+                GATE,
+                process.execPath,
                 join(repo, "tools/test-slots.mjs"),
                 "--gpu",
-                "bash",
-                GATE,
                 process.execPath,
                 fileURLToPath(import.meta.url),
                 ...process.argv.slice(2),

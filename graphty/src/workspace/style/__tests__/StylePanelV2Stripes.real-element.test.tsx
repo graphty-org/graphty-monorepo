@@ -1,7 +1,8 @@
 /**
  * Style panel v2's Stripes on the REAL graphty-element, by real clicks and keys (stripes design): a typed share is
  * written as typed while the later shares give way, Equal makes every share automatic, a reorder carries an item's
- * binding with it, the chip's picker shows a color's own alpha as its Opacity and writes it back folded in, and a
+ * binding with it, each stripe's color, share and opacity are lines of their own with their own minus, a color's own
+ * alpha is kept as the stripe's opacity, and a
  * column of words picked in the row's entries picker draws one band per category in the same color on every node.
  */
 
@@ -268,12 +269,11 @@ describe("Style panel v2's Stripes", () => {
         assert.strictEqual(merged["node.stripeFrame"], "0.1 0.3 0.1 0.1");
     });
 
-    it("shows a color's own alpha as the picker's Opacity, and writes it folded into the stripe's opacity", async () => {
+    it("keeps a color's own alpha as the stripe's opacity when a new color is picked, shown on its Opacity line", async () => {
         const { session, layer, pop } = await openStripes({ "node.stripeColors": "#FFAAAA80 #56B4E9" });
         const chip = await within(pop).findByRole("button", { name: /^Stripe 1 color/ });
         await userEvent.click(chip);
-        const opacity = await screen.findByRole<HTMLInputElement>("textbox", { name: "Opacity" });
-        assert.strictEqual(opacity.value, "50", "128 / 255 of the color drawn, as the picker rounds it");
+        assert.isNull(screen.queryByRole("textbox", { name: "Opacity" }), "the picker carries no opacity");
         const hex = await screen.findByRole("textbox", { name: "Color value" });
         await userEvent.click(hex);
         await userEvent.keyboard("{Control>}a{/Control}00FF00{Enter}");
@@ -284,7 +284,54 @@ describe("Style panel v2's Stripes", () => {
                 "no alpha in the color",
             );
             assert.strictEqual(written(session, layer, "node.stripeOpacities"), "0.5", "the drawn opacity kept");
+            const opacity = within(pop).getByRole<HTMLInputElement>("spinbutton", { name: "Stripe 1 opacity" });
+            assert.strictEqual(Number.parseFloat(opacity.value), 50, "its Opacity line reads it");
         });
+    });
+
+    it("puts each stripe's color, share and opacity on lines of their own, each with its own minus", async () => {
+        const { session, layer, pop } = await openStripes({
+            "node.stripeColors": "#E69F00 #56B4E9",
+            "node.stripeSizes": "0.7 0.3",
+            "node.stripeOpacities": "0.5 0.8",
+        });
+        const lineOf = (control: HTMLElement): HTMLElement => {
+            const line = control.closest<HTMLElement>(".ws-row");
+            assert.isNotNull(line);
+            return line;
+        };
+        const color = lineOf(await within(pop).findByRole("button", { name: /^Stripe 1 color/ }));
+        const share = lineOf(within(pop).getByRole("spinbutton", { name: "Stripe 1 share" }));
+        const opacity = lineOf(within(pop).getByRole("spinbutton", { name: "Stripe 1 opacity" }));
+        assert.strictEqual(new Set([color, share, opacity]).size, 3, "three lines");
+        for (const [line, minus] of [
+            [color, "Remove stripe 1"],
+            [share, "Remove stripe 1 share"],
+            [opacity, "Remove stripe 1 opacity"],
+        ] as const) {
+            const removes = [...line.querySelectorAll("button")].filter((button) =>
+                (button.getAttribute("aria-label") ?? "").startsWith("Remove "),
+            );
+            assert.deepEqual(
+                removes.map((button) => button.getAttribute("aria-label")),
+                [minus],
+                "one minus, its own",
+            );
+        }
+        const items = page.elementLocator(pop);
+        await userEvent.hover(items.getByRole("spinbutton", { name: "Stripe 1 opacity", exact: true }));
+        await userEvent.click(items.getByRole("button", { name: "Remove stripe 1 opacity", exact: true }));
+        await waitFor(() => {
+            assert.strictEqual(written(session, layer, "node.stripeOpacities"), "auto 0.8");
+        });
+        assert.strictEqual(written(session, layer, "node.stripeColors"), "#E69F00 #56B4E9", "the color stays");
+        assert.strictEqual(written(session, layer, "node.stripeSizes"), "0.7 0.3", "the share stays");
+        await userEvent.hover(items.getByRole("spinbutton", { name: "Stripe 1 share", exact: true }));
+        await userEvent.click(items.getByRole("button", { name: "Remove stripe 1 share", exact: true }));
+        await waitFor(() => {
+            assert.notStrictEqual(written(session, layer, "node.stripeSizes"), "0.7 0.3", "the share unset");
+        });
+        assert.strictEqual(written(session, layer, "node.stripeColors"), "#E69F00 #56B4E9", "the color stays");
     });
 
     it("draws one band per category of a column of words, each category the same color on every node", async () => {
@@ -340,22 +387,13 @@ describe("Style panel v2's Stripes", () => {
         });
     });
 
-    it("takes the list off only from the row's minus, names its two inputs above it, and takes 8-digit hex", async () => {
-        const { session, layer, pop } = await openStripes({ "node.stripeColors": "#E69F00 #56B4E9" });
+    it("takes the list off only from the row's minus, and keeps no caption row of its own", async () => {
+        const { pop } = await openStripes({ "node.stripeColors": "#E69F00 #56B4E9" });
         const line = document.querySelector<HTMLElement>('[data-thing-popover] [data-line="node.stripeColors"]');
         assert.isNotNull(line, "the pop-over's Stripes line");
         assert.isNull(within(line).queryByRole("button", { name: /^Remove/ }), "the row's minus is the one path");
         assert.isNotNull(within(pop).queryByRole("button", { name: "Remove stripe 1" }), "each stripe keeps its own");
         assert.isNull(pop.querySelector(".ws-list-caption"), "no caption row of the app's own");
-        assert.isNotNull(within(pop).queryByRole("group", { name: "Color / Share" }), "compact-mantine's name above");
-        await userEvent.click(within(pop).getByRole("button", { name: /^Stripe 1 color/ }));
-        const hex = await screen.findByRole("textbox", { name: "Color value" });
-        await userEvent.click(hex);
-        await userEvent.keyboard("{Control>}a{/Control}00FF0080{Enter}");
-        await waitFor(() => {
-            assert.strictEqual(written(session, layer, "node.stripeColors"), "#00FF00 #56B4E9");
-            assert.closeTo(Number(written(session, layer, "node.stripeOpacities")), 0.5, 0.01, "its alpha the opacity");
-        });
     });
 
     it("names each frame side's link for its side, and a side's link binds that side alone", async () => {

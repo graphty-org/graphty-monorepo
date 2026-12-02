@@ -885,8 +885,14 @@ function wordedButtons(lines: readonly HTMLElement[]): string[] {
  */
 function colorWithOpacity(lines: readonly HTMLElement[]): string[] {
     return lines.flatMap((line) =>
-        // Drawn or not: a field too narrow for the box still carries the opacity in its picker.
-        line.querySelector(".cm-paint-opacity") === null ? [] : [nameOf(line)],
+        // Drawn or not: a field too narrow for the box still carries the opacity in its picker. A color beside a
+        // number of its own (a stripe's or slice's chip with its share, a chart value's with its value) is the same
+        // fault: two values a layer sets apart, under one "-".
+        line.querySelector(".cm-paint-opacity") === null &&
+        (own(line, ".cm-paint-chip, .cm-paint-field").length === 0 ||
+            own(line, 'input[inputmode="decimal"], input[role="spinbutton"]').length === 0)
+            ? []
+            : [nameOf(line)],
     );
 }
 

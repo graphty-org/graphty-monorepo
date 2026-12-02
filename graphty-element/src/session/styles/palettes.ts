@@ -286,7 +286,7 @@ const OFFERED_NOT_CHOSEN: ReadonlySet<PaletteId> = new Set<PaletteId>(["kelly"])
 /**
  * The palette a binding that names none is painted through.
  *
- * DERIVED FROM THE CATALOGUE'S DECLARED CAPACITIES, not from a list of names written here. A
+ * DERIVED FROM THE CATALOG'S DECLARED CAPACITIES, not from a list of names written here. A
  * palette added to the catalog with room for twelve groups becomes the answer for twelve groups
  * with nothing edited in this file, and a rule spelled "okabe-ito, then tol-muted, then ylorbr"
  * would have been wrong the day that happened while still looking right.

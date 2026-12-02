@@ -978,7 +978,7 @@ export class NodeEffects {
         const scene = mesh.getScene();
         const renderedMesh = this.resolveRenderedMesh(mesh);
 
-        // A COLOUR SWITCHES GLOW ON; a strength alone does not. `node.glowStrength` writes
+        // A COLOR SWITCHES GLOW ON; a strength alone does not. `node.glowStrength` writes
         // `effect.glow.strength`, so a layer that binds only a strength (to a metric, say) leaves
         // an `effect.glow` with no color on every node it paints. Treated as "glow on", that drew
         // the white fallback on all of them (#2068). The strength only scales a color some layer set.

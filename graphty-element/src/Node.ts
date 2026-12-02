@@ -3074,7 +3074,7 @@ export class Node implements ModelUser {
     /**
      * Write the color the session resolved into this node's own instance.
      *
-     * WHY THE COLOUR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that
+     * WHY THE COLOR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that
      * mesh's material, so a color in the material is a color in the mesh key -- and a key that
      * carries the color mints one source mesh per distinct color, which for a continuous ramp
      * is one per node. The instanced buffer is the per-instance state Babylon offers instead: one

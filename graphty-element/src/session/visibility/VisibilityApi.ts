@@ -14,7 +14,7 @@
  * THE MASK IS THE MODEL. One byte per element, indexed by the dense index every node and edge
  * already carries: a membership test is one array read, the bytes go to a worker without being
  * rewritten, and the cost is bounded at the ELEMENT COUNT however many elements are visible.
- * Hiding 40,000 of 50,000 nodes writes 50,000 bytes. The id sets are LAZY MATERIALISATIONS for a
+ * Hiding 40,000 of 50,000 nodes writes 50,000 bytes. The id sets are LAZY MATERIALIZATIONS for a
  * consumer that wants to iterate, and they are deliberately not the boundary type, because a set
  * of every visible id is unbounded in the size of the answer.
  *

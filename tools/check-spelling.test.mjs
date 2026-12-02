@@ -18,6 +18,12 @@ assert.equal(
     ),
     'See `colour` and "colour" in honoursWeights, AI_CANCELLED, aria-labelledby, cancelled() and [x](a/colour.md).\n',
 );
+// a word in capitals is shouted prose, not a constant: only digits, a lower-case tail or "_" make it a name
+assert.equal(
+    fixFile("a.md", "Normative for BEHAVIOUR; the MOST COLOURFUL; GPUs, CSR2, MAX_COLOUR.\n"),
+    "Normative for BEHAVIOR; the MOST COLORFUL; GPUs, CSR2, MAX_COLOUR.\n",
+);
+assert.equal(fixFile("a.ts", "// NEW BEHAVIOUR\n"), "// NEW BEHAVIOR\n");
 // in code only the comments change
 assert.equal(
     fixFile("a.ts", 'const colour = "grey"; // colour\n/** behaviour */\n'),

@@ -28,7 +28,7 @@
  * element keeps whatever the layers below it gave it. Every refusal happens at prepare time, in
  * front of whoever authored the layer, and carries a code the layer can be disabled with.
  *
- * TWO BEHAVIOURS THE DESIGN FIXES RATHER THAN LEAVING TO THIS FILE:
+ * TWO BEHAVIORS THE DESIGN FIXES RATHER THAN LEAVING TO THIS FILE:
  *
  * - A value that is zero or negative under a logarithmic scale takes the `missing` branch, which
  *   by default is "skip", so it is NOT PAINTED. It is never NaN, never clamped to the domain

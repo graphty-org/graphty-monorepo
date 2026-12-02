@@ -364,7 +364,7 @@ export const ArrowOpacity: Story = {
         // THE LINE IS NOT FADED AND THE CAP IS. Both halves of that are read off the canvas,
         // because either half on its own passes for the wrong reason.
         //
-        // TWO READINGS, NORMALISED BY TWO DIFFERENT THINGS, because they are two different kinds
+        // TWO READINGS, NORMALIZED BY TWO DIFFERENT THINGS, because they are two different kinds
         // of ink. What is left at full strength is LINE, whose ink is its length times its
         // thickness, so it is divided by that length: 10.69, 10.69, 10.69, 10.70 and 10.68 at
         // canvas widths 668, 968, 1168, 1200 and 1668. The faded ink is the CAP, whose pixels land
@@ -440,7 +440,7 @@ export const ArrowColor: Story = {
         // PIXELS, because a cap's color is a shader uniform in 3D: it is not on the mesh, not on
         // the mesh's name, and not anywhere else a scene reading can reach.
         //
-        // NORMALISED, AND BY TWO DIFFERENT THINGS. The red is the CAP -- a triangle that grows in
+        // NORMALIZED, AND BY TWO DIFFERENT THINGS. The red is the CAP -- a triangle that grows in
         // both directions with the picture -- so it is read as a share of the canvas: 0.280%,
         // 0.282%, 0.287%, 0.286% and 0.285% at canvas widths 668, 968, 1168, 1200 and 1668, a
         // spread of 2.7% over a 2.5x range of canvas. The gray is the LINE, whose ink grows with

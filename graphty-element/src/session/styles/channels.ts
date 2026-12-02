@@ -43,7 +43,7 @@
  * A list retyped here would drift from the renderer the first time a shape is added, which is
  * the exact failure the node shape enum's own comment records.
  *
- * A COLOUR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
+ * A COLOR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
  * string alongside it, because a repaint that parses a hex string once per element is paying for
  * a conversion the encoding already did. Authoring still accepts any color the element
  * understands: {@link toColorValue} is where a string becomes numbers, once.

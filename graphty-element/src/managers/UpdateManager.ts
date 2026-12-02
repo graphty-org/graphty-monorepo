@@ -3147,7 +3147,7 @@ export class UpdateManager implements Manager {
     /**
      * Frame the whole graph on the next frame that has something to measure.
      *
-     * The request is HONOURED rather than merely permitted. Everything below this line paces the
+     * The request is HONORED rather than merely permitted. Everything below this line paces the
      * periodic re-framing that follows a moving layout around, and that pacing answers "no" to
      * every frame once the layout has stopped -- so routing an explicit request through it made
      * `Graph.zoomToFit()` silent from the first settlement onwards, and made the element's own

@@ -1828,7 +1828,7 @@ function luminance(rgb: readonly number[]): number {
 /**
  * Every label on screen draws something that stands out against the canvas behind it.
  *
- * READ OFF THE LABEL'S OWN CANVAS AND THE SCENE'S CLEAR COLOUR. A label whose only color is the
+ * READ OFF THE LABEL'S OWN CANVAS AND THE SCENE'S CLEAR COLOR. A label whose only color is the
  * canvas's own -- white letters with no outline or panel on a light canvas -- has ink, so
  * `assertLabelsDrawn` passes it, and nobody can read it. Some drawn color (the letters, their
  * outline or the panel behind them) must reach `minimumContrast` against the background.
@@ -1886,7 +1886,7 @@ export async function assertLabelInkAtLeast(scene: Drawn, atLeast: number): Prom
 /**
  * The graph is drawn against the background the story asks for.
  *
- * READ FROM THE SCENE'S CLEAR COLOUR, which is what is actually painted behind everything. A
+ * READ FROM THE SCENE'S CLEAR COLOR, which is what is actually painted behind everything. A
  * story that sets a background the element never applied looks exactly like one that set none.
  * @param scene - What the story drew.
  * @param hex - The color, as `#rrggbb`.

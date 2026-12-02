@@ -13,7 +13,7 @@
 // shader), the text between JSX tags, and in JSON the values of prose members (description, title, caption, note,
 // ...; never keys or data); other files (plain text, data, fixtures, test outputs) are not read. Left alone, as names and data that
 // are not ours to respell: code and quotes (`...`, "...", fenced blocks, {@link ...}, JSDoc types and @param names), camelCase,
-// snake_case and CONSTANT names (public names keep their spelling until they are renamed with an alias),
+// snake_case and CONSTANT names (a word in capitals with no digit or "_", such as BEHAVIOUR, is prose; public names keep their spelling until they are renamed with an alias),
 // URLs, link targets and file names, GitHub Actions' cancelled(), the Graph Modelling Language (GML's name), event names ending -cancelled, aria-labelledby, and
 // the paths in SKIP (lockfiles, changelogs, transcripts, screenshots, fixtures and test corpora, and the
 // files that guard the owner).
@@ -357,7 +357,7 @@ export const SKIP = new RegExp(
     ].join("|"),
 );
 const KEEP =
-    /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|Graph Modelling Language|[Ll]abelled[Bb]y|\b[a-z]+\/[\w.]*-[\w./-]*/g;
+    /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b(?![A-Z]+\b)[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|Graph Modelling Language|[Ll]abelled[Bb]y|\b[a-z]+\/[\w.]*-[\w./-]*/g;
 
 const MARK = String.fromCodePoint(0); // a character no text holds, around each kept piece
 

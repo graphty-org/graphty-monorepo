@@ -172,7 +172,7 @@ const LABEL_RESIDUE: Readonly<Record<string, string>> = {
         "Superseded by `borderWidth` and `borderColor`, which the label vocabulary does publish. " +
         "The older flag switched a border on without saying how thick it was.",
     textOutline:
-        "The outline switch follows the outline COLOUR: writing `outline` in the label " +
+        "The outline switch follows the outline COLOR: writing `outline` in the label " +
         "vocabulary turns it on, and omitting it leaves it off. A switch of its own would let a " +
         "layer ask for an outline with no color, which draws nothing.",
     textOutlineJoin:

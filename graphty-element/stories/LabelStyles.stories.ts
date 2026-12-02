@@ -1871,7 +1871,7 @@ export const EmojiLabels: Story = {
         // WHAT THIS CAN AND CANNOT CHECK. The four glyphs are the same four on every node, so
         // every label must cover the same amount of canvas, and covering none of it is a label
         // that drew nothing -- which is the failure worth catching. It cannot check that they are
-        // drawn IN COLOUR: the headless Chromium this lane runs in has no color-emoji font
+        // drawn IN COLOR: the headless Chromium this lane runs in has no color-emoji font
         // installed, so the glyphs come back as one near-black ink, and asserting otherwise would
         // be asserting a property of the test machine.
         await assertLabelInkAtLeast(scene, 200);

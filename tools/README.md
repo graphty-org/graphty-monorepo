@@ -231,8 +231,9 @@ servherd_start({ name: "docs", cwd: "<repo>", command: "pnpm run docs:dev",
 
 **A graphty app page the owner opens is the built app (`npm run review`), never the dev server.** The dev
 server sends the app as about 1,400 separate modules (the entry script took 17 s over a remote link and 39 s on
-5G Safari), and its client reloads the whole page whenever its WebSocket drops, which happens on every switch away
-from a Safari tab or a sleeping one: each return was a 15 s reload. `npm run review` builds the app once, serves it
+5G Safari), and any reload of it (a change the page missed while its tab was away, a server restart) takes as
+long again. Returning to a dev-server tab no longer reloads it when nothing changed (`graphty/vite.keep-page.ts`).
+`npm run review` builds the app once, serves it
 compressed with `vite preview` and rebuilds it whenever the source changes (reload the page to see a change). Keep
 `npm run dev` for your own work on this machine.
 

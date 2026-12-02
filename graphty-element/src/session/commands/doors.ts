@@ -2941,6 +2941,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             typeOf: READ,
             stage: SOURCE_STEPS_WRITE,
             declareType: SOURCE_STEPS_WRITE,
+            typeByValue: SOURCE_STEPS_WRITE,
             removeEdit: SOURCE_STEPS_WRITE,
             settleEdit: SOURCE_STEPS_WRITE,
             resolveStep: SOURCE_STEPS_WRITE,

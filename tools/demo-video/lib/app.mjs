@@ -116,14 +116,29 @@ export async function layerEdges(page, layer, { color, width } = {}) {
 }
 
 /**
+ * One choice of the Mode tool's pop-over (its 2D / 3D / VR / AR buttons), for setup or the hand:
+ * the button's face, the radio's label (the radio itself is hidden under it).
+ * @param page - the Playwright page
+ * @param which - "2D" or "3D"
+ * @returns its locator
+ */
+export const modeChoice = (page, which) =>
+    page
+        .getByRole("radiogroup", { name: "Mode" })
+        .locator("label")
+        .filter({ hasText: new RegExp(`^${which}$`) });
+
+/**
  * Toolbar Mode, then 2D or 3D.
  * @param page - the Playwright page
  * @param which - "2D" or "3D"
  */
 export async function mode(page, which) {
     await page.getByRole("button", { name: /^Mode, / }).click();
-    await page.getByRole("menuitemradio", { name: which, exact: true }).click();
-    await page.getByRole("menu").waitFor({ state: "hidden" });
+    const choice = modeChoice(page, which);
+    if (await page.getByRole("radio", { name: which, exact: true }).isChecked()) await page.keyboard.press("Escape");
+    else await choice.click();
+    await choice.waitFor({ state: "hidden" });
 }
 
 /**

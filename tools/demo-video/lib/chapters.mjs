@@ -60,3 +60,21 @@ export function numberNames(sections) {
         return { ...s, name: { ...s.name, number: n } };
     });
 }
+
+/**
+ * The cut items that play any of their footage faster than it was filmed: a `speed` above 1, or a
+ * `ramp` with any stretch above 1. A `realTime` cut (the main demo: owner, 2026-11-26, "don't just
+ * speed up the clips") is shortened by cutting footage (`drop`, `dropMarks`, `from`, `seconds`) or
+ * whole clips and sections, never by racing through a shot.
+ * @param sections - the cut's sections
+ * @returns ["<clip>: <why>", ...], empty when every shot plays at 1x or slower
+ */
+export function fasterThanFilmed(sections) {
+    const out = [];
+    for (const item of sections.flatMap((s) => s.items ?? []).filter((i) => i.clip)) {
+        if (item.speed > 1) out.push(`${item.clip}: "speed: ${item.speed}"`);
+        const fast = (item.ramp ?? []).filter(([, s]) => s > 1).map(([, s]) => s);
+        if (fast.length) out.push(`${item.clip}: ramp plays at ${fast.join("x, ")}x`);
+    }
+    return out;
+}

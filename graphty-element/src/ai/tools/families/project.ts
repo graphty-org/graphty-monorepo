@@ -42,6 +42,7 @@ export const SETTING_GROUPS = Object.freeze({
     layoutTransition: "How nodes move to a new layout.",
     minMarkSize: "The smallest size nodes and edges are drawn.",
     pinnedStyle: "How pinned nodes are drawn.",
+    hoveredStyle: "How the hovered node is drawn.",
     runPlacement: "Where a run's style layers go in the stack.",
     startingRows: "The style rows a new project starts with.",
     startingCamerasWritten: "Whether the starting cameras were written into this project.",

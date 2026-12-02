@@ -40,7 +40,7 @@ export async function base(h) {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await page.getByRole("dialog", { name: "Layout" }).waitFor({ state: "hidden" });
+    await page.getByRole("dialog", { name: "Layout", exact: true }).waitFor({ state: "hidden" });
     await h.app.settled();
 }
 

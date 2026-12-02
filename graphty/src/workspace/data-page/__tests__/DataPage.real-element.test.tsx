@@ -10,10 +10,12 @@ import "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { act } from "react";
 import { afterEach, assert, describe, it, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 
 import POSTER from "../../../../../design/ui/studio/tool/files/lesmis-poster.graphty.json?raw";
 import { withoutFeatures } from "../../../test/features";
+import { dropOnFileRow } from "../../../test/file-row";
+import { HOSTILE } from "../../../test/hostile-input";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -39,6 +41,8 @@ const GML = `graph [
   edge [ source 1 target 0 value 1 ]
   edge [ source 2 target 0 value 5 ]
 ]`;
+/** A table on disk, dropped in as a reader's file. */
+const SUPPLIERS_FILE = `${server.config.root}/public/prototype-data/supply-chain/suppliers.csv`;
 const PEOPLE = "id,name,team\na,Ann,red\nb,Bo,blue\nc,Cy,red\n";
 /** One edge names `z`, which the node file does not hold. */
 const TIES = "source,target,weight\na,b,2\nb,c,5\nc,z,1\n";
@@ -443,6 +447,26 @@ describe("the Data page on the real element", () => {
         assert.include(alert.textContent, "ring.gml could not be read as GML.");
         assert.equal(loadButton().getAttribute("aria-disabled"), "true");
     });
+
+    for (const [kind, text] of HOSTILE) {
+        it(`answers ${kind} dropped on the page, and a good file dropped next is read`, async () => {
+            await openFromEmptyApp();
+            await chooseFiles(new File([text], "broken.csv"));
+            // A refusal, or a table read from it: either way the page answers.
+            await waitFor(() => {
+                assert.isTrue(
+                    screen.queryByRole("alert") !== null || screen.queryByTestId("model-strip") !== null,
+                    "the drop was answered",
+                );
+            });
+            // The page still takes a file: the good one shows up on it, replacing or beside the first.
+            await chooseFiles(new File([GML], "les-miserables.gml"));
+            const region = screen.getByRole("region", { name: "Data page" });
+            await waitFor(() => {
+                assert.include(region.textContent, "les-miserables");
+            });
+        });
+    }
 
     it("names the columns when no column links the edges, and loads once the reader sets From, To and Weight", async () => {
         const { session } = await openFromEmptyApp();
@@ -917,6 +941,17 @@ describe("the Data page on the real element", () => {
         await userEvent.click(page.getByRole("button", { name: "Choose file", exact: true }));
         await screen.findByRole("grid", { name: "Rows of ties.csv" });
         assert.isNull(screen.queryByRole("textbox", { name: "Address" }), "the URL panel closed");
+    });
+
+    it("a file dropped on the Tables Address row is read, and the row says it takes a drop", async () => {
+        await openFromEmptyApp();
+        await chooseFiles(new File([GML], "les-miserables.gml"));
+        await screen.findByText("les-miserables: 3 nodes, 2 edges", {});
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "From a URL...", exact: true }));
+        const address = await screen.findByRole<HTMLInputElement>("textbox", { name: "Address" });
+        assert.strictEqual(await dropOnFileRow(address, SUPPLIERS_FILE), "Drop to load");
+        await screen.findByRole("grid", { name: "Rows of suppliers.csv" });
     });
 
     it("an address that cannot be fetched leaves focus on Load, where the reader finds the refusal", async () => {

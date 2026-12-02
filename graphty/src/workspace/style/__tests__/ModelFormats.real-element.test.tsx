@@ -348,7 +348,7 @@ describe("every model format and variant, through the Load custom model dialog",
         await reaches(session, ref, "drawn");
     });
 
-    it("offers a texture on another site in the Files row with its address filled in, loaded in one click", async () => {
+    it("asks once before fetching a texture on another site, then loads it with the model (#10936)", async () => {
         const texture = "https://assets.example.com/textures/cube.png";
         const asked = serveAddresses(
             new Map([
@@ -365,29 +365,46 @@ describe("every model format and variant, through the Load custom model dialog",
             page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }),
             "https://models.example.com/meshes/cube.babylon{Enter}",
         );
-        const row = await within(await within(dialog).findByTestId("model-files")).findByRole("group", {
-            name: "cube.png",
-        });
-        const field = within(row).getByRole<HTMLInputElement>("textbox", { name: "cube.png address" });
-        assert.equal(field.value, texture, "the row holds the address the model names");
-        assert.deepEqual(
-            asked,
-            ["https://models.example.com/meshes/cube.babylon"],
-            "another site is not fetched by itself",
-        );
-
-        await userEvent.click(page.elementLocator(row).getByRole("textbox", { name: "cube.png address", exact: true }));
-        await userEvent.keyboard("{Enter}");
+        // The reader is asked about the other site; nothing is fetched from it before the answer.
         const question = await screen.findByRole("dialog", { name: "Open a web address?" });
         assert.include(question.textContent, "Load a part of this model from assets.example.com?");
+        assert.deepEqual(asked, ["https://models.example.com/meshes/cube.babylon"], "not fetched before Continue");
         await userEvent.click(page.elementLocator(question).getByRole("button", { name: "Continue", exact: true }));
         const variant = TABLE.find((v) => v.id === "babylon-absolute-textures");
         assert.isDefined(variant);
         await assertPreview(dialog, variant);
         assert.include(asked, texture);
+        assert.isNull(within(dialog).queryByRole("textbox", { name: "cube.png address" }), "no part row to fill in");
         await addModel(dialog);
         const ref = String(written(session, "node.model"));
         await reaches(session, ref, "drawn");
+    });
+
+    it("keeps a texture on another site in the Files row with its address filled in when the reader cancels", async () => {
+        const texture = "https://assets.example.com/textures/cube.png";
+        const asked = serveAddresses(
+            new Map([
+                [
+                    "https://models.example.com/meshes/cube.babylon",
+                    await bytesOf("babylon-absolute-textures/cube.babylon"),
+                ],
+                [texture, await bytesOf("babylon-absolute-textures/assets.example.com/textures/cube.png")],
+            ]),
+        );
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        await userEvent.type(
+            page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }),
+            "https://models.example.com/meshes/cube.babylon{Enter}",
+        );
+        const question = await screen.findByRole("dialog", { name: "Open a web address?" });
+        await userEvent.click(page.elementLocator(question).getByRole("button", { name: "Cancel", exact: true }));
+        const row = await within(await within(dialog).findByTestId("model-files")).findByRole("group", {
+            name: "cube.png",
+        });
+        const field = within(row).getByRole<HTMLInputElement>("textbox", { name: "cube.png address" });
+        assert.equal(field.value, texture, "the row holds the address the model names");
+        assert.notInclude(asked, texture, "a cancelled site is not fetched");
     });
 
     it("lists a missing texture, takes it from its row's Choose, and draws the model with it", async () => {

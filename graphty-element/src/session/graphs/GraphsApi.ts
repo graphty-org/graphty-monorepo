@@ -2,17 +2,13 @@
  * @file `session.graphs`: several graphs in one session, one shown at a time. The graph shown is the
  * session itself; every other graph is held as the project file `project.save` wrote for it, and a
  * switch saves the one shown and opens the other, so each graph keeps its data, results, styles,
- * sets, views and notes. A version 2 project file holds every graph (spec 2.2 rule 4).
+ * sets, views and notes.
  */
 
 import type { ScopeInput } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
-import type { FileGraphs } from "../document2/framing";
-import type { JsonObject } from "../document2/types";
-import { onProjectBoundary } from "../project/boundary";
 import type { ProjectApi } from "../projectFile";
 import type { ScopeApi } from "../scope/ScopeApi";
-import { mintUlid } from "../sources/steps/project";
 import type { SessionDataApi, SessionHistory } from "../types";
 
 /** One graph of a session. Frozen. */
@@ -42,9 +38,7 @@ export interface SessionGraphCreateOptions {
  * attributes, results, styles, sets, views and notes. The graph shown is the session: every other
  * member of the session reads and writes it.
  *
- * A switch starts the shown graph's undo history afresh. A version 2 project file
- * (`project.save({ format: 2 })`) holds every graph, the one shown first, and opening it shows
- * that one and holds the rest; a version 1 file holds only the graph shown.
+ * A switch starts the shown graph's undo history afresh. A project file holds the graph shown.
  * @example
  * ```typescript
  * const session = createGraphSession();
@@ -95,44 +89,11 @@ export interface GraphsHost {
     readonly history: Pick<SessionHistory, "clear">;
 }
 
-/**
- * A graph as the session holds it: for one not shown, the version 2 file saved for it, or, until it
- * is first shown, its `graphs` entry as a file opened it; both null for the one shown.
- */
+/** A graph as the session holds it: the saved file of one not shown, null for the one shown. */
 interface HeldGraph {
     readonly name: string | null;
     text: string | null;
-    /** Its `graphs` entry as read: unknown members are written back. */
-    entry?: JsonObject;
-    /** Its entry as read and the file it opens as, until it is first shown. */
-    read?: { readonly entry: JsonObject; readonly file: JsonObject };
 }
-
-/** What a version 2 save and open ask of `session.graphs`. */
-export interface GraphsFile {
-    /**
-     * The file's `graphs` list: the graph shown first, with no sections (its sections are the
-     * file's top level), then every other graph with its own sections.
-     * @returns The list, or undefined for a session of one graph and for the session's own saves.
-     */
-    entries(): JsonObject[] | undefined;
-    /**
-     * A version 2 project opened: hold the file's later graphs.
-     * @param graphs - The file's graphs, if it holds several that read.
-     * @param file - A later graph as a file of one graph.
-     * @returns Whether the session took the file's `graphs`.
-     */
-    opened(graphs: FileGraphs | undefined, file: (graph: FileGraphs["later"][number]) => JsonObject): boolean;
-}
-
-const files = new WeakMap<object, GraphsFile>();
-
-/**
- * What a session's version 2 save and open ask of its graphs.
- * @param session - The session.
- * @returns Its graphs' file hooks, if it has graphs.
- */
-export const graphsFileOf = (session: object): GraphsFile | undefined => files.get(session);
 
 /**
  * Build a session's `graphs`.
@@ -140,13 +101,9 @@ export const graphsFileOf = (session: object): GraphsFile | undefined => files.g
  * @returns The graphs, starting with the one the session holds.
  */
 export function graphsOf(host: GraphsHost): SessionGraphs {
-    let graphs = new Map<string, HeldGraph>([["graph-1", { name: null, text: null }]]);
+    const graphs = new Map<string, HeldGraph>([["graph-1", { name: null, text: null }]]);
     let current = "graph-1";
     let made = 1;
-    // The file id of each graph a save wrote, so a re-save keeps it.
-    const fileIds = new Map<string, string>();
-    // While a switch or create saves and opens a graph, the file is that graph alone.
-    let own = false;
     // One switch or create at a time, so a graph is never saved over another half-opened.
     let queue: Promise<unknown> = Promise.resolve();
     const serial = <T>(work: () => Promise<T>): Promise<T> => {
@@ -163,8 +120,8 @@ export function graphsOf(host: GraphsHost): SessionGraphs {
      * @param text - Its file.
      */
     const show = async (id: string, text: string): Promise<void> => {
-        const shown = await saveShown();
-        await alone(() => host.project.open(text, { discard: true, ownWork: true }));
+        const shown = (await host.project.save({ markSaved: false })).text;
+        await host.project.open(text, { discard: true, ownWork: true });
         const held = graphs.get(current);
         if (held !== undefined) {
             held.text = shown;
@@ -172,79 +129,6 @@ export function graphsOf(host: GraphsHost): SessionGraphs {
 
         current = id;
     };
-    const alone = async <T>(work: () => Promise<T>): Promise<T> => {
-        own = true;
-        try {
-            return await work();
-        } finally {
-            own = false;
-        }
-    };
-    const saveShown = async (): Promise<string> =>
-        (await alone(() => host.project.save({ format: 2, results: true, markSaved: false }))).text;
-    const fileIdOf = (id: string): string => {
-        const known = fileIds.get(id) ?? `graph_${mintUlid()}`;
-        fileIds.set(id, known);
-        return known;
-    };
-    const entryOf = (id: string, held: HeldGraph, sections?: JsonObject): JsonObject => ({
-        ...held.entry,
-        id: fileIdOf(id),
-        name: held.name ?? "",
-        ...(sections === undefined ? {} : { sections }),
-    });
-
-    // A project file opened over the session replaces every graph; `opened` then holds the file's.
-    onProjectBoundary(host, (reason) => {
-        if (reason === "open" && !own) {
-            graphs = new Map([["graph-1", { name: null, text: null }]]);
-            fileIds.clear();
-            current = "graph-1";
-            made = 1;
-        }
-    });
-    files.set(host, {
-        entries() {
-            if (own || graphs.size < 2) {
-                return undefined;
-            }
-
-            const later = [...graphs].flatMap(([id, held]): JsonObject[] => {
-                if (id === current) {
-                    return [];
-                }
-
-                if (held.read !== undefined) {
-                    return [held.read.entry];
-                }
-
-                const { sections } = JSON.parse(held.text ?? "{}") as { sections?: JsonObject };
-                return [entryOf(id, held, sections ?? {})];
-            });
-            return [entryOf(current, graphs.get(current) ?? { name: null, text: null }), ...later];
-        },
-        opened(read, file) {
-            if (own || read === undefined) {
-                return false;
-            }
-
-            graphs = new Map([["graph-1", { name: read.first.name || null, text: null, entry: read.first.entry }]]);
-            fileIds.set("graph-1", read.first.id);
-            for (const graph of read.later) {
-                const id = `graph-${String(++made)}`;
-                fileIds.set(id, graph.id);
-                const { sections: _sections, ...entry } = graph.entry;
-                graphs.set(id, {
-                    name: graph.name || null,
-                    text: null,
-                    entry,
-                    read: { entry: graph.entry, file: file(graph) },
-                });
-            }
-
-            return true;
-        },
-    });
 
     return Object.freeze({
         get currentId() {
@@ -260,7 +144,7 @@ export function graphsOf(host: GraphsHost): SessionGraphs {
                 const id = `graph-${String(++made)}`;
                 graphs.set(id, { name: options.name ?? null, text: null });
                 // The copy starts as the whole graph shown, then loses what the scope leaves out.
-                await show(id, await saveShown());
+                await show(id, (await host.project.save({ markSaved: false })).text);
                 if (keep !== null) {
                     const drop = host.data
                         .nodes({ scope: "graph" })
@@ -284,14 +168,12 @@ export function graphsOf(host: GraphsHost): SessionGraphs {
                     });
                 }
 
-                const text = target.text ?? (target.read === undefined ? null : JSON.stringify(target.read.file));
-                if (id === current || text === null) {
+                if (id === current || target.text === null) {
                     return;
                 }
 
-                await show(id, text);
+                await show(id, target.text);
                 target.text = null;
-                target.read = undefined;
             }),
     });
 }

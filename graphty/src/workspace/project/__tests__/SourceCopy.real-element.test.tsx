@@ -138,15 +138,15 @@ async function pick(group: HTMLElement, label: "Copy" | "Reference"): Promise<vo
 describe("the Ref mark, with the experiment on", () => {
     withFeatures(["source-references"]);
 
-    it("marks a referenced source Ref in the Data sources list, and Copy takes the mark away", async () => {
+    it("marks a referenced source with the Reference glyph in the Data sources list, and Copy takes the mark away", async () => {
         const { session } = await threeLoads();
         const [people] = session.data.sources();
         const row = (): HTMLElement => screen.getByRole("listitem", { name: "people.json" });
-        assert.isNull(within(row()).queryByText("Ref"));
+        assert.isNull(within(row()).queryByRole("img", { name: "Reference" }));
 
         session.data.setCopy(people.key, "reference");
         await waitFor(() => {
-            assert.isNotNull(within(row()).queryByText("Ref"));
+            assert.isNotNull(within(row()).queryByRole("img", { name: "Reference" }));
         });
         // Named for what it is at any time, saved or not.
         assert.equal(within(row()).getByText("Ref").closest(".dp-source-ref")?.getAttribute("aria-label"), "Reference");

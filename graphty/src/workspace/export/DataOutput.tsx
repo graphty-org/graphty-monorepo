@@ -2,7 +2,7 @@ import { EntityChip, MenuCheckItem, ModalFooter } from "@graphty/compact-mantine
 import type { ExportLoss, PendingWorkProgress } from "@graphty/graphty-element";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import { type GraphSession, isGraphtyError, projectFileName } from "@graphty/graphty-element/session";
-import { Alert, Badge, Box, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
+import { Alert, Box, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { allowlisted, count } from "../../lib/analytics";
@@ -84,11 +84,12 @@ function LossList({ rows }: Readonly<{ rows: readonly LossRow[] }>): React.JSX.E
                     <Text size="xs" span>
                         {row.what}
                     </Text>
-                    {row.columns.map((column) => (
-                        <Badge key={column} size="xs" variant="default" tt="none">
-                            {column}
-                        </Badge>
-                    ))}
+                    {row.columns.length === 0 ? null : (
+                        // The columns as plain words, never text pills (owner, 2026-11-07).
+                        <Text size="xs" c="dimmed" span>
+                            {row.columns.join(", ")}
+                        </Text>
+                    )}
                     <LossCount row={row} />
                 </li>
             ))}

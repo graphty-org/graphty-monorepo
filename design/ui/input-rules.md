@@ -75,6 +75,21 @@ Added 2026-11-27:
 - "options that are only available in 3D should be hidden while in 2D; options that are only available in 2D should
   be hidden while in 3D."
 
+Added 2026-11-27 (asked as "none of the button groups have tool tips, do we have a style input rule that says
+buttons must have tooltips?"):
+
+- Every icon button and every option of a button group shows a hover tooltip naming it (and its key, when it
+  has one). compact-mantine's `SegmentedControl` tips every option: a word option shows its word, and an icon
+  option passes its words as the option's `tooltip`. A button whose face is its words, and the x that closes a
+  pop-over or removes a value, need none.
+
+Added 2026-11-07 (owner: "text in pills like \"assistant result\" is not minimalistic or polished. it should also
+be included only if absolutely necessary."):
+
+- No text pills. A fact about a thing is a glyph with a tooltip (`graphty/src/workspace/GlyphMark.tsx`) or plain
+  words; a pill stays only where it is the thing itself (a note's tag, a removable value, a status dot), and
+  `graphty/eslint.config.js` lists each such file with its reason.
+
 ## Where they apply
 
 - Every input surface of the graphty app: the start page, project and file dialogs, data import and its server
@@ -94,7 +109,8 @@ Added 2026-11-27:
 `graphty/src/test/input-rules.ts` measures an open surface from the DOM: rows (controls by distinct vertical
 position, two on one line counting once), the depth of open pop-overs (dedicated pickers not counted), labels
 left of their input, icon buttons with no name, empty fields showing only a placeholder, and unthemed Mantine
-inputs. Compliance is judged by these measurements, never by an image model.
+inputs. `untippedButtons` rests the pointer on every icon button and button-group option of an open surface and
+lists those that open no tooltip; every surface's input-rules test runs it. Compliance is judged by these measurements, never by an image model.
 
 ## Decisions
 

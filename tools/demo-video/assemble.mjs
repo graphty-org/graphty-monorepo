@@ -589,7 +589,7 @@ async function dropSpans(src, meta, item) {
     return src;
 }
 
-// "<data> <layout>" of each layout run the video has shown so far -> the clip that showed it
+// "<data> <layout>" of each layout run the video has shown so far -> the cut item that showed it
 const shownSoFar = new Map();
 
 /**
@@ -602,8 +602,9 @@ const shownSoFar = new Map();
  * @param meta - the clip's json (events in the time of the part's take, after drops, speed and ramp)
  * @param start - where the part starts, s
  * @param seconds - how long it plays
+ * @param part - the cut's item: built again (an `onBeat` after it changes its length), it is no repeat
  */
-function onCamera(meta, start, seconds) {
+function onCamera(meta, start, seconds, part) {
     if (meta.placeholder) return;
     if (!meta.events?.some((e) => e.type === "layout")) {
         if (DRAFT) return;
@@ -613,12 +614,12 @@ function onCamera(meta, start, seconds) {
     }
     for (const run of shownRuns(meta.events, start, seconds)) {
         const before = shownSoFar.get(run);
-        if (before)
+        if (before && before.part !== part)
             throw new Error(
-                `clip ${meta.id} shows the same data going through the ${run.split(" ")[1]} layout that clip ${before} ` +
+                `clip ${meta.id} shows the same data going through the ${run.split(" ")[1]} layout that clip ${before.part.clip} ` +
                     "already showed: start this part after it settles, or end the earlier one before it runs",
             );
-        shownSoFar.set(run, meta.id);
+        shownSoFar.set(run, { part });
     }
 }
 
@@ -631,6 +632,7 @@ function onCamera(meta, start, seconds) {
  * @returns the part: { file, seconds, clip, start }
  */
 async function clipSegment(item, extra = 0) {
+    const part = item; // as the cut gives it, before `at`, speed and ramp rewrite it
     const meta = clipMeta(item.clip);
     if (!meta || meta.placeholder) noPlaceholder(`clip ${item.clip}`);
     const moving = meta?.problems?.find((p) => p.includes("still moving as filming starts"));
@@ -652,7 +654,7 @@ async function clipSegment(item, extra = 0) {
     const asked = snap(Math.min(item.seconds ?? total - (item.from ?? 0), total));
     const start = snap(Math.max(0, Math.min(item.from ?? total - asked, total - asked)));
     const want = snap(Math.max(1 / FPS, Math.min(asked + extra, total - start)));
-    onCamera(meta, start, want);
+    onCamera(meta, start, want, part);
     if (meta.placeholder) {
         const mp4 = next("mp4");
         await run([...seek(src, start), "-frames:v", String(toFrames(want)), "-an", ...ENC, mp4]);

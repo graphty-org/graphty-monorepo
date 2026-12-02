@@ -6,7 +6,7 @@
  */
 import { assert } from "vitest";
 
-import { dragFileOver, dropFileOn } from "./real-pointer";
+import { dragFileOver, dropFileOn, moveFileOver } from "./real-pointer";
 import { waitFor } from "./test-utils";
 
 /**
@@ -14,9 +14,10 @@ import { waitFor } from "./test-utils";
  * lets go of it there.
  * @param field - the row's address field.
  * @param file - the file's path on disk.
+ * @param whileHeld - more checks of what the page shows while the file is held over the row.
  * @returns the words the row showed while the file was held over it.
  */
-export async function dropOnFileRow(field: HTMLInputElement, file: string): Promise<string> {
+export async function dropOnFileRow(field: HTMLInputElement, file: string, whileHeld?: () => void): Promise<string> {
     const row = field.closest(".cm-file-source");
     assert.isNotNull(row, "the field is in a file source");
     assert.strictEqual(row?.getAttribute("data-variant"), "row", "drawn as a row");
@@ -30,8 +31,14 @@ export async function dropOnFileRow(field: HTMLInputElement, file: string): Prom
         assert.strictEqual(hit, field, "the field is what is drawn at its middle");
     });
     await dragFileOver(field, file);
-    const cue = await waitFor(() => {
+    // The popover around a row that just appeared can still be placed again after that (it grew),
+    // moving the field out from under the file (#11086: 18 px up, so the drag left the field for
+    // the row below). A reader follows the field; so does the drag, to where it is drawn now.
+    const cue = await waitFor(async () => {
         const found = row?.querySelector<HTMLElement>(".cm-file-drop-cue");
+        if (found === null || found === undefined) {
+            await moveFileOver(field, file);
+        }
         assert.isNotNull(found, "a file held over the row shows what a drop does");
         return found;
     });
@@ -39,6 +46,7 @@ export async function dropOnFileRow(field: HTMLInputElement, file: string): Prom
     assert.isAbove(box.width * box.height, 0, "the drop cue is drawn");
     const words = cue.textContent.trim();
     assert.match(words, /drop/i);
+    whileHeld?.();
     await dropFileOn(field, file);
     return words;
 }

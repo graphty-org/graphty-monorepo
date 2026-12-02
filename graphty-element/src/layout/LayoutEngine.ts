@@ -540,6 +540,9 @@ function endsAreNodeRows(engine: LayoutEngine): boolean {
  * Marks engine classes whose own `getEdgePosition` reads each end's row as their `getNodePosition` reads the node
  * (the origin for a row nothing placed), so an edge between two nodes drawn from their rows is laid where they are
  * drawn, with no second read of the rows. A subclass with a `getEdgePosition` of its own is not marked by its parent.
+ * Such edges never call `getEdgePosition`, so any per-frame refresh it would run (`StaticLayoutEngine.refresh`,
+ * `SnapshotLayoutEngine.refreshForFrame`) must also run from `getNodePosition`, which every node's update calls before
+ * the edge pass.
  * @internal
  * @param classes - The element's own engine classes.
  */

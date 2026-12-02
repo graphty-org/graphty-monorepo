@@ -597,11 +597,11 @@ Added 2026-11-28:
   the other (as a file may), or one has no value while unset (a node's W and H, each of which keeps the shape's
   proportions until set). A color and its opacity are two lines everywhere: no color field draws an opacity box, and
   Opacity is a line of its own (a node's Fill, an edge's solid Line, a data category, a data entry). The pairs inside one
-  data entry, Format or Calculate pop-over are one value of the spec and share its line. Open: a list item's color,
-  share and opacity still share the item's line, whose "-" removes the item; splitting them waits for the owner.
-  The
-  input rules test types the first number of every unset two-number line and reports a line that wrote only one
-  value ("Two settings inherited apart on one line").
+  data entry, Format or Calculate pop-over are one value of the spec and share its line. A list item (a stripe, a
+  slice, a chart's value) is a color line (grip, chip, link, "-" removing the item), then a Share or Value line and an
+  Opacity line, each with its own link and a "-" unsetting that value alone; the chip's picker carries no opacity.
+  The input rules test types the first number of every unset two-number line and reports a line that wrote only one
+  value ("Two settings inherited apart on one line"), and reports a color beside an opacity box or a number of its own.
 - **Buttons beside inputs (Figma research, 2026-11-28).** Figma (UI3) shows a field's buttons on hover only, never
   for a selected row or a focused field: an apply-variable icon inside a number field's right edge (corner radius,
   padding, gap, stroke weight; W, H and gap reach it through the field's chevron menu), and a bound field's or

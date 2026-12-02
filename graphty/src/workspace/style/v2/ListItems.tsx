@@ -202,13 +202,13 @@ export function ItemLine({
     const writeItem = (channel: Channel, item: string): void => {
         writeIn(ctx, listItemAddress(channel, at), { value: item }).catch(state.fail);
     };
-    // The chip writes the color alone; a color's own alpha is folded into the item's opacity, which has its own line.
-    const pickPaint = (next: string | undefined, percent: number | undefined): void => {
+    // The chip writes the color alone, keeping the opacity the item draws at (a color's own alpha folded into it).
+    const pickPaint = (next: string | undefined): void => {
         if (next === undefined) {
             return;
         }
         const written =
-            opacity === undefined || opacity.bound ? { color: next, opacity: 1 } : writtenPaint(next, percent ?? 100);
+            opacity === undefined || opacity.bound ? { color: next, opacity: 1 } : writtenPaint(next, paint.percent);
         const opacityText = String(written.opacity);
         if (!own) {
             writeItem(colors.channel, written.color);
@@ -370,8 +370,6 @@ export function ItemLine({
                                 aria-label={`${name} color`}
                                 color={paint.color}
                                 defaultColor={paint.color}
-                                // Carried, not shown: a new color keeps the opacity the item draws at.
-                                opacity={opacity === undefined || opacity.bound ? undefined : paint.percent}
                                 showOpacity={false}
                                 showReset={false}
                                 swatches={ctx.documentColors}
@@ -486,10 +484,11 @@ export function ListTools({ state }: Readonly<{ state: ListState }>): React.JSX.
 }
 
 /**
- * How tall the scroll region is: six lines, two whole items with their Share and Opacity lines (stripes design 3.1,
- * item 6, held four one-line items before each value got its own line).
+ * How tall the scroll region is: two whole items, each a color line (28 px) and its Share and Opacity lines, whose
+ * names sit above them (44 px each) (stripes design 3.1, item 6, held four one-line items before each value got its
+ * own line).
  */
-const REGION = 6 * 28;
+const REGION = 2 * (28 + 44 + 44);
 
 /**
  * The legend and the scroll region of a list's lines. A share being dragged shows its value, and the shares

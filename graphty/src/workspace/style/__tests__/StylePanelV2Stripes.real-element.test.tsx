@@ -271,7 +271,7 @@ describe("Style panel v2's Stripes", () => {
 
     it("keeps a color's own alpha as the stripe's opacity when a new color is picked, shown on its Opacity line", async () => {
         const { session, layer, pop } = await openStripes({ "node.stripeColors": "#FFAAAA80 #56B4E9" });
-        const chip = await within(pop).findByRole("button", { name: /^Stripe 1 color/ });
+        const chip = await within(pop).findByRole("button", { name: /^Stripe 1 color,/ });
         await userEvent.click(chip);
         assert.isNull(screen.queryByRole("textbox", { name: "Opacity" }), "the picker carries no opacity");
         const hex = await screen.findByRole("textbox", { name: "Color value" });
@@ -283,9 +283,15 @@ describe("Style panel v2's Stripes", () => {
                 "#00FF00 #56B4E9",
                 "no alpha in the color",
             );
-            assert.strictEqual(written(session, layer, "node.stripeOpacities"), "0.5", "the drawn opacity kept");
+            // 128 / 255 of the color drawn.
+            assert.closeTo(
+                Number(written(session, layer, "node.stripeOpacities")),
+                0.502,
+                0.001,
+                "the drawn opacity kept",
+            );
             const opacity = within(pop).getByRole<HTMLInputElement>("spinbutton", { name: "Stripe 1 opacity" });
-            assert.strictEqual(Number.parseFloat(opacity.value), 50, "its Opacity line reads it");
+            assert.closeTo(Number.parseFloat(opacity.value), 50.2, 0.05, "its Opacity line reads it");
         });
     });
 
@@ -300,7 +306,7 @@ describe("Style panel v2's Stripes", () => {
             assert.isNotNull(line);
             return line;
         };
-        const color = lineOf(await within(pop).findByRole("button", { name: /^Stripe 1 color/ }));
+        const color = lineOf(await within(pop).findByRole("button", { name: /^Stripe 1 color,/ }));
         const share = lineOf(within(pop).getByRole("spinbutton", { name: "Stripe 1 share" }));
         const opacity = lineOf(within(pop).getByRole("spinbutton", { name: "Stripe 1 opacity" }));
         assert.strictEqual(new Set([color, share, opacity]).size, 3, "three lines");

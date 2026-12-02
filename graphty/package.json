@@ -16,8 +16,7 @@
         "provenance": true
     },
     "scripts": {
-        "dev": "bash scripts/serve-review.sh",
-        "dev:hot": "vite --port ${PORT:?start it through servherd, which sets PORT} --strictPort",
+        "dev": "vite --port ${PORT:?start it through servherd, which sets PORT} --strictPort",
         "build": "tsc && NODE_OPTIONS=--max-old-space-size=8192 vite build && node scripts/check-assistant-chunks.mjs && node scripts/check-posthog-chunks.mjs",
         "size": "node scripts/check-size.mjs",
         "preview": "vite preview --port ${PORT:?start it through servherd, which sets PORT} --strictPort",

@@ -1154,7 +1154,8 @@ export interface StylesApi {
      *
      * Prepared exactly as the repaint prepares a written binding (the session's default palettes
      * filled in the same way), so a layer written with this binding paints what the preview said.
-     * Counts only, in one pass over the elements of the channel's kind.
+     * Counts only, in one pass over the elements of the channel's kind: those the filters show
+     * while `session.workingGraph` is on (the default), every element while it is off.
      * @param binding - The binding, as it would be written: `{ by, scale, palette or stops, ... }`.
      * @param options - Where to read it.
      * @param options.channel - The channel it would paint.
@@ -1164,7 +1165,7 @@ export interface StylesApi {
      *     binding's domain; `"data"` cuts the values' whole extent together with the domain, for an
      *     editor whose axis must stay put while the domain moves inside it (since 3.26.0).
      * @param options.within - A layer: the bins count only the elements it selects, while the scale
-     *     is still the whole graph's, so each bin paints what the binding would paint written into
+     *     is still the channel's whole kind's, so each bin paints what the binding would paint written into
      *     that layer. A layer of the other kind counts nothing (since 3.29.0).
      * @returns The preview.
      * @throws A `GraphtyError`: `E_UNKNOWN_CHANNEL` for a channel the element does not have,
@@ -1899,6 +1900,13 @@ export interface StylesSources {
      * @returns True while it does.
      */
     readonly workingGraph?: () => boolean;
+    /**
+     * The elements a binding's automatic scale reads, as the repaint reads them: what the filters
+     * show while the working graph is on, the time window aside. Absent, or null, every element.
+     * @param target - Nodes or edges.
+     * @returns One byte per element, 1 for shown, or null for every element.
+     */
+    readonly scaleRows?: (target: "node" | "edge") => Uint8Array | null;
     /** Which versions are doing the work. Defaults to the element's own. */
     readonly engine?: EngineVersions;
     /**
@@ -2952,22 +2960,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
-     * Which of some elements' positions the working graph shows, or null while it is off.
-     * @param target - Nodes or edges.
-     * @param indices - The elements, by index.
-     * @returns A test of a position in `indices`, or null when every element counts.
-     */
-    const shownTest = (target: "node" | "edge", indices: readonly number[]): ((at: number) => boolean) | null => {
-        if (sources.workingGraph?.() !== true) {
-            return null;
-        }
-
-        const { nodes, edges } = drawnSets();
-        const shown = target === "node" ? nodes : edges;
-        return (at) => shown.has(indices[at]);
-    };
-
-    /**
      * The elements drawn, as sets, kept while the reading token stands: a panel's readings each
      * asked for them, and building them is about 15 ms on 50,000 nodes (issue #10557).
      * @returns The drawn nodes and edges.
@@ -3133,8 +3125,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         ...(sources.field === undefined ? {} : { field: sources.field }),
         ...(sources.groupRanks === undefined ? {} : { groupRanks: sources.groupRanks }),
         valueLabels: (path) => valueLabelsAt(dispatcher.state.valueLabels, path),
-        // The whole graph's: the legend's painted count takes no `within` (working graph design, decision 18).
-        painted: (id) => api.counts(id, { scope: "graph" }).painted,
+        // Among what is shown while the working graph is on, as the scale it paints with (decision 18).
+        painted: (id) => api.counts(id, sources.workingGraph?.() === true ? {} : { scope: "graph" }).painted,
         // What the layer selects among the elements drawn: a filter step that hides some of them
         // takes them out of the count, so a key never counts nodes the drawing does not show.
         selects: (id) => {
@@ -5951,7 +5943,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             if (groups.length === 0 || (entry.layer.selector.match === "everything" && !working)) {
                 return groups;
             }
-            // The prepared binding reads the whole graph, so its scale is the whole graph's; a group's
+            // The prepared binding reads what the working graph shows (all of it while off); a group's
             // count is how many of THIS layer's elements carry it, as `ValueGroup.count` says --
             // among what is shown, with the working graph on.
             const held = categoryCounts(id, path, working ? DRAWN : WHOLE_GRAPH);
@@ -6113,30 +6105,23 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 }
             }
 
+            // As the repaint reads it: with the working graph on, the scale and its bins read only
+            // what the filters show (design decision 18), so a written layer paints its preview.
             const { nodes, edges } = elementsOf(WHOLE_GRAPH);
             const read = descriptor.target === "node" ? sources.elements.nodeValue : sources.elements.edgeValue;
-            const indices = [...(descriptor.target === "node" ? nodes : edges)];
+            const rows = sources.scaleRows?.(descriptor.target) ?? null;
+            const indices = [...(descriptor.target === "node" ? nodes : edges)].filter(
+                (index) => rows === null || rows[index] === 1,
+            );
             const column = indices.map((index) => read(index, binding.by));
-            // The scale reads the whole graph (design decision 18); with the working graph on, the
-            // bins count only what is shown (decision 78).
-            const isShown = shownTest(descriptor.target, indices);
             if (options.within === undefined) {
-                return previewColumn(
-                    binding,
-                    descriptor.channel,
-                    column,
-                    isShown === null ? options : { ...options, counted: column.filter((_, at) => isShown(at)) },
-                );
+                return previewColumn(binding, descriptor.channel, column, options);
             }
 
             const { layer, selector } = require(options.within);
             const counted =
                 layer.target === descriptor.target
-                    ? column.filter(
-                          (_, at) =>
-                              (isShown === null || isShown(at)) &&
-                              (selector.test === null || selector.test(indices[at])),
-                      )
+                    ? column.filter((_, at) => selector.test === null || selector.test(indices[at]))
                     : [];
             return previewColumn(binding, descriptor.channel, column, { ...options, counted });
         },

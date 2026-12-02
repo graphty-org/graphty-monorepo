@@ -1659,6 +1659,26 @@ export interface SessionDataApi {
      */
     declareType(entry: SourceTypeEntry): Promise<void>;
     /**
+     * Split rows of several kinds into node types by the column that says which: one node type per
+     * distinct filled value of the column, named by the value, each given by a type rule
+     * `{ source, column, values: [value] }`, as one undoable step.
+     * @example
+     * ```ts
+     * await session.data.import({ type: "csv", url: "people-and-companies.csv" }, { key: "id" });
+     * await session.data.typeByValue("kind"); // ["person", "company"]
+     * session.data.count({ type: "company" }).nodes;
+     * ```
+     * @param column - The column, by its working name.
+     * @param options - Which source; absent, every source whose node rows hold the column.
+     * @param options.source - The source.
+     * @returns The types named, in the order first read.
+     * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off,
+     *   `E_LOAD_UNKNOWN` for an unknown source, or `E_UNKNOWN_ATTRIBUTE` when no node row holds a
+     *   value in the column.
+     * @experimental source-steps
+     */
+    typeByValue(column: string, options?: { readonly source?: SourceKey }): Promise<readonly SourceTypeName[]>;
+    /**
      * The reader's own edits (the direct edits, `addNodes` and the rest), in the order made.
      * @returns The edits; empty while the source-steps experiment is off.
      * @experimental source-steps

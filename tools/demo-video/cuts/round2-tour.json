@@ -37,7 +37,7 @@
                 {
                     "clip": "open-fraud",
                     "from": 0.4,
-                    "seconds": 6.4
+                    "to": ["file chosen", -0.1]
                 },
                 {
                     "clip": "settle-2d",
@@ -317,7 +317,7 @@
                     "clip": "keeps-your-work",
                     "from": 0.6,
                     "zoom": false,
-                    "drop": [3.4, 5.1]
+                    "dropMarks": ["reopened", 0.3, "case back", -0.4]
                 }
             ]
         },

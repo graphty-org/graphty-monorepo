@@ -5,7 +5,7 @@
  * background, lime accent) and rendered to 1920x1080 PNGs by Chromium for good typography. The
  * in-page cursor, click ring and key badge (lib/overlay.mjs) use the same ink and lime.
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -13,7 +13,8 @@ import { DIST, H, mkdirp, OUT, REPO, W } from "./env.mjs";
 
 const font = (re) => {
     const dir = join(DIST, "assets");
-    const f = readdirSync(dir).find((n) => re.test(n));
+    // no build here (CI, a fresh checkout): the cards fall back to the system fonts
+    const f = existsSync(dir) ? readdirSync(dir).find((n) => re.test(n)) : null;
     return f ? pathToFileURL(join(dir, f)).href : null;
 };
 const LOGO = readFileSync(join(REPO, "graphty/src/workspace/start/brand/graphty-lockup-color-on-dark.svg"), "utf8");

@@ -1,9 +1,9 @@
 /**
  * @file What a phone or a remote browser downloads before the graphty app's entry script has run, from the server
- * that `npm run dev` starts (issue #11022). The owner opened such links on 5G Safari and from away from home and waited
+ * that `npm run review` starts (issue #11022). The owner opened such links on 5G Safari and from away from home and waited
  * 39 s and 17 s for the entry script: the Vite dev server sent it as about 1,400 separate, uncompressed modules.
  *
- * Starts `npm run dev` itself, as servherd does, then reads `/` and follows the entry script's static imports the way
+ * Starts `npm run review` itself, as servherd does, then reads `/` and follows the entry script's static imports the way
  * a browser does, counting the requests and the bytes on the wire. It asserts the entry arrives compressed and that
  * the whole set fits a slow mobile link: at most MAX_REQUESTS requests and MAX_BYTES bytes. Those are counts, not
  * times, so the test measures the same on any machine.
@@ -51,7 +51,7 @@ function freePort(): Promise<number> {
 }
 
 /**
- * Resolves once a started `npm run dev` prints the address it serves.
+ * Resolves once a started `npm run review` prints the address it serves.
  * @param child - the started process
  * @param port - the port it was told to use
  * @returns a promise that settles when it serves, or rejects when it exits first
@@ -67,7 +67,7 @@ function serving(child: ChildProcess, port: number): Promise<void> {
         };
         child.stdout?.on("data", hear);
         child.stderr?.on("data", hear);
-        child.once("exit", (code) => reject(new Error(`npm run dev exited (${String(code)}) before serving:\n${log}`)));
+        child.once("exit", (code) => reject(new Error(`npm run review exited (${String(code)}) before serving:\n${log}`)));
     });
 }
 
@@ -75,7 +75,7 @@ beforeAll(async () => {
     const port = await freePort();
     origin = `http://127.0.0.1:${String(port)}`;
     // Its own process group, so afterAll can end npm, the shell, the build watcher and the server together.
-    server = spawn("npm", ["run", "dev"], {
+    server = spawn("npm", ["run", "review"], {
         cwd: root,
         env: {
             ...process.env,

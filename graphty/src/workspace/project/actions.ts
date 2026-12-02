@@ -28,6 +28,7 @@ import { openDataPage } from "../data-page/request";
 import { sourceName } from "../data-place/words";
 import { sourceReferencesOn } from "../features";
 import { focusOpenedGraphLater } from "../frame/focus";
+import { addDefaultStyle } from "../settings/defaultStyle";
 import { runHeld, withHeldShaders } from "../settings/heldShaders";
 import { addSource, incomingFiles } from "../start/open";
 import { askingDialog, newProjectId, type Notice, openRun, type SettleOpen, type WorkspaceStore } from "../state/store";
@@ -764,6 +765,8 @@ async function openedProject(
     const name = report.name ?? headerName(workspace);
     // The inspector shows the project that opened, and focus goes to its heading: whatever
     // row or control held focus belonged to the graph it replaced.
+    // The reader's default style, when they asked for it on saved projects too (Settings > General).
+    await addDefaultStyle(session, true);
     workspace.set((state) => ({ project: state.project && { ...state.project, name }, inspected: null }));
     // On the next frame, once the inspector shows the project; awaited below, so an open settles
     // only after this hand-off (the store's `opened`).

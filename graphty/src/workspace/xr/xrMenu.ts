@@ -15,7 +15,7 @@ import { runAllMethods, startAlgorithm } from "../analyze/run";
 import { HEADINGS, wordsFor } from "../analyze/words";
 
 /** Cards on one page of a heading before More: the stack stays within the reader's view. */
-export const PAGE_SIZE = 6;
+const PAGE_SIZE = 6;
 
 /** Which page of the menu is shown: the headings, or one heading from an entry on. */
 type Page = { readonly heading: null } | { readonly heading: string; readonly from: number };
@@ -43,7 +43,7 @@ function runnable(session: GraphSession, heading: string): ReturnType<GraphSessi
  * @param page - the page.
  * @returns the items, top first.
  */
-export function menuItems(session: GraphSession, page: Page = TOP): XRMenuItem[] {
+function menuItems(session: GraphSession, page: Page = TOP): XRMenuItem[] {
     if (page.heading === null) {
         return HEADINGS.filter((h) => runnable(session, h.id).length > 0).map((h) => ({
             id: `heading:${h.id}`,

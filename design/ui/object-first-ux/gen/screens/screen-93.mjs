@@ -39,8 +39,8 @@ export default {
     tabs: ["Define", "Members", "Style", "Record"], tab: "Style",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "swatchHex", label: "Colour", color: MAGENTA, hex: MAGENTA, opacity: "100", override: true, actions: ["eye", "minus"] },
-      { type: "swatchHex", label: "Colour", color: CONF_COLOR[CONF_OF[ME]], inherited: "Conference", lock: true },
+      { type: "swatchHex", label: "Color", color: MAGENTA, hex: MAGENTA, opacity: "100", override: true, actions: ["eye", "minus"] },
+      { type: "swatchHex", label: "Color", color: CONF_COLOR[CONF_OF[ME]], inherited: "Conference", lock: true },
       { type: "swatchHex", label: "Size", color: "#b3b3b3", inherited: "Bridges", lock: true },
       { type: "swatchHex", label: "Outline", color: "#1e1e1e", inherited: "Top 10", lock: true },
       { type: "section", title: "Edges", plus: true },

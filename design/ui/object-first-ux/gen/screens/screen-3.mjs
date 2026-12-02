@@ -63,8 +63,8 @@ export const STATE = {
     framing: "100%",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "swatchHex", label: "Colour", color: OVERRIDE, hex: "D55E00", opacity: "100", override: true, actions: ["eye", "minus"] },
-      { type: "swatchHex", label: "Colour", color: OKABE_4[1], inherited: "Communities", lock: true },
+      { type: "swatchHex", label: "Color", color: OVERRIDE, hex: "D55E00", opacity: "100", override: true, actions: ["eye", "minus"] },
+      { type: "swatchHex", label: "Color", color: OKABE_4[1], inherited: "Communities", lock: true },
       { type: "section", title: "Edges", plus: true },
       { type: "keyValue", pairs: [{ label: "Inside edges", value: "20", secondary: true, wide: true }] },
       { type: "text", text: "Covered by nothing" },

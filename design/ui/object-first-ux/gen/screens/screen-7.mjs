@@ -63,7 +63,7 @@ export default {
     framing: "100%",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "block", label: "Colour", chip: strip, open: true },
+      { type: "block", label: "Color", chip: strip, open: true },
       { type: "select", label: "Palette", value: "Nine Soft Colors", strip: TOL_MUTED, note: "9 colors" },
       ...SHOWN.slice(0, 5).map((v) => ({ type: "groupSwatch", name: String(v), count: CONF_SIZE[v], color: colorOf[v], override: v === OVERRIDDEN })),
       { type: "text", text: "and 3 more" },

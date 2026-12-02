@@ -54,7 +54,7 @@ export default {
           { type: "select", label: "Across (X)", value: "Influence" },
           { type: "select", label: "Up (Y)", value: "Bridges" },
           { type: "checkbox", items: [{ label: "Log X", checked: false }, { label: "Log Y", checked: true }], button: "Swap" },
-          { type: "select", label: "Colour", value: "Communities" },
+          { type: "select", label: "Color", value: "Communities" },
           { type: "scatter", points: POINTS, xLabel: "Influence (PageRank)", yLabel: "Bridges, log", xEnds: [xlo.toFixed(3), xhi.toFixed(3)], yEnds: ["0", Math.max(...Object.values(BETWEENNESS)).toFixed(2)], brush: { x0: -0.01, x1: X(0.06), y0: Y(0.05), y1: 1.02 }, w: 448, h: 220 },
           { type: "keyValue", pairs: [{ label: "Rank correlation", value: spearman.toFixed(2), info: true, wide: true }] },
           { type: "text", text: `${BRUSHED.length} nodes selected (nodes ${BRUSHED.join(", ")})` },

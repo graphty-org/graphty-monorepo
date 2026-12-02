@@ -8,8 +8,10 @@
 //                                                   CI checks every file instead when a pull request changes this check
 //
 // It reads Markdown whole (in its code blocks, only the comments), the comments of code (TypeScript and JavaScript),
-// CSS, WGSL, YAML, shell and HTML, and in code outside tests the sentences in strings (error messages, labels) and the
-// text between JSX tags; other files (JSON, plain text, data, fixtures, test outputs) are not read. Left alone, as names and data that
+// CSS, WGSL, YAML, shell and HTML, in code outside tests the words a reader sees in strings (sentences such as error
+// messages, one capitalized word such as a label or a category) and the comments in strings that hold code (CSS, a
+// shader), the text between JSX tags, and in JSON the values of prose members (description, title, caption, note,
+// ...; never keys or data); other files (plain text, data, fixtures, test outputs) are not read. Left alone, as names and data that
 // are not ours to respell: code and quotes (`...`, "...", fenced blocks, {@link ...}, JSDoc types and @param names), camelCase,
 // snake_case and CONSTANT names (public names keep their spelling until they are renamed with an alias),
 // URLs, link targets and file names, GitHub Actions' cancelled(), the Graph Modelling Language (GML's name), event names ending -cancelled, aria-labelledby, and
@@ -349,11 +351,13 @@ export const SKIP = new RegExp(
         String.raw`^tools/(check-test-integrity|test-quarantine)\.mjs$`,
         String.raw`^compact-mantine/(design/figma-spec\.md|tests/figma/|tests/harness/(figma|measure)\.ts|src/theme/(tokens|colors|styles/size-scale)\.ts)`,
         "^tools/check-spelling",
+        // temporary: owned by another session; three British words in their shader comments (issue #10980)
+        String.raw`^graphty-element/src/meshes/(CustomLineRenderer|pulledCurve)\.ts$`,
         String.raw`^graphty-element/jsx\.ts$`, // generated from graphty-element.ts by scripts/generate-jsx-types.ts
     ].join("|"),
 );
 const KEEP =
-    /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|Graph Modelling Language|[Ll]abelled[Bb]y/g;
+    /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|Graph Modelling Language|[Ll]abelled[Bb]y|\b[a-z]+\/[\w.]*-[\w./-]*/g;
 
 const MARK = String.fromCodePoint(0); // a character no text holds, around each kept piece
 
@@ -371,6 +375,20 @@ export function fixProse(text) {
     return fix(masked).replaceAll(new RegExp(String.raw`${MARK}(\d+)${MARK}`, "g"), (_, i) => kept[Number(i)]);
 }
 
+/**
+ * Whether the text of a string is words a reader sees: a sentence (it holds a space) that is not code or a table
+ * (it holds none of = { }), or one capitalized word (a label, a heading, a Storybook category: "Colours").
+ * A lower-case word with no space ("grey", "colour") is a name or a value.
+ * @param s - the string's text, without its quotes
+ * @returns whether it is prose
+ */
+const readerText = (s) => (/\s/.test(s) && !/[={}]/.test(s)) || /^[A-Z][a-z]{2,}$/.test(s);
+/** The comments inside a string that holds code (CSS, a shader): `/* ... *\/`, and `//` after a space. */
+const CODE_COMMENT = /\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/[^\n]*/gm;
+
+/** A test, or a test's data: its names, messages and recorded outputs are read by us, not by a reader. */
+const TEST_FILE = /(^|\/)(test|tests|__tests__)\/|\.(test|spec|bench)\.[cm]?[jt]sx?$/;
+
 let ts;
 function codeComments(file, text) {
     ts ??= createRequire(import.meta.url)("typescript");
@@ -383,7 +401,7 @@ function codeComments(file, text) {
     // A string with a space in it is a sentence a reader sees (an error message, a label, a caption), and the text
     // between JSX tags is UI text: both are prose. A string with no space ("grey", "colour") is a name or a value,
     // and one holding = { or } is code or a table (a shader, "grey=808080 ...").
-    const test = /(^|\/)(test|tests|__tests__)\/|\.(test|spec|bench)\.[cm]?[jt]sx?$/.test(file);
+    const test = TEST_FILE.test(file);
     const lead = { [ts.SyntaxKind.TemplateMiddle]: 1, [ts.SyntaxKind.TemplateTail]: 1 };
     const tail = { [ts.SyntaxKind.TemplateHead]: 2, [ts.SyntaxKind.TemplateMiddle]: 2 };
     const visit = (n) => {
@@ -395,7 +413,9 @@ function codeComments(file, text) {
         else if (ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n)) {
             const s = n.getStart(sf) + (lead[n.kind] ?? 1);
             const e = n.end - (tail[n.kind] ?? 1);
-            if (/\s/.test(text.slice(s, e)) && !/[={}]/.test(text.slice(s, e))) seen.set(s, e);
+            const body = text.slice(s, e);
+            if (readerText(body)) seen.set(s, e);
+            else for (const [a, b] of spans(body, CODE_COMMENT)) seen.set(s + a, s + b);
         }
         for (const c of n.getChildren(sf)) visit(c);
     };
@@ -424,6 +444,24 @@ function markdownRanges(text) {
 }
 
 /**
+ * The words a reader sees in a JSON file: the values of its prose members (a schema's descriptions, a title, a
+ * caption, a note), never a key or a member that holds data (names in a dataset keep their spelling: Les
+ * Miserables' Favourite).
+ * @param text - the file's text
+ * @returns [start, end) pairs
+ */
+function jsonRanges(text) {
+    const out = [];
+    for (const m of text.matchAll(JSON_PROSE)) {
+        const s = m.index + m[0].length - m[1].length - 1;
+        if (readerText(m[1])) out.push([s, s + m[1].length]);
+    }
+    return out;
+}
+const JSON_PROSE =
+    /"(?:description|markdownDescription|title|subtitle|caption|text|note|notes|summary|message|comment|\$comment)"\s*:\s*"((?:[^"\\\n]|\\.)*)"/g;
+
+/**
  * The ranges of `text` that are prose or comments.
  * @param file - the file's path, which picks its kind
  * @param text - the file's text
@@ -431,6 +469,7 @@ function markdownRanges(text) {
  */
 export function proseRanges(file, text) {
     if (/\.(md|mdx|rst)$/i.test(file)) return markdownRanges(text);
+    if (/\.json$/.test(file)) return TEST_FILE.test(file) ? [] : jsonRanges(text);
     if (/\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(file)) return codeComments(file, text);
     if (/\.(css|scss)$/.test(file)) return spans(text, /\/\*[\s\S]*?\*\//g);
     if (/\.wgsl$/.test(file)) return spans(text, /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g);

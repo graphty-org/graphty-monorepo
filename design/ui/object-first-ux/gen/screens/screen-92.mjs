@@ -32,7 +32,7 @@ export default {
     anchor: { inspectorRow: 0, side: "left", align: "start", dx: -8, dy: -30 },
     width: 244,
     rows: menuItems([
-        { label: "Colour", disabled: true, reason: "in use" },
+        { label: "Color", disabled: true, reason: "in use" },
         { label: "Opacity" },
         { label: "Size" },
         { label: "Shape", note: "one per group", chosen: true },

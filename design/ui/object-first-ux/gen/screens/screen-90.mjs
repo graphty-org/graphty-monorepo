@@ -72,7 +72,7 @@ export default {
     tabs: ["Values", "Define", "Style", "Record"], tab: "Style",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "block", label: "Colour", chip, open: true },
+      { type: "block", label: "Color", chip, open: true },
       { type: "select", label: "Scale", value: "Even steps" },
       { type: "select", label: "Palette", value: "Red-blue", ramp: RED_BLUE },
       { type: "number", label: "Midpoint", fields: [{ value: "0" }] },

@@ -41,7 +41,7 @@ export default {
       cursor: { x: at.x + 2, y: at.y + 2, icon: "cursor" },
       tooltip: {
         left: at.x + 18, top: at.y + 14,
-        lines: ["BrighamYoung", ["Conference", GROUP_NAMES[CONF_OF[HOVER]]], ["Bridges", `${BETWEENNESS[HOVER].toFixed(3)}, rank ${ranked.indexOf(HOVER) + 1} of 115`], ["Neighbours", String(near.size - 1)]],
+        lines: ["BrighamYoung", ["Conference", GROUP_NAMES[CONF_OF[HOVER]]], ["Bridges", `${BETWEENNESS[HOVER].toFixed(3)}, rank ${ranked.indexOf(HOVER) + 1} of 115`], ["Neighbors", String(near.size - 1)]],
       },
     },
   },

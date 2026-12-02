@@ -44,7 +44,7 @@ export default {
     tabs: ["Values", "Define", "Style", "Record"], tab: "Style",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "block", label: "Colour", chip: rampChip, open: true },
+      { type: "block", label: "Color", chip: rampChip, open: true },
       { type: "select", label: "Scale", value: "Even steps" },
       { type: "select", label: "Palette", value: "Viridis", ramp: VIRIDIS },
       { type: "number", fields: [{ caption: "Values from", value: "0.010" }, { caption: "to", value: "0.101" }] },

@@ -21,6 +21,7 @@ import * as app from "./lib/app.mjs";
 import { screencast } from "./lib/capture.mjs";
 import { appUrl, FPS, H, launch, mkdirp, OUT, serve, TOOL, W } from "./lib/env.mjs";
 import { duration, run as ffmpeg } from "./lib/ffmpeg.mjs";
+import { captionProblems } from "./lib/chapters.mjs";
 import { gated } from "./lib/gate.mjs";
 import { createHuman } from "./lib/human.mjs";
 import { closeLook, png } from "./lib/look.mjs";
@@ -172,22 +173,6 @@ function choose(clips, o) {
     else if (o.all) picked = clips;
     if (!picked.length) throw new Error("say which clips: --only <id,...> | --chapter <n> | --all (--list shows them)");
     return picked;
-}
-
-/**
- * What is wrong with a caption, by the craft rules (research-craft.md, rule 9): one line a viewer reads
- * in a glance, a real em dash, never "--".
- * @param text - the caption
- * @returns the problems, in words (none for a good caption)
- */
-export function captionProblems(text) {
-    const out = [];
-    const words = text.split(/\s+/).filter((w) => w && w !== "\u2014").length;
-    if (words > 10) out.push(`CAPTION ${words} words (at most 10, aim at 3-7)`);
-    if (text.length > 42) out.push(`CAPTION ${text.length} characters (at most 42)`);
-    if (text.includes("--")) out.push(String.raw`CAPTION uses "--": write the em dash as \u2014`);
-    if (/\bdots?\b/i.test(text)) out.push('CAPTION says "dots": they are nodes');
-    return out;
 }
 
 // record one clip and write its json

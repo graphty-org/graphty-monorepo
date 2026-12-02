@@ -10,7 +10,7 @@
             "name": {
                 "number": 1,
                 "title": "The basics",
-                "subtitle": "Open a network, explore it, save it"
+                "subtitle": "Open a network, find its groups and key nodes"
             },
             "items": [
                 {
@@ -252,7 +252,7 @@
             "name": {
                 "number": 7,
                 "title": "Your data",
-                "subtitle": "Open, clean, filter and export"
+                "subtitle": "Bring in your own data, check it, keep what matters"
             },
             "items": [
                 {
@@ -419,7 +419,7 @@
             "name": {
                 "number": 11,
                 "title": "Keyboard and camera",
-                "subtitle": "Walk the graph and return to the views that tell its story"
+                "subtitle": "Get around the graph and back to any saved view"
             },
             "items": [
                 {

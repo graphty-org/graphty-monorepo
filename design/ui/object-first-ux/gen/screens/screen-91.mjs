@@ -94,7 +94,7 @@ export default {
       { type: "number", fields: [{ caption: "Values from", value: "1" }, { caption: "to (KB)", value: "2,400" }] },
       { type: "number", fields: [{ caption: "Widths from", value: "0.4" }, { caption: "to (px)", value: "4" }] },
       { type: "keyValue", pairs: [{ label: "Missing", value: "1 px" }, { label: "Legend", value: "3 steps" }] },
-      { type: "block", label: "Colour", summary: "not set", open: false },
+      { type: "block", label: "Color", summary: "not set", open: false },
     ],
   },
   status: { counts: { nodes: 1204, edges: 5830 }, mask: { text: "2019-03 to 2019-05: 412 of 1,204" }, layout: "Spread out: settled", zoom: "100%" },

@@ -90,4 +90,27 @@ assert.equal(
 );
 // a name that only holds a British-looking piece keeps its spelling
 assert.equal(fixFile("a.md", "C. Demetrescu, 5 kilometres\n"), "C. Demetrescu, 5 kilometers\n");
+// every surface a reader sees: a JSON description (never its keys or a lower-case value), one capitalized word in a
+// string (a label, a Storybook category), and a comment inside a string that holds CSS or a shader
+assert.equal(
+    fixFile(
+        "a.json",
+        '{"colour": "grey", "description": "The colouring of the catalogue", "title": "Colours", "name": "Favourite"}',
+    ),
+    '{"colour": "grey", "description": "The coloring of the catalog", "title": "Colors", "name": "Favourite"}',
+);
+assert.equal(fixFile("a.stories.ts", 'const c = { category: "Colours" };\n'), 'const c = { category: "Colors" };\n');
+assert.equal(
+    fixFile("a.css.ts", "const css = `a { color: red; /* its neighbours' */ }\n// the colour\n`;\n"),
+    "const css = `a { color: red; /* its neighbors' */ }\n// the color\n`;\n",
+);
+assert.equal(
+    fixFile("a.ts", 'const u = `a {}` + "https://x.org/colour";\n'),
+    'const u = `a {}` + "https://x.org/colour";\n',
+);
+// a branch name keeps its spelling
+assert.equal(
+    fixFile("a.md", "From ii/colour-picker-solid, the colour.\n"),
+    "From ii/colour-picker-solid, the color.\n",
+);
 console.log("check-spelling: ok");

@@ -79,7 +79,7 @@ export default {
       { type: "section", title: "Nodes", plus: true },
       { type: "swatchHex", label: "Outline", color: PURPLE, value: "2 px", actions: ["eye", "minus"] },
       { type: "section", title: "Edges", plus: true },
-      { type: "swatchHex", label: "Colour", color: PURPLE, hex: "7B3294", opacity: "100", actions: ["eye", "minus"] },
+      { type: "swatchHex", label: "Color", color: PURPLE, hex: "7B3294", opacity: "100", actions: ["eye", "minus"] },
       { type: "number", label: "Width", fields: [{ value: "3" }], actions: ["eye", "minus"] },
       { type: "select", label: "Pattern", value: "Dash", actions: ["eye", "minus"] },
       { type: "note", text: "Shares 1 edge with Path: 1 -> 34; this path wins Color, Width and Pattern on it" },

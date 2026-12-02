@@ -57,7 +57,7 @@ export default {
           { type: "keyValue", pairs: [{ label: "Steps", value: "12, one per month", wide: true }] },
           { type: "select", label: "Match by", value: "Largest overlap" },
           { type: "number", label: "At least", fields: [{ value: "30", suffix: "%" }] },
-          { type: "switch", label: "Colours", on: true, note: "kept stable" },
+          { type: "switch", label: "Colors", on: true, note: "kept stable" },
           { type: "text", text: "About 4 s x 12, on the CPU" },
         ],
         footer: [{ label: "Re-run" }, { label: "Open in table" }],

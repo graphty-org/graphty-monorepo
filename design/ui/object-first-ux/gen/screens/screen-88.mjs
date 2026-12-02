@@ -65,7 +65,7 @@ export default {
           { type: "select", label: "Text from", value: "label" },
           { type: "section", title: "Text" },
           { type: "field", label: "Size", value: "11", suffix: "px" },
-          { type: "swatchHex", label: "Colour", color: "ink", value: "Theme ink" },
+          { type: "swatchHex", label: "Color", color: "ink", value: "Theme ink" },
           { type: "swatchHex", label: "Backing", color: "#ffffff", value: "4 px, 80%" },
           { type: "select", label: "Place", value: "Right of node" },
           { type: "number", fields: [{ caption: "Wrap at (characters)", value: "20" }, { caption: "Lines", value: "2" }] },

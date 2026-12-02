@@ -48,7 +48,7 @@ export default {
       { type: "note", text: "\"No route from 12 to 40: they are in different parts.\" [Show both parts] [Cancel]" },
       { type: "section", title: "Filter" },
       { type: "note", text: "\"Matches 0 nodes: the highest Connections is 17.\" Create is disabled; Options stays open." },
-      { type: "section", title: "Neighbours" },
+      { type: "section", title: "Neighbors" },
       { type: "note", text: "\"Node 12 has no neighbours in that direction.\" [All directions] [Cancel]" },
       { type: "text", text: "Nothing is added to the tree; the tool stays armed." },
     ],

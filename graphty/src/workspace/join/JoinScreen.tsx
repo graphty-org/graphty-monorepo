@@ -114,12 +114,25 @@ const FATE_WORDS: Readonly<Partial<Record<JoinRowFate, string>>> = {
  * @returns the words, or "" for none.
  */
 function tagWords(row: IncomingRow, choices: JoinChoices): string {
+    const names = tagNames(row, choices);
     if (row.fate === "new-end") {
-        const ends = choices.keys.map((key) => String(cellValue(row.values[key.file]) ?? ""));
-        return `${ends.join(" - ")}, new node`;
+        return `${names}, new node`;
     }
     const quiet = row.fate === undefined ? undefined : FATE_WORDS[row.fate];
-    return quiet ?? row.match.join(" - ");
+    return quiet ?? names;
+}
+
+/**
+ * The names a row's tag holds: what it joins to, or for a new edge to an end the graph lacks, its two ends as given.
+ * @param row - the row.
+ * @param choices - the join.
+ * @returns the names joined by " - ", or "" for none.
+ */
+function tagNames(row: IncomingRow, choices: JoinChoices): string {
+    if (row.fate === "new-end") {
+        return choices.keys.map((key) => String(cellValue(row.values[key.file]) ?? "")).join(" - ");
+    }
+    return row.match.join(" - ");
 }
 
 /**
@@ -330,9 +343,13 @@ function IncomingTable({
             if (quiet !== undefined) {
                 return <span className="jn-fate">{quiet}</span>;
             }
-            const words = tagWords(row, choices);
-            return words === "" ? null : (
-                <EntityChip kind={edges || choices.shape === "edge-values" ? "edge" : "node"}>{words}</EntityChip>
+            // The chip holds only names (what the row joins to, or a new edge's two ends); "new node" is plain text.
+            const names = tagNames(row, choices);
+            return names === "" ? null : (
+                <>
+                    <EntityChip kind={edges || choices.shape === "edge-values" ? "edge" : "node"}>{names}</EntityChip>
+                    {row.fate === "new-end" ? " new node" : null}
+                </>
             );
         },
     };

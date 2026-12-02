@@ -123,6 +123,22 @@ const NO_PILL_CLASS = {
     message:
         "No text pills (owner, 2026-11-07): an element classed as a chip, badge, pill or tag is a pill. Show the fact as a glyph with a tooltip (GlyphMark) or as plain words; a pill that is the thing itself says why in an eslint-disable comment here.",
 };
+// The Figma entity chip (compact-mantine's EntityChip) holds a count or a name, never words: "140 of 900, 120
+// shown" or "a - b, new node" is a text pill. The count goes in the chip and the words follow it as plain text.
+// Reported: words written in the chip, words in a template inside it, and a value named words or built by a
+// *Words function.
+const ENTITY_CHIP = "JSXElement[openingElement.name.name='EntityChip']";
+const NO_WORDS_IN_ENTITY_CHIP = {
+    selector: [
+        `${ENTITY_CHIP} > JSXText[value=/[A-Za-z]{2}/]`,
+        `${ENTITY_CHIP} > JSXExpressionContainer > Literal[value=/[A-Za-z]{2}/]`,
+        `${ENTITY_CHIP} > JSXExpressionContainer > TemplateLiteral > TemplateElement[value.raw=/[A-Za-z]{2}/]`,
+        `${ENTITY_CHIP} > JSXExpressionContainer > Identifier[name=/[wW]ords$/]`,
+        `${ENTITY_CHIP} > JSXExpressionContainer > CallExpression[callee.name=/Words$/]`,
+    ].join(", "),
+    message:
+        "No text pills (owner, 2026-11-07): an EntityChip holds a count or a name, never words. Put the number in the chip and the words after it as plain text.",
+};
 // The owner (2026-09-05): "the UX is becoming intimidatingly text-heavy. consider moving some of the newbie text to
 // information circles". An explanation of six words or more under a field goes behind a circled "i" beside it
 // (src/workspace/Explained.tsx); a field's description keeps only a short fact about its state.
@@ -396,6 +412,7 @@ export default tseslint.config(
                 NO_ERROR_MESSAGE,
                 NO_TEXT_PILL,
                 NO_PILL_CLASS,
+                NO_WORDS_IN_ENTITY_CHIP,
                 NO_HELP_SENTENCE,
             ],
         },

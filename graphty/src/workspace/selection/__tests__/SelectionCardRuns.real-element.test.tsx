@@ -137,6 +137,8 @@ describe("runs started from a selection card", () => {
             return found;
         });
         assert.include(confirm.querySelector("[data-waits]")?.textContent ?? "", "Calm");
+        // The layers it goes from and the selections that wait are named in plain words beside a glyph, never in a pill.
+        assert.isNull(confirm.querySelector(".mantine-Badge-root"));
         assert.strictEqual(pagerankRuns(session), 1, "nothing is removed before the reader agrees");
         await userEvent.click(page.elementLocator(confirm).getByRole("button", { name: "Remove", exact: true }));
         await waitFor(() => {

@@ -457,9 +457,10 @@ function CountChips({
         <>
             {halves.map(([kind, half]) =>
                 half === null ? null : (
-                    <EntityChip key={kind} kind={kind}>
-                        {`${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : ""}`}
-                    </EntityChip>
+                    <span key={kind}>
+                        <EntityChip kind={kind}>{formatNumber(staying(effect, half))}</EntityChip>
+                        {` of ${formatNumber(half.total)}${effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : ""}`}
+                    </span>
                 ),
             )}
         </>

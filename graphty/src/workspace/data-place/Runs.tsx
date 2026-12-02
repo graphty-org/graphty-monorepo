@@ -11,7 +11,7 @@
 
 import { ContextMenu, MenuShortcut, ModalFooter, TargetTooltip } from "@graphty/compact-mantine";
 import type { GraphSession, Run, RunReader } from "@graphty/graphty-element/session";
-import { ActionIcon, Badge, Button, Group, Menu, Modal, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -41,17 +41,23 @@ function readerName(session: GraphSession, reader: RunReader): string {
 }
 
 /**
- * A chip naming a selection that reads the result.
+ * A layer or a selection the result reaches, named in plain words beside its glyph, not in a pill.
  * @param props - Component props
- * @param props.name - the selection's name
- * @returns the chip
+ * @param props.glyph - the glyph of what it is: a layer or a selection
+ * @param props.name - its name
+ * @returns the name
  */
-function SelectionChip({ name }: Readonly<{ name: string }>): React.JSX.Element {
+function GlyphName({
+    glyph: Glyph,
+    name,
+}: Readonly<{ glyph: (typeof GLYPHS)[keyof typeof GLYPHS]; name: string }>): React.JSX.Element {
     return (
-        // eslint-disable-next-line no-restricted-syntax -- names the selection a run uses, a reference that opens it, not words about it
-        <Badge size="sm" variant="light" color="gray" leftSection={<GLYPHS.selection size={10} aria-hidden />}>
-            {name}
-        </Badge>
+        <Group gap={4} wrap="nowrap">
+            <Glyph size={12} aria-hidden />
+            <Text size="sm" span>
+                {name}
+            </Text>
+        </Group>
     );
 }
 
@@ -267,21 +273,13 @@ function ResultRow({
                     <Stack gap={6}>
                         {layers.map((id) => (
                             <Group key={id} gap={6} wrap="nowrap" data-goes="">
-                                {/* eslint-disable-next-line no-restricted-syntax -- names a layer the run's result goes to, a reference, not words about it */}
-                                <Badge
-                                    size="sm"
-                                    variant="light"
-                                    color="gray"
-                                    leftSection={<GLYPHS.layer size={10} aria-hidden />}
-                                >
-                                    {session.styles.get(id)?.name ?? id}
-                                </Badge>
+                                <GlyphName glyph={GLYPHS.layer} name={session.styles.get(id)?.name ?? id} />
                                 <GLYPHS.delete size={12} aria-label="removed" />
                             </Group>
                         ))}
                         {readers.map((reader) => (
                             <Group key={`${reader.kind}:${reader.id}`} gap={6} wrap="nowrap" data-waits="">
-                                <SelectionChip name={readerName(session, reader)} />
+                                <GlyphName glyph={GLYPHS.selection} name={readerName(session, reader)} />
                                 <GLYPHS.waiting size={12} aria-label="waits for Run" />
                             </Group>
                         ))}

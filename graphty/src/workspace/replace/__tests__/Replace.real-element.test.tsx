@@ -178,8 +178,10 @@ describe("Replace with file on the real element", () => {
         assert.deepEqual(chips, [
             ["edge", "+12"],
             ["edge", "-3"],
-            ["edge", "40 changed"],
+            ["edge", "40"],
         ]);
+        // A chip holds a count, never words: "changed" follows the last one as plain text.
+        assert.strictEqual(toast.querySelectorAll(".cm-entity-chip")[2]?.nextSibling?.textContent, " changed");
         // The style and the filter stay.
         assert.isDefined(session.styles.get(layer.id));
         assert.deepEqual(

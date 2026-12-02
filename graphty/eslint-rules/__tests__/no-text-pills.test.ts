@@ -51,6 +51,25 @@ describe("the app's text pill ban", () => {
         expect(await pills(code)).toHaveLength(3);
     });
 
+    it("reports words in an EntityChip, and passes a count or a name", async () => {
+        const code = [
+            'import { EntityChip } from "@graphty/compact-mantine";',
+            "declare const n: number, name: string, words: string;",
+            "declare function shownWords(n: number): string;",
+            // eslint-disable-next-line no-template-curly-in-string -- the probe's own source text holds a template
+            'export const a = <EntityChip kind="node">{`${n} of 900, 120 shown`}</EntityChip>;',
+            'export const b = <EntityChip kind="node">assistant result</EntityChip>;',
+            'export const c = <EntityChip kind="node">{"new node"}</EntityChip>;',
+            'export const d = <EntityChip kind="node">{words}</EntityChip>;',
+            'export const e = <EntityChip kind="node">{shownWords(n)}</EntityChip>;',
+            'export const f = <EntityChip kind="node">{String(n)}</EntityChip>;',
+            'export const g = <EntityChip kind="edge">{name}</EntityChip>;',
+            // eslint-disable-next-line no-template-curly-in-string -- the probe's own source text holds a template
+            'export const h = <EntityChip kind="edge">{`${n}+`}</EntityChip>;',
+        ].join("\n");
+        expect(await pills(code)).toHaveLength(5);
+    });
+
     it("passes a pill whose reason is written where it is drawn", async () => {
         const code = [
             'import { Pill } from "@mantine/core";',

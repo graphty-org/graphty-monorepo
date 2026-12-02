@@ -350,6 +350,11 @@ interface NodeOpts {
      * now when absent.
      */
     arrivedAt?: number;
+    /**
+     * Built for a row the node batches draw, and painted before the next frame: the node is built as an anchor
+     * only, and gets a mesh of its own only if its batch does not draw it (issue #10018).
+     */
+    drawnByBatch?: boolean;
 }
 
 /** Writes a node's row; see {@link placeNodeRow}. */
@@ -1227,7 +1232,10 @@ export class Node implements ModelUser {
         this.shapeType = o.shape?.type;
 
         const fit = this.fitToLabel(paint.meshKey, o);
-        const built = this.build(fit.meshKey, fit.style);
+        const built =
+            opts.drawnByBatch === true && this.modelFor(fit.style) === null
+                ? this.buildAnchor(fit.meshKey, fit.style)
+                : this.build(fit.meshKey, fit.style);
         this.#constructed = true;
 
         // Parent to graph-root for XR gesture support
@@ -2417,6 +2425,35 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Build only the anchor of a node a batch is about to draw, as {@link Node.drawInBatch} leaves one: no instance
+     * of the source is made for the batch to throw away. A row the batch does not draw after all is given its mesh by
+     * `drawInBatch(null)`, as a row leaving a batch is.
+     * @param meshKey - The mesh key.
+     * @param style - The style.
+     * @returns The anchor.
+     */
+    private buildAnchor(meshKey: string, style: NodeStyleConfig): TransformNode {
+        this.#fit = { meshKey, style };
+        const image = this.imageFor(style);
+        this.setDrawn(null, image);
+        const scene = this.context.getScene();
+        const source = NodeMesh.source(this.context.getMeshCache(), ...this.sourceArgs(meshKey, style, image), scene);
+        this.#source = source;
+        const name = `node-style-${meshKey}`;
+        // a mesh to hang the label from straight away; a TransformNode swapped for one later is a scene search
+        const anchor =
+            drawnText(style.label) === undefined ? new TransformNode(name, scene) : this.boxAnchor(name, scene);
+        // what an instance takes from its source, which `drawInBatch` would have moved onto the anchor
+        anchor.position.copyFrom(source.position);
+        anchor.rotation.copyFrom(source.rotation);
+        anchor.scaling.copyFrom(source.scaling);
+        anchor.rotationQuaternion = source.rotationQuaternion?.clone() ?? null;
+        this.#anchor = anchor;
+        this.#mesh = null;
+        return anchor;
+    }
+
+    /**
      * Keep a hidden halo no node draws for the next node to draw a halo in its look (`takeSpareHalo`).
      * @param key - The cache key of its source.
      * @param halo - The halo.
@@ -2470,10 +2507,8 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Write this node's `rowExtent` row. The mesh is what is measured, even under a batch.
-     *
-     * ponytail: a batched row reads its mesh here, the one read left; stage 11 takes the mesh away
-     * and has to measure from the source mesh and the style.
+     * Write this node's `rowExtent` row, measured as an unbatched node is, even under a batch: from its mesh, or for
+     * a row with none (a batch draws it), from its source mesh at its anchor (`bounds`).
      */
     private measureRow(): void {
         const held = this.batchSource;
@@ -5749,7 +5784,8 @@ export class Node implements ModelUser {
             return undefined;
         }
 
-        if (this.#mesh === null && !this.disposed) {
+        // Not before the node has a row: no batch can draw it yet, and the sync would only hand it a mesh.
+        if (this.#mesh === null && !this.disposed && this.row !== INVALID_INDEX) {
             this.context.getNodeBatches?.()?.sync(this);
         }
 

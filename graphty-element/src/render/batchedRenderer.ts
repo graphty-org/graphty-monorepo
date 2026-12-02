@@ -9,4 +9,3 @@ export { NodeBatch, NodeBatches } from "../meshes/NodeBatch";
 export { LEAN_TEMPLATE, PulledLineBatch } from "../meshes/PulledLineBatch";
 export { EdgeIdTarget } from "./EdgeIdTarget";
 export { NodeIdTarget } from "./NodeIdTarget";
-export { RowTable } from "./RowTable";

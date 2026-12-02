@@ -10,7 +10,7 @@ import type * as BatchedRendererModule from "./batchedRenderer";
 /**
  * @file What the objects path reads of the batched renderer: its switches, its counters and its
  * small helpers, with no class of the renderer in it. The renderer itself (`./batchedRenderer.ts`:
- * the node batches, the pulled lines, the row table and the ID targets) loads with `import()` the
+ * the node batches, the pulled lines and the ID targets) loads with `import()` the
  * first time a graph draws from the row table, so a page that never does downloads none of it
  * (issue #10153).
  */
@@ -26,13 +26,20 @@ let loading: Promise<BatchedRenderer> | null = null;
  * @returns Its classes.
  */
 export function loadBatchedRenderer(): Promise<BatchedRenderer> {
-    loading ??= import("./batchedRenderer").then((module) => (loaded = module));
+    loading ??= import("./batchedRenderer").then(
+        (module) => (loaded = module),
+        (error: unknown) => {
+            // a chunk that failed to download (offline, a stale deploy) is tried again by the next call
+            loading = null;
+            throw error;
+        },
+    );
     return loading;
 }
 
 /**
  * The batched renderer, which only code that runs after {@link loadBatchedRenderer} settled asks for:
- * a graph opens its row table only once it has loaded.
+ * a graph opens its batches only once it has loaded.
  * @returns Its classes, or null before it has loaded.
  */
 export function batchedRendererLoaded(): BatchedRenderer | null {
@@ -42,7 +49,7 @@ export function batchedRendererLoaded(): BatchedRenderer | null {
 /**
  * The batched renderer, for code that only runs once it has loaded.
  * @returns Its classes.
- * @throws An Error when it has not loaded: a caller ran before the graph opened its row table.
+ * @throws An Error when it has not loaded: a caller ran before the graph opened its batches.
  */
 export function batchedRenderer(): BatchedRenderer {
     if (loaded === null) {

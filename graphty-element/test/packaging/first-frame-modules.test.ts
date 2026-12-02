@@ -84,7 +84,7 @@ const ON_DEMAND: readonly [RegExp, string][] = [
     [/^src\/screenshot\/figure(?:Pdf)?\.ts$/, "the figure export, loaded by exportFigure()"],
     [/^src\/meshes\/ModelPreview\.ts$/, "the live model preview, loaded by modelPreview()"],
     [
-        /^src\/(meshes\/(NodeBatch|EdgeRowLines|PulledLineBatch|RowPullPlugin)|render\/(RowTable|NodeIdTarget|EdgeIdTarget|batchedRenderer))\.ts$/,
+        /^src\/(meshes\/(NodeBatch|EdgeRowLines|PulledLineBatch|RowPullPlugin)|render\/(NodeIdTarget|EdgeIdTarget|batchedRenderer))\.ts$/,
         "the batched renderer, loaded by loadBatchedRenderer() when a graph first draws from the row table (issue #10153)",
     ],
 ];

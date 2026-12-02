@@ -458,7 +458,7 @@ import {
     pulledLineSortsWith,
     renderPathDefault,
 } from "./render/rowPathShared";
-import type { DrawnTarget, RowTable } from "./render/RowTable";
+import { type DrawnTarget, RowTable } from "./render/RowTable";
 import { ScreenshotCapture } from "./screenshot/ScreenshotCapture.js";
 import type { ScreenshotOptions, ScreenshotResult } from "./screenshot/types.js";
 import { createElementSession, type ElementSession, type GraphSession } from "./session";
@@ -6257,7 +6257,7 @@ export class Graph implements GraphContext {
      */
     openRowTable(): RowTable {
         if (this.#rowTable === null) {
-            this.#rowTable = new (batchedRenderer().RowTable)(this.scene, () => this.dataManager[WRITABLE_LANE]);
+            this.#rowTable = new RowTable(this.scene, () => this.dataManager[WRITABLE_LANE]);
             this.#rowTable.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
             openRowScan(
                 this.scene,

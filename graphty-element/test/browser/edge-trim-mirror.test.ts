@@ -29,10 +29,6 @@ import {
     type TrimmedEnds,
 } from "../../src/meshes/edgeTrim";
 import type { Node } from "../../src/Node";
-import { loadBatchedRenderer } from "../../src/render/rowPathShared";
-
-// `openRowTable` builds from the batched renderer, which a graph on "objects" never loads itself.
-await loadBatchedRenderer();
 
 const TOLERANCE = 1e-4;
 

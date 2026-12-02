@@ -3849,6 +3849,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         pointerTicks++;
         advanceTick();
     };
+    /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
+    let viewTicks = 0;
+    const advanceViewTick = (): void => {
+        viewTicks++;
+        advanceTick();
+    };
     const acceleration = resolveAcceleration(options.acceleration, policy, minNodes);
     /**
      * The code a run reports when the host names none: the element, the algorithms and the
@@ -4380,7 +4386,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         onSlide: (moved) => {
             repaintGhosts(moved);
         },
-        onMaskVersion: advanceTick,
+        onMaskVersion: advanceViewTick,
         selection: {
             current: () => ({
                 nodes: requireSelection(selection).nodeMembers().ids(),
@@ -4755,7 +4761,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const paths = pathDirectoryOf(data, runs, sourceStepsOn);
     query = createQueryEngine({
         snapshot,
-        revision: () => inputs.tick.value,
+        // The input tick less the pointer's, the masks' and the peek's moves: the find index reads
+        // data and run values only, so a hover, a filter or a peek between two keystrokes no longer
+        // rebuilds it (#10801: at 100k nodes each rebuild took a Find keystroke past 300 ms, and the
+        // first find's own mask fill rebuilt it on the second).
+        revision: () => inputs.tick.value - pointerTicks - viewTicks,
         elements,
         answers: (path, target) => paths.answers(path, target),
         // Every readable value but the id (read once, as "id") and the node values read at an
@@ -4871,7 +4881,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         onPeek: (dirty, peeked) => {
             peekLayers = peeked === null ? NO_LAYERS : peekLayersOf(peeked);
-            advanceTick();
+            advanceViewTick();
             repaintPeek(dirty);
         },
         // The origin moved with no member: `selection:changed` stays a membership event, so the

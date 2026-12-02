@@ -10,6 +10,7 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
+import { channelDescriptor } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -343,7 +344,11 @@ describe("Style panel v2's collapsed kinds", () => {
         await userEvent.click(within(section).getByRole("button", { name: /^Add to edge arrows/ }));
         await waitFor(() => {
             assert.isDefined(written(session, edges, "edge.arrowHead"), "the first '+' adds the target arrow");
-            assert.equal(written(session, edges, "edge.arrowHeadSize"), 1, "with its size, so its Size line shows");
+            assert.equal(
+                written(session, edges, "edge.arrowHeadSize"),
+                channelDescriptor("edge.arrowHeadSize")?.start,
+                "with graphty-element's start size, so it reads apart from a directed graph's own arrow",
+            );
             const [row] = rowsOf(section, "arrow");
             assert.isNotNull(row.querySelector('[data-line="edge.arrowHeadSize"]'), "a Size line under the row");
             assert.lengthOf(rowsOf(section, "arrow"), 1);

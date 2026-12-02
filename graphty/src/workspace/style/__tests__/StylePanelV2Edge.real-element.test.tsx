@@ -12,6 +12,7 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
+import { channelDescriptor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -216,9 +217,9 @@ describe("Style panel v2's edge things", () => {
         });
 
         const size = await settingsLine(row, "Edge target", '.ws-row[data-line="edge.arrowHeadSize"]');
-        await typeInto(size, "3");
+        await typeInto(size, "5");
         await waitFor(() => {
-            assert.equal(written(session, id, "edge.arrowHeadSize"), 3);
+            assert.equal(written(session, id, "edge.arrowHeadSize"), 5);
             assert.isNotNull(
                 row.querySelector('.ws-row[data-line="edge.arrowHeadSize"]'),
                 "set, Size shows under the row",
@@ -227,8 +228,12 @@ describe("Style panel v2's edge things", () => {
         await userEvent.keyboard("{Escape}");
         await undo();
         await waitFor(() => {
-            // "+" Arrow started the size at graphty-element's 1, so its Size line shows (ia-design 2).
-            assert.equal(written(session, id, "edge.arrowHeadSize"), 1, "one Undo takes the size back to its start");
+            // "+" Arrow started the size at graphty-element's start, so its Size line shows (ia-design 2).
+            assert.equal(
+                written(session, id, "edge.arrowHeadSize"),
+                channelDescriptor("edge.arrowHeadSize")?.start,
+                "one Undo takes the size back to its start",
+            );
         });
     });
 

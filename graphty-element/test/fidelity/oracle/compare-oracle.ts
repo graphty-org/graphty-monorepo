@@ -4165,6 +4165,38 @@ function judgeLabelSize(j: Judge, kind: string, id: string, o: PText, g: PText, 
  * @param g - graphty's
  * @param scale - graphty's pixels to the oracle's
  */
+/**
+ * The faces the oracles' Java could draw by name: its logical fonts, the generics yEd writes, and the pinned faces the
+ * machine had installed. Java resolves no fontconfig alias, so a file asking for Times New Roman or Courier New, which
+ * that machine lacked, was drawn in Dialog (yEd's SVG then names only the root's `'Dialog'`): gml-specimen-labels-p2's
+ * `fontName "Times New Roman"` and `"Courier New"` labels are drawn in `'Dialog'` beside DejaVu Serif's and DejaVu Sans
+ * Mono's own specimens, which are drawn in their faces.
+ */
+const JAVA_DRAWABLE: ReadonlySet<string> = new Set([
+    ...PINNED_FACES,
+    "dialog",
+    "dialoginput",
+    "sansserif",
+    "serif",
+    "monospaced",
+    "sans-serif",
+    "monospace",
+]);
+
+/**
+ * Whether the program drew Java's Dialog in place of the face graphty's label asks for, one the oracles' Java did not
+ * have: the drawing then tells nothing of the family the file named, which graphty draws, so `label.family` does not
+ * judge it.
+ * @param o - the oracle's label
+ * @param g - graphty's label
+ * @returns true when the oracle's face is Java's stand-in
+ */
+function javaStandInFace(o: PText, g: PText): boolean {
+    const drawn = programFamilyNames(o.family)[0]?.replace(/\.(plain|bold|italic|bolditalic)$/, "");
+    const asked = familyNames(g.family)[0];
+    return drawn === "dialog" && asked !== undefined && !JAVA_DRAWABLE.has(asked);
+}
+
 function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
     const T = ORACLE_TOLERANCES;
     judgeLabelSize(j, kind, id, o, g, scale);
@@ -4176,6 +4208,9 @@ function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, 
     // one class); any other family by its class
     const oFace = programFace(o.family);
     const oFamily = programFontClass(o.family);
+    if (javaStandInFace(o, g)) {
+        return;
+    }
     if (oFace !== null) {
         const gFace = browserFace(g.family);
         j.add("label.family", kind, id, oFace === gFace ? 0 : 1, `${o.family} (${oFace})`, `${g.family} (${gFace})`);

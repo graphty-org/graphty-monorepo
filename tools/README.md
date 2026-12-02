@@ -221,7 +221,7 @@ servherd_start({ name: "graphty-element-coverage", cwd: "<repo>/graphty-element"
 
 // The graphty app built, for the owner to review a branch (see below)
 servherd_start({ name: "fix-1234-review", cwd: "<repo>/.worktrees/fix-1234-topic/graphty", protocol: "https",
-  command: "env HTTPS_CERT_PATH={{httpsCert}} HTTPS_KEY_PATH={{httpsKey}} npm run review",
+  command: "env HTTPS_CERT_PATH={{httpsCert}} HTTPS_KEY_PATH={{httpsKey}} npm run dev",
   env: { PORT: "{{port}}", HOST: "0.0.0.0" } })
 
 // VitePress docs (root docs/, or a package's docs:dev)
@@ -235,7 +235,7 @@ server sends the app as about 1,400 separate modules (the entry script took 17 s
 background tab) takes as long again. Returning to a dev-server tab replays the hot updates it missed instead of
 reloading (`graphty/vite.keep-page.ts`), but only the built app reloads in under 2 s. `npm run review` builds the
 app once, serves it compressed with `vite preview` and rebuilds it whenever the source changes (reload the page to
-see a change). Keep `npm run dev` for your own work on this machine. A Stop hook (`tools/owner-dev-link-hook.mjs`)
+see a change); `graphty/test/dev-server-load.test.ts` holds it to a phone's budget. Keep `npm run dev` for your own work on this machine. A Stop hook (`tools/owner-dev-link-hook.mjs`)
 refuses a reply that links a graphty dev server by its servherd port.
 
 A server you start is yours to stop: before your task ends, `servherd_stop` and then `servherd_remove`

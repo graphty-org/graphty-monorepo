@@ -536,6 +536,41 @@ describe("the inspector", () => {
         second.cancel();
     });
 
+    it("shows a running run's progress beside Running, rising as the run reports it", async () => {
+        const working: { context?: RunExecutionContext } = {};
+        const execute = (context: RunExecutionContext): Promise<RunOutcome> =>
+            new Promise((_resolve, reject) => {
+                working.context = context;
+                context.report({ phase: "iterating", completed: 1, total: 4 });
+                context.signal.addEventListener("abort", () => {
+                    reject(new Error("canceled"));
+                });
+            });
+        const { session: on, store } = await renderInspector(execute);
+        const run = on.runs.start("pagerank");
+        run.then(undefined, () => undefined);
+
+        act(() => {
+            store.set({ inspected: { kind: "measure-row", id: run.id } });
+        });
+        await screen.findByText("Running");
+        const bar = await screen.findByRole("progressbar", { name: "Progress" });
+        await waitFor(() => {
+            assert.equal(bar.getAttribute("aria-valuenow"), "25");
+        });
+
+        act(() => {
+            working.context?.report({ completed: 3 });
+        });
+        await waitFor(() => {
+            assert.equal(screen.getByRole("progressbar", { name: "Progress" }).getAttribute("aria-valuenow"), "75");
+        });
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("progressbar", { name: "Progress" }));
+        });
+    });
+
     it("says why a run failed in the app's words, never the element's code", async () => {
         const execute = (): Promise<RunOutcome> =>
             Promise.reject(new GraphtyError({ code: "E_NOT_CONVERGED", message: "no", source: "run" }));

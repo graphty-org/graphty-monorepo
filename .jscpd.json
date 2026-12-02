@@ -25,6 +25,8 @@
         "**/.storybook/**",
         "**/commitlint.config.*",
         "**/eslint.config.*",
-        "graphty-element/session.ts"
+        "graphty-element/session.ts",
+        "tools/demo-video/clips/**",
+        "tools/demo-video/data/**"
     ]
 }

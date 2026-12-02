@@ -104,7 +104,7 @@ export function referenceSections(
     const lower = typed.toLowerCase();
     const has = (label: string): boolean => lower === "" || label.toLowerCase().includes(lower);
     const live: ReferenceOption[] = [
-        ...(host === "selector" ? [{ value: "hovered-or-selected", label: "Hovered or selected" }] : []),
+        // Hovered or selected is not offered: a reader cannot hover and pick from a list at once.
         { value: "selection", label: `Selected (${formatNumber(session.selection.nodes.length)})` },
         // So far on a group's first step is its start, which holds nothing on a None group.
         { value: "so-far", label: "So far", ...(firstStep ? { disabled: true } : {}) },

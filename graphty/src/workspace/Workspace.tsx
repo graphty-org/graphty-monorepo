@@ -26,6 +26,7 @@ import { ProjectDialogs } from "./project/ProjectDialogs";
 import { notReadWords } from "./project/words";
 import { REGISTRATIONS } from "./registrations";
 import { cardPalette } from "./selection/cardPalette";
+import { addDefaultStyle } from "./settings/defaultStyle";
 import { readAuthor, readPreference, TIMELINE_STYLE } from "./settings/preferences";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { DraftOpenDialog } from "./source-steps/DraftOpenDialog";
@@ -56,6 +57,9 @@ const logger = GraphtyLogger.getLogger(["graphty", "workspace"]);
 
 /** The look a new project gives a pinned node: a thin gray ring. */
 const PINNED_LOOK = { color: "#868e96", scale: 1.3, opacity: 1 } as const;
+
+/** The look a new project gives the hovered node: a faint ring in the selection's blue. */
+const HOVERED_LOOK = { color: "#0077BB", scale: 1.3, opacity: 0.5 } as const;
 
 /** Props for Workspace. */
 interface WorkspaceProps {
@@ -171,6 +175,7 @@ export function Workspace({
                       editableBase: true,
                       runPlacement: "top" as const,
                       pinnedStyle: PINNED_LOOK,
+                      hoveredStyle: HOVERED_LOOK,
                       timelineHiddenLook: readPreference(TIMELINE_STYLE),
                   }),
             ...(author === "" || session.config.author === author ? {} : { author }),
@@ -180,9 +185,14 @@ export function Workspace({
             session.transaction("Starting settings", (tx) => tx.config.set(patch), {
                 callerKey: APP_CALLER_KEY,
             });
-        const defaults = starting.then(() =>
-            project?.id === startProjectId || Object.keys(patch).length === 0 ? undefined : writeDefaults(),
-        );
+        // The reader's default style (Settings > General) goes into every new project before its data,
+        // except kept work coming back and a file still to be read, which adds it once it is data (openFirst).
+        const styled = project?.id !== startProjectId && opening?.restores !== true && !openingFile(store);
+        const defaults = starting
+            .then(() =>
+                project?.id === startProjectId || Object.keys(patch).length === 0 ? undefined : writeDefaults(),
+            )
+            .then(() => (styled ? addDefaultStyle(session) : undefined));
         if (opening === null) {
             // Nothing waits on the app's starting choices here; a refusal is logged, not shown.
             void defaults.catch((error: unknown) => {

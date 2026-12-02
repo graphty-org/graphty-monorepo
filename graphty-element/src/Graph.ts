@@ -7752,7 +7752,7 @@ export class Graph implements GraphContext {
         try {
             await done;
         } finally {
-            if (this.#applying.done === done) {
+            if (this.#applying?.done === done) {
                 this.#applying = null;
             }
         }

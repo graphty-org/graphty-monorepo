@@ -152,16 +152,7 @@ bool readSlot() {
         return false;
     }
     // the neighbors EdgeLineBatch.writeFlat picks for a run's piece j, as a pulled curve's piece picks them
-    int prev = j == 0 ? 0 : j - 1;
-    int prev2 = j < 2 ? prev : j - 2;
-    int next = j == pieces - 1 ? j + 1 : j + 2;
-    int next2 = j >= pieces - 2 ? next : j + 3;
-    pA = pulledCurvePoint(slotPrev, slotA, counts, cut, j);
-    pB = pulledCurvePoint(slotPrev, slotA, counts, cut, j + 1);
-    pPrev = pulledCurvePoint(slotPrev, slotA, counts, cut, prev);
-    pPrev2 = pulledCurvePoint(slotPrev, slotA, counts, cut, prev2);
-    pNext = pulledCurvePoint(slotPrev, slotA, counts, cut, next);
-    pNext2 = pulledCurvePoint(slotPrev, slotA, counts, cut, next2);
+    pulledCurvePoints(slotPrev, slotA, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
     // a solid line that does not taper never reads its run (as a pulled curve's)
     run = vec2(0.0);
     return true;
@@ -544,16 +535,7 @@ void pullEdge() {
         if (rowEnds(a, int(rows.x + 0.5)) && rowEnds(b, int(rows.y + 0.5))) {
             vec4 counts = vec4(span.xyz, end.w);
             vec4 cut = vec4(span.w, end.xyz);
-            int prev = j == 0 ? 0 : j - 1;
-            int prev2 = j < 2 ? prev : j - 2;
-            int next = j == pieces - 1 ? j + 1 : j + 2;
-            int next2 = j >= pieces - 2 ? next : j + 3;
-            pA = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j);
-            pB = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j + 1);
-            pPrev = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev);
-            pPrev2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev2);
-            pNext = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next);
-            pNext2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next2);
+            pulledCurvePoints(a.xyz, b.xyz, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
         } else {
             pPrev = pA;
             pPrev2 = pA;

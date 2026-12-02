@@ -1,12 +1,15 @@
 /**
  * @file A label that hangs into a neighboring node and an arrowhead: hidden behind them by
- * default, whole over them with `onTop`.
+ * default in 3D, whole over them in 2D and with `onTop`.
  *
  * THE BEHAVIOR. A label is a flat plane in the 3D scene. By default it is depth-tested like the
  * nodes and edges around it, so where a nearer node or arrowhead stands between it and the camera,
  * that part of the label is hidden and the rest shows: the label looks cut. That is the neutral
  * behavior of the scene and it stays the default. A style that wants every label whole sets
  * `labelStyle.onTop`, which draws the label after the graph with the depth cleared.
+ *
+ * In 2D nothing is in front of anything else, so a label is drawn over the graph there by
+ * default (issue #10942): a thick edge or a neighboring node never cuts it.
  *
  * WHAT IS MEASURED. A labeled node's label has an opaque green panel. A neighboring node in pure
  * blue and an arrowhead in pure red stand between that label and the camera, both inside the
@@ -112,7 +115,7 @@ describe("a label that hangs into a neighboring node and an arrowhead", () => {
      * @param onTop - Whether the label's style sets `onTop`.
      * @returns The blue and red pixels inside the label's rectangle, and the label's green ones.
      */
-    async function graphInsideLabel(onTop: boolean): Promise<{ blue: number; red: number; green: number }> {
+    async function graphInsideLabel(onTop?: boolean): Promise<{ blue: number; red: number; green: number }> {
         await graph.getSession().styles.add({
             name: "a label",
             selector: { match: "ids", nodes: ["alpha"] },
@@ -137,7 +140,9 @@ describe("a label that hangs into a neighboring node and an arrowhead", () => {
         const bottom = Math.min(a.y, b.y) + INSET;
         const top = Math.max(a.y, b.y) - INSET;
 
-        const beta = projected(new Vector3(-0.6, 0.3, -2));
+        const neighbor = graph.getNode("beta")?.mesh;
+        assert.isOk(neighbor, "the neighbor was drawn");
+        const beta = projected(neighbor.getAbsolutePosition());
         assert.isTrue(
             beta.x > left && beta.x < right && beta.y > bottom && beta.y < top,
             `the neighbor at ${String(beta.x)},${String(beta.y)} is not inside the label's rectangle ` +
@@ -166,7 +171,7 @@ describe("a label that hangs into a neighboring node and an arrowhead", () => {
     // The default: the label is depth-tested against the graph, so the nearer neighbor and the
     // arrowhead hide the parts of it behind them.
     it("hides the parts of a label behind a nearer node and arrowhead by default", async () => {
-        const { blue, red, green } = await graphInsideLabel(false);
+        const { blue, red, green } = await graphInsideLabel();
         assert.isAbove(green, 200, "the label's panel is drawn around the parts that are hidden");
         assert.isAbove(blue, 50, `only ${String(blue)} pixels of the nearer node cover the label`);
         assert.isAbove(red, 20, `only ${String(red)} pixels of the nearer arrowhead cover the label`);
@@ -178,5 +183,25 @@ describe("a label that hangs into a neighboring node and an arrowhead", () => {
         assert.isAbove(green, 200, "the label's panel is drawn");
         assert.strictEqual(blue, 0, `${String(blue)} pixels of the nearer node cut into the label`);
         assert.strictEqual(red, 0, `${String(red)} pixels of the nearer arrowhead cut into the label`);
+    });
+
+    // In 2D the label is drawn over the graph by default: the neighbor and the arrowhead under it never show through.
+    it("draws the whole label over a node and arrowhead under it in 2D by default", async () => {
+        await graph.setViewMode("2d");
+        await operationQueueOf(graph).waitForCompletion();
+        const { blue, red, green } = await graphInsideLabel();
+        assert.isAbove(green, 200, "the label's panel is drawn");
+        assert.strictEqual(blue, 0, `${String(blue)} pixels of the neighboring node cut into the label`);
+        assert.strictEqual(red, 0, `${String(red)} pixels of the arrowhead cut into the label`);
+    });
+
+    // Back in 3D the label is depth-tested again.
+    it("hides the parts of a label behind a nearer node again after 2D switches back to 3D", async () => {
+        await graph.setViewMode("2d");
+        await graph.setViewMode("3d");
+        await operationQueueOf(graph).waitForCompletion();
+        const { blue, green } = await graphInsideLabel();
+        assert.isAbove(green, 200, "the label's panel is drawn");
+        assert.isAbove(blue, 50, `only ${String(blue)} pixels of the nearer node cover the label`);
     });
 });

@@ -1264,7 +1264,7 @@ export interface ElementSet {
 }
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned" | "peeked";
 
 // @public
 export interface EnabledFeatures {

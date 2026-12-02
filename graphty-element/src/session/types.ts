@@ -7459,7 +7459,9 @@ export interface ProjectConfig {
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
+     * the top, a slate node halo and edge band on what `session.selection.peek` shows, the state
+     * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as

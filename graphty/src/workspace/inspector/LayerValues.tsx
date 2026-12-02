@@ -425,6 +425,7 @@ const STATE_NAMES = {
     ghosted: "Is held out by the condition being edited",
     outsideWindow: "Is outside the time window",
     pinned: "Is pinned",
+    peeked: "Is peeked",
 } as const;
 
 /**
@@ -645,7 +646,7 @@ export function LayerValues({
                 </ControlSection>
             )}
             {[...new Set(states)].map((state) =>
-                state === "ghosted" || state === "outsideWindow" || state === "pinned" ? null : (
+                state === "ghosted" || state === "outsideWindow" || state === "pinned" || state === "peeked" ? null : (
                     <StateValues key={state} session={session} state={state} />
                 ),
             )}

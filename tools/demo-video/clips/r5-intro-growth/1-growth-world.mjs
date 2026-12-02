@@ -48,6 +48,7 @@ import {
     edgeWatchProblems,
     GLOBE,
     GLOBE_EDGE,
+    GLOBE_LOOK,
     GLOBE_ROUTES,
     GRAY,
     grown,
@@ -325,9 +326,13 @@ export default {
         );
         // no sun: every side of the globe lit alike, so no night side ever crosses the pull back,
         // which sweeps from America to Europe (a fixed sun leaves one end or the other in the dark)
-        await onElement(h, (el) => {
-            el.globeLook = { atmosphere: true, background: "#05070d" };
-        });
+        await onElement(
+            h,
+            (el, look) => {
+                el.globeLook = look;
+            },
+            GLOBE_LOOK,
+        );
         await h.app.ready2D();
         await onElement(
             h,

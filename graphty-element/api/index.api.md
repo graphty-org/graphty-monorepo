@@ -6607,7 +6607,8 @@ export interface NodeGenericEvent {
 // @public
 export interface NodeHoverEvent {
     data: Record<string, unknown>;
-    node: Node_2;
+    node?: Node_2;
+    nodeId: NodeIdType_2;
     type: "node-hover";
 }
 

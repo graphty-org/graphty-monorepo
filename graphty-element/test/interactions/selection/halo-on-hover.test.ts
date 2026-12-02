@@ -158,8 +158,9 @@ function assertHaloAround(element: Graphty, id: string, scale: number): Abstract
  * @returns The halo's center and half-extents in the world.
  */
 function batchedHalo(halo: AbstractMesh, place: Vector3): { center: Vector3; extent: Vector3 } {
-    assert.strictEqual(halo.thinInstanceCount, 1, "the batch draws one halo");
-    const [matrix] = (halo as Mesh).thinInstanceGetWorldMatrices();
+    const batch = halo as Mesh;
+    assert.strictEqual(batch.thinInstanceCount, 1, "the batch draws one halo");
+    const [matrix] = batch.thinInstanceGetWorldMatrices();
     const stretch = new Vector3();
     const lift = new Vector3();
     matrix.decompose(stretch, undefined, lift);

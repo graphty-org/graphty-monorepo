@@ -64,6 +64,7 @@ tools/demo-video/clips/r5-intro-growth/growth.test.js
 tools/demo-video/lib/path.test.mjs
 tools/demo-video/lib/title-card.test.mjs
 tools/demo-video/lib/text.test.mjs
+tools/demo-video/lib/fonts-required.test.mjs
 tools/dependency-refresh.test.mjs
 tools/design-studio-workflow.test.mjs
 tools/designloom-links.test.mjs

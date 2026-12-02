@@ -42,7 +42,7 @@ function heldLayers(state: "ghosted" | "outsideWindow", show: boolean): LayerSpe
  * @param stack - The stack.
  * @returns The layers, as they paint; none while no shown layer selects the state.
  */
-export function filteredOutInView(stack: readonly CompiledLayer[]): LayerSpec[] {
+function filteredOutInView(stack: readonly CompiledLayer[]): LayerSpec[] {
     return stack
         .filter(
             ({ layer }) => layer.enabled && layer.selector.match === "state" && layer.selector.state === "filteredOut",

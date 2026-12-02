@@ -2420,6 +2420,11 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         simpleLayoutInternals.empty = (engine) => engine._nodes.length === 0 && engine.#rowSource() === null;
         simpleLayoutInternals.byRow = (engine) => engine.#rowSource() !== null;
         simpleLayoutInternals.adoptEdge = (engine, e) => {
+            // An edge the working graph hides is drawn but never held, as `layoutEngineInternals.addEdge` keeps it.
+            if (!layoutEngineInternals.takesEdge(engine, e)) {
+                return;
+            }
+
             if (engine.#goneEdges.has(e)) {
                 compact(engine.#edges, engine.#goneEdges);
             }

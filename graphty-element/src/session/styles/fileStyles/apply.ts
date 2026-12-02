@@ -470,6 +470,19 @@ async function applyRead(
             at: "aboveBase",
         })) as { result?: { applied?: readonly LayerId[]; unbound?: readonly { layerId: LayerId }[] } } | undefined;
         layers.push(...(value?.result?.applied ?? []), ...(value?.result?.unbound ?? []).map((entry) => entry.layerId));
+        // The report names the file's layers from the moment they are in the stack, not only once the
+        // step's later writes (background, rotation, annotations) are in: a reader of `lastImport()`
+        // that sees the layers in between sees which ones the file made. applyFileStyles writes the
+        // full report at the end.
+        ctx.services.data?.values?.(
+            {
+                importReport: Object.freeze({
+                    ...outcome.report,
+                    styles: Object.freeze({ layers: Object.freeze([...layers]), notes: Object.freeze([...notes]) }),
+                }),
+            },
+            ctx.draft,
+        );
     }
 
     // graph-io gives the background as a color it read; a refusal is a defect, reported with its own code.

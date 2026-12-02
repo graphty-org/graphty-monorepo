@@ -609,6 +609,10 @@ export const EdgeStyle: z.ZodObject<{
             smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+            overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+                cap: "cap";
+                abbreviate: "abbreviate";
+            }>>>;
             closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         }, z.core.$strict>>;
         textDistance: z.ZodOptional<z.ZodNumber>;
@@ -914,6 +918,10 @@ export const EdgeStyle: z.ZodObject<{
             smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+            overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+                cap: "cap";
+                abbreviate: "abbreviate";
+            }>>>;
             closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         }, z.core.$strict>>;
         textDistance: z.ZodOptional<z.ZodNumber>;
@@ -1385,6 +1393,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     xlabel: z.ZodOptional<z.ZodObject<{
@@ -1635,6 +1647,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>;
     tooltip: z.ZodOptional<z.ZodPrefault<z.ZodObject<{
@@ -1885,6 +1901,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     band: z.ZodOptional<z.ZodObject<{
@@ -2074,6 +2094,7 @@ export interface LabelStyle {
     outline?: string;
     outlineOpacity?: number;
     outlineWidth?: number;
+    overflowMode?: LabelOverflowMode;
     overflowSuffix?: string;
     padding?: number;
     panelShadow?: boolean;
@@ -3024,6 +3045,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     xlabel: z.ZodOptional<z.ZodObject<{
@@ -3274,6 +3299,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>;
     tooltip: z.ZodOptional<z.ZodPrefault<z.ZodObject<{
@@ -3524,6 +3553,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     visible: z.ZodOptional<z.ZodBoolean>;
@@ -3546,6 +3579,14 @@ export const ORANGES_COLORS: readonly ["#fff5eb", "#fee6ce", "#fdd0a2", "#fdae6b
 
 // @public
 export const OTHER_GROUP_COLOR = "#686868";
+
+// @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
 
 // @public
 export const PASTEL_COLORS: readonly ["#FFD699", "#A8D8F0", "#66C9B2", "#FFF099", "#669DD6", "#FF9980", "#EBB8D2", "#CCCCCC"];
@@ -3867,6 +3908,10 @@ export const RichTextStyle: z.ZodObject<{
     smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
     overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+    overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+        cap: "cap";
+        abbreviate: "abbreviate";
+    }>>>;
     closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
 }, z.core.$strict>;
 
@@ -3996,6 +4041,14 @@ export type RuleTree = {
 
 // @public
 export type RunId = string;
+
+// @public
+export interface SavedPalette {
+    readonly colors: readonly string[];
+    readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
+    readonly name: string;
+}
 
 // @public
 export type Scope = "visible" | "graph" | "selection" | "largest-component" | {
@@ -4245,6 +4298,7 @@ export interface StyleDocument {
     layers: readonly LayerSpec[];
     palettes?: readonly PaletteDescriptor[];
     problems?: readonly ShaderProblem[];
+    savedPalettes?: readonly SavedPalette[];
     shaders?: readonly {
         readonly id: string;
         readonly text: ShaderText;

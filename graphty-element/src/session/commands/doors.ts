@@ -1524,6 +1524,21 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     deleteRow: calls(["no-such-row"], [{ op: "style.patch", action: "deleteRow", id: "no-such-row" }]),
     duplicateRow: calls(["no-such-row"], [{ op: "style.patch", action: "duplicateRow", id: "no-such-row" }]),
     toFile: READ,
+    savedPalettes: READ,
+    savePalette: calls(
+        [{ name: "door palette", colors: ["#000000", "#ffffff"] }],
+        [
+            {
+                op: "style.patch",
+                action: "savePalette",
+                palette: { name: "door palette", colors: ["#000000", "#ffffff"] },
+            },
+        ],
+    ),
+    removeSavedPalette: calls(
+        ["no-such-palette"],
+        [{ op: "style.patch", action: "removeSavedPalette", id: "no-such-palette" }],
+    ),
     setDefaultPalettes: PALETTE_DEFAULTS,
     setHighlightColor: HIGHLIGHT_DEFAULT,
 };
@@ -2246,6 +2261,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             paintedSourceMesh: READ,
             drawnByRowScan: READ,
             selectionShowsOnlyHalo: READ,
+            paintChangesOnlyHalo: READ,
             drawnInBatch: READ,
             togglesOwnMeshes: READ,
             walksEachFrame: READ,
@@ -4297,6 +4313,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             backgroundColor: READ,
             selectionStyle: READ,
             pinnedStyle: READ,
+            hoveredStyle: READ,
             startingRows: READ,
             editableBase: READ,
             timelineHiddenLook: READ,
@@ -4727,6 +4744,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             frameDrawn: RENDER,
             fencedFrames: READ,
             gpuFinishedFrame: READ,
+            smoothFrameOwed: READ,
             setPixelRatio: RENDER,
             resize: RENDER,
             drawHeld: RENDER,

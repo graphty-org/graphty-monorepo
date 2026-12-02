@@ -31,6 +31,7 @@ import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
 import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { hoverUnderStillPointer } from "../NodeBehavior";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
 import type { ElementMask } from "../session/scope/index";
@@ -905,6 +906,9 @@ export class UpdateManager implements Manager {
         (scene.metadata as GraphSceneMetadata).thawActiveMeshes = () => {
             this.thawActiveMeshes();
         };
+        // A request still unanswered, not the follow of a moving layout: once the camera has framed the graph, a
+        // label made while the layout runs is uploaded where it is made, as the camera stands close to where it ends.
+        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.forceZoomToFit;
     }
 
     /**
@@ -2529,14 +2533,20 @@ export class UpdateManager implements Manager {
             const node = own ?? this.unbuiltPainted(painter, index);
             const paint = node === undefined ? null : painter.nodePaint(index);
             if (node === undefined || paint === null) {
+                // A row painted with no paint of a Node's is not known to be a halo's alone.
+                this.paintedBeyondHalos = true;
                 continue;
             }
 
             painted.push([node, paint]);
+            // A paint that only gives its node a halo, or takes it away, shows or hides no other mesh.
+            const onlyHalo = own?.paintChangesOnlyHalo(paint) === true;
+            this.paintedBeyondHalos ||= !onlyHalo;
+            this.paintedHalos ||= onlyHalo;
             if (own !== undefined) {
                 const toggles = own.togglesOwnMeshes();
                 own.applySessionPaint(paint);
-                this.ownMeshesPainted ||= toggles || own.togglesOwnMeshes();
+                this.ownMeshesPainted ||= !onlyHalo && (toggles || own.togglesOwnMeshes());
             }
         }
     }
@@ -2634,6 +2644,7 @@ export class UpdateManager implements Manager {
         this.unsized.clear();
         this.reportedPlain.nodes = 0;
         this.reportedPlain.edges = 0;
+        this.styleHiddenRows.clear();
     }
 
     /**
@@ -2756,8 +2767,9 @@ export class UpdateManager implements Manager {
         // A time window's slide says for itself: only a rebuilt mesh or a node's own meshes shown or
         // hidden reach the list of what is drawn, as a mask's rows do (`applyNodeRows`).
         const slide = painter.nodesFromRowsOnly;
-        this.sceneChanged ||= !slide;
         this.ownMeshesPainted = false;
+        this.paintedBeyondHalos = false;
+        this.paintedHalos = false;
         // A few rows waiting (an edit's) are looked up one by one: listing every node by its row,
         // again after each add or removal moved the node version, cost the whole graph per edit.
         const rows: Pick<ReadonlyMap<number, Node>, "get"> = this.paintIndex.rows?.version !==
@@ -2801,7 +2813,13 @@ export class UpdateManager implements Manager {
             return { resized: new Set(painted.resized), rebuilt: painted.rebuilt };
         });
 
-        this.sceneChanged ||= rebuilt || this.ownMeshesPainted;
+        // A paint that only gave nodes drawn by their own meshes a halo, or took one away (pinning a node), leaves
+        // the rest of the list of what is drawn as it was: the halos report themselves (`haloTouched`).
+        // A frame that painted nothing is not one: it says nothing about what the repaint changed.
+        const onlyHalos =
+            this.paintedHalos && !this.paintedBeyondHalos && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        this.repaintBeyondHalos ||= !onlyHalos;
+        this.sceneChanged ||= (!slide && !onlyHalos) || rebuilt || this.ownMeshesPainted;
         if (rebuilt || resized.size > 0) {
             for (const group of this.redrawGroups()) {
                 resized.add(group);
@@ -2847,7 +2865,10 @@ export class UpdateManager implements Manager {
         this.repaintMovedEdgeEnds = false;
         const built = new Set(this.builtNodesPainted);
         this.builtNodesPainted.clear();
-        if (rowsOnly) {
+        const beyondHalos = this.repaintBeyondHalos;
+        this.repaintBeyondHalos = false;
+        // A halo is drawn around its node and moves no edge's end: a repaint that changed only halos places no edge.
+        if (rowsOnly || !beyondHalos) {
             return;
         }
 
@@ -3980,9 +4001,10 @@ export class UpdateManager implements Manager {
      * selection change that holds the camera (a cause `camera.pivotOnSelectionCauses` leaves out)
      * then leaves it where the selections put it, not wherever the glide had reached on the frame
      * the change arrived (issue #5097). Not when the camera had already stopped following it.
-     * @param following - The selection the camera was following before the change.
+     * @param followingIds - The selection the camera was following before the change, by node id.
      */
-    holdSelectionFollow(following: readonly Node[] = []): void {
+    holdSelectionFollow(followingIds: readonly NodeIdType[] = []): void {
+        const following = this.placesOf(followingIds);
         if (following.length > 0 && !isHeld(following, this.heldSelection)) {
             this.finishGlideTo(following);
         }
@@ -3998,9 +4020,11 @@ export class UpdateManager implements Manager {
      * selected, as `followSelection` does for a clear made mid-glide. Also when the clear came
      * before any pass had seen that selection, which otherwise left the camera where it was
      * (issue #10256).
-     * @param nodes - The nodes the clear took out of the selection.
+     * @param ids - The nodes the clear took out of the selection, by id: read where they are drawn,
+     *     building no `Node` (clearing a 100,000-node selection built one for every row, #10801).
      */
-    glideToCleared(nodes: readonly Node[]): void {
+    glideToCleared(ids: readonly NodeIdType[]): void {
+        const nodes = this.placesOf(ids);
         if (nodes.length > 0) {
             this.glidingTo = nodes;
         }
@@ -4038,6 +4062,15 @@ export class UpdateManager implements Manager {
             return manager?.getSelectedNodes() ?? [];
         }
 
+        return this.placesOf(ids);
+    }
+
+    /**
+     * Nodes where they are drawn, building no `Node` (see `selectedPlaces`).
+     * @param ids - The nodes, by id.
+     * @returns The places of those the graph holds, in order.
+     */
+    private placesOf(ids: readonly NodeIdType[]): SelectedPlace[] {
         const table = this.graphContext.getRowTable?.() ?? null;
         const places: SelectedPlace[] = [];
         for (const id of ids) {
@@ -4215,6 +4248,12 @@ export class UpdateManager implements Manager {
             // A layout transition keeps moving the nodes after the layout itself has finished.
             if (transitionsOf(this.layoutManager)?.active === true) {
                 this.updateNodes();
+                this.stillPointerOwed = true;
+                this.hoverUnderStillPointer();
+            } else if (this.stillPointerOwed) {
+                // The nodes have come to rest: hover what they stopped under a pointer held still.
+                this.stillPointerOwed = false;
+                this.hoverUnderStillPointer(true);
             }
 
             // Always update edges to handle manual node dragging
@@ -4260,6 +4299,9 @@ export class UpdateManager implements Manager {
         this.updateNodes(published);
         this.updateEdges();
         this.frameTransition();
+        // The layout moved the nodes: hover what it moved under a pointer held still.
+        this.stillPointerOwed = true;
+        this.hoverUnderStillPointer();
 
         // Handle zoom to fit if needed
         if (framing && transitionsOf(this.layoutManager)?.moving !== true) {
@@ -4574,6 +4616,17 @@ export class UpdateManager implements Manager {
         this.nodesToPlace.clear();
 
         this.statsManager.nodeUpdate.endMonitoring();
+    }
+
+    /** The nodes moved since the still pointer was last checked on a frame they came to rest. */
+    private stillPointerOwed = false;
+
+    /**
+     * {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it.
+     * @param last - The nodes have stopped moving.
+     */
+    private hoverUnderStillPointer(last = false): void {
+        hoverUnderStillPointer(this.graphContext.getScene(), last);
     }
 
     /** The lane's `changes` every `Node` was last brought up to, or -1; see {@link updateMovedNodes}. */
@@ -4985,6 +5038,15 @@ export class UpdateManager implements Manager {
     private sceneChanged = true;
     /** Whether the node paint running now showed, hid or rebuilt a node's own meshes. */
     private ownMeshesPainted = false;
+
+    /** Whether this frame's node paint changed more of a node than its halo; see `Node.paintChangesOnlyHalo`. */
+    private paintedBeyondHalos = false;
+
+    /** Whether this frame's node paint gave a node a halo, or took one away, and changed nothing else of it. */
+    private paintedHalos = false;
+
+    /** Whether a frame of the node repaint under way changed more of a node than its halo; see `finishNodeRepaint`. */
+    private repaintBeyondHalos = false;
 
     /** Whether a freeze of the list of what is visible was asked for and not withdrawn since. */
     private activeMeshesFrozen = false;

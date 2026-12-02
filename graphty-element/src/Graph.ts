@@ -313,7 +313,7 @@ import { RenderSettingsOpts } from "./config/GraphBehavior";
 import { DEFAULT_LIGHTING, isLighting, type Lighting, LIGHTING_VALUES } from "./config/Lighting";
 import { drawnText, labelTextOf, richTextLabelOptions, type RichTextStyleType } from "./config/RichTextStyle";
 import { type PartialXRConfig, xrConfigSchema } from "./config/xr-config-schema";
-import { type ExportGraphOptions, type ExportResult, exportSession } from "./data/export";
+import { type ExportGraphOptions, type ExportResult, exportRevision, exportSession } from "./data/export";
 import { WRITABLE_LANE, writableLane } from "./data/lane";
 import { fetchBytes, sampleOf } from "./data/source-bytes";
 import { type Edge, edgeInternals } from "./Edge";
@@ -373,6 +373,7 @@ import {
     type NodeLabelCounts,
 } from "./managers/LabelDeclutter";
 import { layoutManagerInternals } from "./managers/LayoutManager";
+import { afterNextFrame } from "./managers/loadFrames";
 import type { PendingWork } from "./managers/PendingWork";
 import { RecoveringWebGPUEngine } from "./managers/RecoveringWebGPUEngine";
 import {
@@ -1318,6 +1319,11 @@ export class Graph implements GraphContext {
 
     /** Aborted by `shutdown()`, so no whole-graph repaint runs against a torn-down graph. */
     readonly #teardown = new AbortController();
+    /** How many times the project changed or was redrawn: part of what an export kept for `reuse` is checked against. */
+    #projectChanges = 0;
+    /** The last export made with `reuse: true`, what it asked for and the revision it was made at. */
+    #keptExport: { readonly asked: string; readonly at: readonly unknown[]; readonly result: ExportResult } | null =
+        null;
 
     /**
      * Style paint has been applied to the meshes and no frame has drawn it yet: applied outside a frame (a layout
@@ -2145,13 +2151,7 @@ export class Graph implements GraphContext {
                 autoZoomToFit: true,
             },
         );
-        // While the list of what is drawn is frozen nothing moves, so a pick on the "objects" path, which keeps no row
-        // table, reads the nodes from a table made once per freeze instead of every node's mesh (issue #10128).
-        useFrozenRows(this.scene, {
-            epoch: () => this.updateManager.frozenListEpoch(),
-            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
-            root: () => this.renderManager.graphRoot,
-        });
+        this.#tellPicksTheRows();
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
         // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
         this.updateManager.fitAnnotations = () => {
@@ -2174,6 +2174,15 @@ export class Graph implements GraphContext {
             fenced: () => this.renderManager.fencedFrames(),
             finished: (frame) => this.renderManager.gpuFinishedFrame(frame),
         };
+        // Under antialias "at-rest" the finished picture is first drawn fast and multisampled a tick
+        // or two later: a wait for the final picture waits for that frame (issue #10687). `wait`
+        // scope, so the loop's own rest, which draws that frame, does not wait for itself.
+        this.updateManager.pending.watch(
+            "antialias",
+            "the multisampled frame a still scene rests on has not been drawn",
+            () => this.renderManager.smoothFrameOwed(),
+            "wait",
+        );
         this.layoutManager.drawArrivedPaint = () => {
             this.#notingAppliedPaint(() => {
                 this.updateManager.drawArrivedPaint();
@@ -2341,15 +2350,23 @@ export class Graph implements GraphContext {
                 // The last node left: the glide ends on what was selected, even when no frame has
                 // run since it was selected to start the glide (Escape right after a click, #10256).
                 if (nodes === 0 && removed.length > 0) {
-                    this.updateManager.glideToCleared(removed.flatMap((id) => this.dataManager.getNode(id) ?? []));
+                    this.updateManager.glideToCleared(removed);
                 }
                 return;
             }
 
+            if (!pivoted) {
+                this.updateManager.holdSelectionFollow();
+                return;
+            }
+
+            // By id: the follow reads where each is drawn, building no `Node` for a batched row (#10801).
             const joined = new Set(added);
-            const stayed = this.selectionManager.getSelectedNodes().filter((node) => !joined.has(node.id));
-            const left = removed.flatMap((id) => this.dataManager.getNode(id) ?? []);
-            this.updateManager.holdSelectionFollow(pivoted ? [...stayed, ...left] : []);
+            const selected = this.selectionManager.getSelectedNodeIds();
+            const stayed = (selected ?? this.selectionManager.getSelectedNodes().map((node) => node.id)).filter(
+                (id) => !joined.has(id),
+            );
+            this.updateManager.holdSelectionFollow([...stayed, ...removed]);
             pivoted = false;
         });
         // The pointer left the graph: no node is under it, whatever node it last crossed.
@@ -2452,7 +2469,11 @@ export class Graph implements GraphContext {
         });
         // What a tour plan or `viewProblem` reads: the saved views, their order, the tours, and
         // the camera views registered (the drawing mode is told in `writeSceneDimension`).
+        this.session.on("project:derived", () => {
+            this.#projectChanges++;
+        });
         this.session.on("project:changed", ({ slices }) => {
+            this.#projectChanges++;
             if (slices.includes("views") || slices.includes("tours")) {
                 this.eventManager.emit("views-changed", {});
             }
@@ -3090,6 +3111,7 @@ export class Graph implements GraphContext {
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
         this.#notePaintDrawnOnFrames();
+        this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
         this.camera.setViewInsets(this.#viewInsets);
@@ -3132,6 +3154,26 @@ export class Graph implements GraphContext {
             drawing: true,
             layoutDevice: this.layoutDeviceFor(opened.sharesDevice),
         };
+    }
+
+    /**
+     * Tell the scene's picks this graph's nodes: while the list of what is drawn is frozen nothing moves, so a pick on
+     * the "objects" path, which keeps no row table, reads the nodes from a table made once per freeze instead of every
+     * node's mesh (issue #10128); and a still pointer's hover check names a batched row's node from them. Called again
+     * for the scene WebGPU opens: without it a still pointer there hovered nothing over every row (issue #10810).
+     */
+    #tellPicksTheRows(): void {
+        useFrozenRows(this.scene, {
+            epoch: () => this.updateManager.frozenListEpoch(),
+            nodes: () => dataManagerInternals.builtNodes(this.dataManager),
+            root: () => this.renderManager.graphRoot,
+            positions: () => {
+                const lane = this.dataManager[WRITABLE_LANE];
+                return lane.view(lane.count);
+            },
+            nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
+            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+        });
     }
 
     /**
@@ -11224,7 +11266,8 @@ export class Graph implements GraphContext {
     /**
      * The `Node` of every row stored with no `Node` that no batch draws yet (its paint has not been
      * applied): only its `Node` knows where it is and how big, so it gets one, as every row did
-     * before #8204.
+     * before #8204. A row its style hides is painted, and draws nothing to measure: a box read while a
+     * layer was hidden (the app's autosave) built a `Node` for every row it hid (issue #10323).
      * @returns The `Node`s.
      */
     #unpaintedNodes(): Node[] {
@@ -11237,8 +11280,12 @@ export class Graph implements GraphContext {
 
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             for (const row of unbuilt) {
+                // A row its style hides is unpainted, not unpainted yet: it has no extent to measure, and building
+                // its `Node` turned the whole batched graph into objects on the first fit after hiding a layer (#10639).
+                // The note of it is written only when a frame paints the row, so it is checked against the paint now:
+                // a row shown again, or a new row at a hidden row's number, is measured until its frame comes.
                 const id =
-                    batches?.columnRowOf(row) === undefined
+                    batches?.columnRowOf(row) === undefined && !this.#hiddenByStyleNow(row)
                         ? dataManagerInternals.unbuiltAt(this.dataManager, row)
                         : undefined;
                 const node = id === undefined ? undefined : dataManagerInternals.buildRow(this.dataManager, id);
@@ -11249,6 +11296,15 @@ export class Graph implements GraphContext {
         });
 
         return nodes;
+    }
+
+    /**
+     * Whether a row is hidden by its style both as last painted and as its paint now reads.
+     * @param row - The node row.
+     * @returns True when it is.
+     */
+    #hiddenByStyleNow(row: number): boolean {
+        return this.updateManager.rowHiddenByStyle(row) && this.stylePainter.nodePaint(row)?.style.visible === false;
     }
 
     /**
@@ -11738,8 +11794,10 @@ export class Graph implements GraphContext {
      * it is built as one string and read back by `session.project.open`.
      * @param format - The format id, as `session.catalog.formats()` lists it.
      * @param options - The writer's options, plus graph-io's `sanitizeIds` and `onMixedDirection`
-     * and the element's `notes`, `styles` and `onProgress` (told what queued work the export waits
-     * behind, as `PENDING_WORK` facts, until it starts writing).
+     * and the element's `notes`, `styles`, `onProgress` (told what queued work the export waits
+     * behind, as `PENDING_WORK` facts, until it starts writing) and `reuse` (hand back the export the
+     * last `reuse: true` call made for the same format and options while nothing it writes has
+     * changed: a preview and the save after it build once).
      * @returns What the export loses (`losses`, coded facts), and the document as text or as UTF-8
      * chunks.
      * @throws A `GraphtyError` (as a rejection): `E_UNKNOWN_FORMAT` when nothing writes the format,
@@ -11748,13 +11806,50 @@ export class Graph implements GraphContext {
      * options. A refusal found only while writing rejects `text()` or `bytes` instead.
      */
     async exportGraph(format: FormatId, options?: ExportGraphOptions): Promise<ExportResult> {
-        const { onProgress, ...writeOptions } = options ?? {};
+        const { onProgress, reuse, ...writeOptions } = options ?? {};
         const stop = onProgress === undefined ? undefined : this.operationQueue.watchPendingWork(onProgress);
         try {
             await this.operationQueue.waitForCompletion();
         } finally {
             stop?.();
         }
+        if (reuse !== true) {
+            await this.#frameFirst();
+            return this.#exportNow(format, writeOptions);
+        }
+        const asked = JSON.stringify([format, writeOptions]);
+        const kept = this.#keptExport;
+        const before = exportRevision(this.session, this.#projectChanges);
+        if (kept?.asked === asked && kept.at.every((part, i) => Object.is(part, before[i]))) {
+            return kept.result;
+        }
+        await this.#frameFirst();
+        // Read again after the frame: what it drew may have moved the revision.
+        const at = exportRevision(this.session, this.#projectChanges);
+        const result = this.#exportNow(format, writeOptions);
+        this.#keptExport = { asked, at, result };
+        return result;
+    }
+
+    /**
+     * Let the frame the caller's own input asked for be drawn before an export takes the thread: a
+     * whole export at 100,000 nodes takes about 200 ms, and asked for as a dialog opens (a preview),
+     * it held the dialog's first frame back that long (#10801). Nothing to wait for where no frame
+     * is coming (no render loop, a hidden page). Work queued during that frame (a load, a layout) is
+     * waited for again, so the export never reads a graph mid-change.
+     */
+    async #frameFirst(): Promise<void> {
+        await afterNextFrame(this.engine.activeRenderLoops.length > 0);
+        await this.operationQueue.waitForCompletion();
+    }
+
+    /**
+     * Build an export now, with the drawn looks from the painter.
+     * @param format - The format id.
+     * @param writeOptions - The writer's options.
+     * @returns The result.
+     */
+    #exportNow(format: FormatId, writeOptions: ExportGraphOptions): ExportResult {
         const painter = this.getStylePainter();
         return exportSession(this.session, format, writeOptions, {
             nodeStyle: (row) => {

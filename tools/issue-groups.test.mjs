@@ -24,6 +24,7 @@ import {
     createGroup,
     drift,
     emptyLedger,
+    foldsOnly,
     fetchAgentPrs,
     fetchFacts,
     freeze,
@@ -53,6 +54,7 @@ import {
     unparsedWaitLines,
     waitPrRef,
     validate,
+    workspaceSink,
 } from "./issue-groups.mjs";
 
 const NOW = Date.parse("2026-11-16T20:00:00Z");
@@ -81,8 +83,10 @@ const factsOf = (spec = {}) => {
 };
 
 const fresh = () => emptyLedger();
-const make = (ledger, lead, members = [], facts = factsOf()) =>
-    createGroup(ledger, { lead, members, why: "T3 same block", files: ["a.ts"], now: NOW, facts });
+const make = (ledger, lead, members = [], facts = factsOf(), files = ["a.ts"]) =>
+    createGroup(ledger, { lead, members, why: "T3 same block", files, now: NOW, facts });
+// A tests-class group, for tests of three or more members that are not about the source cap.
+const THREE = ["a.test.ts"];
 
 describe("create and the caps", () => {
     it("makes a proposed group led by the first issue", () => {
@@ -122,6 +126,7 @@ describe("create and the caps", () => {
                 { n: 3, test: "T1-fold" },
             ],
             heavy,
+            THREE,
         );
         assert.deepEqual(size(g), { issues: 3, points: 4 });
         g.members.push({ n: 9, test: "X7-tracker", points: 0 });
@@ -207,7 +212,7 @@ describe("risk classes, any member and each member's reason", () => {
     it("lets an issue hold against any member, and records which", () => {
         const l = fresh();
         const f = factsOf();
-        make(l, 1, [{ n: 2, test: "T3", why: "#2 also edits parse()" }], f);
+        make(l, 1, [{ n: 2, test: "T3", why: "#2 also edits parse()" }], f, THREE);
         assert.throws(() => addMember(l, "g1", { n: 3, test: "T3", with: 9, now: NOW, facts: f }), /not a member/);
         assert.match(
             route(l, { n: 3, to: "g1", test: "T4", with: 2, now: NOW, facts: f }),
@@ -234,7 +239,7 @@ describe("risk classes, any member and each member's reason", () => {
                 {
                     issues: [1, 2, 3, 4, 5],
                     why: "fidelity",
-                    files: ["a.ts"],
+                    files: THREE,
                     members: [
                         { n: 2, test: "T3", why: "#2 changes the same reader" },
                         { n: 3, test: "T3", why: "fidelity" },
@@ -257,7 +262,7 @@ describe("the lifecycle", () => {
     it("proposed -> started -> ready -> frozen -> closed, and refuses members once started or frozen", () => {
         const l = fresh();
         const f = factsOf();
-        make(l, 1);
+        make(l, 1, [], f, THREE);
         addMember(l, "g1", { n: 2, test: "T3", now: NOW, facts: f });
         start(l, "g1", "fix/1-x", NOW);
         assert.throws(
@@ -350,10 +355,10 @@ describe("route", () => {
 
     it("adds to a proposed group, joins a ready one, and starts its own when the target is full", () => {
         const l = fresh();
-        // #1 (high), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
-        const fillers = Array.from({ length: MAX_POINTS - 4 }, (_, k) => k + 10);
+        // #1 (medium), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
+        const fillers = Array.from({ length: MAX_POINTS - 3 }, (_, k) => k + 10);
         const f = factsOf({
-            1: ["effort:high"],
+            1: ["effort:medium"],
             2: ["effort:low"],
             3: ["effort:low"],
             ...Object.fromEntries(fillers.map((n) => [n, ["effort:low"]])),
@@ -762,10 +767,10 @@ describe("markers and drift", () => {
 
     it("folds the groups of finished branches combined into one new branch, keeping their history", () => {
         const l = fresh();
-        make(l, 1);
+        make(l, 1, [], factsOf(), THREE);
         start(l, "g1", "fix/1-a", NOW);
         ready(l, "g1", "s1", NOW);
-        make(l, 2, [{ n: 3, test: "T3", why: "same block" }]);
+        make(l, 2, [{ n: 3, test: "T3", why: "same block" }], factsOf(), THREE);
         start(l, "g2", "fix/2-b", NOW);
         ready(l, "g2", "s2", NOW);
         addWait(l, { n: 9, on: "fix/2-b", why: "staged on it", now: NOW });
@@ -918,10 +923,16 @@ describe("markers and drift", () => {
 
     it("start takes only the job's issues; the rest stay proposed under the group's id", () => {
         const l = fresh();
-        make(l, 1, [
-            { n: 2, test: "T3" },
-            { n: 3, test: "T3" },
-        ]);
+        make(
+            l,
+            1,
+            [
+                { n: 2, test: "T3" },
+                { n: 3, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const first = start(l, "g1", "fix/1-a", NOW, [1]);
         assert.deepEqual([first.id, first.state, first.members.map((m) => m.n)], ["g1-2", "started", [1]]);
         const rest = l.groups.find((g) => g.id === "g1");
@@ -938,10 +949,16 @@ describe("markers and drift", () => {
 
     it("a taken marker on one member of a proposed group starts that member alone", () => {
         const l = fresh();
-        make(l, 1, [
-            { n: 2, test: "T3" },
-            { n: 3, test: "T3" },
-        ]);
+        make(
+            l,
+            1,
+            [
+                { n: 2, test: "T3" },
+                { n: 3, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const issues = new Map([
             [1, issueFacts("OPEN", [], [])],
             [
@@ -968,10 +985,16 @@ describe("markers and drift", () => {
         make(l, 1);
         start(l, "g1", "fix/1-a", NOW);
         ready(l, "g1", "s1", NOW);
-        make(l, 5, [
-            { n: 6, test: "T3" },
-            { n: 7, test: "T3" },
-        ]);
+        make(
+            l,
+            5,
+            [
+                { n: 6, test: "T3" },
+                { n: 7, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const join = comment(
             9,
             "pipeline-round: taken by session s, branch fix/1-a, worktree w, group #1 #6 -- joins ready fix/1-a",
@@ -1087,10 +1110,16 @@ describe("jobs", () => {
 
     it("keeps only the lead and its T1 folds together until every member is reviewed", () => {
         const l = fresh();
-        make(l, 1, [
-            { n: 2, test: "T1-fold" },
-            { n: 3, test: "T3" },
-        ]);
+        make(
+            l,
+            1,
+            [
+                { n: 2, test: "T1-fold" },
+                { n: 3, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const result = ledgerJobs(l, q([1, "high"], [2, "high"], [3, "high"]), NOW, { everyMemberReviewed: false });
         assert.deepEqual(
             result.jobs.map((j) => j.issues),
@@ -1370,7 +1399,7 @@ describe("metrics", () => {
             mergedAt: mergedHours === null ? null : new Date(NOW - 10 * HOUR + mergedHours * HOUR).toISOString(),
             lastCommitAt: new Date(NOW - (lateCommit ? 5 : 11) * HOUR).toISOString(),
         });
-        const m = metrics(l, [pr(10, 1, 2), pr(11, 2, 6, true), pr(12, 1, 1), pr(13, 0, null)], NOW, 0);
+        const m = metrics(l, [pr(10, 1, 2), pr(11, 2, 6, true), pr(12, 1, 1), pr(13, 0, null)], NOW, 0, {});
         assert.equal(m.grouped.n, 2);
         assert.equal(m.grouped.commitAfterOpenShare, 0.5);
         assert.equal(m.single.closedUnmergedRate, 0.5);
@@ -1378,7 +1407,7 @@ describe("metrics", () => {
         assert.equal(m.multiFixShare, 0.333);
         assert.deepEqual(m.breaches, []);
         const many = Array.from({ length: 20 }, (_, k) => pr(100 + k, 2, 8));
-        assert.ok(metrics(l, many, NOW, 0).breaches.includes("75th percentile hours to merge, grouped, source"));
+        assert.ok(metrics(l, many, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"));
         // grouped before the rubric went live: neither grouped nor single
         const early = metrics(l, many, NOW);
         assert.deepEqual([early.grouped.n, early.single.n, early.breaches], [0, 0, []]);
@@ -1392,8 +1421,89 @@ describe("metrics", () => {
             facts: factsOf(),
         });
         freeze(l, d.id, 200, NOW);
-        const byClass = metrics(l, [pr(200, 2, 1), pr(201, 2, 1)], NOW, 0).byClass;
+        const byClass = metrics(l, [pr(200, 2, 1), pr(201, 2, 1)], NOW, 0, {}).byClass;
         assert.deepEqual([byClass.docs.n, byClass.tests.n, byClass.source.n], [1, 0, 1]);
+    });
+
+    it("judges a class only on pull requests opened since its cap last changed", () => {
+        const pr = (number, openedHoursAgo) => ({
+            number,
+            closes: 2,
+            createdAt: new Date(NOW - openedHoursAgo * HOUR).toISOString(),
+            mergedAt: new Date(NOW - openedHoursAgo * HOUR + 8 * HOUR).toISOString(),
+            lastCommitAt: null,
+        });
+        const old = Array.from({ length: 20 }, (_, k) => pr(100 + k, 48));
+        const capSince = { source: new Date(NOW - 24 * HOUR).toISOString() };
+        const m = metrics(fresh(), [...old, pr(200, 12)], NOW, 0, capSince);
+        assert.deepEqual([m.grouped.n, m.byClass.source.n, m.breaches], [21, 1, []]);
+        assert.ok(
+            metrics(fresh(), old, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"),
+        );
+    });
+
+    it("counts only the waits grouping makes against the waits guardrail", () => {
+        const l = fresh();
+        const since = new Date(NOW - 30 * HOUR).toISOString();
+        const waitOf = (issue, test) => ({ issue, on: "g9", test, since, why: "x", ended: null, expired: null });
+        l.waits.push(waitOf(1, "X6"), waitOf(2, "X6"), waitOf(3, "X9 abc"));
+        let m = metrics(l, [], NOW, 0, {});
+        assert.deepEqual([m.ledger.waitsOver24h, m.ledger.dependencyWaitsOver24h, m.breaches], [0, 2, []]);
+        l.waits.push(waitOf(4, "T3"));
+        m = metrics(l, [], NOW, 0, {});
+        assert.deepEqual([m.ledger.waitsOver24h, m.breaches], [1, ["grouping waits over 24 hours"]]);
+    });
+});
+
+describe("folds only", () => {
+    it("splits a class's jobs into a lead and its T1 folds until the breach issue closes", () => {
+        const l = fresh();
+        const members = [
+            { n: 2, test: "T1-fold" },
+            { n: 3, test: "T3" },
+        ];
+        make(l, 1, members, factsOf(), THREE);
+        const queue = q([1, "high"], [2, "high"], [3, "high"]);
+        assert.match(foldsOnly(l, "tests", 50), /tests groups only by T1 folds until #50 closes/);
+        const r = ledgerJobs(l, queue, NOW);
+        assert.deepEqual(
+            r.jobs.map((j) => j.issues),
+            [[1, 2], [3]],
+        );
+        assert.match(r.jobs[0].why, /tests groups only by T1 folds until #50 closes/);
+        assert.match(summary(l), /; tests T1 folds only \(#50\)$/);
+        // another class's folds-only period leaves this group whole
+        foldsOnly(l, "tests", null);
+        foldsOnly(l, "source", 50);
+        assert.deepEqual(
+            ledgerJobs(l, queue, NOW).jobs.map((j) => j.issues),
+            [[1, 2, 3]],
+        );
+        assert.throws(() => foldsOnly(l, "code", 1), /class must be one of/);
+        // check --fix ends it once the issue closes
+        const issues = new Map([1, 2, 3, 50].map((n) => [n, { state: "OPEN", labels: [], comments: [] }]));
+        assert.deepEqual(drift(l, { issues, prs: new Map() }, NOW), []);
+        issues.set(50, { state: "CLOSED", labels: [], comments: [] });
+        const found = drift(l, { issues, prs: new Map() }, NOW);
+        assert.deepEqual(
+            found.map((d) => d.kind),
+            ["folds-only-closed"],
+        );
+        assert.equal(applyFix(l, found[0], NOW), "source groups normally again");
+        assert.deepEqual(l.foldsOnly, {});
+    });
+
+    it("is set and ended from the command line", () => {
+        const ledgerPath = join(tempDir(), "groups.json");
+        const deps = { ledgerPath, now: NOW };
+        assert.equal(main(["folds-only", "source"], deps).code, 2);
+        assert.equal(
+            main(["folds-only", "source", "--issue", "10795"], deps).out,
+            "source groups only by T1 folds until #10795 closes",
+        );
+        assert.deepEqual(readLedger(ledgerPath).foldsOnly, { source: 10795 });
+        assert.equal(main(["folds-only", "source", "--end"], deps).out, "source groups normally again");
+        assert.deepEqual(readLedger(ledgerPath).foldsOnly, {});
     });
 });
 
@@ -1455,7 +1565,7 @@ describe("the command line", () => {
         const { run } = issueRunner({ 3: ["hold"] });
         const deps = { ledgerPath, run, now: NOW };
         assert.equal(
-            main(["create", "1", "2:T3", "--why", "T3 same block", "--files", "a.ts"], deps).out,
+            main(["create", "1", "2:T3", "--why", "T3 same block", "--files", "a.test.ts"], deps).out,
             "created g1: #1 #2",
         );
         assert.equal(main(["route", "4", "--to", "g1", "--test", "T5"], deps).out, "#4 added to g1 (T5)");
@@ -2376,5 +2486,29 @@ describe("landed branches", () => {
 describe("tests never reach GitHub", () => {
     it("refuses the default GraphQL runner, since node was not started with the tool", () => {
         assert.throws(() => fetchAgentPrs(), /gh refused/);
+    });
+});
+
+describe("workspaceSink", () => {
+    const at = "2026-12-01T20:00:00Z";
+    const later = Date.parse(at) + 2 * 3_600_000;
+    it("names no sink when the owner's files block the merge, whatever conflict lies behind them (#10926)", () => {
+        const sync = { at, behindSince: at, behind: 19, ahead: 0, conflict: true, dirtyBlocked: ["design/x.md"] };
+        assert.equal(workspaceSink(sync, later), null);
+        const v = idleVerdict({
+            running: 0,
+            slots: { count: 4, held: 0, waitedMs: 0 },
+            load: 1,
+            cores: 32,
+            startable: 0,
+            sinks: { workspace: workspaceSink(sync, later) },
+        });
+        assert.equal(v.reason, "nothing startable");
+    });
+    it("is a sink on a conflict, or behind master for over an hour", () => {
+        assert.match(workspaceSink({ at, behind: 1, conflict: true }, later), /conflicts with master/);
+        assert.match(workspaceSink({ at, behind: 3, conflict: false }, later), /^3 commits behind master/);
+        assert.equal(workspaceSink({ at, behind: 3, conflict: false }, Date.parse(at)), null);
+        assert.equal(workspaceSink(null, later), null);
     });
 });

@@ -99,7 +99,7 @@ import {
 } from "./models/ModelCache";
 import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
-import { NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
+import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
 import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
@@ -690,7 +690,7 @@ export class Node implements ModelUser {
             decorations: node.decorations,
         });
         rebuildsFor = (node, paint) => {
-            if (node.disposed) {
+            if (node.disposed || node.hidesOverDrawn(paint.style)) {
                 return false;
             }
 
@@ -1932,7 +1932,7 @@ export class Node implements ModelUser {
             // A layout transition draws the node on its way to the layout's answer; with none,
             // the answer itself, in one frame.
             const at = transitionsOf(layoutManager)?.place(this, pos) ?? pos;
-            this.setMeshPosition(at.x, at.y, at.z ?? 0);
+            this.placeAtLayout(at);
         }
 
         this.syncXlabelPlace();
@@ -2334,7 +2334,9 @@ export class Node implements ModelUser {
 
             // The paint's own style, not the one the mesh was fitted from: an `instance` channel
             // painted while batched (`node.visible`) changed no mesh key, so `#fit` never saw it.
-            this.applyInstancePaint(this.drawnStyle ?? this.#fit.style, this.drawnColor);
+            // A node hidden over the mesh it drew (`hideOverDrawn`) still holds the shown look's style: it stays hidden.
+            const style = this.drawnStyle ?? this.#fit.style;
+            this.applyInstancePaint(this.hiddenOverDrawn ? { ...style, visible: false } : style, this.drawnColor);
             this.applyRenderState();
         }
     }
@@ -2749,6 +2751,11 @@ export class Node implements ModelUser {
             this.syncOverlayPositions();
         }
 
+        // a label undoes its node's scale only when it is placed: placed before a size space rescaled the node, it was
+        // drawn at the node's scale until a halo placed it again (#10690)
+        this.label?.reattach();
+        this.xlabelLabel?.reattach();
+
         this.measureRow();
         // the shader drawing's slots hold the radius they were painted at: a view scale changes it (issue #10688)
         this.shaderDrawing?.resized(this, this.shaderRadius());
@@ -3000,6 +3007,68 @@ export class Node implements ModelUser {
         this.sessionPaint = paint;
         this.paintFrom(paint.meshKey, paint.style, paint.color);
         this.measureRow();
+    }
+
+    /**
+     * Draw the node at the layout's place for it. A dropped node is drawn at the pointer's exact place, which the
+     * 32-bit position lane holds rounded: that rounded place keeps it where it is drawn (`droppedOffLane`), still
+     * written through `setMeshPosition` so its row and transition notes follow. Any other place is drawn as given.
+     * @param at - The place.
+     * @param at.x - scene-unit x
+     * @param at.y - scene-unit y
+     * @param at.z - scene-unit z, 0 when absent
+     */
+    private placeAtLayout(at: { x: number; y: number; z?: number }): void {
+        const z = at.z ?? 0;
+        const drawn = this.#anchor.position;
+        if (
+            droppedOffLane.has(this) &&
+            Math.fround(drawn.x) === at.x &&
+            Math.fround(drawn.y) === at.y &&
+            Math.fround(drawn.z) === z
+        ) {
+            this.setMeshPosition(drawn.x, drawn.y, drawn.z);
+            return;
+        }
+
+        droppedOffLane.delete(this);
+        this.setMeshPosition(at.x, at.y, z);
+    }
+
+    /**
+     * Whether drawing a paint would change no more of this node than its halo: the same source mesh, color and
+     * style as the paint it is drawn from, but for `effect.halo`. A halo reports itself to the frame that draws it
+     * (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn; any other change asks
+     * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
+     * at 100,000 nodes on the frame after a drop.
+     * @param paint - The paint about to be drawn.
+     * @returns True only for a halo-only change of an unlabeled node drawn by its own mesh.
+     * @internal
+     */
+    paintChangesOnlyHalo(paint: NodePaint): boolean {
+        const drawn = this.sessionPaint;
+        if (
+            this.disposed ||
+            drawn === null ||
+            this.drawnAsGroup ||
+            // A halo also rings the label and is drawn by a shader drawing or a batch: only a plain node's halo
+            // shows nothing but itself, as for a selection.
+            !this.selectionShowsOnlyHalo ||
+            drawn.meshKey !== paint.meshKey ||
+            drawn.labelled !== paint.labelled ||
+            drawn.labelPlaced !== paint.labelPlaced ||
+            !isEqual(drawn.color, paint.color)
+        ) {
+            return false;
+        }
+
+        return (
+            drawn.style === paint.style ||
+            isEqual(
+                { ...drawn.style, effect: { ...drawn.style.effect, halo: undefined } },
+                { ...paint.style, effect: { ...paint.style.effect, halo: undefined } },
+            )
+        );
     }
 
     /**
@@ -3442,13 +3511,15 @@ export class Node implements ModelUser {
         const drawn = table === null ? null : layoutLabelTable(table, measure, picture);
         const box = drawn ?? measure(text);
         const held = heldPicture(o, picture);
-        const extent = labelFitExtent(shape, box, held) ?? imageAspectExtent(shape, held);
-        const own = shape?.size ?? 0;
-        const width = Number((extent?.width ?? shape?.width ?? own).toPrecision(6));
-        const height = Number((extent?.height ?? shape?.height ?? own).toPrecision(6));
+        // a solid drawn at its own proportions is as large as it draws, not as a fitted node of its size (#10703)
+        const least = NodeMesh.ownExtentShape(shape, scene);
+        const extent = labelFitExtent(least, box, held) ?? imageAspectExtent(least, held);
+        const own = least?.size ?? 0;
+        const width = Number((extent?.width ?? least?.width ?? own).toPrecision(6));
+        const height = Number((extent?.height ?? least?.height ?? own).toPrecision(6));
         this.fittedFor = { text, label: cloneDeep(label) };
         this.fittedExtent = extent === null ? null : { width, height };
-        let style: DecoratedStyle = extent === null ? o : { ...o, shape: { ...shape, width, height } };
+        let style: DecoratedStyle = extent === null ? o : { ...o, shape: { ...least, width, height } };
         let key = extent === null ? meshKey : `${meshKey}|fit:${width}x${height}`;
         if (drawn !== null) {
             // a node that does not grow round its table draws it smaller to fit inside, when the table asks
@@ -3854,6 +3925,53 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Whether a paint that hides this node can leave the mesh it draws as it is, hidden, rather than build the
+     * paint's own: a hidden node draws nothing, so the mesh it would be built from is never seen. Hiding a layer
+     * over 10,000 nodes built every node's mesh again for the look under it, and showing the layer built them back
+     * (issue #10323); kept, showing it finds the mesh it had (`keepsMeshFor`). Only a plain node drawn as it is:
+     * a filter's context point, a group's region, a model and a shader drawing are painted in full, and so is a
+     * hidden look of another shape, border or label: its edges stop at the outline it is painted with, as they do on the
+     * batched path.
+     * @param o - The paint's style.
+     * @returns True when the paint only hides the node.
+     */
+    private hidesOverDrawn(o: NodeStyleConfig): boolean {
+        return (
+            o.visible === false &&
+            this.drawnStyle !== null &&
+            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
+            isEqual(o.shape, this.drawnStyle.shape) &&
+            isEqual(o.border, this.drawnStyle.border) &&
+            isEqual(o.label, this.drawnStyle.label) &&
+            this.drawnStyle.visible !== false &&
+            this.renderState === "visible" &&
+            !this.drawnAsGroup &&
+            this.shaderPath === null &&
+            this.drawnModel === null &&
+            this.#kept === null &&
+            this.#mesh !== null &&
+            !this.#anchor.isDisposed()
+        );
+    }
+
+    /** Hide this node over the mesh it draws: see {@link Node.hidesOverDrawn}. */
+    private hideOverDrawn(): void {
+        this.hiddenOverDrawn = true;
+        if (!this.styleHidden) {
+            this.styleHidden = true;
+            this.applyRenderState();
+            // an edge pulled from the row table onto this node's row draws nothing to a hidden row: its edges look again
+            this.context.getUpdateManager?.()?.noteEndsChanged(this.index);
+        }
+    }
+
+    /**
+     * Whether this node is hidden over a mesh drawn for an earlier paint ({@link Node.hidesOverDrawn}), so a mask
+     * that draws it in context paints it in full first.
+     */
+    private hiddenOverDrawn = false;
+
+    /**
      * Draw a paint as it is, with its shader path taken into account: see `paintFrom` and
      * `shadedPaint`.
      * @param paintKey - Which source mesh the paint draws from.
@@ -3877,6 +3995,12 @@ export class Node implements ModelUser {
      * @param color - The per-instance color.
      */
     private drawShadedPaint(paintKey: string, paintStyle: NodeStyleConfig, color: Rgba | null): void {
+        if (this.hidesOverDrawn(paintStyle)) {
+            this.hideOverDrawn();
+            return;
+        }
+
+        this.hiddenOverDrawn = false;
         const shaded = this.shadedPaint(paintKey, paintStyle);
         const { meshKey, style: o } = shaded;
         this.shaderPath = shaded.path;
@@ -4200,6 +4324,13 @@ export class Node implements ModelUser {
         }
 
         this.renderState = state;
+        const paint = this.sessionPaint;
+        if (this.hiddenOverDrawn && state === "context" && paint !== null) {
+            // drawn in context from its own paint, as it was before it kept the mesh it was shown with
+            this.paintFrom(paint.meshKey, paint.style, paint.color);
+            this.measureRow();
+        }
+
         this.applyRenderState();
 
         return true;

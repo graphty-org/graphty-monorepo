@@ -144,7 +144,7 @@ import { type RecipeDocument, recipeOf } from "./recipe";
 import { type RecipesApi, recipesOf } from "./recipes/RecipesApi";
 import { createResultsApi, type ResultsApi, type ResultsRunEntry, type RunRef } from "./results";
 import { resultExecutionOf } from "./results/ResultsApi";
-import { shareNodeIndex } from "./results/RunResult";
+import { indexedValuesOf, shareNodeIndex } from "./results/RunResult";
 import { bindResultPath } from "./results/types";
 import {
     type Caveats,
@@ -214,7 +214,8 @@ import {
     type StyleRepaintCause,
     type StyleRepaintFailure,
 } from "./styles";
-import { placementLayers } from "./styles/autoApply";
+import { floorLayerIds, placementLayers } from "./styles/autoApply";
+import { savedPaletteDescriptor } from "./styles/carried";
 import { atStylePath, channelsFor } from "./styles/channels";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
@@ -2603,6 +2604,9 @@ function configOf(
         get pinnedStyle() {
             return read().pinnedStyle;
         },
+        get hoveredStyle() {
+            return read().hoveredStyle;
+        },
         get startingRows() {
             return read().startingRows;
         },
@@ -4233,9 +4237,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return undefined;
         }
 
-        const graph = snapshot();
-        const space = edgeSpaceOf(graph);
-
         return {
             execution: executionOf(run),
             // With what the run's own fields carry from the catalog (a field's unstable names).
@@ -4243,8 +4244,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 ...runs.get(run)?.fields.find((each) => each.name === field.name),
                 ...field,
             })),
-            nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
-            edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+            ...indexedValuesOf(result, snapshot()),
         };
     };
 
@@ -4516,7 +4516,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const held = heldItems(
                 [
                     ...keptSets.list().map((set) => set.definition),
-                    ...layerScopesOf(stack),
+                    ...layerScopesOf(stack, working.enabled),
                     visibility.rule,
                     // A note's item target selects what its run held (design/notes 5.6).
                     ...[...dispatcher.state.notes.values()].flatMap((entry) =>
@@ -4546,11 +4546,16 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // the console, the panel, an agent's tool call and a bare `runs.start()` all end at this
         // one API, and a decision made at the doors is a decision made more than once.
         styling: createAutoApplyPolicy({
-            // With the base look in the Everything row, Everything never holds a run back.
+            // With the base look in the stack, the floor row never holds a run back.
             styles: () =>
                 stack === null
                     ? undefined
-                    : { list: () => placementLayers(stack?.list() ?? [], readProject().editableBase) },
+                    : {
+                          list: () => {
+                              const layers = stack?.list() ?? [];
+                              return placementLayers(layers, floorLayerIds(layers, readProject().editableBase));
+                          },
+                      },
             placement: () => readProject().runPlacement,
             // WHERE A REFUSAL GOES WHEN NOBODY ASKED FOR THE LAYER. The element paints a run's
             // suggestion in the step that records the run, which nobody called for layer by
@@ -4665,6 +4670,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         ...(internals.renderedFrame === undefined ? {} : { renderedFrame: internals.renderedFrame }),
         asDates: (kind, name) => {
+            // Converting a column is no source step yet, so under source-steps the column keeps its
+            // type: the time role reads its text dates as they are.
+            if (sourceStepsOn()) {
+                return undefined;
+            }
             const column = data.columns().find((each) => each.kind === kind && each.name === name);
             if (column?.type !== "string" || data.previewType({ kind, name }, "date").fails > 0) {
                 return undefined;
@@ -4909,7 +4919,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
             ...(internals.now === undefined ? {} : { now: internals.now }),
-            ...(internals.batched === undefined ? {} : { uniformFill: internals.batched }),
+            // On both render paths: the keys come out the same either way, and on "objects" hiding a layer over
+            // 10,000 nodes interned every row one by one, most of the pass before its first frame (issue #10323).
+            uniformFill: () => true,
             onProblem: (problem) => {
                 reportRepaintFailure({
                     cause: "layer",
@@ -5612,6 +5624,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             nodeIndex,
             edgeIndex,
             scope: (spec: Scope) => layerScopes.live(spec),
+            workingGraph: () => working.enabled,
             inState: elementInState,
             inStateRows: elementRowsInState,
             reading: readingStates,
@@ -5682,7 +5695,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
-            layerScopes.keep(layerScopesOf(stack));
+            layerScopes.keep(layerScopesOf(stack, working.enabled));
             publish(watchers, "style:changed", change);
         },
         onRefused: (refusal) => {
@@ -6095,13 +6108,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return ids;
         },
         readerOf: (result, run) => {
-            const graph = snapshot();
-            const space = edgeSpaceOf(graph);
             return {
                 execution: run === undefined ? `#${identityOf(result)}` : executionOf(run),
                 fields: result.fields,
-                nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
-                edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+                ...indexedValuesOf(result, snapshot()),
             };
         },
         estimateMs: (algorithm, params, spec) => {
@@ -6225,6 +6235,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             attributes: () => data.attributes(),
             results: () => results,
             projectShaders: () => shaders.descriptors(),
+            projectPalettes: () => styles.savedPalettes().map((palette) => savedPaletteDescriptor(palette)),
             nodeValues: (path) => planning.nodeValues?.(path) ?? null,
             // The input tick less the pointer's moves: a write, a freeze or a run moves a column.
             columnsRevision: () => inputs.tick.value - pointerTicks,
@@ -6492,11 +6503,12 @@ function readsAnyField(entry: CompiledLayer, changed: { readonly node: string[];
 /**
  * The scopes a stack's `{match:"member"}` and `{match:"rule"}` layers name.
  * @param stack - The stack, or null before it exists.
+ * @param shownByDefault - Whether the session reads the working graph (`selectorScope`).
  * @returns The scopes.
  */
-function layerScopesOf(stack: SessionStylesApi | null): Scope[] {
+function layerScopesOf(stack: SessionStylesApi | null, shownByDefault: boolean): Scope[] {
     return (stack?.list() ?? []).flatMap((layer) => {
-        const scope = selectorScope(layer.selector);
+        const scope = selectorScope(layer.selector, shownByDefault);
         return scope === null ? [] : [scope];
     });
 }

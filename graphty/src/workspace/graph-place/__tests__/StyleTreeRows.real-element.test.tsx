@@ -17,6 +17,7 @@ import { type Locator, page, userEvent } from "vitest/browser";
 import { openSampleFromStart } from "../../../test/open";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
+import { ownTooltip } from "../../style/__tests__/tooltip";
 import { Workspace } from "../../Workspace";
 import { findTreeRow } from "../rows";
 
@@ -131,7 +132,7 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
         const mark = (): Locator =>
             page.elementLocator(keyRow).getByRole("img", { name: "Painted over by Cover", exact: true });
         await userEvent.hover(mark());
-        const tip = await screen.findByRole("tooltip", {});
+        const tip = await ownTooltip(within(keyRow).getByRole("img", { name: "Painted over by Cover" }));
         assert.equal(tip.textContent, "Painted over by Cover");
         assert.isNull(within(await row("Cover")).queryByRole("img", { name: /Painted over/ }));
     });
@@ -196,7 +197,7 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
         assert.equal(eye.getAttribute("aria-keyshortcuts"), "Shift+Control+H");
         const eyeButton = page.elementLocator(keyRow).getByRole("button", { name: "Hide Key people", exact: true });
         await userEvent.hover(eyeButton);
-        const tip = await screen.findByRole("tooltip", {});
+        const tip = await ownTooltip(eye);
         assert.include(tip.textContent, "Hide Key people");
         assert.isNotNull(tip.querySelector(".cm-tooltip-shortcut"), "the tooltip shows the key");
         await userEvent.click(eyeButton);

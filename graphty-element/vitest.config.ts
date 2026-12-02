@@ -42,6 +42,7 @@ import { PRODUCTION, visualStoryTest } from "../visual-review/capture/story-test
 import { withBabylonCompilers } from "../vitest.babylon-compilers.mjs";
 import { baseTest } from "../vitest.base.mjs";
 import { isTileServer, mapTileCommands } from "../vitest.map-tiles.mjs";
+import { TimedShardSequencer } from "./test/browser-shards";
 
 /** Whether this run names the paid llm-regression project (`--project llm-regression`). */
 const LLM_REGRESSION_ASKED = process.argv.some(
@@ -828,6 +829,9 @@ const config = defineConfig({
         // Vitest 4 also copies each failure screenshot into an attachments directory, by default
         // .vitest-attachments/ beside this file. Same diagnostics, same place as the screenshots.
         attachmentsDir: path.resolve(dirname, "tmp/vitest-attachments"),
+        // A --shard is split by the files' measured times, not vitest's hash of their paths, which put up to three
+        // times the seconds in one graphty-element-browser part as in another (test/browser-shards.ts, #10807).
+        sequence: { sequencer: TimedShardSequencer },
         projects: [
             {
                 define: { ...define },

@@ -265,6 +265,9 @@ describe("the table dock", () => {
         await within(dock).findByText("6 of 13 edges");
         await waitFor(() => {
             assert.lengthOf(drawnRows("Edges"), 6);
+            // The card redraws after the frame that shows it on (`afterFrame`): its box is clicked
+            // off again once it shows it.
+            assert.isTrue(screen.getByRole<HTMLInputElement>("checkbox", { name: USE_WEIGHT }).checked);
         });
         assert.equal(live.visibility.summary.visibleEdges, 6);
 

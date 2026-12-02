@@ -620,8 +620,8 @@ the same as the eye on any other layer removing that layer's look. If a higher l
 and writes some elements (Degree, say), those elements stay drawn with that layer's look over
 the renderer's neutral values, which shows plainly what that layer does on its own.
 
-Every eye in the tree is drawn at rest, not only on hover, so a reader looking for "hide
-Everything" finds it; a hidden layer's eye is named "Show <layer>".
+Every eye in the tree is drawn only on a hovered or focused row, or while its layer is hidden, as
+Figma's eye is (owner, 2026-11-27); a hidden layer's eye is named "Show <layer>".
 
 ### What changes in graphty-element (all additive, no default changes)
 

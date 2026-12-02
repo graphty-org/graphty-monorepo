@@ -811,6 +811,41 @@ function emptyPoint(page, nodesOnly = false) {
 }
 
 /**
+ * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
+ * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
+ * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the
+ * camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
+ * force layout started from scattered nodes spreads past the framed graph, and 100k nodes took about 52); `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
+ * the point after the check; the caller tells that press from a slow one by its result.
+ */
+async function clearPoint(page, ctx) {
+    if (!ctx.moving) {
+        if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
+        return ctx.empty;
+    }
+    for (let i = 0; i <= 80; i++) {
+        const p = (await emptyPoint(page)) ?? (await emptyPoint(page, true));
+        if (p) {
+            await page.mouse.move(p.x, p.y);
+            // A few frames for the element's pick of the new point (the batched path reads it back from the GPU).
+            await frames(page, 3);
+            if (!(await until(page, "el.session.selection.hovered === null", {}, 1))) continue;
+            // For the run's log: a case that had to wheel out says how far.
+            if (i) console.log(`wheeled out ${i} times for empty canvas`);
+            return p;
+        }
+        if (i === 80) break;
+        // The camera the running cases zoomed in to, put back before the next case.
+        ctx.zoomedIn ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
+        await page.mouse.move(ctx.center.x, ctx.center.y);
+        await page.mouse.wheel(0, 480);
+        await frames(page, 3);
+        ctx.dirty = true;
+    }
+    return null;
+}
+
+/**
  * Up to `k` edges, each with a point the element picks as that edge, clear of nodes and of the app's UI. Every edge
  * between drawn nodes is searched along its length (and to either side, since a curved edge bows away from its
  * chord) for the points farthest from any drawn node; the clearest are confirmed by a pick, up to 60 picks. A dense
@@ -918,9 +953,8 @@ async function clickEmptyUntimed(page, ctx) {
     await camStill(page);
     // While a layout runs, the point found for the case may be under a node by now: a fresh clear point each try.
     for (let i = 0; i < (ctx.moving ? 3 : 1); i++) {
-        const p = ctx.moving ? ((await emptyPoint(page)) ?? (await emptyPoint(page, true))) : ctx.empty;
+        const p = await clearPoint(page, ctx);
         if (!p) throw new Error("set-up: no point of the canvas is clear of nodes and edges");
-        await page.mouse.move(p.x, p.y);
         await frames(page, 2);
         await page.mouse.down();
         await page.mouse.up();
@@ -983,6 +1017,35 @@ async function measuredDrag(
     await page.mouse.up({ button });
     await camStill(page);
     return out;
+}
+
+/**
+ * A camera drag from empty canvas: `drag(from)` runs it. While a layout runs a node can slide under the point between
+ * finding it and the press; that press drags the node, not the camera, and is a `missed` sample, never a timeout.
+ */
+async function cameraDrag(page, ctx, drag) {
+    const from = await dragFrom(page, ctx);
+    await page.evaluate(() => {
+        globalThis.__grab = { node: false, stop: new AbortController() };
+        document
+            .querySelector("graphty-element")
+            .addEventListener("graphty-node-drag-start", () => (globalThis.__grab.node = true), {
+                signal: globalThis.__grab.stop.signal,
+            });
+    });
+    const out = await drag(from);
+    const grabbed = await page.evaluate(() => {
+        globalThis.__grab.stop.abort();
+        return globalThis.__grab.node;
+    });
+    return grabbed ? { missed: true } : out;
+}
+
+/** Where a camera drag starts: empty canvas now (a press on a node would drag the node, not the camera). */
+async function dragFrom(page, ctx) {
+    const p = await clearPoint(page, ctx);
+    if (!p) throw new Error("set-up: no point of the canvas is clear of nodes and edges");
+    return p;
 }
 
 /**
@@ -1592,16 +1655,19 @@ const ELEMENT = [
         name: "Left-drag empty canvas to orbit (per pointer move)",
         dims: ["3d"],
         moves: 10,
-        run: (page, ctx, rep) => measuredDrag(page, ctx.empty, 8 * inCanvas(ctx, ctx.empty, "x", 8, 10, rep), 0, 10),
+        run: (page, ctx, rep) =>
+            cameraDrag(page, ctx, (from) => measuredDrag(page, from, 8 * inCanvas(ctx, from, "x", 8, 10, rep), 0, 10)),
     },
     {
         id: "drag-pan",
         name: "Pan: right-drag in 3D, left-drag in 2D (per pointer move)",
         moves: 10,
         run: (page, ctx, rep) =>
-            measuredDrag(page, ctx.empty, 0, 8 * inCanvas(ctx, ctx.empty, "y", 8, 10, rep), 10, {
-                button: ctx.dim === "3d" ? "right" : "left",
-            }),
+            cameraDrag(page, ctx, (from) =>
+                measuredDrag(page, from, 0, 8 * inCanvas(ctx, from, "y", 8, 10, rep), 10, {
+                    button: ctx.dim === "3d" ? "right" : "left",
+                }),
+            ),
     },
     {
         id: "wheel-zoom",
@@ -2926,25 +2992,33 @@ const RUNNING = [
         id: "click-empty-deselect-running-layout",
         name: "Click empty canvas while a force layout runs (the Selected halo gone)",
         async run(page, ctx, rep) {
+            // Empty canvas first: finding it may wheel the camera out, and the node is chosen from what is drawn then.
+            if (!(await clearPoint(page, ctx))) return { setup: "no point of the canvas is clear of nodes and edges" };
             // The selection is set through the API, untimed: a set-up click on a moving node can slide off it.
-            const t = (await nodeTargets(page, 1, 800 + rep, MOVING_MIN_R))[0];
-            if (!t) return { skip: `no node in view drawn ${MOVING_MIN_R} px or larger` };
+            const t =
+                (await nodeTargets(page, 1, 800 + rep, MOVING_MIN_R))[0] ?? (await nodeTargets(page, 1, 800 + rep))[0];
+            if (!t) return { skip: "no node in view" };
             const id = String(t.id);
+            // In the app a selection glides the camera to the node (Focus selected), as close as it comes: the
+            // camera is put back before the next case, or a zoom-in key there could move nothing.
+            ctx.zoomedIn ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
             await page.evaluate(
                 (id) => document.querySelector("graphty-element").session.selection.apply({ nodes: [id] }, "replace"),
                 id,
             );
             if (!(await until(page, SEL_IS, { id }, 60))) return { setup: `node ${id} was not selected by the API` };
-            const look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
-            // The halo drawn at the selected node before the timed press: an absent halo would read as done at once.
-            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look)))
-                return { setup: `the Selected halo was never drawn at node ${id}` };
-            // Off every node: on a moving graph the empty point found earlier may have a node on it now.
-            await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
-            if (!(await until(page, "el.session.selection.hovered === null", {}, 60))) return { missed: true };
+            // Empty canvas at press time: the nodes (and in the app the camera) have moved since the point was found,
+            // so it is found again once the camera holds still.
+            await camStill(page);
+            if (!(await clearPoint(page, ctx))) return { missed: true };
             // The selection still there right before the press (timed() also refuses a result that already holds).
             if (!(await until(page, SEL_IS, { id }, 1)))
                 return { setup: `node ${id} was no longer selected before the timed press` };
+            // The halo drawn at the selected node just before the timed press: an absent halo would read as done at
+            // once. Wheeled out, a node can be drawn too small for its halo to show, and in the app's close-up after
+            // the glide the halo can be larger than the box looked at: that click is timed on state alone.
+            let look = ctx.selRgb && { id, rgb: ctx.selRgb, w: 50, h: 50 };
+            if (look && !(await until(page, "globalThis.__lat.lookSeen(p)", look, 10))) look = null;
             const r = await timed(
                 page,
                 {
@@ -3092,10 +3166,21 @@ function row(base, inter, samples, reps, extra = {}) {
 }
 
 /**
- * A "layout running" cell must time a moving graph: restarts the layout once if it settled.
+ * A "layout running" cell must time a moving graph: restarts the layout once if it settled. It also puts the camera
+ * back after a case that wheeled out to find empty canvas.
  * @returns whether it moves
  */
 async function keepMoving(page, ctx) {
+    // The last case moved the camera (it wheeled out to find empty canvas, or the app glided to a selection): the
+    // camera goes back to where it was zoomed in (untimed; wheeling in again on the canvas middle can end over empty
+    // space, at the closest zoom, with no node in view).
+    if (ctx.zoomedIn) {
+        await camStill(page);
+        await page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), ctx.zoomedIn);
+        ctx.zoomedIn = null;
+        await camStill(page);
+        Object.assign(ctx, await pageContext(page, ctx));
+    }
     if (await layoutMoving(page)) return true;
     await ctx.restartLayout?.();
     await frames(page, 3);
@@ -4354,6 +4439,9 @@ const MENU_SHOWN =
     "[...document.querySelectorAll('[role=menu]')].some((m) => m.offsetParent !== null && m.querySelector('[role^=menuitem]'))";
 const DIALOG_SHOWN = SHOWN("[role=dialog]");
 // The Analyze popover (its dropdown, not the toolbar button of the same name) with its content drawn.
+// The Mode pop-over with its modes drawn (the pop-over and its radio group are both named Mode).
+const MODE_SHOWN =
+    "[...document.querySelectorAll('[aria-label=\"Mode\"]')].some((d) => d.getClientRects().length > 0 && !!d.querySelector('input[type=radio]'))";
 const ANALYZE_SHOWN =
     "[...document.querySelectorAll('[aria-label=\"Analyze\"]')].some((d) => d.getClientRects().length > 0 && !!d.querySelector('input, [role=option]'))";
 const FOCUSED = "(document.activeElement?.getAttribute('aria-label') ?? '') + '|' + (document.activeElement?.id ?? '')";
@@ -4363,10 +4451,25 @@ const nodeColor = (page, id) =>
 /** Escape until no dialog or menu is left open (untimed). */
 async function dismiss(page) {
     for (let i = 0; i < 3; i++) {
-        if (!(await page.evaluate(`${DIALOG_SHOWN} || ${MENU_SHOWN} || ${ANALYZE_SHOWN}`))) return;
+        if (!(await page.evaluate(`${DIALOG_SHOWN} || ${MENU_SHOWN} || ${ANALYZE_SHOWN} || ${MODE_SHOWN}`))) return;
         await page.keyboard.press("Escape");
         await frames(page, 3);
     }
+}
+
+/**
+ * Opens Layout and the form of the layout whose row name matches `row` (untimed), and returns its Apply button. The
+ * form opens in a pop-over of its own beside the list, named for the layout, so Apply is found in the form. The list
+ * stays open beside a form, so a second call picks another row in it.
+ */
+async function layoutApply(page, row) {
+    const list = page.getByRole("listbox", { name: "Layouts" });
+    if (!(await list.isVisible())) await page.getByRole("button", { name: "Layout", exact: true }).click();
+    await list.getByRole("option", { name: row }).click();
+    // "Applied" (disabled) when the graph is drawn with that layout already.
+    const apply = page.getByRole("form").getByRole("button", { name: /^Appl(y|ied)$/ });
+    await apply.waitFor();
+    return apply;
 }
 
 /** A key on the focused canvas until a DOM condition holds, then closed again. */
@@ -4665,13 +4768,14 @@ const APP_MORE = [
     ...[
         ["app-main-menu", /^Main menu$/],
         ["app-camera-menu", /^Camera\b/],
-        ["app-mode-menu", /^Mode, /],
-    ].map(([id, name]) => ({
+        // Mode is a pop-over of 2D, 3D and the XR modes as one radio group, not a menu of items.
+        ["app-mode-menu", /^Mode, /, MODE_SHOWN],
+    ].map(([id, name, cond = MENU_SHOWN]) => ({
         id,
         name: `Open the ${id.slice(4, -5)} menu (DOM)`,
         async run(page, ctx) {
             await clickEmptyUntimed(page, ctx);
-            const r = await clickTimed(page, page.getByRole("button", { name }).first(), { cond: MENU_SHOWN });
+            const r = await clickTimed(page, page.getByRole("button", { name }).first(), { cond });
             await dismiss(page);
             return r;
         },
@@ -5211,17 +5315,11 @@ const APP_LATE = [
         name: "Layout > Circle or Grid > Apply (first moved frame; settled)",
         async run(page, ctx, rep) {
             await clickEmptyUntimed(page, ctx);
-            await page.getByRole("button", { name: "Layout", exact: true }).click();
-            await page.getByRole("option", { name: rep % 2 ? /^Grid\b/ : /^Circle\b/ }).click();
-            const r = await clickTimed(
-                page,
-                page.getByRole("dialog", { name: "Layout" }).getByRole("button", { name: "Apply" }),
-                {
-                    cond: "true",
-                    pix: "all",
-                    settle: true,
-                },
-            );
+            const r = await clickTimed(page, await layoutApply(page, rep % 2 ? /^Grid\b/ : /^Circle\b/), {
+                cond: "true",
+                pix: "all",
+                settle: true,
+            });
             await page.keyboard.press("Escape");
             ctx.dirty = true;
             return r;
@@ -5234,23 +5332,18 @@ const APP_LATE = [
             await clickEmptyUntimed(page, ctx);
             // Circle first, untimed: once Force is the applied layout its button reads Applied, and a second
             // repetition would have nothing to click.
-            await page.getByRole("button", { name: "Layout", exact: true }).click();
-            await page.getByRole("option", { name: /^Circle\b/ }).click();
-            await page.getByRole("dialog", { name: "Layout" }).getByRole("button", { name: "Apply" }).click();
+            // Grid when Circle is drawn already (app-layout-apply's last repetition may have applied it).
+            let away = await layoutApply(page, /^Circle\b/);
+            if ((await away.textContent())?.trim() !== "Apply") away = await layoutApply(page, /^Grid\b/);
+            await away.click();
             await stable(page);
             await page.keyboard.press("Escape");
             await camStill(page);
-            await page.getByRole("button", { name: "Layout", exact: true }).click();
-            await page.getByRole("option", { name: /^Force\b/ }).click();
-            const r = await clickTimed(
-                page,
-                page.getByRole("dialog", { name: "Layout" }).getByRole("button", { name: "Apply" }),
-                {
-                    cond: "true",
-                    pix: "all",
-                    settle: true,
-                },
-            );
+            const r = await clickTimed(page, await layoutApply(page, /^Force\b/), {
+                cond: "true",
+                pix: "all",
+                settle: true,
+            });
             await page.keyboard.press("Escape");
             ctx.dirty = true;
             return r;
@@ -5445,8 +5538,12 @@ async function appPage(spec, out) {
         ctx.hasYear = facts.hasYear;
         ctx.refit = async () => {
             await page.keyboard.press("Escape");
-            await page.mouse.click(ctx.empty.x, ctx.empty.y);
-            await page.keyboard.press("0");
+            // A camera left with no clear canvas point (the case refitting is for) has nowhere to click: fit
+            // through the element instead of the app's 0 key, which needs the canvas focused by that click.
+            if (ctx.empty) {
+                await page.mouse.click(ctx.empty.x, ctx.empty.y);
+                await page.keyboard.press("0");
+            } else await page.evaluate(() => document.querySelector("graphty-element").zoomToFit());
             await stable(page);
             await camStill(page);
         };

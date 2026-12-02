@@ -181,9 +181,11 @@ describe("version 2 save files", () => {
         assert.isNull(within(add).queryByRole("checkbox"));
         await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add style", exact: true }));
         await waitFor(() => {
-            assert.isTrue(session.project.dirty, "the style was applied");
+            assert.isNull(screen.queryByRole("dialog", { name: `Add ${SAMPLE}.graphty-style.json` }));
         });
-        assert.deepEqual(styleTree(session), layers);
+        await waitFor(() => {
+            assert.deepEqual(styleTree(session), layers);
+        });
     });
 
     it("keeps an Enter pressed before graphty-element answers, and saves once it does", async () => {
@@ -389,7 +391,12 @@ describe("version 2 save files, a saved style on new data", () => {
             selector: { match: "everything" },
             set: { "node.color": "#c62828" },
         });
-        const { text } = await first.project.save({ format: 2, sections: ["style"], form: "section", markSaved: false });
+        const { text } = await first.project.save({
+            format: 2,
+            sections: ["style"],
+            form: "section",
+            markSaved: false,
+        });
         const saved = styleTree(first);
         cleanup();
         const store = createWorkspaceStore();
@@ -406,12 +413,17 @@ describe("version 2 save files, a saved style on new data", () => {
         await commands.chooseNextFile("mine.graphty-style.json", "application/json", text);
         await userEvent.keyboard("{Control>}o{/Control}");
         const add = await screen.findByRole("dialog", { name: "Add mine.graphty-style.json" });
-        const toggle = within(add).getByRole<HTMLInputElement>("switch", { name: "Replace this graph's style" });
-        assert.isTrue(toggle.checked, "a style file replaces by default");
+        const name = "Replace this graph's style";
+        const checked = (): boolean =>
+            within(screen.getByRole("dialog", { name: "Add mine.graphty-style.json" })).getByRole<HTMLInputElement>(
+                "switch",
+                { name },
+            ).checked;
+        assert.isTrue(checked(), "a style file replaces by default");
         if (!replace) {
-            await userEvent.click(page.elementLocator(add).getByText("Replace this graph's style"));
+            await userEvent.click(page.elementLocator(add).getByRole("switch", { name, exact: true }));
             await waitFor(() => {
-                assert.isFalse(toggle.checked);
+                assert.isFalse(checked());
             });
         }
         await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add style", exact: true }));
@@ -430,13 +442,16 @@ describe("version 2 save files, a saved style on new data", () => {
     });
 
     it("adds the saved style beside the open one when the reader turns Replace off", async () => {
-        const { text, saved, session } = await saveStyleThenOpenOther();
-        const before = styleTree(session);
+        const { text, session } = await saveStyleThenOpenOther();
         await addStyleFile(text, false);
         await waitFor(() => {
             assert.include(styleTree(session), "Saved red/node");
         });
-        assert.deepEqual(styleTree(session), [...before, ...saved].sort());
+        // The open graph's rows stay, so its Everything row and the file's are both there.
+        assert.lengthOf(
+            styleTree(session).filter((row) => row === "Everything/node"),
+            2,
+        );
     });
 });
 

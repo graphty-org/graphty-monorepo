@@ -66,7 +66,7 @@ async function open(): Promise<{ session: GraphSession; store: WorkspaceStore }>
  * @param layer - the layer.
  * @returns the popover.
  */
-async function openBinding(store: WorkspaceStore, layer: Layer): Promise<HTMLElement> {
+async function openBinding(store: WorkspaceStore, layer: Layer, channel = "Color"): Promise<HTMLElement> {
     store.set({ inspected: { kind: "layer-row", id: layer.id } });
     const tab = await screen.findByTestId("style-tab", {});
     const pill = await waitFor(() => {
@@ -78,7 +78,7 @@ async function openBinding(store: WorkspaceStore, layer: Layer): Promise<HTMLEle
         throw new Error("no value pill");
     }
     await userEvent.click(pill);
-    return screen.findByRole("group", { name: "Color binding" });
+    return screen.findByRole("group", { name: `${channel} binding` });
 }
 
 /**
@@ -254,6 +254,27 @@ async function editValue(
 }
 
 describe("the binding popover on the real element", () => {
+    it("a size linked to data shows its histogram and a ramp growing from the small size to the large", async () => {
+        await page.viewport(1440, 900);
+        const { session, store } = await open();
+        const layer = await session.styles.add({
+            name: "Score size",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: "data.score", range: [2, 10] } },
+        });
+        await session.styles.settled();
+        const popover = await openBinding(store, layer, "Size");
+        assert.isAbove(axisOf(popover).length, 0, "the histogram draws the data's values");
+        const wedge = within(popover).getByTestId("ramp-editor-wedge");
+        assert.isAbove(wedge.getBoundingClientRect().height, 0, "the ramp is drawn");
+        // Heights in the wedge's box: the top's y is smaller where the size is larger.
+        const points = (wedge.querySelector("polygon")?.getAttribute("points") ?? "")
+            .split(" ")
+            .map((point) => Number(point.split(",")[1]));
+        assert.isAbove(points[1], points[4], "the ramp grows from the small size to the large");
+    });
+
     it("a ramp end dragged in can be dragged back out: the axis stays the data's extent", async () => {
         await page.viewport(1440, 900);
         const { session, store } = await open();

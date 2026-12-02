@@ -197,6 +197,7 @@ interface ParsedSimulationOptions {
     springCoefficient?: number;
     dragCoefficient?: number;
     timeStep?: number;
+    coolingIterations?: number | null;
     scale?: number;
     dim?: 2 | 3;
     seed?: number | null;
@@ -274,6 +275,7 @@ function simulationModel(
                 gravity: options.gravity,
                 dragCoefficient: options.dragCoefficient,
                 timeStep: options.timeStep,
+                coolingIterations: options.coolingIterations,
             };
         default: {
             const never: never = type;

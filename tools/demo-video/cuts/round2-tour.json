@@ -21,7 +21,7 @@
                         "clip": "co-ring-lit"
                     },
                     "lines": ["Find what's hidden in connected data."],
-                    "laterLines": ["Ahead: a fraud case, Alzheimer's, your own files."],
+                    "laterLines": ["Ahead: fraud, Alzheimer's, your own files"],
                     "laterSec": 1.0
                 }
             ]
@@ -156,12 +156,11 @@
                 },
                 {
                     "clip": "fewest-stops",
-                    "from": 0.5,
-                    "seconds": 13.0
+                    "skip": "clip removed in round 3 (fewest-flights replaced it)"
                 },
                 {
                     "clip": "thick-path",
-                    "from": 1.4
+                    "skip": "clip removed in round 3"
                 },
                 {
                     "clip": "ar-vr",
@@ -332,9 +331,6 @@
                         },
                         {
                             "clip": "shortest-path"
-                        },
-                        {
-                            "clip": "thick-path"
                         }
                     ],
                     "caption": "Your data. Your questions. Your browser."

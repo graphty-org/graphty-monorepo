@@ -11,60 +11,24 @@
  * Writes <main>/tmp/demo-video/clips/<id>.mp4 (1920x1080 H.264, constant fps) and <id>.json
  * (caption, chapter, timings, cursor path, clicks and keys with target boxes). See README.md.
  */
-import { readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import * as app from "./lib/app.mjs";
 import { screencast } from "./lib/capture.mjs";
+import { allClips } from "./lib/clips.mjs";
 import { appUrl, FPS, H, launch, mkdirp, OUT, serve, TOOL, W } from "./lib/env.mjs";
 import { duration, run as ffmpeg } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
 import { createHuman } from "./lib/human.mjs";
 import { closeLook, png } from "./lib/look.mjs";
+import { captionProblems } from "./lib/text.mjs";
 
 const LEAD_MS = 800; // a still beat before the action
 const HOLD_MS = 2000; // the hold on the result (at least 1.5 s, the plan's rule)
 const CLIPS = join(OUT, "clips");
-
-// every .mjs file under a folder, in name order
-function walk(d) {
-    return readdirSync(d)
-        .sort()
-        .flatMap((n) => {
-            if (statSync(join(d, n)).isDirectory()) return walk(join(d, n));
-            return n.endsWith(".mjs") ? [join(d, n)] : [];
-        });
-}
-
-/**
- * Every clip module, in folder and file order.
- * @param [only] - the ids being recorded: a shared id elsewhere (another author mid-move) is then
- * no reason to refuse; only a picked id must be unique
- * @returns the clips' default exports, each with its `file`
- */
-export async function allClips(only = null) {
-    const out = [];
-    for (const f of walk(join(TOOL, "clips"))) {
-        let m;
-        try {
-            m = (await import(pathToFileURL(f).href)).default;
-        } catch (err) {
-            // another author's clip half-written is no reason to refuse to record the ones picked
-            if (!only) throw err;
-            console.warn(`skipped ${f}: ${err.message.split("\n")[0]}`);
-            continue;
-        }
-        if (!m?.id) continue; // a chapter's shared helpers, not a clip
-        out.push({ ...m, file: f });
-    }
-    const ids = out.map((c) => c.id);
-    const dup = ids.find((id, i) => ids.indexOf(id) !== i && (!only || only.includes(id)));
-    if (dup) throw new Error(`two clips share the id ${dup}`);
-    return out;
-}
 
 async function recordPlaceholder(clip) {
     const card = await png(
@@ -172,22 +136,6 @@ function choose(clips, o) {
     else if (o.all) picked = clips;
     if (!picked.length) throw new Error("say which clips: --only <id,...> | --chapter <n> | --all (--list shows them)");
     return picked;
-}
-
-/**
- * What is wrong with a caption, by the craft rules (research-craft.md, rule 9): one line a viewer reads
- * in a glance, a real em dash, never "--".
- * @param text - the caption
- * @returns the problems, in words (none for a good caption)
- */
-export function captionProblems(text) {
-    const out = [];
-    const words = text.split(/\s+/).filter((w) => w && w !== "\u2014").length;
-    if (words > 10) out.push(`CAPTION ${words} words (at most 10, aim at 3-7)`);
-    if (text.length > 42) out.push(`CAPTION ${text.length} characters (at most 42)`);
-    if (text.includes("--")) out.push(String.raw`CAPTION uses "--": write the em dash as \u2014`);
-    if (/\bdots?\b/i.test(text)) out.push('CAPTION says "dots": they are nodes');
-    return out;
 }
 
 // record one clip and write its json

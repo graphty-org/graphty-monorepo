@@ -1,6 +1,7 @@
 import "./data-page.css";
 
 import {
+    DataRow,
     DataTable,
     type DataTableColumn,
     FileSource,
@@ -42,6 +43,7 @@ import {
     Text,
     Title,
     Tooltip,
+    VisuallyHidden,
 } from "@mantine/core";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
@@ -969,12 +971,24 @@ function MainView({
     );
 }
 
+/**
+ * A stat row's count: the count alone, or the graph's count and what an addition adds to it, so a
+ * total is never read as the new file's.
+ * @param now - the count, or the graph's count before an addition.
+ * @param more - what the addition adds, or undefined for a new graph.
+ * @returns "12", or "20 + 5".
+ */
+function reading(now: number, more: number | undefined): string {
+    return more === undefined ? now.toLocaleString() : [now, more].map((n) => n.toLocaleString()).join(" + ");
+}
+
 /** The model strip's id, for Load's description. */
 const MODEL_STRIP_ID = "dp-model";
 
 /**
- * The model strip (section 2.10, item 2), read-only, from the report's counts. An addition gives
- * the graph it joins and the new file each their own counts, never the total under the file's name.
+ * The model strip (section 2.10, item 2), read-only, from the report's counts: stat rows, never a
+ * sentence. An addition gives the graph it joins and the new file each their own counts ("20 + 5"),
+ * never the total under the file's name.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.draft - The draft
@@ -996,22 +1010,24 @@ function ModelStrip({ page, draft, joins }: PartProps & { draft: LoadDraft; join
             ? report.counts.edges
             : null;
     const { nodes } = report.counts;
+    const added = joins === null ? null : { nodes: nodes - joins.nodes, edges: report.counts.edges - joins.edges };
     const text =
-        joins === null
+        joins === null || added === null
             ? modelWords(names, nodes, edges, page.choices.directed)
-            : addWords(
-                  joins.name,
-                  joins,
-                  names,
-                  { nodes: nodes - joins.nodes, edges: report.counts.edges - joins.edges },
-                  edges !== null,
-                  page.choices.directed,
-              );
+            : addWords(joins.name, joins, names, added, edges !== null, page.choices.directed);
+    const nodeCount = reading(joins?.nodes ?? nodes, added?.nodes);
+    const edgeCount = reading(joins?.edges ?? report.counts.edges, added?.edges);
+    const direction = edges === null || edges === 0 || page.choices.directed === "auto" ? null : page.choices.directed;
+    // The sentence is the accessible name only: Load's description and the footer region's name.
     return (
-        // Load's description too, so what the load makes is heard before it is pressed.
-        <Text size="sm" fw={600} data-testid="model-strip" id={MODEL_STRIP_ID}>
-            {text}
-        </Text>
+        <div className="dp-model" data-testid="model-counts">
+            <VisuallyHidden data-testid="model-strip" id={MODEL_STRIP_ID}>
+                {text}
+            </VisuallyHidden>
+            <DataRow stat name="Nodes" value={nodeCount} />
+            {edges === null ? null : <DataRow stat name="Edges" value={edgeCount} />}
+            {direction === null ? null : <DataRow stat name="Direction" value={direction ? "One way" : "Both ways"} />}
+        </div>
     );
 }
 
@@ -1068,30 +1084,50 @@ function TableView({ page, draft, table }: PartProps & { draft: LoadDraft; table
 }
 
 /**
- * The weight line (section 2.10, "The weight line in tier 1"): which column is the weight, a
- * fact; what a higher weight means is set in Load options.
+ * The Weight pick list (section 2.10, "The weight line in tier 1"): which column is the weight, or
+ * None (each edge counts 1); what a higher weight means is set in Load options.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.draft - The draft
  * @param props.table - The edge table
- * @returns The line
+ * @returns The pick list
  */
 function WeightLine({ page, draft, table }: PartProps & { draft: LoadDraft; table: DraftTable }): React.JSX.Element {
     const weight = weightHolder(draft, table, page.choices);
-    if (weight === undefined) {
-        // The design offers one number column as the weight ("value is a number: use it as the
-        // weight?"). Which column is a judgment the element makes, and it names none yet (#926).
-        return <Text size="sm">Weight: none (each edge counts 1)</Text>;
-    }
-    const auto = page.choices.tables[table.id]?.roles[weight] === undefined;
     const meaning = page.choices.tables[table.id]?.weightMeaning ?? null;
+    // Any number column can be the weight; the column holding it now is listed whatever its type.
+    const columns = table.columns.filter(
+        (column) => column.name === weight || column.type === "number" || column.type === "integer",
+    );
     return (
-        <Text size="sm">
-            Weight: {weightName(weight, meaning)}
-            {auto ? <span className="dp-auto">auto</span> : null}
-        </Text>
+        <Select
+            className="dp-role"
+            label="Weight"
+            value={weight ?? NO_WEIGHT}
+            data={[
+                { value: NO_WEIGHT, label: "None" },
+                ...columns.map((column) => ({
+                    value: column.name,
+                    label: column.name === weight ? weightName(column.name, meaning) : column.name,
+                })),
+            ]}
+            allowDeselect={false}
+            onChange={(value) => {
+                if (value === null || value === (weight ?? NO_WEIGHT)) {
+                    return;
+                }
+                page.setChoices(
+                    value === NO_WEIGHT
+                        ? setRole(draft, table, weight ?? "", "attribute", page.choices)
+                        : setRole(draft, table, value, "weight", page.choices),
+                );
+            }}
+        />
     );
 }
+
+/** The Weight pick list's value for no weight column (each edge counts 1). */
+const NO_WEIGHT = "(none)";
 
 /**
  * The edge table whose weight Higher means describes: the table on screen when it is an edge table
@@ -1582,49 +1618,25 @@ function MatchReport({ page }: PartProps): React.JSX.Element | null {
     if (report === null || draft === null) {
         return null;
     }
-    const tableOf = (kind: "nodes" | "edges"): DraftTable | undefined =>
-        draft.tables.find((table) => rowsAreOf(draft, table, page.choices) === kind);
     const show = (kind: "nodes" | "edges", filter: RowFilter): void => {
-        const table = tableOf(kind);
+        const table = tableOfKind(page, draft, kind);
         if (table !== undefined) {
             page.setTableId(table.id);
         }
         page.setFilter(filter);
     };
-    /**
-     * A count that shows its table's rows in the grid, or plain text when no table holds them.
-     * @param kind - Which table
-     * @param words - The count's words
-     * @returns The link or text
-     */
-    const rowsLink = (kind: "nodes" | "edges", words: string): React.ReactNode =>
-        tableOf(kind) === undefined ? (
-            words
-        ) : (
-            <Anchor
-                component="button"
-                size="sm"
-                onClick={() => {
-                    show(kind, "all");
-                }}
-            >
-                {words}
-            </Anchor>
-        );
     return (
         <section className="dp-report" aria-label="Match report">
-            {/* The nodes and edges made are plain text: the element cannot list them yet (#927). */}
-            <Text size="sm">
-                {/* A kind the load read none of is left out: "41 edge rows read", not "0 node rows and 41". */}
-                {report.counts.nodeRecords > 0 || report.counts.edgeRecords === 0
-                    ? rowsLink("nodes", plural(report.counts.nodeRecords, "node row"))
-                    : null}
-                {report.counts.nodeRecords > 0 && report.counts.edgeRecords > 0 ? " and " : null}
-                {report.counts.edgeRecords > 0
-                    ? rowsLink("edges", plural(report.counts.edgeRecords, "edge row"))
-                    : null}
-                {` read; the load makes ${plural(report.counts.nodes, "node")} and ${plural(report.counts.edges, "edge")}.`}
-            </Text>
+            {/* The rows read, as stat rows that show their table's rows; what the load makes is the
+                model strip's. A kind the load read none of is left out: 41 edge rows, not 0 node rows and 41. */}
+            <div className="dp-model">
+                {report.counts.nodeRecords > 0 || report.counts.edgeRecords === 0 ? (
+                    <RowsRead page={page} kind="nodes" count={report.counts.nodeRecords} onShow={show} />
+                ) : null}
+                {report.counts.edgeRecords > 0 ? (
+                    <RowsRead page={page} kind="edges" count={report.counts.edgeRecords} onShow={show} />
+                ) : null}
+            </div>
             <UnmatchedLine
                 page={page}
                 report={report}
@@ -1647,6 +1659,53 @@ function MatchReport({ page }: PartProps): React.JSX.Element | null {
                 </Text>
             ) : null}
         </section>
+    );
+}
+
+/**
+ * The table whose rows are of one kind, if any.
+ * @param page - The page state
+ * @param draft - The draft
+ * @param kind - Which kind
+ * @returns The table, or undefined
+ */
+function tableOfKind(page: LoadDraftState, draft: LoadDraft, kind: "nodes" | "edges"): DraftTable | undefined {
+    return draft.tables.find((table) => rowsAreOf(draft, table, page.choices) === kind);
+}
+
+/**
+ * One count of rows read, a stat row that shows its table's rows in the grid when a table holds them.
+ * @param props - Component props
+ * @param props.page - The page state
+ * @param props.kind - Which rows
+ * @param props.count - How many were read
+ * @param props.onShow - Shows a kind's rows in the grid
+ * @returns The row
+ */
+function RowsRead({
+    page,
+    kind,
+    count,
+    onShow,
+}: PartProps & {
+    kind: "nodes" | "edges";
+    count: number;
+    onShow: (kind: "nodes" | "edges", filter: RowFilter) => void;
+}): React.JSX.Element {
+    const held = page.draft !== null && tableOfKind(page, page.draft, kind) !== undefined;
+    return (
+        <DataRow
+            stat
+            name={kind === "nodes" ? "Node rows" : "Edge rows"}
+            value={count}
+            onClick={
+                held
+                    ? () => {
+                          onShow(kind, "all");
+                      }
+                    : undefined
+            }
+        />
     );
 }
 

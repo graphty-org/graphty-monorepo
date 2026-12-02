@@ -22,6 +22,7 @@ import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";
 import { repeatsWords } from "../words";
+import { assertNoLoadSentences, modelCount } from "./pageGroups";
 
 /**
  * The Load button's accessible description, read from its aria-describedby ids.
@@ -75,6 +76,14 @@ describe("Add a file whose edges the graph already holds", () => {
             openDataPage(store, { intent: "add", files: [new File(["source,target\nZed,Yan\n"], "others.csv")] });
         });
         await screen.findByTestId("model-strip", {});
+        // An addition's counts are the graph's and what the file adds ("20 + 0"), as stat rows, never
+        // a sentence and never the total under the file's name.
+        const graph = live.data.statistics();
+        await waitFor(() => {
+            assert.match(modelCount("Nodes"), new RegExp(`^${String(graph.nodeCount)} \\+ \\d+$`));
+        });
+        assert.match(modelCount("Edges"), new RegExp(`^${String(graph.edgeCount)} \\+ \\d+$`));
+        assertNoLoadSentences();
         assert.isNull(screen.queryByTestId("repeats"));
         assert.isNull(screen.queryByRole("button", { name: "Replace friends.csv" }));
         // What the load makes and the blocked reason, if any, describe Load: no warning.

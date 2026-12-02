@@ -157,7 +157,7 @@ describe("the Data page's other paths on the real element", () => {
                 .map((radio) => radio.labels?.[0]?.textContent);
             assert.deepEqual(checked, ["Farther"]);
         });
-        assert.isNotNull(screen.getByText("Weight: km (farther)", { exact: false }));
+        assert.equal(screen.getByRole<HTMLInputElement>("combobox", { name: "Weight" }).value, "km (farther)");
     });
 
     it("offers to replace a source with no name as the data", async () => {

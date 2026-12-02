@@ -51,8 +51,8 @@ withoutFeatures(["file-styles"]);
 /** The car kit's folder, as the file chooser reads it (relative to the graphty project). */
 const KIT_FOLDER = "src/workspace/style/__fixtures__/car-kit";
 
-/** cube.glb on disk, for a file dragged in from the desktop. */
-const CUBE_FILE = `${server.config.root}/${VARIANTS}/gltf-animated/cube.glb`;
+/** police.glb on disk, for a file dragged in from the desktop. */
+const POLICE_FILE = `${server.config.root}/${KIT_FOLDER}/police.glb`;
 
 /** A folder of two models, points.ply and damaged.ply (which graphty-element accepts but cannot draw). */
 const VARIANTS_FOLDER = "src/workspace/style/__fixtures__/variants";
@@ -740,8 +740,9 @@ describe("the Load custom model dialog, on the real element", () => {
         // A model file brought in from the desktop over the address row: the row says what a drop
         // does, and letting go there loads it.
         const body = within(dialog).getByTestId("custom-model");
-        assert.strictEqual(await dropOnFileRow(address, CUBE_FILE), "Drop to load model");
-        await previewOf(dialog, "cube");
+        assert.strictEqual(await dropOnFileRow(address, POLICE_FILE), "Drop to load model");
+        // police.glb is loaded: it asks for its picture.
+        await within(dialog).findByRole("group", { name: "colormap.png" });
         assert.isUndefined(body.dataset.over, "the dialog is no longer lit");
         assert.isNull(dialog.querySelector(".cm-file-drop-cue"), "the cue goes with the drag");
     });

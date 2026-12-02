@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 /**
- * A hub joined to a ring of leaves, every node labelled with a long pickable label, held by a fixed layout.
+ * A hub joined to a ring of leaves, every node labeled with a long pickable label, held by a fixed layout.
  * @param path - The render path.
  * @returns The element.
  */
@@ -62,7 +62,7 @@ async function mounted(path: RenderPath): Promise<Graphty> {
         Array.from({ length: leaves }, (_, i) => ({ src: "hub", dst: `leaf${String(i)}` })),
     );
     await element.session.styles.add({
-        name: "labelled",
+        name: "labeled",
         target: "node",
         selector: { match: "everything" },
         set: { "node.label": "a fairly long label text", "node.labelStyle": { pickable: true } },

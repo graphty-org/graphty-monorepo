@@ -245,7 +245,7 @@ import {
 import type { DraftMark, DraftMarks } from "./sources/steps/draft";
 import { matchCounts, matchValues } from "./sources/steps/match";
 import { RECORD_NAMES, RECORD_PATHS } from "./sources/steps/paths";
-import { spaceProfile, tableHandle } from "./sources/steps/profile";
+import { spaceProfile, tableHandle, typedByValue } from "./sources/steps/profile";
 import {
     applyEdit,
     buildOf,
@@ -415,6 +415,7 @@ import type {
     SourceStepRow,
     SourceTable,
     SourceTypeEntry,
+    SourceTypeName,
     StageOptions,
     TableMapping,
     TypeChangePreview,
@@ -4803,6 +4804,27 @@ export class SessionData implements SessionDataApi {
     async declareType(entry: SourceTypeEntry): Promise<void> {
         this.requireSteps("declareType");
         await this.stepsEdit(() => ({ kind: "declare-type", entry }));
+    }
+
+    /**
+     * One node type per distinct filled value of a column, as one undoable step.
+     * @param column - The column, by its working name.
+     * @param options - Which source; absent, every source whose node rows hold the column.
+     * @param options.source - The source.
+     * @returns The types named, in the order first read.
+     */
+    async typeByValue(
+        column: string,
+        options: { readonly source?: SourceKey } = {},
+    ): Promise<readonly SourceTypeName[]> {
+        this.requireSteps("typeByValue");
+        const { names } = typedByValue(this.stepsValue(), this.stepsCopies(), column, options.source);
+        await this.stepsEdit(() => {
+            const value = this.stepsValue();
+            const { types } = typedByValue(value, this.stepsCopies(), column, options.source);
+            return { kind: "set", value: { ...value, types } };
+        });
+        return names;
     }
 
     /**

@@ -403,7 +403,7 @@ export function useLoadDraft(
         }
         let stale = false;
         const only = filter === "all" ? {} : { only: filter, choices: loadChoices(draft, choices, mode, fileStyles) };
-        // "Show the 32 unmatched rows" shows all of them, not a sample (round 8).
+        // The match report's Unmatched rows shows all of them, not a sample (round 8).
         const limit = filter === "all" ? SAMPLE_ROWS : Infinity;
         draft.rows(tableId, { limit, ...only }).then(
             (page) => {

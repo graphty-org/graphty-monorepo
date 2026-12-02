@@ -1908,17 +1908,6 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         const names = namesNotBuiltIn(dialogParts(dialog));
         const worded = wordedButtons(dialogParts(dialog));
         assert.isNull(moreButton(dialog), 'the link dialog has no "..."');
-        // A color ramp's No value is the binding's own line (buttons are icons), and it writes the binding.
-        assert.isNull(within(dialog).queryByRole("button", { name: /^No value: / }), "no worded No value chit");
-        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: /^No value/ }));
-        await userEvent.click(page.getByRole("option", { name: "One value", exact: true }));
-        await waitFor(() => {
-            const bound = session.styles.get(nodes)?.encode?.["node.color"];
-            assert.isObject(
-                bound !== undefined && "missing" in bound ? bound.missing : undefined,
-                "One value is written",
-            );
-        });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isFalse(dialog.isConnected, "the link dialog closed");
@@ -1943,6 +1932,47 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             walked,
         );
         FOUND.set("node.fill:bound", walked);
+    });
+
+    it("node.fill bound to data: No value is an icon line, not a worded chit, and One value writes the binding", async () => {
+        const { session, nodes } = await openGraph();
+        // A number of the data that two nodes carry and the rest lack, so No value has something to do. (A run's
+        // result is not used: graphty-element refuses One value on it, "the result covers only part of the graph".)
+        await session.data.addNodes([
+            { id: "d", weight: 1 },
+            { id: "e", weight: 5 },
+        ]);
+        const tab = await openStyle("Key people");
+        const row = tab.querySelector<HTMLElement>('[data-thing="fill"]');
+        assert.isNotNull(row, "the fill row");
+        await userEvent.hover(page.elementLocator(tab).getByCss('[data-thing="fill"]'));
+        const settings = within(row).getByRole("button", { name: /^Node fill settings/ });
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node fill settings/ }));
+        const pop = page.elementLocator(await openedBy(settings));
+        const line = pop.getByCss('.ws-row:has([aria-label="Node color by attribute"])');
+        await userEvent.hover(line);
+        await userEvent.click(line.getByRole("button", { name: "Node color by attribute" }));
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: /^weight(,|$)/i }),
+        );
+        await userEvent.click(page.getByCss("[data-thing-popover] .ws-varied button"));
+        const dialog = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>('[role="group"][aria-label$=" binding"]');
+            assert.isNotNull(found, "the link dialog is open");
+            return found.closest<HTMLElement>("[data-popout-id]") ?? found;
+        });
+        assert.isNull(within(dialog).queryByRole("button", { name: /^No value: / }), "no worded No value chit");
+        const one = within(dialog).getByRole("radio", { name: "One value" });
+        await userEvent.click(page.elementLocator(dialog).getByCss(`label[for="${CSS.escape(one.id)}"]`));
+        await waitFor(() => {
+            const bound = session.styles.get(nodes)?.encode?.["node.color"];
+            assert.isObject(
+                bound !== undefined && "missing" in bound ? bound.missing : undefined,
+                "One value is written",
+            );
+        });
+        assert.deepEqual(wordedButtons(dialogParts(dialog)), [], "no button in the dialog shows words");
+        assert.isAtMost(componentsTall(dialog), 6, "the dialog stays 6 components tall with One value");
     });
 
     it("node.borderWidth bound: its link dialog stays 6 components tall with Clamp outliers on, One value and Fit to the data", async () => {

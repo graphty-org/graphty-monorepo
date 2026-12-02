@@ -4051,7 +4051,8 @@ export interface JoinChoices {
      * Reduce the rows of one key (for `"edges"`, of one source and target pair) to one value per
      * column instead of keeping one row: the reduction for each column named, written under the
      * column's name, or several, each written as `<column> (<reduction>)`. A column may be a key
-     * column (count the rows). A brought column named here takes its first value. When present,
+     * column (count the rows), always written as `<column> (<reduction>)`, since the key keeps its
+     * own name. A brought column named here takes its first value. When present,
      * `repeated` is ignored and every row of a key counts; for `"edges"`, one edge per pair.
      * @since 3.38.0
      */

@@ -11220,10 +11220,11 @@ export class Graph implements GraphContext {
      */
     #measuredNodes(nodeIds?: Iterable<string | number>): { nodes: Node[]; columns: ColumnFraming | undefined } {
         if (nodeIds === undefined) {
-            // first: a row shown again is drawn by a batch then, and framed by row
-            const unpainted = this.#unpaintedNodes();
+            // First: a row shown again is drawn by a batch then, and framed by row. Every `Node` it builds is among
+            // the built ones read after it, so they are not added again: each was measured twice.
+            this.#unpaintedNodes();
             return {
-                nodes: [...dataManagerInternals.builtNodes(this.dataManager), ...unpainted],
+                nodes: [...dataManagerInternals.builtNodes(this.dataManager)],
                 columns: this.updateManager.columnFraming(),
             };
         }

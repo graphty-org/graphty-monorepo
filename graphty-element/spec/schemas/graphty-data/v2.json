@@ -1165,6 +1165,10 @@
                 "annotations": {
                     "type": "object",
                     "description": "The annotations drawn beside the graph, as the session member kept them: { scale, annotations }."
+                },
+                "steps": {
+                    "type": "object",
+                    "description": "The sources and steps the file's sources member saved under the source-steps experiment (sources, types, joins, build, nodeIds, loads), as the file held them: put back over the graph on open, as a version 1 open puts them back."
                 }
             },
             "unevaluatedProperties": false

@@ -173,6 +173,28 @@ function isObject(value: unknown): value is JsonObject {
 }
 
 describe("a version 1 project file, migrated", () => {
+    it("validates for every file of the comparison corpus, a source-steps one with its steps read", () => {
+        const { files } = readJson("../test/session/document2/fixtures/version1-opens.json") as unknown as {
+            files: Record<string, { text: string }>;
+        };
+        for (const [name, { text }] of Object.entries(files)) {
+            const value = JSON.parse(text) as JsonObject & { members: JsonObject[] };
+            const data = value.members.find((member) => member.kind === "graphty-data")?.graph as
+                { nodes: JsonObject[]; links: JsonObject[] } | undefined;
+            const migrated = migrateDocument1(value, [], {
+                nodes: data?.nodes ?? [],
+                links: data?.links ?? [],
+                steps: true,
+            });
+            assert.isDefined(migrated, name);
+            const sections = Object.values((migrated as { sections: Record<string, JsonObject> }).sections);
+            assert.deepEqual(invalid(migrated), [], name);
+            for (const section of sections) {
+                assert.deepEqual(invalid(section), [], `${name}: ${String(section.kind)}`);
+            }
+        }
+    });
+
     it("reads a session layout named by its engine as the arrangement, the engine's own options in drawnBy", async () => {
         const session = await baseSession();
         const v1 = JSON.parse((await session.project.save({ format: 1 })).text) as JsonObject;

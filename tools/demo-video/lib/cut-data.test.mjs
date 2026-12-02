@@ -3,10 +3,17 @@
 // use cases to sit in the examples, not front and center. So the chapters stay about features, and these
 // tests pin that the clips under them still open the use-case data, so a re-cut cannot quietly drop it.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { pathToFileURL } from "node:url";
+
+// a clip's setup may write what it keeps (ch9 saves its video) under OUT: keep that in this test's own
+// folder, never the main checkout's shared tmp/demo-video (env.mjs reads DEMO_VIDEO_OUT when it loads)
+const out = mkdtempSync(join(tmpdir(), "demo-cut-data-"));
+process.env.DEMO_VIDEO_OUT = out;
+after(() => rmSync(out, { recursive: true, force: true }));
 
 const ROOT = join(import.meta.dirname, "..");
 const main = JSON.parse(readFileSync(join(ROOT, "cuts/main-chapters.json"), "utf8"));

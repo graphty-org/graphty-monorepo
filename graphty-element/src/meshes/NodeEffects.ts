@@ -16,7 +16,7 @@ import { GraphtyLogger, type Logger } from "../logging";
 import { DEFAULT_GLOW_COLOR, DEFAULT_OUTLINE_COLOR } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { readColor } from "./readColor";
-import { convexHull, offsetOutline, type Point2, signedArea } from "./shapeOutlines";
+import { convexHull, growOutline, type Point2, signedArea } from "./shapeOutlines";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "effects"]);
 
@@ -733,7 +733,7 @@ export class NodeEffects {
             return { local: shape.points, notched: false };
         }
         const notched = convexHull(shape.front).length < shape.front.length;
-        const front = border > 0 ? offsetOutline(shape.front, border) : shape.front;
+        const front = border > 0 ? growOutline(shape.front, border) : shape.front;
         if (notched) {
             // the face whose depth runs toward the camera along the mesh's own z
             const near = m.m[8] * toCamera.x + m.m[9] * toCamera.y + m.m[10] * toCamera.z >= 0 ? 1 : 0;

@@ -1756,6 +1756,22 @@ describe("the Load custom model dialog, on the real element", () => {
         });
     });
 
+    it("takes a typed address back on Escape and stays open; the next Escape closes it", async () => {
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Model address" });
+        await userEvent.click(page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }));
+        await userEvent.keyboard("https://models.example.com/x.glb{Escape}");
+        await waitFor(() => {
+            assert.equal(field.value, "", "the typing went back");
+        });
+        assert.isTrue(dialog.isConnected, "the dialog is still open");
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isFalse(dialog.isConnected, "the empty field leaves Escape to the dialog");
+        });
+    });
+
     it("takes one part handed over back out with the x on its line, set up before Add", async () => {
         const { tab } = await openShapes();
         const dialog = await openCustom(tab);

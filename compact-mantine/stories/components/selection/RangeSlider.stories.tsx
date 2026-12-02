@@ -1,12 +1,13 @@
-import { Box, RangeSlider } from "@mantine/core";
+import { Box } from "@mantine/core";
 import type { Meta, StoryObj } from "@storybook/react";
 
+import { RangeSlider } from "../../../src";
 import { expectStatesApply } from "../../helpers/assert-states";
 import { BOTH_SCHEMES } from "../../helpers/schemes";
 import { focusMarked, StateGrid } from "../../helpers/selection-states";
 
 /**
- * Mantine's `RangeSlider`, themed on the same small plain slider look as `Slider`: an 8px track,
+ * This package's `RangeSlider`, drawn with the same small plain slider look as `Slider`: an 8px track,
  * a brand bar between the thumbs, and two 12px white thumbs. Every prop is Mantine's: see
  * [RangeSlider on mantine.dev](https://mantine.dev/core/slider/) (Slider and RangeSlider share one
  * page).
@@ -14,7 +15,7 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  * ## Usage
  *
  * ```tsx
- * import { RangeSlider } from "@mantine/core";
+ * import { RangeSlider } from "@graphty/compact-mantine";
  *
  * <RangeSlider value={range} onChange={setRange} minRange={10} thumbFromLabel="Minimum" thumbToLabel="Maximum" />
  * ```
@@ -31,7 +32,7 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  * | Mark labels | 9/14 |
  */
 const meta: Meta<typeof RangeSlider> = {
-    title: "Themed Mantine/Selection/RangeSlider",
+    title: "Components/Selection/RangeSlider",
     component: RangeSlider,
     tags: ["autodocs"],
     decorators: [

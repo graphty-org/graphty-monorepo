@@ -5,7 +5,7 @@ import { ScrollArea } from "../../../src";
 import { BOTH_SCHEMES } from "../../helpers/schemes";
 
 /**
- * Mantine's `ScrollArea`, themed as Figma's overlay scrollbar: a thin pill over the edge that
+ * This package's `ScrollArea`, drawn as Figma's overlay scrollbar: a thin pill over the edge that
  * shows only while the pointer is over the scroller and disappears at once when it leaves.
  * Every prop is Mantine's, plus `focusableViewport` on this package's `ScrollArea`: see
  * [ScrollArea on mantine.dev](https://mantine.dev/core/scroll-area/).
@@ -33,7 +33,7 @@ import { BOTH_SCHEMES } from "../../helpers/schemes";
  * | Thumb | 6px wide, the visible pill 4px shorter than the thumb, radius 6px, `--cm-scrollbar` |
  */
 const meta: Meta<typeof ScrollArea> = {
-    title: "Themed Mantine/Surfaces/ScrollArea",
+    title: "Components/Panels and rows/ScrollArea",
     component: ScrollArea,
     tags: ["autodocs"],
     parameters: { layout: "padded" },

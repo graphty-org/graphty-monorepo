@@ -25,14 +25,18 @@ They sit on the same 32px panel row and 24px trailing slot as every other row in
   settings appear only while it is on.
 - **[AlignmentMatrix](?path=/docs/components-selection-alignmentmatrix--docs)** -- one of nine
   positions in two dimensions, top left to bottom right.
+- **[SegmentedControl](?path=/docs/components-selection-segmentedcontrol--docs)** -- one of two to
+  six options worth seeing at once, best when each can be drawn (alignment, a view mode).
+- **[Slider](?path=/docs/components-selection-slider--docs)** and
+  **[RangeSlider](?path=/docs/components-selection-rangeslider--docs)** -- a value, or a pair of
+  values, picked by dragging along a track.
+
+A SegmentedControl in a panel row puts a picture in each segment, its word in `VisuallyHidden` and
+a `TrailingSlot` at the end: see
+[PicturesInAPanelRow](?path=/story/components-selection-segmentedcontrol--pictures-in-a-panel-row).
 
 The nearest alternatives outside this group:
 
-- **Two to six mutually exclusive options that can be drawn** (text alignment, a view mode) -- the
-  themed Mantine `SegmentedControl`. See
-  [Themed Mantine / Selection / SegmentedControl, PicturesInAPanelRow](?path=/story/themed-mantine-selection-segmentedcontrol--pictures-in-a-panel-row)
-  for the panel row recipe: pictures in the segments, the words in `VisuallyHidden`, a
-  `TrailingSlot` at the end.
 - **One of a long or undrawable list** -- a `Select` (Components / Inputs).
 - **A value with a unit** -- a `PanelField` (Components / Inputs).
 - **A lone boolean that qualifies another row** -- a Mantine `Checkbox` in that row's

@@ -31,7 +31,7 @@ Yes or no, and one of a few. [Overview](https://graphty.app/storybook/compact-ma
 
 Two to six options whose difference can be drawn are this package's `SegmentedControl` with a
 glyph and a visually hidden word in each segment; its
-[Storybook page](https://graphty.app/storybook/compact-mantine/?path=/docs/themed-mantine-selection-segmentedcontrol--docs) shows the recipe in a panel
+[Storybook page](https://graphty.app/storybook/compact-mantine/?path=/docs/components-selection-segmentedcontrol--docs) shows the recipe in a panel
 row. (`IconGroupRow` did this until 0.9.)
 
 ## Actions

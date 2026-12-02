@@ -1,18 +1,18 @@
-import { SegmentedControl, VisuallyHidden } from "@mantine/core";
+import { VisuallyHidden } from "@mantine/core";
 import type { Meta, StoryObj } from "@storybook/react";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import { AdvancedButton, ControlSection, PANEL_GRID, TrailingSlot, UiGlyph } from "../../../src";
+import { AdvancedButton, ControlSection, PANEL_GRID, SegmentedControl, TrailingSlot, UiGlyph } from "../../../src";
 import { expectStatesApply } from "../../helpers/assert-states";
 import { BOTH_SCHEMES } from "../../helpers/schemes";
 import { focusMarked, StateGrid } from "../../helpers/selection-states";
 import { StoryPanel } from "../../helpers/story-panel";
 
 /**
- * Mantine's `SegmentedControl`, themed as Figma's segmented controls: the panel track (the
+ * This package's `SegmentedControl`, drawn as Figma's segmented controls: the panel track (the
  * default), the toolbar mode switch (`variant="toolbar"`, a raised thumb) and the loose paint-type
- * row (`variant="loose"`). Every prop is Mantine's: see
+ * row (`variant="loose"`). Every prop is Mantine's, and an `Input.Wrapper` or `label` names it: see
  * [SegmentedControl on mantine.dev](https://mantine.dev/core/segmented-control/).
  *
  * ## When to use it
@@ -28,8 +28,8 @@ import { StoryPanel } from "../../helpers/story-panel";
  * ## Usage
  *
  * ```tsx
- * import { SegmentedControl, VisuallyHidden } from "@mantine/core";
- * import { UiGlyph } from "@graphty/compact-mantine";
+ * import { VisuallyHidden } from "@mantine/core";
+ * import { SegmentedControl, UiGlyph } from "@graphty/compact-mantine";
  *
  * <SegmentedControl
  *     aria-label="Text alignment"
@@ -60,7 +60,7 @@ import { StoryPanel } from "../../helpers/story-panel";
  * | Loose | 24 x 24 options 4px apart, no track |
  */
 const meta: Meta<typeof SegmentedControl> = {
-    title: "Themed Mantine/Selection/SegmentedControl",
+    title: "Components/Selection/SegmentedControl",
     component: SegmentedControl,
     tags: ["autodocs"],
 };

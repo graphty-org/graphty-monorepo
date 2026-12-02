@@ -1,13 +1,14 @@
-import { Box, Slider } from "@mantine/core";
+import { Box } from "@mantine/core";
 import type { Meta, StoryObj } from "@storybook/react";
 
+import { Slider } from "../../../src";
 import { expectStatesApply } from "../../helpers/assert-states";
 import { BOTH_SCHEMES } from "../../helpers/schemes";
 import { focusMarked, StateGrid } from "../../helpers/selection-states";
 
 /**
- * Mantine's `Slider`, themed as Figma's small plain slider: an 8px track, a brand bar and a 12px
- * white thumb. Every prop is Mantine's: see [Slider on mantine.dev](https://mantine.dev/core/slider/).
+ * This package's `Slider`, drawn as Figma's small plain slider: an 8px track, a brand bar and a 12px
+ * white thumb. Every prop is Mantine's, and it keeps `thumbProps`' `aria-valuetext` and the step's precision: see [Slider on mantine.dev](https://mantine.dev/core/slider/).
  *
  * For a pair of values use `RangeSlider`. For a number the reader types or scrubs in a panel row,
  * use `PanelField kind="number"` (Components/Inputs). Color sliders (hue, alpha) are part of
@@ -16,7 +17,7 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  * ## Usage
  *
  * ```tsx
- * import { Slider } from "@mantine/core";
+ * import { Slider } from "@graphty/compact-mantine";
  *
  * <Slider aria-label="Opacity" value={opacity} onChange={setOpacity} />
  * ```
@@ -36,7 +37,7 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  * | Mark labels | 9/14 |
  */
 const meta: Meta<typeof Slider> = {
-    title: "Themed Mantine/Selection/Slider",
+    title: "Components/Selection/Slider",
     component: Slider,
     tags: ["autodocs"],
     decorators: [

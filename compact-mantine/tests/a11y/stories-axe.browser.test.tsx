@@ -7,12 +7,12 @@ import * as DataRow from "../../stories/components/data/DataRow.stories";
 import * as ProseBlock from "../../stories/components/data/ProseBlock.stories";
 import * as Menu from "../../stories/components/overlays/Menu.stories";
 import * as Modal from "../../stories/components/overlays/Modal.stories";
+import * as Slider from "../../stories/components/selection/Slider.stories";
 import * as QuickActions from "../../stories/components/shell/QuickActions.stories";
 import * as Toolbar from "../../stories/components/shell/Toolbar.stories";
 import * as Progress from "../../stories/mantine/feedback/Progress.stories";
 import * as Pagination from "../../stories/mantine/navigation/Pagination.stories";
 import * as Tabs from "../../stories/mantine/navigation/Tabs.stories";
-import * as Slider from "../../stories/mantine/selection/Slider.stories";
 import { axeFindings, OFF_BY_DESIGN } from "./axe";
 
 /**

@@ -105,6 +105,9 @@ Rules the sidebar keeps:
   the Themed Mantine section does not repeat it: Select (StyleSelect), Menu (ContextMenu,
   MenuCheckItem), Tooltip (TooltipShortcut), Modal (ModalFooter), Popover and HoverCard (the
   light popover surface shared with Popout, on the Popout page).
+  The same holds where compact-mantine exports a drop-in for a stock component (SegmentedControl,
+  Slider, RangeSlider, ScrollArea): the page is in Components, imports this package's export, and
+  lint fails a story anywhere that imports the stock one.
 - **Every Components group opens with an Overview page**: two short paragraphs and a
   "reach for X when" list, including the nearest alternative outside the group.
 - **Play-only twins stay but are hidden.** The Popout stories come in pairs (`Basic` and
@@ -420,25 +423,25 @@ Rules:
   section number, as the existing JSDoc comments do.
 - The "When to use it" pairs every page must answer:
 
-| Page                              | Nearest alternative it must name                                                                          |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| SearchInput                       | Mantine TextInput (search adds the glyph, clear button and Escape-to-clear)                               |
-| ComboInput                        | Select (fixed choices) and Autocomplete (free text with suggestions)                                      |
-| Select                            | StyleSelect on the same page (undefined means "inherit the default") and ComboInput                       |
-| StyleNumberInput                  | PanelField `kind="number"` (the panel field) and Mantine NumberInput (a form)                             |
-| PanelField                        | FieldRow (lays out one or two PanelFields)                                                                |
-| ContextMenu (Menu page)           | Mantine Menu (opened from a button rather than a right-click)                                             |
-| Tooltip                           | InfoCircle (an explanation the reader asks for, which stays open)                                         |
-| Popout                            | Mantine Popover (one-off, not draggable, no nesting)                                                      |
-| Tree                              | DataRow (a reading, not an object the reader selects, renames or moves) and PageList (flat, no nesting)   |
-| DataRow                           | Tree / PageList / ResultRow (lists of objects) and DataTable (columns, thousands of rows)                 |
-| ToggleRow                         | ToggleWithContent (a yes/no that brings its own settings) and the trailing-slot checkbox (a lone boolean) |
-| SegmentedControl (Themed Mantine) | the replacement for IconGroupRow: pictures in segments, section 4.2                                       |
-| CompactColorInput                 | ColorPickerPanel (the picker on its own, for a surface of your own)                                       |
-| GradientEditor                    | ColorPickerPanel's `gradient` slot, which hosts it                                                        |
-| ToggleIconButton                  | Mantine ActionIcon (an action, not an on/off state)                                                       |
-| SplitButton                       | Mantine Menu on a Button (no default action)                                                              |
-| ControlSection                    | ControlGroup (never folds) and ControlSubGroup (quieter, nested)                                          |
+| Page                          | Nearest alternative it must name                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| SearchInput                   | Mantine TextInput (search adds the glyph, clear button and Escape-to-clear)                               |
+| ComboInput                    | Select (fixed choices) and Autocomplete (free text with suggestions)                                      |
+| Select                        | StyleSelect on the same page (undefined means "inherit the default") and ComboInput                       |
+| StyleNumberInput              | PanelField `kind="number"` (the panel field) and Mantine NumberInput (a form)                             |
+| PanelField                    | FieldRow (lays out one or two PanelFields)                                                                |
+| ContextMenu (Menu page)       | Mantine Menu (opened from a button rather than a right-click)                                             |
+| Tooltip                       | InfoCircle (an explanation the reader asks for, which stays open)                                         |
+| Popout                        | Mantine Popover (one-off, not draggable, no nesting)                                                      |
+| Tree                          | DataRow (a reading, not an object the reader selects, renames or moves) and PageList (flat, no nesting)   |
+| DataRow                       | Tree / PageList / ResultRow (lists of objects) and DataTable (columns, thousands of rows)                 |
+| ToggleRow                     | ToggleWithContent (a yes/no that brings its own settings) and the trailing-slot checkbox (a lone boolean) |
+| SegmentedControl (Components) | the replacement for IconGroupRow: pictures in segments, section 4.2                                       |
+| CompactColorInput             | ColorPickerPanel (the picker on its own, for a surface of your own)                                       |
+| GradientEditor                | ColorPickerPanel's `gradient` slot, which hosts it                                                        |
+| ToggleIconButton              | Mantine ActionIcon (an action, not an on/off state)                                                       |
+| SplitButton                   | Mantine Menu on a Button (no default action)                                                              |
+| ControlSection                | ControlGroup (never folds) and ControlSubGroup (quieter, nested)                                          |
 
 Themed Mantine pages use the same template with shorter text: one line saying what the theme
 changes, a link to the component's mantine.dev page for its props, Default, States, and the

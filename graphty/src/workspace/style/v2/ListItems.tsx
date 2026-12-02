@@ -1,10 +1,11 @@
 /**
- * A parallel color list's lines (stripes design 3.1): one item's line (grip, chip, share or value, link, "-"), a bound
+ * A parallel color list's lines (stripes design 3.1): one item's line (grip, chip, link, "-"), its Share or Value and
+ * Opacity lines (each with its own link and "-"), a bound
  * item's or a whole list's sub-line, and the legend's Equal shares and Reverse order buttons. `colorItems.tsx`
  * arranges them.
  */
 
-import { CompactColorInput, ControlGroup, ScrollArea } from "@graphty/compact-mantine";
+import { CompactColorInput, ScrollArea } from "@graphty/compact-mantine";
 import { type Channel, listItemAddress, listShares, setListShare } from "@graphty/graphty-element/catalog";
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
@@ -78,7 +79,72 @@ export function BoundLine({
 }
 
 /**
- * One item's line: grip, chip, share or value, link and "-"; Alt+Up and Alt+Down move it.
+ * A list's items with one replaced, padded to reach it.
+ * @param items - the items, an unset one "".
+ * @param at - the item.
+ * @param item - its new text.
+ * @param pad - what fills the places before it.
+ * @returns the items.
+ */
+function withItem(items: readonly string[], at: number, item: string, pad: string): string[] {
+    const next = [...items];
+    while (next.length <= at) {
+        next.push(pad);
+    }
+    next[at] = item;
+    return next;
+}
+
+/**
+ * Whether this layer holds an item's value: in its own list, or by the item's own address over a list beneath.
+ * @param state - the lists.
+ * @param part - the list.
+ * @param at - the item.
+ * @returns whether it does.
+ */
+function itemSet(state: ListState, part: Part, at: number): boolean {
+    return state.own
+        ? (part.items[at] ?? "") !== ""
+        : lineIn(state.ctx, listItemAddress(part.channel, at))?.value !== undefined;
+}
+
+/**
+ * Unsets one item's value of a number list (its share, value or opacity), leaving its color and the other items.
+ * @param state - the lists.
+ * @param part - the list.
+ * @param at - the item.
+ */
+function unsetItem(state: ListState, part: Part, at: number): void {
+    writeNumber(state, part, at, undefined, "");
+}
+
+/**
+ * Writes one item's value of a number list, or unsets it (undefined): in this layer's own list, or by the item's
+ * address over a list the layers beneath draw.
+ * @param state - the lists.
+ * @param part - the list.
+ * @param at - the item.
+ * @param item - the value, or undefined to unset it.
+ * @param pad - what fills the places before it in a list too short to reach it.
+ */
+function writeNumber(state: ListState, part: Part, at: number, item: string | undefined, pad: string): void {
+    const { ctx } = state;
+    if (!state.own) {
+        const address = listItemAddress(part.channel, at);
+        (item === undefined ? unsetIn(ctx, [address]) : writeIn(ctx, address, { value: item })).catch(state.fail);
+        return;
+    }
+    const items = withItem(part.items, at, item ?? "", pad);
+    if (items.every((each) => each === "")) {
+        unsetIn(ctx, [part.channel]).catch(state.fail);
+        return;
+    }
+    writeAll(state, state.colors.items, { [part.channel]: items });
+}
+
+/**
+ * One item's lines: grip, chip, link and "-", then its Share or Value and its Opacity, each a line with its own link and
+ * "-"; Alt+Up and Alt+Down move it.
  * @param props - Component props
  * @param props.state - the lists
  * @param props.at - the item
@@ -136,12 +202,13 @@ export function ItemLine({
     const writeItem = (channel: Channel, item: string): void => {
         writeIn(ctx, listItemAddress(channel, at), { value: item }).catch(state.fail);
     };
-    const pickPaint = (next: string | undefined, percent: number | undefined): void => {
+    // The chip writes the color alone, keeping the opacity the item draws at (a color's own alpha folded into it).
+    const pickPaint = (next: string | undefined): void => {
         if (next === undefined) {
             return;
         }
         const written =
-            opacity === undefined || opacity.bound ? { color: next, opacity: 1 } : writtenPaint(next, percent ?? 100);
+            opacity === undefined || opacity.bound ? { color: next, opacity: 1 } : writtenPaint(next, paint.percent);
         const opacityText = String(written.opacity);
         if (!own) {
             writeItem(colors.channel, written.color);
@@ -153,39 +220,14 @@ export function ItemLine({
         const nextColors = colors.items.map((each, index) => (index === at ? written.color : each));
         const numbers: Partial<Record<Channel, string[]>> = {};
         if (opacity !== undefined && !opacity.bound && Math.abs(written.opacity - opacityAt) > 1e-6) {
-            const items = [...opacity.items];
-            while (items.length <= at) {
-                items.push("");
-            }
-            items[at] = opacityText;
-            numbers[opacity.channel] = items;
+            numbers[opacity.channel] = withItem(opacity.items, at, opacityText, "");
         }
         writeAll(state, nextColors, numbers);
     };
-    // Each value of the line its link binds: Color, Share, Opacity (or a chart's Value), "Which value" choosing.
-    const targets = [
-        {
-            name: "Color",
-            descriptor: { ...colors.descriptor, accepts: "color" as const },
-            to: listItemAddress(colors.channel, at),
-        },
-        ...[share, value, opacity].flatMap((part) =>
-            part === undefined || part.bound
-                ? []
-                : [
-                      {
-                          name: part.name,
-                          descriptor: itemDescriptor(part.descriptor),
-                          to: listItemAddress(part.channel, at),
-                      },
-                  ],
-        ),
-    ];
-    const number = share ?? value;
-    let numberControl: React.ReactNode = null;
+    let shareControl: React.ReactNode = null;
     if (share !== undefined && !share.bound) {
         const sizes = share.items.map((item) => (item === "" ? "auto" : item)).join(" ");
-        numberControl = (
+        shareControl = (
             <div className="ws-share" style={{ flex: 1, minWidth: 0 }}>
                 <NumberLine
                     descriptor={itemDescriptor(share.descriptor)}
@@ -202,23 +244,25 @@ export function ItemLine({
                         );
                     }}
                     onWrite={(next) => {
+                        if (next === undefined) {
+                            unsetItem(state, share, at);
+                            return;
+                        }
                         // The edited share as typed, the others giving way (graphty-element's `setListShare`).
                         const text = setListShare(share.channel, sizes, count, at, next);
                         const items = text === "" ? [] : text.split(" ").map((item) => (item === "auto" ? "" : item));
-                        if (!own || items.length === 0) {
-                            writeAll(state, colors.items, { [share.channel]: items });
-                            if (items.length === 0) {
-                                unsetIn(ctx, [share.channel]).catch(state.fail);
-                            }
-                            return;
-                        }
                         writeAll(state, colors.items, { [share.channel]: items });
+                        if (items.length === 0) {
+                            unsetIn(ctx, [share.channel]).catch(state.fail);
+                        }
                     }}
                 />
             </div>
         );
-    } else if (value !== undefined && !value.bound) {
-        numberControl = (
+    }
+    let valueControl: React.ReactNode = null;
+    if (value !== undefined && !value.bound) {
+        valueControl = (
             <div style={{ flex: 1, minWidth: 0 }}>
                 <NumberLine
                     descriptor={itemDescriptor(value.descriptor)}
@@ -226,21 +270,73 @@ export function ItemLine({
                     slider={false}
                     value={value.items[at] === "" ? 1 : Number(value.items[at])}
                     onWrite={(next) => {
-                        const items = [...value.items];
-                        while (items.length <= at) {
-                            items.push("1");
-                        }
-                        items[at] = String(next ?? 1);
-                        if (own) {
-                            writeAll(state, colors.items, { [value.channel]: items });
-                        } else {
-                            writeItem(value.channel, items[at]);
-                        }
+                        writeNumber(state, value, at, next === undefined ? undefined : String(next), "1");
                     }}
                 />
             </div>
         );
     }
+    let opacityControl: React.ReactNode = null;
+    if (opacity !== undefined && !opacity.bound) {
+        opacityControl = (
+            <div className="ws-share" style={{ flex: 1, minWidth: 0 }}>
+                <NumberLine
+                    descriptor={itemDescriptor(opacity.descriptor)}
+                    label={`${name} opacity`}
+                    percent
+                    plain
+                    value={opacityAt}
+                    onWrite={(next) => {
+                        writeNumber(state, opacity, at, next === undefined ? undefined : String(next), "");
+                    }}
+                />
+            </div>
+        );
+    }
+    // Each value an item holds inherits apart, so each is a line of its own with its own link and "-" (owner,
+    // 2026-11-28: "color and opacity must be on separate lines with separate `-`"): the color line is the item, its
+    // "-" removes the item; a Share, Value or Opacity line's "-" unsets that value alone.
+    const numberLines = (
+        [
+            [share, shareControl],
+            [value, valueControl],
+            [opacity, opacityControl],
+        ] as const
+    ).flatMap(([part, control]) => {
+        if (part === undefined || control === null) {
+            return [];
+        }
+        const set = itemSet(state, part, at);
+        const what = part.name.toLowerCase();
+        return [
+            <LineFrame
+                key={part.channel}
+                line={`${part.channel}:${String(at)}`}
+                name={part.name}
+                set={set}
+                rule="R15"
+                under
+                control={control}
+                modifier={
+                    <ByDataLink
+                        ctx={ctx}
+                        targets={[
+                            {
+                                name: part.name,
+                                descriptor: itemDescriptor(part.descriptor),
+                                to: listItemAddress(part.channel, at),
+                            },
+                        ]}
+                        label={`${name} ${what} by attribute`}
+                    />
+                }
+                removeName={set ? `Remove ${name.toLowerCase()} ${what}` : undefined}
+                onRemove={() => {
+                    unsetItem(state, part, at);
+                }}
+            />,
+        ];
+    });
     return (
         // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- catches Alt+ArrowUp/Down bubbling from the line's own controls to move the item
         <div
@@ -274,19 +370,27 @@ export function ItemLine({
                                 aria-label={`${name} color`}
                                 color={paint.color}
                                 defaultColor={paint.color}
-                                opacity={opacity === undefined || opacity.bound ? undefined : paint.percent}
-                                showOpacity={opacity !== undefined && !opacity.bound}
+                                showOpacity={false}
                                 showReset={false}
                                 swatches={ctx.documentColors}
-                                allowHexAlpha
                                 onChange={pickPaint}
                             />
                         )}
-                        {number === undefined ? null : numberControl}
                     </Group>
                 }
-                // One link for the line's values (Color, Share, Opacity): named for the item, not its color.
-                modifier={<ByDataLink ctx={ctx} targets={targets} label={`${name} by attribute`} />}
+                modifier={
+                    <ByDataLink
+                        ctx={ctx}
+                        targets={[
+                            {
+                                name: "Color",
+                                descriptor: { ...colors.descriptor, accepts: "color" as const },
+                                to: listItemAddress(colors.channel, at),
+                            },
+                        ]}
+                        label={`${name} color by attribute`}
+                    />
+                }
                 removeName={`Remove ${name.toLowerCase()}`}
                 onRemove={() => {
                     if (count <= 1) {
@@ -303,6 +407,7 @@ export function ItemLine({
                     );
                 }}
             />
+            {numberLines}
             {[colors, share, opacity, value].map((part) =>
                 part === undefined ? null : <BoundLine key={part.channel} state={state} part={part} at={at} />,
             )}
@@ -378,8 +483,12 @@ export function ListTools({ state }: Readonly<{ state: ListState }>): React.JSX.
     );
 }
 
-/** How tall the scroll region is: four rows of a line's height (stripes design 3.1, item 6). */
-const REGION = 4 * 28;
+/**
+ * How tall the scroll region is: two whole items, each a color line (28 px) and its Share and Opacity lines, whose
+ * names sit above them (44 px each) (stripes design 3.1, item 6, held four one-line items before each value got its
+ * own line).
+ */
+const REGION = 2 * (28 + 44 + 44);
 
 /**
  * The legend and the scroll region of a list's lines. A share being dragged shows its value, and the shares
@@ -389,7 +498,7 @@ const REGION = 4 * 28;
  * @returns The lines
  */
 export function ColorLines({ state }: Readonly<{ state: ListState }>): React.JSX.Element {
-    const { colors, share, value } = state;
+    const { colors } = state;
     // on reload: fresh: pointer: a drag's preview
     const [preview, setPreview] = useState<readonly number[] | null>(null);
     // A drag's write landed (or the list changed under it): the lines show what draws again.
@@ -397,12 +506,11 @@ export function ColorLines({ state }: Readonly<{ state: ListState }>): React.JSX
     useEffect(() => {
         setPreview(null);
     }, [drawn]);
-    const number = share ?? value;
-    const wholeBound = [colors, share, state.opacity, value].flatMap((part) =>
+    const wholeBound = [colors, state.share, state.opacity, state.value].flatMap((part) =>
         part?.bound === true ? [<BoundLine key={part.channel} state={state} part={part} at={undefined} />] : [],
     );
     const shown = preview === null ? state : { ...state, shares: preview };
-    const region = (
+    return (
         // Its scrollbar takes its own room beside the lines, never over a "-"; it never scrolls sideways.
         <ScrollArea.Autosize
             mah={REGION}
@@ -427,11 +535,5 @@ export function ColorLines({ state }: Readonly<{ state: ListState }>): React.JSX
                       ))}
             </div>
         </ScrollArea.Autosize>
-    );
-    // compact-mantine's legend names the lines' two inputs, chip then number; none when only chips are left.
-    return colors.bound || number === undefined || number.bound ? (
-        region
-    ) : (
-        <ControlGroup label={`Color / ${number.name}`}>{region}</ControlGroup>
     );
 }

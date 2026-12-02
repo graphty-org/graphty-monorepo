@@ -899,8 +899,14 @@ function wordedButtons(lines: readonly HTMLElement[]): string[] {
  */
 function colorWithOpacity(lines: readonly HTMLElement[]): string[] {
     return lines.flatMap((line) =>
-        // Drawn or not: a field too narrow for the box still carries the opacity in its picker.
-        line.querySelector(".cm-paint-opacity") === null ? [] : [nameOf(line)],
+        // Drawn or not: a field too narrow for the box still carries the opacity in its picker. A color beside a
+        // number of its own (a stripe's or slice's chip with its share, a chart value's with its value) is the same
+        // fault: two values a layer sets apart, under one "-".
+        line.querySelector(".cm-paint-opacity") === null &&
+        (own(line, ".cm-paint-chip, .cm-paint-field").length === 0 ||
+            own(line, 'input[inputmode="decimal"], input[role="spinbutton"]').length === 0)
+            ? []
+            : [nameOf(line)],
     );
 }
 
@@ -2897,6 +2903,53 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
             }
             await closeAll();
             assert.deepEqual(found, [], `\n${found.join("\n")}`);
+        });
+    }
+});
+
+/** The list things whose items carry a number and an opacity of their own, each with values set on every item. */
+const LIST_WALKS = [
+    {
+        thing: "stripes",
+        list: "Stripes",
+        set: { "node.stripeColors": "#E69F00 #56B4E9", "node.stripeSizes": "0.7 0.3", "node.stripeOpacities": "0.5 1" },
+    },
+    {
+        thing: "pie",
+        list: "Slices",
+        set: { "node.pieColors": "#E69F00 #56B4E9", "node.pieSizes": "0.7 0.3", "node.pieOpacities": "0.5 1" },
+    },
+    { thing: "chart", list: "Values", set: { "node.chartColors": "#E69F00 #56B4E9", "node.chartValues": "3 5" } },
+] as const;
+
+describe("Style panel v2's input rules on list pop-overs (owner, 2026-11-28)", () => {
+    withFeatures(["file-styles", "style-panel-v2"]);
+
+    for (const walk of LIST_WALKS) {
+        it(`node.${walk.thing}: each item's color, number and opacity are lines of their own, each with its "-"`, async () => {
+            const { session, nodes } = await openGraph();
+            await session.styles.update(nodes, { set: { ...session.styles.get(nodes)?.set, ...walk.set } });
+            await session.styles.settled();
+            const tab = await openStyle("Key people");
+            await showKind("node");
+            const row = await waitFor(() => {
+                const found = tab.querySelector<HTMLElement>(`[data-thing="${walk.thing}"]`);
+                assert.isNotNull(found, `the ${walk.thing} row`);
+                return found;
+            });
+            const name = new RegExp(`^Node ${walk.thing} settings`);
+            const settings = within(row).getByRole("button", { name });
+            await userEvent.hover(page.elementLocator(row).getByRole("button", { name }));
+            await userEvent.click(page.elementLocator(row).getByRole("button", { name }));
+            await openedBy(settings);
+            await userEvent.click(
+                page.getByRole("button", { name: new RegExp(`^Edit ${walk.list.toLowerCase()}`) }).first(),
+            );
+            const pop = await besideNamed(walk.list);
+            await userEvent.hover(page.getByRole("tab", { name: "Style", exact: true }));
+            const lines = linesIn(pop);
+            assert.deepEqual(colorWithOpacity(lines), [], "no color shares a line with its opacity or a number");
+            assert.deepEqual(minusNotLast(lines), [], "each line's minus is its last");
         });
     }
 });

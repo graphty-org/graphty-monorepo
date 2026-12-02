@@ -1,10 +1,10 @@
 /**
  * Style panel v2's parallel color lists (design/ui/style-panel-v2/design.md, section 6, R15; stripes design 3),
  * drawn by `ItemListEditor`: a list thing's items (a pie's slices, stripes, a chart's values) as lines under a legend
- * whose buttons make every share equal, reverse the order and add one, with a caption row above a scroll region four
- * rows tall. Each line is a grip, a color chip whose picker shows the opacity the item draws at, its share (a slider
- * and its number) or a chart's value, its by-data link (Color, Share or Opacity) and its "-". A binding on an item
- * adds a full-width sub-line under it. The items are graphty-element's parallel list channels (`listOf`): shares are
+ * whose buttons make every share equal, reverse the order and add one, with a caption row above a scroll region six
+ * lines tall. Each item is a line of its grip, color chip, link and "-" (removing the item), then a line each for its
+ * Share (a slider and its number) or a chart's Value, and its Opacity, each with its own link and "-" (unsetting that
+ * value alone): each value inherits apart (owner, 2026-11-28). A binding on an item adds a full-width sub-line under it. The items are graphty-element's parallel list channels (`listOf`): shares are
  * read with `listShares` and written with `setListShare`, reorders and removals with `styles.moveListItems`, so item
  * values and item bindings move with their items, every edit one undo step.
  */

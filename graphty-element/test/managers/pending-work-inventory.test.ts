@@ -143,11 +143,12 @@ const INVENTORY: Record<string, Covered> = {
         reason: "a line pattern texture; a mesh whose texture is loading is not ready, which holds the frame",
     },
     "src/meshes/NodeDecorationMesh.ts": {
-        count: 3,
+        count: 2,
         kind: "shader",
         reason:
             "a decoration's texture; a mesh whose texture is loading is not ready, which holds the frame; a picture " +
-            "the engine could not decode, redrawn through an image, is held as a picture token until its texture starts",
+            "the engine could not decode, redrawn through an image once it is decoded, is held as a picture token until its " +
+            "texture starts",
     },
     "src/managers/BasemapManager.ts": {
         count: 3,

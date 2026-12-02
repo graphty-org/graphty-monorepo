@@ -52,7 +52,7 @@ export const COMMAND_MEMBERS: Readonly<Record<string, readonly string[]>> = Obje
 const SCOPE_FORMS: readonly (readonly string[])[] = [["where", "on"], ["types"], ["set"]];
 
 /** The parts of a run's `style` object this reader passes on; the rest are dropped (spec 10). */
-export const STYLE_PARTS: readonly string[] = ["size", "name", "groups", "groupPalettes"];
+export const STYLE_PARTS: readonly string[] = ["size", "name", "groups", "groupPalettes", "palette", "color"];
 
 /** The `as` and namespace patterns of the common schema. */
 const RUN_NAME = /^[a-z][a-z0-9_]*$/;

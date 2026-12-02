@@ -489,3 +489,39 @@ describe("naming the layers a run adds, asked for with style: { name }", () => {
         assert.strictEqual(layer?.name, "Closeness");
     });
 });
+
+describe("choosing the color, asked for with style: { palette } and style: { color: false }", () => {
+    const colorOf = (suggestions: readonly StyleSuggestion[]): EncodingSuggestion | undefined =>
+        suggestions.find(
+            (entry): entry is EncodingSuggestion => entry.as === "encoding" && entry.channels.includes("node.color"),
+        );
+
+    it("paints a measurement from the palette it names", () => {
+        assert.strictEqual(colorOf(suggestStyles(BETWEENNESS, { palette: "viridis" }))?.spec.palette, "viridis");
+    });
+
+    it("paints a partition from the palette it names", () => {
+        assert.strictEqual(colorOf(suggestStyles(LOUVAIN, { palette: "tol-vibrant" }))?.spec.palette, "tol-vibrant");
+    });
+
+    it("leaves the palette to the shape when none is named", () => {
+        assert.isUndefined(colorOf(suggestStyles(BETWEENNESS, { size: true }))?.spec.palette);
+    });
+
+    it("drops the color and keeps the size for color: false", () => {
+        const suggestions = suggestStyles(BETWEENNESS, { size: [1, 5], color: false });
+
+        assert.deepStrictEqual(
+            suggestions.flatMap((entry) => entry.channels),
+            ["node.size"],
+        );
+        assert.lengthOf(suggestStyles(LOUVAIN, { color: false }), 0);
+    });
+
+    it("keeps a chosen subset's mark, which has no palette and no color to drop", () => {
+        const mark = suggestStyles(ROUTE, { palette: "viridis", color: false });
+
+        assert.lengthOf(mark, 1);
+        assert.strictEqual(mark[0]?.as, "mark");
+    });
+});

@@ -622,6 +622,22 @@ export type RunStyle =
            * @since 3.32.0
            */
           readonly groupPalettes?: readonly PaletteId[];
+          /**
+           * The palette the run's color suggestion paints from, in place of the default: a ramp such
+           * as `"viridis"` or `"blues"` for a measurement, a categorical palette for a partition, which is refused when the run finds more groups than it
+           * has colors, as any named categorical palette is. Ignored
+           * for a run that marks a chosen subset (a route, a set), which paints one color, and when
+           * `color` is `false`.
+           * @since 3.64.0
+           */
+          readonly palette?: PaletteId;
+          /**
+           * `false` drops the color suggestion, so a run started with `{ size, color: false }` sizes
+           * its nodes and leaves their color alone. Ignored for a run that marks a chosen subset,
+           * whose mark is its only suggestion. Left off or `true`, the color is suggested.
+           * @since 3.64.0
+           */
+          readonly color?: boolean;
       };
 
 /**

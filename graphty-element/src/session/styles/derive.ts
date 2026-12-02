@@ -42,7 +42,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import type { Channel, FieldDescriptor, StaticStyle } from "../../catalog/types";
+import type { Channel, FieldDescriptor, PaletteId, StaticStyle } from "../../catalog/types";
 import { EDGE_CONSTANTS } from "../../constants/meshConstants";
 import { resultShapeContract } from "../results/types";
 import type { RunStyle } from "../runs/types";
@@ -190,7 +190,9 @@ function halvesCarrying(fields: readonly FieldDescriptor[], name: string): reado
  * behind it, so a consumer can ask before it decides whether to paint, and the auto-apply policy
  * asks the same question the same way.
  *
- * `style` adds to the suggestions and never takes from them: `{ size }` appends a node size over
+ * `style: { palette }` names the palette the color suggestion paints from, and `{ color: false }`
+ * drops the color suggestion of a measurement or a partition. Otherwise `style` adds to the
+ * suggestions and never takes from them: `{ size }` appends a node size over
  * the same field for a node measurement, or an edge width for an edge measurement, and everything else -- `true`, `false`, left off --
  * suggests the color alone. Whether to paint at all is the auto-apply policy's question.
  * @param run - The run, read for its shape and the fields it published.
@@ -210,15 +212,21 @@ export function suggestStyles(run: EncodingRun, style: RunStyle = true): readonl
         return NOTHING;
     }
 
-    const primary =
-        layer === "highlight"
-            ? [markOf(run, primaryField, halves)]
-            : halves.map((half) => encodingOf(run, primaryField, half));
-    const grouping = groupingOf(run, primaryField, primary);
+    const options = typeof style === "object" ? style : {};
+    const colored = options.color !== false;
+    let primary: readonly StyleSuggestion[] = [];
+
+    if (layer === "highlight") {
+        primary = [markOf(run, primaryField, halves)];
+    } else if (colored) {
+        primary = halves.map((half) => encodingOf(run, primaryField, half, options.palette));
+    }
+
+    const grouping = layer === "highlight" || colored ? groupingOf(run, primaryField, primary) : null;
     const size = sizeOf(run, primaryField, halves, style);
 
     const all = [...primary, ...(grouping === null ? [] : [grouping]), ...(size === null ? [] : [size])];
-    const name = typeof style === "object" ? style.name : undefined;
+    const { name } = options;
 
     return Object.freeze(
         name === undefined ? all : all.map((each) => ({ ...each, spec: { ...each.spec, name } }) as StyleSuggestion),
@@ -286,15 +294,16 @@ function markOf(run: EncodingRun, field: string, halves: readonly SelectorTarget
  * @param run - The run.
  * @param field - The field.
  * @param half - The half it is published on.
+ * @param palette - The palette the run asked for, when it asked for one.
  * @returns The encoding.
  */
-function encodingOf(run: EncodingRun, field: string, half: SelectorTarget): EncodingSuggestion {
+function encodingOf(run: EncodingRun, field: string, half: SelectorTarget, palette?: PaletteId): EncodingSuggestion {
     const channel = COLOR_CHANNEL[half];
 
     return {
         as: "encoding",
         channels: Object.freeze([channel]),
-        spec: { run: run.id, field, channel },
+        spec: { run: run.id, field, channel, ...(palette === undefined ? {} : { palette }) },
     };
 }
 

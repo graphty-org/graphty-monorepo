@@ -203,7 +203,8 @@ const AlgorithmWithOptions = z.strictObject({
     params: z.record(z.string(), z.unknown()).optional(),
     /**
      * What the element paints when the run first completes. `false` paints nothing; `{ size: true }`
-     * also sizes nodes (or widens edges) by the result, and `{ size: [min, max] }` sets the range.
+     * also sizes nodes (or widens edges) by the result, and `{ size: [min, max] }` sets the range;
+     * `{ palette }` names the palette the color is drawn from and `{ color: false }` drops the color.
      * See `RunStyle`.
      */
     style: z
@@ -212,6 +213,10 @@ const AlgorithmWithOptions = z.strictObject({
             z.strictObject({
                 /** `true` to size by the result as well, or the `[min, max]` size range to use. */
                 size: z.union([z.boolean(), z.tuple([z.number(), z.number()]).readonly()]).optional(),
+                /** The palette the color suggestion paints from, such as `"viridis"`. */
+                palette: z.string().min(1).optional(),
+                /** `false` to suggest no color, so only a size is drawn. */
+                color: z.boolean().optional(),
             }),
         ])
         .optional(),

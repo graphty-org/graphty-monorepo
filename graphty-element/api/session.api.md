@@ -6301,6 +6301,8 @@ export type RunStyle = boolean | {
     readonly groups?: "layers";
     readonly groupName?: (group: RunGroup) => string;
     readonly groupPalettes?: readonly PaletteId[];
+    readonly palette?: PaletteId;
+    readonly color?: boolean;
 };
 
 // @beta

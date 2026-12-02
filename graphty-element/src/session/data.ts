@@ -1654,12 +1654,52 @@ export class SessionData implements SessionDataApi {
         }
 
         const kept = snapshot.ids.idOf(keptRow);
-        const endOf = (row: number): NodeId => (rows.has(row) ? kept : snapshot.ids.idOf(row));
+        const { merged, moved, endpoints } = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
+        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+    }
+
+    /**
+     * The steps merging each case spelling of a node into the spelling kept, for the merge-case
+     * fix of an id or end column: every edge of a merged node moves to its kept node, read from
+     * the graph as it is now.
+     * @param into - each merged node's id, to the id of the node it merges into
+     * @returns the steps, as `mergeNodes` takes them
+     */
+    private mergeCaseSteps(into: ReadonlyMap<NodeId, NodeId>): readonly SessionCommand[] {
+        const snapshot = this.current();
+        const rows = new Map<number, NodeId>();
+        for (const [from, to] of into) {
+            const row = rowOfEitherSpelling(snapshot.ids, from);
+            if (row !== INVALID_INDEX && rowOfEitherSpelling(snapshot.ids, to) !== INVALID_INDEX) {
+                rows.set(row, to);
+            }
+        }
+
+        if (rows.size === 0) {
+            return [];
+        }
+
+        const { merged, moved, endpoints } = this.mergeMoves(rows);
+        return mergeNodesCommand(merged[0], undefined, merged, moved, endpoints).steps;
+    }
+
+    /**
+     * What merging nodes moves: each merged node's edges, re-ended on the node it merges into.
+     * @param into - each merged row, to the id of the node it merges into
+     * @returns the merged ids, the moved edges' records and the keys they name their ends by
+     */
+    private mergeMoves(into: ReadonlyMap<number, NodeId>): {
+        merged: NodeId[];
+        moved: Record<string, unknown>[];
+        endpoints: { source: string; target: string };
+    } {
+        const snapshot = this.current();
+        const endOf = (row: number): NodeId => into.get(row) ?? snapshot.ids.idOf(row);
         const touching: { attributes: Readonly<Record<string, unknown>>; source: NodeId; target: NodeId }[] = [];
         for (let edge = 0; edge < snapshot.edgeCount; edge++) {
             const from = snapshot.edgeSource(edge);
             const to = snapshot.edgeTarget(edge);
-            if (rows.has(from) || rows.has(to)) {
+            if (into.has(from) || into.has(to)) {
                 touching.push({
                     attributes: this.records?.edgeAttributes(edge) ?? {},
                     source: endOf(from),
@@ -1682,8 +1722,7 @@ export class SessionData implements SessionDataApi {
             [endpoints.source]: each.source,
             [endpoints.target]: each.target,
         }));
-        const merged = [...rows].map((row) => snapshot.ids.idOf(row));
-        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints };
     }
 
     /**
@@ -5196,6 +5235,7 @@ export class SessionData implements SessionDataApi {
             directed: snapshot.directed,
             state,
             places: placeRows(columns, nodes, known),
+            mergeNodes: (into) => this.mergeCaseSteps(into),
         });
         this.issuesMemo = { state, snapshot, columns, known, gazetteer, found };
         return found;

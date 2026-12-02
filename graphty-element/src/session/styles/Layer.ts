@@ -460,7 +460,7 @@ const ID_FALLBACK = "layer";
 const RUN_PATH_PREFIX = "results.";
 
 /** The overflow policies a binding may name. */
-const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend"]);
+const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend", "wrap"]);
 
 /** The source a specification that named none is given. */
 const USER_SOURCE: LayerSource = Object.freeze({ by: "user" });

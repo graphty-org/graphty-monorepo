@@ -2050,7 +2050,9 @@ function followsReader(layer: Layer): boolean {
     switch (selector.match) {
         case "state":
             // The filter and the time window move these, and they move both state revisions.
-            return selector.state !== "ghosted" && selector.state !== "outsideWindow";
+            return (
+                selector.state !== "ghosted" && selector.state !== "filteredOut" && selector.state !== "outsideWindow"
+            );
         case "hover":
             return true;
         case "member":

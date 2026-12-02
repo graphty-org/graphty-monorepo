@@ -26,8 +26,8 @@ const NODES = [{ id: "alpha" }, { id: "omega" }];
 /** The one edge between them. */
 const EDGES = [{ src: "alpha", dst: "omega" }];
 
-/** The default halo: the selected edge's blue, solid, 3:1 or better on light and dark canvases (#811). */
-const DEFAULT_HALO = "#0077BB";
+/** The default halo: a dark gold, solid, 3:1 or better on light and dark canvases (#811). */
+const DEFAULT_HALO = "#A67C00";
 
 describe("what a selected node looks like", () => {
     let container: HTMLElement;
@@ -119,7 +119,7 @@ describe("what a selected node looks like", () => {
         }
     }
 
-    it("is solid blue when nobody has said otherwise", async () => {
+    it("is solid gold when nobody has said otherwise", async () => {
         await graph.select({ nodes: ["alpha"] });
         await frames();
 

@@ -236,7 +236,8 @@ async function flyPullBack(
     const scene = element.graph.getScene();
     const engine = scene.getEngine();
     const where = (id: string): Xyz => {
-        const p = element.getNode(id)?.getPosition();
+        // read from the coordinate rows, so no Node object is built and batched rows stay batched
+        const p = element.session.positions.get(id);
         assert.isDefined(p, id);
         return { x: p.x, y: p.y, z: p.z };
     };
@@ -438,6 +439,9 @@ describe("globe routes through the demo video's pull back", () => {
             const { element, data } = await globe(path);
             const pulled = await flyPullBack(element, data);
             assert.deepEqual(pulled.problems.slice(0, 60), [], `${String(pulled.problems.length)} problems`);
+            // on batched, every airport is still drawn by the batch: the routes measured are the batched ones
+            const batchedNodes = path === "batched" ? data.nodes.length : 0;
+            assert.equal(element.rowCounts.batchedNodes, batchedNodes, JSON.stringify(element.rowCounts));
             // and it saw what it must: most routes, and widths all along
             assert.isAbove(pulled.measuredRoutes.size, data.edges.length / 3, "routes were measured");
             assert.isAbove(pulled.measuredWidths, STEPS * 20, "widths were measured at every pose");

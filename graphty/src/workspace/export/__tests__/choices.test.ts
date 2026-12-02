@@ -19,6 +19,7 @@ import {
     refusalWords,
     slug,
     tourAnimationOptions,
+    waitingWords,
     writerOptions,
 } from "../choices";
 
@@ -275,5 +276,23 @@ describe("the Export dialog's choices", () => {
             "Only PNG and WebP keep a transparent background.",
         );
         assert.equal(failureWords({ code: "E_TOO_LARGE" }, true), "Something went wrong.");
+    });
+});
+
+describe("waitingWords", () => {
+    const fact = (operations: number, category: "layout-set" | null, percent: number | null) =>
+        ({ code: "PENDING_WORK", params: { operations, category, percent } }) as const;
+
+    it("names how many graph tasks are ahead and how far the running one is", () => {
+        assert.isNull(waitingWords(null));
+        assert.isNull(waitingWords(fact(0, null, null)));
+        assert.equal(waitingWords(fact(1, null, null)), "Waiting on 1 graph task");
+        assert.equal(waitingWords(fact(3, "layout-set", 0)), "Waiting on 3 graph tasks: layout");
+        assert.equal(waitingWords(fact(2, "layout-set", 41.6)), "Waiting on 2 graph tasks: layout 42%");
+    });
+
+    it("leaves out the call's own turn", () => {
+        assert.isNull(waitingWords(fact(1, "layout-set", 50), 1));
+        assert.equal(waitingWords(fact(2, "layout-set", 50), 1), "Waiting on 1 graph task: layout 50%");
     });
 });

@@ -6,12 +6,15 @@ import { describe, it } from "node:test";
 
 import {
     band,
+    BUILD_STAMP,
     cellStatus,
     compareRuns,
     CREEP_RUNS,
     FLOOR_MS,
     guardCells,
+    lastOtherMethod,
     lastTwo,
+    latencyRows,
     METHOD,
     overBudget,
     THRESHOLD,
@@ -120,6 +123,32 @@ describe("interaction-latency", () => {
         assert.equal(now[0].run, "r3");
         assert.equal(before[0].run, "r2");
         assert.deepEqual(lastTwo(lines.slice(0, 2), "quick").before, []);
+    });
+
+    it("shows the last run measured another way beside a run that starts a new series", () => {
+        const lines = [
+            line("r1", "a", 10, 10),
+            line("r1", "b", 20, 20),
+            line("r2", "a", 12, 12, { method: METHOD }),
+            line("r2", "c", 5, 5, { method: METHOD }),
+        ];
+        assert.deepEqual(lastTwo(lines, "quick").before, []);
+        const other = lastOtherMethod(lines, "quick");
+        assert.equal(other.method, 1);
+        assert.deepEqual(
+            other.lines.map((l) => l.cell),
+            ["a", "b"],
+        );
+        assert.deepEqual(lastOtherMethod(lines.slice(2), "quick").lines, []);
+    });
+
+    it("reads the bench page's build stamp in double quotes (older Vite) and backticks (Vite 8)", () => {
+        const sha = "19615834cc14ecbb86bb32f015add09e60198204";
+        for (const q of ['"', "`"]) {
+            const m = BUILD_STAMP.exec(`x={sha:${q}${sha}${q},dirty:!1,distBuilt:${q}2026-11-29T19:29:13.596Z${q}},`);
+            assert.deepEqual(m?.slice(1), [sha, "!1", "2026-11-29T19:29:13.596Z"]);
+        }
+        assert.equal(BUILD_STAMP.exec(`"sha":"${sha}","dirty":true,"distBuilt":"t"`)?.[2], "true");
     });
 
     it("takes the creep reference from the oldest of the last runs", () => {
@@ -266,5 +295,23 @@ describe("interaction-latency", () => {
             [["hover-node", "2 hit the time limit"]],
         );
         assert.deepEqual(known, []);
+    });
+});
+
+describe("health dashboard rows", () => {
+    it("gives each input its slowest measured cell's 95th percentile, named by tier and input", () => {
+        const line = (cell, p95Ms, medianMs = p95Ms) => ({ tier: "full", method: 2, cell, p95Ms, medianMs });
+        const rows = latencyRows([
+            line("element objects 3d default dpr1 100 | hover-node-cold", 20),
+            line("element objects 3d default dpr1 100k | hover-node-cold", 340),
+            line("app karate all 3d dpr1 | click-select-node-cold", 27.8),
+            // not measured: never a row, and never a zero
+            line("app karate all 3d dpr1 | drag-node", null, null),
+        ]);
+        assert.deepEqual(rows, [
+            { name: "full | hover-node-cold", value: 340, input: "method 2" },
+            { name: "full | click-select-node-cold", value: 27.8, input: "method 2" },
+        ]);
+        assert.deepEqual(latencyRows([]), []);
     });
 });

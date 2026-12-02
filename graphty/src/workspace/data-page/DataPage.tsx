@@ -58,6 +58,7 @@ import { replaceWith } from "../replace/commands";
 import { writeFileStylesChoice } from "../settings/preferences";
 import { readPasted } from "../start/open";
 import { useAnnounceChange } from "../state/useAnnounceChange";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { noticeFileStyles } from "../styles/noticeFileStyles";
 import { showNotices } from "../time/timeActions";
@@ -76,10 +77,12 @@ import {
     timeMarked,
     weightHolder,
 } from "./choices";
-import { takeDataPageRequest, whileDataPageOpen } from "./request";
+import { type DataPageRequest, dataPageRequested, takeDataPageRequest, whileDataPageOpen } from "./request";
 import {
+    type DataPageWork,
     type LoadDraftState,
     type PageSource,
+    pageSourceOf,
     type RowFilter,
     sourceInput,
     sourceName,
@@ -115,6 +118,46 @@ const ENTRY_WIDTH = 280;
 
 /** The File settings and Load options pop-outs' width. */
 const SETTINGS_WIDTH = 300;
+
+/** The one key the open page's work is kept under in `dataPageWork`. */
+const PAGE_WORK = "page";
+
+/**
+ * The request a page a reload opened again was opened on, from its kept work.
+ * @param work - the kept work.
+ * @returns the request, with no files: graphty-element's autosave brings the file back.
+ */
+function keptRequest(work: DataPageWork): DataPageRequest {
+    return {
+        intent: work.intent ?? "add",
+        ...(work.replaces === undefined ? {} : { replaces: work.replaces }),
+        ...(work.carried === undefined ? {} : { choices: work.carried }),
+    };
+}
+
+/**
+ * One part of the open page's kept work, in the workspace store, so a reload puts it back.
+ * @param part - the part.
+ * @returns its value, and what sets it.
+ */
+function usePagePart<K extends keyof DataPageWork>(
+    part: K,
+): readonly [DataPageWork[K], (value: DataPageWork[K]) => void] {
+    const { store } = useWorkspace();
+    const value = useWorkspaceState((state) => (state.dataPageWork[PAGE_WORK] as DataPageWork | undefined)?.[part]);
+    const set = useCallback(
+        (next: DataPageWork[K]) => {
+            store.set((state) => ({
+                dataPageWork: {
+                    ...state.dataPageWork,
+                    [PAGE_WORK]: { ...state.dataPageWork[PAGE_WORK], [part]: next },
+                },
+            }));
+        },
+        [store, part],
+    );
+    return [value, set];
+}
 
 /** An open menu, list or popover keeps its own Esc. */
 const OPEN_OVERLAY = '[role="menu"], [role="dialog"], [role="listbox"]';
@@ -167,8 +210,34 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
  * itself starts it over on that request.
  * @returns The page
  */
-export function DataPage(): React.JSX.Element {
+export function DataPage(): React.JSX.Element | null {
+    const { store } = useWorkspace();
+    // on reload: fresh: request: a count of restarts, each opening the page on the request just made
     const [opened, setOpened] = useState(0);
+    // A page a reload opened again on the reader's kept work (kept work and no door's request as it
+    // mounts) waits for the work to reopen, so it reads the graph and the file graphty-element's
+    // autosave brings back. Decided once: a door's page writes kept work of its own as it opens.
+    // on reload: fresh: in flight: the open of the kept work this page waits for
+    const [reopening] = useState(() =>
+        PAGE_WORK in store.get().dataPageWork && !dataPageRequested(store) ? store.get().opened : null,
+    );
+    // on reload: fresh: in flight: an open of the kept work under way
+    const [settled, setSettled] = useState<Promise<void> | null>(null);
+    useEffect(() => {
+        let gone = false;
+        const done = (): void => {
+            if (!gone) {
+                setSettled(reopening);
+            }
+        };
+        reopening?.then(done, done);
+        return () => {
+            gone = true;
+        };
+    }, [reopening]);
+    if (reopening !== null && settled !== reopening) {
+        return null;
+    }
     return (
         <DataPageView
             key={opened}
@@ -227,8 +296,29 @@ function documentFileOf(page: LoadDraftState): File | undefined {
 function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.JSX.Element {
     const workspace = useWorkspace();
     const { store, session } = workspace;
-    const [request] = useState(() => takeDataPageRequest(store));
+    // The reader's work on the page, kept in the workspace store: a page a reload opens again with
+    // no door's request reopens on it, and its file comes back from graphty-element's autosave.
+    const kept = useKeptEntry("dataPageWork", PAGE_WORK);
+    const [work, changeWork] = kept;
+    // on reload: fresh: derived: taken from the door, or rebuilt from the kept dataPageWork
+    const [{ request, restoring }] = useState(() =>
+        work !== undefined && !dataPageRequested(store)
+            ? { request: keptRequest(work), restoring: true }
+            : { request: takeDataPageRequest(store), restoring: false },
+    );
+    // A door's request starts the page's kept work over.
+    useEffect(() => {
+        if (!restoring) {
+            const { intent, replaces, choices } = request;
+            changeWork(() => ({
+                intent,
+                ...(replaces === undefined ? {} : { replaces }),
+                ...(choices === undefined ? {} : { carried: choices }),
+            }));
+        }
+    }, [restoring, request, changeWork]);
     const projectName = useWorkspaceState((state) => state.project?.name ?? "Untitled");
+    // on reload: fresh: derived: from the door's request, whose files a reload brings back from graphty-element
     const [initial] = useState<PageSource | null>(() =>
         request.files !== undefined && request.files.length > 0 ? { kind: "files", files: request.files } : null,
     );
@@ -240,7 +330,18 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
         initial,
         request.choices,
         replaces,
+        kept,
+        restoring,
     );
+    // A page a reload opened again reads again the file graphty-element's autosave kept.
+    const { restore } = page;
+    useEffect(() => {
+        const held = restoring ? session?.data.prepared() : null;
+        const source = held === null || held === undefined || held.onto === "graph" ? null : pageSourceOf(held.source);
+        if (source !== null) {
+            restore(source);
+        }
+    }, [restoring, session, restore]);
     // A read the reader starts on the open page (another file, a file setting) is said; the read
     // the page opens on is not, and its rows are said by the grid once they arrive.
     useAnnounceChange(page.reading && page.source !== null ? `Reading ${sourceName(page.source)}` : null);
@@ -255,9 +356,11 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
     }, []);
 
     // What the graph held before a replacing load, for its before-and-after line and status line.
+    // on reload: fresh: read: read again from graphty-element as the page opens
     const [was] = useState(() => graphBefore(session, replaces));
     useCarriedMeaning(page, was?.meaning ?? null);
     // The graph an addition joins, so the summary gives it and the file each their own counts.
+    // on reload: fresh: read: read again from graphty-element as the page opens
     const [joins] = useState(() => {
         if (session === null || request.intent !== "add") {
             return null;
@@ -402,8 +505,10 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
 
     // A file opened while the page is open (Open project or file..., Control+O) lands as a drop.
     const addFilesRef = useRef(addFiles);
+    const draftRef = useRef(page.draft);
     useEffect(() => {
         addFilesRef.current = addFiles;
+        draftRef.current = page.draft;
     });
     // The whole page takes a drop, which joins the table on the page as Tables "+" does.
     const onDrop = useCallback((files: File[]) => {
@@ -414,6 +519,9 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
         () =>
             whileDataPageOpen(store, (next) => {
                 if (next.intent === "replace") {
+                    // The page starts over with the workspace still on it, which keeps a draft for a
+                    // reload: this one is let go here.
+                    draftRef.current?.dispose();
                     onRestart();
                     return;
                 }
@@ -552,8 +660,10 @@ interface PartProps {
  */
 function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => void }): React.JSX.Element {
     const { store } = useWorkspace();
-    const [entry, setEntry] = useState(false);
+    const [urlEntry, setEntry] = usePagePart("urlEntry");
+    const entry = urlEntry === true;
     // An address entered in "From a URL" keeps it open, with its bar, until the read ends.
+    // on reload: fresh: in flight: a read the address started
     const [entryReading, setEntryReading] = useState(false);
     const sawReading = useRef(false);
     useEffect(() => {
@@ -567,15 +677,15 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
             setEntryReading(false);
             setEntry(false);
         }
-    }, [entryReading, page.reading]);
+    }, [entryReading, page.reading, setEntry]);
     const addButton = useRef<HTMLButtonElement>(null);
     const { draft } = page;
     // The empty page's drop area takes a file or an address; "+" then only pastes.
     const empty = page.source === null;
     const paste = async (): Promise<void> => {
         const pasted = await readPasted();
-        if (pasted === null) {
-            store.set({ notice: { message: "Clipboard empty" } });
+        if (typeof pasted === "string") {
+            store.set({ notice: { message: pasted } });
         } else {
             page.setSource(pasted);
         }
@@ -637,7 +747,9 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                                         variant="row"
                                         url
                                         multiple
-                                        placeholder="Address"
+                                        placeholder="Address, or drop a file"
+                                        urlLabel="Address"
+                                        dropLabel="Drop to load"
                                         disabled={entryReading}
                                         progress={entryReading ? page.readProgress : undefined}
                                         onUrl={(url) => {
@@ -1115,9 +1227,11 @@ function PageMore({ page }: PartProps): React.JSX.Element {
  */
 function ErrorLimit({ page }: PartProps): React.JSX.Element {
     const { settings } = page;
-    const [typed, setTyped] = useState<string | number>(settings.errorLimit ?? "");
+    const [kept, setTyped] = usePagePart("errorLimitTyped");
+    const typed = kept ?? settings.errorLimit ?? "";
     const commit = (): void => {
         const errorLimit = typeof typed === "number" ? typed : undefined;
+        setTyped(undefined);
         if (errorLimit !== settings.errorLimit) {
             page.setSettings({ ...settings, errorLimit });
         }
@@ -1356,6 +1470,7 @@ function SampleGrid({ page, table }: PartProps & { table: DraftTable }): React.J
             row.missingEnds?.some((end) => endColumns?.[end]?.column === name) === true,
         [endColumns],
     );
+    // on reload: fresh: read: read again from the browser's fonts
     const fitWidth = useSyncExternalStore(subscribeFonts, () => fitWidthNow);
     const columns = useMemo<DataTableColumn<DraftRow>[]>(() => {
         // A yes-or-no reads Yes or No, as it does everywhere else once loaded.

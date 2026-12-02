@@ -31,6 +31,7 @@ import {
 import { GraphtyError } from "../errors/GraphtyError";
 import { detectionRows } from "../layout/locationMap/sample";
 import { type ColumnFit, columnFits, type ColumnValues, type LocationRole } from "../layout/locationMap/source";
+import { resultFieldOf } from "./results/RunResult";
 import { fieldMeasurement, type ResultsApi } from "./results/types";
 import type { Resolution } from "./sets/resolve";
 
@@ -150,7 +151,7 @@ function groupings(source: OptionsForSource, graph: GraphSnapshot): OptionDescri
 
             const distinct = new Set<unknown>();
             for (let index = 0; index < nodeCount; index++) {
-                const value = result.node(graph.ids.idOf(index))?.[field.name];
+                const value = resultFieldOf(result, "node", graph.ids.idOf(index), field.name);
                 if (value !== undefined && value !== null) {
                     distinct.add(value);
                 }

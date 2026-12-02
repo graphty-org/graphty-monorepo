@@ -52,17 +52,28 @@ import React, { useState } from "react";
  * @returns The compact components demo page
  */
 export function CompactComponentsDemo(): React.JSX.Element {
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [textValue, setTextValue] = useState("Sample text");
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [numberValue, setNumberValue] = useState<number | string>(42);
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [selectValue, setSelectValue] = useState("option1");
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [segmentValue, setSegmentValue] = useState("option1");
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [checkboxValue, setCheckboxValue] = useState(true);
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [switchValue, setSwitchValue] = useState(true);
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [sliderValue, setSliderValue] = useState(50);
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [radioValue, setRadioValue] = useState("option1");
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [textareaValue, setTextareaValue] = useState("Multi-line\ntext content");
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [autocompleteValue, setAutocompleteValue] = useState("");
 
+    // on reload: fresh: derived: a demo control, on its sample value at start
     const [fillVisible, setFillVisible] = useState(true);
 
     return (
@@ -775,8 +786,18 @@ export function CompactComponentsDemo(): React.JSX.Element {
                                         Visibility
                                     </Text>
                                     <Group gap="md">
-                                        <Checkbox size="compact" label="Visible" defaultChecked />
-                                        <Checkbox size="compact" label="Selectable" defaultChecked />
+                                        <Checkbox
+                                            size="compact"
+                                            label="Visible"
+                                            // on reload: fresh: derived: a demo control, on its sample value at start
+                                            defaultChecked
+                                        />
+                                        <Checkbox
+                                            size="compact"
+                                            label="Selectable"
+                                            // on reload: fresh: derived: a demo control, on its sample value at start
+                                            defaultChecked
+                                        />
                                     </Group>
                                 </Box>
 

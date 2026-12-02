@@ -7442,10 +7442,24 @@ export interface ProjectConfig {
      */
     readonly pinnedStyle?: GraphSelectionStyleConfig;
     /**
+     * What a hovered node's halo looks like, in the shape of {@link ProjectConfig.selectionStyle}
+     * (only `color`, `scale` and `opacity` are read). Absent by default. Set when
+     * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or before), the default
+     * Hovered row (nodes in the state `"hovered"`) draws this halo; unset, it writes nothing. The
+     * row is ordinary data from then on: changing or clearing this setting later leaves it as it
+     * is. The look is the consumer's choice, so nothing is drawn for a hovered node until it is set.
+     *
+     * ```ts
+     * await session.config.set({ startingRows: true, hoveredStyle: { color: "#fab005", scale: 1.15, opacity: 0.8 } });
+     * ```
+     * @since 3.40.0
+     */
+    readonly hoveredStyle?: GraphSelectionStyleConfig;
+    /**
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as
@@ -7635,6 +7649,8 @@ export interface ProjectConfigPatch {
     readonly selectionStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.pinnedStyle}; `undefined` clears it. */
     readonly pinnedStyle?: GraphSelectionStyleInput;
+    /** See {@link ProjectConfig.hoveredStyle}; `undefined` clears it. */
+    readonly hoveredStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.startingRows}. */
     readonly startingRows?: boolean;
     /** See {@link ProjectConfig.editableBase}. */
@@ -7774,6 +7790,26 @@ export interface HoverDrawn {
      * farther out, up to 1.5 device pixels from its center, and a hover found there reports 1.5.
      */
     readonly radius: number;
+}
+
+/**
+ * How a listener hears a session event; see {@link ElementSession.on}.
+ * @since 3.62.0
+ */
+export interface SessionListenOptions {
+    /**
+     * Hear the event once a frame has drawn the repaint queued, rather than as it fires. A listener
+     * that re-reads the picture -- `styles.legend()`, `styles.counts()` -- on `style:batch-changed`
+     * or `project:derived` runs in the same task as the repaint it announces, so its work holds
+     * back the frame that shows that repaint. With this set, the frames that apply it are drawn
+     * first (a long repaint is applied over several) and the listener runs right after. Any event
+     * may be heard this way: one that fires before its repaint has run (`history:changed` at an
+     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
+     * delivered in the next task.
+     * @defaultValue false
+     */
+    readonly afterFrame?: boolean;
 }
 
 /**
@@ -8445,6 +8481,7 @@ export type PendingId = string & {
  * | `style.lock-row` | `row`: its name, or its id; `rowId`: its id; `locked` |
  * | `style.hide-row` | `row`: its name, or its id; `rowId`: its id; `hidden` |
  * | `style.add-default-rows` | none |
+ * | `style.save-palette`, `style.remove-palette` | `palette`: its name |
  * | `visibility.filter` | `kind`: the filter's kind |
  * | `visibility.clear-filter`, `visibility.window`, `visibility.clear-window` | none |
  * | `visibility.show-context`, `visibility.hide-context` | none |
@@ -8548,6 +8585,8 @@ export type HistoryCode =
     | "style.delete-row"
     | "style.duplicate-row"
     | "style.add-default-rows"
+    | "style.save-palette"
+    | "style.remove-palette"
     | "shader.add"
     | "shader.replace"
     | "shader.remove"
@@ -9986,9 +10025,31 @@ export interface GraphSession {
      * Watch the session.
      * @param event - Which event.
      * @param handler - Called with the event's detail.
+     * @param options - How the handler hears it: `{ afterFrame: true }` holds each detail until a
+     *     frame has drawn the repaint, so the handler's work never delays the frame showing what it announces.
      * @returns A function that stops the subscription. There is no `off` to learn.
      */
-    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void): () => void;
+    on<K extends keyof SessionEventMap>(
+        event: K,
+        handler: (detail: SessionEventMap[K]) => void,
+        options?: SessionListenOptions,
+    ): () => void;
+    /**
+     * Wait until every style change made so far is on the screen: settles in a task of its own,
+     * right after the frame that draws the last of it. Work that follows a write -- reading
+     * `styles.counts()` for a receipt, re-rendering a panel -- awaits this so it never holds back
+     * the frame that shows the change. With no frame coming (a hidden page, a stopped render loop,
+     * a session that draws nothing) it settles in the next task. Every `{ afterFrame: true }`
+     * listener has heard the events told before the call by the time it settles. Never rejects.
+     * @example
+     * ```ts
+     * await session.styles.update(id, { set: { "node.color": "red" } });
+     * await session.afterFrame();
+     * status.textContent = "Node color now red";
+     * ```
+     * @returns Settles as above.
+     */
+    afterFrame(): Promise<void>;
     /**
      * Release what this session owns: the accelerator it attached, the store it built, and every
      * run still in flight.

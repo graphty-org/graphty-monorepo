@@ -127,9 +127,6 @@ export function unitLabel(unit: TimeUnit): string {
 /** The menu that says what an algorithm result does when the window moves. */
 export const RESULTS_LABEL = "When window moves";
 
-/** What the results menu decides. */
-export const RESULTS_NOTE = `${RESULTS_LABEL}: what happens to an algorithm result run on what was showing.`;
-
 /** The algorithm-results choices, as the results menu words them. */
 export const RESULTS_CHOICES: readonly { readonly value: TimeResultsPolicy; readonly label: string }[] = [
     { value: "stale", label: "Flag to rerun" },
@@ -138,13 +135,15 @@ export const RESULTS_CHOICES: readonly { readonly value: TimeResultsPolicy; read
 ];
 
 /** How a play moves the window, as the Animation section's Mode control words it. */
-export const MODE_CHOICES: readonly { readonly value: TimePlayMode; readonly label: string }[] = [
-    { value: "sliding", label: "Slide" },
-    { value: "cumulative", label: "Grow" },
+export const MODE_CHOICES: readonly {
+    readonly value: TimePlayMode;
+    readonly label: string;
+    /** What the mode does, its button's tooltip. */
+    readonly note: string;
+}[] = [
+    { value: "sliding", label: "Slide", note: "Moves the whole window along" },
+    { value: "cumulative", label: "Grow", note: "Keeps the window's start, so everything up to now stays" },
 ];
-
-/** What the two modes do. */
-export const MODE_NOTE = "Slide moves the whole window along. Grow keeps its start, so everything up to now stays.";
 
 /** The unit choices for a number column. */
 export const UNIT_CHOICES: readonly { readonly value: TimeUnit; readonly label: string }[] = [

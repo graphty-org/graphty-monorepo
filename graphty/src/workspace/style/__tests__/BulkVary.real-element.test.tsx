@@ -1,7 +1,8 @@
 /**
  * Vary by data on several layers, on the REAL graphty-element with real clicks and keys: on the
  * Louvain folder, Fill > Vary > the run's group opens the binding popover one layer gets, and
- * closing it writes the binding into each layer as its own rule, one undo step; Shape the same; on
+ * closing it writes the binding into each layer as its own rule, one undo step; Shape's Vary then
+ * binds to the same field with no list to pick from; on
  * a folder of layers that share no field's value, Vary stays on because it offers Layer.
  */
 
@@ -138,8 +139,9 @@ describe("vary by data on several layers", () => {
         await userEvent.click(
             page.elementLocator(shape).getByRole("button", { name: "Node shape by attribute", exact: true }),
         );
-        await userEvent.click(page.getByRole("option", { name: /group|community|louvain/i }).first());
+        // The group picked for Fill is remembered for these layers: Vary binds Shape to it at once.
         await screen.findByRole("dialog", { name: /^Shape by / });
+        assert.isNull(screen.queryByRole("option", { name: /group|community|louvain/i }), "no list to pick from");
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             for (const id of groups) {

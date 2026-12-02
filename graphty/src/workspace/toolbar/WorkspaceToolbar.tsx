@@ -68,6 +68,7 @@ const CommandTool = forwardRef<HTMLButtonElement, CommandToolProps>(function Com
             label={shows === undefined ? command.label : `${command.label}, ${shows}`}
             icon={icon}
             shortcut={key === undefined ? undefined : formatKey(key)}
+            aria-keyshortcuts={key === undefined ? undefined : ariaKey(key)}
             selected={selected}
             disabledReason={disabledReason ?? undefined}
             onClick={run}

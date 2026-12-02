@@ -383,7 +383,13 @@ describe("a join card's matches and table (source-steps)", () => {
             ],
             "the edges carry their rows' columns",
         );
-        const entry = screen.getByRole("listitem", { name: "entries.csv" });
+        // The Data place hears the commit once the frame drawing it is shown (`afterFrame`), so the workspace
+        // closes before entries.csv's entry turns from staged into the loaded source's.
+        const entry = await waitFor(() => {
+            const item = screen.getByRole("listitem", { name: "entries.csv" });
+            assert.isNotNull(item.getAttribute("data-source"), "the entry is the loaded source's");
+            return item;
+        });
         const header = entry.querySelector<HTMLElement>("[aria-expanded=false]");
         if (header !== null) {
             await userEvent.click(page.elementLocator(entry).getByCss("[aria-expanded=false]").first());

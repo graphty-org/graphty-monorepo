@@ -115,6 +115,13 @@ async function windowOn(session: GraphSession, from: number, to: number): Promis
     await act(async () => {
         await session.time.window({ from, to });
     });
+    // The dock redraws after the frame that shows the window: input aimed at its thumbs waits for it.
+    await waitFor(() => {
+        const body = screen.getByRole("slider", { name: "Window" });
+        const min = Number(body.getAttribute("aria-valuemin"));
+        const max = Number(body.getAttribute("aria-valuemax"));
+        assert.equal(Number(body.getAttribute("aria-valuenow")), Math.min(max, Math.max(min, from)));
+    });
 }
 
 /**
@@ -682,8 +689,11 @@ describe("the timeline dock on the real element", () => {
                 ["UTC", "UTC"],
             ]) {
                 await userEvent.click(page.elementLocator(zone).getByText(label, { exact: true }));
+                // The card redraws after the frame that shows the zone (`afterFrame`): the next
+                // click waits for this one's button to show as checked.
                 await waitFor(() => {
                     assert.equal(session.time.timeZone, timeZone);
+                    assert.isTrue(within(zone).getByRole<HTMLInputElement>("radio", { name: label }).checked);
                 });
                 // The zone moves the window to its own boundaries, never a step along.
                 const now = windowOf(session);
@@ -692,7 +702,9 @@ describe("the timeline dock on the real element", () => {
             }
 
             assert.deepEqual(windowOf(session), before);
-            assert.equal(within(dock).getByTestId("time-readout").textContent, readout);
+            await waitFor(() => {
+                assert.equal(within(dock).getByTestId("time-readout").textContent, readout);
+            });
         });
     });
 

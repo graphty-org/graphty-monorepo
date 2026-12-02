@@ -601,9 +601,12 @@ tries of 12.2), and a file outside it -- a web address or a climbing path whose 
 same origin as the main file -- from that `url`. The files together are held to `maxBytes`, at most
 64 files are added (`E_MODEL_TOO_LARGE { what: "count" }`), each request is made like the main one
 (no credentials, no referrer), and a file that does not answer stays missing. A file on another
-origin is never fetched by itself: it stays `E_MODEL_MISSING_FILE` with its `url`, which an
-application offers to the reader (12.10); supplying it by that URL (`supply(ref, { name, url })`)
-asks `session.network` first, as any part on another host does (12.7). The same holds for a model
+origin is fetched only through `session.network` (12.7, issue #10936): at once when the page, the
+reader or the project allowed its host, else after a `W_URL_NEEDS_APPROVAL` question with
+`by: "part"` that the reader allows. Denied, or with no network to ask and a host `allowHosts` did
+not name, it stays `E_MODEL_MISSING_FILE` with its `url`, which an application offers to the reader
+(12.10); supplying it by that URL (`supply(ref, { name, url })`) asks first, as any part on another
+host does. The same holds for a model
 from local files: every web address it names is a missing part with its `url`. Sites laid out
 differently -- other folders, other cases, signed URLs, web pages, zips -- are handled by section 12.
 
@@ -978,7 +981,7 @@ Every model is hostile input, whether a user dropped it or a project file embedd
   and a root URL that cannot resolve against the page (3.3).
 - **No network from a document, data or the AI without the reader.** Only layers added by code, or
   hosts the page or the reader allowed, fetch URLs; everything else waits in `session.network`
-  (2.6). A model's own references reach only its own folder on its own origin (3.3); a part on another host is fetched only when the reader supplies its URL, through the same gate (12.7).
+  (2.6). A model's own references reach only its own folder on its own origin (3.3); a part on another host is fetched only through the same gate, asked by the model (`by: "part"`) or supplied by the reader (12.7).
 - **Allocation bombs.** glTF structure, accessor and count checks before Babylon sees the file;
   per-use triangle counting; OBJ, STL and PLY scans (3.3).
 - **Decompression bombs.** Streaming unzip with real byte counts and ratio caps (3.1); image
@@ -1318,7 +1321,8 @@ suggested? }`. `url` is shown without its query. `part` is the part's name when 
 Nothing in this section raises a limit or opens a path the design closed.
 
 - **Parts by URL go through the gate.** A part the model names by an address on its own origin is
-  fetched with it (3.3); one on another origin is fetched only once it is supplied. A supplied part
+  fetched with it (3.3); one on another origin is a question in `session.network` with `by: "part"`
+  unless its host is already allowed, and is fetched once allowed or once it is supplied. A supplied part
   URL on the main file's own origin is fetched as an automatic try is. On any other host it is a question in `session.network` (2.6),
   `W_URL_NEEDS_APPROVAL` with `kind` the part's kind (`"model"` for geometry and `.mtl`,
   `"texture"` for a picture) and the new `by: "supplied"` (`NetworkRequestAsker` is an open union),

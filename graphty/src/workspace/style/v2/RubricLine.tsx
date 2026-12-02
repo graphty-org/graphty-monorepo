@@ -16,7 +16,7 @@ import {
     writeChannelItems,
     writeChannelList,
 } from "@graphty/graphty-element/catalog";
-import { ActionIcon, Checkbox, Group, Tooltip, VisuallyHidden } from "@mantine/core";
+import { ActionIcon, Checkbox, Group, Tooltip } from "@mantine/core";
 import React from "react";
 
 import { GLYPHS } from "../../glyphs";
@@ -26,7 +26,8 @@ import { shownChannel } from "../offered";
 import { ValueListbox } from "../parts/ValueListbox";
 import { Field, FieldLine, type RowContext, VarySlot, type VaryTarget } from "../PropertyRow";
 import { lineIn, needsFor, writeIn } from "../row";
-import { tippedWord } from "../segmentTips";
+import { useInTabStrip } from "../segmentGlyphs";
+import { segmentLabels } from "../segmentTips";
 import { ValueField } from "../ValueField";
 import { channelWord, failureWords, fieldName, scrubLetter, takesBinding } from "../words";
 import { BesidePopover } from "./dataLines";
@@ -37,7 +38,6 @@ import { moveUnit, rangeOf, readsAsPercent, ruleOf, unsetIn } from "./lineWrites
 import { coordinateDescriptor, ITEM_LISTS } from "./lists";
 import {
     groupOfLine,
-    isPictured,
     lineChannels,
     type LineSpec,
     OPTION_NAMES,
@@ -364,7 +364,9 @@ export function PresetLine({
 }
 
 /**
- * Segments (R8): icons when every option is pictured, else words; nothing selected while unset.
+ * Segments (R8): icons, each named by its tooltip (owner, 2026-11-28: buttons use icons), with nothing selected while
+ * unset. An option's icon is its own glyph, else its word's (`WORD_GLYPHS`); a line with an option that has none shows
+ * words, which the input rules test reports. A tab strip's options are icons only where each has its own glyph.
  * @param props - Component props
  * @param props.label - the line's accessible name
  * @param props.options - its options
@@ -388,17 +390,18 @@ export function SegmentsLine({
         readonly disabled?: boolean;
         /** Why graphty-element draws nothing new for the option: dimmed, its tooltip saying why. */
         readonly dimmed?: string;
-        /** A word option's hover tooltip, when its short word needs its long one ("Extend the palette"). */
+        /** An option's hover tooltip, when its short word needs its long one ("Extend the palette"). */
         readonly tip?: string;
-        /** Its word drawn beside its glyph. */
-        readonly worded?: true;
     }[];
     value: string;
     onPick: (value: string) => void;
     /** Its segments stacked, one under another (a Location's beside its grid). */
     vertical?: boolean;
 }>): React.JSX.Element {
-    const pictured = isPictured(options);
+    const labels = segmentLabels(
+        options.map((option) => ({ ...option, tip: option.dimmed ?? option.tip })),
+        useInTabStrip(),
+    );
     const dim = (option: (typeof options)[number], label: React.ReactNode): React.ReactNode =>
         option.dimmed === undefined ? (
             label
@@ -415,51 +418,12 @@ export function SegmentsLine({
             orientation={vertical ? "vertical" : undefined}
             value={value}
             onChange={onPick}
-            data={options.map((option) => {
-                const Glyph = option.glyph === undefined ? undefined : GLYPHS[option.glyph];
-                return {
-                    value: option.value,
-                    disabled: option.disabled,
-                    label: dim(
-                        option,
-                        pictured && Glyph !== undefined
-                            ? segmentGlyph(option, Glyph)
-                            : tippedWord(option.name, option.dimmed ?? option.tip),
-                    ),
-                };
-            })}
+            data={options.map((option, at) => ({
+                value: option.value,
+                disabled: option.disabled,
+                label: dim(option, labels[at]),
+            }))}
         />
-    );
-}
-
-/**
- * A pictured option's label: its glyph, its word beside it (a worded option) or hidden, and its word -- or why it is
- * dimmed -- as its tooltip.
- * @param option - the option.
- * @param option.name - its word.
- * @param option.worded - its word drawn beside its glyph.
- * @param option.dimmed - why it is dimmed.
- * @param Glyph - its glyph.
- * @returns the label.
- */
-function segmentGlyph(
-    option: Readonly<{ name: string; worded?: true; dimmed?: string }>,
-    Glyph: (typeof GLYPHS)[keyof typeof GLYPHS],
-): React.ReactNode {
-    return (
-        <Tooltip label={option.dimmed ?? option.name}>
-            {option.worded === true ? (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                    <Glyph size={14} aria-hidden />
-                    {option.name}
-                </span>
-            ) : (
-                <span style={{ display: "inline-flex" }}>
-                    <Glyph size={14} aria-hidden />
-                    <VisuallyHidden>{option.name}</VisuallyHidden>
-                </span>
-            )}
-        </Tooltip>
     );
 }
 
@@ -610,6 +574,17 @@ function numberControl(args: ControlArgs): React.ReactNode {
     }
     const second = shownChannel(ctx.session, ctx.side, line.pair, set);
     const [a, b] = line.letters ?? ["", ""];
+    // A pair on one line is one setting (owner, 2026-11-28: "we MUST show items on different lines where the
+    // inheritance configured separately for each option"): either number writes both, the other as it is drawn, and
+    // emptying either unsets both. A pair whose two values a layer holds apart is drawn as two lines (`splitPair`).
+    const both = (to: Channel, other: Channel, next: number | undefined): void => {
+        if (next === undefined) {
+            unsetIn(ctx, [to, other]).catch(fail);
+            return;
+        }
+        const kept = lineIn(ctx, other)?.value ?? drawnValue(ctx, other);
+        writeIn(ctx, to, { value: next }, kept === undefined ? {} : { [other]: kept }).catch(fail);
+    };
     return (
         <Group grow gap={4} wrap="nowrap">
             <NumberLine
@@ -617,7 +592,11 @@ function numberControl(args: ControlArgs): React.ReactNode {
                 value={value ?? drawnValue(ctx, channel)}
                 letter={a === "" ? undefined : a}
                 onWrite={(next) => {
-                    write(channel, next);
+                    if (second === undefined) {
+                        write(channel, next);
+                        return;
+                    }
+                    both(channel, second.channel, next);
                 }}
             />
             {second === undefined ? null : (
@@ -626,7 +605,7 @@ function numberControl(args: ControlArgs): React.ReactNode {
                     value={lineIn(ctx, second.channel)?.value ?? drawnValue(ctx, second.channel)}
                     letter={b === "" ? undefined : b}
                     onWrite={(next) => {
-                        write(second.channel, next);
+                        both(second.channel, channel, next);
                     }}
                 />
             )}
@@ -902,8 +881,8 @@ function SidesLines({
                         label={name}
                         value={rim ? "rim" : "whole"}
                         options={[
-                            { value: "whole", name: "Whole" },
-                            { value: "rim", name: "Rim" },
+                            { value: "whole", name: "Whole", glyph: "optWhole", tip: "Whole node" },
+                            { value: "rim", name: "Rim", glyph: "optRim", tip: "Rim of the node" },
                         ]}
                         onPick={(picked) => {
                             write(picked === "rim" ? FIRST_RIM : undefined);
@@ -1194,7 +1173,10 @@ function boundIn(ctx: RowContext, channel: Channel): boolean {
 }
 
 /**
- * A pair one of whose values varies by data, as two lines, each value's own (its bound field, or its number).
+ * A pair a layer holds apart, as two lines, each value's own (its bound field, or its number), with its own link and
+ * its own minus (owner, 2026-11-28: "we MUST show items on different lines where the inheritance configured separately
+ * for each option"): one of its values varies by data, the layer sets one and not the other, or one has no value
+ * while unset.
  * @param ctx - the row.
  * @param line - the line.
  * @param row - drawn as a thing's row, which is never split.
@@ -1208,7 +1190,16 @@ function boundPair(
     named: boolean,
 ): React.JSX.Element | undefined {
     const { pair } = line;
-    if (row !== undefined || pair === undefined || ![line.channel, pair].some((each) => boundIn(ctx, each))) {
+    // A value with nothing drawn while unset (a node's width keeps its shape's proportions) is a setting of its own:
+    // writing its partner can never carry it along. Read from beneath this layer, so writing this line never joins
+    // or splits it under the reader's cursor.
+    const valueless = (each: Channel): boolean => drawnValue(ctx, each) === undefined;
+    const apart =
+        pair !== undefined &&
+        [line.channel, pair].some(
+            (each) => boundIn(ctx, each) || valueless(each) || setOn(ctx, each) !== setOn(ctx, line.channel),
+        );
+    if (row !== undefined || pair === undefined || !apart) {
         return undefined;
     }
     const [a, b] = line.letters ?? [undefined, undefined];

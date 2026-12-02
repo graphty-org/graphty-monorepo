@@ -10,6 +10,7 @@ import type { GraphMeasure, RuleTree, WalkPath } from "@graphty/graphty-element/
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React from "react";
 
+import { TabStrip } from "../IconButtons";
 import { readableName, valueFact } from "../words";
 import { NONE, pruned, TYPES } from "./dataEntries";
 import { PopLine, Segments, WordNumber } from "./dataLines";
@@ -443,7 +444,7 @@ export function CalculateLines({
     };
     return (
         <>
-            <div data-strip="">
+            <TabStrip>
                 <PopLine line="calc.over" name={null}>
                     <Segments
                         label="Over"
@@ -458,7 +459,7 @@ export function CalculateLines({
                         }}
                     />
                 </PopLine>
-            </div>
+            </TabStrip>
             <DirectionLine args={args} />
             <WhereLine args={args} />
             <MeasureLine args={args} />

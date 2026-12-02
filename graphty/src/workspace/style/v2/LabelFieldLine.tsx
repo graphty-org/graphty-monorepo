@@ -182,6 +182,29 @@ function numberShown(style: Readonly<LabelStyle>, field: LabelField): unknown {
 }
 
 /**
+ * Whether a pair's two values are held apart, so each is a line of its own (owner, 2026-11-28: "we MUST show items on
+ * different lines where the inheritance configured separately for each option"): one varies by data, the style sets
+ * one and not the other, or one has no value while unset.
+ * @param label - the line's context.
+ * @param field - the pair's first field.
+ * @param pair - its second.
+ * @param held - whether a field's value is its own channel's or bound.
+ * @returns true when they are apart.
+ */
+function heldApart(
+    label: LabelLineContext,
+    field: LabelField,
+    pair: LabelField,
+    held: (field: LabelField) => boolean,
+): boolean {
+    const setHere = (each: LabelField): boolean => valueOf(label.style, each) !== undefined;
+    // A value with nothing drawn while unset is a setting of its own: writing its partner can never carry it along.
+    // Read without this style's own values, so writing the line never joins or splits it under the reader's cursor.
+    const valueless = (each: LabelField): boolean => numberShown({}, each) === undefined;
+    return held(field) || held(pair) || setHere(field) !== setHere(pair) || valueless(field) || valueless(pair);
+}
+
+/**
  * A number, a pair of numbers with their letters (R5), or a number split into its sides (R6 sides).
  * @param args - the line.
  * @param args.label - the line's label
@@ -194,6 +217,15 @@ function numberShown(style: Readonly<LabelStyle>, field: LabelField): unknown {
  */
 function numberControl({ label, line, field, descriptor, name, split }: LineControlArgs): React.ReactNode {
     const percent = field.endsWith("pacity");
+    // A pair on one line is one setting (owner, 2026-11-28: "we MUST show items on different lines where the
+    // inheritance configured separately for each option"): either number writes both, the other as it is drawn, and
+    // emptying either unsets both. A pair the style holds apart is drawn as two lines (`LabelFieldLine`).
+    const other = (which: LabelField): LabelField | undefined => {
+        if (line.pair === undefined || line.sides !== undefined) {
+            return undefined;
+        }
+        return which === line.pair ? line.field : line.pair;
+    };
     const one = (which: LabelField, letter: string | undefined, words: string): React.JSX.Element => (
         <NumberLine
             descriptor={describedField(label, which) ?? descriptor}
@@ -202,7 +234,15 @@ function numberControl({ label, line, field, descriptor, name, split }: LineCont
             value={numberShown(label.style, which)}
             letter={letter}
             onWrite={(next) => {
-                label.write({ [which]: next });
+                const partner = other(which);
+                label.write(
+                    partner === undefined
+                        ? { [which]: next }
+                        : {
+                              [which]: next,
+                              [partner]: next === undefined ? undefined : numberShown(label.style, partner),
+                          },
+                );
             }}
         />
     );
@@ -812,7 +852,7 @@ export function LabelFieldLine({
     const { pair } = line;
     const held = (field: LabelField): boolean =>
         flatHeld(label, { field }) !== undefined || boundAt(label, { field }) !== undefined;
-    if (pair !== undefined && [line.field, pair].some((each) => held(each))) {
+    if (pair !== undefined && heldApart(label, line.field, pair, held)) {
         const half = (field: LabelField, letter: string | undefined): LabelLineSpec => ({
             field,
             name:

@@ -356,10 +356,9 @@ export function GraphSettingsV2(): React.JSX.Element | null {
                                     "lighting",
                                     "Lighting",
                                     "R8",
-                                    // Four choices: grouped buttons, not a drop-down (owner's input rules). Stacked, as
-                                    // a Location's are: side by side on the sidebar row "Headlight" is cut to "Headligh".
+                                    // Four choices: grouped buttons, not a drop-down (owner's input rules), each an icon
+                                    // named by its tooltip (owner, 2026-11-28: buttons use icons).
                                     <SegmentsLine
-                                        vertical
                                         label="Lighting"
                                         options={LIGHTING_VALUES.map((value) => ({
                                             value,

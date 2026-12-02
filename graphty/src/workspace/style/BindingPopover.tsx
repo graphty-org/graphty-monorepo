@@ -11,7 +11,7 @@ import {
 import { type ChannelDescriptor, toColorValue } from "@graphty/graphty-element/catalog";
 import type { ChannelValue, LayerId, RuleTree } from "@graphty/graphty-element/schema";
 import type { GraphSession, ReadableValue } from "@graphty/graphty-element/session";
-import { ActionIcon, Box, Button, Group, Menu, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Box, Group, Menu, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
 import { stylePanelV2On } from "../features";
@@ -21,6 +21,7 @@ import { formatNumber } from "../settings/numberFormat";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
+import { IconButton } from "./IconButtons";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
 import { focusLineNext } from "./useFocusLine";
 import { SegmentsLine } from "./v2/RubricLine";
@@ -550,6 +551,10 @@ interface Parts {
     readonly noValue: boolean;
 }
 
+/** The action reading a field of color values through a palette again, and the one reading them as colors. */
+const USE_PALETTE = { label: "Use a palette", glyph: "groupColors" } as const;
+const USE_VALUES = { label: "Use the values as colors", glyph: "pick" } as const;
+
 /**
  * The sections a value of the data fills: the element's preview of the binding decides ramp or
  * groups.
@@ -602,16 +607,17 @@ function dataParts(
         readAs: (
             <>
                 {isColor && readable?.kind === "number" && binding.scale === "ordinal" ? (
-                    <QuietButton
+                    <IconButton
+                        label="Use a ramp"
+                        glyph="gradientLinear"
                         onClick={() => {
                             patch({ scale: undefined, palette: undefined, overflow: undefined });
                         }}
-                    >
-                        Use a ramp
-                    </QuietButton>
+                    />
                 ) : null}
                 {isColor && readable?.valuesAreColors === true ? (
-                    <QuietButton
+                    <IconButton
+                        {...(asWritten ? USE_PALETTE : USE_VALUES)}
                         onClick={() => {
                             patch(
                                 asWritten
@@ -619,9 +625,7 @@ function dataParts(
                                     : { scale: "passthrough", palette: undefined, overflow: undefined },
                             );
                         }}
-                    >
-                        {asWritten ? "Use a palette" : "Use the values as colors"}
-                    </QuietButton>
+                    />
                 ) : null}
             </>
         ),
@@ -727,16 +731,14 @@ function SourceHeader({
                         <strong>{source}</strong>
                     )}
                 </Text>
-                <Button
-                    size="compact-xs"
-                    variant="default"
-                    aria-expanded={choosing}
+                <IconButton
+                    label="Change source"
+                    glyph="switchTo"
+                    expanded={choosing}
                     onClick={() => {
                         setChoosing(!choosing);
                     }}
-                >
-                    Change source
-                </Button>
+                />
             </Group>
             {choosing ? (
                 <ValuePicker
@@ -1150,15 +1152,13 @@ function ClampLine({
  */
 function FitToData({ patch }: Readonly<{ patch: (change: Partial<DataBinding>) => void }>): React.JSX.Element {
     return (
-        <Button
-            size="compact-xs"
-            variant="subtle"
+        <IconButton
+            label="Fit to the data"
+            glyph="maximize"
             onClick={() => {
                 patch({ domain: undefined });
             }}
-        >
-            Fit to the data
-        </Button>
+        />
     );
 }
 
@@ -1287,13 +1287,13 @@ function Ramp({
             {!v2 && binding.domain !== undefined && binding.domain !== "auto" ? <FitToData patch={patch} /> : null}
             {v2 ? null : <Clamp binding={binding} patch={patch} />}
             {perValue ? (
-                <QuietButton
+                <IconButton
+                    label="One color per value"
+                    glyph="category"
                     onClick={() => {
                         patch(PER_VALUE);
                     }}
-                >
-                    One color per value
-                </QuietButton>
+                />
             ) : null}
             {!v2 && (scale === "bins" || scale === "quantile") ? (
                 <PanelLabelsProvider showLabels>
@@ -1460,24 +1460,6 @@ function ValueRow({
                 </Menu.Dropdown>
             </Menu>
         </Group>
-    );
-}
-
-/**
- * A quiet text action of the popover, at its start edge: a way to read the same value another way.
- * @param props - Component props
- * @param props.children - its words
- * @param props.onClick - what it does
- * @returns The button
- */
-function QuietButton({
-    children,
-    onClick,
-}: Readonly<{ children: React.ReactNode; onClick: () => void }>): React.JSX.Element {
-    return (
-        <Button size="compact-xs" variant="subtle" style={{ alignSelf: "flex-start" }} onClick={onClick}>
-            {children}
-        </Button>
     );
 }
 

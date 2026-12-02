@@ -17,6 +17,7 @@ import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import {
+    groupNames,
     openGraph,
     openGroup,
     openProject,
@@ -238,7 +239,7 @@ describe("Style panel v2: options that would change nothing", () => {
         assert.isNull(await fitItem(), "a label bound to data is a label to fit");
     });
 
-    it("a border's Wave line appears once the border is a zigzag or a sinewave", async () => {
+    it("a border's Wave group appears once the border is a zigzag or a sinewave", async () => {
         const { session, nodes } = await openGraph();
         const waves = async (): Promise<boolean> => {
             const tab = await openStyle("Key people");
@@ -247,7 +248,8 @@ describe("Style panel v2: options that would change nothing", () => {
             await waitFor(() => {
                 assert.isNotNull(pop.querySelector('.ws-row[data-line="node.borderStyle"]'), "the pop-over is drawn");
             });
-            const shown = pop.querySelector('.ws-row[data-line="node.borderWaveAmplitude"]') !== null;
+            // A wave's height and length are a group of their own (one inheritance a line keeps them two lines).
+            const shown = (await groupNames(pop)).includes("Wave");
             await userEvent.keyboard("{Escape}");
             return shown;
         };

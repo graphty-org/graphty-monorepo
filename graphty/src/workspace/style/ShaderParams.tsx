@@ -22,7 +22,7 @@ import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { type RowContext, VarySlot } from "./PropertyRow";
 import { type DataBinding, sourceName } from "./row";
-import { tippedSegments } from "./segmentTips";
+import { segmentLabels } from "./segmentTips";
 import {
     clockWords,
     colorName,
@@ -586,7 +586,12 @@ export function ParamControl({
         const pick = (picked: string): void => {
             write(option.type === "boolean" ? picked === "on" : picked);
         };
-        // v2: fewer than six choices are grouped buttons, six or more a drop-down (design "Input rules").
+        // v2: fewer than six choices are grouped buttons, six or more a drop-down (design "Input rules"); the buttons are
+        // icons where every choice has one (owner, 2026-11-28: buttons use icons).
+        const labels = segmentLabels(
+            data.map((each) => ({ name: each.label })),
+            false,
+        );
         control =
             segments && data.length < 6 ? (
                 <SegmentedControl
@@ -594,7 +599,7 @@ export function ParamControl({
                     fullWidth
                     size="xs"
                     value={listValue(option, shown) ?? ""}
-                    data={tippedSegments(data)}
+                    data={data.map((each, at) => ({ value: each.value, label: labels[at] }))}
                     onChange={pick}
                 />
             ) : (

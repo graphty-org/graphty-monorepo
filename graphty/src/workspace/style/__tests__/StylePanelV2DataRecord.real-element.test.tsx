@@ -15,7 +15,17 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { linkTo, openGroup, openProject, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
+import {
+    clickOption,
+    linkTo,
+    openGroup,
+    openProject,
+    openStyle,
+    picture,
+    pixelsApart,
+    sectionOf,
+    written,
+} from "./v2Harness";
 
 /**
  * The project with gene facts on each node, named by its label.
@@ -108,7 +118,7 @@ describe("Style panel v2's record from data", () => {
         assert.isNull(within(pop).queryByRole("combobox", { name: "Format" }), "no preset drop-down beside it");
         await userEvent.click(within(pop).getByRole("button", { name: /^logFC format, -2\.31$/ }));
         const format = await openFrom("logFC format");
-        await userEvent.click(within(format).getByText("Always"));
+        await clickOption(format, "Always");
         await waitFor(() => {
             const spec = written(session, layer, "node.recordData") as { entries: { format?: unknown }[] };
             assert.deepEqual(spec.entries[0].format, { signDisplay: "exceptZero" });
@@ -138,7 +148,7 @@ describe("Style panel v2's record from data", () => {
         });
         await userEvent.click(settings);
         const pop = await openFrom("Node record settings");
-        await userEvent.click(within(pop).getByText("Points"));
+        await clickOption(pop, "Points");
         await waitFor(() => {
             assert.strictEqual((written(session, layer, "node.recordData") as { layout?: string }).layout, "points");
         });
@@ -174,7 +184,7 @@ describe("Style panel v2's record from data", () => {
         await userEvent.hover(more.closest<HTMLElement>(".ws-row") ?? more);
         await userEvent.click(more);
         const entry = await openFrom("animals settings");
-        await userEvent.click(within(entry).getByText("Once"));
+        await clickOption(entry, "Once");
         await waitFor(() => {
             const spec = written(session, layer, "node.recordData") as { entries: { each?: string }[] };
             assert.strictEqual(spec.entries[0].each, "equal");
@@ -210,7 +220,7 @@ describe("Style panel v2's record from data", () => {
         assert.isAbove(pixelsApart(before, await picture(element)), 0, "the record's words are drawn larger");
 
         // Points: the entry's pop-over gains X / Y, and the drawn text sits at the point typed.
-        await userEvent.click(within(pop).getByText("Points"));
+        await clickOption(pop, "Points");
         await waitFor(() => {
             assert.strictEqual((written(session, layer, "node.recordData") as { layout?: string }).layout, "points");
         });

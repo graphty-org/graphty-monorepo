@@ -8,6 +8,7 @@ import { PanelField } from "@graphty/compact-mantine";
 import type { DataChannel, DataEntry, DataFormat } from "@graphty/graphty-element/catalog";
 import React from "react";
 
+import { TabStrip } from "../IconButtons";
 import { pruned } from "./dataEntries";
 import { CommitText, PopLine, Segments } from "./dataLines";
 
@@ -168,7 +169,7 @@ export function FormatLines({
     return (
         <>
             {numeric ? (
-                <div data-strip="">
+                <TabStrip>
                     <PopLine line="format.kind" name={null}>
                         <Segments
                             label="Format kind"
@@ -195,7 +196,7 @@ export function FormatLines({
                             }}
                         />
                     </PopLine>
-                </div>
+                </TabStrip>
             ) : null}
             {numeric && (tab === "number" || tab === "percent") ? (
                 <>

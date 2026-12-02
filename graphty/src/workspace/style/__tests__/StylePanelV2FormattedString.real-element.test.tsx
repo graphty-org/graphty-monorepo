@@ -17,7 +17,7 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { openGraph, openStyle, picture, pixelsApart, sectionOf } from "./v2Harness";
+import { clickOption, openGraph, openStyle, picture, pixelsApart, sectionOf } from "./v2Harness";
 
 /**
  * Adds a label reading Node id from the Text section's "+", and opens its Formatted string.
@@ -174,7 +174,7 @@ describe("Style panel v2's formatted string", () => {
             assert.strictEqual(Object.values(values ?? {})[0]?.format?.style, "percent", "its own format");
         });
         // A missing value writes words instead of leaving the line out.
-        await userEvent.click(within(format).getByText("Text"));
+        await clickOption(format, "Text");
         const missing = await within(format).findByRole("textbox", { name: "Missing text" });
         await userEvent.clear(missing);
         await userEvent.type(missing, "none yet{Enter}");

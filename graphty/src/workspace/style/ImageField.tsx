@@ -1,11 +1,11 @@
 import { ImagePicker, type ImagePickerItem } from "@graphty/compact-mantine";
 import { assetFileExtensions } from "@graphty/graphty-element/catalog";
 import type { AssetSource, CodedFact, GraphSession } from "@graphty/graphty-element/session";
-import { Button } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { fileStem, pictureName } from "../canvas/models";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { IconButton } from "./IconButtons";
 import { chipLine } from "./modelWords";
 import { logUnexpected } from "./words";
 
@@ -212,18 +212,15 @@ export function ImageField({
             clearable={false}
             footer={
                 model === null || onModel === undefined ? undefined : (
-                    <Button
-                        size="compact-xs"
-                        variant="default"
-                        aria-label={`Use ${model.name} as model`}
+                    <IconButton
+                        label={`Use ${model.name} as model`}
+                        glyph="model"
                         onClick={() => {
                             // Taken as the model: it is the reader's now, not let go.
                             stray.current = null;
                             onModel(model.id);
                         }}
-                    >
-                        Use as model
-                    </Button>
+                    />
                 )
             }
         />

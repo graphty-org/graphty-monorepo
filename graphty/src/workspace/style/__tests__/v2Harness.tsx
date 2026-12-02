@@ -522,3 +522,14 @@ export async function linkTo(name: string, row: string): Promise<void> {
     const picker = await findValuePicker();
     await userEvent.click(page.elementLocator(picker).getByRole("option", { name: new RegExp(String.raw`^${row}\b`) }));
 }
+
+/**
+ * Clicks a grouped button by its option's name, as a reader clicks it: the buttons are icons, each named by its
+ * tooltip and to a screen reader (owner, 2026-11-28: buttons use icons), so it is found by its radio's name.
+ * @param root - where the buttons are.
+ * @param name - the option's name.
+ */
+export async function clickOption(root: HTMLElement, name: string): Promise<void> {
+    const radio = within(root).getByRole("radio", { name });
+    await userEvent.click(page.elementLocator(root).getByCss(`label[for="${CSS.escape(radio.id)}"]`));
+}

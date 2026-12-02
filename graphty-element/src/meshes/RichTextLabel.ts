@@ -9,7 +9,6 @@ import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
@@ -79,6 +78,18 @@ const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
  */
 export function labelPlanesOf(scene: Scene): ReadonlySet<Mesh> | undefined {
     return labelPlanes.get(scene);
+}
+
+/**
+ * A label's plane. While another draw shows the label (the label atlas or the glyph draw), the plane only places,
+ * declutters and picks it, its layer mask is 0, and it has no material of its own (issue #10978): it is ready then,
+ * so the scene's readiness walk builds no shader state for it, which at 100,000 labels was a material, its uniform
+ * buffer and its defines each, for planes nothing draws.
+ */
+class LabelPlane extends Mesh {
+    override isReady(completeCheck = false, forceInstanceSupport = false): boolean {
+        return this.layerMask === 0 || super.isReady(completeCheck, forceInstanceSupport);
+    }
 }
 
 /** The line height a label is drawn at when its style names none. */
@@ -533,7 +544,15 @@ export const labelInternals = {} as {
         /** Where its picture is drawn, in canvas units from the top left; null while none is drawn. */
         imageBox: { x: number; y: number; width: number; height: number } | null;
     };
+    /**
+     * The texture a label plane's words are drawn on, whoever draws the plane: a plane the label atlas draws has no
+     * material to find it through (issue #10978). Null for a plane that is not a label's, or a glyph-drawn label.
+     */
+    textureOf(plane: AbstractMesh): DynamicTexture | null;
 };
+
+/** Each label plane's label, for {@link labelInternals}. */
+const planeLabels = new WeakMap<AbstractMesh, RichTextLabel>();
 
 /**
  * Rich text label with support for formatting, badges, animations, and speech bubble pointers
@@ -549,6 +568,7 @@ export class RichTextLabel {
             imageRoom: label.imageRoom,
             imageBox: label.imagePicture() === null ? null : label.imageBox(),
         });
+        labelInternals.textureOf = (plane) => planeLabels.get(plane)?.texture ?? null;
     }
 
     private readonly scene: Scene;
@@ -983,7 +1003,11 @@ export class RichTextLabel {
         this.uploadHeld = true;
         if (quads === null) {
             this._createTexture();
-            this._createMaterial();
+            // A label that animates or fades reads its material every frame. Any other gets one only when its own
+            // plane draws it (drawOwnPlane): one the label atlas draws never needs it (issue #10978).
+            if (this.options.animation !== "none" || this.options.depthFadeEnabled) {
+                this._createMaterial();
+            }
         }
         this._createMesh();
         if (quads !== null && this.mesh) {
@@ -1653,7 +1677,7 @@ export class RichTextLabel {
      * @param scale - How many times its usual texture pixels to draw it with.
      */
     private useCaptureScale(scale: number): void {
-        if (scale === this.captureScale || this.material === null) {
+        if (scale === this.captureScale || this.texture === null) {
             return;
         }
 
@@ -1803,7 +1827,23 @@ export class RichTextLabel {
             return true;
         }
         this.leaveAtlas();
+        // A plane switched off draws nothing: it is uploaded again when switched on, if shrunk (see _createMesh).
+        if (mesh?.isEnabled() === true || !texture.shrunk) {
+            this.drawOwnPlane();
+        }
         return false;
+    }
+
+    /** Give the label's plane its own material, and let it draw, the first time the plane itself draws the label. */
+    private drawOwnPlane(): void {
+        const { mesh } = this;
+        if (this.material !== null || mesh === null || this.glyphEntry !== null) {
+            return;
+        }
+        this._createMaterial();
+        mesh.material = this.material;
+        mesh.layerMask = DEFAULT_LAYER_MASK;
+        this.thawDrawList();
     }
 
     /** Draw the label's own plane again, if the atlas drew it. */
@@ -1814,7 +1854,8 @@ export class RichTextLabel {
         this.inAtlas = false;
         if (this.mesh !== null) {
             LabelAtlas.remove(this.scene, this.mesh);
-            this.mesh.layerMask = DEFAULT_LAYER_MASK;
+            // Without a material yet it draws nothing until drawOwnPlane gives it one.
+            this.mesh.layerMask = this.material === null ? 0 : DEFAULT_LAYER_MASK;
             this.thawDrawList();
         }
     }
@@ -2559,21 +2600,19 @@ export class RichTextLabel {
     private _createMesh(): void {
         const { width: planeWidth, height: planeHeight } = this.planeSize();
 
-        this.mesh = MeshBuilder.CreatePlane(
-            `richTextPlane_${this.id}`,
-            {
-                width: planeWidth,
-                height: planeHeight,
-                // ONE SIDE, seen from both: the material draws back faces too. A double-sided plane
-                // is two planes in one place, and both were blended, so every label was drawn
-                // twice and its letters' soft edges came out darker -- heavier text the smaller it
-                // was drawn (about 1.4x the ink of the program that wrote the file at 10 px, 1.8x
-                // at 2 px).
-            },
-            this.scene,
-        );
+        this.mesh = new LabelPlane(`richTextPlane_${this.id}`, this.scene);
+        // ONE SIDE, seen from both: the material draws back faces too. A double-sided plane
+        // is two planes in one place, and both were blended, so every label was drawn
+        // twice and its letters' soft edges came out darker -- heavier text the smaller it
+        // was drawn (about 1.4x the ink of the program that wrote the file at 10 px, 1.8x
+        // at 2 px).
+        CreatePlaneVertexData({ width: planeWidth, height: planeHeight }).applyToMesh(this.mesh);
 
         this.mesh.material = this.material;
+        if (this.material === null) {
+            // Nothing to draw it with until its first upload says who draws it (drawInAtlas).
+            this.mesh.layerMask = 0;
+        }
         const plane = this.mesh;
         let planes = labelPlanes.get(this.scene);
         if (planes === undefined) {
@@ -2582,6 +2621,7 @@ export class RichTextLabel {
         }
 
         planes.add(plane);
+        planeLabels.set(plane, this);
         plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
@@ -3159,7 +3199,7 @@ export class RichTextLabel {
      * Starts the label animation (if configured)
      */
     public startAnimation(): void {
-        if (this.animationStarted || !this.mesh || !this.material) {
+        if (this.animationStarted || !this.mesh) {
             return;
         }
 
@@ -3171,10 +3211,15 @@ export class RichTextLabel {
         // with nothing that makes the pass run again, so showing the label here re-drew labels
         // the pass had hidden, on some loads only.
         if (!this.animator) {
-            if (this.material.diffuseTexture) {
-                this.material.diffuseTexture.hasAlpha = true;
+            if (this.texture) {
+                this.texture.hasAlpha = true;
             }
 
+            return;
+        }
+
+        // An animated label made its material with its texture (_create).
+        if (!this.material) {
             return;
         }
 

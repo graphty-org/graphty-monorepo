@@ -393,7 +393,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingPreview {
@@ -6310,6 +6310,9 @@ export type RunStyle = boolean | {
     readonly groups?: "layers";
     readonly groupName?: (group: RunGroup) => string;
     readonly groupPalettes?: readonly PaletteId[];
+    readonly palette?: PaletteId;
+    readonly overflow?: BindingOverflow;
+    readonly color?: boolean;
 };
 
 // @beta

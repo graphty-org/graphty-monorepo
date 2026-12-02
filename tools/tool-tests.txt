@@ -85,6 +85,7 @@ tools/merge-coverage.test.mjs
 tools/nightly-scenarios.test.mjs
 tools/nx-cache-proxy.test.mjs
 tools/nx-cache-worker/test/index.test.mjs
+tools/owner-dev-link-hook.test.mjs
 tools/own-tools-overlay.test.mjs
 tools/pipeline-round-skill.test.mjs
 tools/pr-integrity.test.mjs

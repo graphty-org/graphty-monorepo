@@ -50,30 +50,33 @@ export function keepPageOnReconnect(): Plugin {
         configureServer(server) {
             // A new id for each start or restart of the server, whose pages all reload.
             const run = randomUUID();
-            const sent: HotPayload[] = [];
+            type Numbered = HotPayload & { [SEQ]: number };
+            const sent: Numbered[] = [];
             let seq = 0;
-            const hot = server.environments.client.hot;
-            const send = hot.send.bind(hot) as (...args: unknown[]) => void;
-            hot.send = ((...args: unknown[]) => {
-                const payload = (
-                    typeof args[0] === "string" ? { type: "custom", event: args[0], data: args[1] } : args[0]
-                ) as HotPayload;
+            const { hot } = server.environments.client;
+            const send = hot.send.bind(hot);
+            // send(payload) or send(event, data), as Vite's HotChannel takes either.
+            const numberedSend = (...args: unknown[]): void => {
+                const payload: HotPayload =
+                    typeof args[0] === "string"
+                        ? { type: "custom", event: args[0], data: args[1] }
+                        : (args[0] as HotPayload);
                 if (payload.type === "connected" || payload.type === "ping") {
                     send(payload);
                     return;
                 }
-                const numbered = { ...payload, [SEQ]: ++seq } as HotPayload;
+                const numbered: Numbered = { ...payload, [SEQ]: ++seq };
                 sent.push(numbered);
-                if (sent.length > KEPT) sent.shift();
+                if (sent.length > KEPT) {
+                    sent.shift();
+                }
                 send(numbered);
-            }) as typeof hot.send;
+            };
+            hot.send = numberedSend;
             server.middlewares.use(`${server.config.base}${STATE}`, (req, res) => {
-                const since = Number(new URL(req.url ?? "", "http://x").searchParams.get("since") ?? -1);
-                const oldest = sent.length > 0 ? (sent[0] as unknown as Record<string, number>)[SEQ] : seq + 1;
-                const missed =
-                    since < 0 || since + 1 < oldest
-                        ? null
-                        : sent.filter((p) => (p as unknown as Record<string, number>)[SEQ] > since);
+                const since = Number(new URLSearchParams((req.url ?? "").split("?")[1]).get("since") ?? -1);
+                const oldest = sent.length > 0 ? sent[0][SEQ] : seq + 1;
+                const missed = since < 0 || since + 1 < oldest ? null : sent.filter((p) => p[SEQ] > since);
                 res.setHeader("Content-Type", "application/json");
                 res.setHeader("Cache-Control", "no-store");
                 res.end(JSON.stringify({ run, seq, missed }));

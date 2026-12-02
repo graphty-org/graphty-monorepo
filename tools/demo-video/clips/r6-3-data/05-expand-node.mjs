@@ -82,6 +82,20 @@ async function orange(page) {
     await color.press("Enter");
 }
 
+/** Empty canvas near its top right: the wheel zooms about the cursor, so zooming out here lifts the lowest nodes. */
+const TOP_RIGHT = { x: 1520, y: 130, width: 80, height: 60 };
+
+/**
+ * A wheel turn out over the canvas's top right, after the app reframes the grown graph: the
+ * reframe leaves the lowest nodes under the canvas toolbar (as ready2D's Fit does), and zooming out
+ * about a point high on the canvas lifts them clear of it.
+ * @param h - the hand
+ */
+async function notchOut(h) {
+    await h.scroll(TOP_RIGHT, 150, { ms: 300 });
+    await h.app.settled();
+}
+
 export default {
     id: "data-expand-node",
     chapter: 8,
@@ -159,7 +173,7 @@ export default {
         await h.app.ready2D();
         await h.park({ x: 1180, y: 900 });
     },
-    leadMs: 600,
+    leadMs: 400,
     async run(h) {
         const { page } = h;
         await h.rightClick(await nodeWhere(h, "title", "The Green Mile"));
@@ -172,6 +186,7 @@ export default {
         await dialog.waitFor({ state: "hidden" }); // it closes itself once the nodes are in
         await h.move(REST);
         await h.app.settled();
+        await notchOut(h);
         h.mark("expanded");
         await h.pause(900);
         // how many nodes there are now (a read through graphty-element's public getNodes)
@@ -184,6 +199,7 @@ export default {
         h.mark("arrived 2");
         await h.move(REST);
         await h.app.settled();
+        await notchOut(h);
         // a click on empty canvas clears the selection ring and the canvas's focus outline
         await h.click(REST);
         h.mark("expanded 2");

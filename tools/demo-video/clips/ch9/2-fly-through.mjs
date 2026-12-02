@@ -50,13 +50,17 @@ const COMMUNITY_TOLERANCE = 32;
 const COMMUNITY_HEIGHT = 480;
 /** How far (px) the drag that turns the whole graph round to its far side goes. */
 const FAR_DRAG = 600;
+/** The turns tried to bring the community to the front, and how far (px) each turn's drag goes. */
+const TURNS = 8;
+const TURN_DRAG = 150;
 
 /**
  * Where the light blue community is drawn now: the middle and height of its pixels on the canvas
  * (setup only).
  * @param page - the Playwright page
  * @param box - the canvas's box
- * @returns `{ x, y, height }` in page pixels (height: of the middle 80% of its pixels, top to bottom)
+ * @returns `{ x, y, height, n }` in page pixels (height: of the middle 80% of its pixels, top to
+ *   bottom; n: how many sampled pixels are its color, more when it is nearer and less hidden)
  */
 async function communityOnScreen(page, box) {
     const { PNG } = await import("pngjs");
@@ -78,7 +82,35 @@ async function communityOnScreen(page, box) {
     }
     if (n < 50) throw new Error("fly-through: the light blue community is not on the canvas");
     // the middle 80% of its pixels, so a stray node far off does not count as the group's size
-    return { x: sx / n, y: sy / n, height: ys[Math.floor(n * 0.9)] - ys[Math.floor(n * 0.1)] };
+    return { x: sx / n, y: sy / n, height: ys[Math.floor(n * 0.9)] - ys[Math.floor(n * 0.1)], n };
+}
+
+/**
+ * Turn the graph round until the light blue community is in front (setup only): drags of TURN_DRAG
+ * px across the empty canvas, each scored by how many of the community's pixels show (in front,
+ * it is nearer and nothing hides it), then the drags back to the best turn. Turned first and
+ * zoomed after, so the zoom closes in on the community and not on the groups in front of it.
+ * @param h - the hand
+ */
+async function turnCommunityToFront(h) {
+    const { page } = h;
+    const box = await page.getByRole("region", { name: "Graph drawing" }).boundingBox();
+    const drag = async (dx) => {
+        const x0 = dx > 0 ? 400 : 400 - dx; // the drag stays on the canvas either way
+        await page.mouse.move(x0, 300);
+        await page.mouse.down();
+        await page.mouse.move(x0 + dx, 300, { steps: 30 });
+        await page.mouse.up();
+        await h.app.settled();
+    };
+    const scores = [(await communityOnScreen(page, box)).n];
+    for (let i = 1; i < TURNS; i++) {
+        await drag(TURN_DRAG);
+        scores.push((await communityOnScreen(page, box)).n);
+    }
+    const best = scores.indexOf(Math.max(...scores));
+    console.log(`fly-through: community pixels by turn ${scores.join(", ")}; best turn ${best}`);
+    for (let i = TURNS - 1; i > best; i--) await drag(-TURN_DRAG);
 }
 
 /**
@@ -149,8 +181,9 @@ export default {
         await h.app.settled();
         await saveCamera(page, STOPS[2][0]);
         await shot(page, "far-side");
-        // close on one community: from the far side, the camera aimed at the light blue community
-        // until it fills most of the frame
+        // close on one community: turned until the light blue community is in front, then the
+        // camera aimed at it until it fills most of the frame
+        await turnCommunityToFront(h);
         await aimAtCommunity(h);
         await saveCamera(page, STOPS[1][0]);
         await shot(page, "one-community");

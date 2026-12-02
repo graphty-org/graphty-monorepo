@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import type { Plugin } from "vite";
+import type { HotPayload, Plugin } from "vite";
 
-/** Where the dev server answers with its run's id and how many source changes it has sent. */
+/** Where the dev server answers with its run's id and the messages it sent after a given one. */
 const STATE = "@graphty/dev-state";
+/** Where each message carries its number, so a page knows which ones it has seen. */
+const SEQ = "__graphtySeq";
+/** How many sent messages the server keeps for pages that were away; a page that missed more reloads. */
+const KEPT = 500;
 
 // Vite's client (vite/dist/client/client.mjs) reloads the page after its WebSocket closes and the
 // server answers a ping again. These are the lines that do it, and the line that starts a message.
@@ -11,46 +15,69 @@ const RELOAD = "await waitForSuccessfulPing(url.href);\n\t\t\t\t\tlocation.reloa
 const HANDLER = "async function handleMessage(payload) {";
 
 const CLIENT_CODE = `
-function __graphtyDevState() {
-	return fetch(base + ${JSON.stringify(STATE)}, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+const __graphtyHandled = new Set();
+function __graphtyDevState(since) {
+	return fetch(base + ${JSON.stringify(STATE)} + "?since=" + since, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
 }
-let __graphtySeen = __graphtyDevState();
-async function __graphtyPageIsCurrent() {
-	const [seen, now] = await Promise.all([__graphtySeen, __graphtyDevState()]);
-	return !!seen && !!now && seen.run === now.run && seen.changes === now.changes;
+const __graphtyStart = __graphtyDevState(-1);
+// Reconnects and plays the messages the page missed while away; false when it must reload instead.
+async function __graphtyCatchUp() {
+	const start = await __graphtyStart;
+	if (!start) return false;
+	transport.connect(createHMRHandler(handleMessage));
+	const now = await __graphtyDevState(start.seq);
+	if (!now || now.run !== start.run || !now.missed) return false;
+	for (const missed of now.missed) await handleMessage(missed);
+	return true;
 }
 `;
 
 /**
- * Keeps the dev server's page when its WebSocket drops but nothing changed, instead of reloading it.
+ * Keeps the dev server's page when its WebSocket drops, instead of reloading it.
  *
  * Vite's client reloads the page whenever its WebSocket closes and the server answers again. Safari
  * closes it when the reader switches away from the tab or the machine sleeps, so each return to a
- * graphty dev-server tab reloaded the whole app, about 15 s of unbundled modules. Now the client
- * reloads only when the server restarted or sent a source change the page missed; otherwise it
- * opens a new WebSocket and the page stays as it was, hot updates included. Dev server only.
+ * graphty dev-server tab reloaded the whole app, about 15 s of unbundled modules over a remote link.
+ * Now the client opens a new WebSocket and plays the hot updates it missed while away, as it would
+ * have had it stayed connected. It reloads only when the server restarted, it missed more than the
+ * server keeps, or a missed change needs a full reload anyway. Dev server only.
  * @returns The dev-server plugin.
  */
 export function keepPageOnReconnect(): Plugin {
-    let run = "";
-    let changes = 0;
     return {
         name: "graphty:keep-page-on-reconnect",
         apply: "serve",
         configureServer(server) {
             // A new id for each start or restart of the server, whose pages all reload.
-            run = randomUUID();
-            changes = 0;
-            server.middlewares.use(`${server.config.base}${STATE}`, (_req, res) => {
+            const run = randomUUID();
+            const sent: HotPayload[] = [];
+            let seq = 0;
+            const hot = server.environments.client.hot;
+            const send = hot.send.bind(hot) as (...args: unknown[]) => void;
+            hot.send = ((...args: unknown[]) => {
+                const payload = (
+                    typeof args[0] === "string" ? { type: "custom", event: args[0], data: args[1] } : args[0]
+                ) as HotPayload;
+                if (payload.type === "connected" || payload.type === "ping") {
+                    send(payload);
+                    return;
+                }
+                const numbered = { ...payload, [SEQ]: ++seq } as HotPayload;
+                sent.push(numbered);
+                if (sent.length > KEPT) sent.shift();
+                send(numbered);
+            }) as typeof hot.send;
+            server.middlewares.use(`${server.config.base}${STATE}`, (req, res) => {
+                const since = Number(new URL(req.url ?? "", "http://x").searchParams.get("since") ?? -1);
+                const oldest = sent.length > 0 ? (sent[0] as unknown as Record<string, number>)[SEQ] : seq + 1;
+                const missed =
+                    since < 0 || since + 1 < oldest
+                        ? null
+                        : sent.filter((p) => (p as unknown as Record<string, number>)[SEQ] > since);
                 res.setHeader("Content-Type", "application/json");
                 res.setHeader("Cache-Control", "no-store");
-                res.end(JSON.stringify({ run, changes }));
+                res.end(JSON.stringify({ run, seq, missed }));
             });
-        },
-        hotUpdate(options) {
-            if (this.environment.name === "client" && options.modules.length > 0) {
-                changes++;
-            }
         },
         transform(code, id) {
             if (!id.endsWith("/vite/dist/client/client.mjs")) {
@@ -63,12 +90,13 @@ export function keepPageOnReconnect(): Plugin {
                 .replace(
                     RELOAD,
                     "await waitForSuccessfulPing(url.href);\n" +
-                        "\t\t\t\t\tif (await __graphtyPageIsCurrent()) { transport.connect(createHMRHandler(handleMessage)); return; }\n" +
+                        "\t\t\t\t\tif (await __graphtyCatchUp()) return;\n" +
                         "\t\t\t\t\tlocation.reload();",
                 )
                 .replace(
                     HANDLER,
-                    `${CLIENT_CODE}${HANDLER}\n\tif (payload.type === "update") __graphtySeen = __graphtyDevState();`,
+                    // A message seen twice (on the new WebSocket and in the missed list) is played once.
+                    `${CLIENT_CODE}${HANDLER}\n\tif (payload.${SEQ}) { if (__graphtyHandled.has(payload.${SEQ})) return; __graphtyHandled.add(payload.${SEQ}); }`,
                 );
         },
     };

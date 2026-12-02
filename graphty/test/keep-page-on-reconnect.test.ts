@@ -1,8 +1,8 @@
 /**
- * Returning to a dev-server tab: the page stays unless the server restarted or the page missed a
- * change. A real Vite dev server with the plugin serves a tiny page to Chromium; the tab is frozen
- * as a browser freezes a background tab, the server drops its WebSocket meanwhile (as Safari does on
- * a tab switch or sleep), and the tab is woken.
+ * Returning to a dev-server tab: the page stays and plays the hot updates it missed, unless the
+ * server restarted or a missed change needs a full reload. A real Vite dev server with the plugin
+ * serves a tiny page to Chromium; the tab is frozen as a browser freezes a background tab, the server
+ * drops its WebSocket meanwhile (as Safari does on a tab switch or sleep), and the tab is woken.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -22,8 +22,6 @@ let cdp: CDPSession;
 let root: string;
 let url: string;
 let hotUpdated: () => void = () => undefined;
-
-const writeDep = (value: number): void => writeFileSync(join(root, "dep.js"), `export const value = ${value};\n`);
 
 /**
  * A free port, so a restarted server listens where the page expects it.
@@ -62,7 +60,7 @@ beforeEach(async () => {
 window.__value = value;
 import.meta.hot.accept("./dep.js", (m) => { window.__value = m.value; });\n`,
     );
-    writeDep(1);
+    writeFileSync(join(root, "dep.js"), "export const value = 1;\n");
     const port = await freePort();
     server = await createServer({
         root,
@@ -111,14 +109,22 @@ async function leaveAndReturn(away: () => Promise<void> = () => Promise.resolve(
     await page.waitForFunction(() => (window as { __value?: number }).__value !== undefined);
 }
 
-/** Changes the page's dependency on disk and waits until the server has handled it. */
-async function changeDep(to: number): Promise<void> {
+/**
+ * Changes a file on disk and waits until the server has handled it. The change is also announced to
+ * the server's watcher, which drops a second change to the same file within 50 ms.
+ * @param file - the file's name in the page's folder.
+ * @param content - its new content.
+ */
+async function change(file: string, content: string): Promise<void> {
     const handled = new Promise<void>((resolve) => {
         hotUpdated = resolve;
     });
-    writeDep(to);
+    writeFileSync(join(root, file), content);
+    server.watcher.emit("change", join(root, file));
     await handled;
 }
+
+const changeDep = (to: number): Promise<void> => change("dep.js", `export const value = ${to};\n`);
 
 it("keeps the page when nothing changed, and hot updates still arrive", async () => {
     await leaveAndReturn();
@@ -129,9 +135,18 @@ it("keeps the page when nothing changed, and hot updates still arrive", async ()
     assert.strictEqual(await loads(), 1, "the hot update reloaded the page");
 });
 
-it("reloads the page when it missed a change while away", async () => {
+it("plays a hot update it missed while away, without reloading", async () => {
     await leaveAndReturn(() => changeDep(2));
     await page.waitForFunction(() => (window as { __value?: number }).__value === 2);
+    assert.strictEqual(await loads(), 1, "a missed hot update reloaded the page");
+    await changeDep(3);
+    await page.waitForFunction(() => (window as { __value?: number }).__value === 3);
+    assert.strictEqual(await loads(), 1, "the next hot update reloaded the page");
+});
+
+it("reloads the page when a change it missed needs a full reload", async () => {
+    await leaveAndReturn(() => change("main.js", `import { value } from "./dep.js";\nwindow.__value = value + 10;\n`));
+    await page.waitForFunction(() => (window as { __value?: number }).__value === 11);
     assert.strictEqual(await loads(), 2);
 });
 

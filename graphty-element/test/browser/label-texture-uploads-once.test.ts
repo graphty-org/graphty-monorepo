@@ -185,3 +185,58 @@ describe("a new label's texture", () => {
         assert.strictEqual(pixelsOverBar(objects, batched), 0, "the two paths draw the same labels");
     });
 });
+
+describe("a label made while a force layout runs", () => {
+    it("is uploaded within a few frames of being made, after the camera has framed the graph once", async () => {
+        const container = document.createElement("div");
+        container.style.width = "640px";
+        container.style.height = "480px";
+        document.body.appendChild(container);
+        const graph = new Graph(container);
+        try {
+            await graph.init();
+            await graph.addNodes(Array.from({ length: COUNT * 5 }, (_, at) => ({ id: `n${String(at)}` })));
+            await graph.addEdges(
+                Array.from({ length: COUNT * 5 - 1 }, (_, at) => ({
+                    src: `n${String(at + 1)}`,
+                    dst: `n${String(at >> 1)}`,
+                })),
+            );
+            await graph.setLayout("ngraph", { seed: 3 });
+            await operationQueueOf(graph).waitForCompletion();
+
+            // Auto-framing follows the layout until it settles; the labels arrive while it moves.
+            const uploads = countUploads();
+            const engine = graph.scene.getEngine();
+            let firstMade = -1;
+            let runningAtFirst = false;
+            const textures = (): LabelTexture[] =>
+                graph
+                    .getNodes()
+                    .map((node) => (node.label as unknown as { texture: unknown } | undefined)?.texture)
+                    .filter((texture): texture is LabelTexture => texture instanceof LabelTexture);
+            const allUploaded = new Promise<number>((resolve) => {
+                const watch = graph.scene.onAfterRenderObservable.add(() => {
+                    const all = textures();
+                    if (all.length > 0 && firstMade < 0) {
+                        firstMade = engine.frameId;
+                        runningAtFirst = graph.getLayoutManager().layoutEngine?.isSettled !== true;
+                    }
+                    if (all.length === COUNT * 5 && all.every((texture) => uploads.count.has(texture))) {
+                        graph.scene.onAfterRenderObservable.remove(watch);
+                        resolve(engine.frameId);
+                    }
+                });
+            });
+            await graph.getSession().styles.add(LABELS);
+            const done = await allUploaded;
+
+            assert.isTrue(runningAtFirst, "the labels were made while the layout ran");
+            // At the sweep's pace, 256 a frame while the camera follows the layout, 3,000 labels took 9 frames.
+            assert.isAtMost(done - firstMade, 2, "frames from the first label made to every label uploaded");
+        } finally {
+            graph.dispose();
+            container.remove();
+        }
+    });
+});

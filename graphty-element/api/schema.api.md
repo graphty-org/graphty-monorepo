@@ -116,7 +116,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingStop {
@@ -2451,7 +2451,7 @@ export const NodeStyle: z.ZodObject<{
             "-x": "-x";
         }>>;
         modelTurn: z.ZodOptional<z.ZodNumber>;
-        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">]>>;
+        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">, z.ZodLiteral<"auto">]>>;
         modelAnimation: z.ZodOptional<z.ZodString>;
         modelAnimationSpeed: z.ZodOptional<z.ZodNumber>;
         modelAnimationOffset: z.ZodOptional<z.ZodNumber>;

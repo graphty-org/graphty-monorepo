@@ -393,7 +393,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingPreview {
@@ -1805,6 +1805,15 @@ export interface GraphAccelerator {
     };
     readonly precision?: AccelerationPrecision;
     verify?(): Promise<void>;
+}
+
+// @public
+export interface GraphDistances {
+    readonly averagePathLength: number;
+    readonly diameter: number;
+    readonly exact: boolean;
+    readonly radius: number;
+    readonly sourcesSearched: number;
 }
 
 // @public
@@ -6301,6 +6310,9 @@ export type RunStyle = boolean | {
     readonly groups?: "layers";
     readonly groupName?: (group: RunGroup) => string;
     readonly groupPalettes?: readonly PaletteId[];
+    readonly palette?: PaletteId;
+    readonly overflow?: BindingOverflow;
+    readonly color?: boolean;
 };
 
 // @beta
@@ -6888,6 +6900,10 @@ export interface SessionDataApi {
     derive(name: string, expression: Query, options?: DeriveOptions): Promise<void>;
     derivedColumns(): readonly DerivedColumn[];
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
+    distances(options?: {
+        readonly sources?: number;
+        readonly scope?: "all" | "visible";
+    }): GraphDistances;
     draft(options?: SourceDraftOptions): SourceDraft;
     edge(id: EdgeId): EdgeRecord | undefined;
     edgeName(edge: {

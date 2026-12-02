@@ -33,6 +33,21 @@ export const ROW_EXTENT_SCREEN_BORDER = 8;
 export const ROW_EXTENT_HIDDEN_PLACED = 16;
 
 /**
+ * A GLSL function that reads texel `i` of a row table (`rowPosition`, `rowExtent`, `rowOutline`), which is always
+ * 1024 texels wide. One function a table: WebGPU's GLSL takes no sampler as an argument.
+ * @param table - The table's sampler.
+ * @param name - The function's name.
+ * @returns The function.
+ */
+export function rowTexelGlsl(table: string, name: string): string {
+    return `
+vec4 ${name}(int i) {
+    return texelFetch(${table}, ivec2(i & 1023, i >> 10), 0);
+}
+`;
+}
+
+/**
  * GLSL: whether a line reaches a row, given its `rowPosition` texel: drawn (w not 0), or hidden with a place
  * ({@link ROW_EXTENT_HIDDEN_PLACED}). Needs `uniform highp sampler2D rowExtent;` declared before it.
  */

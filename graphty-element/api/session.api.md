@@ -1808,6 +1808,15 @@ export interface GraphAccelerator {
 }
 
 // @public
+export interface GraphDistances {
+    readonly averagePathLength: number;
+    readonly diameter: number;
+    readonly exact: boolean;
+    readonly radius: number;
+    readonly sourcesSearched: number;
+}
+
+// @public
 export interface GraphFraming {
     readonly box?: {
         readonly min: readonly [number, number];
@@ -6890,6 +6899,10 @@ export interface SessionDataApi {
     derive(name: string, expression: Query, options?: DeriveOptions): Promise<void>;
     derivedColumns(): readonly DerivedColumn[];
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
+    distances(options?: {
+        readonly sources?: number;
+        readonly scope?: "all" | "visible";
+    }): GraphDistances;
     draft(options?: SourceDraftOptions): SourceDraft;
     edge(id: EdgeId): EdgeRecord | undefined;
     edgeName(edge: {

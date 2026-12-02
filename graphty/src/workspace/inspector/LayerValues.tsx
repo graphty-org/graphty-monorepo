@@ -13,7 +13,7 @@ import {
 import { Button, ColorSwatch, Text } from "@mantine/core";
 import React, { useState } from "react";
 
-import { findTreeRow } from "../graph-place/rows";
+import { findTreeRow, layerGroupOf } from "../graph-place/rows";
 import { HOVER_EVENTS, INSPECTOR_EVENTS, NO_EVENTS, useSessionEvents } from "../sessionEvents";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { everythingRow, sourceName, wholeGraphRow } from "../style/row";
@@ -23,7 +23,7 @@ import { DistributionRows } from "./Distribution";
 import { useAsyncValue } from "./hooks";
 import { nodeKey } from "./inspected";
 import { focusValuesNext, hidden, selectNode } from "./reads";
-import { PathValues } from "./RunValues";
+import { OverRepresented, PathValues } from "./RunValues";
 import { count, formatNumber, nodeName } from "./words";
 
 /** How many members, groups or top entries show before "N more". */
@@ -587,7 +587,8 @@ function layersOf(session: GraphSession, rowId: string, layerIds: readonly strin
  * same way for every row, Everything included. Covers (what it matches); Where its look shows (per
  * property, and who covers it); Values read; then, per value, its histogram (numbers), its groups
  * (categories) or its ordered steps (a path); a "Top N by" list, a small set's members, and
- * Selected's and Hovered's current elements.
+ * Selected's and Hovered's current elements; for a layer a grouping run paints one group with, what
+ * is over-represented in that group.
  * @param props - Component props
  * @param props.id - the row
  * @param props.layerIds - the layers to read instead of the row's, for Everything without a row
@@ -673,6 +674,13 @@ export function LayerValues({
                     <MemberValues session={session} layer={layer} matched={counts.matched} version={version} />
                 </React.Fragment>
             ))}
+            {counted.map(({ layer }) => {
+                // A layer a grouping run paints one group with reads that group's profile too.
+                const painted = layerGroupOf(session, layer);
+                return painted === undefined ? null : (
+                    <OverRepresented key={layer.id} run={painted.run} group={painted.group} version={sessionVersion} />
+                );
+            })}
         </>
     );
 }

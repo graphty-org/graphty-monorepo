@@ -12,6 +12,14 @@
         "reason": "Measures a node object's label mesh in the world"
     },
     {
+        "file": "test/browser/at-rest-frame-walks.test.ts",
+        "reason": "Counts the reads of each Node object's position and label mesh on a frame at rest, the objects path's walks (issue #10582)"
+    },
+    {
+        "file": "test/browser/held-mesh-moved-at-rest.test.ts",
+        "reason": "Moves the Babylon.js meshes a consumer holds through node.mesh, which only Node objects have (issue #10582)"
+    },
+    {
         "file": "test/browser/view-masks.test.ts",
         "reason": "Counts the mask pass's writes on Node and Edge objects, so it names renderPath objects by hand"
     },
@@ -152,5 +160,10 @@
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
+    },
+    { "file": "test/browser/any-mesh-ends-cast-no-ray.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/models/model-edge-ends.test.ts",
+        "reason": "Measures each part of a node object's drawn model in the world, which a batched row does not have"
     }
 ]

@@ -41,6 +41,8 @@ interface Drawn {
     /** Pixels the shrunk labels' copies hold, in all, and how many shrunk labels there are. */
     copyPixels: number;
     shrunk: number;
+    /** Label materials in the scene: only a label its own plane draws has one (issue #10978). */
+    labelMaterials: number;
 }
 
 /** Label words of 1 to 40 letters: many widths, so the array gives a page to each of many slot sizes. */
@@ -126,8 +128,19 @@ async function labelGrid(count: number, spacing: number, atlas: boolean, varied 
         }, 0);
         const labelDraws = graph.scene.getActiveMeshes().data.filter((mesh) => mesh.renderingGroupId === 1).length;
         const atlasCounts = LabelAtlas.countsOf(graph.scene);
+        const labelMaterials = graph.scene.materials.filter((material) =>
+            material.name.startsWith("richTextMaterial_"),
+        ).length;
         const writtenWhileStill = await writtenOverStillFrames(graph);
-        return { labelDraws, atlas: atlasCounts, frame, writtenWhileStill, copyPixels, shrunk: shrunkTextures.length };
+        return {
+            labelDraws,
+            atlas: atlasCounts,
+            frame,
+            writtenWhileStill,
+            copyPixels,
+            shrunk: shrunkTextures.length,
+            labelMaterials,
+        };
     } finally {
         graph.dispose();
         container.remove();
@@ -175,10 +188,12 @@ describe("the label atlas", () => {
         assert.strictEqual(large.labelDraws, 1, "400 labels: one draw in the label group");
         assert.strictEqual(small.writtenWhileStill, 0, "a still scene rewrites no instance");
         assert.strictEqual(large.writtenWhileStill, 0, "a still scene rewrites no instance, however many labels");
+        assert.strictEqual(large.labelMaterials, 0, "a label the atlas draws builds no material of its own");
 
         const off = await labelGrid(400, 3, false);
         assert.strictEqual(off.atlas.labels, 0);
         assert.strictEqual(off.labelDraws, 400, "without the atlas each label is a draw of its own");
+        assert.strictEqual(off.labelMaterials, 400, "and draws with a material of its own");
     });
 
     it("keeps no label's pixels on the CPU, and draws the same labels after it grows", async () => {

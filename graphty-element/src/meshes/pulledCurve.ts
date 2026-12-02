@@ -978,16 +978,56 @@ vec3 pulledCurvePoint(vec3 src, vec3 dst, vec4 span, vec4 cut, int j) {${routed}
     float samples = span.x;
     float first = span.y;
     int pieces = int(span.z + 0.5);
+    // an inner point is sample j - 1 of the path; an end is cut between the outermost sample and the one inside it.
+    // Two calls of pulledCurveSample, not five: a compiler inlines every call, every sampler with it (issue #11190).
+    float at = first + float(j) - 1.0;
+    float toward = at;
+    float share = 0.0;
     if (j <= 0) {
-        vec3 a = pulledCurveSample(src, dst, first - 1.0, samples, cut, span.w);
-        return a + (pulledCurveSample(src, dst, first, samples, cut, span.w) - a) * cut.x;
+        at = first - 1.0;
+        toward = first;
+        share = cut.x;
+    } else if (j >= pieces) {
+        at = first + float(pieces) - 1.0;
+        toward = at - 1.0;
+        share = cut.y;
     }
-    if (j >= pieces) {
-        float outside = first + float(pieces) - 1.0;
-        vec3 a = pulledCurveSample(src, dst, outside, samples, cut, span.w);
-        return a + (pulledCurveSample(src, dst, outside - 1.0, samples, cut, span.w) - a) * cut.y;
+    vec3 a = pulledCurveSample(src, dst, at, samples, cut, span.w);
+    if (j > 0 && j < pieces) {
+        return a;
     }
-    return pulledCurveSample(src, dst, first + float(j) - 1.0, samples, cut, span.w);
+    return a + (pulledCurveSample(src, dst, toward, samples, cut, span.w) - a) * share;
+}
+
+// the six points piece j of a cut path is drawn from (EdgeLineBatch.writeFlat's neighbors of a run's piece j): the two
+// before it, its two ends and the two after it. From ONE call of pulledCurvePoint in a loop: six calls inlined six
+// copies of every sampler, and SwiftShader, the GL of a machine without a GPU, took a second to compile the program
+// (issue #11190).
+void pulledCurvePoints(vec3 src, vec3 dst, vec4 span, vec4 cut, int j,
+        out vec3 prev2Point, out vec3 prevPoint, out vec3 aPoint, out vec3 bPoint, out vec3 nextPoint,
+        out vec3 next2Point) {
+    int pieces = int(span.z + 0.5);
+    int prev = j == 0 ? 0 : j - 1;
+    int prev2 = j < 2 ? prev : j - 2;
+    int next = j == pieces - 1 ? j + 1 : j + 2;
+    int next2 = j >= pieces - 2 ? next : j + 3;
+    for (int k = 0; k < 6; k++) {
+        int at = k == 0 ? prev2 : k == 1 ? prev : k == 2 ? j : k == 3 ? j + 1 : k == 4 ? next : next2;
+        vec3 p = pulledCurvePoint(src, dst, span, cut, at);
+        if (k == 0) {
+            prev2Point = p;
+        } else if (k == 1) {
+            prevPoint = p;
+        } else if (k == 2) {
+            aPoint = p;
+        } else if (k == 3) {
+            bPoint = p;
+        } else if (k == 4) {
+            nextPoint = p;
+        } else {
+            next2Point = p;
+        }
+    }
 }
 `;
 }

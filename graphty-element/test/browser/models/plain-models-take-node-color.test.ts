@@ -9,6 +9,7 @@
 
 import { assert, describe, it } from "vitest";
 
+import { channelsFor } from "../../../src/session/styles/channels";
 import { countIn, drawModel, filesOf, type Frame, mount, readFrame } from "./helpers";
 
 const RED = (r: number, g: number, b: number): boolean => r > 120 && g < 60 && b < 60;
@@ -100,6 +101,24 @@ describe("a model part with no color of its own", () => {
         });
         await drawModel(element, files, [{ id: "a", x: 0 }], { "node.color": "#ff0000", "node.modelTint": false });
         assert.equal(count(await readFrame(element), RED), 0, "the cube is not drawn red");
+    });
+
+    it("draws a plain gray model with node.modelTint set to its stated default as with it unset", async () => {
+        // An application shows an unset channel as the catalog's default (a dialog's "default ...").
+        const stated = channelsFor("node").find((d) => d.channel === "node.modelTint")?.default;
+        assert.isString(stated);
+        const element = await mount();
+        const files = await gltfWith((json) => {
+            json.materials = [
+                { name: "Material", pbrMetallicRoughness: { baseColorFactor: [0.8, 0.8, 0.8, 1], metallicFactor: 0 } },
+            ];
+        });
+        await drawModel(element, files, [{ id: "a", x: 0 }], { "node.color": "#ff0000", "node.modelTint": stated });
+        assert.isAbove(
+            count(await readFrame(element), RED),
+            500,
+            `"${String(stated)}" draws the cube red, as unset does`,
+        );
     });
 
     it("keeps a see-through metallic gray as the file draws it", async () => {

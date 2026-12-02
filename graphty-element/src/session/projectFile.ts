@@ -57,6 +57,7 @@ import type { SessionData } from "./data";
 // document2/onDemand.ts where a version 2 file is saved or opened, so it stays out of the main entry.
 import { DTYPES, newDocumentId } from "./document2/basics";
 import type { ProjectFileHandle } from "./document2/codecs/fileHandles";
+import type { OpenChoices } from "./document2/document";
 import type { ProjectFileFacts, ProjectSaveFacts } from "./document2/facts";
 import type { DocumentCode, DocumentProblem, DocumentSection, SourceStorage } from "./document2/types";
 import { expandedGraph, type SavedCollapse } from "./groups";
@@ -90,6 +91,7 @@ import { oldLookColumns, rewriteOldPaths } from "./styles/fileStyles/oldLooks";
 import type {
     DataSourceInput,
     GraphSession,
+    LoadChoices,
     LoadDraft,
     LoadedSource,
     ProjectConfigPatch,
@@ -402,6 +404,15 @@ export interface ProjectOpenOptions {
      */
     readonly draft?: { readonly onto?: "graph"; readonly guess?: "names" | "values" };
     /**
+     * For a data file whose format sets every column's role (a graph format such as GraphML, GEXF
+     * or GML; never a table such as CSV): load it at once with these choices, as `draft.load()`
+     * takes them, instead of reading it into a draft. The first nodes of a large file are drawn
+     * while the rest is still being read. The report then says `loaded: true` and holds no
+     * `draft`. A table is read into a draft as without this option.
+     * @since 3.40.0
+     */
+    readonly load?: LoadChoices;
+    /**
      * The file is the reader's own work coming back: a project this application saved to storage
      * only it writes (its autosave, its own list of projects saved in the browser), never a file
      * that came from anywhere else. Its network loads that already ran stay live, and only those
@@ -437,6 +448,14 @@ export interface ProjectOpenOptions {
      * @since 3.40.0
      */
     readonly dataMode?: "replace" | "add";
+    /**
+     * Version 2 only: whether a style section opened onto the open project replaces the rows of its
+     * style tree (`"replace"`), as one undoable step with the section's layers, or is added beside
+     * them (`"add"`, the default). The element's own layers stay either way. A file that opens as
+     * a project replaces everything regardless. EXPERIMENTAL.
+     * @since 3.40.0
+     */
+    readonly styleMode?: "replace" | "add";
     /**
      * Version 2 only: load a results, notes or view section written on other data, binding its
      * references by key. Default false: it is reported as `W_DATA_MISMATCH` and not loaded.
@@ -522,6 +541,8 @@ export interface ProjectOpenReport {
      * `session.data.prepare` returns for the file. Nothing is in the graph until `draft.load()`.
      */
     readonly draft?: LoadDraft;
+    /** True when a data file was loaded at once, as the `load` option asks, rather than read into a draft. */
+    readonly loaded?: boolean;
     /** The project's name after the open. */
     readonly name: string | null;
     /** The parts of the project that came back. */
@@ -1579,12 +1600,12 @@ function sizeOf(source: Blob | Uint8Array | string, limit: number): number {
 }
 
 /**
- * The file's text, within the size limit.
+ * Refuse a file over the size limit.
  * @param source - The file, its bytes, or its text.
  * @param limit - The most bytes to read.
- * @returns The text.
+ * @throws A `GraphtyError` with `E_TOO_LARGE` when the file is over it.
  */
-async function textOf(source: Blob | Uint8Array | string, limit: number): Promise<string> {
+function refuseOverLimit(source: ProjectSource, limit: number): void {
     const size = sizeOf(source, limit);
     if (size > limit) {
         throw new GraphtyError({
@@ -1594,7 +1615,47 @@ async function textOf(source: Blob | Uint8Array | string, limit: number): Promis
             details: { limit, count: size, of: "bytes" },
         });
     }
+}
 
+/** How many leading bytes {@link mayBeDocument} reads; a file blank that far is read whole. */
+const DOCUMENT_HEAD_BYTES = 4096;
+
+/** The bytes JSON allows before a value: space, tab, line feed and carriage return. */
+const JSON_BLANKS: ReadonlySet<number> = new Set([0x20, 0x09, 0x0a, 0x0d]);
+
+/**
+ * Whether a file may be a graphty document, which is always a JSON object: its first byte after a
+ * UTF-8 byte order mark and JSON whitespace is `{`. A data file (GraphML, CSV, GML) starts with
+ * something else, so it is never decoded whole only to be refused as JSON.
+ * @param source - The file, its bytes, or its text.
+ * @returns False only when the file certainly is not a graphty document.
+ */
+async function mayBeDocument(source: ProjectSource): Promise<boolean> {
+    if (typeof source === "string") {
+        // Already text: reading it costs nothing.
+        return true;
+    }
+
+    const head =
+        source instanceof Uint8Array
+            ? source.subarray(0, DOCUMENT_HEAD_BYTES)
+            : new Uint8Array(await source.slice(0, DOCUMENT_HEAD_BYTES).arrayBuffer());
+    let at = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0;
+    while (at < head.length && JSON_BLANKS.has(head[at])) {
+        at++;
+    }
+
+    return at === head.length || head[at] === 0x7b;
+}
+
+/**
+ * The file's text, within the size limit.
+ * @param source - The file, its bytes, or its text.
+ * @param limit - The most bytes to read.
+ * @returns The text.
+ */
+async function textOf(source: Blob | Uint8Array | string, limit: number): Promise<string> {
+    refuseOverLimit(source, limit);
     if (typeof source === "string") {
         return source;
     }
@@ -1603,21 +1664,58 @@ async function textOf(source: Blob | Uint8Array | string, limit: number): Promis
 }
 
 /**
+ * What `open` reads of a file before it knows what the file is: a graphty document's text, read as
+ * version 2 or as a version 1 document. A file that cannot be one is not decoded.
+ * @param source - The file, its bytes, or its text.
+ * @param limit - The most bytes to read.
+ * @param migrate - Read a version 1 file through its migration to version 2.
+ * @returns The text, and the document it holds; nothing for a data file.
+ * @throws A `GraphtyError` with `E_TOO_LARGE` past the limit, and what reading a document throws.
+ */
+async function readOpened(
+    source: ProjectSource,
+    limit: number,
+    migrate: boolean,
+): Promise<{
+    readonly text?: string;
+    readonly doc?: ReadDocument;
+    readonly version2?: { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] };
+}> {
+    if (!(await mayBeDocument(source))) {
+        refuseOverLimit(source, limit);
+        return {};
+    }
+
+    const text = await textOf(source, limit);
+    // A version 2 file (or, asked to, a migrated version 1 file) opens through the version 2
+    // codecs; every other file reads as before.
+    const read = await version2Of(text, migrate);
+    const version2 = read !== undefined && "value" in read ? read : undefined;
+    const parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
+    return { text, ...(version2 === undefined ? { doc: graphtyDocumentOf(text, parsed) } : { version2 }) };
+}
+
+/**
  * What `session.data.prepare` reads for a file `open` was handed that is not a graphty document:
  * the `File` itself, so its name says its format, or its text, named when a name was given.
  * @param source - What `open` was handed.
- * @param text - Its text.
+ * @param text - Reads its text, which a named `File` does not need.
  * @param fileName - Its name, when known.
  * @returns The source.
  */
-function dataSourceOf(source: ProjectSource, text: string, fileName: unknown): DataSourceInput {
+async function dataSourceOf(
+    source: ProjectSource,
+    text: () => string | Promise<string>,
+    fileName: unknown,
+): Promise<DataSourceInput> {
     const name = typeof fileName === "string" && fileName !== "" ? fileName : undefined;
     if (source instanceof Blob && name !== undefined) {
         return { config: { file: source instanceof File ? source : new File([source], name) }, name };
     }
 
     // Named text reads as a file of that name, so its extension says its format as a File's does.
-    return name === undefined ? { config: { data: text } } : { config: { file: new File([text], name) }, name };
+    const read = await text();
+    return name === undefined ? { config: { data: read } } : { config: { file: new File([read], name) }, name };
 }
 
 /**
@@ -1960,6 +2058,20 @@ async function restoreAssetsOf(session: GraphSession, doc: ReadDocument, problem
  * carry `trigger: "project"`, as a project open's do: the file's commands, not the reader's.
  */
 const OPEN_DOCUMENT: TransactionOptions = { fact: { code: "document.open", params: {} }, trigger: "project" };
+
+/**
+ * The choices a version 2 open passes on, those the caller set.
+ * @param options - The open's options.
+ * @returns The choices.
+ */
+function openChoicesOf(options: ProjectOpenOptions): OpenChoices {
+    const { sections, rerun, runs, dataMode, styleMode, bindOtherData, applyRecipe, columns } = options;
+    return Object.fromEntries(
+        Object.entries({ sections, rerun, runs, dataMode, styleMode, bindOtherData, applyRecipe, columns }).filter(
+            ([, value]) => value !== undefined,
+        ),
+    );
+}
 
 /**
  * Delete every row of the style tree, folders with their layers; the element's own layers stay.
@@ -4016,39 +4128,25 @@ export function projectOf(
         const parsed = parseDocument(value, SECTION_CODECS);
         const wrapperId = projectIdOf(parsed.wrapper.id);
         const wrapperName = typeof parsed.wrapper.name === "string" ? parsed.wrapper.name : null;
-        const outcome = await openDocument2(
-            session,
-            SECTION_CODECS,
-            parsed,
-            {
-                ...(options.sections === undefined ? {} : { sections: options.sections }),
-                ...(options.rerun === undefined ? {} : { rerun: options.rerun }),
-                ...(options.runs === undefined ? {} : { runs: options.runs }),
-                ...(options.dataMode === undefined ? {} : { dataMode: options.dataMode }),
-                ...(options.bindOtherData === undefined ? {} : { bindOtherData: options.bindOtherData }),
-                ...(options.applyRecipe === undefined ? {} : { applyRecipe: options.applyRecipe }),
-                ...(options.columns === undefined ? {} : { columns: options.columns }),
+        const outcome = await openDocument2(session, SECTION_CODECS, parsed, openChoicesOf(options), {
+            canned,
+            restoreDerived,
+            isDerived,
+            beforeReplace: () => {
+                refuseUnsaved(isDirty(), options.discard);
+                (session.assets as AssetsApiInternal).forgetProjectStorage();
+                projectBoundary(session, "open");
+                id = wrapperId ?? newDocumentId();
+                projectChanged?.();
             },
-            {
-                canned,
-                restoreDerived,
-                isDerived,
-                beforeReplace: () => {
-                    refuseUnsaved(isDirty(), options.discard);
-                    (session.assets as AssetsApiInternal).forgetProjectStorage();
-                    projectBoundary(session, "open");
-                    id = wrapperId ?? newDocumentId();
-                    projectChanged?.();
-                },
-                name: wrapperName ?? nameOfFile(typeof fileName === "string" ? fileName : undefined),
-                clear: (tx) => clearInto(tx, dispatcher.state.visibility.playback),
-                // `data.refresh` reads a held source again from where this open read it, and a
-                // save writes every path read relative to it.
-                opened: () => {
-                    rememberRefetch(session, openedHow(options, limit));
-                },
+            name: wrapperName ?? nameOfFile(typeof fileName === "string" ? fileName : undefined),
+            clear: (tx) => clearInto(tx, dispatcher.state.visibility.playback),
+            // `data.refresh` reads a held source again from where this open read it, and a
+            // save writes every path read relative to it.
+            opened: () => {
+                rememberRefetch(session, openedHow(options, limit));
             },
-        );
+        });
         fresh = false;
         settled = true;
         if (outcome.replaced) {
@@ -4112,7 +4210,13 @@ export function projectOf(
         },
         async inspect(source, options = {}) {
             checkColumns(options.columns);
-            const text = await textOf(source, options.limits?.fileBytes ?? DEFAULT_FILE_BYTES);
+            const limit = options.limits?.fileBytes ?? DEFAULT_FILE_BYTES;
+            if (!(await mayBeDocument(source))) {
+                refuseOverLimit(source, limit);
+                return undefined;
+            }
+
+            const text = await textOf(source, limit);
             const read = await version2Of(text, options.migrate === true);
             if (read === undefined || !("value" in read)) {
                 return undefined;
@@ -4179,27 +4283,45 @@ export function projectOf(
             }
         },
         async open(source, options = {}) {
+            /**
+             * A data file, loaded at once when it is a graph file the `load` option asks for, else read
+             * into a draft, as `session.data.prepare` reads it, that loads when its caller loads it.
+             * @param input - The file, as `session.data` takes it.
+             * @param asked - The open's options.
+             * @returns The report.
+             */
+            const openData = async (input: DataSourceInput, asked: ProjectOpenOptions): Promise<ProjectOpenReport> => {
+                const data = session.data as SessionData;
+                const loaded = asked.load !== undefined && (await data.readsAsGraph(input));
+                if (loaded) {
+                    await session.data.import(input, asked.load);
+                }
+                const draft = loaded ? undefined : await session.data.prepare(input, asked.draft);
+                return Object.freeze({
+                    opened: "graph" as const,
+                    ...(draft === undefined ? { loaded: true } : { draft }),
+                    name: nameNow(),
+                    restored: Object.freeze([]),
+                    problems: Object.freeze([]),
+                    extensions: Object.freeze({}),
+                });
+            };
+
             // Its place in the session's load line is taken now, before the file is read, so a
             // load asked for before the open lands before it, and one asked for after lands after
             // it, whichever read finishes first (issue #3525). The autosave restore opens here too.
             const line = loadLineOf(dispatcher);
             const turn = line.join();
-            let doc: ReturnType<typeof graphtyDocumentOf>;
-            let text: string;
-            let version2: { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] } | undefined;
+            const limit = options.limits?.fileBytes ?? DEFAULT_FILE_BYTES;
+            let opened: Awaited<ReturnType<typeof readOpened>>;
             try {
-                text = await textOf(source, options.limits?.fileBytes ?? DEFAULT_FILE_BYTES);
-                // A version 2 file (or, asked to, a migrated version 1 file) opens through the
-                // version 2 codecs; every other file reads as before.
-                const read = await version2Of(text, options.migrate === true);
-                version2 = read !== undefined && "value" in read ? read : undefined;
-                const parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
-                doc = version2 === undefined ? graphtyDocumentOf(text, parsed) : undefined;
+                opened = await readOpened(source, limit, options.migrate === true);
             } catch (error) {
                 // An unreadable or refused file gives its place up, so nothing waits behind it.
                 turn.leave();
                 throw error;
             }
+            const { text, doc, version2 } = opened;
             const fileName = options.fileName ?? (source as { name?: unknown }).name;
             if (doc !== undefined || version2 !== undefined) {
                 // A draft of the sources and steps drafts over the project this replaces. A data
@@ -4212,18 +4334,10 @@ export function projectOf(
             }
 
             if (doc === undefined) {
-                // Not a graphty document: a data file, read the way session.data.prepare reads one.
-                // Nothing is loaded until its draft is, which takes a place of its own.
+                // Not a graphty document: a data file, read the way session.data.prepare reads one, or
+                // loaded as session.data.import loads it. Either load takes a place of its own.
                 turn.leave();
-                const draft = await session.data.prepare(dataSourceOf(source, text, fileName), options.draft);
-                return Object.freeze({
-                    opened: "graph" as const,
-                    draft,
-                    name: nameNow(),
-                    restored: Object.freeze([]),
-                    problems: Object.freeze([]),
-                    extensions: Object.freeze({}),
-                });
+                return openData(await dataSourceOf(source, () => text ?? textOf(source, limit), fileName), options);
             }
 
             const isProject = doc.members.has("graphty-session");

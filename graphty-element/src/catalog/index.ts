@@ -25,6 +25,7 @@ export type {
     LabelGradientType,
     LabelIconPosition,
     LabelLocation,
+    LabelOverflowMode,
     LabelPointerDirection,
     LabelSizeMode,
     LabelStyleFieldDescriptor,

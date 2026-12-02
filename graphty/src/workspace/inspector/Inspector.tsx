@@ -1,7 +1,7 @@
 import { PopoutManager, TargetTooltip } from "@graphty/compact-mantine";
 import type { GraphSession, LoadedSource, NodeId, Run } from "@graphty/graphty-element/session";
 import { ActionIcon, Anchor, ColorSwatch, Group, Menu, Stack, Tabs, Text } from "@mantine/core";
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 
 import { wordsFor } from "../analyze/words";
 import type { InspectedKind } from "../commands/registry";
@@ -535,16 +535,9 @@ export function Inspector(): React.JSX.Element {
     const inspected = useWorkspaceState((state) => state.inspected);
     const projectName = useWorkspaceState((state) => state.project?.name);
     const remembered = useWorkspaceState((state) => state.tabs);
-    const [picked, setPicked] = useState<{ identity: string; tab: InspectorTab } | null>(null);
-    // A link that names the tab it opens on (a layer's look opens on Style) overrides the last pick.
-    const [seen, setSeen] = useState(inspected);
-    if (seen !== inspected) {
-        setSeen(inspected);
-        if (inspected?.tab !== undefined) {
-            setPicked(null);
-        }
-    }
-    const [draft, setDraft] = useState<{ run: string; values: Draft } | null>(null);
+    // A link that names the tab it opens on (a layer's look opens on Style) clears it (store.ts).
+    const picked = useWorkspaceState((state) => state.inspectorPick);
+    const draft = useWorkspaceState((state) => state.runDraft);
     const attributeActionsOf = useAttributeActions();
     const sourceActionsOf = useSourceActions();
     useCloseOnNewSelection(session, store);
@@ -581,7 +574,7 @@ export function Inspector(): React.JSX.Element {
     const runDraft = run !== undefined && draft?.run === run.id ? draft.values : {};
     const onDraft = (values: Draft): void => {
         if (run !== undefined) {
-            setDraft({ run: run.id, values });
+            store.set({ runDraft: { run: run.id, values } });
         }
     };
 
@@ -622,8 +615,7 @@ export function Inspector(): React.JSX.Element {
         }
     };
     const onPick = (next: InspectorTab): void => {
-        setPicked({ identity, tab: next });
-        store.set((state) => ({ tabs: { ...state.tabs, [kindId]: next } }));
+        store.set((state) => ({ inspectorPick: { identity, tab: next }, tabs: { ...state.tabs, [kindId]: next } }));
     };
 
     return (

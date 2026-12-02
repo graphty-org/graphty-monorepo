@@ -50,16 +50,21 @@ export function iconSegment(name: string, glyph: keyof typeof GLYPHS, tip?: stri
 }
 
 /**
- * Grouped buttons' labels: icons when every option has one ({@link segmentGlyphs}), else words, each tipped.
+ * Grouped buttons' labels: icons when every option has one ({@link segmentGlyphs}), each tipped. Buttons are icons
+ * (owner, 2026-11-28: "add a rule that buttons must use icons"), so outside a tab strip a line whose options are not all
+ * icons gets no labels, and its caller draws a drop-down instead; a tab strip may show words (design "Input rules").
  * @param options - each option's word, its own icon, and its tooltip.
  * @param tabs - whether they are a tab strip's.
- * @returns each label.
+ * @returns each label, or undefined when the line must be a drop-down.
  */
 export function segmentLabels(
     options: readonly (SegmentOption & { readonly tip?: string })[],
     tabs: boolean,
-): React.ReactNode[] {
+): React.ReactNode[] | undefined {
     const glyphs = segmentGlyphs(options, tabs);
+    if (glyphs === undefined && !tabs) {
+        return undefined;
+    }
     return options.map((option, at) => {
         const glyph = glyphs?.[at];
         return glyph === undefined ? tippedWord(option.name, option.tip) : iconSegment(option.name, glyph, option.tip);

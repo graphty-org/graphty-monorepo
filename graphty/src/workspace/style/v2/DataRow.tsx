@@ -45,12 +45,11 @@ import {
     writeSpec,
 } from "./dataEntries";
 import { DataGroups, EmptyLine, KeepLine, PaletteLine } from "./DataGroups";
-import { BesidePopover, CommitText, PopLine, Segments, WordNumber } from "./dataLines";
+import { BesidePopover, CommitText, OpacityLine, PopLine, Segments, WordNumber } from "./dataLines";
 import { DataLink } from "./DataLink";
 import { FormatLines } from "./FormatPopover";
 import { PointPair } from "./ItemFields";
 import { coordinateDescriptor, firstColors, LISTS, type ListSpec } from "./lists";
-import { shownPaint, writtenPaint } from "./paint";
 import { lineFor } from "./rubric";
 import { LineFrame, RubricLine } from "./RubricLine";
 import { RowSettings } from "./ThingLine";
@@ -531,7 +530,6 @@ function EntryLines({
     };
     const args: EntryArgs = { ctx, channel, entry, fact, name, put, beside, setBeside };
     const spreads = (fact?.parts?.length ?? 0) > 0 || "pattern" in entry;
-    const paint = shownPaint(entry.color ?? color ?? "#888888", entry.opacity ?? 1);
     const colored = channel !== "node.recordData" && !spreads;
     return (
         <>
@@ -554,26 +552,27 @@ function EntryLines({
                         palettes={colorPalettes(ctx.session)}
                         variant="chip"
                         aria-label={`${name} color`}
-                        color={paint.color}
+                        color={entry.color ?? color ?? "#888888"}
                         defaultColor={color ?? "#888888"}
-                        opacity={paint.percent}
+                        showOpacity={false}
                         showReset={entry.color !== undefined}
                         swatches={ctx.documentColors}
-                        onChange={(next, percent) => {
-                            if (next === undefined) {
-                                put({ ...entry, color: undefined, opacity: undefined });
-                                return;
-                            }
-                            // The picker's opacity is what draws, the color's own alpha folded in (paint.ts).
-                            const written = writtenPaint(next, percent ?? 100);
-                            put({
-                                ...entry,
-                                color: written.color,
-                                opacity: written.opacity === 1 ? undefined : written.opacity,
-                            });
+                        onChange={(next) => {
+                            put({ ...entry, color: next });
                         }}
                     />
                 </PopLine>
+            ) : null}
+            {/* Its opacity inherits apart from its color, so it is a line of its own (owner, 2026-11-28). */}
+            {colored ? (
+                <OpacityLine
+                    line="entry.opacity"
+                    label={`${name} opacity`}
+                    value={entry.opacity}
+                    onWrite={(opacity) => {
+                        put({ ...entry, opacity });
+                    }}
+                />
             ) : null}
         </>
     );

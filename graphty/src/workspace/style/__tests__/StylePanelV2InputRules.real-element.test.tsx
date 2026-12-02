@@ -165,11 +165,18 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
     "node.xlabel",
 ];
 
-/** Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip. */
-const KNOWN_WORDED_BUTTONS: readonly string[] = [];
+/**
+ * Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip. The ramp's
+ * "No value: N" toggle is compact-mantine's RampEditor chit, drawn to Figma: making it an icon changes compact-mantine's
+ * look, which waits for the owner's Figma approval.
+ */
+const KNOWN_WORDED_BUTTONS: readonly string[] = ["node.fill:bound"];
 
 /** Lines of two numbers where typing one writes it alone: two settings inherited apart on one line. */
 const KNOWN_TWO_SETTINGS: readonly string[] = [];
+
+/** Lines whose color field carries its opacity in a box beside the hex: two settings inherited apart on one line. */
+const KNOWN_COLOR_WITH_OPACITY: readonly string[] = [];
 
 /** "..." menus with a group of one line, which joins the main pop-over instead. */
 const KNOWN_ONE_LINE_GROUP: readonly string[] = [];
@@ -871,6 +878,19 @@ function wordedButtons(lines: readonly HTMLElement[]): string[] {
 }
 
 /**
+ * Lines whose color field carries an opacity box beside its hex (owner, 2026-11-28: "color and opacity must be on
+ * separate lines with separate `-`"): the opacity inherits apart from the color, so it is a line of its own.
+ * @param lines - the lines.
+ * @returns each such line's name.
+ */
+function colorWithOpacity(lines: readonly HTMLElement[]): string[] {
+    return lines.flatMap((line) =>
+        // Drawn or not: a field too narrow for the box still carries the opacity in its picker.
+        line.querySelector(".cm-paint-opacity") === null ? [] : [nameOf(line)],
+    );
+}
+
+/**
  * Every value the session's layers hold, by "<layer> <channel>" and, inside an object value (a label's style), by
  * "<layer> <channel>.<field>".
  * @returns each held value's address.
@@ -1101,6 +1121,8 @@ interface Found {
     worded?: string[];
     /** Lines of two numbers whose first, typed, writes only itself. */
     twoSettings?: string[];
+    /** Lines whose color carries its opacity. */
+    colorOpacity?: string[];
     /** Grouped buttons or tabs that opened something. */
     opens?: string[];
     /** Each value's controls, by address: the kinds of control editing it. */
@@ -1654,6 +1676,7 @@ async function walkGroups(
         found.pickers = [...(found.pickers ?? []), ...at(wrongPicker(lines))];
         found.described = [...(found.described ?? []), ...at(notDescribed(lines))];
         found.worded = [...(found.worded ?? []), ...at(wordedButtons(lines))];
+        found.colorOpacity = [...(found.colorOpacity ?? []), ...at(colorWithOpacity(lines))];
         found.paths = mergePaths(found.paths, controlsOf(lines));
         const reopenGroup = async (): Promise<HTMLElement> => {
             surface = await reopen();
@@ -1784,6 +1807,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 twice: pop === null ? [] : editedTwice(linesIn(pop)),
                 pickers: wrongPicker(lines),
                 worded: wordedButtons(lines),
+                colorOpacity: colorWithOpacity(lines),
                 paths: controlsOf(lines),
             };
             // Hovering a line shows its buttons.
@@ -2201,6 +2225,11 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 KNOWN_TWO_SETTINGS,
             ),
             compare(
+                "A color carrying its opacity on one line",
+                by((found) => found.colorOpacity),
+                KNOWN_COLOR_WITH_OPACITY,
+            ),
+            compare(
                 "Groups of one line",
                 by((found) => found.oneLine),
                 KNOWN_ONE_LINE_GROUP,
@@ -2614,6 +2643,7 @@ async function checkedLines(what: string, pop: HTMLElement): Promise<string[]> {
         ...wrongPicker(lines),
         ...notDescribed(lines),
         ...wordedButtons(lines),
+        ...colorWithOpacity(lines).map((each) => `${each}: color carries its opacity`),
     ].map((each) => `${what}: ${each}`);
 }
 

@@ -15,10 +15,9 @@ import { PaletteSelect } from "../BindingPopover";
 import type { RowContext } from "../PropertyRow";
 import { colorPalettes } from "../words";
 import { failed, plainKeys, pruned, type Spec, word } from "./dataEntries";
-import { CommitText, PopLine, Segments, WordNumber } from "./dataLines";
+import { CommitText, OpacityLine, PopLine, Segments, WordNumber } from "./dataLines";
 import { GroupMenu, type MenuGroup } from "./GroupMenu";
 import { unsetIn } from "./lineWrites";
-import { shownPaint, writtenPaint } from "./paint";
 import { lineChannels, lineFor, rubricOf, type SubGroup } from "./rubric";
 import { RubricLine } from "./RubricLine";
 import { setOn } from "./things";
@@ -56,9 +55,8 @@ interface DataGroup extends MenuGroup {
 }
 
 /**
- * A color line: a chip, with no name unless it has one of its own (a swatch says it is a color, not which). With
- * `onOpacity`, its picker shows the opacity the part draws at, its color's alpha folded in, and an edit writes both
- * (`paint.ts`).
+ * A color line: a chip, with no name unless it has one of its own (a swatch says it is a color, not which). An
+ * opacity is never folded into it: it inherits apart, so it is a line of its own (owner, 2026-11-28).
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.name - its name above it, when the chip alone does not say which color it is
@@ -66,8 +64,6 @@ interface DataGroup extends MenuGroup {
  * @param props.color - the color set, if any
  * @param props.shown - the color drawn when none is set
  * @param props.onPick - called with the color, or undefined to unset it
- * @param props.opacity - the opacity set, 0 to 1, when the line has one
- * @param props.onOpacity - with an opacity: called with the color and the opacity together
  * @returns The line
  */
 function ColorLine({
@@ -77,8 +73,6 @@ function ColorLine({
     color,
     shown,
     onPick,
-    opacity,
-    onOpacity,
 }: Readonly<{
     ctx: RowContext;
     name?: string | null;
@@ -86,20 +80,10 @@ function ColorLine({
     color: string | undefined;
     shown: string;
     onPick: (color: string | undefined) => void;
-    opacity?: number;
-    onOpacity?: (color: string | undefined, opacity: number) => void;
 }>): React.JSX.Element {
     return (
         <PopLine line={`data.${label}`} name={name}>
-            <ColorChip
-                ctx={ctx}
-                label={label}
-                color={color}
-                shown={shown}
-                onPick={onPick}
-                opacity={opacity}
-                onOpacity={onOpacity}
-            />
+            <ColorChip ctx={ctx} label={label} color={color} shown={shown} onPick={onPick} />
         </PopLine>
     );
 }
@@ -112,8 +96,6 @@ function ColorLine({
  * @param props.color - the color set, if any
  * @param props.shown - the color drawn when none is set
  * @param props.onPick - called with the color, or undefined to unset it
- * @param props.opacity - the opacity set, 0 to 1, when the chip has one
- * @param props.onOpacity - with an opacity: called with the color and the opacity together
  * @returns The chip
  */
 function ColorChip({
@@ -122,36 +104,25 @@ function ColorChip({
     color,
     shown,
     onPick,
-    opacity,
-    onOpacity,
 }: Readonly<{
     ctx: RowContext;
     label: string;
     color: string | undefined;
     shown: string;
     onPick: (color: string | undefined) => void;
-    opacity?: number;
-    onOpacity?: (color: string | undefined, opacity: number) => void;
 }>): React.JSX.Element {
-    const paint = shownPaint(color ?? shown, opacity ?? 1);
     return (
         <CompactColorInput
             palettes={colorPalettes(ctx.session)}
             variant="chip"
             aria-label={label}
-            color={onOpacity === undefined ? (color ?? shown) : paint.color}
+            color={color ?? shown}
             defaultColor={shown}
-            opacity={onOpacity === undefined ? undefined : paint.percent}
-            showOpacity={onOpacity !== undefined}
+            showOpacity={false}
             showReset={color !== undefined}
             swatches={ctx.documentColors}
-            onChange={(next, percent) => {
-                if (onOpacity === undefined || next === undefined) {
-                    onPick(next);
-                    return;
-                }
-                const written = writtenPaint(next, percent ?? 100);
-                onOpacity(written.color, written.opacity);
+            onChange={(next) => {
+                onPick(next);
             }}
         />
     );
@@ -226,37 +197,48 @@ function ColorsLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element
         <>
             {channel === "node.chartData" ? null : <PaletteLine args={args} />}
             {categories.length === 0 ? null : (
+                // The category picked and its color on one line: the picker chooses which category the lines below
+                // edit and writes nothing, so the color is the line's one setting.
                 <PopLine line="data.category" name="Category">
-                    <PanelField
-                        label="Category"
-                        kind="select"
-                        width="fill"
-                        value={picked?.key ?? null}
-                        placeholder="None"
-                        data={categories.map((each) => ({
-                            value: each.key,
-                            label: each.role === "missing" ? "Unknown" : each.name,
-                        }))}
-                        onChange={(next) => {
-                            setKey(String(next));
-                        }}
-                    />
+                    <Group gap={8} wrap="nowrap">
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <PanelField
+                                label="Category"
+                                kind="select"
+                                width="fill"
+                                value={picked?.key ?? null}
+                                placeholder="None"
+                                data={categories.map((each) => ({
+                                    value: each.key,
+                                    label: each.role === "missing" ? "Unknown" : each.name,
+                                }))}
+                                onChange={(next) => {
+                                    setKey(String(next));
+                                }}
+                            />
+                        </div>
+                        {picked === undefined ? null : (
+                            <ColorChip
+                                ctx={ctx}
+                                label={`${picked.name} color`}
+                                color={own?.color}
+                                shown={picked.color}
+                                onPick={(color) => {
+                                    override({ color });
+                                }}
+                            />
+                        )}
+                    </Group>
                 </PopLine>
             )}
             {picked === undefined ? null : (
                 <>
-                    <ColorLine
-                        ctx={ctx}
-                        label={`${picked.name} color`}
-                        name="Color"
-                        color={own?.color}
-                        shown={picked.color}
-                        opacity={own?.opacity}
-                        onPick={(color) => {
-                            override({ color, opacity: undefined });
-                        }}
-                        onOpacity={(color, opacity) => {
-                            override({ color, opacity: opacity === 1 ? undefined : opacity });
+                    <OpacityLine
+                        line="data.categoryOpacity"
+                        label={`${picked.name} opacity`}
+                        value={own?.opacity}
+                        onWrite={(opacity) => {
+                            override({ opacity });
                         }}
                     />
                     <PopLine line="data.categoryName" name="Name">

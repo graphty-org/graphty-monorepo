@@ -37,7 +37,6 @@ import {
     isListItem,
     isShaderParam,
     logUnexpected,
-    OPACITY_OF,
     readableName,
 } from "./words";
 
@@ -529,19 +528,6 @@ export function lineIn(ctx: Pick<RowContext, "many" | "layers">, channel: Encode
     }
     // Several rows edited together share plain channels only.
     return isAddress(channel) ? undefined : ctx.many.line(channel);
-}
-
-/**
- * Whether a color field carries its opacity: Fill and Line do, unless the color or the opacity
- * varies by data, when the opacity keeps a line of its own.
- * @param ctx - the row.
- * @param channel - the color's channel.
- * @returns the opacity channel, or undefined.
- */
-export function carriedOpacity(ctx: Pick<RowContext, "many" | "layers">, channel: Channel): Channel | undefined {
-    const opacity = OPACITY_OF[channel];
-    const bound = (each: Channel): boolean => lineIn(ctx, each)?.binding !== undefined;
-    return opacity === undefined || bound(channel) || bound(opacity) ? undefined : opacity;
 }
 
 /**

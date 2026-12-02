@@ -79,6 +79,49 @@ export function PopLine({
 }
 
 /**
+ * An Opacity line of its own, in percent: an opacity inherits apart from its color, so it is never folded into the
+ * color's picker (owner, 2026-11-28: "color and opacity must be on separate lines"). 100% is unset.
+ * @param props - Component props
+ * @param props.line - the line's id
+ * @param props.label - its accessible name
+ * @param props.value - the opacity set, 0 to 1, if any
+ * @param props.onWrite - called with the opacity, 0 to 1, or undefined to unset it
+ * @returns The line
+ */
+export function OpacityLine({
+    line,
+    label,
+    value,
+    onWrite,
+}: Readonly<{
+    line: string;
+    label: string;
+    value: number | undefined;
+    onWrite: (opacity: number | undefined) => void;
+}>): React.JSX.Element {
+    return (
+        <PopLine line={line} name="Opacity">
+            <PanelField
+                width="fill"
+                label={label}
+                kind="number"
+                unit="%"
+                min={0}
+                max={100}
+                // Unset, it shows the opacity drawn, as a color chip shows the color drawn.
+                value={Math.round((value ?? 1) * 100)}
+                onChange={(next) => {
+                    const percent = Number(next);
+                    onWrite(
+                        next === "" || Number.isNaN(percent) || percent >= 100 ? undefined : Math.max(0, percent) / 100,
+                    );
+                }}
+            />
+        </PopLine>
+    );
+}
+
+/**
  * A row of grouped buttons: icons, each named by its tooltip, where every option has one (`segmentLabels`).
  * @param props - Component props
  * @param props.label - its name
@@ -103,6 +146,26 @@ export function Segments({
         options.map(([, words, disabled]) => ({ name: words, tip: disabled })),
         useInTabStrip(),
     );
+    if (labels === undefined) {
+        return (
+            <PanelField
+                label={label}
+                kind="select"
+                width="fill"
+                value={value}
+                data={options.map(([each, words, disabled]) => ({
+                    value: each,
+                    label: words,
+                    disabled: disabled !== undefined,
+                }))}
+                onChange={(picked) => {
+                    if (typeof picked === "string") {
+                        onPick(picked);
+                    }
+                }}
+            />
+        );
+    }
     return (
         <SegmentedControl
             label={label}

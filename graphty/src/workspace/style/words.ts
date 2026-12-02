@@ -301,15 +301,6 @@ export function sectionsFor(kind: Kind, flags: SectionFlags): readonly SectionSp
 }
 
 /**
- * The opacity a color field carries in its opacity box: Fill's and Line's. Opacity has one source,
- * the opacity channel, so the color stays six digits and a row that set Opacity keeps it.
- */
-export const OPACITY_OF: Partial<Readonly<Record<Channel, Channel>>> = {
-    "node.color": "node.opacity",
-    "edge.color": "edge.opacity",
-};
-
-/**
  * The two words of each yes-or-no property, in the order its select lists them. Empty means not
  * set, as in every other field, so a yes-or-no property is a select and never a switch.
  */

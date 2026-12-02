@@ -10,21 +10,12 @@ import { ControlLabel } from "./ControlLabel";
 import { shownChannel } from "./offered";
 import { GradientRow } from "./parts/GradientRow";
 import { Field, type RowContext } from "./PropertyRow";
-import { carriedOpacity, lineIn, partlySet, removeLine, writeIn } from "./row";
+import { lineIn, partlySet, removeLine, writeIn } from "./row";
 import { listenForOptions, useShaderList } from "./shaderList";
 import { writeWireframe } from "./shaderSlots";
 import { focusLineNext, useFocusOnRemoval } from "./useFocusLine";
 import { PlusList } from "./v2/PlusList";
-import {
-    channelWord,
-    failureWords,
-    fieldName,
-    OPACITY_OF,
-    PICTURE_WORD,
-    type SectionSpec,
-    settingWord,
-    TWO_WORDS,
-} from "./words";
+import { channelWord, failureWords, fieldName, PICTURE_WORD, type SectionSpec, settingWord, TWO_WORDS } from "./words";
 
 /**
  * Whether the row sets a property: a line of its own (not the element's locked base), or, for
@@ -135,35 +126,6 @@ interface SectionProps {
 }
 
 /**
- * The color lines of a section whose field is too narrow to draw its opacity box: compact-mantine
- * drops the box below its own width, which only the drawn field knows, so it is read off the page
- * each time the section changes size or gains a line.
- * @returns the ref for the section, and the color channels whose opacity box is not drawn.
- */
-function useHiddenOpacityBoxes(): [(element: HTMLElement | null) => void, readonly string[]] {
-    const [element, ref] = useState<HTMLElement | null>(null);
-    const [hidden, setHidden] = useState<readonly string[]>([]);
-    useEffect(() => {
-        if (element === null) {
-            return undefined;
-        }
-        const read = (): void => {
-            const now = [...element.querySelectorAll<HTMLElement>(".ws-row[data-line]")].flatMap((row) => {
-                const box = row.querySelector(".cm-paint-opacity");
-                return box !== null && getComputedStyle(box).display === "none" ? [row.dataset.line ?? ""] : [];
-            });
-            setHidden((was) => (was.join() === now.join() ? was : now));
-        };
-        const observer = new ResizeObserver(read);
-        observer.observe(element);
-        return () => {
-            observer.disconnect();
-        };
-    }, [element]);
-    return [ref, hidden];
-}
-
-/**
  * A section of properties: see {@link Section}.
  * @param props - Component props
  * @param props.ctx - the row and kind
@@ -191,24 +153,8 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
     const pending = descriptors.filter(
         (d) => !set.includes(d) && (waiting.includes(d.channel) || (joined && together.includes(d.channel))),
     );
-    // Opacity is set in the color's own box, so "+" never offers it, and a color line set to a
-    // value carries it; a row that sets opacity alone, or varies it by data, keeps its own line,
-    // and so does one whose color field is too narrow to draw the box (#9295).
-    const [measured, narrowColors] = useHiddenOpacityBoxes();
-    const folded = new Set(
-        set.flatMap((d) =>
-            OPACITY_OF[d.channel] === undefined || narrowColors.includes(d.channel)
-                ? []
-                : (carriedOpacity(ctx, d.channel) ?? []),
-        ),
-    );
-    const boxed = new Set(Object.values(OPACITY_OF));
     const unset = descriptors.filter(
-        (d) =>
-            !set.includes(d) &&
-            !pending.includes(d) &&
-            !boxed.has(d.channel) &&
-            (spec.offer === undefined || spec.offer.includes(d.channel)),
+        (d) => !set.includes(d) && !pending.includes(d) && (spec.offer === undefined || spec.offer.includes(d.channel)),
     );
     // A line "+" added keeps the place it was added at, below the lines set before it, once its
     // value is written too: drawn in the section's order, it would jump above them under the
@@ -218,7 +164,7 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
         ...set.filter((d) => !added.includes(d)),
         ...added.filter((d) => set.includes(d) || pending.includes(d)),
         ...pending.filter((d) => !added.includes(d)),
-    ].filter((d) => !folded.has(d.channel));
+    ];
     if (joined) {
         flat.sort((a, b) => descriptors.indexOf(a) - descriptors.indexOf(b));
     }
@@ -338,7 +284,7 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
     return (
         // The section is the group, named by its title, a heading so a screen reader moves from
         // section to section; a wrapper group named "Node shape" read the name twice.
-        <div ref={measured} data-section={`${ctx.side}-${spec.id}`} className="ws-section">
+        <div data-section={`${ctx.side}-${spec.id}`} className="ws-section">
             <ControlSection
                 label={spec.title}
                 headingLevel={3}

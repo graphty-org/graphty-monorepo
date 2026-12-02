@@ -402,6 +402,26 @@ export function SegmentsLine({
         options.map((option) => ({ ...option, tip: option.dimmed ?? option.tip })),
         useInTabStrip(),
     );
+    if (labels === undefined) {
+        return (
+            <PanelField
+                label={label}
+                kind="select"
+                width="fill"
+                value={value}
+                data={options.map((option) => ({
+                    value: option.value,
+                    label: option.name,
+                    disabled: option.disabled === true,
+                }))}
+                onChange={(picked) => {
+                    if (typeof picked === "string") {
+                        onPick(picked);
+                    }
+                }}
+            />
+        );
+    }
     const dim = (option: (typeof options)[number], label: React.ReactNode): React.ReactNode =>
         option.dimmed === undefined ? (
             label

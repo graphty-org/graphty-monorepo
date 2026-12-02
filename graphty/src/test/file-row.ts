@@ -21,6 +21,14 @@ export async function dropOnFileRow(field: HTMLInputElement, file: string): Prom
     assert.isNotNull(row, "the field is in a file source");
     assert.strictEqual(row?.getAttribute("data-variant"), "row", "drawn as a row");
     assert.match(field.placeholder, /drop/i, "at rest, the placeholder says a file may be dropped");
+    // A reader aims at the field where it is drawn. A row that just appeared can grow the popover
+    // around it, which is placed again a frame or more later, so the box read before that is
+    // somewhere else, and the one dragEnter sent there never reaches the row (#10954, on one core).
+    await waitFor(() => {
+        const box = field.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        assert.strictEqual(hit, field, "the field is what is drawn at its middle");
+    });
     await dragFileOver(field, file);
     const cue = await waitFor(() => {
         const found = row?.querySelector<HTMLElement>(".cm-file-drop-cue");

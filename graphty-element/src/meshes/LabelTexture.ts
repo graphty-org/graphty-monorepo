@@ -116,7 +116,7 @@ export class LabelTexture extends DynamicTexture {
     }
 
     /** Let go of the drawing's pixels, when the label can paint them again; see {@link painter}. */
-    private release(): void {
+    release(): void {
         if (this.painter === null || this.released) {
             return;
         }

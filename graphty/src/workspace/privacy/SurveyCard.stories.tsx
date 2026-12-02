@@ -40,7 +40,10 @@ async function pick(parameters: Record<string, unknown>, card: HTMLElement, labe
     await click(parameters, box);
     let option: Element | undefined;
     await waitFor(() => {
-        option = [...card.querySelectorAll('[role="option"]')].find((element) => element.textContent === label);
+        // The choices open over the page (a portal), outside the card.
+        option = [...card.ownerDocument.querySelectorAll('[role="option"]')].find(
+            (element) => element.textContent === label,
+        );
         expect(option).toBeDefined();
     });
     await click(parameters, option as Element);

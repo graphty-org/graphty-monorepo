@@ -7442,10 +7442,24 @@ export interface ProjectConfig {
      */
     readonly pinnedStyle?: GraphSelectionStyleConfig;
     /**
+     * What a hovered node's halo looks like, in the shape of {@link ProjectConfig.selectionStyle}
+     * (only `color`, `scale` and `opacity` are read). Absent by default. Set when
+     * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or before), the default
+     * Hovered row (nodes in the state `"hovered"`) draws this halo; unset, it writes nothing. The
+     * row is ordinary data from then on: changing or clearing this setting later leaves it as it
+     * is. The look is the consumer's choice, so nothing is drawn for a hovered node until it is set.
+     *
+     * ```ts
+     * await session.config.set({ startingRows: true, hoveredStyle: { color: "#fab005", scale: 1.15, opacity: 0.8 } });
+     * ```
+     * @since 3.40.0
+     */
+    readonly hoveredStyle?: GraphSelectionStyleConfig;
+    /**
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as
@@ -7635,6 +7649,8 @@ export interface ProjectConfigPatch {
     readonly selectionStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.pinnedStyle}; `undefined` clears it. */
     readonly pinnedStyle?: GraphSelectionStyleInput;
+    /** See {@link ProjectConfig.hoveredStyle}; `undefined` clears it. */
+    readonly hoveredStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.startingRows}. */
     readonly startingRows?: boolean;
     /** See {@link ProjectConfig.editableBase}. */
@@ -8465,6 +8481,7 @@ export type PendingId = string & {
  * | `style.lock-row` | `row`: its name, or its id; `rowId`: its id; `locked` |
  * | `style.hide-row` | `row`: its name, or its id; `rowId`: its id; `hidden` |
  * | `style.add-default-rows` | none |
+ * | `style.save-palette`, `style.remove-palette` | `palette`: its name |
  * | `visibility.filter` | `kind`: the filter's kind |
  * | `visibility.clear-filter`, `visibility.window`, `visibility.clear-window` | none |
  * | `visibility.show-context`, `visibility.hide-context` | none |
@@ -8568,6 +8585,8 @@ export type HistoryCode =
     | "style.delete-row"
     | "style.duplicate-row"
     | "style.add-default-rows"
+    | "style.save-palette"
+    | "style.remove-palette"
     | "shader.add"
     | "shader.replace"
     | "shader.remove"

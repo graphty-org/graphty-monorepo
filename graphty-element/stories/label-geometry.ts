@@ -18,6 +18,7 @@
 
 import { type AbstractMesh, DynamicTexture, type Mesh, type StandardMaterial } from "@babylonjs/core";
 
+import { labelInternals } from "../src/meshes/RichTextLabel";
 import { drawnFrames } from "../test/helpers/drawn-frames";
 import type { Drawn } from "./assertions";
 
@@ -151,7 +152,8 @@ function measure(
     plane: AbstractMesh,
     only: readonly [number, number, number] | null,
 ): Omit<LabelGeometry, "id" | "drawn" | "offset" | "scale" | "alpha"> | null {
-    const texture = (plane.material as StandardMaterial | null)?.diffuseTexture;
+    // A plane the label atlas draws has no material: its texture is the label's own.
+    const texture = labelInternals.textureOf(plane);
 
     if (!(texture instanceof DynamicTexture)) {
         return null;

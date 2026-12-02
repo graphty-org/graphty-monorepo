@@ -73,7 +73,16 @@ import { batchUploadFrames } from "./meshes/FrameRoster";
 import type { ColumnRow } from "./meshes/NodeBatch";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { movingTexel } from "./meshes/pulledAnimatedLine";
-import { CURVE_STRIDE, curvePath, type CurveSpan, curveSpan, loopShape, routed, viaShare } from "./meshes/pulledCurve";
+import {
+    CURVE_RUN_COPIES,
+    CURVE_STRIDE,
+    curvePath,
+    type CurveSpan,
+    curveSpan,
+    loopShape,
+    routed,
+    viaShare,
+} from "./meshes/pulledCurve";
 import { type PulledHead, pulledHeadBatch, pulledHeadOf, roundRow } from "./meshes/pulledHead";
 import { holdStraightPieces, pulledEdgesDefault, type PulledLineBatch } from "./meshes/PulledLineBatch";
 import { readColor } from "./meshes/readColor";
@@ -5425,7 +5434,8 @@ export class Edge {
     }
 
     /**
-     * Draw this edge's curve from one slot of its line batch (`EdgeLineBatch.placeCurve`, issue #10046), cut where it
+     * Draw this edge's curve from a slot of its line batch for each `CURVE_RUN_COPIES` pieces (`EdgeLineBatch.placeCurve`,
+     * issues #10046 and #10423), cut where it
      * leaves each node as {@link Edge.placeRoute} cuts it, rather than as a run of a slot a piece: any path a pulled
      * curve batch draws from its span alone (a lone or fanned curve, a raised or great-circle arc, a support point's
      * quadratic, a self-loop's teardrop), with no cap and no bends, in a batch whose slots draw curves. Its selection
@@ -5461,8 +5471,17 @@ export class Edge {
         // a self-loop is cut between its node's center and itself
         const to = this.isLoop ? src : dst;
         this.laidCurve = null;
-        Edge.releaseRun(batch, this.lineSlots);
-        batch.placeCurve(slot ?? this.takeLineSlot(batch), src, to, span);
+        if (slot === undefined) {
+            this.takeLineSlot(batch);
+        }
+
+        // a slot for each CURVE_RUN_COPIES pieces, so the batch's other slots run that many copies, not 64 (#10423)
+        Edge.sizeRun(this, batch, this.lineSlots, Math.ceil(span.pieces / CURVE_RUN_COPIES), (fresh) => {
+            this.prepareLineSlot(fresh);
+        });
+        this.lineSlots.forEach((part, k) => {
+            batch.placeCurve(part, src, to, span, k);
+        });
         this.curveRun = { src: src.clone(), dst: to.clone(), span };
         if (this.haloBatch !== null || this.hasBands()) {
             const flat = curvePath(src, to, span);
@@ -6358,8 +6377,25 @@ export class Edge {
         flat: readonly number[],
         fresh?: (slot: number) => void,
     ): void {
-        const segments = flat.length / 3 - 1;
+        Edge.sizeRun(owner, batch, slots, flat.length / 3 - 1, fresh);
+        batch.placeRun(slots, flat);
+    }
 
+    /**
+     * Grow or shrink a run of slots to a count, never below one.
+     * @param owner - The edge the slots draw.
+     * @param batch - The batch the run is in.
+     * @param slots - The run's slots, grown or shrunk in place.
+     * @param segments - How many slots it takes.
+     * @param fresh - Called with each slot the run takes.
+     */
+    private static sizeRun(
+        owner: Edge,
+        batch: EdgeLineBatch,
+        slots: number[],
+        segments: number,
+        fresh?: (slot: number) => void,
+    ): void {
         // Grow before shrinking, and never below one slot: the batch disposes itself when its last
         // slot goes, which must not happen in the middle of re-sizing a run.
         while (slots.length < segments) {
@@ -6378,8 +6414,6 @@ export class Edge {
                 batch.release(slot);
             }
         }
-
-        batch.placeRun(slots, flat);
     }
 
     /**

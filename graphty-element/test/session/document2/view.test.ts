@@ -1108,6 +1108,35 @@ describe("view codec: the camera is a neutral pose", () => {
         assert.strictEqual(JSON.stringify((await save(session)).camera), JSON.stringify(camera));
     });
 
+    it("keeps an orbit camera's xr placement through an open and a save, applying the pose with no warning", async () => {
+        const { session, moves } = await drawing();
+        const camera = {
+            dimension: 3,
+            controller: "orbit",
+            position: { x: 0, y: 1, z: 2 },
+            target: { x: 0, y: 0, z: 0 },
+            controllers: { xr: { mode: "vr", position: { x: 0, y: 1.2, z: -1.5 }, rotation: 0.5, scale: 0.1 } },
+        };
+        const section = {
+            kind: "graphty-view",
+            version: 1,
+            generator: { name: "graphty-element", version: "test" },
+            bindsTo: { data: DATA_ID },
+            camera,
+        };
+        assert.deepEqual(invalid(section), []);
+        assert.deepEqual(validCamera(camera), []);
+        assert.isNotEmpty(
+            validCamera({ ...camera, controllers: { xr: { mode: "vr", position: camera.target, scale: 0 } } }),
+        );
+        assert.isNotEmpty(
+            validCamera({ ...camera, controllers: { xr: { mode: "headset", position: camera.target } } }),
+        );
+        assert.deepEqual(await open(session, section), []);
+        assert.deepInclude(moves[0]?.camera, { position: camera.position, target: camera.target });
+        assert.strictEqual(JSON.stringify((await save(session)).camera), JSON.stringify(camera));
+    });
+
     it("opens a 2D file at the camera's turn: viewRotation first, then the camera", async () => {
         const { session, moves } = await drawing();
         const camera = { dimension: 2, controller: "2d", center: { x: 0, y: 0 }, halfWidth: 5, rotation: 0.5 };

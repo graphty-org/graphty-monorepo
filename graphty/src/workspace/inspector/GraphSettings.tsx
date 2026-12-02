@@ -443,12 +443,15 @@ function BackgroundImage({
     const { store } = useWorkspace();
     return (
         <FileSource
+            chooseGlyph="fileUpload"
             submitOnBlur
             variant="row"
             defaultValue={address}
             url
             accept="image/*"
-            placeholder="Image address"
+            placeholder="Image address, or drop a file"
+            urlLabel="Image address"
+            dropLabel="Drop to use as background"
             label="Upload image"
             onUrl={onCommit}
             onFiles={([file]) => {

@@ -8,19 +8,19 @@ import { useCommand } from "../state/WorkspaceContext";
 
 /**
  * The commands the Sources "+" offers, in menu order (spec section 3.2): File..., Samples...,
- * Generator..., Network data... and Paste, registered by the loading and
+ * Network data..., Generator... and Paste, registered by the loading and
  * server packages. Each is
  * drawn only once its package registers it. Paste means what it means everywhere (`readPasted`):
  * the clipboard, opened as a web address when it is one, else read as data.
  */
-const ADD_SOURCE = ["data.add-file", "data.samples", "data.generate", "data.add-server", "data.add-paste"] as const;
+const ADD_SOURCE = ["data.add-file", "data.samples", "data.add-server", "data.generate", "data.add-paste"] as const;
 
 /** Each item's glyph, drawn before its label as the Style "+" items are. */
 const GLYPH: Readonly<Record<(typeof ADD_SOURCE)[number], React.ReactNode>> = {
     "data.add-file": <GLYPHS.file size={14} aria-hidden />,
     "data.samples": <GLYPHS.gridView size={14} aria-hidden />,
-    "data.generate": <GLYPHS.graph size={14} aria-hidden />,
     "data.add-server": <GLYPHS.server size={14} aria-hidden />,
+    "data.generate": <GLYPHS.graph size={14} aria-hidden />,
     "data.add-paste": <GLYPHS.paste size={14} aria-hidden />,
 };
 

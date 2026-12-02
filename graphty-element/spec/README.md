@@ -3,10 +3,6 @@
 Status: draft. graphty-element reads version 2 files and writes one when asked for `format: 2`;
 version 1 stays the format it writes by default, browser storage (`browserProjects`) included.
 
-**What graphty-element's implementation does not do yet.** The implementation was written against an earlier draft of this specification (edge references by ends
-and row hash, a content fingerprint, a re-key log, four reader-edit sets). It does not yet write
-or read the files described here.
-
 This is the normative specification of the files graphty-element saves and opens: what each holds,
 how a writer writes it and how a reader reads it. It is written for implementers who have only this
 directory: the specification (this file), the JSON Schemas (`schemas/`), the built-ins registry
@@ -105,13 +101,16 @@ SHOULD be `<name>.graphty.json`.
    not know and writes it back. Each later entry's `sections` holds that graph's own `data`,
    `view`, `notes` and `results`, each exactly as a top-level section of that key, and, like the
    top-level `sections`, is open: a key the reader does not know is skipped, reported
-   `W_UNKNOWN_KIND` (params `{ section, graph }`) and written back. Style, recipe and settings
-   belong to the whole file. `id` is `graph_` plus a ULID
-   (3.3), unique in the file; `name` is the reader's words. A one-graph project has no graph name:
+   `W_UNKNOWN_KIND` (params `{ section, graph }`) and written back. The top-level `style`,
+   `recipe` and `settings` belong to the whole file; a later entry's `sections` MAY hold its own
+   `style`, `recipe` and `settings`, which that graph uses in place of the file's. `id` is `graph_`
+   plus a ULID (3.3), unique in the file; `name` is the reader's words, empty when the reader gave
+   none. A one-graph project has no graph name:
    its name is the project's. Every graph saves its own sources by their own embed or reference
-   choice, so no graph depends on another's. graphty-element opens the first graph and writes the
-   later ones back exactly as read, but for their file paths (8.1 rule 4), reporting each of their
-   sections `W_SECTION_KEPT` with `reason` `graphs` and `graph` its graph id. A reader cannot read
+   choice, so no graph depends on another's. graphty-element opens the first graph and holds the
+   later ones in `session.graphs`, building each when it is shown; a later graph never shown is
+   written back exactly as read, but for its file paths (8.1 rule 4). It saves every graph of the
+   session, the one shown first, each later one with all its own sections. A reader cannot read
    `graphs` when it is not a list of two or more objects, when an entry has no string `id` of the
    form `graph_` plus a ULID or no string `name`, when an id repeats, when the first entry has
    `sections`, or when a later entry's `sections` is not an object. It then MUST hold every graph
@@ -995,6 +994,15 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
       controller keeps beyond the pose. A reader reads only the entries it knows and keeps every
       entry on re-save. An entry MUST NOT contradict the pose; where the two disagree, the pose
       wins.
+    - **Immersive sessions (VR and AR).** A WebXR `immersive-vr` or `immersive-ar` session is
+      neither a dimension nor a controller: it shows the 3D drawing, so its camera is `dimension`
+      `3` with the 3D pose. The viewer's head pose belongs to the headset and is never saved, and
+      a file never starts an immersive session (a browser starts one only on the viewer's
+      gesture). A writer saving during one writes the 3D pose its view on a screen returns to
+      when the session ends. Where the graph stands in the viewer's room MAY be kept in the
+      `controllers` entry `xr` (builtins.md, "Camera controllers"). A reader keeps that entry on
+      re-save whether or not it can show an immersive session, and one that can MAY apply it
+      when the viewer next starts one.
     - A writer converts its controller's state into the pose and never writes renderer or
       controller members (orbit angles, Euler pivots, distances, zoom factors, frustum edges)
       beside it. The pose is the camera with no viewport insets.

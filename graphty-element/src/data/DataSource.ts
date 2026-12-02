@@ -283,6 +283,12 @@ export interface DataSourceChunk {
     nodes: AdHocData[];
     /** The batch's edges, one record each. An edge may name a node from an earlier or later batch. */
     edges: AdHocData[];
+    /**
+     * True when the reader yields this batch before it has read the rest of the file, and the next
+     * batch takes a while to come: the load draws this batch before it asks for the next. Leave it
+     * out for a batch the next one follows at once, and on the last batch.
+     */
+    moreToRead?: boolean;
 }
 
 /** How {@link DataSource.fromImporter} runs the importer it wraps. */
@@ -1065,7 +1071,9 @@ export abstract class DataSource {
 
             // Only yield if we have data (or if we're not filtering)
             if (validNodes.length > 0 || validEdges.length > 0) {
-                yield { nodes: validNodes, edges: validEdges };
+                yield chunk.moreToRead === true
+                    ? { nodes: validNodes, edges: validEdges, moreToRead: true }
+                    : { nodes: validNodes, edges: validEdges };
             }
 
             // Stop if we've hit the error limit

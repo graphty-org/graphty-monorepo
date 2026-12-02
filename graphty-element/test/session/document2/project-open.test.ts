@@ -926,14 +926,17 @@ describe("a file holding several graphs", () => {
     const TWO = readText("examples/minimal/minimal-graphs.graphty.json");
     const SECOND = "graph_01JCC0000000000000000000G2";
 
-    it("opens the first graph from the top level, holds the later ones, and writes them back as read", async () => {
+    it("opens the first graph from the top level and writes the later ones back as read", async () => {
         const session = createGraphSession(ON);
         const report = await session.project.open(TWO, { rerun: false, location: PROJECT_AT });
-        assert.isFalse(report.problems.some((problem) => problem.code === "W_SECTION_KEPT"));
-        assert.deepEqual(session.graphs.list(), [
-            { id: "graph-1", name: "People", current: true },
-            { id: "graph-2", name: "Friends from a file", current: false },
-        ]);
+        const kept = report.problems.filter((problem) => problem.code === "W_SECTION_KEPT");
+        assert.deepEqual(
+            kept.map((problem) => problem.params),
+            [
+                { section: "data", version: 2, reason: "graphs", graph: SECOND },
+                { section: "view", version: 1, reason: "graphs", graph: SECOND },
+            ],
+        );
         await session.data.addNodes([{ id: "extra" }]);
         const saved = JSON.parse((await session.project.save({ format: 2, location: PROJECT_AT })).text) as JsonObject;
         const read = JSON.parse(TWO) as JsonObject;

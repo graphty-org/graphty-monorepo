@@ -814,12 +814,6 @@ changes what the pose means. Neither built-in writes a `controllers` entry.
 | `orbit` | 3         | turns about `target` and moves toward and away from it; reads the 3D pose |
 | `2d`    | 2         | pans, zooms and turns a flat drawing; reads the 2D pose                   |
 
-A `controllers` entry is named by its controller, or by a name this registry reserves:
-
-| Entry | Holds                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `xr`  | where the graph stands in the viewer's room during an immersive session (README.md 4.7 rule 2): `mode` (`vr` or `ar`, REQUIRED), `position` `{ "x", "y", "z" }` in meters in the session's `local-floor` reference space, where the camera's `target` is placed (REQUIRED), `rotation` (radians counterclockwise about +y, default 0) and `scale` (meters per world unit, greater than 0, default 1) |
-
 ## Formats
 
 Source: `src/catalog/types.ts` (`KNOWN_FORMAT_IDS`, less `graphty`, the project file, which is

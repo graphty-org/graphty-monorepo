@@ -72,6 +72,12 @@ export interface SelectorSource {
      */
     readonly sourceSteps?: () => boolean;
     /**
+     * Whether the session reads the working graph, under which a style rule's Top-N or percentile
+     * leaf that names no `within` ranks only what is shown. Read at each test, so switching it
+     * needs no compile. Absent reads as off.
+     */
+    readonly workingGraph?: () => boolean;
+    /**
      * The value one node carries for a path.
      * @param index - The dense node index.
      * @param path - The column path, such as `results.louvain.group`.

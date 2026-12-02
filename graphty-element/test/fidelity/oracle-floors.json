@@ -17464,7 +17464,7 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "raster.arrowhead": 0.92,
+            "raster.arrowhead": 0.91,
             "raster.canvas": 0.98,
             "raster.edge": 0.96,
             "raster.label": 0.93,
@@ -29150,11 +29150,11 @@
             "label.style": 1,
             "label.color": 1,
             "label.rotation": 1,
-            "label.offset": 1,
+            "label.offset": 0.985,
             "label.opacity": 1,
             "label.family": 0.882,
             "label.lines": 1,
-            "label.anchor": 1,
+            "label.anchor": 0.985,
             "label.outline": 1,
             "label.background": 1,
             "label.backgroundBox": 0.889,
@@ -29197,7 +29197,7 @@
             "raster.nodeOutline": 0.94,
             "raster.edge": 0.88,
             "raster.arrowhead": 0.9,
-            "raster.label": 0.91,
+            "raster.label": 0.9,
             "raster.canvas": 0.98,
             "label.align": 1
         },
@@ -29223,11 +29223,11 @@
             "label.style": 1,
             "label.color": 1,
             "label.rotation": 1,
-            "label.offset": 1,
+            "label.offset": 0.985,
             "label.opacity": 1,
             "label.family": 0.882,
             "label.lines": 1,
-            "label.anchor": 1,
+            "label.anchor": 0.985,
             "label.outline": 1,
             "label.background": 1,
             "label.backgroundBox": 0.889,
@@ -30327,8 +30327,8 @@
             "background": 1,
             "raster.canvas": 0.99,
             "raster.label": 0.92,
-            "raster.nodeBody": 0.99,
-            "raster.nodeOutline": 0.97,
+            "raster.nodeBody": 0.98,
+            "raster.nodeOutline": 0.96,
             "stray.extra": 1
         },
         "json-cyjs-synth-nodes@matched": {
@@ -33417,7 +33417,7 @@
             "raster.canvas": 0.99,
             "raster.label": 0.87,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.97
+            "raster.nodeOutline": 0.96
         },
         "pajek-specimen-node-shapes-p2@matched": {
             "node.present": 1,
@@ -41922,7 +41922,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.95,
+            "raster.nodeOutline": 0.94,
             "raster.canvas": 0.99
         },
         "yed-live-graphml-specimen-node-fills-borders@matched": {

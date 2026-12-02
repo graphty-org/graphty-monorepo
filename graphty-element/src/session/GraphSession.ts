@@ -215,6 +215,7 @@ import {
     type StyleRepaintFailure,
 } from "./styles";
 import { floorLayerIds, placementLayers } from "./styles/autoApply";
+import { savedPaletteDescriptor } from "./styles/carried";
 import { atStylePath, channelsFor } from "./styles/channels";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
@@ -6234,6 +6235,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             attributes: () => data.attributes(),
             results: () => results,
             projectShaders: () => shaders.descriptors(),
+            projectPalettes: () => styles.savedPalettes().map((palette) => savedPaletteDescriptor(palette)),
             nodeValues: (path) => planning.nodeValues?.(path) ?? null,
             // The input tick less the pointer's moves: a write, a freeze or a run moves a column.
             columnsRevision: () => inputs.tick.value - pointerTicks,

@@ -36,7 +36,8 @@ import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
 import { cutProblems, shownRuns } from "./lib/cut-rules.mjs";
 import { closeLook, png, STAGE } from "./lib/look.mjs";
-import { allClips } from "./record.mjs";
+import { allClips } from "./lib/clips.mjs";
+import { cutTextProblems } from "./lib/text.mjs";
 
 // parts are near-lossless and quick to make; only the final pass spends time on compression
 const ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-r", String(FPS)];
@@ -57,10 +58,16 @@ function noPlaceholder(what) {
             `${what} is a placeholder: record it, give its cut item a "skip" reason, or build with --draft`,
         );
 }
-gated(); // cards and captions are drawn by a (gated) browser
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
 const broken = cutProblems(cut, await allClips());
 if (broken.length) throw new Error(`the cut breaks the clip rules (lib/cut-rules.mjs):\n  ${broken.join("\n  ")}`);
+// every word on screen held to the text rules (lib/text.mjs): a draft may show a bad line, a finished video never
+const wordProblems = cutTextProblems(cut);
+if (wordProblems.length && !DRAFT)
+    throw new Error(
+        `the cut's words break the text rules (lib/text.mjs); fix them, or build with --draft:\n${wordProblems.join("\n")}`,
+    );
+gated(); // cards and captions are drawn by a (gated) browser
 cut.sections = numberNames(cut.sections);
 // every length and cut point is a whole number of frames, so chapter marks never drift
 const toFrames = (sec) => Math.round(sec * FPS);
@@ -521,7 +528,10 @@ async function ramped(src, meta, item) {
     const out = next("mp4");
     await run(["-i", src, "-filter_complex", graph, "-map", "[v]", "-an", ...ENC, out]);
     meta.events = (meta.events ?? []).map((e) => ({ ...e, t: map(e.t / 1000) * 1000 }));
-    const from = item.from === undefined ? undefined : map(item.from);
+    // the ramped take starts at the ramp's first time, so a `to` with no `from` plays from there
+    // (left undefined, `seconds` alone would keep the end of the take instead)
+    let from = item.from === undefined ? undefined : map(item.from);
+    if (from === undefined && to !== undefined) from = 0;
     return {
         src: out,
         item: { ...item, from, ...(to === undefined ? {} : { seconds: to - (from ?? 0) }) },

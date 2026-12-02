@@ -1,5 +1,6 @@
 // Round 2, clip 1.2: Mode > 2D (key badge 5): the bank flattens and the force layout pulls the
 // accounts into tight circles. The one layout settle the whole video shows on screen; held to rest.
+import { modeChoice } from "../../lib/app.mjs";
 import { BANK, BANK_CLIP } from "./bank.js";
 
 export default {
@@ -18,7 +19,7 @@ export default {
         const modeBtn = page.getByRole("button", { name: /^Mode, / });
         await h.badge("5", { near: modeBtn, label: "2D" });
         await h.click(modeBtn);
-        await h.click(page.getByRole("dialog", { name: /^Mode, / }).getByText("2D", { exact: true }));
+        await h.click(modeChoice(page, "2D"));
         await h.move({ x: 1560, y: 900, width: 80, height: 60 }); // off the drawing while it settles
         h.mark("layout running");
         await h.app.settled();

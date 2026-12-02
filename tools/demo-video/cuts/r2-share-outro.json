@@ -46,9 +46,6 @@
                         },
                         {
                             "clip": "money-map"
-                        },
-                        {
-                            "clip": "thick-path"
                         }
                     ],
                     "caption": "Your data. Your questions. Your browser."

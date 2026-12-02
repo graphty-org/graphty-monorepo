@@ -26,6 +26,9 @@ node tools/demo-video/frames.mjs find-groups               # a frame every 0.5 s
 node tools/demo-video/assemble.mjs tools/demo-video/cuts/tour.json    # tour.mp4 (also highlight.json, proof.json)
 node --test tools/demo-video/lib/path.test.mjs             # self-check of the mouse and typing math
 node --test tools/demo-video/lib/chapters.test.mjs         # chapter names held long enough to read, numbered by place
+node --test tools/demo-video/lib/text.test.mjs             # every caption and card line by the text rules; every clip a cut names exists
+node --test tools/demo-video/lib/cut-shows.test.mjs        # the main cut shows the layout settle and the location roles assigned, uncut
+node tools/demo-video/settle-check.mjs gpu-resolve         # a layout take takes shape and comes to rest on screen
 node tools/demo-video/data/make-data.mjs                   # re-make the prepared files from the sample
 node tools/demo-video/data/round2/make-fraud.mjs           # the bank, transfers.csv, watchlist.csv
 node tools/demo-video/data/round2/export-from-app.mjs      # alzheimer-network.gexf, by the app's own Export
@@ -195,20 +198,23 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
 - Captions: 3-7 words (at most 10), one line, at most 42 characters, in correct graph terms (nodes,
   edges, community, layout, path, layer; never "dots"); they name the goal or the finding. Check
   names and results against the take. `record.mjs` prints a CAPTION problem when one breaks a rule.
+- Every other line on screen (a card's lines, a chapter's name and subtitle, a marker) follows the
+  same rules; a credit line (`smallLines`) may run longer. `assemble.mjs` refuses a cut whose words
+  break a rule (`--draft` builds it anyway), and `lib/text.test.mjs` checks every clip and cut.
 - A real em dash in every caption and card: write it as the escape `\u2014` (source files stay
   ASCII), never "--".
-- The same data settles through its force layout on screen at most once in a cut. A clip that opens
-  data on camera says what settles there: `forceOnCamera: "<data>"`, or `false` when no force layout
-  runs (a saved drawing, a model, a picture). Every other clip starts on a drawing settled in `setup`
-  (`h.app.ready2D()`: table closed, 2D, settled, Fit, one notch out); the app seeds every new
-  project, so the drawing is the same on every take. record.mjs lists a take whose drawing is still
-  moving when filming starts under `problems`, and assemble.mjs refuses it. The check that decides is
-  measured: record.mjs logs graphty-element's layout motion and the data's fingerprint through every
-  take (`layout` entries in its json), and assemble.mjs refuses a cut whose parts show the same data
-  running through the same layout twice -- opened, switched between 2D and 3D, or re-run -- naming
-  both clips. Trim the earlier part to end before the run (`to: ["file chosen", -0.1]`) or start the
-  later one after it settles. A take recorded before the log existed is refused outside `--draft`:
-  record it again.
+- Every clip a cut names exists, or the cut's item says why it is skipped (`skip`).
+- A layout settles on screen once in the whole video, from start to finish (`gpu-resolve`, sized so
+  it does). Every other clip starts on a drawing settled
+  in `setup` (`h.app.ready2D()`: table closed, 2D, settled, Fit, one notch out); the app seeds every
+  new project, so the drawing is the same on every take.
+- The check that decides is measured: record.mjs logs graphty-element's layout motion and the data's
+  fingerprint through every take (`layout` entries in its json), and assemble.mjs refuses a cut whose
+  parts show the same data running through the same layout twice -- opened, switched between 2D and
+  3D, or re-run after a reload -- naming both clips. Trim the earlier part to end before the run
+  (`to: ["file chosen", -0.1]`) or start the later one after it settles. A take recorded before the
+  log existed is refused outside `--draft`: record it again. A clip that opens data on camera also
+  says what settles there (`forceOnCamera: "<data>"`, or `false`), an early check from its source.
 - Files open on camera only through `h.openFile`, a helper built on it, `h.dropFile` or a sample card
   the hand clicks; never `h.app.openFile`, `h.app.openSample` or the file chooser directly.
   assemble.mjs refuses a cut that breaks either rule (lib/cut-rules.mjs; lib/cut-rules.test.mjs checks

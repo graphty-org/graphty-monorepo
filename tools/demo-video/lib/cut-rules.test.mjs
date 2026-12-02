@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { allClips } from "../record.mjs";
+import { allClips } from "./clips.mjs";
 import { cutProblems, playedClips, shownRuns } from "./cut-rules.mjs";
 import { TOOL } from "./env.mjs";
 

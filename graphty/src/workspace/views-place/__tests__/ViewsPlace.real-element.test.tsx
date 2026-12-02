@@ -15,7 +15,7 @@ import { cdp, type Locator, page, userEvent } from "vitest/browser";
 
 import { measureSurface } from "../../../test/input-rules";
 import { dragTo, touchDragCanceled } from "../../../test/real-pointer";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -61,6 +61,9 @@ async function openRing(): Promise<{ element: GraphElement; session: GraphSessio
     await found.session.data.addEdges(EDGES);
     await found.waitForSettled();
     await found.waitForStableFrame();
+    // The place hears the drawn graph after the frame that shows it (`afterFrame`): until then its
+    // menus offer nothing to export.
+    await panelsCaughtUp(found.session);
     return { element: found, session: found.session, store };
 }
 
@@ -281,6 +284,27 @@ describe("the Views place", () => {
         await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Views", exact: true }));
         assert.isNotNull(await within(place()).findByRole("button", { name: /^Expand Cameras/ }));
         assert.isNotNull(within(place()).getByRole("button", { name: /^Expand Video tours/ }));
+    });
+
+    it("opens with every camera folded and resolves none of them until one is unfolded (#10801)", async () => {
+        const { element } = await openRing();
+        const rail = screen.getByRole("toolbar", { name: "Places" });
+        // Counts the real method's calls: a following camera measures every node to resolve.
+        const real = element.resolveCameraPreset.bind(element);
+        let resolved = 0;
+        element.resolveCameraPreset = (...args: Parameters<GraphElement["resolveCameraPreset"]>) => {
+            resolved++;
+            return real(...args);
+        };
+        try {
+            await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Data", exact: true }));
+            await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Views", exact: true }));
+            await within(place()).findByRole("button", { name: "Go to Top" });
+            assert.deepEqual(listedCameras(), STARTING);
+            assert.strictEqual(resolved, 0, "a folded camera's values are never read");
+        } finally {
+            element.resolveCameraPreset = real;
+        }
     });
 
     it("takes focus to Cameras from Quick actions, and leaves it on the rail after a rail click", async () => {

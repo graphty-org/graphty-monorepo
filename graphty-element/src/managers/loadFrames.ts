@@ -71,19 +71,24 @@ export interface LoadPauseHost {
 
 /**
  * The pause a load takes after a chunk: until a frame shows what is in after its first chunk, so
- * the first nodes show at once, and then again whenever it has read for {@link LOAD_SLICE_MS}.
+ * the first nodes show at once, and then again whenever it has read for {@link LOAD_SLICE_MS}, or
+ * for as long as the last pause took if that was longer: a frame of a large graph can take seconds
+ * (a software-rendered GPU), and a load never spends longer drawing than reading (#10741).
  * No frame is drawn while a row waits for its paint, and a frame applies only so much paint, so
  * the pause waits for the pass that paints the rows and then frame by frame until one is drawn.
  * @returns The pause to take after each chunk, told how many chunks are in.
  */
 export function loadSlicer(): (chunks: number, host: LoadPauseHost) => Promise<void> | undefined {
     let resumed = 0;
+    let lastPause = 0;
     return (chunks, host) => {
-        if ((chunks > 1 && performance.now() - resumed < LOAD_SLICE_MS) || !framesComing(host.rendering)) {
+        const slice = Math.max(LOAD_SLICE_MS, lastPause);
+        if ((chunks > 1 && performance.now() - resumed < slice) || !framesComing(host.rendering)) {
             return undefined;
         }
 
         const drawn = async (): Promise<void> => {
+            const pausedAt = performance.now();
             // A turn first, so the pass the chunk's writes start is the one waited for.
             await Promise.resolve();
             await host.painted?.();
@@ -99,6 +104,7 @@ export function loadSlicer(): (chunks: number, host: LoadPauseHost) => Promise<v
                 }
             }
             resumed = performance.now();
+            lastPause = resumed - pausedAt;
         };
         return drawn();
     };

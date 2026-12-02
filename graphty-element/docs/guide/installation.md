@@ -87,6 +87,23 @@ the same way. Registrations are kept once per page, so a plugin that imports
 `@graphty/graphty-element/extend` from its own copy of the package still reaches the element the
 bundle defined.
 
+### Using the bundled Babylon.js
+
+The bundle carries its own copy of Babylon.js and re-exports it as `BABYLON`, so a page with no
+build step can build meshes, materials or a scene with the same Babylon.js the element draws with:
+
+```html
+<script type="module">
+    import { BABYLON } from "https://cdn.jsdelivr.net/npm/@graphty/graphty-element@3/dist/graphty.bundle.js";
+
+    console.log(BABYLON.Engine.Version);
+</script>
+```
+
+Do not load a second Babylon.js from a CDN beside the bundle: objects from one copy fail the other's
+`instanceof` checks. With a bundler, import `@babylonjs/core` yourself; the root entry leaves it to
+your installer, so there is one copy.
+
 ## Framework Integration
 
 ### React

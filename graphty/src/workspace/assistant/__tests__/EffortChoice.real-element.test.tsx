@@ -34,19 +34,26 @@ afterEach(() => {
 });
 
 /**
- * The effort rows of the composer's options menu, opening it first.
- * @param open - whether to open the menu; false reads the one already open.
- * @returns the rows, lowest first.
+ * The effort buttons of the composer's options, opening them first.
+ * @param open - whether to open the options; false reads the ones already open.
+ * @returns the buttons' radios, lowest first.
  */
-async function effortItems(open = true): Promise<HTMLElement[]> {
+async function effortItems(open = true): Promise<HTMLInputElement[]> {
     if (open) {
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
     }
-    const menu = await screen.findByRole("menu");
-    const scope = ["Whole graph", "Selection"];
-    return within(menu)
-        .getAllByRole("menuitemradio")
-        .filter((item) => !scope.some((name) => item.textContent.startsWith(name)));
+    const options = await screen.findByRole("dialog", { name: "Options" });
+    const effort = within(options).queryByRole("radiogroup", { name: "Effort" });
+    return effort === null ? [] : within(effort).getAllByRole<HTMLInputElement>("radio");
+}
+
+/**
+ * The words on a grouped button.
+ * @param radio - the button's radio.
+ * @returns its label's words.
+ */
+function words(radio: HTMLInputElement): string | null {
+    return radio.labels?.[0]?.textContent ?? null;
 }
 
 describe("the Assistant's effort", () => {
@@ -59,26 +66,24 @@ describe("the Assistant's effort", () => {
         });
 
         const levels = await effortItems();
+        assert.deepEqual(levels.map(words), ["Low", "Medium", "High"]);
         assert.deepEqual(
-            levels.map((item) => item.textContent),
-            ["Low", "Medium", "High"],
+            levels.map((item) => item.checked),
+            [true, false, false],
         );
-        assert.deepEqual(
-            levels.map((item) => item.getAttribute("aria-checked")),
-            ["true", "false", "false"],
-        );
-        await userEvent.click(levels[2]);
+        await userEvent.click(page.getByRole("radiogroup", { name: "Effort" }).getByText("High", { exact: true }));
 
         await waitFor(() => {
             assert.strictEqual(enabled.at(-1)?.reasoningEffort, "high");
             // Kept once the assistant has taken it.
             assert.strictEqual(readAssistantChoice()?.effort, "high");
         });
+        await userEvent.keyboard("{Escape}");
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("menu"));
+            assert.isNull(screen.queryByRole("dialog", { name: "Options" }));
         });
         const again = await effortItems();
-        assert.strictEqual(again[2].getAttribute("aria-checked"), "true");
+        assert.isTrue(again[2].checked);
     });
 
     it("offers no effort for a model the catalog lists no reasoning setting for", async () => {
@@ -86,7 +91,9 @@ describe("the Assistant's effort", () => {
         render(<Workspace store={createWorkspaceStore({ project: { name: "Effort", id: 1 } })} />);
         await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        await screen.findByRole("menuitem", { name: "GPT-4o..." });
+        await within(await screen.findByRole("dialog", { name: "Options" })).findByRole("button", {
+            name: "GPT-4o...",
+        });
         assert.lengthOf(await effortItems(false), 0);
     });
 

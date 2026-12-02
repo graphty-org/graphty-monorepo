@@ -203,6 +203,38 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             after.view.unmount();
         });
 
+        it("the matches strip keeps the search typed and the column sorted by", async () => {
+            const before = await openAutosaved("Les Miserables");
+            await openDataPlace();
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+            await ws();
+            await pickValue("Degree");
+            await typeDegreeFrom("5");
+            await cardCounts(41);
+            const strip = page.getByRole("region", { name: "Matches", exact: true });
+            await userEvent.fill(strip.getByRole("searchbox", { name: "Search matches" }), "a");
+            // The Degree column's header is its sort button: one press sorts by it.
+            const header = strip.getByRole("columnheader", { name: "Degree" });
+            await userEvent.click(header.getByRole("button"));
+            const sorted = await waitFor(() => {
+                const now = header.element().getAttribute("aria-sort");
+                assert.oneOf(now, ["ascending", "descending"]);
+                return now;
+            });
+
+            const after = await reload(before, { lostSession });
+            await ws();
+            await waitFor(() => {
+                const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search matches" });
+                assert.strictEqual(search.value, "a");
+                const back = within(screen.getByRole("region", { name: "Matches" })).getByRole("columnheader", {
+                    name: /^Degree/,
+                });
+                assert.strictEqual(back.getAttribute("aria-sort"), sorted);
+            });
+            after.view.unmount();
+        });
+
         it("a written filter being changed reopens with the change, and Cancel goes back to the written one", async () => {
             const before = await openAutosaved("Les Miserables");
             const session = await sessionNow();

@@ -146,7 +146,8 @@ export interface TimeFieldOptions {
     /**
      * Convert a text column every one of whose values reads as a date to a date column, in the
      * same undoable step, so the column's type and the timeline agree. Off by default: the column
-     * keeps its type.
+     * keeps its type. Under the source-steps experiment, which cannot convert a column yet, the
+     * column keeps its type and the field is still set.
      */
     readonly asDates?: boolean;
 }

@@ -818,6 +818,27 @@ describe("oracle comparison", () => {
         assert.strictEqual(r.properties["node.position"].pass, 3);
     });
 
+    it("judges a raster oracle's label size where its record says how tall it drew the label (#10932)", () => {
+        // graphty draws "A" and "B" 24 px tall at twice the oracle's scale (12 px in its frame); sigma's record says it
+        // drew them `labelSize` px tall
+        const drawn = (labelSize: number): RasterDrawing => ({
+            nodes: [
+                { id: "a", x: 100, y: 100, r: 20, label: "A", labelSize },
+                { id: "b", x: 300, y: 100, r: 20, label: "B", labelSize },
+                { id: "c", x: 200, y: 250, r: 20, label: null },
+            ],
+        });
+        const judged = (labelSize: number): { n: number; pass: number } =>
+            compareOracle(
+                "t",
+                rasterScene(drawn(labelSize), 400, 300, () => "#ff0000"),
+                graphtyScene(),
+            ).properties["label.size"];
+        assert.deepInclude(judged(12), { n: 2, pass: 2 });
+        // drawn twice as tall as the program drew them: the sigma labels too large (json-sigma-lesmis)
+        assert.deepInclude(judged(6), { n: 2, pass: 0 });
+    });
+
     it("leaves out of a raster oracle a node a later one paints over, and keeps one a see-through one covers", () => {
         const drawing = {
             nodes: [

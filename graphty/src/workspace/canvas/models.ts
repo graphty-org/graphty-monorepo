@@ -72,6 +72,7 @@ export function pictureName(session: GraphSession, ref: string): string {
  * @returns the latest change of each model.
  */
 export function useModelStates(session: GraphSession | null): readonly ModelChange[] {
+    // on reload: fresh: read: each model's latest change, read again from the session
     const [states, setStates] = useState<readonly ModelChange[]>(() => session?.assets.states() ?? []);
     useEffect(() => {
         if (session === null) {
@@ -138,6 +139,7 @@ function useModelDraw(
     const { session, element } = useWorkspace();
     // Read again when a model moves on, so a model that just got its parts is drawn.
     useModelStates(session);
+    // on reload: fresh: request: a press of Retry, which a reload answers by drawing again
     const [attempt, setAttempt] = useState(0);
     const sample = ref === undefined ? undefined : session?.catalog.models().find((m) => m.id === ref)?.thumbnail;
     // eslint-disable-next-line unicorn/no-array-callback-reference -- the session's find, not Array.find
@@ -147,6 +149,7 @@ function useModelDraw(
             ? // The state too: a waiting model keeps its id and digest once its main file is picked.
               JSON.stringify([ref, record.digest, record.state, size, style ?? null, attempt])
             : undefined;
+    // on reload: fresh: read: the model's picture, drawn again by graphty-element
     const [drawn, setDrawn] = useState<{
         readonly key: string;
         readonly url?: string;
@@ -250,6 +253,7 @@ export function useModelPreview(
 ): ModelLive {
     const { session, element } = useWorkspace();
     useModelStates(session);
+    // on reload: fresh: request: a press of Retry, which a reload answers by drawing again
     const [attempt, setAttempt] = useState(0);
     // eslint-disable-next-line unicorn/no-array-callback-reference -- the session's find, not Array.find
     const record = ref === undefined ? undefined : session?.assets.find(ref);
@@ -266,7 +270,9 @@ export function useModelPreview(
     }, [styleKey]);
     // The style the preview last drew with, so it is not drawn twice with the same values.
     const drawnStyle = useRef<string | null>(null);
+    // on reload: fresh: in flight: preview updates under way
     const [pending, setPending] = useState(0);
+    // on reload: fresh: read: the model's live preview, made again by graphty-element
     const [state, setState] = useState<{
         readonly key: string;
         readonly preview?: ModelPreview;

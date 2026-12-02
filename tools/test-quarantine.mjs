@@ -216,21 +216,32 @@ export function stillRunning(file) {
 
 /**
  * The record of tools/running-tests.mjs: `+ <id>\t<ms>` when a file or test starts, `- <id>\t<ms>` when it ends.
+ * Starts and ends are paired by id, not by order (#11218): vitest reports the page's task updates from overlapping
+ * calls, so a test's end can be written before its start, and a test counts as running only while its file does.
  * @param file the record
  * @returns `open`, each id started and not ended with when it started; `took`, each ended id with how long it ran
  */
 function readRecord(file) {
     const open = new Map();
+    const early = new Map();
     const took = [];
     const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
     for (const line of lines) {
         const [id, at] = line.slice(2).split("\t");
-        if (line.startsWith("+ ")) {
+        if (line.startsWith("+ ") && early.get(id) > 0) {
+            early.set(id, early.get(id) - 1);
+        } else if (line.startsWith("+ ")) {
             open.set(id, Number(at));
         } else if (open.has(id)) {
             took.push({ id, ms: Number(at) - open.get(id) });
             open.delete(id);
+        } else if (line.startsWith("- ")) {
+            early.set(id, (early.get(id) ?? 0) + 1);
         }
+    }
+    for (const id of open.keys()) {
+        const at = id.indexOf(" > ");
+        if (at !== -1 && !open.has(id.slice(0, at))) open.delete(id);
     }
     return { open, took };
 }

@@ -2787,14 +2787,15 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
 
     /**
      * One end of an edge as {@link LayoutEngine.publishedOr} reads it, but by its row for an end drawn
-     * with no `Node` (`Edge.columnEnd`), whose row the element's array holds.
+     * with no `Node` (`Edge.rowEnd`, also for one its style hides), whose row the element's array
+     * holds.
      * @param e - The edge.
      * @param end - Which end.
      * @returns The coordinates; the origin for a row nothing has placed.
      */
     private endPublished(e: Edge, end: "source" | "target"): Coords {
         const out = { x: 0, y: 0, z: 0 };
-        const row = e.columnEnd(end);
+        const row = e.rowEnd(end);
         if (row === undefined) {
             return this.publishedOr(end === "source" ? e.srcNode : e.dstNode);
         }

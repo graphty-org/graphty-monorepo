@@ -8,6 +8,9 @@
  * hidden, or it is built an `Edge`, which builds a `Node` for each end. The rows the batches can
  * draw stay batch rows, so the number of `Node`s alive is the same after every cycle.
  *
+ * With arrowheads, an edge at a row its style hides is no row line (a head stands at a drawn round end): it is drawn by
+ * an `Edge` measured by its rows, which builds no `Node` for its ends either.
+ *
  * The cycles run with the least work a frame, so the repaint is split across frames on any machine.
  */
 
@@ -39,9 +42,10 @@ afterEach(() => {
  * The element on the batched path with the starting rows on (an editable base, so a row out of
  * every shown layer is hidden by its paint) and a 10 by 10 grid of nodes, each
  * joined to the next, in 2D.
+ * @param heads - Whether the edges end in an arrowhead.
  * @returns The element.
  */
-async function mounted(): Promise<Graphty> {
+async function mounted(heads = false): Promise<Graphty> {
     const element = document.createElement("graphty-element");
     element.renderPath = "batched";
     element.style.display = "block";
@@ -61,6 +65,14 @@ async function mounted(): Promise<Graphty> {
         })),
     );
     await element.session.data.addEdges(Array.from({ length: COUNT - 1 }, (_, id) => ({ src: id, dst: id + 1 })));
+    if (heads) {
+        await element.session.styles.add({
+            name: "heads",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.arrowHead": "normal" },
+        });
+    }
     await element.graph.setLayout("fixed", { dim: 2 });
     await element.setViewMode("2d");
     await settled(element);
@@ -144,6 +156,29 @@ describe("hiding and showing a layer on the batched path", () => {
 
         assert.deepEqual(alive, Array<number>(CYCLES).fill(before), "the Nodes alive after each show");
         assert.equal(element.rowCounts.objectEdges, objectEdges, "no edge row was turned into an Edge");
+        assert.equal(element.rowCounts.batchedNodes + element.rowCounts.objectNodes, COUNT, "every node is drawn");
+    });
+
+    it("builds no Node when the edges end in arrowheads", async () => {
+        const element = await mounted(true);
+        assert.equal(element.rowCounts.batchedNodes, COUNT, "a batch draws every node");
+        const before = nodesAlive(element);
+
+        setMinimumWorkPerFrame(true);
+        const id = everything(element);
+        const hidden: number[] = [];
+        const shown: number[] = [];
+        for (let cycle = 0; cycle < CYCLES; cycle++) {
+            await element.session.styles.hideRow(id, true);
+            await settled(element);
+            hidden.push(nodesAlive(element));
+            await element.session.styles.hideRow(id, false);
+            await settled(element);
+            shown.push(nodesAlive(element));
+        }
+
+        assert.deepEqual(hidden, Array<number>(CYCLES).fill(before), "the Nodes alive after each hide");
+        assert.deepEqual(shown, Array<number>(CYCLES).fill(before), "the Nodes alive after each show");
         assert.equal(element.rowCounts.batchedNodes + element.rowCounts.objectNodes, COUNT, "every node is drawn");
     });
 });

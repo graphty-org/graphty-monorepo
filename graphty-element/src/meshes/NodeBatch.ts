@@ -1677,6 +1677,24 @@ export class NodeBatches {
     }
 
     /**
+     * What a row its style hides was drawn as before it was hidden ({@link NodeBatches.hideRow}), while it has no
+     * `Node`: an edge at it is measured by it, as by any row drawn with no `Node` (issue #10774).
+     * @param index - The row.
+     * @returns The row as it was drawn, or undefined when it is not hidden so.
+     */
+    hiddenRowOf(index: number): ColumnRow | undefined {
+        return this.hiddenLooks.size === 0 ? undefined : this.hiddenLooks.get(index);
+    }
+
+    /**
+     * How many rows its style hides are measured by what they were drawn as ({@link NodeBatches.hiddenRowOf}).
+     * @returns The count.
+     */
+    get hiddenRowCount(): number {
+        return this.hiddenLooks.size;
+    }
+
+    /**
      * How many rows are drawn from a plain paint, past `limits.objectRows` (`plainNodePaint`).
      * @returns The count.
      */

@@ -1034,7 +1034,7 @@ export class Edge {
      * @returns The position.
      */
     private endPosition(end: "source" | "target"): Readonly<Vector3> {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return table.centerOf(row.index);
@@ -1095,7 +1095,30 @@ export class Edge {
      * @returns The row or the node.
      */
     private endMeasure(end: "source" | "target"): RowMeasure {
-        return this.columnEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+        return this.rowEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+    }
+
+    /**
+     * The row one end is measured by when it has no `Node`: the row drawing it, or the row it was drawn as before its
+     * style hid it.
+     * @param end - Which end.
+     * @returns The row, or undefined while a `Node` draws the end.
+     * @internal
+     */
+    rowEnd(end: "source" | "target"): ColumnRow | undefined {
+        return this.columnEnd(end) ?? this.hiddenEnd(end);
+    }
+
+    /**
+     * The row one end was drawn as before its style hid it, while it has no `Node`: a hidden end is measured by it, so
+     * an edge ending at its outline builds no `Node` for it (issue #10774).
+     * @param end - Which end.
+     * @returns The row, or undefined when the end is not a row hidden so.
+     * @internal
+     */
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined {
+        const index = this.unbuiltEnd(end);
+        return index === INVALID_INDEX ? undefined : this.context.getNodeBatches?.()?.hiddenRowOf(index);
     }
 
     /**
@@ -2114,7 +2137,7 @@ export class Edge {
         // engine's answer is only read further down, for an edge that IS moving.
         // With no row drawn without a Node (always, on "objects"), both ends are their Nodes': asked once, not per end.
         const batches = this.context.getNodeBatches?.() ?? null;
-        const rows = batches !== null && batches.columnRowCount > 0;
+        const rows = batches !== null && (batches.columnRowCount > 0 || batches.hiddenRowCount > 0);
         const srcPos = rows ? this.endPosition("source") : this.srcNode.drawnPosition;
         const dstPos = rows ? this.endPosition("target") : this.dstNode.drawnPosition;
 
@@ -2222,7 +2245,7 @@ export class Edge {
     ): Vector3 {
         const group =
             gliding &&
-            this.columnEnd(end) === undefined &&
+            this.rowEnd(end) === undefined &&
             this.context.getLayoutManager().groupBox((end === "source" ? this.srcNode : this.dstNode).id) !== undefined;
         const out = end === "source" ? this.laidSrc : this.laidDst;
         return gliding && !group ? out.copyFrom(drawn) : out.set(laid.x, laid.y, laid.z ?? 0);
@@ -5316,7 +5339,7 @@ export class Edge {
      * @returns The distance.
      */
     private boxReachAt(end: "source" | "target", direction: Vector3): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return surfaceReach(direction, table.exactExtentOf(row).half, null);
@@ -6906,7 +6929,7 @@ export class Edge {
         // An end drawn with no `Node` is read from its row, and the other end from its row or its `Node`: asking the
         // edge for a `Node` here would build one, whose own edges would then build their far ends', and so on
         // through the whole connected component (issue #9166).
-        if (this.columnEnd("source") !== undefined || this.columnEnd("target") !== undefined) {
+        if (this.rowEnd("source") !== undefined || this.rowEnd("target") !== undefined) {
             return this.interceptPointsFromRows();
         }
 
@@ -7080,7 +7103,7 @@ export class Edge {
         const scan = rowScanOf(this.context.getScene());
         // where an end is in the world, and where a ray meets it: from its row when no `Node` draws it
         const drawer = (end: "source" | "target"): Node | ColumnRow => {
-            const column = this.columnEnd(end);
+            const column = this.rowEnd(end);
             return column ?? (end === "source" ? this.srcNode : this.dstNode);
         };
         const inBatch = (at: Node | ColumnRow): boolean => !(at instanceof Node) || at.drawnInBatch;
@@ -7153,7 +7176,7 @@ export class Edge {
         };
         const table = this.context.getRowTable?.() ?? null;
         const column = (end: "source" | "target"): ColumnRow | undefined =>
-            table === null ? undefined : this.columnEnd(end);
+            table === null ? undefined : this.rowEnd(end);
         const nodeOf = (end: "source" | "target"): Node => (end === "source" ? this.srcNode : this.dstNode);
         const radiusOf = (end: "source" | "target"): number | null => {
             const row = column(end);
@@ -7321,7 +7344,7 @@ export class Edge {
      * @returns The node's scale; 1 when it has none.
      */
     private capScaleAt(end: "source" | "target"): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         const scale = this.rowOrNodeScale(end, row === undefined || table === null ? null : table.extentOf(row.index));
         return Number.isFinite(scale) && scale > 0 ? scale : 1;

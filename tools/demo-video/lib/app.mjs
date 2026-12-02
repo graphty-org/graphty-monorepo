@@ -25,12 +25,57 @@ export async function opened(page) {
     await page.getByRole("treeitem", { name: /^Everything, .*\b[1-9][\d,]* nodes?\b/ }).waitFor();
 }
 
+// pages being filmed (record.mjs film): each one's state, `drawn` while h.openFile's Open dialog is on screen
+const filmed = new WeakMap();
+
+/**
+ * Filming starts: until the returned stop is called, a file reaches the page only in a way the viewer
+ * sees. openFile and openSample (the setup shortcuts) throw, however deep in a helper they are called,
+ * and a browser file chooser that opens with no drawn Open dialog (h.openFile) is listed in `problems`,
+ * which assemble.mjs refuses.
+ * @param page - the Playwright page
+ * @param problems - the take's problems
+ * @returns stop: filming is over
+ */
+export function film(page, problems) {
+    const state = { drawn: false };
+    const chooser = () => {
+        if (!state.drawn)
+            problems.push(
+                "a file came from nowhere: a file chooser opened on camera with no drawn Open dialog (use h.openFile)",
+            );
+    };
+    filmed.set(page, state);
+    page.on("filechooser", chooser);
+    return () => {
+        filmed.delete(page);
+        page.off("filechooser", chooser);
+    };
+}
+
+/**
+ * h.openFile's Open dialog is drawn (true) or gone (false): a file chooser on camera answers it.
+ * @param page - the Playwright page
+ * @param on - whether the dialog is up
+ */
+export function drawnOpen(page, on) {
+    const state = filmed.get(page);
+    if (state) state.drawn = on;
+}
+
+// the setup shortcuts load a file with nothing on screen to say where it came from
+function offCamera(page, what) {
+    if (filmed.has(page))
+        throw new Error(`${what} on camera: a file came from nowhere; open it with the hand (h.openFile) or in setup`);
+}
+
 /**
  * Samples, then the sample's card ("Les Miserables"); waits until the graph is in.
  * @param page - the Playwright page
  * @param name - the sample, as its card names it
  */
 export async function openSample(page, name) {
+    offCamera(page, `h.app.openSample("${name}")`);
     await page.getByRole("button", { name: "Samples", exact: true }).click();
     const n = name.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
     await page
@@ -48,6 +93,7 @@ export async function openSample(page, name) {
  * @param file - the file's path
  */
 export async function openFile(page, file) {
+    offCamera(page, `h.app.openFile(${JSON.stringify(file)})`);
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: /^Open a file/ }).click();
     await (await chooser).setFiles(file);

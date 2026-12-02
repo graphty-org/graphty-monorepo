@@ -147,6 +147,39 @@ describe("the Shaders section", () => {
         assert.deepEqual(order(), [aura, reticle]);
     });
 
+    it("draws a row's drag grip only while the row is hovered or focused, as Figma does (owner, 2026-11-27)", async () => {
+        const mounted = await mountElement();
+        const aura = idOf(mounted.session, "Aura");
+        const reticle = idOf(mounted.session, "Reticle");
+        const layer = await addNodeLayer(mounted.session, { "node.shaders": [{ shader: aura }, { shader: reticle }] });
+        renderPanel(mounted, [layer]);
+        const [first, second] = await waitFor(() => {
+            const rows = shaderRows();
+            assert.lengthOf(rows, 2);
+            return rows;
+        });
+        const grip = (row: HTMLElement): number =>
+            Number(getComputedStyle(within(row).getByRole("button", { name: /^Move / })).opacity);
+
+        await userEvent.hover(first);
+        await waitFor(() => {
+            assert.equal(grip(first), 1, "the hovered row shows its grip");
+            assert.equal(grip(second), 0, "a row at rest hides its grip");
+        });
+        await userEvent.hover(second);
+        await waitFor(() => {
+            assert.equal(grip(second), 1, "the hovered row shows its grip");
+            assert.equal(grip(first), 0, "a row at rest hides its grip");
+        });
+        // Focus on a row's control shows its grip without the pointer, so a keyboard reader sees it.
+        within(first)
+            .getByRole("button", { name: /^Move / })
+            .focus();
+        await waitFor(() => {
+            assert.equal(grip(first), 1, "the focused row shows its grip");
+        });
+    });
+
     it("Move down in a row's right-click menu reorders without dragging; Move up is off on the first row", async () => {
         const mounted = await mountElement();
         const aura = idOf(mounted.session, "Aura");

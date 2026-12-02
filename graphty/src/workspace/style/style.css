@@ -219,9 +219,26 @@
     opacity: 0.6;
 }
 
+/* The grip shows only while its row is hovered, focused or dragged, as Figma's are (owner,
+   2026-11-27), the same rule as the style tree's row actions. A touch screen has no hover to
+   reveal it, so there it stays visible. */
 .ws-drag-handle {
     cursor: grab;
     touch-action: none;
+    opacity: 0;
+    transition: opacity var(--cm-duration-sm) var(--cm-ease-out);
+}
+
+.ws-shader-row:hover .ws-drag-handle,
+.ws-shader-row:focus-within .ws-drag-handle,
+.ws-shader-row[data-dragging] .ws-drag-handle {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .ws-drag-handle {
+        opacity: 1;
+    }
 }
 
 .ws-shader-name,

@@ -339,9 +339,10 @@ async function hideEnds(graph: Graph): Promise<void> {
 
 const CASES: readonly Case[] = [
     {
-        // A frame on a graph at rest walks no edge; what it still visits is every node, to find
-        // out whether one moved (`nodesMoved`), which is the floor the code documents.
+        // A frame on a graph at rest walks no edge, and no node either: whether one moved is read
+        // off the counts of the writes that move one (`drawnPositionWrites`, issue #10582).
         methods: ["Graph.update", "UpdateManager.update"],
+        growth: "constant",
         prepare: (element) =>
             Promise.resolve(
                 counting(

@@ -48,6 +48,29 @@
     pointer-events: auto;
 }
 
+/* The card for the element's long work (a 2D/3D switch, a change of layout) mounts a frame before
+   the work, which may hold the main thread until it ends, so it is faded in by an opacity
+   animation, which the compositor runs while script cannot: hidden for 0.5 s, then shown. It takes
+   no clicks: it may stand over the canvas while it is still transparent. */
+.ws-long-work {
+    display: contents;
+}
+
+.ws-long-work > .ws-state-card {
+    pointer-events: none;
+    animation: ws-long-work-in 150ms ease-out 500ms both;
+}
+
+@keyframes ws-long-work-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
 .ws-state-card-icon {
     display: flex;
     color: var(--mantine-color-dimmed);

@@ -284,6 +284,25 @@ element.addEventListener("graphty-progress-change", (e) => {
 On the session the same report is `progress:changed`, which a session with no view publishes
 too. See [Columns, Runs and Progress](./vocabulary#progress).
 
+On a large graph (50,000 nodes and edges together, or more) two more tasks are reported, because
+they can keep the page busy for a second or longer: `"dimension"`, a switch between 2D and 3D,
+and `"layout"`, a change of layout that places every node again. Each sends one change when it
+starts and one `phase: "end"` change, with its `outcome`, once the first frame showing the result
+is drawn; neither knows how far along it is, so `fraction` stays null. The element lets the page
+draw one frame after the first change and before the work, so an indicator you show on that change
+is on screen while the work runs, even when the work keeps the main thread until it ends. Script
+cannot run during that work, so to show the indicator only for work that lasts, delay it with CSS
+(an animation delay on its opacity), not a timer.
+
+```javascript
+element.addEventListener("graphty-progress-change", (e) => {
+    const { task, phase } = e.detail;
+    if (task === "dimension" || task === "layout") {
+        busy.hidden = phase === "end"; // busy's CSS fades it in after 0.5 s
+    }
+});
+```
+
 ### graphty-label-change
 
 How many node labels the element draws, and why the rest are not, changed. The detail is

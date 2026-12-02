@@ -203,6 +203,49 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
  */
 const DETAILED_MAP_SPAN = 20;
 
+/** The element's long work the canvas shows a bar for, with the words the card says. */
+const LONG_WORK_TITLES: Readonly<Record<"dimension" | "layout", (session: GraphSession) => string>> = {
+    dimension: (session) => `Switching to ${session.layout.dimension === "2d" ? "2D" : "3D"}`,
+    layout: () => "Arranging the graph",
+};
+
+/** Long work under way: what the card says, and how far along it is (null: not known). */
+interface LongWork {
+    readonly title: string;
+    readonly fraction: number | null;
+}
+
+/**
+ * The 2D/3D switch, change of layout or analysis run the element reports while it runs, or null.
+ * The element sends a switch's start a frame before the work, which may hold the main thread until
+ * it ends, so the card mounts on the start and its CSS fades it in after 0.5 s: work done sooner
+ * never shows it, and work that may pass 1.5 s shows it for at least the last second.
+ * @param session - the element's session, or null.
+ * @returns the work, or null.
+ */
+function useLongWork(session: GraphSession | null): LongWork | null {
+    // on reload: fresh: in flight: the element's work under way, which a reload does not carry
+    const [work, setWork] = useState<LongWork | null>(null);
+    useEffect(() => {
+        setWork(null);
+        if (session === null) {
+            return undefined;
+        }
+        return session.on("progress:changed", (change) => {
+            const { task, phase, fraction } = change;
+            if (phase === "end" && task !== "load" && task !== "prepare" && task !== "asset") {
+                setWork(null);
+            } else if (task === "dimension" || task === "layout") {
+                setWork({ title: LONG_WORK_TITLES[task](session), fraction: null });
+            } else if (task === "run" && change.run !== undefined) {
+                const run = session.runs.get(change.run);
+                setWork(run === undefined ? null : { title: `Running ${runName(session, run)}`, fraction });
+            }
+        });
+    }, [session]);
+    return work;
+}
+
 /**
  * The street map the app draws small data over: free and keyless; the map only loads the tiles in
  * view and never prefetches (https://operations.osmfoundation.org/policies/tiles/).
@@ -383,6 +426,7 @@ export function CanvasOverlays(): React.JSX.Element | null {
     // When filters hide every node the way back is the filters, never loading other data.
     const filterDoors = [useCommand("filters.open")].filter((door) => door !== null);
     const { blocks, nodeCount, edgeCount, totalNodes, load } = useCanvasReading(session, workspaceOpen);
+    const longWork = useLongWork(session);
     useLayoutWarningNotice();
     useDetailedMapForSmallData();
 
@@ -401,6 +445,12 @@ export function CanvasOverlays(): React.JSX.Element | null {
                 edgeCount={edgeCount}
                 fraction={load.fraction}
             />
+        );
+    } else if (longWork !== null) {
+        card = (
+            <div className="ws-long-work">
+                <StateCard icon={<GLYPHS.loading size={20} />} title={longWork.title} progress={longWork.fraction} />
+            </div>
         );
     } else if (nodeCount === 0) {
         const hidden = totalNodes > 0;

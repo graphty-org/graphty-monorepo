@@ -8312,7 +8312,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "dimension" | "layout";
     readonly total: number | null;
     readonly unit?: "bytes";
 }

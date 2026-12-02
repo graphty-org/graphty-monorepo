@@ -113,6 +113,15 @@ const MAP_CLEARANCE = 1e-4;
 const PAINT_DRAWN_FRAMES = 8;
 
 /**
+ * From this many nodes and edges together, a 2D/3D switch or a change of layout is announced as
+ * long work (`progress:changed` with task `"dimension"` or `"layout"`) and the page presents one
+ * frame before it runs. Measured at 50,000 nodes and 100,000 edges, a 2D/3D switch took about
+ * 0.55 s (batched) and 1.2 s (objects); a graph under this floor switches in well under a second,
+ * and the frame the announcement costs is not spent on it.
+ */
+const LONG_WORK_ELEMENTS = 50_000;
+
+/**
  * The gap a held draft preview keeps between a node the draft adds and any other node, as a share of the two
  * nodes' radii.
  */
@@ -1189,6 +1198,8 @@ export class Graph implements GraphContext {
      * asked for replaces the default before it is built. See {@link Graph.openingSignalFor}.
      */
     #openingSignal: AbortSignal | undefined;
+    /** The build of a value of the `layout` slice under way, which a second call for it joins. */
+    #applying: { readonly choice: LayoutChoice; readonly done: Promise<void> } | null = null;
     #enableDetailedProfiling?: boolean;
 
     /**
@@ -7728,6 +7739,38 @@ export class Graph implements GraphContext {
         choice: LayoutChoice,
         how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
     ): Promise<void> {
+        // A build of this value already under way is joined, not started again: a long one waits a
+        // frame before its work (`beginLongWork`), and the pass after the command that started it
+        // finds the scene not yet switched in that frame.
+        if (this.#applying?.choice === choice) {
+            await this.#applying.done;
+            return;
+        }
+
+        const done = this.applyLayoutNow(choice, how);
+        this.#applying = { choice, done };
+        try {
+            await done;
+        } finally {
+            if (this.#applying.done === done) {
+                this.#applying = null;
+            }
+        }
+    }
+
+    /**
+     * {@link Graph.applyLayout}'s work, for a value no build is under way for.
+     * @param choice - The value.
+     * @param how - As `applyLayout`'s.
+     * @param how.restoring - Whether this is a restore.
+     * @param how.signal - The asking command's signal.
+     * @param how.explicitScope - Whether the command named the scope.
+     * @returns Settles once the engine is built and its pre-steps have landed.
+     */
+    private async applyLayoutNow(
+        choice: LayoutChoice,
+        how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
+    ): Promise<void> {
         // The default nobody chose is built only until a layout the consumer asked for replaces
         // it, and a build of it already under way stops when that happens. See `openingSignalFor`.
         const opening = how.restoring ? undefined : this.openingSignalFor(choice);
@@ -7743,6 +7786,49 @@ export class Graph implements GraphContext {
         }
 
         const switching = !this.sceneDrawn(choice);
+        const build = (): Promise<boolean> => this.buildLayoutValue(choice, how, opening, switching);
+        const task = this.longWorkOf(choice, switching);
+        if (task === null) {
+            await build();
+            return;
+        }
+
+        await this.beginLongWork(task);
+        if (superseded()) {
+            this.endLongWork(task, "canceled");
+            return;
+        }
+
+        let outcome: "succeeded" | "failed" | "canceled" = "failed";
+        try {
+            outcome = (await build()) ? "succeeded" : "canceled";
+        } catch (error) {
+            outcome = isAbort(error) ? "canceled" : "failed";
+            throw error;
+        } finally {
+            this.endLongWork(task, outcome);
+        }
+    }
+
+    /**
+     * The body of {@link Graph.applyLayout}: rebuild the scene for a new dimension when it
+     * changes, build the engine, and put the nodes where the new dimension draws them.
+     * @param choice - The value.
+     * @param how - As `applyLayout`'s.
+     * @param how.restoring - Whether this is a restore.
+     * @param how.signal - The asking command's signal.
+     * @param how.explicitScope - Whether the command named the scope.
+     * @param opening - The signal the default nobody chose stops on; see `openingSignalFor`.
+     * @param switching - Whether the scene changes dimension.
+     * @returns False when a layout the consumer chose replaced this one part way.
+     */
+    private async buildLayoutValue(
+        choice: LayoutChoice,
+        how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
+        opening: AbortSignal | undefined,
+        switching: boolean,
+    ): Promise<boolean> {
+        const twoD = choice.dimension === "2d";
         if (switching) {
             this.enterDimension(twoD);
         }
@@ -7757,8 +7843,8 @@ export class Graph implements GraphContext {
                 ...(signal === undefined ? {} : { signal }),
             });
         } catch (error) {
-            if (superseded() && isAbort(error)) {
-                return;
+            if (opening?.aborted === true && isAbort(error)) {
+                return false;
             }
 
             throw error;
@@ -7767,6 +7853,90 @@ export class Graph implements GraphContext {
         if (switching) {
             this.settleDimension(twoD, !how.restoring);
         }
+
+        return true;
+    }
+
+    /**
+     * Which long piece of work building a value of the `layout` slice is, when it is one: a 2D/3D
+     * switch rebuilds every node and edge (`"dimension"`), and a change of layout engine places
+     * every node again in one pass (`"layout"`). Null for a graph under {@link LONG_WORK_ELEMENTS},
+     * and for the first layout a graph gets (its load reports its own progress).
+     * @param choice - The value being built.
+     * @param switching - Whether the scene changes dimension.
+     * @returns The task, or null.
+     */
+    private longWorkOf(choice: LayoutChoice, switching: boolean): "dimension" | "layout" | null {
+        if (this.dataManager.nodes.size + this.dataManager.edges.size < LONG_WORK_ELEMENTS) {
+            return null;
+        }
+
+        if (switching) {
+            return "dimension";
+        }
+
+        const current = this.layoutManager.layoutType;
+        return current !== undefined && current !== choice.engine ? "layout" : null;
+    }
+
+    /**
+     * Announce a long piece of work as `progress:changed`, then let the page present one frame
+     * before it starts, so whatever the page shows for it (a progress bar) is on screen while the
+     * work keeps the main thread. The canvas draws nothing in that frame: the old picture stays.
+     * @param task - What is starting.
+     * @returns Settles once the page has presented a frame, or at once on a hidden page.
+     */
+    private async beginLongWork(task: "dimension" | "layout"): Promise<void> {
+        dispatcherOf(this.session).services.progress?.({
+            task,
+            phase: "progress",
+            completed: 0,
+            total: null,
+            fraction: null,
+        });
+        if (document.hidden) {
+            return;
+        }
+
+        const release = this.renderManager.holdFrames();
+        try {
+            await new Promise<void>((resolve) => {
+                const done = (): void => {
+                    document.removeEventListener("visibilitychange", done);
+                    resolve();
+                };
+                document.addEventListener("visibilitychange", done);
+                // The task after the frame's callbacks runs once that frame has been painted.
+                requestAnimationFrame(() => setTimeout(done, 0));
+            });
+        } finally {
+            release();
+        }
+    }
+
+    /**
+     * Announce that a long piece of work stopped, once the frame showing its result is drawn (or
+     * at once when no frame is coming), so a progress bar leaves the page with the old picture.
+     * @param task - What stopped.
+     * @param outcome - How it stopped.
+     */
+    private endLongWork(task: "dimension" | "layout", outcome: "succeeded" | "failed" | "canceled"): void {
+        const publish = (): void => {
+            dispatcherOf(this.session).services.progress?.({
+                task,
+                phase: "end",
+                completed: 0,
+                total: null,
+                fraction: null,
+                outcome,
+            });
+        };
+        if (outcome !== "succeeded") {
+            publish();
+            return;
+        }
+
+        void this.renderManager.frameDrawn(true).then(publish);
     }
 
     /**

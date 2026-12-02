@@ -576,7 +576,7 @@ export interface ChannelValues {
     "node.model": string;
     "node.modelSourceUp": NodeModelUpValue;
     "node.modelTurn": number;
-    "node.modelTint": boolean | "replace" | "untextured";
+    "node.modelTint": boolean | "replace" | "untextured" | "auto";
     "node.modelDoubleSided": boolean | "file";
     "node.modelAnimation": string;
     "node.modelAnimationSpeed": number;
@@ -4481,18 +4481,20 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         plainName: "Node Model Tint",
         shortName: "Model tint",
         group: "color",
-        default: "false",
+        default: "auto",
         accepts: "enum",
-        values: ["false", "true", "untextured", "replace"],
+        values: ["false", "true", "untextured", "replace", "auto"],
         stylePath: "shape.modelTint",
         renderable: true,
         caveat:
-            "A model keeps its own colors unless this is set: true multiplies the model's base " +
+            '"auto" (the default) keeps the model\'s own colors, except that a model with no look of its ' +
+            "own -- only plain opaque matte grays, or every picture that colored it gone -- draws in " +
+            "`node.color`; false keeps the model's own colors always. true multiplies the model's base " +
             'color by `node.color`, "untextured" paints the parts with no picture and no vertex ' +
             'colors in `node.color` and leaves the rest, and "replace" paints every material in ' +
             "`node.color`. A part the file gives no material (or one left at its defaults: white, with " +
             "no picture, map or glow), no picture and no vertex colors takes " +
-            '`node.color` whatever this says. Takes true, false, "untextured" or "replace".',
+            '`node.color` whatever this says. Takes "auto", true, false, "untextured" or "replace".',
     },
     "node.modelAnimation": {
         channel: "node.modelAnimation",
@@ -5017,7 +5019,9 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "The points the edge's route passes through, as `along,across` pairs separated by spaces: " +
             "`along` is the fraction of the way from the source node's center to the target's, " +
             "`across` the distance to the left of that line as a fraction of its length. The edge is " +
-            "drawn as straight segments through them, with rounded corners when it is also curved.",
+            "drawn as straight segments through them, with rounded corners when it is also curved. " +
+            "In 3D the route bends in the x-y plane: `across` is measured in x and y, and each bend's " +
+            "depth is `along` of the way from the source node's depth to the target's.",
     },
     "edge.fanSpacing": {
         channel: "edge.fanSpacing",
@@ -5268,7 +5272,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its source node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     "edge.targetPort": {
         channel: "edge.targetPort",
@@ -5282,7 +5287,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its target node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     ...arrowEndChannels("Head"),
     ...arrowEndChannels("Tail"),

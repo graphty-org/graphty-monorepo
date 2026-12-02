@@ -453,7 +453,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (process.env.CANVAS_UAT_HELD === "1") {
         await main();
     } else {
-        // one shared browser slot, then the machine's one GPU slot inside it, as the dry run takes them
+        // the machine's one GPU slot, then one shared browser slot inside it, as the dry run takes them:
+        // tools/with-browser.sh runs a test-slots.mjs --gpu command with the GPU slot outside (#10979)
         const child = spawn(
             "bash", // eslint-disable-line sonarjs/no-os-command-from-path -- developer tooling runs the developer's own bash
             [

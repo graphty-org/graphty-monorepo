@@ -650,18 +650,22 @@ describe("the Data page on the real element", () => {
         act(() => {
             store.set({ place: "data" });
         });
-        const row = await screen.findByRole("listitem", { name: /people/ });
-        await userEvent.click(page.elementLocator(row).getByRole("button").nth(0));
+        const sourceRow = await screen.findByRole("listitem", { name: /people/ });
+        await userEvent.click(page.elementLocator(sourceRow).getByRole("button").nth(0));
         const inspector = screen.getByRole("complementary", { name: "Inspector" });
-        await within(inspector).findByText("1 edge row was left out: it names a node missing from the node rows.");
-        // The row itself, kept by the element with the load: no file to reopen.
-        await within(inspector).findByText("Line 4: z has no node row; source c, target z, weight 1");
-        // Its counts first, then what it left out.
-        assertInOrder(
-            within(inspector).getByText("Statistics"),
-            within(inspector).getByText("Left out"),
-            within(inspector).getByText("1 edge row was left out: it names a node missing from the node rows."),
+        // What it left out is stat rows, never a sentence: the name no node row held, then the row
+        // itself, kept by the element with the load (no file to reopen), one value per row.
+        await within(inspector).findByText("Left out");
+        assertNoLoadSentences(inspector);
+        const leftOut = await within(inspector).findByRole("group", { name: "Missing nodes" });
+        assert.equal(leftOut.textContent, "Missing nodesz");
+        const row = within(inspector).getByText("Left out line 4");
+        assert.deepEqual(
+            ["source", "target", "weight"].map((name) => within(inspector).getByRole("group", { name }).textContent),
+            ["sourcec", "targetz", "weight1"],
         );
+        // Its counts first, then what it left out.
+        assertInOrder(within(inspector).getByText("Statistics"), within(inspector).getByText("Left out"), row);
 
         // The Graph place shows no source: switching to it closes the source's inspector.
         await userEvent.click(page.getByRole("button", { name: "Graph", exact: true }));

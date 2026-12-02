@@ -24,13 +24,14 @@
  * proves a value was stored. `instancedBuffers.color == [1,0,0,1]` proves a red node was drawn.
  */
 
-import { type AbstractMesh, DynamicTexture, Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, DynamicTexture, Matrix, Vector3 } from "@babylonjs/core";
 import { configure, expect, waitFor } from "storybook/test";
 
 import { WAIT_GUARD_MS } from "../../tools/test-wait-guard.mjs";
 import type { Edge } from "../src/Edge";
 import type { Graph } from "../src/Graph";
 import type { Graphty } from "../src/graphty-element";
+import { labelInternals } from "../src/meshes/RichTextLabel";
 import type { GraphSession } from "../src/session";
 import { isVisualCapture, type RealInput, skyboxReady, untilFrames } from "./helpers";
 
@@ -325,7 +326,8 @@ function labelInk(mesh: AbstractMesh | null | undefined): { ink: number; colours
         return { ink: -1, colours: [] };
     }
 
-    const texture = (mesh.material as StandardMaterial | null)?.diffuseTexture;
+    // A plane the label atlas draws has no material: its texture is the label's own.
+    const texture = labelInternals.textureOf(mesh);
 
     if (!(texture instanceof DynamicTexture)) {
         return { ink: -1, colours: [] };

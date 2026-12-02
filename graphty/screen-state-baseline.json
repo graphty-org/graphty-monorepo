@@ -63,9 +63,6 @@
         "src/workspace/project/ProjectDialogs.tsx": ["choices", "discarding"],
         "src/workspace/project/RecentProjects.tsx": ["mayBeCleared", "missing", "removing"],
         "src/workspace/project/recent.ts": ["?"],
-        "src/workspace/selection/MatchesStrip.tsx": ["sort", "text"],
-        "src/workspace/selection/ReferencePicker.tsx": ["arming", "search"],
-        "src/workspace/selection/useSteps.ts": ["held", "reading", "shown"],
         "src/workspace/server/NodeMenu.tsx": ["expandWith", "opened"],
         "src/workspace/server/ServerForm.tsx": ["busy", "failed", "failure", "form", "preview"],
         "src/workspace/settings/SettingsDialog.tsx": [

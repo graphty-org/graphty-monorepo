@@ -258,7 +258,9 @@ describe("version 2 save files", () => {
         assert.isNotNull(within(open).getByText("Style: Version 99, newer than this release"));
         assert.notInclude(chosenSections(open), "Style", "a held section starts unchosen");
         assert.include(chosenSections(open), "Data");
-        assert.isNotNull(within(await openSections(open)).getByText("Held"));
+        const held = within(await openSections(open)).getByText("Held");
+        // Plain words beside the section's name, never a text pill (owner, 2026-11-07).
+        assert.isNull(held.closest(".mantine-Badge-root"));
         await closeSections(open);
         await pickSection(open, "Style");
         await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));

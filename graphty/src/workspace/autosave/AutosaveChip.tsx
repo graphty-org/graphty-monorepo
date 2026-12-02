@@ -1,13 +1,14 @@
 import type { AutosaveStatus } from "@graphty/graphty-element";
-import { Badge, Group, VisuallyHidden } from "@mantine/core";
+import { Group, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useState } from "react";
 
+import { StatusDot } from "../frame/StatusDot";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { availableSentence, dataCountsFact, formatAutosaveChip } from "./words";
 
 /**
  * The chip's dot for each tone. Shade 8 keeps the dot at 3:1 or better on the status bar; the label
- * itself is drawn in the text color (the dot variant), not in the tone.
+ * beside it is plain text in the text color, not in the tone.
  */
 const TONE_COLOR = { ok: "green.8", busy: "blue.8", problem: "red.8" } as const;
 
@@ -81,10 +82,9 @@ export function AutosaveChip(): React.JSX.Element {
     }
     return (
         <Group gap={2} wrap="nowrap">
-            {/* eslint-disable-next-line no-restricted-syntax -- a status dot: the save state's color with its word */}
-            <Badge variant="dot" color={TONE_COLOR[chip.tone]} title={chip.title} data-testid="autosave-chip">
+            <StatusDot color={TONE_COLOR[chip.tone]} title={chip.title} data-testid="autosave-chip">
                 {chip.label}
-            </Badge>
+            </StatusDot>
             {region}
         </Group>
     );

@@ -18,20 +18,7 @@ import {
     type ProjectSourceChoice,
     type SourceStorage,
 } from "@graphty/graphty-element/session";
-import {
-    Alert,
-    Badge,
-    Button,
-    Group,
-    Input,
-    Modal,
-    MultiSelect,
-    Select,
-    Stack,
-    Switch,
-    Table,
-    Text,
-} from "@mantine/core";
+import { Alert, Button, Group, Input, Modal, MultiSelect, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { useSessionEvents } from "../sessionEvents";
@@ -111,10 +98,9 @@ function SectionsField({
                         <Group gap={6}>
                             {option.label}
                             {facts.held === undefined ? null : (
-                                // eslint-disable-next-line no-restricted-syntax -- a held section's mark inside a drop-down option, where a glyph's tooltip cannot open
-                                <Badge size="xs" color="yellow" variant="light">
+                                <Text component="span" size="xs" c={SECONDARY}>
                                     Held
-                                </Badge>
+                                </Text>
                             )}
                         </Group>
                         <Text size="xs" c={SECONDARY}>

@@ -1,7 +1,7 @@
-import { Badge } from "@mantine/core";
 import React, { useSyncExternalStore } from "react";
 
 import { onSiteConfig, siteConfig } from "../../siteConfig";
+import { StatusDot } from "./StatusDot";
 
 /**
  * The status bar's site chip, right of the WebGPU chip: names the site when it is canary or nightly, so a reader there knows the
@@ -16,9 +16,8 @@ export function SiteChip(): React.JSX.Element | null {
         return null;
     }
     return (
-        // eslint-disable-next-line no-restricted-syntax -- a status dot: which site this is
-        <Badge variant="dot" color={site === "canary" ? "orange" : "grape"} aria-label={`Site: ${site}`}>
+        <StatusDot color={site === "canary" ? "orange" : "grape"} aria-label={`Site: ${site}`}>
             {site}
-        </Badge>
+        </StatusDot>
     );
 }

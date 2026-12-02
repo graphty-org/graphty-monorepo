@@ -26,6 +26,7 @@ import { forgetShaderCompilers } from "../../src/managers/RenderManager";
 import { shadersControllerOf } from "../../src/session/shaders";
 import { VULKAN_GLSL_NAMES } from "../../src/shaders/runtime/wrap";
 import { defineShader } from "../../src/simple/defineShader";
+import type { GraphSceneMetadata } from "../../src/types/sceneMetadata";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { fileStylesOn } from "../helpers/file-styles-on";
 
@@ -638,6 +639,24 @@ describe.skipIf(!GPU_LANE)(`work started before WebGPU opens (${ADAPTER})`, () =
         await finish();
 
         assert.equal((graph.scene.metadata as { outlineWidth?: number }).outlineWidth, 3);
+    });
+
+    it("lets a mesh on the WebGPU scene thaw the frozen list of what is drawn", async () => {
+        // A node's picture landing after the graph came to rest thaws the list through the scene (#11193): with the
+        // hook only on the first scene, the frozen list kept drawing the node without its picture.
+        const { graph, finish } = await holdWebGPUOpening();
+        await finish();
+        await graph.addNodes(NODES);
+        await graph.waitForStableFrame();
+        const frozen = (): boolean => (graph.scene as unknown as { _activeMeshesFrozen: boolean })._activeMeshesFrozen;
+        // the list freezes on a quiet frame after the picture is final
+        while (!frozen()) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+
+        (graph.scene.metadata as GraphSceneMetadata).thawActiveMeshes?.();
+
+        assert.isFalse(frozen(), "the scene's thaw reached the graph");
     });
 
     it("keeps what a page set on the input while WebGPU opens", async () => {

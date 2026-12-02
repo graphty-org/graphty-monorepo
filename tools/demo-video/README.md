@@ -206,7 +206,10 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
 - Files open on camera only through `h.openFile`, a helper built on it, `h.dropFile` or a sample card
   the hand clicks; never `h.app.openFile`, `h.app.openSample` or the file chooser directly.
   assemble.mjs refuses a cut that breaks either rule (lib/cut-rules.mjs; lib/cut-rules.test.mjs checks
-  every cut in cuts/).
+  every cut in cuts/). The file rule also holds while filming, whatever helper `run` calls: record.mjs
+  films with `app.film`, so a setup shortcut on camera throws and a file chooser opened with no drawn
+  Open dialog is listed under `problems` ("a file came from nowhere"), which assemble.mjs refuses
+  (lib/film.test.mjs).
 - Bank-data clips carry `tag: "Synthetic data"` and leave the file-styles experiment off (below).
 - Check every take with `frames.mjs`: the cursor is visible and curves, the ring shows, the action
   and its result are on screen, no error dialog, and the clip's json lists no `problems`.

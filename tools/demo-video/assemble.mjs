@@ -586,7 +586,7 @@ async function dropSpans(src, meta, item) {
 async function clipSegment(item, extra = 0) {
     const meta = clipMeta(item.clip);
     if (!meta || meta.placeholder) noPlaceholder(`clip ${item.clip}`);
-    const moving = meta?.problems?.find((p) => p.includes("still moving as filming starts"));
+    const moving = meta?.problems?.find((p) => /still moving as filming starts|a file came from nowhere/.test(p));
     if (moving) throw new Error(`clip ${item.clip}: ${moving}; record it again`);
     if (!meta) {
         // what the clip will show, said in its own caption

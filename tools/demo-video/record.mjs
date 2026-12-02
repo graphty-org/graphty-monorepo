@@ -137,11 +137,13 @@ async function recordReal(clip, origin) {
         const tmpMp4 = join(CLIPS, `${clip.id}.part.mp4`);
         const cap = await screencast(page, join(CLIPS, `${clip.id}.frames`), tmpMp4);
         const t0 = Date.now();
+        const stopFilming = app.film(page, problems); // no file from nowhere on camera (lib/app.mjs)
         await h.pause(clip.leadMs ?? LEAD_MS);
         const tRun = Date.now();
         await clip.run(h);
         const tHold = Date.now();
         await h.pause(clip.holdMs ?? HOLD_MS);
+        stopFilming();
         const res = await cap.stop();
         const rel = (t) => t - res.t0;
         renameSync(tmpMp4, join(CLIPS, `${clip.id}.mp4`));

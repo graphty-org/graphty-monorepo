@@ -13,6 +13,8 @@ type TextMatch = "whole" | "word-start" | "anywhere";
 const MARKS = /\p{M}/gu;
 /** Runs of whitespace. */
 const SPACES = /\s+/gu;
+/** Printable ASCII words joined by single spaces, with no space at either end. */
+const PLAIN = /^(?:[\x21-\x7e]+(?: [\x21-\x7e]+)*)?$/u;
 /** A letter or a digit: a character that continues a word. */
 const WORD = /[\p{L}\p{N}]/u;
 
@@ -26,6 +28,13 @@ const WORD = /[\p{L}\p{N}]/u;
  * @returns The normalized text.
  */
 export function normalizeText(text: string): string {
+    // Printable ASCII words with single spaces between them need only lower case: nothing in
+    // them decomposes, carries a mark or collapses. A find index normalizes every value, so this
+    // is most of building one (#10801).
+    if (PLAIN.test(text)) {
+        return text.toLowerCase();
+    }
+
     return text.normalize("NFKD").replaceAll(MARKS, "").toLowerCase().replaceAll(SPACES, " ").trim();
 }
 

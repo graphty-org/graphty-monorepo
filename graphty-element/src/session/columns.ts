@@ -165,8 +165,15 @@ export function previewConversion(values: Iterable<unknown>, type: ValueType): T
     let fails = 0;
     const failed: { value: unknown; converted: unknown }[] = [];
     const passed: { value: unknown; converted: unknown }[] = [];
+    // Each distinct value is converted once: a column repeats its values (a category, a year),
+    // and a preview reads every record (#10801).
+    const seen = new Map<unknown, Converted>();
     for (const value of values) {
-        const converted = convertValue(value, type);
+        let converted = seen.get(value);
+        if (converted === undefined) {
+            converted = convertValue(value, type);
+            seen.set(value, converted);
+        }
         if (converted.kind === "fail") {
             fails++;
             if (failed.length < 5) {

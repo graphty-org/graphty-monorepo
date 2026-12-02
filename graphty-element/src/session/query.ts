@@ -848,10 +848,9 @@ function search(parts: QueryEngineParts, index: FindIndex, text: string, request
     };
 
     const { records, totals } = rankedHits(parts, index, best, request);
-    rows.sort((a, b) => b.members.length - a.members.length);
     // Two rows holding the same elements are one offer: the first, the commonest, is kept.
     const offered: Offered = new Map();
-    const values = rows.filter((row) => firstOffer(offered, row.kind, row.members)).slice(0, VALUE_ROWS);
+    const values = commonestOffers(rows, offered);
 
     const atLeast = atLeastRows(index, text.trim(), request);
     const contains = find.exact ? [] : containsRows(index, find, request, offered);
@@ -941,6 +940,38 @@ function holding(ranks: Uint8Array, rank: number, most: number): number[] {
     }
 
     return found;
+}
+
+/**
+ * The value rows a find lists: the commonest first, ties in the order they were matched, no two
+ * holding the same elements, at most {@link VALUE_ROWS}. Picked one at a time rather than by
+ * sorting and offering every row: a one-letter find over a column of 100,000 distinct names
+ * matched 100,000 rows, and keying each as an offer took 200 ms of a keystroke (#10801).
+ * @param rows - Every matched row.
+ * @param offered - The sets offered so far; the listed rows' sets are added.
+ * @returns The rows to list.
+ */
+function commonestOffers(rows: readonly MatchedRow[], offered: Offered): MatchedRow[] {
+    const listed: MatchedRow[] = [];
+    const passed = new Uint8Array(rows.length);
+    while (listed.length < VALUE_ROWS) {
+        let next = -1;
+        for (let at = 0; at < rows.length; at++) {
+            if (passed[at] === 0 && (next < 0 || rows[at].members.length > rows[next].members.length)) {
+                next = at;
+            }
+        }
+        if (next < 0) {
+            break;
+        }
+        passed[next] = 1;
+        const row = rows[next];
+        if (firstOffer(offered, row.kind, row.members)) {
+            listed.push(row);
+        }
+    }
+
+    return listed;
 }
 
 /** The sets of elements offered so far, by a short key; the sets under one key are compared whole. */

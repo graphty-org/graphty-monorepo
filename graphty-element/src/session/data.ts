@@ -1352,6 +1352,8 @@ export class SessionData implements SessionDataApi {
     private readonly edgeColumns: RevisionCache<boolean>;
     /** `previewType`'s answers, by column and type, for the current data revision (#10801). */
     private readonly typePreviews: RevisionCache<TypeChangePreview>;
+    /** One column's values, by kind and name, for the current data revision: read once for every type it is previewed as. */
+    private readonly previewColumns: RevisionCache<readonly unknown[]>;
     /** The descriptors with their declarations and roles laid over, and what they were laid from. */
     private attributeOverlay: {
         readonly described: readonly AttributeDescriptor[];
@@ -1482,6 +1484,7 @@ export class SessionData implements SessionDataApi {
         this.attributeCache = new RevisionCache(() => pages.dataRevision());
         this.edgeColumns = new RevisionCache(() => pages.dataRevision());
         this.typePreviews = new RevisionCache(() => pages.dataRevision());
+        this.previewColumns = new RevisionCache(() => pages.dataRevision());
         // Autosave keeps an open source draft with the work and opens it again after a restore.
         setSourceDraftHooks(this, {
             saved: () => this.sourceDraft?.saved() ?? null,
@@ -8155,6 +8158,29 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * One column's value on every record of a kind, as it arrived.
+     * @param kind - nodes or edges
+     * @param name - the column
+     * @returns each record's value, undefined for none, in the graph's order
+     */
+    private columnValues(kind: "node" | "edge", name: string): unknown[] {
+        // One column read straight from the records: `rawRows` builds a row object per record,
+        // which at 100k nodes was most of a preview's cost (#10801).
+        const snapshot = this.current();
+        if (kind === "node") {
+            return Array.from(
+                { length: snapshot.nodeCount },
+                (_unused, index) => this.records?.nodeAttributes(index, snapshot.ids.idOf(index))?.[name],
+            );
+        }
+
+        return Array.from(
+            { length: snapshot.edgeCount },
+            (_unused, index) => this.records?.edgeAttributes(index)?.[name],
+        );
+    }
+
+    /**
      * Every record of a kind, with its id and its attributes as they arrived.
      * @param kind - nodes or edges
      * @returns the rows, in the graph's order
@@ -8576,7 +8602,7 @@ export class SessionData implements SessionDataApi {
         // choices asks for each on every render, and each answer walks every row (#10801).
         return this.typePreviews.get(JSON.stringify([kind, name, type]), () =>
             previewConversion(
-                this.rawRows(kind).map((row) => row.data?.[name]),
+                this.previewColumns.get(JSON.stringify([kind, name]), () => this.columnValues(kind, name)),
                 type,
             ),
         );

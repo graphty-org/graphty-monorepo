@@ -71,6 +71,7 @@ function ShapePicture({
     value,
 }: Readonly<{ channel: LegendBlock["channel"]; value: unknown }>): React.JSX.Element {
     const { element } = useWorkspace();
+    // on reload: fresh: read: the shape's picture, drawn again by graphty-element at start
     const [src, setSrc] = useState<string | null>(null);
     const shape = channel === "node.shape" && typeof value === "string" ? value : null;
     useEffect(() => {
@@ -247,7 +248,9 @@ function useScrolls(
     blocks: readonly LegendBlock[],
     formats: unknown,
 ): { scrolls: boolean; below: number } {
+    // on reload: fresh: read: whether the card scrolls, measured again from the page
     const [scrolls, setScrolls] = useState(false);
+    // on reload: fresh: read: how far the card is scrolled from its foot, measured again from the page
     const [below, setBelow] = useState(0);
     const remeasure = useRef<(() => void) | null>(null);
     // When what it draws changes, and when the line at the foot comes or goes with what it counts:

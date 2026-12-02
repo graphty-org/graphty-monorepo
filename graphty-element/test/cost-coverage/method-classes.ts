@@ -281,6 +281,7 @@ export const MUTATING: readonly string[] = [
     "SessionDataApi.setType",
     "SessionDataApi.setValueLabel",
     "SessionDataApi.stage",
+    "SessionDataApi.typeByValue",
     // Its one dispatch: everything the draft did, as one data.steps-set step.
     "SourceDraft.commit",
     // Drawing After writes the draft's graph into what is drawn, through an unrecorded transaction,
@@ -830,6 +831,8 @@ export const READ_ONLY: readonly string[] = [
     "Graph.setRenderSettings",
     "Graph.setRenderer",
     "Graph.setAntialias",
+    "Graph.setAtRestAboveEdges",
+    "Graph.setBatchedAboveNodes",
     "Graph.setRenderPath",
     "Graph.setRunning",
     "Graph.setStartingCameraDistance",

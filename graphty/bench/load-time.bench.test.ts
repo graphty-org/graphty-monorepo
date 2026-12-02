@@ -13,7 +13,10 @@
  *     which is not the graph settling.
  * Each run then reloads the page in the same context, as a browser does when the reader returns to a tab it discarded
  * in the background: its files are in the cache and its storage is kept. The same three times are recorded for that
- * return (the owner asked for under about 2 s, never the 15 s the dev server took).
+ * return (the owner asked for under about 2 s, never the 15 s the dev server took), and the run fails when the median
+ * return takes TAB_RETURN_CEILING_MS or longer to show the landing page: the one time this file judges, because it is
+ * an absolute promise to the reader, not a trend against a baseline. The return runs with TAB_RETURN_LATENCY_MS on
+ * every request, as over the owner's Wi-Fi, so a page that comes back as many requests fails it as it would for him.
  * The events are heard in the capture phase on the document by a script that runs before the page's own, so the
  * benchmark depends on nothing in the app but those public signals.
  *
@@ -33,6 +36,14 @@ import { summarize, writeLoadTimes } from "../../tools/load-time.mjs";
 import { WAIT_GUARD_MS } from "../../tools/test-wait-guard.mjs";
 
 const RUNS = 15;
+/** The owner's ceiling for a return to a discarded tab: the landing page usable again in under about 2 s. */
+const TAB_RETURN_CEILING_MS = 2000;
+/**
+ * The round trip each request of the return takes, as from a tablet on Wi-Fi, not the loopback of this machine. On
+ * loopback even the dev server's roughly 1,400 module requests come back in under 2 s; over the owner's link they took
+ * about 15 s. A page that needs many requests to come back fails the ceiling only when each one costs a round trip.
+ */
+const TAB_RETURN_LATENCY_MS = 50;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 let server: PreviewServer;
@@ -159,7 +170,15 @@ it("times the landing page and its graph, first and on a return to the tab", asy
         const failed = failure(page);
         await Promise.race([page.goto(`http://127.0.0.1:${port}/`), failed]);
         const marks = await loaded(page, failed);
-        // The return to a discarded tab: the same page reloaded, its cache and storage kept.
+        // The return to a discarded tab: the same page reloaded, its cache and storage kept, over a link with a
+        // round trip.
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Network.emulateNetworkConditions", {
+            offline: false,
+            latency: TAB_RETURN_LATENCY_MS,
+            downloadThroughput: -1,
+            uploadThroughput: -1,
+        });
         await Promise.race([page.reload(), failed]);
         const back = await loaded(page, failed);
         await context.close();
@@ -169,6 +188,11 @@ it("times the landing page and its graph, first and on a return to the tab", asy
         runs.push(marks);
         returns.push(back);
     }
+    const tabReturn = summarize(
+        "app",
+        "tab return landing usable",
+        returns.map((r) => r.landing),
+    );
     const file = writeLoadTimes("app", [
         summarize(
             "app",
@@ -185,11 +209,7 @@ it("times the landing page and its graph, first and on a return to the tab", asy
             "graph settled",
             runs.map((r) => r.settled),
         ),
-        summarize(
-            "app",
-            "tab return landing usable",
-            returns.map((r) => r.landing),
-        ),
+        tabReturn,
         summarize(
             "app",
             "tab return graph settled",
@@ -197,4 +217,9 @@ it("times the landing page and its graph, first and on a return to the tab", asy
         ),
     ]);
     console.log(`[load-time] wrote ${file}`);
+    assert.isBelow(
+        tabReturn.medianMs,
+        TAB_RETURN_CEILING_MS,
+        `a return to the tab shows the landing page in under ${TAB_RETURN_CEILING_MS} ms (median of ${RUNS})`,
+    );
 });

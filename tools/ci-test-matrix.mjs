@@ -349,6 +349,18 @@ const OFF_SHARDS = [
         "needs-browser": true,
         local: "when-paths-change",
     })),
+    // The bad-input sweep in WebKit, Safari's engine (issue #11112: the owner's paste freeze was likely on an iPad),
+    // with the clipboard readable and with it refused (graphty/vitest.config.ts, badInputWebkitProject). No coverage:
+    // v8 coverage cannot instrument WebKit, and the graphty parts measure the same source in Chromium.
+    {
+        shard: "graphty-bad-input-webkit",
+        package: "graphty",
+        "test-command":
+            "cd graphty && pnpm exec vitest run --project=bad-input-webkit --project=bad-input-webkit-no-clipboard",
+        "needs-browser": true,
+        browsers: "chromium webkit",
+        local: "when-paths-change",
+    },
     // graphty's stories: every play function run as a test, as graphty-element's storybook shards
     // do. No coverage: the stories exercise the same source the graphty shard measures.
     {
@@ -747,6 +759,7 @@ const NO_COVERAGE = new Set([
     "graphty-element-gpu-loss",
     "graphty-storybook",
     ...Array.from({ length: LARGE_GRAPH_PARTS }, (_, i) => `graphty-large-graph-${i + 1}`),
+    "graphty-bad-input-webkit",
     "algorithms-storybook",
     "graph-io-storybook-1",
     "graph-io-storybook-2",

@@ -5,7 +5,7 @@
  * for a person.
  */
 
-import { cdp } from "vitest/browser";
+import { cdp, commands, server } from "vitest/browser";
 
 /** A protocol command and its parameters; the session's own type is too narrow to name them. */
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -366,12 +366,49 @@ async function endTouchMode(session: { send: Send }): Promise<void> {
 }
 
 /**
+ * WebKit has no DevTools protocol, and Playwright cannot drag a file in from the desktop there. In
+ * WebKit the drag is the browser's own drag events, carrying the file, sent to what is under the
+ * element's middle: the app's handlers see what a drop from the desktop hands them.
+ */
+const NO_FILE_DRAG = server.browser !== "chromium";
+
+/** The file being dragged in WebKit, from dragFileOver to dropFileOn. */
+let dragged: { readonly file: string; readonly transfer: DataTransfer } | undefined;
+
+/**
+ * Sends one drag event carrying the file to what is under the element's middle (WebKit only).
+ * @param element - What the drag is over.
+ * @param type - The event.
+ * @param file - The file's path on disk.
+ */
+async function sendFileDrag(element: Element, type: string, file: string): Promise<void> {
+    if (dragged?.file !== file) {
+        const base64 = await commands.readFile(file, "base64");
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([bytes], file.split("/").pop() ?? file));
+        dragged = { file, transfer };
+    }
+    const rect = element.getBoundingClientRect();
+    const clientX = rect.left + rect.width / 2;
+    const clientY = rect.top + rect.height / 2;
+    const target = document.elementFromPoint(clientX, clientY) ?? element;
+    const init = { bubbles: true, cancelable: true, composed: true, clientX, clientY };
+    target.dispatchEvent(new DragEvent(type, { ...init, dataTransfer: dragged.transfer }));
+}
+
+/**
  * Drags a file from outside the window over the middle of an element and holds it there, as a
  * reader brings a file in from the desktop.
  * @param element - What the drag is over.
  * @param file - The file's path on disk.
  */
 export async function dragFileOver(element: Element, file: string): Promise<void> {
+    if (NO_FILE_DRAG) {
+        await sendFileDrag(element, "dragenter", file);
+        await sendFileDrag(element, "dragover", file);
+        return;
+    }
     const session = cdp() as unknown as { send: Send };
     const at = middleOf(element);
     const data = { items: [], files: [file], dragOperationsMask: 1 };
@@ -385,6 +422,11 @@ export async function dragFileOver(element: Element, file: string): Promise<void
  * @param file - The file's path on disk.
  */
 export async function dropFileOn(element: Element, file: string): Promise<void> {
+    if (NO_FILE_DRAG) {
+        await sendFileDrag(element, "drop", file);
+        dragged = undefined;
+        return;
+    }
     const session = cdp() as unknown as { send: Send };
     const data = { items: [], files: [file], dragOperationsMask: 1 };
     await session.send("Input.dispatchDragEvent", { type: "drop", ...middleOf(element), data });

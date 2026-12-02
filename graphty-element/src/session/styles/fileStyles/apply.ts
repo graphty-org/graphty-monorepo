@@ -1,8 +1,9 @@
 /**
  * @file A file's styles applied by the load that read the file, inside its `data.import` step: the
  * per-element values the layers read written onto the loaded elements as ordinary data columns
- * (`data.apply`), the layers checked one by one and added above the element's base layers, the
- * hidden elements given to the visibility filter, the background to the configuration and the
+ * (`data.apply`), the layers checked one by one and added above the element's base layers (the
+ * elements the file hides among them, drawn hidden by a layer and never filtered out of the graph), the background
+ * to the configuration and the
  * annotations through `annotations.set`, each through the same command any caller uses. Nothing it
  * writes records that a load wrote it: once loaded, the columns and layers are like any others. One
  * load is one undo step, and redo puts all of it back without reading the file again.
@@ -17,13 +18,21 @@ import {
     type GraphAnnotation,
     readAnnotations,
     readImageAnnotations,
+    statesStyles,
 } from "@graphty/graph-io/styles";
 
-import type { Channel, EdgeId, LayerId, LayerSpec, NodeId, Path, RuleTree } from "../../../catalog/types";
+import type { Channel, EdgeId, LayerId, LayerSpec, NodeId, Path } from "../../../catalog/types";
 import type { LoadReport } from "../../../data/report";
-import type { DataImportCommand } from "../../commands/data";
+import {
+    COLUMNS_VALUE,
+    type ColumnSettings,
+    type DataImportCommand,
+    declarationKey,
+    NO_COLUMN_SETTINGS,
+} from "../../commands/data";
 import type { UndoableContext } from "../../project/Dispatcher";
 import type { TimeField } from "../../time/TimeApi";
+import type { GraphFraming } from "../../types";
 import { channelDescriptor } from "../channels";
 import type { CompiledLayer, LayerProblem } from "../Layer";
 import { quotePath } from "../predicate";
@@ -36,7 +45,6 @@ import {
     type FileStyleOptions,
     type StyleScalar,
     translateFileStyles,
-    type Translation,
 } from "./translate";
 
 /** A file's styles, as the data source that read the file gives them. */
@@ -64,6 +72,11 @@ export interface FileStylesRead {
      * that its stored positions are fitted to the canvas; absent when it states none.
      */
     readonly framingPadding?: number;
+    /**
+     * The box of stored positions the file's own viewer fits to its canvas whatever the nodes' extent (Pajek's 0..1
+     * square), in the unit of the stored positions; absent when it fits the nodes.
+     */
+    readonly framingBox?: { readonly min: readonly [number, number]; readonly max: readonly [number, number] };
 }
 
 /** What a data source gives a load about the styles of what it read. */
@@ -182,21 +195,32 @@ function elementDefaultsOf(
  * @param command - The import.
  * @param outcome - What the load left.
  * @param ctx - The import's context.
- * @returns The scene units one unit of the file's lengths was drawn as, which the file's stored
- *     positions take too (1 when the load keeps file lengths); null when no file styles were drawn,
- *     the file gives no length to scale by, or the load merged into a graph whose positions are in
- *     another unit.
+ * @returns `sceneScale`, the scene units one unit of the file's lengths was drawn as, which the file's stored
+ *     positions take too (1 when the load keeps file lengths), null when no file styles were drawn, the file gives
+ *     no length to scale by, or the load merged into a graph whose positions are in another unit; and `layout`, the
+ *     layout the drawn styles ask for ({@link spacedLayout}), or null.
  */
 export async function applyFileStyles(
     command: DataImportCommand,
     outcome: ImportOutcome | null,
     ctx: UndoableContext,
-): Promise<number | null> {
+): Promise<{ readonly sceneScale: number | null; readonly layout: RequestedLayout | null }> {
     const { styles, options } = choiceOf(command);
     const loaded = outcome !== null && command.measure === undefined;
     const replacing = loaded && command.mode !== "merge";
+    // A fixed box frames the stored positions of the file that set it: a replacing load that does not frame as its
+    // file does drops it, so the new graph is not framed by the last file's box.
+    const framing = ctx.services.config?.().framing;
+    if (replacing && framing?.box !== undefined && (styles !== "file" || options.framing !== "file")) {
+        const { extent, padding } = framing;
+        await ctx.inline({
+            op: "config.set",
+            values: { framing: { extent, ...(padding === undefined ? {} : { padding }) } },
+        });
+    }
+
     if (!loaded || styles !== "file") {
-        return null;
+        return { sceneScale: null, layout: null };
     }
 
     const read =
@@ -219,13 +243,11 @@ export async function applyFileStyles(
     }
 
     // The file states that its node centers are fitted into the canvas: framed the same, the drawing fills the canvas
-    // as the file's own viewer does. A file that states no padding returns to the element's own framing.
+    // as the file's own viewer does. A file whose viewer fits a fixed box (Pajek's 0..1 square) has that box framed,
+    // edge to edge, in the unit its stored positions are drawn in. A file that states neither returns to the element's
+    // own framing.
     if (options.framing === "file" && replacing) {
-        const padding = read?.framingPadding;
-        await ctx.inline({
-            op: "config.set",
-            values: { framing: padding === undefined ? undefined : { extent: "centers", padding } },
-        });
+        await ctx.inline({ op: "config.set", values: { framing: fileFraming(read, sceneScale ?? 1) } });
     }
 
     const report: LoadReport = Object.freeze({
@@ -237,7 +259,46 @@ export async function applyFileStyles(
         }),
     });
     ctx.services.data?.values?.({ importReport: report }, ctx.draft);
-    return sceneScale;
+    return { sceneScale, layout: spacedLayout(read, sceneScale) };
+}
+
+/**
+ * The layout that keeps the clear gap the file's program leaves between its nodes (graph-io's `lengths.gap`: OGDF's
+ * energy layout keeps 20 between the circles round two nodes), for a file that places no node: the element's force
+ * layout, flat as the program's drawing is, with that gap, in scene units, as its `nodeGap`, so no two nodes are drawn
+ * over each other in a 2D or a 3D view.
+ * @param read - The file's styles, or null.
+ * @param sceneScale - The scene units one unit of the file's lengths was drawn as, or null.
+ * @returns The layout, or null when the file states no gap, places its nodes or its lengths were not scaled.
+ */
+function spacedLayout(read: FileStylesRead | null, sceneScale: number | null): RequestedLayout | null {
+    const gap = read?.extracted.styles.lengths?.gap;
+    if (read === null || read.positionsStored === true || gap === undefined || sceneScale === null) {
+        return null;
+    }
+
+    return Object.freeze({ layout: "force", options: Object.freeze({ dim: 2, nodeGap: gap * sceneScale }) });
+}
+
+/**
+ * How a file's own viewer frames it, as the project setting `framing`.
+ * @param read - The file's styles, or null.
+ * @param k - The scene units one unit of the stored positions is drawn as.
+ * @returns The framing, or undefined for the element's own.
+ */
+function fileFraming(read: FileStylesRead | null, k: number): GraphFraming | undefined {
+    const padding = read?.framingPadding;
+    const box = read?.framingBox;
+    if (box === undefined) {
+        return padding === undefined ? undefined : { extent: "centers", padding };
+    }
+
+    // ponytail: the fixed layout's scale only; a positionScale the reader set is not applied to the box
+    return {
+        extent: "centers",
+        padding: padding ?? 0,
+        box: { min: [box.min[0] * k, box.min[1] * k], max: [box.max[0] * k, box.max[1] * k] },
+    };
 }
 
 /**
@@ -375,16 +436,17 @@ async function applyRead(
         positionsStored: read.positionsStored === true,
     });
     const notes = [...translation.notes];
-    const accepted = acceptedLayers(translation.layers, ctx.services.styles, notes);
+    // A file that states no style of its own adds no layers: its program's defaults alone are not the file's styles
+    // (issue #9298). Its stored positions' scale, framing, background and annotations still apply.
+    const accepted = statesStyles(read.extracted) ? acceptedLayers(translation.layers, ctx.services.styles, notes) : [];
 
-    // The values, written onto the elements the element holds as ordinary data columns: only those a layer or the
-    // visibility filter reads, so a value a layer the file rebuilt no longer reads leaves no column behind.
+    // The values, written onto the elements the element holds as ordinary data columns: only those a layer reads,
+    // so a value a layer the file rebuilt no longer reads leaves no column behind.
     const reads = readsOf(accepted);
+    const valueColumns: string[] = [];
     for (const kind of ["node", "edge"] as const) {
-        const hiddenKey = translation.hidden[kind]?.key;
-        const used = new Map(
-            [...translation.columns[kind]].filter(([key]) => key === hiddenKey || reads(columnPath(kind, key))),
-        );
+        const used = new Map([...translation.columns[kind]].filter(([key]) => reads(columnPath(kind, key))));
+        valueColumns.push(...valueColumnKeys(kind, used.keys(), columnPath));
         const rows = rowsOf(
             used,
             ids[kind],
@@ -396,6 +458,10 @@ async function applyRead(
         }
     }
 
+    if (options.valueColumns === "hidden") {
+        await hideColumns(ctx, valueColumns);
+    }
+
     const layers: LayerId[] = [];
     if (accepted.length > 0) {
         const value = (await ctx.inline({
@@ -404,9 +470,21 @@ async function applyRead(
             at: "aboveBase",
         })) as { result?: { applied?: readonly LayerId[]; unbound?: readonly { layerId: LayerId }[] } } | undefined;
         layers.push(...(value?.result?.applied ?? []), ...(value?.result?.unbound ?? []).map((entry) => entry.layerId));
+        // The report names the file's layers from the moment they are in the stack, not only once the
+        // step's later writes (background, rotation, annotations) are in: a reader of `lastImport()`
+        // that sees the layers in between sees which ones the file made. applyFileStyles writes the
+        // full report at the end.
+        ctx.services.data?.values?.(
+            {
+                importReport: Object.freeze({
+                    ...outcome.report,
+                    styles: Object.freeze({ layers: Object.freeze([...layers]), notes: Object.freeze([...notes]) }),
+                }),
+            },
+            ctx.draft,
+        );
     }
 
-    await hide(translation.hidden, columnPath, ctx);
     // graph-io gives the background as a color it read; a refusal is a defect, reported with its own code.
     if (translation.background !== null) {
         await ctx.inline({
@@ -442,6 +520,39 @@ async function applyRead(
     }
 
     return { layers, notes, sceneScale, lengthScale: translation.sceneScale ?? 1 };
+}
+
+/**
+ * The column keys (`<kind>:<name>`) of the style values a kind's layers read: a copy of the file's own data column
+ * goes back into that column, so it is the file's data, not a style value, and is left out.
+ * @param kind - Nodes or edges.
+ * @param keys - The translation's keys the layers read.
+ * @param columnPath - The `data.` path each key lands at.
+ * @returns The column keys.
+ */
+function valueColumnKeys(
+    kind: "node" | "edge",
+    keys: Iterable<string>,
+    columnPath: (kind: "node" | "edge", key: string) => Path,
+): string[] {
+    return [...keys]
+        .filter((key) => carriedColumnOf(key) === null)
+        .map((key) => declarationKey({ kind, name: columnPath(kind, key).slice(DATA_PREFIX.length) }));
+}
+
+/**
+ * Hide columns, inside the load's step, as `session.data.setHidden` hides them.
+ * @param ctx - The import's context.
+ * @param columns - The column keys (`<kind>:<name>`).
+ */
+async function hideColumns(ctx: UndoableContext, columns: readonly string[]): Promise<void> {
+    if (columns.length === 0) {
+        return;
+    }
+
+    const settings = (ctx.state.graph.values.get(COLUMNS_VALUE) as ColumnSettings | undefined) ?? NO_COLUMN_SETTINGS;
+    const hidden = [...new Set([...settings.hidden, ...columns])];
+    await ctx.inline({ op: "data.columns", settings: { ...settings, hidden } });
 }
 
 /** The prefix of a path reading a record's attribute. */
@@ -637,53 +748,4 @@ function rowsOf(
     }
 
     return [...rows].map(([id, values]) => ({ id, values }));
-}
-
-/**
- * An expression true where a column holds true, or `1` as a format with no booleans spells it.
- * @param path - The column's path.
- * @returns The expression.
- */
-function isTrue(path: Path): string {
-    const quoted = quotePath(path);
-    return `${quoted} == \`true\` || ${quoted} == \`1\``;
-}
-
-/**
- * Hide the elements the file hides, through the visibility filter, beside any filter already set.
- * @param hidden - The hidden elements per kind.
- * @param columnPath - The `data.` path each kept column landed at.
- * @param ctx - The import's context.
- */
-async function hide(
-    hidden: Translation["hidden"],
-    columnPath: (kind: "node" | "edge", key: string) => Path,
-    ctx: UndoableContext,
-): Promise<void> {
-    const leaves: RuleTree[] = [];
-    if (hidden.node !== null) {
-        leaves.push({
-            kind: "expression",
-            where: isTrue(columnPath("node", hidden.node.key)),
-        });
-    }
-
-    if (hidden.edge !== null) {
-        leaves.push({
-            kind: "edges",
-            where: isTrue(columnPath("edge", hidden.edge.key)),
-        });
-    }
-
-    if (leaves.length === 0) {
-        return;
-    }
-
-    const rule: RuleTree = { kind: "not", of: leaves.length === 1 ? leaves[0] : { kind: "any", of: leaves } };
-    const current = ctx.state.visibility.filter;
-    // The rule is built here from the file's columns; a refusal is a defect, reported with its own code.
-    await ctx.inline({
-        op: "visibility.set",
-        filter: current === null ? rule : { kind: "all", of: [current, rule] },
-    });
 }

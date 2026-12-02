@@ -26,7 +26,6 @@ import {
     type AlgorithmDescriptor,
     type AlgorithmKey,
     type LayerId,
-    type NodeId,
     type OptionDescriptor,
     type PaletteId,
     type RunId,
@@ -54,7 +53,8 @@ import {
 } from "../project/Dispatcher";
 import type { Draft } from "../project/draft";
 import type { RunEntry } from "../project/state";
-import { elementIdsOf } from "../results/RunResult";
+import { compareResults, type ResultComparison } from "../results/compare";
+import { elementIdsOf, resultFieldOf } from "../results/RunResult";
 import { RESULT_ROOT, type RunResult } from "../results/types";
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact } from "../shared";
@@ -69,9 +69,10 @@ import {
 import type { StyleSuggestion } from "../styles/derive";
 import type { Layer } from "../styles/Layer";
 import { findRow, rowsOf } from "../styles/tree";
-import { type GroupMatch, matchGroups, realignPatch } from "../styles/values";
+import { type GroupMatch, realignPatch } from "../styles/values";
 import type { HistoryCode } from "../types";
 import { isLabelledValue, valueLabelKey, valueLabelOf } from "../valueLabels";
+import { groupMatchOf } from "./groupNumbers";
 import {
     isAbortLike,
     ManagedRun,
@@ -118,6 +119,8 @@ import {
     type RunScopeFacts,
     type RunSpec,
     type RunStyle,
+    type StabilityOptions,
+    type StabilityResult,
     type StaleNote,
     type StartOptions,
     type SuggestionOutcome,
@@ -270,8 +273,11 @@ export interface RunsApiOptions {
     readonly setName?: (id: SetId) => string | undefined;
     /** The thing that actually runs an algorithm. */
     readonly execute: RunExecutor;
-    /** Which versions are producing the numbers. */
-    readonly engine: EngineVersions;
+    /**
+     * Which code is producing the numbers, or a function read each time a run is defined, so a run
+     * records the accelerator attached when it ran.
+     */
+    readonly engine: EngineVersions | (() => EngineVersions);
     /** What a call that names no scope gets. Defaults to the visible graph. */
     readonly defaultScope?: Scope;
     /**
@@ -333,6 +339,13 @@ export interface RunsApiOptions {
 
 /** The runs API, plus the things a session needs and a consumer never calls. */
 export interface SessionRunsApi extends RunsApi {
+    /**
+     * Every run this session holds, finished or not: each one the session's own, so the session
+     * can re-run it as itself.
+     * @returns The runs, in the order they were started.
+     */
+    list(): readonly ManagedRun[];
+
     /**
      * Whether the element minted this run's id rather than the author naming it with `as:`.
      *
@@ -536,6 +549,54 @@ function refusedOutcome(suggestion: StyleSuggestion, error: unknown): Suggestion
     return Object.freeze({ outcome: "refused", suggestion, code: isGraphtyError(error) ? error.code : "E_INTERNAL" });
 }
 
+/**
+ * One batch member per value of a series (a sweep's values, a stability run's seeds), each its own
+ * listed run named `<algorithm>_<option>_<value>`.
+ * @param algorithm - Which algorithm.
+ * @param option - What the series varies, for the run ids.
+ * @param values - The values, in order.
+ * @param shared - The scope and style every member takes.
+ * @param shared.scope - The scope.
+ * @param shared.style - The style; off when absent.
+ * @param vary - What each value sets on its member.
+ * @returns The members.
+ */
+function seriesSpecs<V>(
+    algorithm: AlgorithmKey,
+    option: string,
+    values: readonly V[],
+    shared: { readonly scope: ScopeInput | undefined; readonly style: RunStyle | undefined },
+    vary: (value: V) => Pick<RunSpec, "params" | "seed">,
+): RunSpec[] {
+    const taken = new Set<string>();
+    return values.map((value, index): RunSpec => {
+        const named = sweepRunId(algorithm, option, value);
+        // Two values that spell the same id (0.5 and "0.5") still get a run each.
+        const id = taken.has(named) ? `${named}_${String(index + 1)}` : named;
+        taken.add(id);
+
+        return {
+            algorithm,
+            ...vary(value),
+            as: assertRunId(id),
+            ...(shared.scope === undefined ? {} : { scope: shared.scope }),
+            // Off unless asked: a series is read as a table, and its runs painting over each other
+            // would show only the last.
+            style: shared.style ?? false,
+        };
+    });
+}
+
+/**
+ * The mean of the defined values.
+ * @param values - The values.
+ * @returns The mean, or undefined when none is defined.
+ */
+function meanOf(values: readonly (number | undefined)[]): number | undefined {
+    const defined = values.filter((value): value is number => value !== undefined);
+    return defined.length === 0 ? undefined : defined.reduce((sum, value) => sum + value, 0) / defined.length;
+}
+
 const DEFAULT_CAVEATS: Caveats = Object.freeze({
     exact: true,
     seed: null,
@@ -624,20 +685,31 @@ function formatParamValue(value: unknown): string {
 }
 
 /**
- * The versions to record on a run, with the registered algorithm's own version beside them.
+ * The engine one run records: the session's, plus the version a registered extension declares.
  *
- * A run records the versions of the code that produced its numbers, and the three fixed fields
- * name the element and its two sibling packages -- which says nothing at all about a third
- * party's algorithm. The version is read from an optional `static version` on the registered
- * class, so an algorithm that declares none leaves the record exactly as it was.
+ * A run records the packages whose code produced its numbers, and the element's own say nothing at
+ * all about a third party's algorithm. The version is read from an optional `static version` on
+ * the registered class and listed under the run's catalog key, so an algorithm that declares none
+ * leaves the record exactly as it was.
  * @param key - The catalog key the run was started by.
- * @param base - The element's own versions.
- * @returns The versions to record on this run.
+ * @param base - The session's engine.
+ * @returns The engine to record on this run.
  */
 function engineVersionsFor(key: AlgorithmKey, base: EngineVersions): EngineVersions {
     const version = registeredAlgorithmByKey(key)?.version;
 
-    return version === undefined ? base : Object.freeze({ ...base, plugins: Object.freeze({ [key]: version }) });
+    return version === undefined
+        ? base
+        : Object.freeze({ ...base, packages: Object.freeze({ ...base.packages, [key]: version }) });
+}
+
+/**
+ * The session's engine as it stands now.
+ * @param engine - The engine, or the function that reads it.
+ * @returns The engine.
+ */
+function engineNow(engine: EngineVersions | (() => EngineVersions)): EngineVersions {
+    return typeof engine === "function" ? engine() : engine;
 }
 
 /**
@@ -997,10 +1069,26 @@ class Runs implements SessionRunsApi {
         return this.startRun(via, algorithm, params, options, undefined);
     }
 
+    /**
+     * Start one algorithm as `start()` does, except that a listed run of other settings is never
+     * re-run in place: see {@link SessionRunsApi.startOwn}.
+     * @param algorithm - Which algorithm to run.
+     * @param params - Its parameters.
+     * @param options - The scope, the seed and the rest; `as` is not read.
+     * @returns The run.
+     */
     startOwn(algorithm: AlgorithmKey, params?: Readonly<Record<string, unknown>>, options: StartOptions = {}): Run {
         return this.startRun(this.dispatch, algorithm, params, options, undefined, true);
     }
 
+    /**
+     * The finished run `startOwn()` would hand back without computing, or undefined: see
+     * {@link SessionRunsApi.answeredOwn}.
+     * @param algorithm - Which algorithm.
+     * @param params - Its parameters.
+     * @param options - As `startOwn()` takes them.
+     * @returns The run, or undefined.
+     */
     answeredOwn(
         algorithm: AlgorithmKey,
         params?: Readonly<Record<string, unknown>>,
@@ -1041,24 +1129,10 @@ class Runs implements SessionRunsApi {
         options: SweepOptions = {},
     ): Run<SweepResult> {
         const { params, scope, seed, style, ...batchOptions } = options;
-        const taken = new Set<string>();
-        const specs = values.map((value, index): RunSpec => {
-            const named = sweepRunId(algorithm, option, value);
-            // Two values that spell the same id (0.5 and "0.5") still get a run each.
-            const id = taken.has(named) ? `${named}_${String(index + 1)}` : named;
-            taken.add(id);
-
-            return {
-                algorithm,
-                params: { ...params, [option]: value },
-                as: assertRunId(id),
-                ...(scope === undefined ? {} : { scope }),
-                ...(seed === undefined ? {} : { seed }),
-                // Off unless asked: a sweep is read as a table, and its runs painting over each
-                // other would show only the last.
-                style: style ?? false,
-            };
-        });
+        const specs = seriesSpecs(algorithm, option, values, { scope, style }, (value) => ({
+            params: { ...params, [option]: value },
+            ...(seed === undefined ? {} : { seed }),
+        }));
 
         return this.batchRun(specs, batchOptions, (result) =>
             Object.freeze({
@@ -1067,6 +1141,47 @@ class Runs implements SessionRunsApi {
                 rows: Object.freeze(result.steps.map((step) => this.sweepRow(step, values[step.index]))),
             }),
         );
+    }
+
+    /**
+     * Run one algorithm once per seed, as one batch, and compare what the seeds found.
+     * @param algorithm - Which algorithm.
+     * @param seeds - The seeds, in order.
+     * @param options - The parameters, the field to compare, the scope, the style, the label and
+     *   the ordinary run options.
+     * @returns A run over the batch, resolving to the rows, the pairs and their means.
+     */
+    stability(algorithm: AlgorithmKey, seeds: readonly number[], options: StabilityOptions = {}): Run<StabilityResult> {
+        const { params, scope, style, field, ...batchOptions } = options;
+        const specs = seriesSpecs(algorithm, "seed", seeds, { scope, style }, (seed) => ({
+            ...(params === undefined ? {} : { params }),
+            seed,
+        }));
+
+        return this.batchRun(specs, batchOptions, (result) => {
+            const rows = result.steps.map((step) => this.sweepRow(step, seeds[step.index]));
+            const finished = rows.flatMap((row) => {
+                const found = row.ok && row.runId !== undefined ? this.runs.get(row.runId)?.result : undefined;
+                return found === undefined ? [] : [found];
+            });
+            const pairs: ResultComparison[] = [];
+            for (let i = 0; i < finished.length; i++) {
+                for (let j = i + 1; j < finished.length; j++) {
+                    pairs.push(compareResults(finished[i], finished[j], field, field));
+                }
+            }
+            const partitions = pairs.filter((pair) => pair.kind === "partition");
+            const rankings = pairs.filter((pair) => pair.kind === "ranking");
+
+            return Object.freeze({
+                ...result,
+                rows: Object.freeze(rows),
+                pairs: Object.freeze(pairs),
+                agreement: meanOf(partitions.map((pair) => pair.agreement)),
+                adjustedMutualInformation: meanOf(partitions.map((pair) => pair.adjustedMutualInformation)),
+                correlation: meanOf(rankings.map((pair) => pair.correlation)),
+            });
+        });
     }
 
     /**
@@ -1134,7 +1249,7 @@ class Runs implements SessionRunsApi {
             style: false,
             shape: "fact",
             fields: [],
-            engine: this.options.engine,
+            engine: engineNow(this.options.engine),
             caveats: this.defaultCaveats,
             execute: async (context) => {
                 const outcome = await execute(context);
@@ -1237,7 +1352,7 @@ class Runs implements SessionRunsApi {
      * Every algorithm run this session holds, finished or not.
      * @returns The runs, in the order they were started.
      */
-    list(): readonly Run[] {
+    list(): readonly ManagedRun[] {
         return Object.freeze([...this.runs.values()].filter((run) => this.listed(run)));
     }
 
@@ -1351,6 +1466,13 @@ class Runs implements SessionRunsApi {
         this.names.set(id, suggestRunName(this.descriptorFor(run.algorithm), run.params));
     }
 
+    /**
+     * How many elements a run over a scope would hold if it started now: see
+     * {@link SessionRunsApi.scopeCountOf}.
+     * @param spec - The scope; absent, the default run scope.
+     * @returns The counts, or null when the scope does not resolve (a GraphtyError from the
+     *   resolver); any other error is thrown.
+     */
     scopeCountOf(spec?: Scope): { readonly nodes: number; readonly edges: number } | null {
         try {
             const resolved = this.options.resolveScope(spec ?? this.defaultScope);
@@ -1364,6 +1486,12 @@ class Runs implements SessionRunsApi {
         }
     }
 
+    /**
+     * What a run keeps of earlier executions' items that live references hold: see
+     * {@link SessionRunsApi.heldOf}.
+     * @param id - The run id.
+     * @returns The captures; empty for a run this session does not hold.
+     */
     heldOf(id: RunId): HeldCaptures {
         return this.runs.get(id)?.held ?? NO_HELD;
     }
@@ -1413,6 +1541,19 @@ class Runs implements SessionRunsApi {
      * @returns Settles when the command does.
      */
     private readonly dispatch: DispatchFunction = (command, options) => this.dispatcher.dispatch(command, options);
+
+    /**
+     * Throw what the dispatcher would refuse a run's command with now (a draft's After drawn), so
+     * the caller gets its code rather than a run started and canceled when its command is refused.
+     * @param command - The run's command.
+     * @param command.op - Its op.
+     */
+    private refuseNow(command: { readonly op: string }): void {
+        const refusal = this.dispatcher.services.refuse?.(command) ?? null;
+        if (refusal !== null) {
+            throw refusal;
+        }
+    }
 
     /**
      * Start one algorithm, or hand back the run that already answers this question.
@@ -1466,6 +1607,7 @@ class Runs implements SessionRunsApi {
         // A run of its own under a counted id: its command names that id, or carrying it out would
         // derive the shared id again and re-run that run in place.
         const command = own ? this.pinnedTo(id, asked) : asked;
+        this.refuseNow(command);
         const launch: Launch = { via, command, beside: options.queue === "now" };
         const existing = this.runs.get(id);
         algorithmLog.info("run requested", { algorithm, id, params: params ?? null, existing: existing !== undefined });
@@ -1669,7 +1811,7 @@ class Runs implements SessionRunsApi {
             style: options.style ?? true,
             shape: descriptor.shape,
             fields: descriptor.fields,
-            engine: engineVersionsFor(descriptor.key, this.options.engine),
+            engine: engineVersionsFor(descriptor.key, engineNow(this.options.engine)),
             caveats: this.caveatsFor(identity, descriptor),
             execute: this.options.execute,
             ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -1695,6 +1837,7 @@ class Runs implements SessionRunsApi {
             },
             entry: () => this.dispatcher.state.runs.get(id),
             numberedAfter: () => this.sameQuestion(id)?.result,
+            keptLayers: () => this.bindings(id),
         };
         const run = new ManagedRun<RunResult>(definition, surroundings);
 
@@ -1798,7 +1941,9 @@ class Runs implements SessionRunsApi {
             this.launches.set(existing.id, launch);
             existing.rerun(this.startingTrigger);
         } else if (
-            (launch.command.applySuggestedStyles === true || launch.command.restoreLayer === true) &&
+            (launch.command.applySuggestedStyles === true ||
+                launch.command.restoreLayer === true ||
+                this.lostAllLayers(this.dispatcher.state.styles, existing.id)) &&
             !this.adopting
         ) {
             // Nothing to compute, but its layers were asked for: the command still goes through,
@@ -2004,7 +2149,10 @@ class Runs implements SessionRunsApi {
                 this.applySuggested(ctx.draft, run);
             }
 
-            if (command.restoreLayer === true && run.status === "succeeded") {
+            if (
+                (command.restoreLayer === true || this.lostAllLayers(ctx.draft.styles, run.id)) &&
+                run.status === "succeeded"
+            ) {
                 this.restoreMissing(ctx.draft, run.id, this.dispatcher.state.runs.get(run.id)?.result);
             }
 
@@ -2022,7 +2170,7 @@ class Runs implements SessionRunsApi {
                     this.dropped.add(run.id);
                 }
 
-                run.cancel(`Run "${run.id}" was cancelled (${reason ?? "cancel"}).`);
+                run.cancel(`Run "${run.id}" was canceled (${reason ?? "cancel"}).`);
             },
             { once: true },
         );
@@ -2094,6 +2242,8 @@ class Runs implements SessionRunsApi {
         const prior = ctx.state.runs.get(run.id);
         const hold = this.holds.get(run.id);
         this.holds.delete(run.id);
+        // A re-run whose painted layers were all removed paints them again, as a first run would.
+        const repaint = prior !== undefined && this.lostAllLayers(draft.styles, run.id);
         const decision = this.options.styling?.completed(run, prior?.painted === true, hold) ?? {
             painted: prior?.painted === true,
             paint: [],
@@ -2141,7 +2291,7 @@ class Runs implements SessionRunsApi {
                 this.applySuggested(draft, run);
             }
 
-            if (command.restoreLayer === true) {
+            if (command.restoreLayer === true || repaint) {
                 this.restoreMissing(draft, run.id, entry.result);
             }
         } catch (error) {
@@ -2187,17 +2337,7 @@ class Runs implements SessionRunsApi {
                 if (known !== undefined) {
                     return known;
                 }
-                const field = path.slice(root.length);
-                const read =
-                    (result: RunResult) =>
-                    (id: NodeId): unknown =>
-                        (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
-                const match = matchGroups<NodeId>(
-                    new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
-                    read(before),
-                    read(after),
-                    byOverlap,
-                );
+                const match = groupMatchOf(before, after, half, path.slice(root.length), byOverlap);
                 matches.set(key, match);
                 return match;
             };
@@ -2239,16 +2379,7 @@ class Runs implements SessionRunsApi {
         for (const path of fields) {
             const field = path.slice(root.length);
             const half = after.fields.find((candidate) => candidate.name === field)?.kind === "edge" ? "edge" : "node";
-            const read =
-                (result: RunResult) =>
-                (id: NodeId): unknown =>
-                    (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
-            const match = matchGroups<NodeId>(
-                new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
-                read(before),
-                read(after),
-                byOverlap,
-            );
+            const match = groupMatchOf(before, after, half, field, byOverlap);
             for (const { key, label, value } of named.filter((entry) => entry.path === path)) {
                 draft.valueLabels.delete(key);
                 const to = match.to.get(String(value));
@@ -2340,7 +2471,7 @@ class Runs implements SessionRunsApi {
 
         this.groupStyles.set(result.runId, style);
         const field = binding.by.slice(`${RESULT_ROOT}.${result.runId}.`.length);
-        const column = elementIdsOf(result, "node").map((id) => result.node(id)?.[field]);
+        const column = elementIdsOf(result, "node").map((id) => resultFieldOf(result, "node", id, field));
         // Every group has a layer of its own, so none is folded into an "other" gray: the groups
         // past the palette's colors take colors of their own.
         const preview = groupsPreview(
@@ -2514,6 +2645,20 @@ class Runs implements SessionRunsApi {
     }
 
     /**
+     * Whether a run painted layers on its first completion and the stack holds none reading it
+     * now: asking for the run again then paints them again, as `restoreLayer` would.
+     * @param stack - The layers, as the draft or the session holds them.
+     * @param runId - The run.
+     * @returns True when every layer the run painted is gone.
+     */
+    private lostAllLayers(stack: readonly { readonly layer: Layer }[], runId: RunId): boolean {
+        return (
+            !stack.some(({ layer }) => layer.source.by === "run" && layer.source.runId === runId) &&
+            this.missingOf(stack, this.dispatcher.state.runs.get(runId)?.painting, runId).length > 0
+        );
+    }
+
+    /**
      * Put back what {@link missingOf} finds, into the run's step, where the run's first completion
      * put it (beneath the reader's own layers when the project places runs there).
      * @param draft - The draft.
@@ -2596,7 +2741,7 @@ class Runs implements SessionRunsApi {
         const { layerIds } = removal;
         const run = this.runs.get(id);
 
-        if (run?.cancellable) {
+        if (run?.cancelable) {
             this.dropped.add(id);
             run.cancel(`Run "${id}" was removed.`);
         }
@@ -2777,7 +2922,7 @@ class Runs implements SessionRunsApi {
      */
     private cancelSiblings(algorithm: AlgorithmKey, keep: RunId): void {
         for (const run of this.runs.values()) {
-            if (run.algorithm === algorithm && run.id !== keep && run.cancellable) {
+            if (run.algorithm === algorithm && run.id !== keep && run.cancelable) {
                 run.cancel(`Replaced by a newer "${algorithm}" run.`);
             }
         }

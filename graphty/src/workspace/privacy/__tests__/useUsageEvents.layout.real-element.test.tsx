@@ -21,7 +21,7 @@ import {
 import { columnVerb } from "../../../test/column-header";
 import { withFeatures } from "../../../test/features";
 import { dragTo } from "../../../test/real-pointer";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { render, screen, waitFor } from "../../../test/test-utils";
 import { firstOnPage, type Recorded, recordInto, TEST_ANALYTICS } from "../../../test/usage-recorders";
 import { GRAPH_FILE_GML } from "../../data-place/fixtures";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -99,8 +99,8 @@ function selectionWorkspace(): HTMLElement {
     return found;
 }
 
-// The usage-analytics experiment on, in both test configurations: these counts are its own.
-withFeatures(["usage-analytics"]);
+// No experiments, in both test configurations.
+withFeatures([]);
 
 describe("usage counts for layout, filters and the timeline on the real element", () => {
     beforeEach(async () => {
@@ -132,11 +132,11 @@ describe("usage counts for layout, filters and the timeline on the real element"
     it("sends one layout_changed for a layout applied in the form, no layout.set action, and nothing on undo or redo", async () => {
         const session = await withGraph("graph");
         const actionsBefore = captured("graph_action").length;
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
-        await userEvent.click(within(popover).getByRole("option", { name: /^Grid/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Grid/ }));
         const changed = next("layout_changed");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         assert.deepEqual({ ...(await changed) }, { layout: "grid", outcome: "applied" });
         assert.strictEqual(session.layout.id, "grid");
         assert.deepEqual(
@@ -154,11 +154,11 @@ describe("usage counts for layout, filters and the timeline on the real element"
         assert.strictEqual(actionsAfterApply, actionsBefore, "a layout applied is no graph action");
 
         await userEvent.keyboard("{Escape}");
-        await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo/ }));
         await waitFor(() => {
             assert.notStrictEqual(session.layout.id, "grid", "the undo took the layout back");
         });
-        await userEvent.click(screen.getByRole("button", { name: /^Redo/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Redo/ }));
         await waitFor(() => {
             assert.strictEqual(session.layout.id, "grid", "the redo put it back");
         });
@@ -180,7 +180,9 @@ describe("usage counts for layout, filters and the timeline on the real element"
             assert.isBelow(Number(thumb.getAttribute("aria-valuenow")), endBefore, "the drag moved the end");
         });
         const action = next("graph_action");
-        await userEvent.click(within(selectionWorkspace()).getByRole("button", { name: "Done" }));
+        await userEvent.click(
+            page.elementLocator(selectionWorkspace()).getByRole("button", { name: "Done", exact: true }),
+        );
         assert.strictEqual((await action).op, "visibility.conditions");
         await waitFor(() => {
             assert.lengthOf(session.visibility.conditions, 1);
@@ -223,9 +225,9 @@ describe("usage counts for layout, filters and the timeline on the real element"
         const offEnd = session.on("time:end", () => {
             ended = true;
         });
-        await userEvent.click(await screen.findByRole("button", { name: "Timeline" }));
+        await userEvent.click(page.getByRole("button", { name: "Timeline", exact: true }));
         const dock = await screen.findByRole("region", { name: "Timeline" });
-        await userEvent.click(within(dock).getByRole("button", { name: "Play" }));
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Play", exact: true }));
         await waitFor(() => {
             assert.isTrue(ended, "the play reached the end of the data");
             assert.isFalse(session.time.playing);
@@ -239,6 +241,30 @@ describe("usage counts for layout, filters and the timeline on the real element"
             .map((each) => each.op);
         assert.notInclude(ops, "visibility.window");
         assert.notInclude(ops, "visibility.playback");
+        // The press of Play is counted once, for every reader; the play reaching its end sends nothing.
+        assert.lengthOf(captured("timeline_played"), 1);
+        assert.deepEqual(firstOnPage([...anonymous, ...posthog], "timeline_played"), [{}]);
         assert.notInclude(JSON.stringify({ anonymous, posthog }), "SECRET_MAIL");
+    });
+
+    it("counts the press of Play and sends nothing for Pause", async () => {
+        const { session } = await openProject("graph");
+        // Two months of days: a play that is far from its end when Pause is pressed.
+        const days = Array.from({ length: 60 }, (_, i) =>
+            new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+        );
+        const csv = `source,target,sent\n${days.map((day, i) => `N${String(i)},N${String(i + 1)},${day}`).join("\n")}\n`;
+        await session.data.import({ type: "csv", name: "SECRET_MAIL.csv", config: { data: csv } });
+        await session.time.setField({ edges: { start: "sent" } });
+        await session.time.ready;
+        await session.time.setSettings({ step: "day" });
+        await userEvent.click(page.getByRole("button", { name: "Timeline", exact: true }));
+        const dock = await screen.findByRole("region", { name: "Timeline" });
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Play", exact: true }));
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Pause", exact: true }));
+        await waitFor(() => {
+            assert.isFalse(session.time.playing);
+        });
+        assert.lengthOf(captured("timeline_played"), 1, "Play once, Pause nothing");
     });
 });

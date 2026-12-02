@@ -66,6 +66,7 @@ export const STYLE_PROPERTIES: {
         ["labelWrapWidth", "number"],
         ["labelWrapTrailingSpace", "boolean"],
         ["labelWrapSkipEndSpace", "boolean"],
+        ["labelWrapUnkerned", "boolean"],
         ["labelWrapEllipsis", "boolean"],
         ["labelWrapAnywhere", "boolean"],
         ["labelWrapSpaceCount", "number"],
@@ -130,9 +131,14 @@ export const STYLE_PROPERTIES: {
         ["xlabelOffsetX", "signed"],
         ["xlabelOffsetY", "signed"],
         ["xlabelTextAlign", "textAlign"],
+        ["xlabelColor", "color"],
+        ["xlabelFont", "text"],
+        ["xlabelWeight", "weight"],
+        ["xlabelItalic", "boolean"],
         ["labelFont", "text"],
         ["labelWeight", "weight"],
         ["labelItalic", "boolean"],
+        ["labelUnderline", "boolean"],
         ["labelPosition", "position"],
         ["labelTextAlign", "textAlign"],
         ["labelRuns", "text"],
@@ -244,6 +250,7 @@ export const STYLE_PROPERTIES: {
         ["opacity", "opacity"],
         ["width", "number"],
         ["minScreenWidth", "number"],
+        ["drawOrder", "number"],
         ["outlineWidth", "number"],
         ["outlineColor", "color"],
         ["outlineOpacity", "opacity"],
@@ -257,6 +264,8 @@ export const STYLE_PROPERTIES: {
         ["gradientColors", "text"],
         ["gradientStops", "text"],
         ["gradientKind", "text"],
+        ["strandColors", "text"],
+        ["strandSpacing", "number"],
         ["labelSize", "number"],
         ["arrowSize", "number"],
         ["sourceArrowSize", "number"],
@@ -316,6 +325,7 @@ export const STYLE_PROPERTIES: {
         ["labelTextAlign", "textAlign"],
         ["labelRuns", "text"],
         ["labelItalic", "boolean"],
+        ["labelUnderline", "boolean"],
         ["labelWrapWidth", "number"],
         ["labelWrapEllipsis", "boolean"],
         ["labelWrapAnywhere", "boolean"],
@@ -430,7 +440,7 @@ const GENERIC_BORDER_STYLES = ["zigzag", "sinewave", ...STROKES] as const;
 /**
  * The arrow shapes beyond the basic ones that a file's own arrow is settled into: a half arrow drawn as one thin barb
  * on either side, a vee turned round, a half arrow on the line's other side, half circles and curves, compound and
- * crossed arrows, an open square and an open inverted triangle, a picture, the kite, the deltoid and the open vee, and
+ * crossed arrows, an open square and an open inverted triangle, a picture, the kite, the deltoid, the open vee and the hollow vee, and
  * the stem and slash pieces of an arrow drawn in several pieces.
  */
 const GENERIC_ARROWS = [
@@ -453,6 +463,7 @@ const GENERIC_ARROWS = [
     "kite",
     "deltoid",
     "open-vee",
+    "hollow-vee",
     "stem",
     "slash",
 ] as const;

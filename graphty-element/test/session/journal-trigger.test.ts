@@ -114,6 +114,31 @@ describe("JournalEntry.trigger", () => {
         later.dispose();
     });
 
+    it("marks every entry of a version 2 project open", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "ada" }, { id: "grace" }]);
+        await session.data.addEdges([{ src: "ada", dst: "grace" }]);
+        await session.config.set({ name: "Pioneers" });
+        const { text } = await session.project.save({ format: 2 });
+
+        const later = createGraphSession();
+        const heard: JournalEntry[] = [];
+        later.on("journal:appended", ({ entry }) => heard.push(entry));
+        await later.project.open(text);
+
+        assert.include(
+            heard.map((entry) => entry.command.op),
+            "config.set",
+            "opening set the project's name",
+        );
+        assert.deepEqual(
+            heard.filter((entry) => entry.trigger !== "project").map((entry) => entry.command.op),
+            [],
+        );
+        session.dispose();
+        later.dispose();
+    });
+
     it("marks every member entry of a graphty document that is not a project", async () => {
         const session = await fixtureSession();
         const heard: JournalEntry[] = [];
@@ -192,6 +217,40 @@ describe("JournalEntry.callerKey", () => {
             heard.every((entry) => !("callerKey" in entry)),
             "the reader's own work carries none",
         );
+        session.dispose();
+    });
+});
+
+describe("JournalEntry.step", () => {
+    it("names the step a command recorded, a transaction's for each member, and none for a no-op", async () => {
+        const session = createGraphSession();
+        const heard: JournalEntry[] = [];
+        session.on("journal:appended", ({ entry }) => heard.push(entry));
+
+        await session.config.set({ name: "Mine" });
+        assert.strictEqual(heard[0]?.step, session.history.steps.at(-1)?.id);
+
+        heard.length = 0;
+        await session.transaction(
+            "Two",
+            async (tx) => {
+                await tx.config.set({ name: "Ours" });
+                await tx.data.addNodes([{ id: "a" }]);
+            },
+            { provenance: { via: "assistant" } },
+        );
+        const [step] = session.history.steps.slice(-1);
+        assert.strictEqual(step?.provenance.via, "assistant");
+        assert.deepEqual(
+            heard.map((entry) => entry.step),
+            [step?.id, step?.id],
+            "both members are in the transaction's one step",
+        );
+
+        heard.length = 0;
+        await session.config.set({ name: "Ours" });
+        assert.lengthOf(heard, 1);
+        assert.notProperty(heard[0], "step", "a command that changed nothing recorded no step");
         session.dispose();
     });
 });

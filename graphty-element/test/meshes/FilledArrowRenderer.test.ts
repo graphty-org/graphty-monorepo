@@ -3,6 +3,7 @@ import { afterEach, assert, beforeEach, describe, test, vi } from "vitest";
 
 import { EDGE_CONSTANTS } from "../../src/constants/meshConstants";
 import { FilledArrowRenderer, HALF_BARB } from "../../src/meshes/FilledArrowRenderer";
+import type { LineMeshMetadata } from "../../src/types/sceneMetadata";
 
 describe("FilledArrowRenderer - 3D Arrow Geometry", () => {
     let scene: Scene;
@@ -482,7 +483,7 @@ describe("FilledArrowRenderer - 2D Arrows", () => {
 
         assert(mesh.material instanceof StandardMaterial, "Should use StandardMaterial for 2D mode");
         assert.strictEqual(mesh.rotation.x, Math.PI / 2, "Should be rotated to XY plane");
-        assert.strictEqual(mesh.metadata?.is2D, true, "Should be marked as 2D");
+        assert.strictEqual((mesh.metadata as LineMeshMetadata | null)?.is2D, true, "Should be marked as 2D");
     });
 
     test("create2DArrow supports normal arrow type", () => {
@@ -823,6 +824,55 @@ describe("FilledArrowRenderer - the arrows drawn from convex pieces", () => {
             const s = [side(a, b), side(b, c), side(c, a)];
             assert.isFalse(s.every((x) => x > 0) || s.every((x) => x < 0), "the middle is outside every triangle");
         }
+        mesh.dispose();
+    });
+
+    test("hollow-vee is the vee's outline: as wide and long as the vee, its notch at the vee's, its middle open", () => {
+        const e = extents("hollow-vee");
+        const vee = FilledArrowRenderer.createVee(scene);
+        const v = vee.getVerticesData("position") ?? [];
+        vee.dispose();
+        const axis = (k: number): number[] => Array.from(v).filter((_, i) => i % 3 === k);
+        assert.closeTo(e.x0, Math.min(...axis(0)), 1e-9);
+        assert.closeTo(e.x1, Math.max(...axis(0)), 1e-9);
+        assert.closeTo(e.z0, Math.min(...axis(2)), 1e-9);
+        assert.closeTo(e.z1, Math.max(...axis(2)), 1e-9);
+        // every frame piece is convex, so fanning it from its first corner covers it exactly
+        for (const piece of FilledArrowRenderer.POLYGON_ARROWS["hollow-vee"]()) {
+            const turns = piece.map(([x, z], i) => {
+                const [x1, z1] = piece[(i + 1) % piece.length];
+                const [x2, z2] = piece[(i + 2) % piece.length];
+                return Math.sign((x1 - x) * (z2 - z1) - (z1 - z) * (x2 - x1));
+            });
+            assert.isTrue(turns.every((s) => s >= 0) || turns.every((s) => s <= 0), "a convex piece");
+        }
+        // points inside the vee, off its line (where two frame pieces meet) and between its tip and its notch, are
+        // covered by no triangle: the frame leaves the vee's middle open
+        const mesh = FilledArrowRenderer.createPolygonArrow("hollow-vee", scene);
+        const p = mesh.getVerticesData("position") ?? [];
+        const idx = mesh.getIndices() ?? [];
+        const covered = (x: number, z: number): boolean => {
+            for (let t = 0; t < idx.length; t += 3) {
+                const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]].map((k) => [p[3 * k], p[3 * k + 2]]);
+                const side = (u: number[], v: number[]): number =>
+                    (v[0] - u[0]) * (z - u[1]) - (x - u[0]) * (v[1] - u[1]);
+                const s = [side(a, b), side(b, c), side(c, a)];
+                if (s.every((q) => q >= 0) || s.every((q) => q <= 0)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const [x, z] of [
+            [-0.25, 0.02],
+            [-0.3, 0.03],
+            [-0.3, -0.03],
+            [-0.35, 0.05],
+        ]) {
+            assert.isFalse(covered(x, z), `(${String(x)}, ${String(z)}) is open`);
+        }
+        // and the outline itself is drawn: a point just inside an arm's outer edge is covered
+        assert.isTrue(covered(-0.5, (EDGE_CONSTANTS.NORMAL_ARROW_ASPECT / 4) * 0.98));
         mesh.dispose();
     });
 

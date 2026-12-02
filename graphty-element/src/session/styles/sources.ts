@@ -47,7 +47,9 @@ import type { Column, GraphSnapshot } from "@graphty/graph-format";
 import type { EdgeId, NodeId, Path, RunId, TopTies } from "../../catalog/types";
 import { type NoteFacts, type NoteFactsReader, noteFieldOf } from "../notes/paths";
 import { RESULT_ROOT, type RunResult } from "../results";
+import { resultFieldOf } from "../results/RunResult";
 import { edgeSpaceOf } from "../scope/spaces";
+import { DRAFT_PATH, RECORD_PATHS } from "../sources/steps/paths";
 import type { SessionRecordSource } from "../types";
 import type { SelectorSource, SelectorTarget } from "./predicate";
 
@@ -88,10 +90,26 @@ export interface SelectorSourceParts {
      */
     readonly records?: SessionRecordSource;
     /**
-     * The note values of one node or edge row, for the `graphty.notes.*` paths. Absent, those
+     * The note values of one node or edge row, for the `store.graphty.notes.*` paths. Absent, those
      * paths read nothing, as they do on an element no note names.
      */
     readonly notes?: NoteFactsReader;
+    /**
+     * What a drawn draft's commit does to one node or edge, for the `graphty.draft` path, read
+     * under the source-steps experiment only. Absent, or answering undefined, the path reads nothing.
+     */
+    readonly draft?: (target: SelectorTarget, id: string) => string | undefined;
+    /**
+     * How many nodes one node holds directly, for the {@link MEMBERS_PATH} path: undefined for a
+     * node that holds none. Absent, the path reads nothing.
+     */
+    readonly members?: (id: NodeId) => number | undefined;
+    /**
+     * Whether the source-steps experiment is on. While it is off, the readable paths
+     * (`graphty.type`, ...) read nothing, as before the experiment, even on a record that happens
+     * to carry such a key. Absent reads off.
+     */
+    readonly sourceSteps?: () => boolean;
 }
 
 /**
@@ -201,6 +219,13 @@ const RESULT_PREFIX = `${RESULT_ROOT}.`;
 const ELEMENT_ROOT = "graphty.";
 
 /**
+ * The shared area graphty-element and extensions keep per-element values in,
+ * `store.<namespace>.<key>.<field>`. Like {@link ELEMENT_ROOT}, a path under it never reads a
+ * column; `data.store.<name>` does.
+ */
+const STORE_ROOT = "store.";
+
+/**
  * The node path an edge reads at one end: `graphty.source.<node path>` reads the value its source
  * node carries at `<node path>`, `graphty.target.<node path>` its target's.
  * @param path - The path as the selector spelled it.
@@ -256,16 +281,27 @@ export function structureValuesOf(graph: GraphSnapshot, path: Path): ArrayLike<n
     }
 }
 
+/**
+ * The node path a group answers: how many nodes it holds directly (a Cytoscape.js compound node,
+ * a Graphviz cluster, a yEd group, a node others name as their `parent`). Every other node reads
+ * nothing, so `{ match: "has", path: MEMBERS_PATH }` selects the groups.
+ */
+export const MEMBERS_PATH = "graphty.members";
+
 /** What a path names, settled once when the path is first seen. */
 type PathKind =
     /** A node's value read at one end of an edge, under `graphty.source.` or `graphty.target.`. */
     | "end"
     /** A key of the record a node or an edge arrived with, or a column of the snapshot. */
     | "attribute"
-    /** One of the note values, under `graphty.notes.`. */
+    /** One of the note values, under `store.graphty.notes.`. */
     | "note"
+    /** What a drawn draft does to the element, at `graphty.draft`. */
+    | "draft"
     /** A node's structural value, one of {@link STRUCTURE_PATHS}. */
     | "structure"
+    /** How many nodes a group holds, at {@link MEMBERS_PATH}. */
+    | "members"
     /** Nothing this session can answer, so every read of it is absent. */
     | "none"
     /** One per-element field of one run's result. */
@@ -288,6 +324,9 @@ interface PathEntry {
      */
     readonly field: string;
 }
+
+/** {@link RECORD_PATHS}, for a lookup per read. */
+const RECORD_PATH_SET: ReadonlySet<string> = new Set(RECORD_PATHS);
 
 /** The entry every path that nothing answers shares. */
 const NOTHING: PathEntry = Object.freeze({ kind: "none", key: "", runId: "", field: "" });
@@ -326,7 +365,13 @@ function parsePath(path: Path): PathEntry {
         return { kind: "structure", key: "", runId: "", field: path };
     }
 
-    if (path.startsWith(ELEMENT_ROOT)) {
+    // The source-steps experiment writes an element's readable paths (`graphty.type`, ...) on its
+    // record, so they are read as columns; with it off `entryFor` never reaches here for them.
+    if (RECORD_PATHS.includes(path)) {
+        return { kind: "attribute", key: path, runId: "", field: "" };
+    }
+
+    if (path.startsWith(ELEMENT_ROOT) || path.startsWith(STORE_ROOT)) {
         return parseElementPath(path);
     }
 
@@ -339,15 +384,23 @@ function parsePath(path: Path): PathEntry {
 }
 
 /**
- * Work out what a `graphty.` path names: a note field or a file style column. The degrees are
+ * Work out what a `graphty.` or `store.` path names: a note field or a file style column. The degrees are
  * {@link STRUCTURE_PATHS}, read before this.
  * @param path - The path.
- * @returns What reads it; a `graphty.` path this release does not know reads nothing, so a later one is an addition.
+ * @returns What reads it; a `graphty.` or `store.` path this release does not know reads nothing, so a later one is an addition.
  */
 function parseElementPath(path: Path): PathEntry {
     const note = noteFieldOf(path);
     if (note !== undefined) {
         return { kind: "note", key: "", runId: "", field: note };
+    }
+
+    if (path === DRAFT_PATH) {
+        return { kind: "draft", key: "", runId: "", field: "" };
+    }
+
+    if (path === MEMBERS_PATH) {
+        return { kind: "members", key: "", runId: "", field: "" };
     }
 
     return NOTHING;
@@ -543,6 +596,14 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
      * @returns Its entry.
      */
     const entryFor = (path: Path): PathEntry => {
+        if (RECORD_PATH_SET.has(path) && parts.sourceSteps?.() !== true) {
+            return parseElementPath(path);
+        }
+
+        if (path === DRAFT_PATH && parts.sourceSteps?.() !== true) {
+            return NOTHING;
+        }
+
         const held = paths.get(path);
 
         if (held !== undefined) {
@@ -598,19 +659,22 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
     };
 
     /**
-     * The fields one run published for one element, or undefined when it published none for it.
+     * One field one run published for one element, read from the run's column without building
+     * the element's record.
      * @param held - The frame.
      * @param target - Whether the asking layer paints nodes or edges.
      * @param index - The element's dense index.
      * @param runId - The run to read.
-     * @returns The element's record, or undefined.
+     * @param field - The field.
+     * @returns The value, or undefined when the run published none for it.
      */
-    const recordOf = (
+    const resultValueOf = (
         held: Frame,
         target: SelectorTarget,
         index: number,
         runId: RunId,
-    ): Readonly<Record<string, unknown>> | undefined => {
+        field: string,
+    ): unknown => {
         const result = readResult?.(runId);
 
         if (result === undefined) {
@@ -618,10 +682,14 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         }
 
         if (target === "node") {
-            return index >= 0 && index < held.nodeCount ? result.node(held.graph.ids.idOf(index)) : undefined;
+            return index >= 0 && index < held.nodeCount
+                ? resultFieldOf(result, "node", held.graph.ids.idOf(index), field)
+                : undefined;
         }
 
-        return index >= 0 && index < held.edgeCount ? result.edge(edgeIdAt(held, index)) : undefined;
+        return index >= 0 && index < held.edgeCount
+            ? resultFieldOf(result, "edge", edgeIdAt(held, index), field)
+            : undefined;
     };
 
     /**
@@ -677,6 +745,34 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
     };
 
     /**
+     * What a drawn draft does to one element.
+     * @param held - The frame.
+     * @param target - Whether the asking layer paints nodes or edges.
+     * @param index - The element's dense index.
+     * @returns Its mark, or undefined while no draft is drawn.
+     */
+    const draftAt = (held: Frame, target: SelectorTarget, index: number): string | undefined => {
+        const read = parts.draft;
+        if (read === undefined || index < 0 || index >= (target === "node" ? held.nodeCount : held.edgeCount)) {
+            return undefined;
+        }
+
+        return read(target, target === "node" ? String(held.graph.ids.idOf(index)) : edgeIdAt(held, index));
+    };
+
+    /**
+     * How many nodes one node holds directly.
+     * @param held - The frame.
+     * @param target - Whether the asking layer paints nodes or edges.
+     * @param index - The element's dense index.
+     * @returns The count, or undefined for an edge or a node that holds none.
+     */
+    const membersAt = (held: Frame, target: SelectorTarget, index: number): number | undefined =>
+        target === "node" && index >= 0 && index < held.nodeCount
+            ? parts.members?.(held.graph.ids.idOf(index))
+            : undefined;
+
+    /**
      * One element's value for a path.
      * @param target - Whether the asking layer paints nodes or edges.
      * @param index - The element's dense index.
@@ -696,6 +792,14 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
 
         const held = current();
 
+        if (entry.kind === "draft") {
+            return draftAt(held, target, index);
+        }
+
+        if (entry.kind === "members") {
+            return membersAt(held, target, index);
+        }
+
         // The node at one end of an edge: nodes have no ends, so they read nothing.
         if (entry.kind === "end") {
             if (target !== "edge" || index < 0 || index >= held.edgeCount) {
@@ -707,7 +811,7 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         }
 
         if (entry.kind === "result") {
-            return recordOf(held, target, index, entry.runId)?.[entry.field];
+            return resultValueOf(held, target, index, entry.runId, entry.field);
         }
 
         if (entry.kind === "structure") {
@@ -739,12 +843,12 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
 
         const held = current();
 
-        if (entry.kind === "end" || entry.kind === "structure") {
+        if (entry.kind === "end" || entry.kind === "structure" || entry.kind === "draft" || entry.kind === "members") {
             return isPresent(valueOf(target, index, path));
         }
 
         if (entry.kind === "result") {
-            return isPresent(recordOf(held, target, index, entry.runId)?.[entry.field]);
+            return isPresent(resultValueOf(held, target, index, entry.runId, entry.field));
         }
 
         // An endpoint key is answered by the value reader, which falls back to the snapshot.
@@ -788,14 +892,13 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         const count = target === "node" ? held.nodeCount : held.edgeCount;
         const read =
             target === "node"
-                ? (index: number): Readonly<Record<string, unknown>> | undefined =>
-                      result.node(held.graph.ids.idOf(index))
-                : (index: number): Readonly<Record<string, unknown>> | undefined => result.edge(edgeIdAt(held, index));
+                ? (index: number): unknown => resultFieldOf(result, "node", held.graph.ids.idOf(index), entry.field)
+                : (index: number): unknown => resultFieldOf(result, "edge", edgeIdAt(held, index), entry.field);
         const found = new Uint32Array(count);
         let kept = 0;
 
         for (let index = 0; index < count; index++) {
-            if (isPresent(read(index)?.[entry.field])) {
+            if (isPresent(read(index))) {
                 found[kept] = index;
                 kept++;
             }
@@ -808,6 +911,7 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
     };
 
     return {
+        sourceSteps: parts.sourceSteps,
         nodeValue: (index: number, path: Path): unknown => valueOf("node", index, path),
         edgeValue: (index: number, path: Path): unknown => valueOf("edge", index, path),
         nodeHas: (index: number, path: Path): boolean => presentAt("node", index, path),

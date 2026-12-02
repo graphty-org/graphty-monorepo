@@ -108,8 +108,8 @@ export const RichTextStyle = z.strictObject({
     /** The words drawn; set, it is used in place of `textPath`. */
     text: z.string().optional(),
 
-    /** The font family. Default "Verdana". */
-    font: z.string().default("Verdana").optional(),
+    /** The font family. Default "Verdana, sans-serif": Verdana, or the sans-serif face where it is missing. */
+    font: z.string().default("Verdana, sans-serif").optional(),
     /** The font size, in pixels of the label's texture. Default 48. */
     fontSize: z.number().min(1).default(48).optional(),
     /** How tall one line is drawn in the scene, in the units of a node's size; unset, fontSize / 48. */
@@ -125,6 +125,8 @@ export const RichTextStyle = z.strictObject({
     wrapTrailingSpace: z.boolean().optional(),
     /** With `wrapTrailingSpace`, whether a line's last word is measured without a space after it; unset, with one. */
     wrapSkipEndSpace: z.boolean().optional(),
+    /** Whether a line is measured against `wrapWidth` without kerning; unset, kerned. */
+    wrapUnkerned: z.boolean().optional(),
     /** Whether a line wider than `wrapWidth` is cut to fit with an ellipsis after it, in place of wrapping. */
     wrapEllipsis: z.boolean().optional(),
     /** Whether a line may break between any two letters, not only at its spaces. */
@@ -145,6 +147,8 @@ export const RichTextStyle = z.strictObject({
     fontWeight: z.string().default("normal").optional(),
     /** The font style. Default "normal". */
     fontStyle: z.enum(["normal", "italic"]).default("normal").optional(),
+    /** Whether a line is drawn under the words, in their color, as long as each line of them; unset, none. */
+    underline: z.boolean().optional(),
     /** The height of one line, as a multiple of what `lineBox` measures. Default 1.2. */
     lineHeight: z.number().default(1.2).optional(),
     /**
@@ -276,10 +280,11 @@ export const RichTextStyle = z.strictObject({
     onTop: z.boolean().optional(),
     /**
      * Let a click on a node's label count as a click on that node. Off (unset) by default: the
-     * label plane takes the pick and answers no node, so a click on a name selects nothing and a
-     * label drawn over its sphere hides that part of it from the pointer. On, every pointer
-     * handler and `elementAt` resolve the label to the node it labels. No effect on an edge's
-     * label.
+     * label lets the pointer through to whatever is drawn under it, so a label drawn over its own
+     * node picks that node and one drawn beside it picks the edge or background beneath. On, every
+     * pointer handler and `elementAt` resolve the label to the node it labels. No effect on an
+     * edge's label. Unset on a node drawn only as text (shape "none" with no image and no glyph), it
+     * is on: the words are the node.
      */
     pickable: z.boolean().optional(),
 
@@ -363,6 +368,8 @@ export const RichTextStyle = z.strictObject({
     maxNumber: z.number().default(999).optional(),
     /** What `smartOverflow` draws after a capped number. Default "+". */
     overflowSuffix: z.string().default("+").optional(),
+    /** How `smartOverflow` shortens a number: "cap" draws `maxNumber` and the suffix, "abbreviate" draws 1500 as `1k`. Default "abbreviate". */
+    overflowMode: z.enum(["cap", "abbreviate"]).default("abbreviate").optional(),
 
     /** Whether an x is drawn in the panel's top-right corner that clears the selection when clicked. Default false. */
     closeButton: z.boolean().default(false).optional(),

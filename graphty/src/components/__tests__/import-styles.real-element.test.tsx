@@ -10,10 +10,12 @@ import "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { act } from "react";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
+import cysUrl from "../../../../graph-io/test/corpus/styles/cys/BasicDataVizDemo.cys?url";
 import { withFeatures } from "../../test/features";
-import { render, screen, waitFor } from "../../test/test-utils";
+import { render, screen, waitFor, within } from "../../test/test-utils";
+import { openGroup } from "../../workspace/data-page/__tests__/pageGroups";
 import { openDataPage } from "../../workspace/data-page/request";
 import { IMPORT_FILE_STYLES } from "../../workspace/settings/preferences";
 import { createWorkspaceStore } from "../../workspace/state/store";
@@ -160,10 +162,11 @@ afterEach(() => {
 describe("import styles from files, on the real element", () => {
     it("the Data page loads a styled GEXF's layers with the box checked, and shows them in the layer list", async () => {
         const session = await dataPageWith(styledGexf());
+        await openGroup("Load options");
         const box = await screen.findByRole("checkbox", { name: CHECKBOX });
         assert.isTrue((box as HTMLInputElement).checked, "on by default");
 
-        await userEvent.click(screen.getByRole("button", { name: "Load" }));
+        await userEvent.click(page.getByRole("button", { name: "Load", exact: true }));
         await loadedTwelve(session);
         await waitFor(() => {
             assert.isNotEmpty(fileLayers(session));
@@ -176,10 +179,11 @@ describe("import styles from files, on the real element", () => {
 
     it("the Data page loads none of the file's layers with the box unchecked, and keeps that choice", async () => {
         const session = await dataPageWith(styledGexf());
-        await userEvent.click(await screen.findByRole("checkbox", { name: CHECKBOX }));
+        await openGroup("Load options");
+        await userEvent.click(page.getByRole("checkbox", { name: CHECKBOX, exact: true }));
         assert.equal(localStorage.getItem(IMPORT_FILE_STYLES.key), "off");
 
-        await userEvent.click(screen.getByRole("button", { name: "Load" }));
+        await userEvent.click(page.getByRole("button", { name: "Load", exact: true }));
         await loadedTwelve(session);
         assert.deepEqual(fileLayers(session), []);
         assert.notEqual(colorOf(session, "n1"), "#ff0000");
@@ -187,19 +191,20 @@ describe("import styles from files, on the real element", () => {
 
     it("offers no checkbox for a CSV file", async () => {
         await dataPageWith(new File([CSV], "ties.csv", { type: "text/csv" }));
+        within(await openGroup("Load options")).getByRole("radiogroup", { name: "Direction" });
         assert.isNull(screen.queryByRole("checkbox", { name: CHECKBOX }));
     });
 
     it("keeps the Settings choice across a reload", async () => {
         const first = render(<Workspace store={createWorkspaceStore()} />);
-        await userEvent.click(screen.getByRole("button", { name: /settings/i }));
+        await userEvent.click(page.getByRole("button", { name: /settings/i }));
         const on = await screen.findByRole("switch", { name: /^Import styles from files/ });
         assert.isTrue((on as HTMLInputElement).checked);
-        await userEvent.click(on);
+        await userEvent.click(page.getByRole("switch", { name: /^Import styles from files/ }));
         first.unmount();
 
         render(<Workspace store={createWorkspaceStore()} />);
-        await userEvent.click(screen.getByRole("button", { name: /settings/i }));
+        await userEvent.click(page.getByRole("button", { name: /settings/i }));
         const off = await screen.findByRole("switch", { name: /^Import styles from files/ });
         assert.isFalse((off as HTMLInputElement).checked);
     });
@@ -217,11 +222,32 @@ describe("import styles from files, on the real element", () => {
                     assert.equal(colorOf(session, "n1"), "#ff0000");
                 });
                 assert.isNotEmpty(fileLayers(session));
-                await screen.findByText(/The file's styles are drawn, with these differences/, {});
+                await screen.findByText(/^File styles drawn with/, {});
             } else {
                 assert.deepEqual(fileLayers(session), []);
-                assert.isNull(screen.queryByText(/The file's styles are drawn/));
+                assert.isNull(screen.queryByText(/^File styles drawn/));
             }
         });
     }
+
+    it("a Cytoscape session dropped on the start screen opens as Cytoscape drew it, with a short notice and the dock closed", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        const bytes = await (await fetch(cysUrl)).arrayBuffer();
+        dropOn(globalThis, new File([bytes], "yeast-galactose.cys"));
+        const session = await elementSession();
+        await waitFor(() => {
+            assert.equal(session.data.lastImport()?.counts.nodes, 249);
+        });
+        await session.styles.settled();
+        // Laid out where the session stores its nodes, so they are as large beside the drawing as Cytoscape draws them.
+        await waitFor(() => {
+            assert.equal(session.layout.id, "fixed");
+        });
+        // One short line; Data sources lists the differences.
+        const notice = await screen.findByText(/^File styles drawn with \d+ differences$/, {});
+        assert.isAtMost(notice.textContent.length, 60);
+        // The session's one pair of parallel edges is no reason to open the table.
+        assert.isFalse(store.get().dockOpen);
+    });
 });

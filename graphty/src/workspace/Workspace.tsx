@@ -6,7 +6,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 
 import { bootSignal } from "../bootSignal";
-import { appFeatureOn } from "../features";
 import { APP_CALLER_KEY } from "../lib/analytics";
 import { findKept, reopenOwn } from "./autosave/autosave";
 import { createRegistry, type WorkspaceRegistration } from "./commands/registry";
@@ -27,13 +26,16 @@ import { ProjectDialogs } from "./project/ProjectDialogs";
 import { notReadWords } from "./project/words";
 import { REGISTRATIONS } from "./registrations";
 import { cardPalette } from "./selection/cardPalette";
+import { addDefaultStyle } from "./settings/defaultStyle";
 import { readAuthor, readPreference, TIMELINE_STYLE } from "./settings/preferences";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import { DraftOpenDialog } from "./source-steps/DraftOpenDialog";
 import { openAgain, useDropToOpen } from "./start/open";
 import { SamplesDialog } from "./start/SamplesDialog";
 import { StartScreen } from "./start/StartScreen";
 import {
     createWorkspaceStore,
+    keepLayout,
     keepPlace,
     keptBlank,
     keptEntry,
@@ -55,6 +57,9 @@ const logger = GraphtyLogger.getLogger(["graphty", "workspace"]);
 
 /** The look a new project gives a pinned node: a thin gray ring. */
 const PINNED_LOOK = { color: "#868e96", scale: 1.3, opacity: 1 } as const;
+
+/** The look a new project gives the hovered node: a faint ring in the selection's blue. */
+const HOVERED_LOOK = { color: "#0077BB", scale: 1.3, opacity: 0.5 } as const;
 
 /** Props for Workspace. */
 interface WorkspaceProps {
@@ -170,21 +175,24 @@ export function Workspace({
                       editableBase: true,
                       runPlacement: "top" as const,
                       pinnedStyle: PINNED_LOOK,
+                      hoveredStyle: HOVERED_LOOK,
                       timelineHiddenLook: readPreference(TIMELINE_STYLE),
                   }),
             ...(author === "" || session.config.author === author ? {} : { author }),
         };
-        // With usage analytics on, the starting choices are one step marked as the app's own, so
-        // they are not counted as the reader's; off, they are written as before.
+        // The starting choices are one step marked as the app's own, so they are not counted as the reader's.
         const writeDefaults = (): Promise<unknown> =>
-            appFeatureOn("usage-analytics")
-                ? session.transaction("Starting settings", (tx) => tx.config.set(patch), {
-                      callerKey: APP_CALLER_KEY,
-                  })
-                : session.config.set(patch);
-        const defaults = starting.then(() =>
-            project?.id === startProjectId || Object.keys(patch).length === 0 ? undefined : writeDefaults(),
-        );
+            session.transaction("Starting settings", (tx) => tx.config.set(patch), {
+                callerKey: APP_CALLER_KEY,
+            });
+        // The reader's default style (Settings > General) goes into every new project before its data,
+        // except kept work coming back and a file still to be read, which adds it once it is data (openFirst).
+        const styled = project?.id !== startProjectId && opening?.restores !== true && !openingFile(store);
+        const defaults = starting
+            .then(() =>
+                project?.id === startProjectId || Object.keys(patch).length === 0 ? undefined : writeDefaults(),
+            )
+            .then(() => (styled ? addDefaultStyle(session) : undefined));
         if (opening === null) {
             // Nothing waits on the app's starting choices here; a refusal is logged, not shown.
             void defaults.catch((error: unknown) => {
@@ -202,8 +210,8 @@ export function Workspace({
         const focusLater = focusOpenedGraphLater(opening.focus);
         defaults
             .then(() => opening.load(session, host))
-            // Each load starts the project's history itself (open.ts passes the element's
-            // `history: "start"`; a project file or kept work does so on opening).
+            // Each load sets the project's history itself (open.ts: a sample's is one undo step, a
+            // file's passes the element's `history: "start"`; a project file or kept work starts it on opening).
             .then(() => {
                 bootSignal({ line: "project opened" });
                 // A project opens with the row that paints every element selected (owner,
@@ -307,8 +315,19 @@ export function Workspace({
             live = false;
         };
     }, [store, checking]);
-    // The reader's place is kept for a reload of this tab while autosave keeps the work.
-    useEffect(() => (store.get().autosave ? keepPlace(store) : undefined), [store]);
+    // The reader's place is kept for a reload of this tab while autosave keeps the work, and the
+    // panel sizes, table dock and legend switch for the next visit.
+    useEffect(() => {
+        if (!store.get().autosave) {
+            return undefined;
+        }
+        const stops = [keepPlace(store), keepLayout(store)];
+        return () => {
+            stops.forEach((stop) => {
+                stop();
+            });
+        };
+    }, [store]);
     // The entry the project's work is written to, so a reload can tell work never written.
     useEffect(() => {
         const host = element.element;
@@ -456,7 +475,7 @@ export function Workspace({
             {/* One corner for the usage data question (on whatever page a first visit lands, until it
                 is answered) and a short survey, only while usage data is shared (usage-analytics.md
                 section 4.4): stacked, so neither covers or hides the other. Where the page sends PostHog
-                nothing (the usage-analytics experiment off, or a site with no PostHog ids), the
+                nothing (a site with no PostHog ids, or off the site's own host), the
                 question alone, with no survey, in a plain wrapper that draws nothing: the card keeps
                 its place in the tree when site.json switches PostHog on, so it is not remounted and
                 keeps its answer line and focus. */}
@@ -465,6 +484,7 @@ export function Workspace({
                 {usageAnalytics ? <SurveyCard /> : null}
             </div>
             <ProjectDialogs />
+            <DraftOpenDialog />
             {/* The one status line, outside the start screen, the frame and every surface the Data
                 page hides, so it is on the page, empty, before anything is written to it and a
                 message is spoken once, politely, as it happens. Each write puts in a new text node,

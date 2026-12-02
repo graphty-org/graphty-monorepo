@@ -7,6 +7,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { loadSiteConfig, resetSiteConfig } from "../../siteConfig";
 import { freshStore } from "../../stories/freshStore";
+import { paintSettled } from "../../stories/paintSettled";
 import { fixWallClock } from "../../test/fixedWallClock";
 import { sampleTile } from "../../test/sample-tile";
 import { siteFeatures } from "../../test/siteFeatures";
@@ -74,11 +75,14 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
         return found as GraphtyElement;
     });
     const { session } = element;
-    // The app loads the sample once the project's element is up, then starts the graph's history
-    // (Workspace.tsx); that clear would cancel the switch to 2D below, so the open has to be over.
+    // The app loads the sample once the project's element is up, as one undo step that its name
+    // joins last (open.ts, issue #796); a switch to 2D before that would land inside the opening,
+    // so the open has to be over.
     await waitFor(() => {
         expect(session.data.statistics().nodeCount).toBe(77);
-        expect(session.history.pending.length + session.history.steps.length).toBe(0);
+        expect(session.history.pending.length).toBe(0);
+        expect(session.history.steps.length).toBe(1);
+        expect(session.config.name).toBe("Les Miserables");
     });
     expect(session.config.startingRows).toBe(true);
     expect(session.config.editableBase).toBe(true);
@@ -237,11 +241,14 @@ type Story = StoryObj<typeof meta>;
  * A story on a fresh store, opening on the start screen, with a Les Miserables scene loaded.
  * @param load - builds the scene: loadScene, or openScene for a story that needs only the starting rows.
  * @param play - what the reader does once the scene is built.
+ * @param repaint - whether to draw the page afresh at the end (paintSettled), for a story whose
+ *     parts arrive a frame early or late from one capture to the next.
  * @returns the story.
  */
 function storyOn<S extends BareScene>(
     load: (canvasElement: HTMLElement) => Promise<S>,
     play: (scene: S) => Promise<void>,
+    repaint = false,
 ): Story {
     return {
         ...freshStore(),
@@ -253,6 +260,12 @@ function storyOn<S extends BareScene>(
                 expect(canvasElement.ownerDocument.querySelector("[data-node-picture-pending]")).toBeNull();
             });
             await scene.element.waitForStableFrame();
+            if (repaint) {
+                // The status bar's WebGPU chip is one of the parts that arrive late.
+                await page().findByTestId("webgpu-chip");
+                await paintSettled();
+                await scene.element.waitForStableFrame();
+            }
         },
     };
 }
@@ -366,6 +379,9 @@ async function openLeidenFolder(): Promise<HTMLElement> {
     const settings = page().queryByRole("button", { name: /^Settings for Leiden/ });
     if (settings !== null) {
         await userEvent.click(settings);
+        // Seed is an advanced option: it sits in the group the settings pop-over's "..." opens beside it.
+        const panel = await page().findByRole("dialog", { name: /^Leiden/ });
+        await userEvent.click(within(panel).getByRole("button", { name: "More settings" }));
     }
     const seed = await page().findByRole("textbox", { name: /^(Random seed|Seed)(,|$)/ });
     if (settings !== null) {
@@ -375,14 +391,11 @@ async function openLeidenFolder(): Promise<HTMLElement> {
             expect(seed.closest("[data-popout-id]")?.contains(document.activeElement)).toBe(true);
         });
     }
-    // A number box applies what is typed only on Enter, Tab or blur, and Escape takes typing back:
-    // Enter commits 42 first, or the Escape below would discard it and Leiden would run unseeded.
+    // A number box applies what is typed only on Enter, Tab or blur: Enter commits 42 before Run,
+    // or Leiden would run unseeded.
     await userEvent.type(seed, "42{Enter}");
     expect(seed).toHaveValue("42");
-    if (settings !== null) {
-        // Escape closes only the settings popover; Analyze stays open on Leiden.
-        await userEvent.keyboard("{Escape}");
-    }
+    // Run is on Analyze, beside the settings pop-overs, which close with it.
     await userEvent.click(await page().findByRole("button", { name: /^Run\b/ }));
     // The run must carry the seed, or every capture draws its own groups.
     const element = document.querySelector("graphty-element");
@@ -448,13 +461,17 @@ export const BulkVaryByData: Story = bareSceneStory(async () => {
 });
 
 /** Fill from each layer on Leiden's folder: the pill opens the binding popover with Layer as its source, Leiden's group rows with one row per layer in list order, each starting on its layer's own color, before it closes and writes. */
-export const BulkVaryByLayer: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
-    const fill = await fillRow(tab);
-    await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
-    const popover = await page().findByRole("dialog", { name: "Color from each layer" });
-    await within(popover).findByRole("grid", { name: "Layer groups" });
-});
+export const BulkVaryByLayer: Story = storyOn(
+    openScene,
+    async () => {
+        const tab = await openLeidenFolder();
+        const fill = await fillRow(tab);
+        await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
+        const popover = await page().findByRole("dialog", { name: "Color from each layer" });
+        await within(popover).findByRole("grid", { name: "Layer groups" });
+    },
+    true,
+);
 
 /** "+" > Layer: a real "Layer 1" on nodes and edges, its name ready to type, writing nothing yet. */
 export const NewLayer: Story = sceneStory(async () => {
@@ -1028,12 +1045,14 @@ async function loadFootball(canvasElement: HTMLElement): Promise<GraphtyElement>
         expect(found).not.toBeNull();
         return found as GraphtyElement;
     });
-    // The open is finished when the workspace has started the graph's history (Workspace.tsx clears
-    // it once the sample is read): before that, the clear would cancel the switch to 2D below.
+    // The open is finished when the sample's one undo step holds the project's name too (open.ts
+    // names it last, issue #796): before that, the switch to 2D below would land inside the opening.
     await waitFor(() => {
         const { history } = element.session;
         expect(element.session.data.statistics().nodeCount).toBe(115);
-        expect(history.pending.length + history.steps.length).toBe(0);
+        expect(history.pending.length).toBe(0);
+        expect(history.steps.length).toBe(1);
+        expect(element.session.config.name).toBe("College football");
     });
     await element.session.layout.setDimension("2d");
     await element.session.layout.set("circular");

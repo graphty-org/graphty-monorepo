@@ -1,5 +1,6 @@
-import { type GraphSession, isGraphtyError, type NodeId } from "@graphty/graphty-element/session";
+import { type GraphSession, isGraphtyError, isGraphtyErrorCode, type NodeId } from "@graphty/graphty-element/session";
 
+import { count } from "../../lib/analytics";
 import { type CommandContext, defineRegistration, type PaletteRow } from "../commands/registry";
 import { openFilterDraft, PLUS } from "../data-place/filterCards";
 import { neighborhoodKey } from "../inspector/inspected";
@@ -91,9 +92,11 @@ function enterImmersive(mode: "vr" | "ar"): {
             try {
                 await session?.execute({ op: "view.immersive", mode });
             } catch (error) {
+                const code = isGraphtyError(error) ? error.code : undefined;
+                count("xr_entered", { mode, outcome: "failed", code: isGraphtyErrorCode(code) ? code : "other" });
                 workspace.set({
                     notice: {
-                        message: xrEntryFailureWords(mode, isGraphtyError(error) ? error.code : undefined),
+                        message: xrEntryFailureWords(mode, code),
                         error: true,
                     },
                 });
@@ -141,6 +144,19 @@ export function savedViewReason(ctx: CommandContext, name: string): string | nul
         nothingDrawn(session) ??
         viewProblemWords(element?.viewProblem(name, { saved: true }) ?? null, isFixedCamera(name, element))
     );
+}
+
+/**
+ * Whether graphty-element refuses a saved camera only because of the drawing mode (a 3D camera in
+ * 2D): its `viewProblem` is `E_UNSUPPORTED` with reason "mode". Such a camera is not listed in this
+ * mode (design/ui/input-rules.md: options for one view only are hidden in the other).
+ * @param element - the element, or null.
+ * @param name - the saved camera.
+ * @returns true when the mode alone refuses it.
+ */
+export function refusedInThisMode(element: CommandContext["element"], name: string): boolean {
+    const problem = element?.viewProblem(name, { saved: true }) ?? null;
+    return problem?.code === "E_UNSUPPORTED" && problem.params.reason === "mode";
 }
 
 /**
@@ -194,7 +210,7 @@ function tourRows(ctx: CommandContext): PaletteRow[] {
 }
 
 /**
- * The Toolbar package's commands (tier1-design.md 2.3): the Camera and Mode menus and what they
+ * The Toolbar package's commands (tier1-design.md 2.3): the Camera menu, the Mode pop-over and what they
  * hold, the legend switch, Quick actions, and Neighborhood for the selection.
  *
  * The camera moves (Fit, Fit selection, zoom) are view state, so they go

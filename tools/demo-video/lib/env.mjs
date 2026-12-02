@@ -21,15 +21,8 @@ const common = spawnSync("git", ["-C", TOOL, "rev-parse", "--path-format=absolut
 export const MAIN = dirname(common.stdout.trim());
 export const OUT = process.env.DEMO_VIDEO_OUT || join(MAIN, "tmp/demo-video");
 export const FFMPEG = process.env.DEMO_FFMPEG || join(OUT, "bin/ffmpeg");
-/**
- * The built app the clips film: DEMO_DIST, else round2.json's `dist` (the recording build, relative
- * to the main checkout), else this checkout's graphty/dist.
- */
-export const DIST = process.env.DEMO_DIST || roundDist() || join(REPO, "graphty/dist");
-function roundDist() {
-    const cfg = join(TOOL, "round2.json");
-    return existsSync(cfg) ? resolve(MAIN, JSON.parse(readFileSync(cfg, "utf8")).dist) : null;
-}
+/** The built app the clips film: DEMO_DIST, else this checkout's graphty/dist. */
+export const DIST = process.env.DEMO_DIST || join(REPO, "graphty/dist");
 export const GATE = join(REPO, "design/ui/studio/tool/with-browser.sh");
 export const W = 1920;
 export const H = 1080;

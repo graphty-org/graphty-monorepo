@@ -7,7 +7,7 @@ import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
 import { firstSight } from "../input/first-sight";
 import { type CameraGestureKind, type GestureEndHooks, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
-import { TwoDCameraController, TwoDCameraControlsConfigType } from "./TwoDCameraController";
+import { nominalFrames, TwoDCameraController, TwoDCameraControlsConfigType } from "./TwoDCameraController";
 
 interface GestureSession {
     panX: number;
@@ -32,8 +32,6 @@ interface GestureSession {
 export class InputController implements GestureEndHooks {
     /** Told once when a reader's camera gesture ends; see `camera:gesture-end`. */
     public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
-    /** Asks the render loop for one more frame; see {@link WheelRun}. */
-    public requestFrame: (() => void) | null = null;
     /** What the drag or touch gesture under way has done, once it moved the camera. */
     private dragKind: CameraGestureKind | null = null;
     /** What the camera keys have been doing, until the camera's inertia comes to rest. */
@@ -118,13 +116,20 @@ export class InputController implements GestureEndHooks {
         let isPanning = false;
         let lastX = 0;
         let lastY = 0;
+        // Each finger on the canvas and where it last was. One finger pans from here: pointer events
+        // arrive inside the browser's touch slop (about 15 px), where touch events do not. Each finger
+        // is measured from its own last position, never another's (issue #9523).
+        const fingers = new Map<number, { x: number; y: number }>();
 
         this.pointerObserverHandle = this.cam.scene.onPointerObservable.add((pi) => {
             const e = pi.event as PointerEvent;
 
             switch (pi.type) {
                 case PointerEventTypes.POINTERDOWN:
-                    isPanning = true;
+                    isPanning = e.pointerType !== "touch";
+                    if (!isPanning) {
+                        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                    }
                     this.dragKind = null;
                     lastX = e.clientX;
                     lastY = e.clientY;
@@ -133,35 +138,34 @@ export class InputController implements GestureEndHooks {
 
                 case PointerEventTypes.POINTERUP:
                     isPanning = false;
+                    fingers.delete(e.pointerId);
                     this.endDrag();
                     break;
 
-                case PointerEventTypes.POINTERMOVE:
-                    if (isPanning && e.buttons === 1) {
-                        const orthoRight = this.cam.camera.orthoRight ?? 1;
-                        const orthoLeft = this.cam.camera.orthoLeft ?? 1;
-                        const orthoTop = this.cam.camera.orthoTop ?? 1;
-                        const orthoBottom = this.cam.camera.orthoBottom ?? 1;
-                        const scaleX =
-                            (orthoRight - orthoLeft) /
-                            (this.cam.engine.getRenderWidth() * this.cam.engine.getHardwareScalingLevel());
-                        const scaleY =
-                            (orthoTop - orthoBottom) /
-                            (this.cam.engine.getRenderHeight() * this.cam.engine.getHardwareScalingLevel());
-
-                        const dx = e.clientX - lastX;
-                        const dy = e.clientY - lastY;
-                        if (dx !== 0 || dy !== 0) {
-                            this.dragKind ??= "pan";
+                case PointerEventTypes.POINTERMOVE: {
+                    // The button came up where the canvas never heard it (outside the window): the
+                    // drag is over, as its release would have ended it.
+                    if (isPanning && e.pointerType === "mouse" && e.buttons === 0) {
+                        isPanning = false;
+                        this.endDrag();
+                    }
+                    const finger = fingers.get(e.pointerId);
+                    if (finger) {
+                        // Two or more fingers are the gesture recognizer's (setupTouch).
+                        if (fingers.size === 1) {
+                            this.panByPixels(e.clientX - finger.x, e.clientY - finger.y, this.config.touchPanScale);
                         }
 
-                        this.cam.pan(-dx * scaleX * this.config.mousePanScale, dy * scaleY * this.config.mousePanScale);
-
+                        finger.x = e.clientX;
+                        finger.y = e.clientY;
+                    } else if (isPanning && e.buttons === 1) {
+                        this.panByPixels(e.clientX - lastX, e.clientY - lastY, this.config.mousePanScale);
                         lastX = e.clientX;
                         lastY = e.clientY;
                     }
 
                     break;
+                }
 
                 default:
                     break;
@@ -190,8 +194,32 @@ export class InputController implements GestureEndHooks {
         }, PointerEventTypes.POINTERWHEEL);
     }
 
+    /**
+     * Pan the view by a pointer's move on screen, so the drawing follows it.
+     * @param dx - The move across, in CSS pixels.
+     * @param dy - The move down, in CSS pixels.
+     * @param panScale - The configured pan scale for the device.
+     */
+    private panByPixels(dx: number, dy: number, panScale: number): void {
+        const orthoRight = this.cam.camera.orthoRight ?? 1;
+        const orthoLeft = this.cam.camera.orthoLeft ?? 1;
+        const orthoTop = this.cam.camera.orthoTop ?? 1;
+        const orthoBottom = this.cam.camera.orthoBottom ?? 1;
+        const scaleX =
+            (orthoRight - orthoLeft) / (this.cam.engine.getRenderWidth() * this.cam.engine.getHardwareScalingLevel());
+        const scaleY =
+            (orthoTop - orthoBottom) / (this.cam.engine.getRenderHeight() * this.cam.engine.getHardwareScalingLevel());
+        if (dx !== 0 || dy !== 0) {
+            this.dragKind ??= "pan";
+        }
+
+        this.cam.pan(-dx * scaleX * panScale, dy * scaleY * panScale);
+    }
+
     private setupTouch(): void {
-        this.hammer = new Hammer.Manager(this.canvas);
+        // Touch events only: the mouse, the pen and a single finger are setupMouse's. A touch event
+        // carries every finger at once, where pointer events would bring each finger's move on its own.
+        this.hammer = new Hammer.Manager(this.canvas, { inputClass: Hammer.TouchInput });
         const pan = new Hammer.Pan({ threshold: 0, pointers: 0 });
         const pinch = new Hammer.Pinch();
         const rotate = new Hammer.Rotate();
@@ -200,26 +228,36 @@ export class InputController implements GestureEndHooks {
         this.hammer.get("pinch").recognizeWith(this.hammer.get("rotate"));
         this.hammer.get("pan").requireFailure(this.hammer.get("pinch"));
 
-        this.hammer.on("panstart pinchstart rotatestart", (ev) => {
-            this.gestureSession = {
-                panX: ev.center.x,
-                panY: ev.center.y,
-                panStartX: this.cam.camera.position.x,
-                panStartY: this.cam.camera.position.y,
-                ortho: {
-                    left: this.cam.camera.orthoLeft ?? 1,
-                    right: this.cam.camera.orthoRight ?? 1,
-                    top: this.cam.camera.orthoTop ?? 1,
-                    bottom: this.cam.camera.orthoBottom ?? 1,
-                },
-                scale: ev.scale || 1,
-                rotation: this.cam.camera.rotation.z,
-                startRotDeg: ev.rotation || 0,
-            };
+        // Hammer's delta, scale and rotation run from the moment the fingers landed, or last
+        // changed in number: the camera at that moment is where the gesture is measured from, so
+        // the result does not depend on which recognizer won or when it started (issue #9523).
+        let fingers = 0;
+        this.hammer.on("hammer.input", (ev) => {
+            if (ev.pointers.length !== fingers || ev.isFirst) {
+                fingers = ev.pointers.length;
+                this.gestureSession = {
+                    panX: ev.deltaX,
+                    panY: ev.deltaY,
+                    panStartX: this.cam.camera.position.x,
+                    panStartY: this.cam.camera.position.y,
+                    ortho: {
+                        left: this.cam.camera.orthoLeft ?? 1,
+                        right: this.cam.camera.orthoRight ?? 1,
+                        top: this.cam.camera.orthoTop ?? 1,
+                        bottom: this.cam.camera.orthoBottom ?? 1,
+                    },
+                    scale: ev.scale || 1,
+                    rotation: this.cam.camera.rotation.z,
+                    startRotDeg: ev.rotation || 0,
+                };
+            }
         });
 
-        this.hammer.on("panmove pinchmove rotatemove", (ev) => {
-            if (!this.gestureSession) {
+        // Not the end: a lifted finger leaves the others listed in another order, which Hammer reads
+        // as a turn.
+        this.hammer.on("panstart panmove pinchstart pinchmove rotatestart rotatemove", (ev) => {
+            // One finger is setupMouse's pan, which moves inside the browser's touch slop.
+            if (!this.gestureSession || ev.pointers.length < 2) {
                 return;
             }
 
@@ -234,8 +272,8 @@ export class InputController implements GestureEndHooks {
                 (orthoTop - orthoBottom) /
                 (this.cam.engine.getRenderHeight() * this.cam.engine.getHardwareScalingLevel());
 
-            const dx = ev.center.x - this.gestureSession.panX;
-            const dy = ev.center.y - this.gestureSession.panY;
+            const dx = ev.deltaX - this.gestureSession.panX;
+            const dy = ev.deltaY - this.gestureSession.panY;
 
             this.cam.panFrom(
                 this.gestureSession.panStartX,
@@ -258,14 +296,15 @@ export class InputController implements GestureEndHooks {
             this.cam.camera.orthoBottom = this.gestureSession.ortho.bottom / pinch;
 
             // Hammer's rotation is clockwise on screen, and a larger roll turns the drawing
-            // clockwise: the drawing turns with the fingers.
-            const rotRad = ((ev.rotation - this.gestureSession.startRotDeg) * Math.PI) / 180;
+            // clockwise: the drawing turns with the fingers. Hammer gives the angle unwrapped
+            // (360 when the second finger lands), so the turn is taken the short way round.
+            const turnDeg = ev.rotation - this.gestureSession.startRotDeg;
+            const rotRad = ((((turnDeg % 360) + 540) % 360) - 180) * (Math.PI / 180);
             this.cam.camera.rotation.z = this.gestureSession.rotation + rotRad;
             this.cam.onReaderMove?.();
         });
 
-        this.hammer.on("panend pinchend rotateend", () => {
-            this.gestureSession = null;
+        this.hammer.on("panend pinchend rotateend pancancel pinchcancel rotatecancel", () => {
             this.endDrag();
         });
     }
@@ -336,8 +375,9 @@ export class InputController implements GestureEndHooks {
     /**
      * Applies keyboard input to camera velocity for inertia-based movement.
      * Processes WASD and arrow key presses.
+     * @param frames - How many nominal 60 Hz frames this pass stands for; see `nominalFrames`.
      */
-    public applyKeyboardInertia(): void {
+    public applyKeyboardInertia(frames = 1): void {
         if (!this.enabled) {
             return;
         }
@@ -349,23 +389,26 @@ export class InputController implements GestureEndHooks {
         // The velocity is damped every frame, so a held key settles at push / (1 - damping).
         // Scaling the push by (1 - damping) makes a held key zoom and turn by the configured
         // amount per frame, rather than many times it.
-        const zoomPush = c.zoomFactorPerFrame * (1 - c.zoomDamping);
-        const rotatePush = c.rotateSpeedPerFrame * (1 - c.rotateDamping);
+        // The pan push is a share of the view, so a held key crosses the view in the same time at any
+        // zoom: in world units it would crawl across a large graph's wide view.
+        const panPush = c.panAcceleration * this.cam.halfWidth * frames;
+        const zoomPush = c.zoomFactorPerFrame * (1 - c.zoomDamping) * frames;
+        const rotatePush = c.rotateSpeedPerFrame * (1 - c.rotateDamping) * frames;
 
         if (on("pan-up")) {
-            v.y += c.panAcceleration;
+            v.y += panPush;
         }
 
         if (on("pan-down")) {
-            v.y -= c.panAcceleration;
+            v.y -= panPush;
         }
 
         if (on("pan-left")) {
-            v.x -= c.panAcceleration;
+            v.x -= panPush;
         }
 
         if (on("pan-right")) {
-            v.x += c.panAcceleration;
+            v.x += panPush;
         }
 
         if (on("zoom-in")) {
@@ -411,10 +454,13 @@ export class InputController implements GestureEndHooks {
     /**
      * Updates camera based on keyboard input and applies inertia.
      * Should be called each frame in the render loop.
+     * @param frameMs - The frame's time, so the camera moves and coasts for the same time however
+     *   fast frames are drawn; 0 (a hand-pumped pass) counts as one nominal 60 Hz frame.
      */
-    public update(): void {
-        this.applyKeyboardInertia();
-        this.cam.applyInertia();
+    public update(frameMs = 0): void {
+        const frames = nominalFrames(frameMs);
+        this.applyKeyboardInertia(frames);
+        this.cam.applyInertia(frames);
         if (!this.enabled) {
             return;
         }
@@ -428,7 +474,7 @@ export class InputController implements GestureEndHooks {
             this.onGestureEnd?.(kind);
         }
 
-        if (this.wheelRun.frame(this.requestFrame)) {
+        if (this.wheelRun.frame()) {
             this.onGestureEnd?.("zoom");
         }
     }

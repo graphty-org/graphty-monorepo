@@ -3,16 +3,18 @@ import "./canvas.css";
 import type { BasemapStatusEvent, LayoutWarningEvent } from "@graphty/graphty-element";
 import type { GraphSession, LegendBlock, ProgressChange, RunStatus } from "@graphty/graphty-element/session";
 import { Button, Tooltip } from "@mantine/core";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { APP_GLOBE_SOURCE } from "../../constants/globe";
 import { groupsAnnouncement, pathAnnouncement, topAnnouncement } from "../analyze/words";
 import { GLYPHS } from "../glyphs";
 import { runFailureWords, selectedNameWords } from "../inspector/words";
 import { layoutWarningWords } from "../layout/refusalWords";
+import { RenderCount } from "../renderCount";
 import { runName } from "../runWords";
 import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { LegendCard } from "./LegendCard";
+import { legendSections } from "./legendSections";
 import { dataBlocks, isEffectBlock, keyBlocks } from "./legendWords";
 import { runNotice } from "./runNotice";
 import { StateCard } from "./StateCard";
@@ -53,9 +55,15 @@ const NOTHING: CanvasReading = { blocks: [], nodeCount: 0, edgeCount: 0, totalNo
 function useCanvasReading(session: GraphSession | null, paused: boolean): CanvasReading {
     const { store } = useWorkspace();
     const [reading, setReading] = useState<CanvasReading>(NOTHING);
+    // Whether the graph was read with nodes and a key in it: the pause below skips only the
+    // re-reads after such a reading. A workspace a reload brought back open (issue #9655) opens
+    // before the work is in, so the canvas reads until it is there rather than calling the graph
+    // empty or keyless, then pauses as it would under any open workspace.
+    const readOpen = useRef(false);
 
     useEffect(() => {
         if (session === null) {
+            readOpen.current = false;
             setReading(NOTHING);
             store.set({ keyHasEntries: false });
             return undefined;
@@ -63,26 +71,47 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
         let load: ProgressChange | null = null;
         // A run that ends after the session changed must not post a notice for the old session.
         let live = true;
+        // What the last read gave, so a read that gives the same draws nothing again: a style
+        // update the key does not show (an animation's, once a frame) redrew the card (#9423).
+        let last: string | null = null;
         const read = (): void => {
             // While the selection workspace draws its own key the canvas key is not drawn: it is
             // read again when the workspace closes, not on every edit (ws-polish 2).
-            if (paused) {
+            if (paused && readOpen.current) {
                 return;
             }
             const { nodeCount, edgeCount } = session.data.statistics();
             const totalNodes = session.data.statistics({ scope: "all" }).nodeCount;
             const blocks = keyBlocks(dataBlocks(session));
-            setReading({ blocks, nodeCount, edgeCount, totalNodes, load });
+            readOpen.current ||= nodeCount > 0 && blocks.length > 0;
             // An effect is listed in a key that shows, and never opens it: a style write of an
-            // effect is no reason for the key to appear.
-            const keyHasEntries = blocks.some((block) => !isEffectBlock(block));
+            // effect is no reason for the key to appear. Nor is a file's own drawing, the layers its
+            // styles made: the reader opens its key with Legend. Read before the same-reading check:
+            // the load's report arrives after the blocks it keys.
+            const fileLayers = new Set(session.data.lastImport()?.styles?.layers ?? []);
+            const keyHasEntries = blocks.some((block) => !isEffectBlock(block) && !fileLayers.has(block.layerId));
             if (store.get().keyHasEntries !== keyHasEntries) {
                 store.set({ keyHasEntries });
             }
+            // The card names and groups each block from the session (a layer's or a run's name, a
+            // run's folder), so its sections are part of what it draws: a rename changes no block.
+            const key = JSON.stringify([
+                blocks,
+                legendSections(session, blocks),
+                nodeCount,
+                edgeCount,
+                totalNodes,
+                load,
+            ]);
+            if (key === last) {
+                return;
+            }
+            last = key;
+            setReading({ blocks, nodeCount, edgeCount, totalNodes, load });
         };
         read();
         const offs = [
-            ...REDRAW_EVENTS.map((event) => session.on(event, read)),
+            ...REDRAW_EVENTS.map((event) => session.on(event, read, { afterFrame: true })),
             session.on("selection:changed", () => {
                 const { nodes, edges } = session.selection;
                 // While a selection editor is open its own count is what is said, never this one.
@@ -95,6 +124,15 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             session.on("progress:changed", (change) => {
                 if (change.task === "load") {
                     load = change.phase === "end" ? null : change;
+                    if (change.phase !== "end" && last !== null) {
+                        // Mid-load only the progress moves; the key is read again when the load ends,
+                        // rather than reading every attribute column once per chunk.
+                        const progress = load;
+                        setReading((was) => ({ ...was, load: progress }));
+                        // What is shown is no longer the last full read, so the read at the end sets it again.
+                        last = "";
+                        return;
+                    }
                     read();
                     // A load from the Data page is announced by the page, once it has named the
                     // graph and the place is showing again.
@@ -140,7 +178,7 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
                     if (groups !== null) {
                         store.set({ announcement: groups });
                     }
-                    const notice = runNotice(session, change.run.id);
+                    const notice = runNotice(session, change.run.id, name);
                     if (notice !== null) {
                         store.set({ notice });
                     }
@@ -339,6 +377,7 @@ export function CanvasOverlays(): React.JSX.Element | null {
     // The selection workspace draws its preview key at its own preview's corner (spec 3.0).
     const workspaceOpen = useWorkspaceState((state) => state.selectionWorkspace !== null);
     const legendAsked = useWorkspaceState((state) => state.legendAsked);
+    const keyHasEntries = useWorkspaceState((state) => state.keyHasEntries);
     // The empty card's doors: the Sources "+" doors a first source most often comes through.
     const doors = [useCommand("data.add-file"), useCommand("data.samples")].filter((door) => door !== null);
     // When filters hide every node the way back is the filters, never loading other data.
@@ -350,8 +389,8 @@ export function CanvasOverlays(): React.JSX.Element | null {
     if (session === null) {
         return null;
     }
-    // Effects alone do not show the key: the reader asks for it (Legend), or another row keys.
-    const keyed = blocks.some((block) => !isEffectBlock(block));
+    // Effects and a file's own drawing alone do not show the key: the reader asks for it (Legend), or another row keys.
+    const keyed = keyHasEntries;
 
     let card: React.ReactNode = null;
     if (load !== null) {
@@ -395,13 +434,15 @@ export function CanvasOverlays(): React.JSX.Element | null {
     }
 
     return (
-        <>
-            {/* Asked for over nothing, the card says nothing is styled yet. */}
-            {/* While a selection is picked, the selection workspace draws its own key at its preview. */}
-            {legendShown && !workspaceOpen && (keyed || legendAsked) ? (
-                <LegendCard blocks={blocks} session={session} />
-            ) : null}
-            {card === null ? null : <div className="ws-state-card-slot">{card}</div>}
-        </>
+        <RenderCount id="canvas-overlays">
+            <>
+                {/* Asked for over nothing, the card says nothing is styled yet. */}
+                {/* While a selection is picked, the selection workspace draws its own key at its preview. */}
+                {legendShown && !workspaceOpen && (keyed || legendAsked) ? (
+                    <LegendCard blocks={blocks} session={session} />
+                ) : null}
+                {card === null ? null : <div className="ws-state-card-slot">{card}</div>}
+            </>
+        </RenderCount>
     );
 }

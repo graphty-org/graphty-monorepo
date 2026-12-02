@@ -13,11 +13,16 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import POSTER from "../../../../../design/ui/studio/tool/files/lesmis-poster.graphty.json?raw";
+import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";
+import { chooseIn, openGroup } from "./pageGroups";
+
+// A second source opens the join screen only with sources and steps off: on, it is staged.
+withoutFeatures(["source-steps"]);
 
 declare module "vitest/browser" {
     interface BrowserCommands {
@@ -39,9 +44,6 @@ const PEOPLE = "id,name,team\na,Ann,red\nb,Bo,blue\nc,Cy,red\n";
 const TIES = "source,target,weight\na,b,2\nb,c,5\nc,z,1\n";
 /** Three edges name `y` or `z`, neither of which the node file holds. */
 const TIES_SEVERAL_UNMATCHED = "source,target,weight\na,b,2\nc,z,1\nz,a,4\nb,y,3\n";
-/** What Higher means says before the reader chooses. */
-const UNSET_HINT =
-    "Choose what a higher weight means. Until you do, a path counts every edge as one step, and PageRank and communities read a higher weight as closer.";
 /** Twelve people, two of them with names longer than the grid's default column. */
 const STAFF = [
     "id,name,team",
@@ -97,8 +99,8 @@ async function elementSession(): Promise<GraphSession> {
  * @param option - the option's words.
  */
 async function pick(label: string, option: string): Promise<void> {
-    await userEvent.click(screen.getByRole("combobox", { name: label }));
-    await userEvent.click(await screen.findByRole("option", { name: option }));
+    await userEvent.click(page.getByRole("combobox", { name: label, exact: true }));
+    await userEvent.click(page.getByRole("option", { name: option, exact: true }));
 }
 
 /**
@@ -124,51 +126,6 @@ async function chooseFiles(...files: File[]): Promise<void> {
  */
 function loadButton(): HTMLElement {
     return screen.getByRole("button", { name: "Load" });
-}
-
-/**
- * The relative luminance of a computed `rgb()` / `rgba()` color (WCAG 2.x).
- * @param color - the computed color.
- * @returns its channels (0-255) and alpha.
- */
-function channels(color: string): [number, number, number, number] {
-    const [r = 0, g = 0, b = 0, a = 1] = (color.match(/[\d.]+/g) ?? []).map(Number);
-    return [r, g, b, a];
-}
-
-/**
- * The relative luminance of three 0-255 channels.
- * @param rgb - the channels.
- * @returns the luminance.
- */
-function luminance(rgb: number[]): number {
-    const [r = 0, g = 0, b = 0] = rgb.map((c) => {
-        const s = c / 255;
-        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/**
- * The contrast of an element's text against the first opaque background behind it.
- * @param element - the text's element.
- * @returns the ratio, such as 4.5.
- */
-function contrastOnPage(element: HTMLElement): number {
-    let surface: HTMLElement | null = element;
-    let back = channels("rgb(255, 255, 255)");
-    while (surface !== null) {
-        const found = channels(getComputedStyle(surface).backgroundColor);
-        if (found[3] === 1) {
-            back = found;
-            break;
-        }
-        surface = surface.parentElement;
-    }
-    const [r, g, b, a] = channels(getComputedStyle(element).color);
-    const text = [r * a + back[0] * (1 - a), g * a + back[1] * (1 - a), b * a + back[2] * (1 - a)];
-    const [hi, lo] = [luminance(text), luminance(back)].sort((x, y) => y - x);
-    return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 }
 
 /**
@@ -243,7 +200,9 @@ describe("the Data page on the real element", () => {
         const report = screen.getByRole("region", { name: "Match report" });
         assert.include(report.textContent, "1 edge row names a node missing from the node rows.");
 
-        await userEvent.click(within(report).getByRole("button", { name: "Show the 1 unmatched row" }));
+        await userEvent.click(
+            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+        );
         const sentence = await screen.findByText("1 unmatched row: z has no node row");
         assert.equal(getComputedStyle(sentence).fontSize, "11px", "the unmatched sentence at the body size");
         const grid = screen.getByRole("grid", { name: "Rows of ties.csv" });
@@ -252,7 +211,7 @@ describe("the Data page on the real element", () => {
         assert.deepEqual(marked, ["z (no node row)"]);
         assert.isNotNull(within(grid).getByText("c"));
 
-        await userEvent.click(within(report).getByText("Add"));
+        await userEvent.click(page.elementLocator(report).getByText("Add", { exact: true }));
         await waitFor(() => {
             assert.equal(screen.getByTestId("model-strip").textContent, "people and ties: 4 nodes, 3 edges");
         });
@@ -290,15 +249,17 @@ describe("the Data page on the real element", () => {
             within(report).getByRole("radiogroup", { name: "Unmatched ends" }).getBoundingClientRect().left -
             report.getBoundingClientRect().left;
         const before = choice();
-        await userEvent.click(within(report).getByRole("button", { name: "Show the 1 unmatched row" }));
+        await userEvent.click(
+            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+        );
         await screen.findByText("1 unmatched row: z has no node row");
         assert.isNull(within(report).queryByRole("button", { name: /Show the 1 unmatched row/ }));
         assert.equal(choice(), before, "Add | Leave out does not move when the link goes");
-        await userEvent.click(screen.getByRole("button", { name: "Show all rows" }));
+        await userEvent.click(page.getByRole("button", { name: "Show all rows", exact: true }));
         await within(report).findByRole("button", { name: "Show the 1 unmatched row" });
 
         // Added, nothing is left out: the check is green again.
-        await userEvent.click(within(report).getByText("Add"));
+        await userEvent.click(page.elementLocator(report).getByText("Add", { exact: true }));
         await waitFor(() => {
             assert.lengthOf(within(tables).getAllByLabelText("Ready"), 2);
         });
@@ -316,11 +277,11 @@ describe("the Data page on the real element", () => {
         ]) {
             const words = within(report).getByText(option);
             assert.equal(getComputedStyle(words).fontSize, "11px", `${option} at the body size`);
-            await userEvent.hover(words);
+            await userEvent.hover(page.elementLocator(report).getByText(option, { exact: true }));
             // The theme opens a tooltip after a one-second rest.
             const tip = await screen.findByText(hint, {});
             assert.isNotNull(tip.closest('[role="tooltip"]'));
-            await userEvent.unhover(words);
+            await userEvent.unhover(page.elementLocator(report).getByText(option, { exact: true }));
             await waitFor(() => {
                 assert.isNull(screen.queryByText(hint));
             });
@@ -389,7 +350,7 @@ describe("the Data page on the real element", () => {
         });
         await openFromEmptyApp();
         const field = screen.getByRole("textbox", { name: "URL" });
-        await userEvent.type(field, url);
+        await userEvent.type(page.getByRole("textbox", { name: "URL", exact: true }), url);
         await userEvent.tab();
 
         const bar = await screen.findByRole("progressbar");
@@ -425,12 +386,12 @@ describe("the Data page on the real element", () => {
         await openFromEmptyApp();
         await chooseFiles(new File([GML], "les-miserables.gml"));
         await screen.findByText("les-miserables: 3 nodes, 2 edges", {});
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "From a URL..." }));
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "From a URL...", exact: true }));
         const close = await screen.findByRole("button", { name: "Close From a URL" });
         const panel = close.closest<HTMLElement>("[role=dialog], section, div[data-popout]") ?? document.body;
         const field = within(panel).getByRole("textbox");
-        await userEvent.type(field, url);
+        await userEvent.type(page.elementLocator(panel).getByRole("textbox"), url);
         await userEvent.tab();
 
         const bar = await within(panel).findByRole("progressbar");
@@ -494,11 +455,7 @@ describe("the Data page on the real element", () => {
         const line = await screen.findByText("Weight: trips");
         assert.equal(roles.getBoundingClientRect().top, before, "the roles stay where they were");
         assert.isAtLeast(line.getBoundingClientRect().top, roles.getBoundingClientRect().bottom);
-        assert.isAtLeast(
-            screen.getByText("Higher means").getBoundingClientRect().top,
-            roles.getBoundingClientRect().bottom,
-        );
-        await pick("Direction", "Directed");
+        await chooseIn("Load options", "Direction", "Directed");
         await userEvent.click(loadButton());
         await waitFor(() => {
             assert.equal(session.data.lastImport()?.counts.edges, 3);
@@ -514,8 +471,7 @@ describe("the Data page on the real element", () => {
             assert.equal(screen.getByTestId("model-strip").textContent, "ties: 3 nodes, 2 edges");
         });
 
-        await userEvent.click(screen.getByRole("button", { name: /^File settings/ }));
-        await pick("Separator", "Tab");
+        await chooseIn("File settings", "Separator", "Tab");
         // Read again with tabs, the file is one column.
         await screen.findByRole("combobox", { name: "Role of source;target" });
     });
@@ -540,9 +496,9 @@ describe("the Data page on the real element", () => {
         });
         // The source's row opens it in the inspector, whose "..." holds Edit source....
         const row = await screen.findByRole("listitem", { name: "ties.csv" });
-        await userEvent.click(within(row).getAllByRole("button")[0]);
-        await userEvent.click(await screen.findByRole("button", { name: "Source actions" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Edit source..." }));
+        await userEvent.click(page.elementLocator(row).getByRole("button").nth(0));
+        await userEvent.click(page.getByRole("button", { name: "Source actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Edit source...", exact: true }));
         await screen.findByRole("heading", { name: "Replace: ties.csv" });
         await waitFor(() => {
             assert.equal(
@@ -552,7 +508,7 @@ describe("the Data page on the real element", () => {
             );
         });
         // A replace says so on its button, as its title does.
-        await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+        await userEvent.click(page.getByRole("button", { name: "Replace", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().page, "panels");
         });
@@ -584,9 +540,9 @@ describe("the Data page on the real element", () => {
         assert.lengthOf(session.data.sources(), 2);
 
         const row = await screen.findByRole("listitem", { name: "ties.csv" });
-        await userEvent.click(within(row).getAllByRole("button")[0]);
-        await userEvent.click(await screen.findByRole("button", { name: "Source actions" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Edit source..." }));
+        await userEvent.click(page.elementLocator(row).getByRole("button").nth(0));
+        await userEvent.click(page.getByRole("button", { name: "Source actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Edit source...", exact: true }));
         await screen.findByRole("heading", { name: "Replace: ties.csv" });
         await waitFor(() => {
             assert.equal(
@@ -595,7 +551,7 @@ describe("the Data page on the real element", () => {
                 "the role the load was read with comes back",
             );
         });
-        await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+        await userEvent.click(page.getByRole("button", { name: "Replace", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().page, "panels");
         });
@@ -642,7 +598,7 @@ describe("the Data page on the real element", () => {
             store.set({ place: "data" });
         });
         const row = await screen.findByRole("listitem", { name: /people/ });
-        await userEvent.click(within(row).getAllByRole("button")[0]);
+        await userEvent.click(page.elementLocator(row).getByRole("button").nth(0));
         const inspector = screen.getByRole("complementary", { name: "Inspector" });
         await within(inspector).findByText("1 edge row was left out: it names a node missing from the node rows.");
         // The row itself, kept by the element with the load: no file to reopen.
@@ -655,7 +611,7 @@ describe("the Data page on the real element", () => {
         );
 
         // The Graph place shows no source: switching to it closes the source's inspector.
-        await userEvent.click(screen.getByRole("button", { name: "Graph" }));
+        await userEvent.click(page.getByRole("button", { name: "Graph", exact: true }));
         assert.isNull(store.get().inspected);
     });
 
@@ -663,7 +619,7 @@ describe("the Data page on the real element", () => {
         const { store } = await openFromEmptyApp();
         await chooseFiles(new File([PEOPLE], "people.csv"), new File([TIES], "passes.csv"));
         const report = await screen.findByRole("region", { name: "Match report" });
-        await userEvent.click(await within(report).findByText("Add", {}));
+        await userEvent.click(page.elementLocator(report).getByText("Add", {}));
         await userEvent.click(loadButton());
         await waitFor(() => {
             assert.equal(store.get().page, "panels");
@@ -674,7 +630,7 @@ describe("the Data page on the real element", () => {
         });
         const row = await screen.findByRole("listitem", { name: /people/ });
         assert.notInclude(row.textContent, "left out");
-        await userEvent.click(within(row).getAllByRole("button")[0]);
+        await userEvent.click(page.elementLocator(row).getByRole("button").nth(0));
         const inspector = screen.getByRole("complementary", { name: "Inspector" });
         await within(inspector).findByText("Statistics");
         assert.notInclude(inspector.textContent, "left out");
@@ -692,7 +648,9 @@ describe("the Data page on the real element", () => {
         await chooseFiles(new File([TIES], "ties.csv"));
 
         const report = await screen.findByRole("region", { name: "Match report" });
-        await userEvent.click(await within(report).findByRole("button", { name: "Show the 1 unmatched row" }));
+        await userEvent.click(
+            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+        );
         await screen.findByText("1 unmatched row: z has no node row");
         const grid = screen.getByRole("grid", { name: "Rows of ties.csv" });
         assert.deepEqual(
@@ -708,20 +666,20 @@ describe("the Data page on the real element", () => {
             openDataPage(store, { intent: "new" });
         });
         await screen.findByRole("heading", { name: "Add to Ring" });
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         assert.equal(store.get().project?.name, "Ring", "Cancel keeps the reader's project");
     });
 
     it("Cancel and Esc return to where the reader came from", async () => {
         const { store } = await openFromEmptyApp();
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         assert.isNull(store.get().project, "a new graph's Cancel returns to the start screen");
 
         act(() => {
             store.set({ project: { name: "Ring", id: 7 }, page: "panels" });
             openDataPage(store, { intent: "add" });
         });
-        const heading = await screen.findByRole("heading", { name: "Add to Ring" });
+        const heading = page.getByRole("heading", { name: "Add to Ring", exact: true });
         await userEvent.click(heading);
         await userEvent.keyboard("{Escape}");
         assert.equal(store.get().page, "panels");
@@ -732,12 +690,12 @@ describe("the Data page on the real element", () => {
         const { store } = await openFromEmptyApp();
         await chooseFiles(new File(["from,to,km\na,b,3\nb,c,6\n"], "trails.csv"));
         await screen.findByRole("region", { name: "Match report" });
-        await userEvent.click(screen.getByRole("heading", { name: "Open as a new graph" }));
+        await userEvent.click(page.getByRole("heading", { name: "Open as a new graph", exact: true }));
         await userEvent.keyboard("{Escape}");
         assert.equal(store.get().page, "data-page");
         assert.isNotNull(store.get().project, "the new graph is not dropped");
         assert.isNotNull(screen.getByRole("heading", { name: "Open as a new graph" }));
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         assert.isNull(store.get().project);
     });
 
@@ -747,7 +705,7 @@ describe("the Data page on the real element", () => {
         await screen.findByText("Weight: none (each edge counts 1)", {});
         await pick("Role of emails", "Weight");
 
-        const higher = await screen.findByRole("radiogroup", { name: "Higher means" });
+        const higher = within(await openGroup("Load options")).getByRole("radiogroup", { name: "Higher means" });
         // Unset until the reader chooses, and drawn so: "Not set" is the checked choice.
         const checked = (): string[] =>
             within(higher)
@@ -755,13 +713,14 @@ describe("the Data page on the real element", () => {
                 .filter((radio) => radio.checked)
                 .map((radio) => radio.labels?.[0]?.textContent ?? "");
         assert.deepEqual(checked(), ["Not set"]);
-        await userEvent.click(within(higher).getByText("Closer"));
-        await screen.findByText("A higher weight means a closer tie, such as more emails between two people.");
+        await userEvent.click(page.elementLocator(higher).getByText("Closer", { exact: true }));
+        await screen.findByText("Weight: emails (closer)");
         assert.deepEqual(checked(), ["Closer"]);
         // And back: Not set leaves the weight with no meaning again.
-        await userEvent.click(within(higher).getByText("Not set"));
+        await userEvent.click(page.elementLocator(higher).getByText("Not set", { exact: true }));
         assert.deepEqual(checked(), ["Not set"]);
-        await userEvent.click(within(higher).getByText("Closer"));
+        await userEvent.click(page.elementLocator(higher).getByText("Closer", { exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Close Load options", exact: true }));
 
         await userEvent.click(loadButton());
         await waitFor(() => {
@@ -771,38 +730,23 @@ describe("the Data page on the real element", () => {
         assert.isNotNull(screen.getByText("emails (closer)"));
     });
 
-    it("draws the unset weight's hint at the fields' 11px and at 4.5:1 contrast (WCAG 1.4.3)", async () => {
-        await openFromEmptyApp();
-        await chooseFiles(new File(["from,to,emails\np01,p02,14\np02,p03,9\n"], "messages.csv"));
-        await screen.findByText("Weight: none (each edge counts 1)", {});
-        await pick("Role of emails", "Weight");
-        const hint = await screen.findByText(UNSET_HINT, {});
-        const ratio = contrastOnPage(hint);
-        assert.isAtLeast(ratio, 4.5, `the hint measures ${ratio.toFixed(2)}:1`);
-        // Mantine sizes a bare wrapper's description as its size minus 2px: 7px at xs.
-        assert.equal(getComputedStyle(hint).fontSize, "11px");
-    });
-
-    it("keeps the file's format apart from 'Each row is', and Load in place when Higher means appears", async () => {
+    it("puts the pane's '...' on the line of its Nodes | Edges strip, and Load in place when a weight appears", async () => {
         await openFromEmptyApp();
         await chooseFiles(new File(["from,to,minutes\nA,B,4\nB,C,6\n"], "bus-stops.csv"));
         await screen.findByText("Weight: none (each edge counts 1)", {});
 
-        // The format is the file's: on the heading's line, under its own label, above the row kind.
-        const format = screen.getByRole("button", { name: /^File settings/ });
-        const rowKind = screen.getByText("Each row is");
-        const strip = (await screen.findByTestId("model-strip", {})).getBoundingClientRect();
-        const box = format.getBoundingClientRect();
-        assert.isAtMost(box.bottom, rowKind.getBoundingClientRect().top, "the format sits above 'Each row is'");
-        assert.isAtLeast(strip.top + strip.height / 2, box.top, "on the heading's line");
-        assert.isAtMost(strip.top + strip.height / 2, box.bottom, "on the heading's line");
-        assert.isFalse(rowKind.closest(".mantine-InputWrapper-root")?.contains(format), "not inside 'Each row is'");
+        const more = screen.getByRole("button", { name: "More" }).getBoundingClientRect();
+        const strip = screen.getByRole("tablist", { name: "Each row is" }).getBoundingClientRect();
+        assert.isAbove(more.left, strip.right, "'...' sits right of the strip");
+        assert.isAtLeast(more.top + more.height / 2, strip.top, "on the strip's line");
+        assert.isAtMost(more.top + more.height / 2, strip.bottom, "on the strip's line");
 
         const footer = (): number => loadButton().getBoundingClientRect().top;
         const before = footer();
         await pick("Role of minutes", "Weight");
-        await screen.findByRole("radiogroup", { name: "Higher means" });
+        await screen.findByText("Weight: minutes", { exact: false });
         assert.equal(footer(), before, "Load stays where the reader aimed");
+        within(await openGroup("Load options")).getByRole("radiogroup", { name: "Higher means" });
     });
 
     it("words the summary line, and its direction follows the Direction choice", async () => {
@@ -810,11 +754,11 @@ describe("the Data page on the real element", () => {
         await chooseFiles(new File([PEOPLE], "people.csv"), new File([TIES], "ties.csv"));
         const strip = await screen.findByTestId("model-strip", {});
         assert.equal(strip.textContent, "people and ties: 3 nodes, 2 edges");
-        await pick("Direction", "Undirected");
+        await chooseIn("Load options", "Direction", "Undirected");
         await waitFor(() => {
             assert.equal(strip.textContent, "people and ties: 3 nodes, 2 edges; each edge goes both ways");
         });
-        await pick("Direction", "Directed");
+        await chooseIn("Load options", "Direction", "Directed");
         await waitFor(() => {
             assert.equal(strip.textContent, "people and ties: 3 nodes, 2 edges; each edge goes one way");
         });
@@ -853,20 +797,16 @@ describe("the Data page on the real element", () => {
         await chooseFiles(new File(["from,to,km\na,b,3\nb,c,6\n"], "trails.csv"));
         await screen.findByText("Weight: none (each edge counts 1)", {});
         // The column's name above its role box opens that box's list.
-        await userEvent.click(screen.getByText("km", { selector: "label" }));
+        await userEvent.click(page.getByCss("label").filter({ hasText: /^km$/ }));
         await screen.findByRole("option", { name: "Weight" });
         await userEvent.keyboard("{Escape}");
         await pick("Role of km", "Weight");
-        await screen.findByText(UNSET_HINT, {});
-        const higher = screen.getByRole("radiogroup", { name: "Higher means" });
-        await userEvent.click(within(higher).getByText("Farther"));
-        await screen.findByText(
-            "A higher weight means farther apart, such as a longer distance or travel time; a path takes the smallest total.",
-        );
-        assert.isNotNull(screen.getByText("Weight: km (farther)"));
+        await chooseIn("Load options", "Higher means", "Farther");
+        await screen.findByText("Weight: km (farther)");
+        await userEvent.click(page.getByRole("button", { name: "Close Load options", exact: true }));
 
         // The reset beside a chosen role says what it does on hover, in compact-mantine's tooltip.
-        await userEvent.hover(screen.getByRole("button", { name: "Reset km to default" }));
+        await userEvent.hover(page.getByRole("button", { name: "Reset km to default", exact: true }));
         const tip = await screen.findByRole("tooltip", {});
         assert.equal(tip.textContent, "Reset km to default");
     });
@@ -883,8 +823,8 @@ describe("the Data page on the real element", () => {
         await chooseFiles(new File([PEOPLE], "people.csv"));
         await screen.findByRole("grid", { name: "Rows of people.csv" });
         await commands.chooseNextFile("ties.csv", "text/csv", TIES);
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "File..." }));
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "File...", exact: true }));
         await screen.findByRole("grid", { name: "Rows of ties.csv" });
         await waitFor(() => {
             assert.equal(screen.getByTestId("model-strip").textContent, "people and ties: 3 nodes, 2 edges");
@@ -894,14 +834,14 @@ describe("the Data page on the real element", () => {
     it("Tables + Paste reads the clipboard's table, and says so when the clipboard is empty", async () => {
         await openFromEmptyApp();
         await navigator.clipboard.writeText("  ");
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Paste" }));
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Paste", exact: true }));
         await screen.findByText("Clipboard empty", {});
         assert.isNull(screen.queryByTestId("model-strip"), "nothing was read");
 
         await navigator.clipboard.writeText("source,target\na,b\nb,c\n");
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Paste" }));
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Paste", exact: true }));
         await waitFor(() => {
             assert.include(screen.getByTestId("model-strip").textContent, "3 nodes, 2 edges");
         });
@@ -909,31 +849,39 @@ describe("the Data page on the real element", () => {
 
     it("Tables + From a URL... reads the address typed, and its upload button takes a file", async () => {
         await openFromEmptyApp();
+        // The empty page's drop area takes a first address; "+" adds once a table is on the page.
+        await chooseFiles(new File([GML], "les-miserables.gml"));
+        await screen.findByText("les-miserables: 3 nodes, 2 edges", {});
         const suppliers = PROTOTYPE_SAMPLES.find((each) => sampleName(each) === "suppliers.csv");
         if (suppliers === undefined) {
             throw new Error("no suppliers.csv fixture");
         }
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "From a URL..." }));
-        await userEvent.type(await screen.findByRole("textbox", { name: "Address" }), `${sampleUrl(suppliers)}{Enter}`);
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "From a URL...", exact: true }));
+        await userEvent.type(
+            page.getByRole("textbox", { name: "Address", exact: true }),
+            `${sampleUrl(suppliers)}{Enter}`,
+        );
         await waitFor(() => {
             assert.include(screen.getByTestId("model-strip").textContent, "40 nodes");
         });
         assert.isNull(screen.queryByRole("textbox", { name: "Address" }), "the URL panel closed");
 
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "From a URL..." }));
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "From a URL...", exact: true }));
         await screen.findByRole("textbox", { name: "Address" });
         await commands.chooseNextFile("ties.csv", "text/csv", TIES);
-        await userEvent.click(screen.getByRole("button", { name: "Choose file" }));
+        await userEvent.click(page.getByRole("button", { name: "Choose file", exact: true }));
         await screen.findByRole("grid", { name: "Rows of ties.csv" });
         assert.isNull(screen.queryByRole("textbox", { name: "Address" }), "the URL panel closed");
     });
 
     it("an address that cannot be fetched leaves focus on Load, where the reader finds the refusal", async () => {
         await openFromEmptyApp();
-        await userEvent.click(screen.getByRole("button", { name: "Add a table" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "From a URL..." }));
+        await chooseFiles(new File([GML], "les-miserables.gml"));
+        await screen.findByText("les-miserables: 3 nodes, 2 edges", {});
+        await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "From a URL...", exact: true }));
         const address = await screen.findByRole("textbox", { name: "Address" });
         // Load takes focus in the task that closes the field, so the workspace's focus guard, which
         // hands lost focus on a frame later, never finds it lost and sends it to "+" (#9005).
@@ -948,7 +896,10 @@ describe("the Data page on the real element", () => {
                 { once: true },
             );
         });
-        await userEvent.type(address, "https://example.invalid/no-such-file.csv{Enter}");
+        await userEvent.type(
+            page.getByRole("textbox", { name: "Address", exact: true }),
+            "https://example.invalid/no-such-file.csv{Enter}",
+        );
         assert.equal(await afterClose, loadButton(), "Load holds focus once the field closes");
         await screen.findByRole("alert");
         assert.equal(document.activeElement, loadButton(), "focus stays on Load after the refusal");
@@ -974,7 +925,7 @@ describe("the Data page on the real element", () => {
         await screen.findByText("Weight: none (each edge counts 1)", {});
         await pick("Role of km", "Weight");
         await screen.findByText("Weight: km", { exact: false });
-        await userEvent.click(screen.getByRole("button", { name: "Reset km to default" }));
+        await userEvent.click(page.getByRole("button", { name: "Reset km to default", exact: true }));
         await screen.findByText("Weight: none (each edge counts 1)", {});
         assert.isNull(screen.queryByRole("button", { name: "Reset km to default" }));
     });
@@ -985,20 +936,20 @@ describe("the Data page's other controls on the real element", () => {
         await openFromEmptyApp();
         await chooseFiles(new File(["from,to,km\na,b,3\nb,c,6\n"], "trails.csv"));
         await screen.findByText("Weight: none (each edge counts 1)", {});
-        const strip = screen.getByTestId("model-strip");
+        const strip = await screen.findByTestId("model-strip", {});
         assert.equal(strip.textContent, "trails: 3 nodes, 2 edges");
 
-        await userEvent.click(screen.getByText("a node"));
+        await userEvent.click(page.getByRole("tab", { name: "Nodes", exact: true }));
         await waitFor(() => {
             assert.equal(strip.textContent, "trails: 2 nodes");
         });
         assert.isNull(screen.queryByText("Weight: none (each edge counts 1)"), "a node table has no weight line");
         // After a kind change a role box offers Auto, as the element's own reading.
-        await userEvent.click(screen.getByRole("combobox", { name: "Role of km" }));
+        await userEvent.click(page.getByRole("combobox", { name: "Role of km", exact: true }));
         await screen.findByRole("option", { name: "Auto" });
         await userEvent.keyboard("{Escape}");
 
-        await userEvent.click(screen.getByText("an edge"));
+        await userEvent.click(page.getByRole("tab", { name: "Edges", exact: true }));
         await screen.findByText("Weight: none (each edge counts 1)", {});
         await waitFor(() => {
             assert.equal(strip.textContent, "trails: 3 nodes, 2 edges");
@@ -1013,13 +964,14 @@ describe("the Data page's other controls on the real element", () => {
             assert.equal(document.activeElement, loadButton());
         });
 
-        await userEvent.click(screen.getByRole("button", { name: /^File settings/ }));
+        await openGroup("File settings");
         await pick("Format", "GML");
         const alert = await screen.findByRole("alert", {});
         assert.include(alert.textContent, "people.csv and ties.csv could not be");
         assert.equal(loadButton().getAttribute("aria-disabled"), "true");
-        // The refused file's view holds its own File settings, closed.
-        await userEvent.click(screen.getByRole("button", { name: "File settings: GML" }));
+        // The refused file's view holds its own "...", closed.
+        assert.isNull(screen.queryByRole("dialog", { name: "File settings" }));
+        await openGroup("File settings");
         await pick("Format", "Auto");
         await waitFor(() => {
             assert.equal(screen.getByTestId("model-strip").textContent, "people and ties: 3 nodes, 2 edges");
@@ -1038,7 +990,7 @@ describe("the Data page's other controls on the real element", () => {
         // Opens File settings, unless it is open, and finds the box.
         const limit = async (): Promise<HTMLInputElement> => {
             if (screen.queryByRole("textbox", { name: "Error limit" }) === null) {
-                await userEvent.click(screen.getByRole("button", { name: /^File settings/ }));
+                await openGroup("File settings");
             }
             return screen.findByRole<HTMLInputElement>("textbox", { name: "Error limit" });
         };
@@ -1069,14 +1021,23 @@ describe("the Data page's other controls on the real element", () => {
         await openFromEmptyApp();
         await chooseFiles(new File(["from,to,year\na,b,1990\nb,c,2000\n"], "years.csv"));
         await screen.findByTestId("model-strip", {});
-        assert.isNull(screen.queryByRole("combobox", { name: "Unit of year" }));
-        await userEvent.click(screen.getByRole("combobox", { name: "Role of year" }));
-        await userEvent.click(await screen.findByRole("option", { name: /^Date or time/ }));
-        const unit = await screen.findByRole<HTMLInputElement>("combobox", { name: "Unit of year" });
-        assert.equal(unit.value, "Epoch ms", "a number reads as epoch milliseconds until the reader says");
-        await pick("Unit of year", "Year");
+        assert.isNull(screen.queryByRole("radiogroup", { name: "Unit of year" }));
+        await userEvent.click(page.getByRole("combobox", { name: "Role of year", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^Date or time/ }));
+        const unit = await screen.findByRole("radiogroup", { name: "Unit of year" });
+        const checked = (): string | undefined =>
+            within(unit)
+                .getAllByRole<HTMLInputElement>("radio")
+                .find((radio) => radio.checked)?.labels?.[0]?.textContent ?? undefined;
+        assert.equal(checked(), "Epoch ms", "a number reads as epoch milliseconds until the reader says");
+        // Beside its role, on the role's line.
+        const role = screen.getByRole("combobox", { name: "Role of year" }).getBoundingClientRect();
+        const box = unit.getBoundingClientRect();
+        assert.isAbove(box.left, role.left);
+        assert.isAtMost(Math.abs(box.bottom - role.bottom), 4, "on the role's line");
+        await userEvent.click(page.elementLocator(unit).getByText("Year", { exact: true }));
         await waitFor(() => {
-            assert.equal(screen.getByRole<HTMLInputElement>("combobox", { name: "Unit of year" }).value, "Year");
+            assert.equal(checked(), "Year");
         });
     });
 
@@ -1087,11 +1048,11 @@ describe("the Data page's other controls on the real element", () => {
         await waitFor(() => {
             assert.include(report.textContent, "could not be read as an edge");
         });
-        await userEvent.click(within(report).getByRole("button", { name: "Show them" }));
+        await userEvent.click(page.elementLocator(report).getByRole("button", { name: "Show them", exact: true }));
         await screen.findByText("1 row that could not be read", { exact: false });
         assert.isNotNull(screen.getByRole("grid", { name: "Rows of ties.csv" }));
 
-        await userEvent.click(within(report).getByRole("button", { name: "3 node rows" }));
+        await userEvent.click(page.elementLocator(report).getByRole("button", { name: "3 node rows", exact: true }));
         await screen.findByRole("grid", { name: "Rows of people.csv" });
         assert.include(screen.getByRole("button", { current: true }).textContent, "Nodes: people.csv");
     });
@@ -1101,7 +1062,9 @@ describe("the Data page's other controls on the real element", () => {
         await chooseFiles(new File([""], "empty.csv"));
         const alert = await screen.findByRole("alert", {});
         await commands.chooseNextFile("people.csv", "text/csv", PEOPLE);
-        await userEvent.click(within(alert).getByRole("button", { name: "Choose another file..." }));
+        await userEvent.click(
+            page.elementLocator(alert).getByRole("button", { name: "Choose another file...", exact: true }),
+        );
         await waitFor(() => {
             assert.equal(screen.getByTestId("model-strip").textContent, "people: 3 nodes");
         });
@@ -1112,19 +1075,22 @@ describe("the Data page's other controls on the real element", () => {
         await openFromEmptyApp();
         const main = screen.getByRole("region", { name: "Table" });
         await commands.chooseNextFile("people.csv", "text/csv", PEOPLE);
-        await userEvent.click(within(main).getByRole("button", { name: "Choose file" }));
+        await userEvent.click(page.elementLocator(main).getByRole("button", { name: "Choose file", exact: true }));
         await waitFor(() => {
             assert.equal(screen.getByTestId("model-strip").textContent, "people: 3 nodes");
         });
 
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         await openFromEmptyApp();
         const suppliers = PROTOTYPE_SAMPLES.find((each) => sampleName(each) === "suppliers.csv");
         if (suppliers === undefined) {
             throw new Error("no suppliers.csv fixture");
         }
         const empty = screen.getByRole("region", { name: "Table" });
-        await userEvent.type(within(empty).getByRole("textbox", { name: "URL" }), `${sampleUrl(suppliers)}{Enter}`);
+        await userEvent.type(
+            page.elementLocator(empty).getByRole("textbox", { name: "URL", exact: true }),
+            `${sampleUrl(suppliers)}{Enter}`,
+        );
         await waitFor(() => {
             assert.include(screen.getByTestId("model-strip").textContent, "40 nodes");
         });

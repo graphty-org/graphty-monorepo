@@ -38,7 +38,8 @@ type Graph = Graphty["graph"];
 
 /**
  * Mount a graphty-element with `size` nodes on a path, its render loop stopped, a static layout,
- * and every frame the load owes already drawn, so a counted frame starts from a graph at rest.
+ * every frame the load owes already drawn and the list of what is drawn frozen, so a counted
+ * frame starts from a graph at rest.
  * @param size - The node count.
  * @returns The element.
  */
@@ -59,7 +60,18 @@ async function mount(size: number): Promise<Graphty> {
     await graph.addNodes(ids.map((id) => ({ id })));
     await graph.addEdges(ids.slice(1).map((id, at) => ({ source: ids[at], target: id })));
     await settled(graph);
-    graph.getUpdateManager().renderFrames(3);
+    const manager = graph.getUpdateManager();
+    manager.renderFrames(3);
+    // At rest includes the frozen list of what is drawn. The first quiet frame asks Babylon to
+    // freeze it, and the freeze walks every mesh (`Scene.isReady`, `_evaluateActiveMeshes`) at
+    // once when the scene is ready, or on Babylon's next 100 ms poll when a shader is still
+    // compiling. Which of the two happened decided whether that one-time walk of the whole graph
+    // landed inside a counted frame, at one size and not the other (issue #10570).
+    while (!graph.scene._activeMeshesFrozen) {
+        manager.renderFrames(1);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
     return element;
 }
 
@@ -404,8 +416,18 @@ const CASES: readonly Case[] = [
     },
     {
         methods: ["UpdateManager.forceEdgeWalk"],
-        prepare: (element, size) => {
+        prepare: async (element, size) => {
             const manager = element.graph.getUpdateManager();
+            // a tail keeps every edge an object edge, which the walk places, on either render path: a head or a plain
+            // line is pulled from the row table on "batched", and the walk leaves a pulled line alone
+            await element.session.styles.add({
+                name: "tailed",
+                target: "edge",
+                selector: { match: "everything" },
+                set: { "edge.arrowTail": "normal" },
+            } as never);
+            await settled(element.graph);
+            manager.renderFrames(3);
             return Promise.resolve(
                 counting(
                     () => countCalls(Edge.prototype, "update"),
@@ -841,12 +863,14 @@ describe("a repaint of every node", () => {
     });
 
     // The walk that ends a repaint is owed by whichever kind of element the repaint painted, so a
-    // repaint of one kind has to bring it alone.
-    for (const [kind, spec] of [
-        ["nodes", { target: "node", set: { "node.color": "#123456" } }],
-        ["edges", { target: "edge", set: { "edge.color": "#123456" } }],
+    // repaint of one kind has to bring it alone. A node repaint owes it only when it moved where an
+    // edge stops (a new size); a new color moves no edge end and walks no edge (issue #10018).
+    for (const [kind, spec, nodeWalks] of [
+        ["resized nodes", { target: "node", set: { "node.size": 2 } }, 1],
+        ["recolored nodes", { target: "node", set: { "node.color": "#123456" } }, 0],
+        ["edges", { target: "edge", set: { "edge.color": "#123456" } }, 1],
     ] as const) {
-        it(`visits every edge once, on the last frame, after a repaint of only ${kind}`, async () => {
+        it(`visits every edge at most once, on the last frame, after a repaint of only ${kind}`, async () => {
             const size = 400;
             const minimumWork = minimumWorkPerFrame();
             const element = await mount(size);
@@ -870,7 +894,10 @@ describe("a repaint of every node", () => {
                 }
 
                 assert.isAbove(frames, 1, "the repaint was spread over frames");
-                assert.strictEqual(walk.mock.calls.length, 1);
+                // Under "batched" an edge drawn as a row line has no `Edge` to walk: its paint is written to its slot.
+                const walks =
+                    kind === "edges" ? Number(dataManagerInternals.edgesBuilt(graph.getDataManager()) > 0) : nodeWalks;
+                assert.strictEqual(walk.mock.calls.length, walks);
             } finally {
                 vi.restoreAllMocks();
                 setMinimumWorkPerFrame(minimumWork);

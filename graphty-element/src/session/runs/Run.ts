@@ -1,5 +1,5 @@
 /**
- * @file The run object: the addressable, watchable, cancellable handle a started computation
+ * @file The run object: the addressable, watchable, cancelable handle a started computation
  * hands back.
  *
  * A run sits in front of the element's existing operation queue rather than beside it. The queue
@@ -33,7 +33,7 @@ import { bindResultPath, type ResultSummary, type RunResult } from "../results/t
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact, CodedFactParam } from "../shared";
 import { type StyleSuggestion, suggestStyles } from "../styles/derive";
-import type { PartialCode } from "./caveatFacts";
+import { caveat, type PartialCode } from "./caveatFacts";
 import { keepGroupNumbers } from "./groupNumbers";
 import {
     type Caveats,
@@ -342,6 +342,12 @@ export interface RunSurroundings {
      * @returns The result, or undefined when there is none.
      */
     numberedAfter?(): unknown;
+    /**
+     * The style layers reading this run now, which a re-execution draws its new result with as
+     * they stand (the `layers.kept` caveat fact). Optional: absent, nothing is reported.
+     * @returns The layer ids.
+     */
+    keptLayers?(): readonly string[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -721,7 +727,7 @@ export class ManagedRun<T = RunResult> implements Run<T> {
      * Whether the run can still be stopped. Not the same question as whether it has been.
      * @returns True while the run has not settled.
      */
-    get cancellable(): boolean {
+    get cancelable(): boolean {
         return !this.settledFlag && !isTerminalRunStatus(this.statusValue);
     }
 
@@ -900,7 +906,9 @@ export class ManagedRun<T = RunResult> implements Run<T> {
             durationMs: this.durationMs,
             partial: this.partial,
             stale: this.stale,
-            engine: this.engine,
+            // The hardware is known only once the work has run; until then, and for work that
+            // never reaches an accelerator, it is the CPU.
+            engine: { ...this.engine, accelerator: this.savedCaveats.accelerator ?? "cpu" },
             fields: this.fields,
             shape: this.shape,
             caveats: this.savedCaveats,
@@ -971,7 +979,7 @@ export class ManagedRun<T = RunResult> implements Run<T> {
      * @param reason - Why, for the message and for the journal.
      */
     cancel(reason?: string): void {
-        if (!this.cancellable) {
+        if (!this.cancelable) {
             return;
         }
 
@@ -1277,8 +1285,20 @@ export class ManagedRun<T = RunResult> implements Run<T> {
                 .map((field) => field.name),
         );
         const kept = keepGroupNumbers(before, outcome.result, unstable, this.mergeCaveats(outcome, partial, timedOut));
+        // A re-execution paints nothing new: the layers already reading the run draw the new
+        // result as they stand, with whatever was changed on them since, and the caveats say so.
+        const layers = this.result === undefined ? [] : (this.surroundings.keptLayers?.() ?? []);
         this.resultValue = kept.result;
-        this.caveatsValue = kept.caveats;
+        this.caveatsValue =
+            layers.length === 0
+                ? kept.caveats
+                : Object.freeze({
+                      ...kept.caveats,
+                      facts: Object.freeze([
+                          ...(kept.caveats.facts ?? []),
+                          caveat("layers.kept", { layers: [...layers] }),
+                      ]),
+                  });
         this.partialValue = partial;
         this.durationValue = Math.round(nowMs() - this.startedAtMs);
         this.statusValue = canceled ? "canceled" : "succeeded";
@@ -1481,7 +1501,7 @@ export class ManagedRun<T = RunResult> implements Run<T> {
      * @param signal - The signal that aborted.
      */
     private cancelFromSignal(signal: AbortSignal): void {
-        if (!this.cancellable) {
+        if (!this.cancelable) {
             return;
         }
 

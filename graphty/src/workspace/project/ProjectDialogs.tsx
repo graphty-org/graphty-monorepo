@@ -1,7 +1,7 @@
 import { ModalFooter, SegmentedControl } from "@graphty/compact-mantine";
 import type { GraphSession, ProjectAssetChoice } from "@graphty/graphty-element/session";
-import { Button, Group, Modal, Stack, Text, TextInput } from "@mantine/core";
-import React, { useEffect, useRef, useState } from "react";
+import { Button, Group, Input, Modal, Stack, Text } from "@mantine/core";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 
 import { modelName, pictureName } from "../canvas/models";
 import { megabytes } from "../start/library";
@@ -15,87 +15,12 @@ import {
     KEEP_ASSETS_DIALOG,
     openPending,
     SAVE_AS_DIALOG,
-    saveProjectAs,
+    saveProjectAsV2,
 } from "./actions";
 import { NetworkPrompt } from "./NetworkPrompt";
 
-/**
- * Save as... (`#/project-menu/save-as`): titled with the project's name, the name a field with
- * its text selected; Enter keeps the project in this browser under that name.
- * @returns The dialog
- */
-function SaveAsDialog(): React.JSX.Element {
-    const workspace = useWorkspace();
-    const opened = useWorkspaceState((state) => state.dialog === SAVE_AS_DIALOG);
-    const current = useWorkspaceState((state) => state.project?.name ?? "");
-    const [name, setName] = useState(current);
-    const [saving, setSaving] = useState(false);
-
-    // Whether another dialog took the slot during a save (the question about files from the web,
-    // or Save as pressed again over it): the save then leaves the slot to that dialog.
-    const left = useRef(false);
-    // Read through a call: the effect sets it while the save awaits, which TypeScript's narrowing
-    // after `left.current = false` cannot see.
-    const hasLeft = (): boolean => left.current;
-    useEffect(() => {
-        if (opened) {
-            setName(current);
-        } else {
-            left.current = true;
-        }
-    }, [opened, current]);
-
-    const close = (): void => {
-        workspace.store.set({ dialog: null });
-    };
-    const trimmed = name.trim();
-    const save = async (): Promise<void> => {
-        if (trimmed === "" || saving) {
-            return;
-        }
-        setSaving(true);
-        left.current = false;
-        try {
-            await saveProjectAs(workspace, trimmed);
-            if (!hasLeft()) {
-                close();
-            }
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    return (
-        <Modal opened={opened} onClose={close} title={`Save ${current} as`}>
-            <form
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    void save();
-                }}
-            >
-                <TextInput
-                    data-autofocus
-                    label="Name"
-                    value={name}
-                    onChange={(event) => {
-                        setName(event.currentTarget.value);
-                    }}
-                    onFocus={(event) => {
-                        event.currentTarget.select();
-                    }}
-                />
-                <ModalFooter mt="md">
-                    <Button variant="default" onClick={close}>
-                        Cancel
-                    </Button>
-                    <Button type="submit" disabled={trimmed === ""} loading={saving}>
-                        Save
-                    </Button>
-                </ModalFooter>
-            </form>
-        </Modal>
-    );
-}
+// The version 2 save and open dialogs, loaded on demand.
+const SaveFilesV2Dialogs = lazy(async () => ({ default: (await import("./saveV2Lazy")).SaveFilesV2Dialogs }));
 
 /**
  * The unsaved-changes question, asked when Back to start or opening another project would throw
@@ -172,7 +97,8 @@ function assetName(session: GraphSession | null, entry: ProjectAssetChoice): str
 }
 
 /**
- * One model or picture in the save question: its address, its size and how to keep it.
+ * One model or picture in the save question: its name and size as the label above, its address,
+ * and how to keep it.
  * @param props - Component props
  * @param props.entry - what graphty-element said of it (`project.assetChoices()`)
  * @param props.name - its name
@@ -193,18 +119,21 @@ function KeepAssetRow({
 }>): React.JSX.Element {
     const refused = entry.urlRefused === undefined ? undefined : chipLine(entry.urlRefused);
     return (
-        <Stack gap={2}>
-            <Group justify="space-between" wrap="nowrap" gap="xs">
-                <Text size="sm" truncate title={entry.url}>
-                    {shortAddress(entry.url)}
-                </Text>
-                <Text size="xs" c="var(--cm-text-secondary)">
-                    {fileSize(entry.byteLength)}
-                </Text>
-            </Group>
+        <Input.Wrapper
+            label={
+                <Group component="span" justify="space-between" wrap="nowrap" gap="xs">
+                    <Text span inherit truncate>
+                        {name}
+                    </Text>
+                    <Text span size="xs" c="var(--cm-text-secondary)">
+                        {fileSize(entry.byteLength)}
+                    </Text>
+                </Group>
+            }
+            labelProps={{ style: { display: "block" } }}
+            description={<span title={entry.url}>{shortAddress(entry.url)}</span>}
+        >
             <SegmentedControl
-                size="xs"
-                label={`Keep ${name}`}
                 value={value}
                 data={[
                     { value: "embed", label: entry.kind === "image" ? "Embed picture" : "Embed model" },
@@ -219,7 +148,7 @@ function KeepAssetRow({
                     {refused}
                 </Text>
             )}
-        </Stack>
+        </Input.Wrapper>
     );
 }
 
@@ -342,7 +271,9 @@ export function ProjectDialogs(): React.JSX.Element {
 
     return (
         <>
-            <SaveAsDialog />
+            <Suspense fallback={null}>
+                <SaveFilesV2Dialogs saveAsDialog={SAVE_AS_DIALOG} save={saveProjectAsV2} />
+            </Suspense>
             <DiscardDialog />
             <KeepAssetsDialog />
             <NetworkPrompt />

@@ -19,7 +19,7 @@ import {
     type TransactionScope,
 } from "@graphty/graphty-element/session";
 import { ActionIcon, Box, Menu, Select, Stack, Switch, Text, Tooltip } from "@mantine/core";
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useLayoutId } from "../frame/useLayoutId";
 import { useSizeBound } from "../frame/useSizeBound";
@@ -223,6 +223,8 @@ interface BackgroundParts {
     readonly color: string | undefined;
     readonly image: string | undefined;
     readonly shader: GraphBackgroundConfig["shader"];
+    /** How the image is drawn, kept as the element has it; this section has no row for it. */
+    readonly projection?: "dome" | "flat" | undefined;
 }
 
 /**
@@ -232,13 +234,14 @@ interface BackgroundParts {
  * @param parts.color - the Color row's color
  * @param parts.image - the Image row's address
  * @param parts.shader - the Shader row's shader
+ * @param parts.projection - how the image is drawn
  * @returns the background
  */
-function backgroundOf({ color, image, shader }: BackgroundParts): GraphBackgroundConfig {
+function backgroundOf({ color, image, shader, projection }: BackgroundParts): GraphBackgroundConfig {
     const rest = { ...(color === undefined ? {} : { color }), ...(shader === undefined ? {} : { shader }) };
     return image === undefined
         ? { backgroundType: "color", ...rest }
-        : { backgroundType: "skybox", data: image, ...rest };
+        : { backgroundType: "skybox", data: image, ...rest, ...(projection === undefined ? {} : { projection }) };
 }
 
 /**
@@ -253,13 +256,17 @@ function backgroundOf({ color, image, shader }: BackgroundParts): GraphBackgroun
  */
 function BackgroundSection({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     const { store } = useWorkspace();
-    const plusId = useId();
-    const [waiting, setWaiting] = useState<readonly BackgroundKind[]>([]);
+    // A Shader row waiting for its pick comes back while its shader editor is open (the store's
+    // shaderEditorOn), so a reload reopens the editor in it.
+    const [waiting, setWaiting] = useState<readonly BackgroundKind[]>(() =>
+        store.get().shaderEditorOn?.list === "background" ? ["shader"] : [],
+    );
     const { background, backgroundColor } = session.config;
     const parts: BackgroundParts = {
         color: background.color,
         image: background.backgroundType === "skybox" ? background.data : undefined,
         shader: background.shader,
+        projection: background.backgroundType === "skybox" ? background.projection : undefined,
     };
     const present = (kind: BackgroundKind): boolean => parts[kind] !== undefined || waiting.includes(kind);
     const settle = (kind: BackgroundKind): void => {
@@ -357,9 +364,10 @@ function BackgroundSection({ session }: Readonly<{ session: GraphSession }>): Re
     useEffect(() => {
         if (shaderNext === "background") {
             store.set({ shaderNext: null });
-            document.getElementById(plusId)?.focus();
+            // By its own attribute: Menu.Target replaces the button's id with the menu's own.
+            document.querySelector<HTMLElement>("[data-background-plus]")?.focus();
         }
-    }, [shaderNext, plusId, store]);
+    }, [shaderNext, store]);
     const addButton = (
         <Menu position="bottom-end">
             <Menu.Target>
@@ -369,8 +377,8 @@ function BackgroundSection({ session }: Readonly<{ session: GraphSession }>): Re
                         size="sm"
                         className="cm-section-add"
                         aria-label={BACKGROUND_SECTION_WORDS.add}
-                        id={plusId}
                         data-plus
+                        data-background-plus
                     >
                         <GLYPHS.add size={14} aria-hidden />
                     </ActionIcon>
@@ -440,7 +448,9 @@ function BackgroundImage({
             defaultValue={address}
             url
             accept="image/*"
-            placeholder="Image address"
+            placeholder="Image address, or drop a file"
+            urlLabel="Image address"
+            dropLabel="Drop to use as background"
             label="Upload image"
             onUrl={onCommit}
             onFiles={([file]) => {

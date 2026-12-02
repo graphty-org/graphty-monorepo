@@ -61,11 +61,6 @@
       "count": 3
     }
   },
-  "src/NodeBehavior.ts": {
-    "unicorn/prefer-modern-math-apis": {
-      "count": 1
-    }
-  },
   "src/ai/AiController.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 2
@@ -542,7 +537,7 @@
   },
   "src/session/GraphSession.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 14
+      "count": 12
     },
     "unicorn/no-array-method-this-argument": {
       "count": 2
@@ -735,9 +730,6 @@
   "src/session/runs/groupNumbers.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1
-    },
-    "unicorn/no-array-callback-reference": {
-      "count": 1
     }
   },
   "src/session/runs/runId.ts": {
@@ -844,14 +836,11 @@
     }
   },
   "src/session/styles/StylesApi.ts": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
     "sonarjs/use-type-alias": {
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
-      "count": 4
+      "count": 2
     }
   },
   "src/session/styles/channels.ts": {
@@ -876,11 +865,6 @@
     }
   },
   "src/session/styles/fileStyles/apply.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/styles/fileStyles/labelGrid.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
     }

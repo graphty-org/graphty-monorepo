@@ -338,18 +338,18 @@ describe("format catalogue", () => {
 
         assert.deepEqual(
             UNSERVED_FORMAT_IDS.map((entry) => entry.id),
-            ["sif"],
+            [],
         );
     });
 
-    it("reports that every built-in format but the project file can be read, and all but OBO written", () => {
+    it("reports that every built-in format but the project file can be read, and all but OBO, SIF and workbooks written", () => {
         assert.deepEqual(
             FORMAT_DESCRIPTORS.filter((descriptor) => !descriptor.canImport).map((descriptor) => descriptor.id),
             ["graphty"],
         );
         assert.deepEqual(
             FORMAT_DESCRIPTORS.filter((descriptor) => !descriptor.canExport).map((descriptor) => descriptor.id),
-            ["obo"],
+            ["obo", "sif", "xlsx"],
         );
     });
 
@@ -386,7 +386,7 @@ describe("format catalogue", () => {
 
         assert.deepEqual(
             csv?.options.map((option) => option.name),
-            ["delimiter", "variant", "idColumn", "edgeSource", "edgeTarget"],
+            ["delimiter", "variant", "idColumn", "missing", "edgeSource", "edgeTarget"],
         );
         assert.strictEqual(variant?.type, "enum");
         assert.include(variant?.values?.map((choice) => choice.value) ?? [], "edge-list");
@@ -405,12 +405,12 @@ describe("format catalogue", () => {
     });
 
     it("answers nothing for a format it does not know", () => {
-        assert.isUndefined(formatDescriptor("sif"));
+        assert.isUndefined(formatDescriptor("no-such-format"));
     });
 
     it("refuses a deprecated unserved format name with the reason it is unserved", () => {
-        // "sif" is still in FormatId, so autocomplete offers it. A load that names
-        // one must say why it cannot be read, not claim the name is unknown.
+        // A built-in name with no reader stays in FormatId, so autocomplete offers it. A load that
+        // names one must say why it cannot be read, not claim the name is unknown.
         for (const entry of UNSERVED_FORMAT_IDS) {
             const error = unknownFormat(entry.id);
 

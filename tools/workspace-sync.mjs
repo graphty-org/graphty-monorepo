@@ -10,7 +10,8 @@
 // a locked gpg agent included, ends in `git merge --abort`; it never turns signing off and never merges a branch
 // other than master. It records { behind, ahead, conflict, dirtyBlocked, at, behindSince, error } in
 // tmp/workspace-sync.json, which `issue-groups.mjs idle` reads: a conflict, or being behind for over an hour, is a sink
-// the round must clear. dirtyBlocked (git refused because master changes files the owner has uncommitted there) is not:
+// the round must clear. dirtyBlocked (master changes files the owner has uncommitted or untracked there, so git would
+// refuse to merge; checked before merge-tree, since those files block any conflict behind them) is not:
 // no agent may touch those files, so the round tells the owner instead.
 //
 //   node tools/workspace-sync.mjs        sync the main checkout (git's common directory's parent), print the record
@@ -28,10 +29,12 @@ import {
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { git as runGit } from "./lib/git.mjs";
+
 const GIT_TIMEOUT_MS = 120_000; // a merge that waits on a pinentry prompt with no terminal is killed, then aborted
 
 const git = (root, args, timeout = GIT_TIMEOUT_MS) =>
-    execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout }).trim();
+    runGit(args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], timeout });
 
 // The merge runs in a new session with no controlling terminal, so the Commitizen prepare-commit-msg hook (it opens
 // /dev/tty when it can) and a pinentry prompt fail at once instead of waiting.
@@ -86,6 +89,8 @@ const lock = (path) => {
     return null;
 };
 
+const lines = (out) => out.split("\n").filter(Boolean);
+
 const count = (root, range) => Number(tryGit(root, ["rev-list", "--count", range]).out) || 0;
 
 // Fetches, then merges origin/master only on master and only when merge-tree says it is clean; fills in the record.
@@ -100,6 +105,18 @@ const mergeIfClean = (root, common, record) => {
         return;
     }
     if (record.behind === 0) return;
+    // Uncommitted or untracked files master touches stop `git merge` before any conflict can be settled, so they are
+    // the blocker to name, whatever merge-tree says lies behind them (#10926).
+    const touched = new Set(lines(tryGit(root, ["diff", "--name-only", "--no-renames", "HEAD...origin/master"]).out));
+    const local = [
+        ...lines(tryGit(root, ["diff", "--name-only", "--no-renames", "HEAD"]).out),
+        ...lines(tryGit(root, ["ls-files", "--others", "--exclude-standard"]).out),
+    ];
+    const blocked = [...new Set(local.filter((f) => touched.has(f)))].sort();
+    if (blocked.length) {
+        record.dirtyBlocked = blocked;
+        return;
+    }
     const tree = tryGit(root, ["merge-tree", "--write-tree", "HEAD", "origin/master"]);
     if (!tree.ok) {
         record.conflict = tree.status === 1;

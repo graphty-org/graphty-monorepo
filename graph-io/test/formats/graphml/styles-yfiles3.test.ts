@@ -858,6 +858,16 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
     });
 });
 
+describe("yEd Live GraphML: a node's second label", () => {
+    it("is drawn as the external label, in the box yEd Live draws 2 in from the node's bottom", async () => {
+        const { node } = await sheet("specimen-labels.graphml");
+        expect(node("label", "two-labels")).toBe("Top");
+        expect(node("xlabel", "two-labels")).toBe("Bottom");
+        expect(node("xlabelOffsetX", "two-labels")).toBe(0);
+        expect(node("xlabelOffsetY", "two-labels")).toBe(7);
+    });
+});
+
 describe("yEd Live GraphML: a node label with no layout parameter", () => {
     it("sits below the node, as yEd Live draws it", async () => {
         const { node } = await sheet("specimen-labels.graphml");
@@ -924,6 +934,13 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         const fills = (await sheet("specimen-node-fills-borders.graphml")).node;
         expect(fills("borderStyle", "dash-dash")).toBe("solid");
         expect(fills("borderStyle", "dash-custom")).toBe("dashed");
+    });
+
+    it("draws a line under the words of a label whose Font's textDecoration is UNDERLINE", async () => {
+        const { node } = await sheet("specimen-labels.graphml");
+        expect(node("labelUnderline", "text-decoration-underline")).toBe(true);
+        expect(node("labelUnderline", "text-decoration-none")).toBe(null);
+        expect(node("labelUnderline", "text-decoration-overline")).toBe(null);
     });
 
     it("reads a MarkupLabelStyle's text as its words, and its bold, italic, heading and color as the font", async () => {

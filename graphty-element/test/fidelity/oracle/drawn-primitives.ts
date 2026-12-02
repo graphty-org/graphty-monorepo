@@ -10,6 +10,8 @@ import type { Scene, SceneNode, ShapeClass } from "../../../../graph-io/test/fid
 import type { DrawnEdge, DrawnGraph, DrawnLabel, DrawnNode } from "../drawn-scene";
 import { borderInset } from "../extract-scene";
 import { extendToTip, measureArrow, mergeTexts, stackedOn, withinShape } from "./associate";
+import { legiblePx } from "./compare-oracle";
+import { underCovers } from "./hidden-heads";
 import {
     type ArrowShape,
     boxOfPoints,
@@ -109,6 +111,7 @@ function textOf(d: DrawnLabel): PText {
         family: d.family,
         weight: d.weight,
         style: d.style === "italic" || d.style === "oblique" ? d.style : "normal",
+        ...((d.underlines?.length ?? 0) > 0 ? { underline: true as const } : {}),
         anchor: "middle",
         rotation: d.rotation,
         color: d.color,
@@ -253,6 +256,7 @@ const ARROW_SHAPE: Readonly<Record<string, ArrowShape>> = {
     deltoid: "triangle",
     // a vee's arms alone, read as the notch they leave
     "open-vee": "vee",
+    "hollow-vee": "vee",
 };
 
 /** Where along its edge each of graphty's caps sits. */
@@ -316,7 +320,8 @@ function drawnArrow(
 ): PArrow {
     const end = CAP_END[c.end];
     const open =
-        (c.name.includes("open") && !FILLED_OPEN_NAMES.some((n) => c.name.includes(n))) ||
+        ((c.name.includes("open") || c.name.includes("hollow")) &&
+            !FILLED_OPEN_NAMES.some((n) => c.name.includes(n))) ||
         STROKED_NAMES.some((n) => c.name.includes(n));
     // a cap part-way along is classed against the line's direction, source to target, as the oracle's is: a mid tail
     // points back along it
@@ -401,6 +406,26 @@ const FILLED_OPEN_NAMES: readonly string[] = ["half-open"];
 
 /** Cap names drawn as a stroke, hollow whatever their name says (vis-network's curve, an arc; the half barb). */
 const STROKED_NAMES: readonly string[] = ["curve", "half-barb", "slash"];
+
+/**
+ * A path carried on to where its line itself ends, when the line runs on past the path's end (past its cap's tip).
+ * @param path - the edge's path, source end first
+ * @param lineEnd - where the line itself ends at that end
+ * @param end - which end
+ * @returns the path, its end moved out to the line's where that lies beyond it
+ */
+function toLineEnd(path: readonly Pt[], lineEnd: Pt, end: "source" | "target"): Pt[] {
+    const pts = end === "target" ? [...path] : [...path].reverse();
+    const [last, back] = [pts.at(-1), pts.at(-2)];
+    if (last === undefined || back === undefined) {
+        return [...path];
+    }
+    const past = (lineEnd[0] - last[0]) * (last[0] - back[0]) + (lineEnd[1] - last[1]) * (last[1] - back[1]);
+    if (past > 0) {
+        pts[pts.length - 1] = lineEnd;
+    }
+    return end === "target" ? pts : pts.reverse();
+}
 
 /**
  * A path whose end at an open half circle is moved back to the arc's back, where the line meets the stroke.
@@ -706,6 +731,39 @@ function faceLines(
 }
 
 /**
+ * Whether an arrowhead lies wholly under round or square nodes graphty fills opaquely, one or several together
+ * (`underCovers`; no group's box, which is drawn behind the edges): graphty draws its nodes over its edges, so such a
+ * head is drawn under the node and seen nowhere, as the program's head under a node drawn after it is
+ * (cx2-signor-aml's heads under node 8, PML-RARalpha, which both drawings hide). The edge's own end nodes can be left out: the oracle's reader still gives an edge the
+ * head drawn under its own end node.
+ * @param scene - the scene
+ * @param drawn - `readDrawn` of the same frame
+ * @returns the test, true for a cap drawn under a node other than `ends`
+ */
+function capUnderNode(scene: Scene, drawn: DrawnGraph): (c: DrawnCap, ends?: readonly string[]) => boolean {
+    // a group's box is drawn behind the edges, and only a round or a square node fills its box's shape
+    const groups = new Set(scene.groups.map((g) => g.id));
+    const opaque = scene.nodes.flatMap((n) => {
+        const d = drawn.nodes.get(n.id);
+        return d !== undefined &&
+            d.visible &&
+            !groups.has(n.id) &&
+            (n.shape === "ellipse" || n.shape === "rect") &&
+            d.fillDrawn !== null &&
+            d.fillOpacity >= 0.99
+            ? [{ id: n.id, box: d.box, ellipse: n.shape === "ellipse" }]
+            : [];
+    });
+    return (c, ends = []) =>
+        c.outline !== null &&
+        c.outline.length > 0 &&
+        underCovers(
+            boxOfPoints(c.outline),
+            opaque.filter((n) => !ends.includes(n.id)),
+        );
+}
+
+/**
  * The arrowheads graphty draws on edges it draws no line for (Gephi's swallowed curved edge keeps its arrowhead,
  * `gexf-sigma-ediaspora`), as free shapes: no line carries them on either side, so the oracle's are strays, and each
  * is judged against graphty's by its box (stray.present, stray.extra). One wholly inside an opaque node is drawn under
@@ -815,6 +873,12 @@ export function drawnPrimitives(
         }
         const d = drawn.nodes.get(n.id);
         const inset = d === undefined ? 0 : 2 * borderInset(d);
+        // up the screen, the inset the scene added to the node's height (a polygon's fill is drawn in further up than
+        // across: `sceneNode`'s `sizeUp`)
+        const insetUp = d === undefined ? 0 : 2 * (d.insetYPx ?? borderInset(d));
+        // the node's size less the border's own inset on each side: a polygon's drawn-in fill is further in than that
+        // (a star's arms thin to points), but its outline, which the oracle's is judged against, is where it was
+        const drawnIn = d?.drawnInPx === undefined ? null : 2 * d.drawnInPx;
         const ownLabel = n.label?.visible === true && d?.label ? textOf(d.label) : null;
         const rule = d?.label?.sizeRule;
         const sized =
@@ -860,7 +924,7 @@ export function drawnPrimitives(
         // a line waving round the node is as thick as it is drawn, in a ring as wide as the border
         const waved = split ? null : (d?.border?.lineWidthPx ?? null);
         // a figure's outline in halves of its fill from its center, as the oracle's side reads its own (`figureOf`)
-        const [hw, hh] = [(n.w - inset - gap) / 2, (n.h - inset - gap) / 2];
+        const [hw, hh] = [(n.w - inset - gap) / 2, (n.h - insetUp - gap) / 2];
         const unit = ([x, y]: readonly [number, number]): Pt => [(x - n.x) / hw, (y - n.y) / hh];
         const figure = hw > 0 && hh > 0 ? d?.figure?.map(([a, b]): [Pt, Pt] => [unit(a), unit(b)]) : undefined;
         // a node drawn as its picture alone, with no fill and no border (yEd's image and SVG nodes), is read by its
@@ -871,8 +935,8 @@ export function drawnPrimitives(
             cx: n.x,
             cy: n.y,
             // the fill, which graphty's border rings from outside (the scene's size takes the inset back)
-            w: n.w - inset - gap,
-            h: n.h - inset - gap,
+            w: n.w - (drawnIn ?? inset) - gap,
+            h: n.h - (drawnIn ?? insetUp) - gap,
             shape: pictureOnly ? "rect" : (SHAPES[n.shape] ?? "other"),
             fill: fill === null ? null : gradientFill(fill, n.fillOpacity, d?.gradient === true ? d.ramp : null, n),
             stroke:
@@ -881,9 +945,16 @@ export function drawnPrimitives(
                           color: borderColor,
                           opacity: own?.opacity ?? 1,
                           width: borderWidth,
-                          dash: null,
-                          // the style the ring was built in: the scene folds a double border into "other"
-                          dashClass: LINE_CLASS[own?.style ?? n.border.style] ?? "other",
+                          dash: dashed(own?.style ?? n.border.style, null, own?.dashPx ?? null),
+                          // the style the ring was built in (the scene folds a double border into "other"), and a ring
+                          // cut into dashes or dots by the pieces it drew
+                          dashClass: drawnLineClass(
+                              own?.style ?? n.border.style,
+                              null,
+                              own?.dashPx ?? null,
+                              borderWidth,
+                              undefined,
+                          ),
                           ...(own?.screen === true ? { screen: true } : {}),
                           ...(waved === null ? {} : { line: waved }),
                       }
@@ -908,6 +979,7 @@ export function drawnPrimitives(
         });
     }
     const ends = shownEnds(scene, new Set(nodes.map((n) => n.id)));
+    const underNode = capUnderNode(scene, drawn);
     const edges = scene.edges.flatMap((e) => {
         const d = drawn.edges.get(e.id);
         if (d === undefined || !d.shown || e.points.length < 2 || e.width <= 0 || e.opacity <= 0) {
@@ -918,12 +990,15 @@ export function drawnPrimitives(
         // a slash's middle is off a bent line, where it is read off the bend, so how far back it stands is not judged
         const standsBack = (c: DrawnCap, k: number): boolean =>
             !c.name.includes("slash") && d.caps.slice(0, k).some((s) => s.end === c.end && isStem(s));
-        // a stem is a length of the line, no arrow: what stands behind it is
-        const arrows: PArrow[] = d.caps.flatMap((c, k) =>
-            c.opacity > 0 && c.sizePx > 0 && !isStem(c)
-                ? [drawnArrow(c, d.points, d.lineEnds, standsBack(c, k), scene.background ?? undefined)]
-                : [],
-        );
+        // a stem is a length of the line, no arrow: what stands behind it is; a head under a third node is marked
+        // hidden, and left out only where the oracle's head at the same end is hidden too (`withoutHiddenInBoth`)
+        const arrows: PArrow[] = d.caps.flatMap((c, k) => {
+            if (c.opacity <= 0 || c.sizePx <= 0 || isStem(c)) {
+                return [];
+            }
+            const a = drawnArrow(c, d.points, d.lineEnds, standsBack(c, k), scene.background ?? undefined);
+            return [underNode(c, [e.source, e.target]) ? { ...a, hidden: true } : a];
+        });
         // a cap that reaches past the end the edge reports (a circle or an inverted triangle placed by its middle)
         // carries the line on to its tip, as the oracle's line is carried on to its arrowhead's (extendToTip) -- except
         // an open half circle standing off its node (a gap, Cytoscape's OPEN_HALF_CIRCLE): the line stops at the arc's
@@ -938,6 +1013,12 @@ export function drawnPrimitives(
             // an open half circle's mouth faces the node (Cytoscape's OPEN_HALF_CIRCLE); a curve straddles the line's end
             const openArc = c.name.includes("open-half-circle") && (c.gap ?? 0) > 0;
             points = openArc ? backToArc(points, c.outline, end) : extendToTip(points, c.outline, end);
+        }
+        // a line drawn on past its cap's tip toward the node carries the route on to its own end, as the oracle's
+        // reader ends a route at its ink (a sine wave's first period is centered on the line's start, so half a period
+        // runs on past a half barb's tip: Cytoscape desktop's SINEWAVE under HALF_TOP, cx-syn-mappings 309 -> 312, #9953)
+        if (d.lineEnds !== undefined) {
+            points = toLineEnd(toLineEnd(points, d.lineEnds[0], "source"), d.lineEnds[1], "target");
         }
         const gradient = edgeGradientOf(d.gradient, d.points);
         // by the pattern graphty drew (the scene folds a dash-dot, a zigzag and a sine wave into "other"), a dashed or
@@ -966,6 +1047,8 @@ export function drawnPrimitives(
                     dash: dashed(e.style, d.pattern, d.dashPx ?? null),
                     dashClass,
                     gradient,
+                    // a line drawn as strands, side by side in the order drawn
+                    ...(d.strands !== undefined && d.strands.length >= 2 ? { strands: d.strands } : {}),
                 },
                 arrows,
                 outline: outlineOf(d.outline),
@@ -977,7 +1060,7 @@ export function drawnPrimitives(
                 // the texts at its ends belong to it too, as the oracle reads every text beside an edge
                 label: mergeTexts(
                     [e.label !== null ? d.label : null, ...d.endLabels]
-                        .filter((l): l is DrawnLabel => l !== null && l.enabled && l.fontPx >= 1 && l.text !== "")
+                        .filter((l): l is DrawnLabel => l !== null && l.enabled && legiblePx(l.fontPx) && l.text !== "")
                         .map(textOf),
                 ),
             },
@@ -999,8 +1082,14 @@ export function drawnPrimitives(
                           color: n.border.color,
                           opacity: d?.border?.opacity ?? 1,
                           width: n.border.width,
-                          dash: null,
-                          dashClass: LINE_CLASS[d?.border?.style ?? n.border.style] ?? "other",
+                          dash: dashed(d?.border?.style ?? n.border.style, null, d?.border?.dashPx ?? null),
+                          dashClass: drawnLineClass(
+                              d?.border?.style ?? n.border.style,
+                              null,
+                              d?.border?.dashPx ?? null,
+                              n.border.width,
+                              undefined,
+                          ),
                       }
                     : null,
             label: g.label !== null && d?.label ? textOf(d.label) : null,
@@ -1038,6 +1127,7 @@ export function drawnPrimitives(
                     fill: a.fill ?? null,
                     stroke: null,
                     text: a.text ?? null,
+                    ...(a.label === true ? { label: true as const } : {}),
                 },
                 // an arrow's heads are shapes of their own to a reader, as the program's drawing has them (Cytoscape
                 // desktop's annotation arrows on the specimen-images-charts pages, 68 heads a page read as missing)

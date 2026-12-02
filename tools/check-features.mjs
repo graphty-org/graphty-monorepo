@@ -56,7 +56,8 @@ export function readRegistry(text, rowsName = "FEATURES") {
 }
 
 // The app's gates named for what they decide rather than for their experiment, with the id each reads.
-const GATE_ALIASES = { analyticsSends: "usage-analytics", useAnalyticsSends: "usage-analytics" };
+// Empty while no app experiment has one; a name added here is matched by the references below.
+const GATE_ALIASES = {};
 
 // Every place a file names an experiment id: [{ id, line, kind }].
 function references(file, text) {
@@ -70,9 +71,11 @@ function references(file, text) {
     // ponytail: an error's `details` or `params` names a capability, not a flag; skipped by line.
     add(/^(?!.*\b(?:details|params):).*?\bfeature:\s*["']([^"']+)["']/gm, "feature field");
     add(/\bfeatures\.has\(\s*["']([^"']+)["']/g, "features.has call");
+    add(/\benabled\.includes\(\s*["']([^"']+)["']/g, "enabled check");
     add(/\b(?:appFeatureOn|useAppFeature)\(\s*["']([^"']+)["']/g, "app gate");
     // Gates that read an app experiment under a name of their own: whoever retires the id finds them too.
-    add(/\b(useAnalyticsSends|analyticsSends)\(/g, "app gate", (m) => [GATE_ALIASES[m[1]]]);
+    for (const [name, id] of Object.entries(GATE_ALIASES))
+        add(new RegExp(String.raw`\b${name}\(`, "g"), "app gate", () => [id]);
     if (/\.stories\.[cm]?[jt]sx?$/.test(file))
         add(/\bfeatures:\s*\[([^\]]*)\]/g, "story features parameter", (m) => quoted(m[1]));
     if (file.startsWith("graphty/sites/") && file.endsWith(".json")) {
@@ -123,8 +126,12 @@ function referenceProblems(file, text, declared, files) {
     return problems;
 }
 
+// Graduated ids that are also ordinary words in this code (the assistant's chat role, its place and its
+// Settings section): a bare literal of one is a word, so only the gate forms references() reads fail on it.
+const WORD_IDS = new Set(["assistant"]);
+
 /**
- * The places a file still names a graduated flag, a command's `keywords` aside.
+ * The places a file still names a graduated flag, a command's `keywords` and the ids in WORD_IDS aside.
  * @param file - The file, relative to the root.
  * @param text - Its text.
  * @param graduated - The graduated flag ids.
@@ -135,6 +142,7 @@ function graduatedProblems(file, text, graduated) {
     // A command's search words are words, not flag ids: "timeline" stays a word a reader types.
     const searched = text.replaceAll(/\bkeywords:\s*\[[^\]\n]*\]/g, "");
     for (const id of graduated) {
+        if (WORD_IDS.has(id)) continue;
         const escaped = id.replaceAll(/[.*+?^${}()|[\]\\-]/g, String.raw`\$&`);
         const at = searched.search(new RegExp(`["'\`]${escaped}["'\`]`));
         if (at >= 0) problems.push(`${file}:${lineOf(searched, at)}: graduated feature "${id}" is still named`);
@@ -168,8 +176,8 @@ export function checkFeatures(root) {
     const problems = [];
     const read = (file) => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : "");
     const element = readRegistry(read(REGISTRY));
-    const app = readRegistry(read(APP_REGISTRY), "APP_FEATURES").rows;
-    const { graduated } = element;
+    const { rows: app, graduated: appGraduated } = readRegistry(read(APP_REGISTRY), "APP_FEATURES");
+    const graduated = [...element.graduated, ...appGraduated];
     const rows = [...element.rows, ...app];
     const declared = new Set(rows.map((r) => r.id));
     const files = new Map(rows.map((r) => [r.id, new Set()]));

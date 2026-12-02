@@ -10,6 +10,8 @@ import type {
     CaptureEstimate,
     ExportResult,
     ExportScope,
+    OperationCategory,
+    PendingWorkProgress,
     ScreenshotLegendPosition,
     ScreenshotOptions,
 } from "@graphty/graphty-element";
@@ -43,6 +45,12 @@ interface ImageLook {
 
 /** The Image output's choices: a camera's Export image... */
 export interface CameraImageChoices {
+    /**
+     * The preset the reader picked, null for Custom. Picking one sets the format, size and
+     * background; changing those afterwards leaves the pick alone, and the pick's other settings
+     * (quality, enhancement) still apply.
+     */
+    readonly preset: PresetId | null;
     readonly format: ImageFormat;
     readonly size: ImageSize;
     readonly background: ImageBackground;
@@ -74,7 +82,7 @@ export interface DataChoices {
 }
 
 /** The node table as CSV; every other row starts on its options' own defaults. */
-export const DEFAULT_DATA: DataChoices = { format: "csv", variant: "csv", values: { table: "nodes" }, scope: "all" };
+const DEFAULT_DATA: DataChoices = { format: "csv", variant: "csv", values: { table: "nodes" }, scope: "all" };
 
 /**
  * The element's export scope for a scope choice.
@@ -355,28 +363,15 @@ export function presetChoices(preset: ScreenshotPreset): ImageLook {
     };
 }
 
-/** The label of the preset list's entry after any edit. */
+/** The label of the preset list's entry for no preset. */
 export const CUSTOM = "Custom";
 
 export const DEFAULT_CAMERA_IMAGE: CameraImageChoices = {
+    preset: SCREENSHOT_PRESET_DESCRIPTORS[0].id,
     ...presetChoices(SCREENSHOT_PRESET_DESCRIPTORS[0]),
     view: null,
     corner: "bottom-right",
 };
-
-/**
- * The element's preset these choices match.
- * @param choices - the image choices.
- * @returns the preset, or undefined for Custom.
- */
-export function presetOf(choices: ImageLook): ScreenshotPreset | undefined {
-    return SCREENSHOT_PRESET_DESCRIPTORS.find((entry) => {
-        const preset = presetChoices(entry);
-        return (
-            preset.format === choices.format && preset.size === choices.size && preset.background === choices.background
-        );
-    });
-}
 
 /**
  * Why a background cannot be used with a format, or null when it can.
@@ -407,12 +402,12 @@ function cameraOf(view: string): NonNullable<ScreenshotOptions["camera"]> {
  * @returns the screenshot options.
  */
 function captureOptions(
-    choices: ImageLook,
+    choices: ImageLook & Pick<CameraImageChoices, "preset">,
     view: string | null,
     destination: NonNullable<ScreenshotOptions["destination"]>,
     downloadFilename?: string,
 ): ScreenshotOptions {
-    const preset = presetOf(choices);
+    const preset = SCREENSHOT_PRESET_DESCRIPTORS.find((entry) => entry.id === choices.preset);
     return {
         format: choices.format,
         ...(choices.size === "400x300" ? { width: 400, height: 300 } : { multiplier: Number.parseInt(choices.size) }),
@@ -482,7 +477,7 @@ export interface TourVideoChoices {
     readonly fps: 30 | 60;
 }
 
-export const DEFAULT_TOUR_VIDEO: TourVideoChoices = { camera: "tour", tour: null, view: null, seconds: 5, fps: 30 };
+const DEFAULT_TOUR_VIDEO: TourVideoChoices = { camera: "tour", tour: null, view: null, seconds: 5, fps: 30 };
 
 /**
  * The options for one recording. A tour is named and its length is the element's plan of it, each
@@ -580,3 +575,63 @@ export const DEFAULT_REPORT: ReportChoices = {
     summary: "",
     findings: "",
 };
+
+/** What the Export dialog holds: the output shown, each output's choices and the files exported so far. */
+export interface ExportDraft {
+    readonly output: OutputId;
+    readonly cameraImage: CameraImageChoices;
+    readonly tourVideo: TourVideoChoices;
+    readonly data: DataChoices;
+    readonly report: ReportChoices;
+    readonly recent: readonly RecentExport[];
+    /** The opening (what Export... was opened on) the dialog was last set up for; null once it closes. */
+    readonly opening: string | null;
+}
+
+/** The Export dialog before the reader changes anything: Image, and each output's defaults. */
+export const EXPORT_START: ExportDraft = {
+    output: "image",
+    cameraImage: DEFAULT_CAMERA_IMAGE,
+    tourVideo: DEFAULT_TOUR_VIDEO,
+    data: DEFAULT_DATA,
+    report: DEFAULT_REPORT,
+    recent: [],
+    opening: null,
+};
+
+/** What each kind of queued graph work is called while an export waits behind it. */
+const WORK_WORDS: Readonly<Record<OperationCategory, string>> = {
+    "style-init": "styles",
+    "style-apply": "styles",
+    "style-edit": "styles",
+    "data-add": "data",
+    "data-remove": "data",
+    "data-update": "data",
+    "layout-set": "layout",
+    "layout-update": "layout",
+    "algorithm-run": "algorithm",
+    "camera-update": "camera",
+    "view-mode": "view",
+    "render-update": "drawing",
+};
+
+/**
+ * What an export or a capture is waiting behind, from the element's `PENDING_WORK` reading: how
+ * many graph tasks are left and, when one is running, what kind and how far along.
+ * @param fact - the latest reading, or null before any.
+ * @param own - how many of the counted operations are the call's own turn (a capture counts itself).
+ * @returns the words, or null when nothing else is ahead.
+ */
+export function waitingWords(fact: PendingWorkProgress | null, own = 0): string | null {
+    const left = (fact?.params.operations ?? 0) - own;
+    if (fact === null || left <= 0) {
+        return null;
+    }
+    const { category, percent } = fact.params;
+    const tasks = `Waiting on ${String(left)} graph ${left === 1 ? "task" : "tasks"}`;
+    if (category === null) {
+        return tasks;
+    }
+    const done = percent !== null && percent > 0 ? ` ${String(Math.round(percent))}%` : "";
+    return `${tasks}: ${WORK_WORDS[category]}${done}`;
+}

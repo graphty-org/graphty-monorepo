@@ -58,6 +58,38 @@ function deepest(session: GraphSession): number {
     return most;
 }
 
+/**
+ * Opens the group behind a layout form's "..." that holds a field, as the reader does: "...", then each
+ * group of its menu in turn (or the one group "..." opens directly) until the field shows.
+ * @param form - the form pop-over's name.
+ * @param role - the field's role.
+ * @param name - the field's name.
+ * @returns the group's pop-over.
+ */
+async function openGroupWith(form: string, role: "spinbutton" | "textbox", name: string): Promise<HTMLElement> {
+    const panel = screen.getByRole("dialog", { name: form });
+    const more = page.elementLocator(panel).getByRole("button", { name: "More settings", exact: true });
+    await userEvent.click(more);
+    const items = await waitFor(() => {
+        const found = screen.queryAllByRole("menuitem").map((item) => item.textContent);
+        assert.isTrue(found.length > 0 || screen.queryAllByRole("dialog", { name: /^Advanced/ }).length > 0);
+        return found;
+    });
+    for (const item of items.length === 0 ? ["Advanced"] : items) {
+        if (items.length > 0) {
+            if (screen.queryByRole("menuitem", { name: item }) === null) {
+                await userEvent.click(more);
+            }
+            await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
+        }
+        const group = await screen.findByRole("dialog", { name: item });
+        if (within(group).queryByRole(role, { name }) !== null) {
+            return group;
+        }
+    }
+    throw new Error(`no group behind the ${form} form's "..." holds ${name}`);
+}
+
 describe("the Layout popover", () => {
     beforeAll(async () => {
         await page.viewport(1024, 768);
@@ -65,7 +97,7 @@ describe("the Layout popover", () => {
 
     it("offers Rings by group once a community run has finished, grouped by that run", async () => {
         const session = await openK5();
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         let popover = await screen.findByRole("dialog", { name: "Layout" });
         const before = within(popover).getByRole("option", { name: /^Rings by group/ });
         assert.strictEqual(before.getAttribute("aria-disabled"), "true", "no column groups K5 yet");
@@ -73,7 +105,7 @@ describe("the Layout popover", () => {
         await userEvent.keyboard("{Escape}");
 
         const run = await session.runs.start("louvain", {}, { style: false });
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         popover = await screen.findByRole("dialog", { name: "Layout" });
         await waitFor(() => {
             const rings = within(popover).getByRole("option", { name: /^Rings by group/ });
@@ -83,19 +115,44 @@ describe("the Layout popover", () => {
         const columns = within(popover).getByRole("option", { name: /^Two columns/ });
         assert.include(columns.textContent, "Needs exactly two groups; Louvain has 1");
         assert.notInclude(columns.textContent, "results.");
-        await userEvent.click(within(popover).getByRole("option", { name: /^Rings by group/ }));
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Rings by group/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.layout.id, "shell");
         });
         assert.deepInclude(session.layout.options, { groupBy: `results.${run.runId}.group` });
     });
 
+    it("opens Rings by group grouped by the latest community run, not by a name column", async () => {
+        const session = await openK5();
+        // A name column with one name repeated can group in principle, so it is offered too.
+        await session.data.updateNodes(IDS.map((id) => ({ id, values: { name: id === "b" ? "a" : id } })));
+        const groupBy = async (): Promise<HTMLInputElement> => {
+            await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+            const popover = await screen.findByRole("dialog", { name: "Layout" });
+            await waitFor(() => {
+                const rings = within(popover).getByRole("option", { name: /^Rings by group/ });
+                assert.notStrictEqual(rings.getAttribute("aria-disabled"), "true", rings.textContent);
+            });
+            await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Rings by group/ }));
+            return within(popover).getByRole<HTMLInputElement>("combobox", { name: "Group by" });
+        };
+        assert.strictEqual((await groupBy()).value, "name", "the only column that groups");
+        // Escape goes from the form back to the list, then closes the popover.
+        await userEvent.keyboard("{Escape}{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Layout" }));
+        });
+
+        await session.runs.start("louvain", {}, { style: false });
+        assert.strictEqual((await groupBy()).value, "Louvain");
+    });
+
     it("lists every layout, opens a form that runs nothing until Apply, and draws Force flat with Shape 2D", async () => {
         const session = await openK5();
         assert.strictEqual(session.layout.id, "force", "the app starts on the force layout by id");
 
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         let popover = await screen.findByRole("dialog", { name: "Layout" });
         const rows = within(popover).getAllByRole("option");
         const engines = session.catalog
@@ -127,19 +184,20 @@ describe("the Layout popover", () => {
         }
 
         // Grid: nothing runs until Apply.
-        await userEvent.click(within(popover).getByRole("option", { name: /^Grid/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Grid/ }));
         assert.strictEqual(session.layout.id, "force", "picking a layout runs nothing");
-        await userEvent.click(within(popover).getByRole("button", { name: "Back to layouts" }));
+        // The list stays open beside the form: the next layout is picked from it, with no Back.
+        assert.isNull(within(popover).queryByRole("button", { name: "Back to layouts" }));
 
         // Force: Shape reads what is drawn, and nothing differs yet.
-        await userEvent.click(within(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
         const shape = within(popover).getByRole("radiogroup", { name: "Shape" });
         assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "3D" }).checked);
         const applied = within(popover).getByRole("button", { name: "Applied" });
         assert.isTrue(applied.hasAttribute("disabled"));
 
-        await userEvent.click(within(shape).getByText("2D"));
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(shape).getByText("2D", { exact: true }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.layout.arrangedDimension, "2d");
         });
@@ -152,9 +210,9 @@ describe("the Layout popover", () => {
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Layout" }));
         });
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         popover = await screen.findByRole("dialog", { name: "Layout" });
-        await userEvent.click(within(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
         assert.isTrue(
             within(within(popover).getByRole("radiogroup", { name: "Shape" })).getByRole<HTMLInputElement>("radio", {
                 name: "2D",
@@ -165,7 +223,7 @@ describe("the Layout popover", () => {
         const before = session.layout.options.seed;
         // Every setting is in the Layout popover: no second dialog to open.
         assert.isNull(within(popover).queryByRole("button", { name: /Advanced/ }));
-        await userEvent.click(within(popover).getByRole("button", { name: "Reshuffle" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Reshuffle", exact: true }));
         await waitFor(() => {
             assert.notStrictEqual(session.layout.options.seed, before);
         });
@@ -176,26 +234,84 @@ describe("the Layout popover", () => {
         await session.layout.set("force-2d");
         assert.strictEqual(session.layout.arrangedDimension, "2d");
 
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         // The old flat force is Force drawn by its ARF engine: that engine's own row is checked.
         const arf = within(popover).getByRole("option", { name: /^ARF/ });
         assert.strictEqual(arf.getAttribute("aria-selected"), "true");
-        await userEvent.click(arf);
-        within(popover).getByText("Draws flat");
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ARF/ }));
+        // A layout that only draws flat shows Shape dimmed at 2D, and says so on hover.
+        const shape = within(popover).getByRole("radiogroup", { name: "Shape" });
+        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "2D" }).checked);
+        assert.isTrue(within(shape).getByRole<HTMLInputElement>("radio", { name: "3D" }).disabled);
+        assert.isNotNull(popover.querySelector('[aria-description="Draws flat"]'));
     });
 
     it("lists Force's other engines under Force-directed, and choosing ForceAtlas2 runs force with that engine", async () => {
         const session = await openK5();
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         const row = within(popover).getByRole("option", { name: /^ForceAtlas2/ });
         assert.strictEqual(row.closest('[role="group"]')?.getAttribute("aria-label"), "Force-directed");
-        await userEvent.click(row);
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ForceAtlas2/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(session.layout.id, "force");
             assert.strictEqual(session.layout.engine, "forceatlas2");
         });
+    });
+
+    it("applies on Enter in a field and keeps the form open, so several values can be tried in turn", async () => {
+        const session = await openK5();
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+        const popover = await screen.findByRole("dialog", { name: "Layout" });
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ForceAtlas2/ }));
+        const form = within(popover).getByRole("form", { name: /ForceAtlas2/ });
+
+        await userEvent.fill(
+            page.elementLocator(form).getByRole("spinbutton", { name: "Cluster strength", exact: true }),
+            "3",
+        );
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(session.layout.engine, "forceatlas2");
+            assert.deepInclude(session.layout.options, { clusterStrength: 3 });
+        });
+        assert.isTrue(form.isConnected, "the form is still open");
+
+        await userEvent.fill(
+            page.elementLocator(form).getByRole("spinbutton", { name: "Scaling factor", exact: true }),
+            "5",
+        );
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => {
+            assert.deepInclude(session.layout.options, { clusterStrength: 3, scalingFactor: 5 });
+        });
+        assert.isTrue(form.isConnected, "and still open");
+
+        // Max iterations sits behind the form's "...": no cap of the reader's, the element scales one to the graph.
+        const group = await openGroupWith("ForceAtlas2", "textbox", "Max iterations");
+        const cap = within(group).getByRole<HTMLInputElement>("textbox", { name: "Max iterations" });
+        assert.strictEqual(cap.value, "", "no cap of the reader's: the element scales one to the graph");
+        assert.strictEqual(cap.placeholder, "Automatic");
+    });
+
+    it('applies on Enter in a field behind the form\'s "...", and keeps the form open', async () => {
+        const session = await openK5();
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+        const popover = await screen.findByRole("dialog", { name: "Layout" });
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ForceAtlas2/ }));
+        const form = within(popover).getByRole("form", { name: /ForceAtlas2/ });
+
+        // The group's pop-over is drawn beside the form, outside its <form>: Enter there applies all the same.
+        const group = await openGroupWith("ForceAtlas2", "spinbutton", "Gravity");
+        await userEvent.fill(page.elementLocator(group).getByRole("spinbutton", { name: "Gravity", exact: true }), "3");
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(session.layout.engine, "forceatlas2");
+            assert.deepInclude(session.layout.options, { gravity: 3 });
+        });
+        assert.isTrue(form.isConnected, "the form is still open");
+        assert.isTrue(group.isConnected, "and the group beside it");
     });
 });

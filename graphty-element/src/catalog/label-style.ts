@@ -85,6 +85,13 @@ export type LabelBadge =
 export type LabelIconPosition = "left" | "right";
 
 /**
+ * How a smart-overflow label shortens a count above its `maxNumber`: `"cap"` draws the maximum and
+ * the suffix (`999+`); `"abbreviate"` draws the count in thousands, millions, billions or trillions,
+ * rounded down (`1500` as `1k`, `2500000` as `2M`), and caps a count under 1000 as `"cap"` does.
+ */
+export type LabelOverflowMode = "cap" | "abbreviate";
+
+/**
  * What a label's `sizePx` is measured in: `"world"` scales the label with the scene, so it grows
  * as the camera comes closer; `"screen"` keeps its letters `sizePx` CSS pixels tall at any zoom.
  */
@@ -144,6 +151,11 @@ export interface LabelStyle {
     /** Whether the letters are drawn italic. */
     italic?: boolean;
     /**
+     * Whether a line is drawn under the words, in their color, as long as each line of them.
+     * @since 3.40.0
+     */
+    underline?: boolean;
+    /**
      * How wide one line may be drawn before its words wrap onto the next, in the units of `size`
      * (the scene's). Unset, a line is as long as its words.
      */
@@ -160,6 +172,11 @@ export interface LabelStyle {
      * last word's space counts too, as Cytoscape desktop measures one.
      */
     wrapSkipEndSpace?: boolean;
+    /**
+     * Whether a line is measured against `wrapWidth` without kerning between its letters, as Java measures
+     * text (Cytoscape desktop). Unset or false, kerned, as the canvas draws text.
+     */
+    wrapUnkerned?: boolean;
     /**
      * Whether a line wider than `wrapWidth` is cut to fit, with an ellipsis after the letters kept, in place of
      * wrapping onto more lines (Cytoscape.js `text-wrap: ellipsis`). Unset or false, it wraps.
@@ -436,6 +453,8 @@ export interface LabelStyle {
      * Off by default: the label takes the click and answers no node, so a click on a name
      * selects nothing and `elementAt` there returns nothing. On, a click, a hover, a drag and
      * `elementAt` on the label all answer the node it labels. An edge's label is not affected.
+     * Unset on a node drawn only as text (shape "none" with no image and no glyph), it is on: the
+     * words are the node.
      */
     pickable?: boolean;
 
@@ -451,14 +470,21 @@ export interface LabelStyle {
     /**
      * Whether a number too large to show is shortened rather than drawn in full.
      *
-     * With this on, a label reading a count above {@link LabelStyle.maxNumber} is drawn as that
-     * maximum followed by {@link LabelStyle.overflowSuffix} -- `99+` rather than `1500`.
+     * With this on, a label reading a count above {@link LabelStyle.maxNumber} is shortened as
+     * {@link LabelStyle.overflowMode} says: by default a count of 1000 or more is abbreviated (`1k`
+     * rather than `1500`), and a smaller one is drawn as that maximum followed by
+     * {@link LabelStyle.overflowSuffix} (`99+` rather than `150`).
      */
     smartOverflow?: boolean;
     /** The largest number drawn in full before the suffix takes over. */
     maxNumber?: number;
     /** What is drawn after a shortened number. */
     overflowSuffix?: string;
+    /**
+     * How a number above {@link LabelStyle.maxNumber} is shortened: `"abbreviate"` (the default)
+     * draws `1500` as `1k`, `"cap"` draws `999+`. See {@link LabelOverflowMode}.
+     */
+    overflowMode?: LabelOverflowMode;
 
     /**
      * Whether the panel draws an x in its top-right corner, in the label's text color.
@@ -491,9 +517,11 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     weight: 0,
     color: 0,
     italic: 0,
+    underline: 0,
     wrapWidth: 0,
     wrapTrailingSpace: 0,
     wrapSkipEndSpace: 0,
+    wrapUnkerned: 0,
     wrapEllipsis: 0,
     wrapAnywhere: 0,
     wrapSpaceCount: 0,
@@ -576,6 +604,7 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     smartOverflow: 0,
     maxNumber: 0,
     overflowSuffix: 0,
+    overflowMode: 0,
     closeButton: 0,
 } satisfies Record<keyof LabelStyle, 0>) as (keyof LabelStyle)[];
 
@@ -597,9 +626,11 @@ export const RICH_TEXT_KEYS = {
     sizeMode: "sizeMode",
     size: "size",
     letterSize: "letterSize",
+    underline: "underline",
     wrapWidth: "wrapWidth",
     wrapTrailingSpace: "wrapTrailingSpace",
     wrapSkipEndSpace: "wrapSkipEndSpace",
+    wrapUnkerned: "wrapUnkerned",
     wrapEllipsis: "wrapEllipsis",
     wrapAnywhere: "wrapAnywhere",
     wrapSpaceCount: "wrapSpaceCount",
@@ -680,6 +711,7 @@ export const RICH_TEXT_KEYS = {
     smartOverflow: "smartOverflow",
     maxNumber: "maxNumber",
     overflowSuffix: "overflowSuffix",
+    overflowMode: "overflowMode",
     closeButton: "closeButton",
     pickable: "pickable",
 } as const satisfies Partial<Record<keyof LabelStyle, string>>;
@@ -696,7 +728,7 @@ export const RICH_TEXT_KEYS = {
  * @example
  * ```ts
  * import { LABEL_STYLE_DEFAULTS } from "@graphty/graphty-element/catalog";
- * LABEL_STYLE_DEFAULTS.font; // "Verdana"
+ * LABEL_STYLE_DEFAULTS.font; // "Verdana, sans-serif"
  * LABEL_STYLE_DEFAULTS.marginTop; // 5
  * ```
  */
@@ -771,9 +803,11 @@ const FIELD_ROWS = {
     weight: choice("Weight", ["normal", "bold"]),
     color: color("Color"),
     italic: flag("Italic"),
+    underline: flag("Underline"),
     wrapWidth: num("Wrap Width", { min: 0 }),
     wrapTrailingSpace: flag("Wrap Trailing Space"),
     wrapSkipEndSpace: flag("Wrap Skip End Space"),
+    wrapUnkerned: flag("Wrap Unkerned"),
     wrapEllipsis: flag("Wrap Ellipsis"),
     wrapAnywhere: flag("Wrap Anywhere"),
     wrapSpaceCount: num("Wrap Space Count", { min: 0 }),
@@ -896,6 +930,7 @@ const FIELD_ROWS = {
     smartOverflow: flag("Smart Overflow"),
     maxNumber: num("Max Number"),
     overflowSuffix: text("Overflow Suffix"),
+    overflowMode: choice("Overflow Mode", ["cap", "abbreviate"] satisfies readonly LabelOverflowMode[]),
     closeButton: flag("Close Button"),
 } satisfies Record<keyof LabelStyle, FieldRow>;
 

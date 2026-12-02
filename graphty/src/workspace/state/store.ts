@@ -7,6 +7,7 @@
  * tests each get their own.
  */
 
+import type { DataTableSort } from "@graphty/compact-mantine";
 import type { AutosaveEntry, Graphty as GraphtyElement, Lighting } from "@graphty/graphty-element";
 import type { AiPointing } from "@graphty/graphty-element/ai";
 import type { AiResultCode, AiResultParams, GeneratorParams } from "@graphty/graphty-element/catalog";
@@ -14,20 +15,42 @@ import { GraphtyLogger } from "@graphty/graphty-element/logging";
 import type { Channel } from "@graphty/graphty-element/schema";
 import type {
     DataSourceInput,
+    DocumentSection,
     GraphSession,
     GraphtyErrorCode,
+    JoinChoices,
     LoadDraft,
+    NodeId,
     NoteTargetInput,
     ScopeInput,
     ScoreTerm,
     SourceKey,
+    SourceStorage,
     UnionLeaf,
 } from "@graphty/graphty-element/session";
 import { type ReactNode, useSyncExternalStore } from "react";
 
+import type { FeedbackDraft } from "../../components/FeedbackModal";
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
-import { MAP_DEPTH_INDEPENDENT_SIZE, readPreference } from "../settings/preferences";
+import type { DataPageWork } from "../data-page/useLoadDraft";
+import type { ExportDraft } from "../export/choices";
+import type { JoinHow } from "../join/commands";
+import type { NoteView } from "../notes/NotesPlace";
+import type { Verb } from "../selection/model";
+import {
+    layoutOf,
+    MAP_DEPTH_INDEPENDENT_SIZE,
+    readPreference,
+    readWorkspaceLayout,
+    writeWorkspaceLayout,
+} from "../settings/preferences";
+import type { Card } from "../style/cards";
+import type { KeptCustomModel } from "../style/CustomModelDialog";
+import type { KeptGroupList } from "../style/Groups";
+import type { DataBinding, DataChoice, KeptBulk } from "../style/row";
+import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
+import type { KeptArrangement } from "../table/TableDock";
 
 /**
  * How the open project was opened, when opening it again gives the same project: one of the app's
@@ -79,6 +102,24 @@ export interface ReportPin {
     readonly note: string;
 }
 
+/**
+ * How the join workspace opens (the source-steps experiment): on a new blank card, on one whose first
+ * source the reader pressed, on a join already made, or holding the removal of a join or a source (from
+ * its Remove), whose effects it shows before Done.
+ */
+export interface JoinWorkspaceOpen {
+    /** The source the first card starts with. */
+    readonly source?: SourceKey;
+    /** The id space whose nodes the first card starts with (a node's Join in the inspector). */
+    readonly into?: string;
+    /** The join it opens on, by its place in `data.steps()`. */
+    readonly step?: number;
+    /** The join the opened draft takes out, by its place in `data.steps()`. */
+    readonly without?: number;
+    /** The source the opened draft removes. */
+    readonly remove?: SourceKey;
+}
+
 /** The chrome state. */
 export interface WorkspaceState {
     /**
@@ -103,11 +144,18 @@ export interface WorkspaceState {
     } | null;
     readonly page: Page;
     readonly place: Place;
-    /** The open modal, by the id its package gives it ("export", "settings"), or null. */
+    /**
+     * The open modal, by the id its package gives it ("export", "settings"), or null. Kept across a
+     * reload, with the fields it opened with, except a dialog that asks about work in flight (see
+     * {@link askingDialog}).
+     */
     readonly dialog: string | null;
     /** Whether the project name is being renamed in place. */
     readonly renaming: boolean;
-    /** The paint-tree row whose name is being edited in place, or null. */
+    /**
+     * The row whose name is being edited in place: a paint-tree row by its id, or a Data place
+     * filter card as `filter:<its condition or draft id>`; null when none is.
+     */
     readonly renamingRow: string | null;
     readonly inspected: Inspected | null;
     /**
@@ -118,6 +166,16 @@ export interface WorkspaceState {
     readonly styleRow: string | null;
     /** The tab last chosen per inspected kind. */
     readonly tabs: Readonly<Record<string, InspectorTab>>;
+    /**
+     * The inspector tab the reader last picked and the item it was picked on (its identity), which
+     * wins over the tab that item opens on until a link opens a row on a tab of its own; null: none.
+     */
+    readonly inspectorPick: { readonly identity: string; readonly tab: InspectorTab } | null;
+    /**
+     * A run's settings as the reader changed them in the inspector and has not yet run again, by
+     * the run's id in graphty-element; null: none.
+     */
+    readonly runDraft: { readonly run: string; readonly values: Readonly<Record<string, unknown>> } | null;
     /**
      * The Style tab's Node or Edge tab, one for the whole panel: kept while the next row styles
      * that kind, else the kind the row styles (combined Style panel, 2026-10-16).
@@ -173,6 +231,12 @@ export interface WorkspaceState {
      */
     readonly dockTab: string;
     /**
+     * The reader's arrangement of the table dock, kept while it is closed: each table's sort,
+     * column order and hidden keys and results, the members chip, Shown / All, and the issue its
+     * rows are narrowed to.
+     */
+    readonly dockArrangement: KeptArrangement;
+    /**
      * A table column to bring into view once the dock shows it (`a:<attribute>`), set by Show in
      * table and cleared by the dock; null when none is asked for.
      */
@@ -203,13 +267,43 @@ export interface WorkspaceState {
     /**
      * The selection editor whose workspace is open over the canvas column
      * (design/ui/selection-groups/spec.md, section 3.0): one at a time, so opening another
-     * switches it. Null while it is closed.
+     * switches it. Null while it is closed. Kept across a reload: the editor that mounts under the
+     * same key reopens it, and a filter card's unwritten edits come back from graphty-element's
+     * autosave (its open filter drafts).
      */
     readonly selectionWorkspace: {
-        /** The editor that opened it: only it draws the workspace, and only it clears it. */
+        /**
+         * The editor that opened it, by its workspace key (`selector:<layer id>:<side>`,
+         * `filter:<condition id>:<side>`): only it draws the workspace, and only it clears it.
+         */
         readonly owner: string;
         /** Its host: a style layer's selector covers the left panel, a filter card the inspector. */
         readonly host: "selector" | "filter";
+        /** The row whose pane it shows (a step's id, or the title), or null. */
+        readonly selected?: string | null;
+        /** The name being edited in place: a group's id, or `title` for the selection's own; or null. */
+        readonly renaming?: string | null;
+        /** The cards folded to their header line, by group id. */
+        readonly folded?: readonly string[];
+        /**
+         * The step being added: its group, its verb, whether its value picker is open, the row
+         * selected before it and the letters typed to open the picker; or null.
+         */
+        readonly adding?: {
+            readonly branch: string;
+            readonly op: Verb;
+            readonly open: boolean;
+            readonly back?: string | null;
+            readonly seed?: string;
+        } | null;
+    } | null;
+    /**
+     * Whether each selection workspace host (a style layer's selector, a filter card) draws its
+     * preview in group colors and shows its matches strip; null: both on for both.
+     */
+    readonly selectionShown: {
+        readonly colors: Readonly<Record<"selector" | "filter", boolean>>;
+        readonly strip: Readonly<Record<"selector" | "filter", boolean>>;
     } | null;
     /**
      * A new filter card to open once the Filters section shows it: on a field
@@ -248,10 +342,40 @@ export interface WorkspaceState {
     /** A joined table whose join the join screen is editing (its row's Edit join), or null. */
     readonly editingJoin: SourceKey | null;
     /**
+     * What the reader chose on the join screen so far, for the table it names (a joined table's
+     * key, or the file's name): the match, how it joins and the load Replace data replaces. Null
+     * once the join is done or canceled.
+     */
+    readonly joinDraft: {
+        readonly subject: string;
+        readonly choices: JoinChoices;
+        readonly how: JoinHow;
+        readonly target: SourceKey | null;
+    } | null;
+    /**
      * The edge ends picked for a load whose rows are still nodes (Fields' Rows are, or a header's
      * Role): the load is read again as edges once both are picked.
      */
     readonly ends: { readonly load: SourceKey; readonly source: string | null; readonly target: string | null } | null;
+    /** The join workspace is open over the canvas, and how it opened (the source-steps experiment, issue #9796). */
+    readonly joinWorkspace: false | JoinWorkspaceOpen;
+    /**
+     * Edges picked in a staged source's Rows are before both ends are (the source-steps
+     * experiment): held here until both are, then written to the element. While it is set, that
+     * source cannot be added, since the element still holds its old rows.
+     */
+    readonly stagedEnds: {
+        readonly source: SourceKey;
+        readonly rows: "edges" | "both";
+        readonly from: string | null;
+        readonly to: string | null;
+    } | null;
+    /**
+     * A data write the element refused while a source card's draft is open (`E_DRAFT_OPEN`, the
+     * source-steps experiment): the question Commit / Discard / Cancel, and the write to try again
+     * after Commit or Discard.
+     */
+    readonly draftOpen: { readonly retry: () => Promise<unknown> } | null;
     /** The Sources row the reader picked, kept while they visit another place; null: the newest load. */
     readonly pickedSource: SourceKey | null;
     /** The Data place's tab: what was loaded or what was calculated; kept per project, Loaded first. */
@@ -353,8 +477,144 @@ export interface WorkspaceState {
     readonly analyzeOn: string | null;
     /** The settings Analyze opens that algorithm with (a result's Run again with changes...), else null. */
     readonly analyzeValues: Readonly<Record<string, unknown>> | null;
+    /**
+     * What the Path popover holds so far: each end's text and the node picked for it, and its
+     * other settings. Null until the reader changes one, and again once the popover closes.
+     */
+    readonly pathDraft: {
+        readonly source: { readonly text: string; readonly node: NodeId | null };
+        readonly target: { readonly text: string; readonly node: NodeId | null };
+        readonly values: Readonly<Record<string, unknown>>;
+    } | null;
+    /**
+     * What the reader chose in Save as so far: the name typed, the sections, the file's form and
+     * each source's copy or reference. Null until one is changed, and again once it closes.
+     */
+    readonly saveAsDraft: {
+        readonly name: string;
+        readonly chosen: readonly DocumentSection[];
+        readonly form: "full" | "section";
+        readonly storage: Readonly<Record<string, SourceStorage>>;
+    } | null;
+    /**
+     * What the Export dialog holds: the output shown, each output's choices (the Report's title
+     * and words among them) and the files exported. Null until the reader changes one.
+     */
+    readonly exportDraft: ExportDraft | null;
+    /** The shader editor's unsent drafts, one per target, kept when it closes without adding; null: none yet. */
+    readonly shaderDrafts: KeptShaderDrafts | null;
     /** The terms the Custom score dialog opens with (a result's Combine into a score...), else null. */
-    readonly scoreOn: { readonly kind: "node" | "edge"; readonly terms: readonly ScoreTerm[] } | null;
+    readonly scoreOn: {
+        readonly kind: "node" | "edge";
+        readonly terms: readonly ScoreTerm[];
+        /** The name the reader typed; absent: the first free one. */
+        readonly name?: string;
+    } | null;
+    /** The Notes place's Status, Tag, Author and Sort; null: every note, newest first. */
+    readonly notesView: NoteView | null;
+    /** What the reader typed in Report a problem (its attachments cannot come back); null: nothing yet. */
+    readonly feedbackDraft: FeedbackDraft | null;
+    /**
+     * The name being edited in place and what names its row (`source:<key>`, `chat:<id>`); null: no
+     * rename open.
+     */
+    readonly renameDraft: { readonly on: string; readonly text: string } | null;
+    /** Whether the Assistant shows its chat list in place of the log. */
+    readonly assistantListing: boolean;
+    /** What the reader typed in the Graph place's find box; "": nothing. */
+    readonly findText: string;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, by its side and layer rows
+     * (`node:<row ids>`): true when they show the cards rather than the selection editor.
+     */
+    readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, in the reader's order, by its
+     * side and layer rows: a card with no value yet is in no layer's selector, so only this keeps it.
+     */
+    readonly conditionCards: Readonly<Record<string, readonly Card[]>>;
+    /**
+     * Text typed in an open condition card and not yet committed (its number or date boxes, its
+     * value search), by the card's place and key and what holds the text.
+     */
+    readonly conditionDrafts: Readonly<Record<string, Readonly<Partial<Record<string, string>>>>>;
+    /**
+     * A selection step's card as typed before it is committed, and its links condition with no
+     * count yet, by the step's place.
+     */
+    readonly stepDrafts: Readonly<Record<string, Card>>;
+    /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
+    readonly linksWhere: Readonly<Record<string, boolean>>;
+    /**
+     * What the reader made on the open Data page: the door it was opened from, the file settings,
+     * column roles, table and rows shown, under one key while the page is open. The file itself
+     * comes back from graphty-element's autosave (`data.prepared()`).
+     */
+    readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
+    /**
+     * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
+     * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
+     * so far, and whether its settings are open. Also the words typed and not yet written in a
+     * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
+     * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
+     * its id as `typing`) with the name typed so far (`dock:rename:words`).
+     */
+    readonly textDrafts: Readonly<
+        Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
+    >;
+    /**
+     * A bound property's binding pop-out as the reader left it: open, by side, layer rows and
+     * channel (`node:<row ids>:<channel>`), with, for several layers, the binding it holds until it
+     * closes; and a Range with one end typed and the other not yet, by the layers it writes to and
+     * channel (`range:<layer ids>:<channel>`).
+     */
+    readonly bindingDrafts: Readonly<
+        Record<
+            string,
+            {
+                readonly open?: true;
+                readonly draft?: DataBinding;
+                readonly low?: number;
+                readonly high?: number;
+            }
+        >
+    >;
+    /**
+     * A property's binding pop-out for several layers, open, by side, layer rows and channel
+     * (`node:<row ids>:<channel>`): the binding it holds, each layer's value when it opened, and
+     * whether the reader changed anything in it.
+     */
+    readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
+    /**
+     * The field last picked for a property of several layers, by side and layer rows
+     * (`node:<row ids>`): another property of the same layers opens on it.
+     */
+    readonly bulkFields: Readonly<Record<string, DataChoice>>;
+    /**
+     * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
+     * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
+     * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
+     * (`name:<layer id>:<path>:<groups>`).
+     */
+    readonly groupLists: Readonly<Record<string, KeptGroupList>>;
+    /**
+     * The selection workspace's matches strip as the reader left it (`strip`): the search typed and
+     * the column it is sorted by.
+     */
+    readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
+     * What the reader set in the Load custom model dialog: the address loaded, the layer's own
+     * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
+     */
+    readonly customModelDraft: KeptCustomModel | null;
+    /** The style row whose Shape line opened the Load custom model dialog (its layer ids), else null. */
+    readonly customModelOn: string | null;
+    /**
+     * The shader list the shader editor was opened from (`background`, or a style row's side and
+     * layer ids), and the shader a Duplicate and edit copies; null while it is closed. Its text is
+     * in `shaderDrafts`.
+     */
+    readonly shaderEditorOn: { readonly list: string; readonly duplicateOf?: string } | null;
     /** The source a Sources row's Export... opened Data on (its key), else null. */
     readonly exportSource: string | null;
     /** The source the server form opens on (a catalog id, Open network data's card), else null. */
@@ -420,110 +680,159 @@ export interface WorkspaceState {
 /**
  * What a reload of this tab does with each field of {@link WorkspaceState}: "kept" puts it back as
  * the reader left it, and stashes it with the project's autosaved work so restoring that work in
- * another tab or on a later visit puts it back too; "this tab: <why>" puts it back after a reload
- * of this tab only; "fresh: <why>" starts it from its default. Every field is listed once, so a
- * new field does not compile until someone decides. What the reader arranged on screen is kept;
- * drafts, requests, in-flight work, notices and readings of the element are fresh. The graph itself
- * is graphty-element's and comes back through its autosave.
+ * another tab or on a later visit puts it back too ("kept: element-id" when what it holds is a
+ * graphty-element id, which must still name something after a restore); "this tab: <why>" puts it back after a reload
+ * of this tab only; "fresh: <kind>: <why>" starts it from its default, and is allowed only for
+ * the kinds of state in fresh-kinds.json (requests, work in flight, notices, readings, derived
+ * state, pointer state); "gap #<issue>: <why>" is state the reader made that should come back but
+ * does not yet, tracked by that issue (onReload.test.ts lets the number of gaps only go down).
+ * Every field is listed once, so a new field does not compile until someone decides. The graph
+ * itself, and a filter draft open in it, are graphty-element's and come back through its autosave.
  */
 export const ON_RELOAD = {
     project:
-        "fresh: reopened from graphty-element's autosave; its name, entry and opener are saved beside the kept fields",
+        "fresh: derived: reopened from graphty-element's autosave; its name, entry and opener are saved beside the kept fields",
     page: "kept",
     place: "kept",
-    dialog: "fresh: a dialog's form is not kept, so it would reopen empty",
-    renaming: "fresh: an edit in place, ended by the reload",
-    renamingRow: "fresh: an edit in place, ended by the reload",
-    inspected: "kept",
-    styleRow: "kept",
+    dialog: "kept",
+    renaming: "kept",
+    renamingRow: "kept: element-id",
+    inspected: "kept: element-id",
+    styleRow: "kept: element-id",
     tabs: "kept",
+    inspectorPick: "kept",
+    runDraft: "kept",
     styleSide: "kept",
     leftWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     assistantWidth: "this tab: changes on every drag step, too often to write to autosaved work",
-    assistantFrom: "fresh: holds an element to focus, which the reload replaced",
-    composerCalls: "fresh: a count of requests, not a place",
+    assistantFrom: "fresh: pointer: holds an element to focus, which the reload replaced",
+    composerCalls: "fresh: request: a count of requests, not a place",
     assistantDraft:
         "this tab: typed text changes on every key, and autosaved work is stored unencrypted beyond the tab",
-    assistantLinks: "fresh: counts this page's assistant set-ups",
-    assistantWaiting: "fresh: read from the element's assistant",
-    assistantTalkPress: "fresh: a press in flight",
-    assistantSpoken: "fresh: a spoken message in flight",
-    assistantScopeSelection: "fresh: about the selection, which a reload does not keep",
-    assistantRefused: "fresh: about the question that was open",
-    assistantEnded: "fresh: a notice about the last message",
+    assistantLinks: "fresh: derived: counts this page's assistant set-ups",
+    assistantWaiting: "fresh: read: read from the element's assistant",
+    assistantTalkPress: "fresh: in flight: a press in flight",
+    assistantSpoken: "fresh: in flight: a spoken message in flight",
+    assistantScopeSelection: "fresh: derived: about the selection, which a reload does not keep",
+    assistantRefused: "fresh: notice: about the question that was open",
+    assistantEnded: "fresh: notice: a notice about the last message",
     rightWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     dockHeight: "this tab: changes on every drag step, too often to write to autosaved work",
     dockOpen: "kept",
     timeSpeed: "kept",
     dockTab: "kept",
-    dockColumn: "fresh: a one-time request the dock clears",
-    dockIssue: "fresh: a one-time request the dock clears",
-    dockRows: "fresh: a one-time request the dock clears",
-    editingSelection: "fresh: an open editor's draft, owned by a component the reload replaced",
-    selectionWorkspace: "fresh: owned by an editor the reload replaced",
-    filterDraft: "fresh: a one-time request the Filters section clears",
-    fieldsEntry: "fresh: a one-time request Fields clears",
+    dockArrangement: "kept",
+    dockColumn: "fresh: request: a one-time request the dock clears",
+    dockIssue: "fresh: request: a one-time request the dock clears",
+    dockRows: "fresh: request: a one-time request the dock clears",
+    editingSelection: "fresh: derived: the selection editor that reopens writes it again",
+    selectionWorkspace: "kept: element-id",
+    selectionShown: "kept",
+    filterDraft: "fresh: request: a one-time request the Filters section clears",
+    fieldsEntry: "fresh: request: a one-time request Fields clears",
     dockMaximized: "kept",
-    joining: "fresh: holds a read file that cannot be saved",
-    editingJoin: "fresh: an edit in progress on the join screen",
-    ends: "fresh: a half-made choice of edge ends",
+    joining: "fresh: read: read again from graphty-element's prepared load (data.prepared()), which its autosave keeps",
+    editingJoin: "kept",
+    joinDraft: "kept",
+    ends: "kept",
+    joinWorkspace: "kept",
+    stagedEnds: "kept",
+    draftOpen: "fresh: in flight: asks about a write this page made, which a reload ends",
     pickedSource: "kept",
     dataTab: "kept",
     timelineOpen: "kept",
     timeSheetOpen: "kept",
     legendShown: "kept",
-    keyHasEntries: "fresh: read from the element's legend",
+    keyHasEntries: "fresh: read: read from the element's legend",
     legendAsked: "kept",
     allLabelsShown: "kept",
-    textNext: "fresh: a one-time request the Style tab clears",
-    shaderNext: "fresh: a one-time request the Style tab clears",
+    textNext: "fresh: request: a one-time request the Style tab clears",
+    shaderNext: "fresh: request: a one-time request the Style tab clears",
     labelsAvoid: "kept",
     layoutShownOnly: "kept",
     sameSizeAtAnyDepth: "kept",
     lighting: "kept",
     autoRotate: "kept",
     followSelection: "kept",
-    exportOn: "fresh: set when the Export dialog opens",
-    lastView: "fresh: the camera itself is not kept across a reload",
-    tourProgress: "fresh: a tour ends when the page reloads",
+    exportOn: "kept",
+    lastView: "kept",
+    tourProgress: "fresh: read: read from graphty-element's tour-progress, whose keepCamera plays the tour on",
     viewsCamerasOpen: "kept",
     viewsToursOpen: "kept",
-    viewsFocus: "fresh: a one-time request the Views place clears",
-    viewsRename: "fresh: a one-time request the Views place clears",
-    exportTour: "fresh: set when the Export dialog opens",
-    exportView: "fresh: set when the Export dialog opens",
-    exportSource: "fresh: set when the Export dialog opens",
-    serverKind: "fresh: set when the server form opens",
-    analyzeOn: "fresh: set when a Quick actions row opens Analyze",
-    analyzeValues: "fresh: set when a result's Run again with changes... opens Analyze",
-    scoreOn: "fresh: set when a result's Combine into a score... opens the Custom score dialog",
-    serverEdit: "fresh: set when the server form opens",
-    singleKeyShortcuts: "fresh: read from this browser's settings at start",
-    mapDepthIndependentSize: "fresh: read from this browser's settings at start",
-    notice: "fresh: a notice",
-    noteDraft: "fresh: its edge targets are this page's ids, which a reload gives anew",
-    authorWarningClosed: "fresh: closed for this page view only",
-    announcement: "fresh: a status line already spoken",
-    announced: "fresh: a count of status lines",
-    opening: "fresh: an open in flight",
-    opened: "fresh: an open in flight",
-    autosave: "fresh: set by the application at start",
-    recovered: "fresh: looked up again at start",
+    viewsFocus: "fresh: request: a one-time request the Views place clears",
+    viewsRename: "fresh: request: a one-time request the Views place clears",
+    exportTour: "kept",
+    exportView: "kept",
+    exportSource: "kept",
+    serverKind: "kept",
+    analyzeOn: "kept",
+    analyzeValues: "kept",
+    pathDraft: "kept",
+    saveAsDraft: "kept",
+    exportDraft: "kept",
+    shaderDrafts: "kept",
+    scoreOn: "kept",
+    notesView: "kept",
+    feedbackDraft: "kept",
+    renameDraft: "kept",
+    assistantListing: "kept",
+    findText: "kept",
+    conditionCardsOpen: "kept",
+    conditionCards: "kept",
+    conditionDrafts: "kept",
+    stepDrafts: "kept",
+    linksWhere: "kept",
+    dataPageWork: "kept",
+    textDrafts: "kept",
+    bindingDrafts: "kept",
+    bulkBindings: "kept",
+    bulkFields: "kept",
+    groupLists: "kept",
+    matchesWork: "kept",
+    customModelDraft: "kept",
+    customModelOn: "kept",
+    shaderEditorOn: "kept",
+    serverEdit: "kept",
+    singleKeyShortcuts: "fresh: read: read from this browser's settings at start",
+    mapDepthIndependentSize: "fresh: read: read from this browser's settings at start",
+    notice: "fresh: notice: a notice",
+    noteDraft: "kept",
+    authorWarningClosed: "fresh: notice: closed for this page view only",
+    announcement: "fresh: notice: a status line already spoken",
+    announced: "fresh: notice: a count of status lines",
+    opening: "fresh: in flight: an open in flight",
+    opened: "fresh: in flight: an open in flight",
+    autosave: "fresh: read: set by the application at start",
+    recovered: "fresh: read: looked up again at start",
     reportPins: "kept",
-} as const satisfies Record<keyof WorkspaceState, "kept" | `this tab: ${string}` | `fresh: ${string}`>;
+} as const satisfies Record<
+    keyof WorkspaceState,
+    "kept" | "kept: element-id" | `this tab: ${string}` | `fresh: ${string}: ${string}` | `gap #${number}: ${string}`
+>;
+
+/**
+ * The kept fields that name something graphty-element holds by id (a style row, a layer's
+ * selection editor): after a restore each must still name something, or the reader's pick is
+ * silently gone (restoreCheck.ts checks each one, issue #9973).
+ */
+export type ElementIdKey = {
+    [K in keyof typeof ON_RELOAD]: (typeof ON_RELOAD)[K] extends "kept: element-id" ? K : never;
+}[keyof WorkspaceState];
 
 /** The fields a reload of this tab puts back. */
 type KeptKey = {
-    [K in keyof typeof ON_RELOAD]: (typeof ON_RELOAD)[K] extends "kept" | `this tab: ${string}` ? K : never;
+    [K in keyof typeof ON_RELOAD]: (typeof ON_RELOAD)[K] extends "kept" | "kept: element-id" | `this tab: ${string}`
+        ? K
+        : never;
 }[keyof WorkspaceState];
 
 /** The fields a reload of this tab puts back, in the order the table lists them. */
 export const KEPT_FIELDS = (Object.keys(ON_RELOAD) as (keyof WorkspaceState)[]).filter(
-    (key): key is KeptKey => !ON_RELOAD[key].startsWith("fresh:"),
+    (key): key is KeptKey => ON_RELOAD[key].startsWith("kept") || ON_RELOAD[key].startsWith("this tab:"),
 );
 
 /** The fields stashed with the project's autosaved work: the kept ones, not the this-tab ones. */
-export const STASHED_FIELDS = KEPT_FIELDS.filter((key) => ON_RELOAD[key] === "kept");
+export const STASHED_FIELDS = KEPT_FIELDS.filter((key) => ON_RELOAD[key].startsWith("kept"));
 
 /** The part of the chrome a reload of this tab puts back. */
 export type KeptPlace = Pick<WorkspaceState, KeptKey>;
@@ -535,7 +844,25 @@ export type KeptPlace = Pick<WorkspaceState, KeptKey>;
  * @returns the kept fields it holds.
  */
 function keptFields(from: object, fields: readonly string[] = KEPT_FIELDS): Partial<KeptPlace> {
-    return Object.fromEntries(Object.entries(from).filter(([key]) => fields.includes(key)));
+    return Object.fromEntries(
+        Object.entries(from)
+            .filter(([key]) => fields.includes(key))
+            .map(([key, value]) => [key, key === "dialog" && ASKING.has(value as string) ? null : value]),
+    );
+}
+
+/** The dialogs a reload does not reopen: see {@link askingDialog}. */
+const ASKING = new Set<string>();
+
+/**
+ * Names a dialog that asks about work in flight (the changes an open would discard, a file being
+ * opened, a save waiting on an answer), which a reload ends: it is not reopened after one.
+ * @param id - the dialog's id.
+ * @returns the id.
+ */
+export function askingDialog<T extends string>(id: T): T {
+    ASKING.add(id);
+    return id;
 }
 
 /** Panel sizes: 240 is the design's panel width (PANEL_GRID.WIDTH). */
@@ -559,6 +886,8 @@ const INITIAL: WorkspaceState = {
     inspected: null,
     styleRow: null,
     tabs: {},
+    inspectorPick: null,
+    runDraft: null,
     styleSide: "node",
     leftWidth: PANEL_MIN,
     assistantWidth: null,
@@ -577,17 +906,30 @@ const INITIAL: WorkspaceState = {
     dockOpen: false,
     timeSpeed: 1,
     dockTab: "nodes",
+    dockArrangement: {
+        views: {
+            node: { hidden: [], order: [], sort: null, issue: null },
+            edge: { hidden: [], order: [], sort: null, issue: null },
+        },
+        members: null,
+        all: false,
+    },
     dockColumn: null,
     dockIssue: null,
     dockRows: null,
     editingSelection: null,
     selectionWorkspace: null,
+    selectionShown: null,
     filterDraft: null,
     fieldsEntry: null,
     dockMaximized: false,
     joining: null,
     editingJoin: null,
+    joinDraft: null,
     ends: null,
+    joinWorkspace: false,
+    stagedEnds: null,
+    draftOpen: null,
     pickedSource: null,
     dataTab: "loaded",
     timelineOpen: false,
@@ -618,7 +960,31 @@ const INITIAL: WorkspaceState = {
     serverKind: null,
     analyzeOn: null,
     analyzeValues: null,
+    pathDraft: null,
+    saveAsDraft: null,
+    exportDraft: null,
+    shaderDrafts: null,
     scoreOn: null,
+    notesView: null,
+    feedbackDraft: null,
+    renameDraft: null,
+    assistantListing: false,
+    findText: "",
+    conditionCardsOpen: {},
+    conditionCards: {},
+    conditionDrafts: {},
+    stepDrafts: {},
+    linksWhere: {},
+    dataPageWork: {},
+    textDrafts: {},
+    bindingDrafts: {},
+    bulkBindings: {},
+    bulkFields: {},
+    groupLists: {},
+    matchesWork: {},
+    customModelDraft: null,
+    customModelOn: null,
+    shaderEditorOn: null,
     serverEdit: null,
     singleKeyShortcuts: true,
     notice: null,
@@ -642,6 +1008,8 @@ export interface Opening {
     readonly load: (session: GraphSession, element: GraphtyElement) => Promise<void>;
     /** Where focus goes once it is loaded, when not to the opened graph's heading. */
     readonly focus?: () => void;
+    /** The load brings back kept work, its own style included, so the reader's default style is not added. */
+    readonly restores?: true;
     /** Called by the workspace once the load is read and focus handed on, or it failed. */
     readonly settle: SettleOpen;
 }
@@ -719,6 +1087,9 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
     let state: WorkspaceState = {
         ...INITIAL,
         mapDepthIndependentSize: readPreference(MAP_DEPTH_INDEPENDENT_SIZE) === "on",
+        // The application (autosave on) opens as the reader arranged it on the last visit;
+        // stories and tests start from the design's sizes.
+        ...(initial.autosave === true ? readWorkspaceLayout() : {}),
         ...initial,
     };
     const listeners = new Set<() => void>();
@@ -744,14 +1115,25 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                     : given;
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
+            // A link that opens a row on a tab of its own (a layer's look opens on Style) wins over the last pick.
+            const linked = fields.inspected?.tab !== undefined && !("inspectorPick" in fields);
             // Another project opening starts with nothing pinned, unless the write puts its kept pins back.
             const otherProject =
                 fields.project !== undefined && fields.project?.id !== state.project?.id && !("reportPins" in fields);
+            // A write that changes nothing tells no one: every panel reading the whole state
+            // would draw again for it (#9423).
+            if (
+                !("announcement" in fields) &&
+                Object.entries(fields).every(([key, value]) => Object.is(state[key as keyof WorkspaceState], value))
+            ) {
+                return;
+            }
             state = {
                 ...state,
                 ...(otherProject ? { reportPins: [] } : {}),
                 ...fields,
                 ...(opened === undefined ? {} : { styleRow: opened }),
+                ...(linked ? { inspectorPick: null } : {}),
                 ...("announcement" in fields ? { announced: state.announced + 1 } : {}),
             };
             listeners.forEach((listener) => {
@@ -842,6 +1224,24 @@ export function keepPlace(store: WorkspaceStore): () => void {
         }
     };
     return store.subscribe(write);
+}
+
+/**
+ * Keeps the panel widths, the table dock and the legend switch in this browser as they change, so
+ * the next visit opens arranged the same way (Settings' preferences, never the project's work).
+ * @param store - the workspace store.
+ * @returns a function that stops keeping it.
+ */
+export function keepLayout(store: WorkspaceStore): () => void {
+    let last = JSON.stringify(layoutOf(store.get()));
+    return store.subscribe(() => {
+        const layout = layoutOf(store.get());
+        const text = JSON.stringify(layout);
+        if (text !== last) {
+            last = text;
+            writeWorkspaceLayout(layout);
+        }
+    });
 }
 
 /** The name the reader's place is stashed under with graphty-element's autosaved work. */

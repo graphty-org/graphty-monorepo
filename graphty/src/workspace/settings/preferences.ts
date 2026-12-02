@@ -152,8 +152,10 @@ export function fileStylesChoice(): "file" | "none" {
  * How the app draws a file's styles: at the spacing the file's own program lays it out at, so a file with no
  * positions shows its nodes as large beside the gaps as that program does (graphty-element's `lengths: "spacing"`),
  * and framed as that program frames it (`framing: "file"`: a sigma.js file fills the canvas as sigma.js fills it).
+ * The columns holding each element's own style values are loaded hidden (`valueColumns: "hidden"`): they are how
+ * the file draws, not data the reader brought, so the table, the pickers and the key leave them out.
  */
-export const FILE_STYLE_OPTIONS = { lengths: "spacing", framing: "file" } as const;
+export const FILE_STYLE_OPTIONS = { lengths: "spacing", framing: "file", valueColumns: "hidden" } as const;
 
 /**
  * Keeps the import-styles preference.
@@ -207,5 +209,69 @@ export function rememberProjectHost(projectId: string, host: string): void {
         localStorage.setItem(PROJECT_HOSTS_KEY, JSON.stringify(all));
     } catch {
         // Storage blocked: the choice holds for this page view only.
+    }
+}
+
+/**
+ * How the reader arranged the workspace (the panel widths, the table dock's height and whether it
+ * is open, the legend switch), kept in this browser so the next visit opens the same way. Each
+ * field names the workspace state field it restores and the type it must hold.
+ */
+export const WORKSPACE_LAYOUT = {
+    key: "graphty.workspaceLayout.v1",
+    fields: {
+        leftWidth: "number",
+        assistantWidth: "number",
+        rightWidth: "number",
+        dockHeight: "number",
+        dockOpen: "boolean",
+        legendShown: "boolean",
+        legendAsked: "boolean",
+    },
+} as const;
+
+/** The workspace arrangement kept in this browser: whichever fields it holds. */
+export type WorkspaceLayout = {
+    -readonly [K in keyof typeof WORKSPACE_LAYOUT.fields]?: (typeof WORKSPACE_LAYOUT.fields)[K] extends "number"
+        ? number
+        : boolean;
+};
+
+/**
+ * Takes the layout fields out of any object, each only when it holds the type the field must.
+ * @param from - a stored or a live state.
+ * @returns the layout fields it holds.
+ */
+export function layoutOf(from: object): WorkspaceLayout {
+    const { fields }: { readonly fields: Readonly<Record<string, string>> } = WORKSPACE_LAYOUT;
+    return Object.fromEntries(
+        Object.entries(from).filter(
+            ([key, value]) => typeof value === fields[key] && (typeof value !== "number" || Number.isFinite(value)),
+        ),
+    );
+}
+
+/**
+ * Reads the workspace arrangement the reader left on an earlier visit.
+ * @returns the fields kept; empty when none are, or storage is blocked or holds something unknown.
+ */
+export function readWorkspaceLayout(): WorkspaceLayout {
+    try {
+        const stored: unknown = JSON.parse(localStorage.getItem(WORKSPACE_LAYOUT.key) ?? "{}");
+        return typeof stored === "object" && stored !== null ? layoutOf(stored) : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * Keeps the workspace arrangement for the next visit.
+ * @param layout - the fields to keep.
+ */
+export function writeWorkspaceLayout(layout: WorkspaceLayout): void {
+    try {
+        localStorage.setItem(WORKSPACE_LAYOUT.key, JSON.stringify(layout));
+    } catch {
+        // Storage blocked: the arrangement holds for this page view only.
     }
 }

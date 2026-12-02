@@ -130,6 +130,15 @@ export interface FileStyleOptions {
      * no location of its own, so only this can give one.
      */
     readonly imageBaseUrl?: string;
+    /**
+     * Whether the data columns the load writes to hold the file's per-element style values (each node's own fill,
+     * each edge's own arrow size) are hidden as `session.data.setHidden` hides a column: `"shown"` (the default)
+     * leaves them like any other column; `"hidden"` hides them, so `data.attributes()` marks them `hidden` and a
+     * consumer that leaves hidden columns out of its lists and legend leaves these out too. A column the file
+     * itself carries as data is never hidden. Showing one again is `setHidden(columns, false)`.
+     * @since 3.40.0
+     */
+    readonly valueColumns?: "shown" | "hidden";
 }
 
 /**
@@ -208,8 +217,6 @@ export interface Translation {
     readonly layers: readonly TranslatedLayer[];
     /** The values the layers read, per kind and key, by the import's element index. */
     readonly columns: Readonly<Record<StyleTarget, ReadonlyMap<string, readonly (StyleScalar | null)[]>>>;
-    /** Per kind, the key of the column marking the elements the file hides, and how many; null when it hides none. */
-    readonly hidden: Readonly<Record<StyleTarget, { readonly key: string; readonly count: number } | null>>;
     /** The graph's background color, or null. */
     readonly background: string | null;
     /** How far the file turns the whole drawing counterclockwise, in degrees, or null when it is upright. */
@@ -880,6 +887,10 @@ function channelPlans(
             ],
             ["xlabelOffsetY", [length("node.xlabelOffsetY", factors.node * SCENE_PER_UNIT.node)]],
             ["xlabelTextAlign", [id("node.xlabelTextAlign")]],
+            ["xlabelColor", [id("node.xlabelColor")]],
+            ["xlabelFont", [id("node.xlabelFont")]],
+            ["xlabelWeight", [id("node.xlabelWeight")]],
+            ["xlabelItalic", [id("node.xlabelItalic")]],
             ["shape", [table("node.shape", shapeTable)]],
             ["labelColor", [label("labelColor")]],
             ["labelSize", labelSize("node.labelSize", "node.labelLetterSize")],
@@ -888,6 +899,7 @@ function channelPlans(
             ["labelWrapWidth", [length("node.labelWrapWidth", factors.node * SCENE_PER_UNIT.node)]],
             ["labelWrapTrailingSpace", [id("node.labelWrapTrailingSpace")]],
             ["labelWrapSkipEndSpace", [id("node.labelWrapSkipEndSpace")]],
+            ["labelWrapUnkerned", [id("node.labelWrapUnkerned")]],
             ["labelWrapEllipsis", [id("node.labelWrapEllipsis")]],
             ["labelWrapAnywhere", [id("node.labelWrapAnywhere")]],
             ["labelWrapSpaceCount", [id("node.labelWrapSpaceCount")]],
@@ -900,6 +912,7 @@ function channelPlans(
             ["labelTextAlign", [label("labelTextAlign")]],
             ["labelPosition", [location("node")]],
             ["labelItalic", [label("labelItalic")]],
+            ["labelUnderline", [label("labelUnderline")]],
             ...labelBox,
             ...labelBoxShape,
             // a picture in the label (yEd's label icon), sized and placed in the label's units as its padding is
@@ -946,6 +959,7 @@ function channelPlans(
         ["width", [length("edge.width")]],
         // Screen pixels, so never scaled by the file's lengths.
         ["minScreenWidth", [id("edge.minScreenWidth")]],
+        ["drawOrder", [id("edge.drawOrder")]],
         // in the line's own width units, as its width is
         ["outlineWidth", [length("edge.outlineWidth")]],
         ["outlineColor", [id("edge.outlineColor")]],
@@ -961,6 +975,9 @@ function channelPlans(
         ["overlayPadding", [length("edge.overlayPadding")]],
         ["gradientColors", [id("edge.gradientColors")]],
         ["gradientStops", [id("edge.gradientStops")]],
+        ["strandColors", [id("edge.strandColors")]],
+        // a ratio of two lengths, the strands' spacing over the line's width: no unit to convert
+        ["strandSpacing", [id("edge.strandSpacing")]],
         ["gradientKind", [table("edge.gradientKind", GRADIENT_KINDS)]],
         ["lineStyle", [table("edge.style", LINE_STYLES, LINE_STYLES_NEAREST)]],
         // in the line's own widths, as the element draws a dash pattern
@@ -1061,6 +1078,7 @@ function channelPlans(
         ["sourcePort", [id("edge.sourcePort")]],
         ["targetPort", [id("edge.targetPort")]],
         ["label", [id("edge.label")]],
+        ["tooltip", [id("edge.tooltip")]],
         ["targetLabel", [id("edge.arrowHeadText")]],
         ["sourceLabel", [id("edge.arrowTailText")]],
         ["xlabel", [id("edge.xlabel")]],
@@ -1094,6 +1112,7 @@ function channelPlans(
         ["labelTextAlign", [label("labelTextAlign")]],
         ["labelPosition", [location("edge")]],
         ["labelItalic", [label("labelItalic")]],
+        ["labelUnderline", [label("labelUnderline")]],
         // in the scene's units, as a node label's wrap width is
         ["labelWrapWidth", [length("edge.labelWrapWidth", factors.node * SCENE_PER_UNIT.node)]],
         ["labelWrapEllipsis", [id("edge.labelWrapEllipsis")]],
@@ -1131,6 +1150,7 @@ function channelPlans(
 const BEND_CURVES: ReadonlyMap<string, string> = new Map([
     ["corners", "corners"],
     ["midpoints", "midpoints"],
+    ["midpoints-headroom", "midpoints-headroom"],
     ["bezier", "bezier"],
     ["arc", "arc"],
 ]);
@@ -1202,6 +1222,7 @@ const CAP_ASPECT: ReadonlyMap<string, number> = new Map([
     // a picture on a square, stretched to its own width and length
     ["image", 1],
     ["open-vee", EDGE_CONSTANTS.NORMAL_ARROW_ASPECT],
+    ["hollow-vee", EDGE_CONSTANTS.NORMAL_ARROW_ASPECT],
 ]);
 
 /**
@@ -1291,7 +1312,7 @@ const SCREEN_LABEL_SIZES: readonly StyleProperty[] = [
 /** The properties the element draws nothing for, per kind. */
 const NOT_DRAWN: Readonly<Record<StyleTarget, ReadonlySet<string>>> = {
     node: new Set(),
-    edge: new Set(["tooltip"]),
+    edge: new Set(),
 };
 
 /** The properties the translation draws in passes of their own, per kind. */
@@ -1382,6 +1403,7 @@ const TABLE_LENGTHS = [
     "padding",
     "imagePixel",
     "textPixel",
+    "radius",
 ] as const;
 
 /**
@@ -1494,14 +1516,12 @@ export function translateFileStyles(input: TranslateInput): Translation {
     }
 
     const columns: Record<StyleTarget, Map<string, (StyleScalar | null)[]>> = { node: new Map(), edge: new Map() };
-    const hidden: Record<StyleTarget, { key: string; count: number } | null> = { node: null, edge: null };
     const byKind: Record<StyleTarget, TranslatedLayer[]> = { node: [], edge: [] };
     const predicted: Record<StyleTarget, ReadonlyMap<Channel, readonly unknown[]> | null> = { node: null, edge: null };
     const factors = lengthFactors(input);
     for (const kind of ["node", "edge"] as const) {
         const translation = new KindTranslation(input, kind, factors, notes, columns[kind]);
         byKind[kind].push(...translation.run());
-        hidden[kind] = translation.hidden;
         predicted[kind] = translation.predicted;
     }
 
@@ -1511,7 +1531,6 @@ export function translateFileStyles(input: TranslateInput): Translation {
     return {
         layers,
         columns,
-        hidden,
         background: typeof background === "string" ? background : null,
         rotation: typeof rotation === "number" && rotation % 360 !== 0 ? ((rotation % 360) + 360) % 360 : null,
         notes: notes.list(),
@@ -1725,8 +1744,6 @@ class KindTranslation {
     /** The kind a layer graphty wrote had, by rule id, where its rule is drawn by the neutral rule. */
     readonly #kinds = new Map<string, LayerKind>();
     #scopeKey: string | null = null;
-    /** The column marking the elements the file hides, once the visibility pass has run. */
-    hidden: { key: string; count: number } | null = null;
     /** The `data.` paths the reader put a column of the file at; undefined until first asked. */
     #heldPaths: ReadonlySet<string> | undefined = undefined;
     /** The `data.` paths whose column any rule of this kind reads from graph-io's copy; undefined until first asked. */
@@ -1783,7 +1800,14 @@ class KindTranslation {
         // Stable by bucket: a later pass's layer of rule i still sits below every layer of rule i+1.
         ordered.sort((a, b) => a.bucket - b.bucket);
 
-        const { layers, folded } = foldToCap(ordered, this.#n, (run, paint) => this.#folded(run, paint));
+        const held = new Set(
+            this.#rules.flatMap((rule) =>
+                rule.origin === "declared" && (rule.role === "group" || rule.role === "mapping") ? [rule.id] : [],
+            ),
+        );
+        const { layers, folded } = foldToCap(mergeLikeLayers(ordered, this.#n, held), this.#n, (run, paint) =>
+            this.#folded(run, paint),
+        );
         if (folded > 0) {
             this.#notes.add(FILE_STYLE_TRANSLATION_ISSUE.LAYERS_FOLDED, this.#kind, null, folded);
         }
@@ -3236,20 +3260,36 @@ class KindTranslation {
         }
     }
 
-    /** The elements the file hides, for the session's visibility. */
+    /**
+     * The elements the file hides, drawn hidden by a layer on the `visible` channel above the topmost rule that writes
+     * it. Never through the visibility filter: that takes elements out of the graph on screen, and drawing a file's
+     * styles must not change which nodes and edges the graph holds (issue #9949).
+     */
     #visibility(): void {
-        if (!this.#rules.some((rule) => rule.set?.visible !== undefined || rule.map?.visible !== undefined)) {
+        // A layer rebuilt from one graphty wrote draws its own `visible` already.
+        const writes = this.#rules.map(
+            (rule) => !this.#rebuilt.has(rule) && (rule.set?.visible !== undefined || rule.map?.visible !== undefined),
+        );
+        const bucket = writes.lastIndexOf(true);
+        if (bucket < 0) {
             return;
         }
 
         const values = resolveStyles(this.#input.extracted, this.#kind, "visible", this.#input.snapshot);
         const marks = values.map((value) => (value === false ? true : null));
-        const count = marks.filter(Boolean).length;
-        if (count > 0) {
-            const key = this.#freshKey("hidden");
-            this.#keep(key, marks);
-            this.hidden = { key, count };
+        if (!marks.some(Boolean)) {
+            return;
         }
+
+        const path = this.#keepNew("hidden", marks);
+        const channel: Channel = this.#kind === "node" ? "node.visible" : "edge.visible";
+        const layer = this.#layerFor(this.#rules[bucket], bucket, this.#scoped({ match: "has", path }));
+        layer.spec.set[channel] = false;
+        recordPaint(
+            layer,
+            channel,
+            marks.map((hidden) => (hidden ? false : null)),
+        );
     }
 
     /**
@@ -3567,6 +3607,179 @@ function listOf(where: Predicate): readonly Predicate[] | null {
     }
 
     return "or" in where ? where.or : null;
+}
+
+/** How layers of one sort may share one layer: constants, or per-element copies of a file's values. */
+type MergeSort = "set" | "copies" | null;
+
+/**
+ * The sort of layer `mergeLikeLayers` may merge: one that sets constants only, or one that only copies a file's
+ * values per element (kind `custom`). A mapping or group the file declares, an end label's face and a layer rebuilt from one graphty
+ * wrote are never merged.
+ * @param layer - The layer.
+ * @param held - The ids of the rules whose layers keep their own (the file's declared groups and mappings).
+ * @returns The sort, or null.
+ */
+function mergeSortOf(layer: Building, held: ReadonlySet<string>): MergeSort {
+    if (layer.fallback !== undefined || layer.ends === true || (layer.drawn ?? layer.paint) === null) {
+        return null;
+    }
+    if (layer.ruleId !== undefined && held.has(layer.ruleId)) {
+        return null;
+    }
+    const sets = Object.keys(layer.spec.set).length > 0;
+    const encodes = Object.keys(layer.spec.encode).length > 0;
+    if (sets && !encodes) {
+        return "set";
+    }
+    return encodes && !sets && layer.spec.kind === "custom" ? "copies" : null;
+}
+
+/**
+ * The channels a layer writes, with a label's fields read as the label style they are part of.
+ * @param layer - The layer.
+ * @returns Per written channel, the channel it lands in.
+ */
+function writesOf(layer: Building): Map<string, Channel> {
+    return new Map(
+        [...Object.keys(layer.spec.set), ...Object.keys(layer.spec.encode)].map((key) => [
+            key,
+            labelFieldOf(key as Channel)?.into ?? (key as Channel),
+        ]),
+    );
+}
+
+/**
+ * Whether a layer written above another in one layer would paint what the two do apart. Two constants of the same
+ * channel stack (the upper wins); anything else that lands in one channel twice is not merged.
+ * @param below - The lower layer's writes.
+ * @param above - The upper layer's writes.
+ * @param sort - What the layers are.
+ * @returns True when they merge.
+ */
+function mergesOver(below: Map<string, Channel>, above: Map<string, Channel>, sort: MergeSort): boolean {
+    return !clashes(below, above, sort === "set");
+}
+
+/**
+ * Whether two layers write the same thing: one channel, or a label style and one of its fields.
+ * @param below - The lower layer's writes.
+ * @param above - The upper layer's writes.
+ * @param overrides - Whether the same constant channel in both is allowed (the upper wins).
+ * @returns True when they clash.
+ */
+function clashes(below: Map<string, Channel>, above: Map<string, Channel>, overrides: boolean): boolean {
+    const whole = (key: string, into: Channel): boolean =>
+        key === into && channelDescriptor(into)?.accepts === "labelStyle";
+    return [...above].some(([key, into]) =>
+        [...below].some(([lowKey, lowInto]) => {
+            if (into !== lowInto) {
+                return false;
+            }
+            if (key === lowKey) {
+                return !overrides || whole(key, into);
+            }
+            return whole(key, into) || whole(lowKey, lowInto);
+        }),
+    );
+}
+
+/**
+ * What two layers' specs share when one may hold the other: everything but their name, kind and channels.
+ * @param layer - The layer.
+ * @returns The rest of its spec, as text.
+ */
+function placeOf(layer: Building): string {
+    const { name: _name, kind: _kind, set: _set, encode: _encode, ...rest } = layer.spec;
+    return JSON.stringify(rest);
+}
+
+/**
+ * The layer a layer may move into: the nearest one below of its sort and place, reached past layers that write
+ * none of its channels, when the two merge.
+ * @param out - The layers kept so far, bottom first.
+ * @param layer - The layer.
+ * @param held - The ids of the rules whose layers keep their own.
+ * @returns Its index in `out`, or -1.
+ */
+function mergeTarget(out: readonly Building[], layer: Building, held: ReadonlySet<string>): number {
+    const sort = mergeSortOf(layer, held);
+    if (sort === null) {
+        return -1;
+    }
+    const writes = writesOf(layer);
+    for (let at = out.length - 1; at >= 0; at--) {
+        const below = out[at];
+        const belowWrites = writesOf(below);
+        if (mergeSortOf(below, held) === sort && placeOf(below) === placeOf(layer)) {
+            return mergesOver(belowWrites, writes, sort) ? at : -1;
+        }
+        if (clashes(belowWrites, writes, false)) {
+            return -1;
+        }
+    }
+    return -1;
+}
+
+/**
+ * The layers with each like layer moved into the first one below it that it could share: a file's defaults, the
+ * program's defaults beneath them and the values settling derives from them (corners, the drawing of its labels) are
+ * one layer of constants per kind, and the per-element copies of a file's values one layer, instead of a layer per rule
+ * (issue #9297). A layer is moved down only past layers that write none of its channels, so the picture is unchanged.
+ * @param layers - The layers of one kind, bottom first.
+ * @param count - How many elements of the kind the load has.
+ * @param held - The ids of the rules whose layers keep their own: a group or mapping the file declares is a style the
+ * reader named, so it stays a layer of its own.
+ * @returns The layers, bottom first.
+ */
+function mergeLikeLayers(layers: readonly Building[], count: number, held: ReadonlySet<string>): Building[] {
+    const out: Building[] = [];
+    for (const layer of layers) {
+        const into = mergeTarget(out, layer, held);
+        if (into < 0) {
+            out.push(layer);
+            continue;
+        }
+
+        const below = out[into];
+        out[into] = {
+            ...below,
+            spec: {
+                ...below.spec,
+                set: { ...below.spec.set, ...layer.spec.set },
+                encode: { ...below.spec.encode, ...layer.spec.encode },
+            },
+            paint: below.paint === null || layer.paint === null ? null : stacked(below.paint, layer.paint, count),
+            drawn: stacked(below.drawn ?? below.paint ?? new Map(), layer.drawn ?? layer.paint ?? new Map(), count),
+            worth: below.worth + layer.worth,
+        };
+    }
+    return out;
+}
+
+/**
+ * What two layers paint per channel and element, the upper over the lower.
+ * @param below - The lower layer's painting.
+ * @param above - The upper layer's painting.
+ * @param count - How many elements.
+ * @returns The painting.
+ */
+function stacked(
+    below: ReadonlyMap<Channel, unknown[]>,
+    above: ReadonlyMap<Channel, unknown[]>,
+    count: number,
+): Map<Channel, unknown[]> {
+    const out = new Map<Channel, unknown[]>([...below].map(([channel, values]) => [channel, [...values]]));
+    for (const [channel, values] of above) {
+        const held = out.get(channel) ?? new Array<unknown>(count).fill(null);
+        values.forEach((value, i) => {
+            if (value !== null && value !== undefined) {
+                held[i] = value;
+            }
+        });
+        out.set(channel, held);
+    }
+    return out;
 }
 
 /**

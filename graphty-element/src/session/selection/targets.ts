@@ -28,7 +28,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import { type GraphSnapshot, INVALID_INDEX } from "@graphty/graph-format";
+import { type GraphSnapshot, INVALID_INDEX, maskToIndices } from "@graphty/graph-format";
 
 import type {
     EdgeId,
@@ -48,7 +48,7 @@ import type { NoteId } from "../notes/types";
 import { fieldOfResult } from "../results/ResultsApi";
 import type { RankingEntry, ResultsApi, RunRef, RunResult } from "../results/types";
 import { ElementMask, type MaskIdSpace } from "../scope/ElementMask";
-import type { ScopeResolver } from "../scope/ScopeApi";
+import { resolutionBehind, type ScopeResolver } from "../scope/ScopeApi";
 import type { ResultRef } from "../shared";
 import { readInstant } from "../time/parse";
 
@@ -1043,8 +1043,20 @@ function resolveScope(scope: ScopeInput, context: TargetContext): TargetMembers 
 
     const { nodes, edges } = emptyMasks(context);
     const resolved = context.scope.resolveNow(admitted(context.scope, scope));
-    addIds(nodes, resolved.nodes);
-    addIds(edges, resolved.edges);
+    const behind = resolutionBehind(resolved);
+    if (behind?.graph === context.graph) {
+        // Resolved over this snapshot: its rows are the masks' rows, so no id is spelled out and
+        // looked up again (#10801: selecting a 100,000-node component built a set of every id).
+        for (const index of maskToIndices(behind.resolution.nodes, context.graph.nodeCount)) {
+            nodes.add(index);
+        }
+        for (const index of maskToIndices(behind.resolution.edges, context.graph.edgeCount)) {
+            edges.add(index);
+        }
+    } else {
+        addIds(nodes, resolved.nodes);
+        addIds(edges, resolved.edges);
+    }
 
     return { nodes, edges, unmatched: EMPTY_STRINGS, unresolvedPaths: EMPTY_PATHS };
 }

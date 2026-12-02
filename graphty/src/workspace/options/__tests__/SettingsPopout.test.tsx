@@ -1,7 +1,7 @@
 import { PopoutManager } from "@graphty/compact-mantine";
 import React from "react";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { render, screen, waitFor } from "../../../test/test-utils";
 import { SettingsPopout } from "../SettingsPopout";
@@ -17,7 +17,7 @@ describe("a settings popout", () => {
         );
         const button = screen.getByRole("button", { name: "Line settings" });
         assert.strictEqual(button.getAttribute("aria-expanded"), "false");
-        await userEvent.click(button);
+        await userEvent.click(page.getByRole("button", { name: "Line settings", exact: true }));
         await screen.findByRole("dialog", { name: "Line settings" });
         assert.strictEqual(button.getAttribute("aria-expanded"), "true");
         await userEvent.keyboard("{Escape}");
@@ -37,17 +37,40 @@ describe("a settings popout", () => {
         assert.isNotNull(screen.getByRole("button", { name: "Line settings has configured values" }));
     });
 
-    it("refuses to open a settings popover from a settings popover", () => {
+    it("opens its more settings in a second pop-over beside it, and refuses a third level", async () => {
+        render(
+            <PopoutManager>
+                <SettingsPopout label="Line settings" more={[{ name: "Advanced", content: <p>Dash</p> }]}>
+                    <p>Width</p>
+                </SettingsPopout>
+            </PopoutManager>,
+        );
+        await userEvent.click(page.getByRole("button", { name: "Line settings", exact: true }));
+        const first = await screen.findByRole("dialog", { name: "Line settings" });
+        await userEvent.click(page.getByRole("button", { name: "More settings" }));
+        const second = await screen.findByRole("dialog", { name: "Advanced" });
+        assert.isTrue(first.isConnected, "the first pop-over stays open");
+        assert.isAbove(
+            second.getBoundingClientRect().left,
+            first.getBoundingClientRect().left,
+            "it opens beside the first, not in its place",
+        );
+        assert.isNotNull(screen.getByText("Dash"));
+    });
+
+    it("refuses to open a settings popover from a second-level pop-over", () => {
         assert.throws(() => {
             render(
                 <PopoutManager>
                     <SettingsPopout label="Outer" opened>
-                        <SettingsPopout label="Inner">
-                            <p>Width</p>
+                        <SettingsPopout label="Middle" opened>
+                            <SettingsPopout label="Inner">
+                                <p>Width</p>
+                            </SettingsPopout>
                         </SettingsPopout>
                     </SettingsPopout>
                 </PopoutManager>,
             );
-        }, /inside another/);
+        }, /third level/);
     });
 });

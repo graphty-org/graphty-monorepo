@@ -9,8 +9,9 @@
 import "@graphty/graphty-element";
 
 import { assert, beforeEach, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { openSampleFromStart } from "../../../test/open";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { clearRecent } from "../../project/recent";
@@ -36,13 +37,22 @@ function listed(): (string | null)[] {
 }
 
 /**
- * Picks an option of one of the filter row's dropdowns.
+ * Picks one of a grouped-buttons filter's buttons (Status, Sort).
+ * @param label - the group's label.
+ * @param option - the button's words.
+ */
+async function choose(label: string, option: string): Promise<void> {
+    await userEvent.click(page.getByRole("radiogroup", { name: label }).getByText(option, { exact: true }));
+}
+
+/**
+ * Picks an option of one of the filters' dropdowns (Tag, Author).
  * @param label - the dropdown's label.
  * @param option - the option's words.
  */
 async function pick(label: string, option: string): Promise<void> {
-    await userEvent.click(screen.getByRole("combobox", { name: label }));
-    await userEvent.click(await screen.findByRole("option", { name: option }));
+    await userEvent.click(page.getByRole("combobox", { name: label, exact: true }));
+    await userEvent.click(page.getByRole("option", { name: option, exact: true }));
 }
 
 describe("Notes filter, tags and author, on the real element", () => {
@@ -61,15 +71,23 @@ describe("Notes filter, tags and author, on the real element", () => {
         await waitFor(() => {
             assert.deepEqual(listed(), ["third", "second", "first"]);
         });
-        await pick("Status", "Open");
+        // The input rules: Status and Sort are grouped buttons on lines of their own, Tag and Author
+        // share one line, and every label sits above its control.
+        const filters = document.querySelector<HTMLElement>(".nt-filters");
+        assert.isNotNull(filters);
+        const measured = measureSurface(filters);
+        assert.strictEqual(measured.rows, 3);
+        assert.lengthOf(measured.labelsLeftOfInput, 0);
+        assert.lengthOf(within(filters).getAllByRole("radiogroup"), 2);
+        await choose("Status", "Open");
         await waitFor(() => {
             assert.deepEqual(listed(), ["third", "second"]);
         });
-        await pick("Status", "Done");
+        await choose("Status", "Done");
         await waitFor(() => {
             assert.deepEqual(listed(), ["first"]);
         });
-        await pick("Status", "All");
+        await choose("Status", "All");
         await pick("Tag", "lead");
         await waitFor(() => {
             assert.deepEqual(listed(), ["second", "first"]);
@@ -80,11 +98,11 @@ describe("Notes filter, tags and author, on the real element", () => {
         });
         await pick("Author", "All");
         await pick("Tag", "All");
-        await pick("Sort", "Oldest");
+        await choose("Sort", "Oldest");
         await waitFor(() => {
             assert.deepEqual(listed(), ["first", "second", "third"]);
         });
-        await pick("Sort", "Element");
+        await choose("Sort", "Element");
         const byName = ["first", "second", "third"].sort((x, y) => {
             const name = (text: string): string =>
                 text === "third" ? "Graph" : String(text === "first" ? b.id : a.id);
@@ -96,7 +114,7 @@ describe("Notes filter, tags and author, on the real element", () => {
 
         // Mark done on a note marks it, and the button says it is pressed.
         const list = screen.getByRole("list", { name: "Notes" });
-        await userEvent.click(within(list).getByRole("button", { name: "Mark done: third" }));
+        await userEvent.click(page.elementLocator(list).getByRole("button", { name: "Mark done: third", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.notes.list({ done: true }).find((note) => note.text === "third"));
         });
@@ -113,16 +131,25 @@ describe("Notes filter, tags and author, on the real element", () => {
         (document.activeElement as HTMLElement | null)?.blur();
 
         await userEvent.keyboard("n");
-        const field = await screen.findByRole("textbox", { name: "Note" });
+        const field = page.getByRole("textbox", { name: "Note", exact: true });
         await userEvent.type(field, "later");
-        await userEvent.click(screen.getByRole("textbox", { name: "Tags" }));
-        await userEvent.click(await screen.findByRole("option", { name: "lead" }));
+        // The input rules: the note field and its target chips are named by small labels above them.
+        const editor = document.querySelector<HTMLElement>(".nt-editor");
+        assert.isNotNull(editor);
+        assert.lengthOf(measureSurface(editor).labelsLeftOfInput, 0);
+        const about = within(editor).getByText("About", { exact: true }).getBoundingClientRect();
+        const graph = within(editor).getByText("Graph", { exact: true }).getBoundingClientRect();
+        assert.isAtMost(about.bottom, graph.top + 1, "About sits above the chips, not left of them");
+        const noteLabel = within(editor).getByText("Note", { exact: true }).getBoundingClientRect();
+        assert.isAtMost(noteLabel.bottom, field.element().getBoundingClientRect().top + 1);
+        await userEvent.click(page.getByRole("textbox", { name: "Tags", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "lead", exact: true }));
         // The tag list stays open over Save until Esc closes it.
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("option", { name: "lead" }));
         });
-        await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+        await userEvent.click(page.getByRole("button", { name: "Save note", exact: true }));
 
         await waitFor(() => {
             const saved = session.notes.list().find((note) => note.text === "later");
@@ -140,10 +167,10 @@ describe("Notes filter, tags and author, on the real element", () => {
         await userEvent.keyboard("n");
         await screen.findByRole("textbox", { name: "Note" });
         assert.isNotNull(screen.getByText("No author name"));
-        await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+        await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
         assert.isNull(screen.queryByText("No author name"));
         // Closed and opened again in the same page view: still dismissed.
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         (document.activeElement as HTMLElement | null)?.blur();
         await userEvent.keyboard("n");
         await screen.findByRole("textbox", { name: "Note" });
@@ -151,17 +178,20 @@ describe("Notes filter, tags and author, on the real element", () => {
 
         // Set name opens Settings on Your name, which signs the notes written from then on.
         store.set({ authorWarningClosed: false });
-        await userEvent.click(await screen.findByRole("button", { name: "Set name" }));
+        await userEvent.click(page.getByRole("button", { name: "Set name", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
-        await userEvent.type(within(dialog).getByRole("textbox", { name: "Your name" }), "Ada{Enter}");
+        await userEvent.type(
+            page.elementLocator(dialog).getByRole("textbox", { name: "Your name", exact: true }),
+            "Ada{Enter}",
+        );
         await waitFor(() => {
             assert.equal(session.config.author, "Ada");
         });
         assert.equal(localStorage.getItem(AUTHOR_KEY), "Ada");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Done", exact: true }));
         assert.isNull(screen.queryByText("No author name"));
 
-        await userEvent.click(screen.getByRole("textbox", { name: "Note" }));
+        await userEvent.click(page.getByRole("textbox", { name: "Note", exact: true }));
         await userEvent.keyboard("signed{Control>}{Enter}{/Control}");
         await waitFor(() => {
             assert.equal(session.notes.list().find((note) => note.text === "signed")?.author, "Ada");

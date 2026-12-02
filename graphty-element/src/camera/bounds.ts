@@ -38,6 +38,25 @@ export function isPointBox(bounds: GraphBounds): boolean {
     return pointBoxes.has(bounds);
 }
 
+/** What a box was measured over, kept apart: the points themselves and each drawn box. */
+interface Measured {
+    readonly points: readonly Vec3[];
+    readonly boxes: readonly { readonly min: Vec3; readonly max: Vec3 }[];
+}
+
+const measuredOver = new WeakMap<GraphBounds, Measured>();
+
+/**
+ * The points a box was measured over and the drawn boxes it was grown by, apart: `points` holds
+ * both, each box as its eight corners, which seen from a turned view stand well outside a round
+ * node and frame it smaller than it is.
+ * @param bounds - The box a view was handed.
+ * @returns Both lists, or undefined for a box {@link measureBounds} did not grow.
+ */
+export function measuredOf(bounds: GraphBounds): Measured | undefined {
+    return measuredOver.get(bounds);
+}
+
 /**
  * The box around nothing: what an empty graph, and one whose nodes have no positions yet, both
  * get.
@@ -74,31 +93,54 @@ export function measureBounds(
 
     const min = { ...bounds.min };
     const max = { ...bounds.max };
-    const spots = bounds.points === undefined ? undefined : [...bounds.points];
     let grown = false;
+    const drawn: { readonly min: Vec3; readonly max: Vec3 }[] = [];
     for (const box of boxes) {
-        for (const axis of ["x", "y", "z"] as const) {
-            grown ||= box.min[axis] < min[axis] || box.max[axis] > max[axis];
-            min[axis] = Math.min(min[axis], box.min[axis]);
-            max[axis] = Math.max(max[axis], box.max[axis]);
+        drawn.push(box);
+    }
+    // One pass per axis over plain numbers: a loop over the axis names per box was a tenth of a Fit at 100,000 nodes.
+    for (const axis of ["x", "y", "z"] as const) {
+        let [low, high] = [min[axis], max[axis]];
+        for (const box of drawn) {
+            low = Math.min(low, box.min[axis]);
+            high = Math.max(high, box.max[axis]);
         }
-
-        spots?.push(...cornersOf(box));
+        grown ||= low < min[axis] || high > max[axis];
+        min[axis] = low;
+        max[axis] = high;
     }
 
+    const kept = (result: GraphBounds): GraphBounds => {
+        if (bounds.points === undefined || drawn.length === 0) {
+            return Object.freeze(result);
+        }
+
+        // The points with every box's corners, listed only when a view reads them: the views that
+        // frame a turned picture read the points and the boxes apart (`measuredOf`), and listing
+        // 800,000 corners of 100,000 nodes cost a Fit about a tenth of a second.
+        const { points } = bounds;
+        let spots: Vec3[] | undefined;
+        const lazy = Object.defineProperty({ ...result }, "points", {
+            enumerable: true,
+            get: (): Vec3[] => (spots ??= [...points, ...drawn.flatMap((box) => cornersOf(box))]),
+        });
+        const frozen = Object.freeze(lazy) as GraphBounds;
+        measuredOver.set(frozen, { points, boxes: drawn });
+        return frozen;
+    };
+
     if (!grown) {
-        return spots === undefined ? bounds : Object.freeze({ ...bounds, points: spots });
+        return kept(bounds);
     }
 
     const size = { x: max.x - min.x, y: max.y - min.y, z: max.z - min.z };
-    return Object.freeze({
+    return kept({
         min,
         max,
         center: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 },
         size,
         maxDimension: Math.max(size.x, size.y, size.z),
         measured: bounds.measured,
-        ...(spots === undefined ? {} : { points: spots }),
     });
 }
 

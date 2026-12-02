@@ -31,8 +31,9 @@ Graphty uses an event-driven architecture. Subscribe to events for user interact
 | `layout-progress`                                              | A layout reported how far its arrangement has got                                                                                                                                                                                                                   | `{ layoutType, fraction, message? }`                             |
 | `graph-started`                                                | The render loop started                                                                                                                                                                                                                                             | `{ timestamp }`                                                  |
 | `layout-changed`                                               | A new layout is now running                                                                                                                                                                                                                                         | `{ layoutType, options }`                                        |
+| `layout-updated`                                               | The running layout moved the nodes after nodes were added                                                                                                                                                                                                           | `{ nodeCount }`                                                  |
 | `layout-warning`                                               | A layout could not place every node (`W_NO_POSITION`) or ignored options (`W_UNKNOWN_OPTION`), a 2D view replaced `dim` (`W_DIMENSION_OVERRIDDEN`), or an edge weight's meaning was assumed or unreadable (`W_WEIGHT_MEANING_ASSUMED`, `W_WEIGHT_MEANING_MISMATCH`) | `{ layoutType, code, params }`                                   |
-| `operation-cancelled`                                          | A queued operation was aborted: the whole queue was cleared (`queue-cleared`) or this one operation was cancelled (`cancelled`)                                                                                                                                     | `{ id, code }`                                                   |
+| `operation-canceled`                                           | A queued operation was aborted: the whole queue was cleared (`queue-cleared`) or this one operation was canceled (`canceled`)                                                                                                                                       | `{ id, code }`                                                   |
 | `stats-update`                                                 | Every 60 graph updates, with the performance counters                                                                                                                                                                                                               | `{ totalUpdates, stats }`                                        |
 | `input-enabled-changed`                                        | `setInputEnabled()` switched canvas input on or off                                                                                                                                                                                                                 | `{ enabled }`                                                    |
 | `xr-session-started`                                           | A VR or AR session started                                                                                                                                                                                                                                          | `{ mode, requestedReferenceSpace, referenceSpace }`              |
@@ -54,8 +55,8 @@ or removed the rows: `"undo"`, `"redo"`, `"restore"` or `"rollback"`. A listener
 when data arrives should skip those, or it starts the work again on every undo. See
 [Undo and History](./undo#following-changes).
 
-`code` on `operation-cancelled` says why the operation stopped: `"queue-cleared"` or
-`"cancelled"`. Write the words you show from it.
+`code` on `operation-canceled` says why the operation stopped: `"queue-cleared"` or
+`"canceled"`. Write the words you show from it.
 
 There is no edge-click event. Edge meshes are not pickable, so nothing could emit one; it returns,
 with a serializable detail, when edge picking lands.
@@ -197,6 +198,16 @@ element.addEventListener("graphty-node-drag-end", (e) => {
     const { nodeId, position, pinned } = e.detail;
     // `pinned` is the pin AFTER the drop, so with the default `pinOnDrag` it is true here.
     console.log(nodeId, "dropped at", position, pinned ? "and pinned" : "and left free");
+});
+```
+
+When the pointer arrives on an edge, `graphty-edge-hover` carries the edge's id, and its tooltip's
+words when a style layer gave it one (`edge.tooltip`):
+
+```javascript
+element.addEventListener("graphty-edge-hover", (e) => {
+    const { edgeId, tooltip } = e.detail;
+    console.log("Over edge:", edgeId, tooltip ?? "(no tooltip)");
 });
 ```
 
@@ -466,6 +477,30 @@ key that must follow every change listens to both:
 session.on("style:batch-changed", () => drawKey(session.styles.legend()));
 session.on("project:derived", () => drawKey(session.styles.legend())); // data edits, undo, runs
 ```
+
+These events fire in the task that finishes the repaint, before the frame that shows it, so a
+listener's work there holds that frame back. On a large graph, where `styles.legend()` walks every
+node, pass `{ afterFrame: true }` to hear the event once the frame showing the change is drawn:
+
+```typescript
+session.on("style:batch-changed", () => drawKey(session.styles.legend()), { afterFrame: true });
+```
+
+Each detail is still delivered, in order. With no frame coming (a hidden page, a session that draws
+nothing) it arrives in the next task.
+
+Work that follows a write of your own, such as a status line that counts what the write reached,
+can wait the same way with `session.afterFrame()`:
+
+```typescript
+await session.styles.update(id, { set: { "node.color": "red" } });
+await session.afterFrame();
+status.textContent = `Node color now red, on ${session.styles.counts(id).matched} nodes`;
+```
+
+Any event can be heard after the frame. An event that fires before its repaint has run, such as
+`history:changed` at the moment of an edit, is held until that repaint is drawn, so a listener never
+lands in the middle of it.
 
 ## Event Timing
 

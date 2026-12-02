@@ -7,7 +7,8 @@
  * "node-set" option gets `values`: one choice per node in the scope, so a picker lists real ids.
  * A "partition" option on nodes gets `values` too: one choice per categorical node column that
  * can group the nodes -- a node attribute or a finished run's field -- leaving out the key and
- * label columns and any column with a value per node, which would make a group of each node.
+ * label columns and any column with a value per node, which would make a group of each node,
+ * and listing them best grouping first.
  * The location map layout's `latitude`, `longitude` and `location` options get every node column,
  * the columns whose values read in that role first and the rest with a refusal saying why not.
  * Everything else comes back exactly as the descriptor declares it.
@@ -28,7 +29,9 @@ import {
     type Scope,
 } from "../catalog/types";
 import { GraphtyError } from "../errors/GraphtyError";
-import { columnFits, type ColumnValues, type LocationRole } from "../layout/locationMap/source";
+import { detectionRows } from "../layout/locationMap/sample";
+import { type ColumnFit, columnFits, type ColumnValues, type LocationRole } from "../layout/locationMap/source";
+import { resultFieldOf } from "./results/RunResult";
 import { fieldMeasurement, type ResultsApi } from "./results/types";
 import type { Resolution } from "./sets/resolve";
 
@@ -49,8 +52,21 @@ export interface OptionsForSource {
     attributes?(): readonly AttributeDescriptor[];
     /** A node attribute's values by row, for the location options' choices; none when absent. */
     nodeValues?(path: string): readonly unknown[] | null;
+    /**
+     * Many node attributes' values at once, read only at `rows` when given; the location options
+     * read their choices through it, at the rows that decide a column, when present.
+     */
+    nodeColumns?(paths: readonly string[], rows?: readonly number[]): readonly (readonly unknown[] | null)[];
     /** The session's results, for a partition's choices; none when absent. */
     results?(): ResultsApi;
+    /**
+     * Keeps a role's column fits while the node columns stand: reading every column and guessing
+     * which hold locations is the cost of an answer. Absent, each answer reads them fresh.
+     * @param role - The role.
+     * @param read - Reads the fits.
+     * @returns The kept fits, or fresh ones.
+     */
+    keptFits?(role: LocationRole, read: () => readonly ColumnFit[]): readonly ColumnFit[];
 }
 
 /**
@@ -100,12 +116,13 @@ function boundSource(bound: OptionDescriptor["min"]): BoundSource | undefined {
 }
 
 /**
- * The columns that can group the graph's nodes: categorical node attributes that are neither
- * the key nor the label, then each finished run's categorical node fields, leaving out any column
- * with a value per node.
+ * The columns that can group the graph's nodes, best grouping first: each finished run's
+ * categorical node fields, the newest run first, then the categorical node attributes that are
+ * neither the key nor the label, the fewest distinct values first (one value, or an unknown count,
+ * last: that groups nothing). Any column with a value per node is left out.
  * @param source - Where the attributes and the results are read.
  * @param graph - The snapshot, whose node count a grouping must stay under.
- * @returns One choice per column: an attribute's name, or a run field's path.
+ * @returns One choice per column: a run field's path, or an attribute's name.
  */
 function groupings(source: OptionsForSource, graph: GraphSnapshot): OptionDescriptor["values"] {
     const { nodeCount } = graph;
@@ -117,9 +134,11 @@ function groupings(source: OptionsForSource, graph: GraphSnapshot): OptionDescri
                 (a.uniqueCount ?? 0) < nodeCount &&
                 !(a.roles ?? []).some((role) => role === "key" || role === "label"),
         )
-        .map((a) => ({ value: a.name, label: a.plainName }));
+        .map((a) => ({ choice: { value: a.name, label: a.plainName }, rank: groupCount(a.uniqueCount) }))
+        .sort((a, b) => a.rank - b.rank)
+        .map(({ choice }) => choice);
     const results = source.results?.();
-    const fields = (results?.roots ?? []).flatMap((root) => {
+    const fields = [...(results?.roots ?? [])].reverse().flatMap((root) => {
         const result = results?.get(root.runId);
         const grouping = root.fields.filter((field) => {
             if (
@@ -132,7 +151,7 @@ function groupings(source: OptionsForSource, graph: GraphSnapshot): OptionDescri
 
             const distinct = new Set<unknown>();
             for (let index = 0; index < nodeCount; index++) {
-                const value = result.node(graph.ids.idOf(index))?.[field.name];
+                const value = resultFieldOf(result, "node", graph.ids.idOf(index), field.name);
                 if (value !== undefined && value !== null) {
                     distinct.add(value);
                 }
@@ -146,7 +165,17 @@ function groupings(source: OptionsForSource, graph: GraphSnapshot): OptionDescri
             runField: { runId: root.runId, field: field.name },
         }));
     });
-    return [...attributes, ...fields];
+    return [...fields, ...attributes];
+}
+
+/**
+ * How an attribute ranks as a grouping: its distinct count, or last when it has one value or an
+ * unknown count, since that groups nothing.
+ * @param uniqueCount - The attribute's distinct count, when known.
+ * @returns The rank, lower first.
+ */
+function groupCount(uniqueCount: number | undefined): number {
+    return uniqueCount !== undefined && uniqueCount > 1 ? uniqueCount : Number.MAX_SAFE_INTEGER;
 }
 
 /** The location map layout's options that name a column, by their role. */
@@ -161,19 +190,36 @@ const LOCATION_ROLES: ReadonlySet<string> = new Set<LocationRole>(["latitude", "
  * @returns The choices.
  */
 function locationChoices(
-    columns: readonly ColumnValues[],
+    columns: () => readonly ColumnValues[],
     role: LocationRole,
     source: OptionsForSource,
 ): OptionDescriptor["values"] {
     const names = new Map(
         (source.attributes?.() ?? []).filter((a) => a.kind === "node").map((a) => [a.name, a.plainName]),
     );
-    return columnFits(columns, role).map((fit) => ({
+    const read = (): readonly ColumnFit[] => columnFits(columns(), role);
+    return (source.keptFits?.(role, read) ?? read()).map((fit) => ({
         value: fit.name,
         label: names.get(fit.name) ?? fit.name,
         ...(fit.fits
             ? {}
             : { refusal: { code: "location.column-unfit" as const, params: { role, share: fit.share } } }),
+    }));
+}
+
+/**
+ * The node columns the location options choose among, read only at the rows that decide what a
+ * column holds ({@link detectionRows}) when the source reads many columns at once.
+ * @param source - What the options read.
+ * @param nodeCount - The rows of a node column.
+ * @returns The columns.
+ */
+function locationValues(source: OptionsForSource, nodeCount: number): ColumnValues[] {
+    const names = (source.attributes?.() ?? []).flatMap((a) => (a.kind === "node" ? [a.name] : []));
+    const read = source.nodeColumns?.(names, detectionRows(nodeCount));
+    return names.map((name, at) => ({
+        name,
+        values: (read === undefined ? source.nodeValues?.(name) : read[at]) ?? [],
     }));
 }
 
@@ -237,10 +283,9 @@ export function optionsFor(
         }
 
         if (key === "location-map" && LOCATION_ROLES.has(option.name)) {
-            locationColumns ??= (source.attributes?.() ?? [])
-                .filter((a) => a.kind === "node")
-                .map((a) => ({ name: a.name, values: source.nodeValues?.(a.name) ?? [] }));
-            resolved.values = locationChoices(locationColumns, option.name as LocationRole, source);
+            const columns = (): readonly ColumnValues[] =>
+                (locationColumns ??= locationValues(source, graph.nodeCount));
+            resolved.values = locationChoices(columns, option.name as LocationRole, source);
         }
 
         // ponytail: node partitions only; an edge partition keeps no choices until one exists.

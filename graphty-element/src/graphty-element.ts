@@ -45,6 +45,7 @@ import type { ExportGraphOptions, ExportResult } from "./data/export";
 import type { GraphtyWarningCode } from "./errors/codes";
 import { isGraphtyError } from "./errors/GraphtyError";
 import {
+    type EdgeEventDetail,
     type GraphEvent,
     type GraphtyForwardedEventMap,
     isDomForwardableEvent,
@@ -55,6 +56,7 @@ import {
 import { type EnabledFeatures, featureOff, resolveFeatures } from "./features/resolve";
 import {
     featuresFrom,
+    type FileLoadOptions,
     Graph,
     loadSourcePair,
     type NodeScreenPosition,
@@ -69,7 +71,7 @@ import type { ModelCheck, ModelCheckOptions, ModelPreview, ModelPreviewOptions }
 import type { RenderPath, RowCounts } from "./meshes/NodeBatch";
 import type { ModelThumbnailOptions, NodeThumbnailOptions } from "./meshes/NodeThumbnail";
 import { type Antialias, antialiasDefault } from "./meshes/PulledLineBatch";
-import { exportFigure, type FigureOptions, type FigureResult } from "./screenshot/figure.js";
+import type { FigureOptions, FigureResult } from "./screenshot/figure.js";
 import type { ScreenshotLegendPosition, ScreenshotOptions, ScreenshotResult } from "./screenshot/types.js";
 import type { GraphSession } from "./session";
 import {
@@ -102,9 +104,9 @@ import { type RenderQuality, shadersControllerOf, type ShaderSettings } from "./
 import type { CodedFact, ProgressChange } from "./session/shared";
 import { attachCredentials } from "./session/sources/credentialLookup";
 import { SOURCE_EVENT_DOM_NAMES } from "./session/sources/ids";
+import { compileRecords } from "./session/sources/steps/compile";
 import type { SourceExpanded, SourceExpandFailed, SourceExpandStart, SourceLoadOptions } from "./session/sources/types";
 import type { DefaultPalettes } from "./session/styles";
-import type { FileStyleOptions } from "./session/styles/fileStyles/translate";
 import type {
     ModelChange,
     ProjectConfigPatch,
@@ -482,7 +484,8 @@ export class Graphty extends LitElement {
 
     /**
      * Save the project (`session.project.save`) and hand it to the reader as a download named
-     * `<project name>.graphty.json`. Lives on the element, not the session, because the session
+     * `<project name>.graphty.json`, or `<project name>.graphty-<section>.json` for a version 2
+     * section file (`form: "section"`). Lives on the element, not the session, because the session
      * also runs in Node, where there is nothing to download to.
      * @param options - What to leave out, your own extensions, how to keep models named by URL,
      *     the file's name, and `markSaved: false` for a copy that leaves `project.dirty` as it was.
@@ -502,9 +505,13 @@ export class Graphty extends LitElement {
             ...saveOptions,
             markSaved: options.markSaved !== false,
         });
+        // A version 2 section file is named and typed by its section (spec 2.4).
+        const section = options.form === "section" ? options.sections?.[0] : undefined;
         downloadBlob(
-            new Blob([text], { type: PROJECT_FILE.mediaType }),
-            fileName ?? projectFileName(this.session.project.name),
+            new Blob([text], {
+                type: section === undefined ? PROJECT_FILE.mediaType : `application/vnd.graphty.${section}+json`,
+            }),
+            fileName ?? projectFileName(this.session.project.name, section === undefined ? {} : { section }),
         );
         return report;
     }
@@ -516,7 +523,12 @@ export class Graphty extends LitElement {
      * (`<project name>.graphty.json`) without marking the project saved: it is a copy, and
      * `project.dirty` is left as it was. To save, use `downloadProject`. The file is assembled from
      * the export's UTF-8 chunks, never as one string.
-     * @param format - The format id, as `session.catalog.formats()` lists it.
+     *
+     * To look at an export's `losses` before deciding to save it, call `exportGraph` and hand its
+     * result here in place of the format: the file is written from that result, so the graph is
+     * exported once, not twice. Only `fileName` is read from the options then.
+     * @param format - The format id, as `session.catalog.formats()` lists it, or a result
+     *     `exportGraph` already returned.
      * @param options - The writer's options, as `exportGraph` takes them, and the file's name.
      * @returns The export, whose `losses` list everything the format could not hold.
      * @throws A `GraphtyError` (as a rejection), as `exportGraph` rejects.
@@ -525,24 +537,27 @@ export class Graphty extends LitElement {
      * ```typescript
      * const { losses } = await element.downloadGraph("graphml");
      * for (const loss of losses) console.warn(loss.code, loss.params);
+     *
+     * const result = await element.exportGraph("csv");
+     * if (result.losses.length === 0 || confirm("Save anyway?")) await element.downloadGraph(result);
      * ```
      */
     async downloadGraph(
-        format: FormatId,
+        format: FormatId | ExportResult,
         options: ExportGraphOptions & { readonly fileName?: string } = {},
     ): Promise<ExportResult> {
         const { fileName, ...exportOptions } = options;
-        const result = await this.exportGraph(format, exportOptions);
+        const result = typeof format === "string" ? await this.exportGraph(format, exportOptions) : format;
+        const { format: id } = result;
         const chunks: BlobPart[] = [];
         for await (const chunk of result.bytes) {
             chunks.push(chunk.slice());
         }
         const { name } = this.session.project;
-        const descriptor = this.session.catalog.formats().find((entry) => entry.id === format);
+        const descriptor = this.session.catalog.formats().find((entry) => entry.id === id);
         downloadBlob(
             new Blob(chunks, { type: descriptor?.mimeTypes[0] ?? "application/octet-stream" }),
-            fileName ??
-                (format === "graphty" ? projectFileName(name) : formatFileName(name, descriptor?.extensions[0])),
+            fileName ?? (id === "graphty" ? projectFileName(name) : formatFileName(name, descriptor?.extensions[0])),
         );
         return result;
     }
@@ -954,6 +969,13 @@ export class Graphty extends LitElement {
         this.#unwatchVisibility ??= session.on("visibility:changed", (change) => {
             this.#mirrorVisibilityChange(change);
         });
+        // A saved view keeps the legend switch and brings it back.
+        dispatcherOf(session).services.legend = {
+            shown: () => this.#legendOn,
+            show: (on) => {
+                this.legend = on;
+            },
+        };
         this.#screenReader.connect(this.renderRoot);
         if (this.#legendOn) {
             this.#legendView.connect(this.renderRoot);
@@ -1114,6 +1136,17 @@ export class Graphty extends LitElement {
                     composed: true,
                 }),
             );
+        });
+        this.#graph.eventManager.onEdgeEvent.add((event) => {
+            if (event.type !== "edge-hover") {
+                return;
+            }
+
+            const detail: EdgeEventDetail = {
+                edgeId: event.edgeId,
+                ...(event.tooltip === undefined ? {} : { tooltip: event.tooltip }),
+            };
+            this.dispatchEvent(new CustomEvent("graphty-edge-hover", { detail, bubbles: true, composed: true }));
         });
 
         // Note: Property setters now forward to Graph methods automatically,
@@ -1579,7 +1612,7 @@ export class Graphty extends LitElement {
     #featuresValue: readonly string[] | undefined;
 
     /**
-     * The experiments to switch on, space separated (`features="assistant location-map"`); `all`
+     * The experiments to switch on, space separated (`features="file-styles source-steps"`); `all`
      * switches on every one this build declares. Absent takes the page default
      * (`setDefaultFeatures`). Read once, when the element first renders; see `enabledFeatures`.
      * Features marked `@experimental` may change or disappear in a minor release.
@@ -1871,6 +1904,8 @@ export class Graphty extends LitElement {
             camera: {
                 get: () => this.#graph.getCameraState(),
                 set: (state) => this.#graph.setCameraState(state, { animate: false }),
+                tour: () => this.#graph.tourPlace(),
+                resumeTour: (name, stop) => this.#graph.resumeTour(name, stop),
             },
             reloadPage: async () => {
                 if (pristine !== undefined) {
@@ -2610,6 +2645,11 @@ export class Graphty extends LitElement {
             }
 
             const { nodes, nodeIdPath = "id", edges } = write.rows;
+            const derived = this.#derivedRecords({ nodes, edges }, state, asSetup);
+            if (derived !== null) {
+                return derived;
+            }
+
             if (nodes !== undefined && edges !== undefined) {
                 return replaceGraphCommand(state.nodes, [...state.edges.keys()], nodes, edges, nodeIdPath, asSetup);
             }
@@ -2632,6 +2672,40 @@ export class Graphty extends LitElement {
      * @param setup - Whether the page declared it before the first update, so it is baseline.
      * @returns Settles once the step is recorded, or failed and was reported.
      */
+    /**
+     * Under the source-steps experiment, `nodeData` or `edgeData` as the one derived source the
+     * pair owns (design 9.1); with it off, null, and the records replace the graph's as before.
+     * @param records - The records assigned: the nodes, the edges or both.
+     * @param records.nodes - The nodes.
+     * @param records.edges - The edges.
+     * @param state - The graph slice now.
+     * @param setup - Whether this is part of the element's setup.
+     * @returns The step, or null with the experiment off.
+     */
+    #derivedRecords(
+        records: {
+            readonly nodes?: readonly Record<string, unknown>[];
+            readonly edges?: readonly Record<string, unknown>[];
+        },
+        state: GraphSlice,
+        setup: boolean,
+    ): BatchCommand | null {
+        if (!this.session.features.has("source-steps")) {
+            return null;
+        }
+        const known = this.#graph.getStyles().config.data.knownFields;
+        return compileRecords(
+            records,
+            state.values,
+            {
+                nodeIdPath: known.nodeIdPath,
+                ...(known.edgeSrcIdPath === null ? {} : { source: known.edgeSrcIdPath }),
+                ...(known.edgeDstIdPath === null ? {} : { target: known.edgeDstIdPath }),
+            },
+            setup,
+        );
+    }
+
     #replaceData(build: (state: GraphSlice, setup: boolean) => BatchCommand, setup = this.#settingUp): Promise<void> {
         const dispatcher = dispatcherOf(this.#graph.getSession());
         const dispatch = (): Promise<unknown> => dispatcher.dispatch(build(dispatcher.state.graph, setup));
@@ -2645,7 +2719,7 @@ export class Graphty extends LitElement {
         const queueTurn = (): Promise<void> =>
             operationQueueOf(this.#graph).queueOperationAsync("data-add", (context) => {
                 if (context.signal.aborted) {
-                    throw new Error("Operation cancelled");
+                    throw new Error("Operation canceled");
                 }
             });
         // An edit, not a load: inside a transaction it dispatches at once.
@@ -4550,6 +4624,8 @@ export class Graphty extends LitElement {
      */
     async exportFigure(options?: FigureOptions): Promise<FigureResult> {
         await this.#graph.waitForStableFrame();
+        // Loaded on first use: most pages never export a figure.
+        const { exportFigure } = await import("./screenshot/figure.js");
         return exportFigure(this.#graph, options);
     }
 
@@ -4710,8 +4786,8 @@ export class Graphty extends LitElement {
      *
      * // Cancel after 2 seconds
      * setTimeout(() => {
-     *   const wasCancelled = el.cancelAnimationCapture();
-     *   console.log('Cancelled:', wasCancelled);
+     *   const wasCanceled = el.cancelAnimationCapture();
+     *   console.log('Canceled:', wasCanceled);
      * }, 2000);
      *
      * // Handle the cancellation
@@ -4719,7 +4795,7 @@ export class Graphty extends LitElement {
      *   await capturePromise;
      * } catch (error) {
      *   if (isGraphtyError(error) && error.code === 'E_CANCELED') {
-     *     console.log('Capture was cancelled by user');
+     *     console.log('Capture was canceled by user');
      *   }
      * }
      * ```
@@ -4766,7 +4842,7 @@ export class Graphty extends LitElement {
      * camera is. Every stop is checked before the camera moves. Auto-rotate and following the
      * selection wait while a tour plays.
      *
-     * It always resolves, with how it ended: `"finished"`; `"cancelled"` by `signal` or
+     * It always resolves, with how it ended: `"finished"`; `"canceled"` by `signal` or
      * `cancelCameraAnimation()`; `"interrupted"` by the reader's drag, pinch, wheel, camera key or
      * press on the canvas (the camera stays where the reader left it); `"replaced"` by another
      * tour, a recording, `setCameraState`, `applyCameraView` or a screenshot with a `camera`; or
@@ -4777,7 +4853,7 @@ export class Graphty extends LitElement {
      * @param options.easing - The easing of each flight; wins over the tour's own. Default `"easeInOut"`.
      * @param options.restoreCamera - Put the camera back where it was when the tour finishes.
      *     Default false.
-     * @param options.signal - Ends the tour as `"cancelled"` when it aborts.
+     * @param options.signal - Ends the tour as `"canceled"` when it aborts.
      * @returns How the tour ended.
      * @throws A `GraphtyError` with the problem `planTour` reports: `E_BAD_COMMAND`
      *     `{ missing, available }` for an unknown tour name or `{ reason: "no-stops" }`,
@@ -5477,25 +5553,6 @@ export class Graphty extends LitElement {
      * Load graph data from a URL.
      * @param url - URL to fetch graph data from
      * @param options - Loading options
-     * @param options.format - Data format (e.g., "json", "csv", "graphml")
-     * @param options.nodeIdPath - JMESPath for node ID field
-     * @param options.edgeSource - Where the node an edge starts at is named in the record. Left
-     *     unset, the element reads `source`, then `src`, then `from`
-     * @param options.edgeTarget - Where the node an edge ends at is named in the record
-     * @param options.replace - Replace the graph with this data, but only once it has all parsed:
-     *     a malformed or empty file rejects and leaves the current graph untouched
-     * @param options.signal - Cancels the load, its read included: it rejects with the signal's
-     *     reason (an `AbortError` by default) and adds nothing, leaving the graph as it was
-     * @param options.graphIndex - Which graph to read, by position, from a file that holds several
-     *     (`listGraphs` from `@graphty/graphty-element/catalog` lists them); the first by default
-     * @param options.graphName - Which graph to read, by name, from a file that holds several
-     * @param options.styles - `"file"` also draws the file's own styles (colors, sizes, shapes,
-     *     labels) as style layers, so the graph looks as it does in the program that wrote it;
-     *     `"none"` (the default) loads the data alone
-     * @param options.styleOptions - How the file's styles are turned into layers
-     * @param options.layout - `"recommended"` chooses a layout for what was loaded once it is loaded:
-     *     `fixed`, which draws each node where the file put it, when every node arrived with a position,
-     *     and a computed one otherwise. `"keep"` (the default) leaves the layout as it is
      * @returns Promise that resolves to `{ loadId }`, the id every event about this load carries
      * @since 1.5.0
      * @example
@@ -5503,22 +5560,7 @@ export class Graphty extends LitElement {
      * await element.loadFromUrl('https://example.com/graph.json');
      * ```
      */
-    async loadFromUrl(
-        url: string,
-        options?: {
-            format?: string;
-            nodeIdPath?: string;
-            edgeSource?: string;
-            edgeTarget?: string;
-            replace?: boolean;
-            graphIndex?: number;
-            graphName?: string;
-            styles?: "file" | "none";
-            styleOptions?: FileStyleOptions;
-            layout?: "recommended" | "keep";
-            signal?: AbortSignal;
-        },
-    ): Promise<{ loadId: number }> {
+    async loadFromUrl(url: string, options?: FileLoadOptions): Promise<{ loadId: number }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5531,25 +5573,6 @@ export class Graphty extends LitElement {
      * Load graph data from a File object.
      * @param file - File object from file input
      * @param options - Loading options
-     * @param options.format - Data format (e.g., "json", "csv", "graphml")
-     * @param options.nodeIdPath - JMESPath for node ID field
-     * @param options.edgeSource - Where the node an edge starts at is named in the record. Left
-     *     unset, the element reads `source`, then `src`, then `from`
-     * @param options.edgeTarget - Where the node an edge ends at is named in the record
-     * @param options.replace - Replace the graph with this data, but only once it has all parsed:
-     *     a malformed or empty file rejects and leaves the current graph untouched
-     * @param options.signal - Cancels the load, its read included: it rejects with the signal's
-     *     reason (an `AbortError` by default) and adds nothing, leaving the graph as it was
-     * @param options.graphIndex - Which graph to read, by position, from a file that holds several
-     *     (`listGraphs` from `@graphty/graphty-element/catalog` lists them); the first by default
-     * @param options.graphName - Which graph to read, by name, from a file that holds several
-     * @param options.styles - `"file"` also draws the file's own styles (colors, sizes, shapes,
-     *     labels) as style layers, so the graph looks as it does in the program that wrote it;
-     *     `"none"` (the default) loads the data alone
-     * @param options.styleOptions - How the file's styles are turned into layers
-     * @param options.layout - `"recommended"` chooses a layout for what was loaded once it is loaded:
-     *     `fixed`, which draws each node where the file put it, when every node arrived with a position,
-     *     and a computed one otherwise. `"keep"` (the default) leaves the layout as it is
      * @returns Promise that resolves to `{ loadId }`, the id every event about this load carries
      * @since 1.5.0
      * @example
@@ -5559,22 +5582,7 @@ export class Graphty extends LitElement {
      * await element.loadFromFile(file);
      * ```
      */
-    async loadFromFile(
-        file: File,
-        options?: {
-            format?: string;
-            nodeIdPath?: string;
-            edgeSource?: string;
-            edgeTarget?: string;
-            replace?: boolean;
-            graphIndex?: number;
-            graphName?: string;
-            styles?: "file" | "none";
-            styleOptions?: FileStyleOptions;
-            layout?: "recommended" | "keep";
-            signal?: AbortSignal;
-        },
-    ): Promise<{ loadId: number }> {
+    async loadFromFile(file: File, options?: FileLoadOptions): Promise<{ loadId: number }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5593,7 +5601,9 @@ export class Graphty extends LitElement {
      * @param options - The writer's options; `{ variant: "neo4j" }` with "csv" writes a Neo4j
      *     admin-import file; `{ notes: true }` adds the `graphty.notes.count` and
      *     `graphty.notes.text` columns (notes are left out by default, and reported as
-     *     `W_GRAPHTY_NOTES`)
+     *     `W_GRAPHTY_NOTES`); `{ reuse: true }` hands back the export the last `reuse: true` call
+     *     made for the same format and options while nothing it writes has changed, so a preview
+     *     and the save after it build the file once
      * @returns What the export loses, and the document as `text()` or as UTF-8 `bytes`
      * @since 3.0.0
      * @example
@@ -5674,10 +5684,15 @@ export class Graphty extends LitElement {
      * @since 2.0.0
      */
     get pinnedNodes(): ReadonlySet<string | number> {
+        // From the pin column `Node.isPinned` reads, by row: walking the nodes built a `Node` for
+        // every row stored with none on renderPath "batched" (issue #10023).
+        const manager = this.#graph.getDataManager();
+        const { positions } = manager;
         const pinned = new Set<string | number>();
-        for (const node of this.#graph.getDataManager().nodes.values()) {
-            if (node.isPinned()) {
-                pinned.add(node.id);
+        for (let row = 0; row < positions.count; row++) {
+            const id = positions.isPinned(row) ? manager.nodeIdAtRow(row) : undefined;
+            if (id !== undefined) {
+                pinned.add(id);
             }
         }
 
@@ -5738,6 +5753,10 @@ export class Graphty extends LitElement {
 
     /**
      * Get all edges in the graph. `session.data.edges()` lists the same edges as plain records.
+     *
+     * On the `"batched"` render path an edge's `Edge` is built when its element of the array is
+     * first read: the call and `length` stay cheap, but walking the whole array builds every `Edge`.
+     * Walk {@link getEdgeIds} instead to enumerate a large graph.
      * @returns Array of all edges
      * @since 3.40.0
      * @example
@@ -5748,6 +5767,21 @@ export class Graphty extends LitElement {
      */
     getEdges(): import("./Edge").Edge[] {
         return this.#graph.getEdges();
+    }
+
+    /**
+     * Get the id of every edge, building no `Edge` object: the way to enumerate the edges of a
+     * large graph on the `"batched"` render path, where walking all of {@link getEdges} builds an
+     * `Edge` for every row.
+     * @returns The ids, in the order `getEdges()` returns the edges.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * console.log('Edges:', element.getEdgeIds().length);
+     * ```
+     */
+    getEdgeIds(): string[] {
+        return this.#graph.getEdgeIds();
     }
 
     /**
@@ -6007,8 +6041,9 @@ export class Graphty extends LitElement {
      * Wait for every queued operation to finish.
      *
      * The QUEUE only -- data loading, layout changes, algorithm runs. The layout may still be
-     * running and the camera may still be moving when this resolves. For a picture that will not
-     * change again, wait for {@link Graphty.waitForStableFrame}.
+     * running, the camera may still be moving, and a picture (a background image, a node's image
+     * or 3D model) may still be loading when this resolves. For a picture that will not change
+     * again, wait for {@link Graphty.waitForStableFrame}.
      *
      * It does not wait for a frame either, and only a frame moves a new node's mesh to its layout
      * position: {@link Graphty.nodeScreenPosition} read right after this can still report a new
@@ -6962,7 +6997,7 @@ export class Graphty extends LitElement {
     }
 
     /**
-     * Stop speaking an answer at once (`ai-speech-end` `{ code: "AI_CANCELLED" }`).
+     * Stop speaking an answer at once (`ai-speech-end` `{ code: "AI_CANCELED" }`).
      * @since 4.0.0
      */
     stopAiSpeech(): void {
@@ -6971,7 +7006,7 @@ export class Graphty extends LitElement {
 
     /**
      * End a live conversation (`voice.mode: "live"`): its connection closes, a held press ends with
-     * `AI_CANCELLED`, and the next press opens another, with the conversation as saved. Does
+     * `AI_CANCELED`, and the next press opens another, with the conversation as saved. Does
      * nothing when none is open.
      * @since 4.0.0
      */
@@ -7042,7 +7077,6 @@ export class Graphty extends LitElement {
      * @param id - Its id.
      * @param name - The name, trimmed; null or "" clears it.
      * @returns When it is saved; rejects when the store cannot save it.
-     * @experimental assistant
      * @example
      * ```ts
      * await element.renameAiConversation(id, "Color by department");
@@ -7072,7 +7106,6 @@ export class Graphty extends LitElement {
      * @param options.provider - One provider's key; every provider's when absent.
      * @param options.prefix - `keyPersistence.prefix`, with no assistant enabled.
      * @returns When they are forgotten.
-     * @experimental assistant
      */
     async forgetAiKeys(options?: Parameters<Graph["forgetAiKeys"]>[0]): Promise<void> {
         return this.#graph.forgetAiKeys(options);
@@ -7441,6 +7474,10 @@ export class Graphty extends LitElement {
      * a property of something already in the Babylon.js scene (through `graph.scene`, a material's
      * color, say): during the layout that waits for its next landing. Use `"objects"` if it must
      * show at once.
+     *
+     * `"batched"` needs WebGL2 or WebGPU. On a WebGL1 context every node is drawn as an object, as
+     * under `"objects"`: `rowCounts.batchedNodes` stays 0, and `limits` are not in force
+     * (`W_LIMITS_IGNORED`).
      * @returns The path asked for.
      * @example
      * ```html
@@ -7606,6 +7643,11 @@ export class Graphty extends LitElement {
      * may be drawn as objects of their own, for a look no batch draws (a border, an arrow head).
      * Past either, later rows draw as plain bodies and plain lines, and `limits-warning` says so
      * with `W_OBJECT_CAP` (`{ of, wanted, cap }`).
+     *
+     * `fullDetailTriangleBudget` (default 1,000,000, honored on both render paths) is how many
+     * triangles the nodes may draw at full detail, each node counted as the default shape's 320.
+     * Past it a node no style layer gives a `node.meshDetail` is drawn `"low"`; a layer that sets
+     * one keeps it. Raise it for full detail on a larger graph on a fast GPU, lower it for a slow one.
      * @returns The limits asked for.
      * @experimental cosmograph
      * @example
@@ -7869,31 +7911,59 @@ declare global {
     // on every element names nothing a page could already be using, and
     // `element.addEventListener("graphty-run-change", (e) => e.detail)` type-checks without a cast.
     interface HTMLElementEventMap {
+        /** Emitted when an algorithm run starts, progresses, finishes or fails, with the run as it stands now. */
         "graphty-run-change": CustomEvent<GraphtyRunChangeDetail>;
+        /** Emitted while a load, a prepare or a run makes progress, and once when it stops. */
         "graphty-progress-change": CustomEvent<ProgressChange>;
+        /** Emitted when the selection changes, with what was added and removed. */
         "graphty-selection-change": CustomEvent<SelectionDelta>;
+        /** Emitted when a filter, a time window or the context flag changes what is visible. */
         "graphty-visibility-change": CustomEvent<VisibilityChange>;
+        /** Emitted when the undo history changes: what an undo and a redo would now do. */
         "graphty-history-change": CustomEvent<GraphtyHistoryChangeDetail>;
+        /** Emitted when a note is created, updated or removed, including by undo, redo and opening a project. */
         "graphty-note-change": CustomEvent<GraphtyNoteChangeDetail>;
+        /** Emitted when a 3D model a style layer names changes state, once per model and state. */
         "graphty-model-change": CustomEvent<GraphtyModelChangeDetail>;
+        /** Emitted when the project's name or its unsaved-changes flag changes. Nothing is emitted at startup. */
         "graphty-project-status": CustomEvent<ProjectStatus>;
+        /** Emitted when `session.capabilities` changes, such as what acceleration is in use. */
         "graphty-capabilities-change": CustomEvent<GraphtyCapabilitiesChangeDetail>;
+        /** Emitted when a node is clicked, with the node's id. */
         "graphty-node-click": CustomEvent<NodeEventDetail>;
+        /** Emitted when the pointer moves onto a node, with the node's id. */
         "graphty-node-hover": CustomEvent<NodeEventDetail>;
+        /** Emitted when a node starts being dragged, with the node's id. */
         "graphty-node-drag-start": CustomEvent<NodeEventDetail>;
+        /** Emitted when a dragged node is let go, with the node's id. */
         "graphty-node-drag-end": CustomEvent<NodeEventDetail>;
+        /** Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words. */
+        "graphty-edge-hover": CustomEvent<EdgeEventDetail>;
+        /** Emitted when how many node labels are drawn, or hidden and why, changes. */
         "graphty-label-change": CustomEvent<NodeLabelCounts>;
+        /** Emitted once the element has started, with the experiments it switched on and the ids it did not recognize. */
         "graphty-features": CustomEvent<EnabledFeatures>;
+        /** Emitted when expanding nodes from their data source begins, with the seed node ids. */
         "graphty-source-expand-start": CustomEvent<SourceExpandStart>;
+        /** Emitted when expanding nodes from their data source has added their neighbors. */
         "graphty-source-expanded": CustomEvent<SourceExpanded>;
+        /** Emitted when expanding nodes from their data source failed, with a code and its facts. */
         "graphty-source-expand-failed": CustomEvent<SourceExpandFailed>;
+        /** Emitted when a load added a data source, or replaced one in place: which source, where it came from and how it was loaded. */
         "graphty-source-loaded": CustomEvent<SourceLoaded>;
+        /** Emitted when where autosave stands changes. */
         "graphty-autosave-status": CustomEvent<AutosaveStatus>;
+        /** Emitted when autosave restored the project automatically, with what it brought back. */
         "graphty-autosave-restored": CustomEvent<AutosaveRestored>;
+        /** Emitted when an autosaved project could be restored but was not restored automatically, and why. */
         "graphty-autosave-available": CustomEvent<AutosaveAvailable>;
+        /** Emitted once when the browser may delete this site's storage while unsaved work is only in autosave (`W_AUTOSAVE_ORIGIN_EPHEMERAL`). */
         "graphty-autosave-at-risk": CustomEvent<AutosaveAtRisk>;
+        /** Emitted for a notice that stops nothing, as a code and its facts. */
         "graphty-warning": CustomEvent<CodedFact<GraphtyWarningCode>>;
+        /** Emitted when a new skybox image has loaded. */
         "graphty-skybox-loaded": CustomEvent<GraphtySkyboxLoadedDetail>;
+        /** Emitted when a skybox image could not be loaded (`E_IMAGE_LOAD`, with its `url`). */
         "graphty-skybox-failed": CustomEvent<CodedFact<"E_IMAGE_LOAD">>;
     }
 

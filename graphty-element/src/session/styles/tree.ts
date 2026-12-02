@@ -25,10 +25,13 @@
  * the same `row` id (`styles.addRow`); the tree holds one row for the pair, keyed by that id, and
  * the pair moves, hides and locks as one.
  *
+ * The palettes saved in the project (`styles.savePalette`) ride on the array the same way, so saving
+ * one is a step that undo takes back and a save file carries.
+ *
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import type { LayerId, StyleDocumentRow } from "../../catalog/types";
+import type { LayerId, SavedPalette, StyleDocumentRow } from "../../catalog/types";
 import type { CompiledLayer } from "./Layer";
 
 /** A row's id: its layer's id for a layer row, an element-minted `folder:` id for a folder. */
@@ -85,8 +88,26 @@ export type Rows = readonly RowNode[];
 /** The property of the frozen stack array that carries its rows. */
 const STYLE_ROWS: unique symbol = Symbol("graphty.styleRows");
 
+/** The property of the frozen stack array that carries the project's saved palettes. */
+const STYLE_PALETTES: unique symbol = Symbol("graphty.savedPalettes");
+
 /** A stack as the `styles` slice holds it. */
-type RowedStack = readonly CompiledLayer[] & { readonly [STYLE_ROWS]?: Rows };
+type RowedStack = readonly CompiledLayer[] & {
+    readonly [STYLE_ROWS]?: Rows;
+    readonly [STYLE_PALETTES]?: readonly SavedPalette[];
+};
+
+/** No saved palettes. */
+const NO_PALETTES: readonly SavedPalette[] = Object.freeze([]);
+
+/**
+ * The palettes saved in the project, as a stack carries them.
+ * @param stack - The stack, as the `styles` slice holds it.
+ * @returns The palettes, in the order they were saved.
+ */
+export function palettesOf(stack: readonly CompiledLayer[]): readonly SavedPalette[] {
+    return (stack as RowedStack)[STYLE_PALETTES] ?? NO_PALETTES;
+}
 
 /**
  * The key a layer's tree row is known by: its row's id when it is one part of a two-kind row.
@@ -171,9 +192,14 @@ export function layerIdsOf(rows: Rows): LayerId[] {
  * the other places in the rows' order. The rows ride along on the array.
  * @param stack - The stack whose layers are arranged.
  * @param rows - The rows; every consumer layer of the stack appears in them once.
+ * @param palettes - The project's saved palettes, which ride along too.
  * @returns The stack, frozen.
  */
-export function arrange(stack: readonly CompiledLayer[], rows: Rows): readonly CompiledLayer[] {
+export function arrange(
+    stack: readonly CompiledLayer[],
+    rows: Rows,
+    palettes: readonly SavedPalette[] = NO_PALETTES,
+): readonly CompiledLayer[] {
     const parts = new Map<LayerId, CompiledLayer[]>();
     for (const entry of stack) {
         if (!entry.layer.locked) {
@@ -188,6 +214,10 @@ export function arrange(stack: readonly CompiledLayer[], rows: Rows): readonly C
 
     if (!plain(rows)) {
         Object.defineProperty(arranged, STYLE_ROWS, { value: rows, enumerable: false });
+    }
+
+    if (palettes.length > 0) {
+        Object.defineProperty(arranged, STYLE_PALETTES, { value: palettes, enumerable: false });
     }
 
     return Object.freeze(arranged);
@@ -402,7 +432,7 @@ export function insertRow(rows: Rows, parent: StyleRowId | null, index: number, 
  * folder's run stays in that folder, and one added at the top of the stack lands at the top level.
  * @param rows - The rows before the edit.
  * @param planned - The stack the edit planned.
- * @param moved - A layer the edit moved, which is placed again like a new one.
+ * @param moved - A layer the edit moved, placed again by its new neighbors with its pin, lock and eye.
  * @returns The rows, banded by pin; the same array when nothing changed.
  */
 export function reconcile(rows: Rows, planned: readonly CompiledLayer[], moved?: LayerId): Rows {
@@ -414,6 +444,8 @@ export function reconcile(rows: Rows, planned: readonly CompiledLayer[], moved?:
         return rows;
     }
 
+    // The moved row is placed again by its new neighbors as it was: hidden, locked and pinned (#9307).
+    const movedRow = moved === undefined ? undefined : findRow(rows, moved)?.row;
     let next = pruneRows(rows, (row) => row.kind === "layer" && (!alive.has(row.id) || row.id === moved));
     const placed = new Set(layerIdsOf(next));
 
@@ -427,7 +459,7 @@ export function reconcile(rows: Rows, planned: readonly CompiledLayer[], moved?:
             .reverse()
             .find((each) => placed.has(each));
         const above = live.slice(at + 1).find((each) => placed.has(each));
-        next = placeBetween(next, id, below, above);
+        next = placeBetween(next, id === moved && movedRow !== undefined ? movedRow : layerRow(id), below, above);
         placed.add(id);
     }
 
@@ -438,14 +470,14 @@ export function reconcile(rows: Rows, planned: readonly CompiledLayer[], moved?:
  * Place a new layer row just above the row holding `below`, in the deepest folder holding both
  * neighbors.
  * @param rows - The rows.
- * @param id - The new layer.
+ * @param row - The new layer's row.
  * @param below - The nearest placed layer beneath it in the stack, if any.
  * @param above - The nearest placed layer above it in the stack, if any.
  * @returns The rows with it placed.
  */
-function placeBetween(rows: Rows, id: LayerId, below: LayerId | undefined, above: LayerId | undefined): Rows {
+function placeBetween(rows: Rows, row: RowNode, below: LayerId | undefined, above: LayerId | undefined): Rows {
     if (below === undefined) {
-        return insertRow(rows, null, 0, layerRow(id));
+        return insertRow(rows, null, 0, row);
     }
 
     const low = findRow(rows, below);
@@ -461,7 +493,7 @@ function placeBetween(rows: Rows, id: LayerId, below: LayerId | undefined, above
     const siblings = container === null ? rows : (container.children ?? []);
     const index = lowPath[depth] === undefined ? -1 : siblings.indexOf(lowPath[depth]);
 
-    return insertRow(rows, container?.id ?? null, index + 1, layerRow(id));
+    return insertRow(rows, container?.id ?? null, index + 1, row);
 }
 
 /**
@@ -521,7 +553,7 @@ export function documentRows(rows: Rows, placeOf: (id: LayerId) => number): read
         list.map((row) =>
             row.kind === "layer"
                 ? { layer: placeOf(row.id), ...flagsOf(row) }
-                : { folder: row.name ?? "", ...flagsOf(row), children: write(row.children ?? []) },
+                : { folder: row.name ?? "", id: row.id, ...flagsOf(row), children: write(row.children ?? []) },
         );
 
     return write(rows);
@@ -531,13 +563,13 @@ export function documentRows(rows: Rows, placeOf: (id: LayerId) => number): read
  * Rows read back from a document.
  * @param written - The document's rows.
  * @param layerAt - The id of the layer at a place in the document, or undefined when there is none.
- * @param mintFolder - A new folder id.
+ * @param mintFolder - A folder id: the saved one when it is free, else a new one.
  * @returns The rows, or null when a row names a layer the document does not hold or names one twice.
  */
 export function readDocumentRows(
     written: readonly StyleDocumentRow[],
     layerAt: (index: number) => LayerId | undefined,
-    mintFolder: (name: string) => StyleRowId,
+    mintFolder: (name: string, saved?: string) => StyleRowId,
 ): Rows | null {
     const used = new Set<number>();
     const read = (list: readonly StyleDocumentRow[]): RowNode[] | null => {
@@ -560,7 +592,7 @@ export function readDocumentRows(
 
                 out.push(
                     Object.freeze({
-                        id: mintFolder(row.folder),
+                        id: mintFolder(row.folder, row.id),
                         kind: "folder",
                         name: row.folder,
                         ...flags,

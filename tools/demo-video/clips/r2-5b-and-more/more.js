@@ -3,8 +3,6 @@
 // is the bank or the Alzheimer's network the viewer already knows. Setup only, through the app's UI.
 import { fitWide, labelPixels } from "../r2-2-alzheimer/alz.js";
 
-export { fitWide } from "../r2-2-alzheimer/alz.js";
-
 /** The montage sits between chapter 5 and chapter 6. */
 export const MORE = 5.5;
 
@@ -22,7 +20,7 @@ export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout", 
  * Esc until the Layout popover is gone (a form steps back to the list first).
  * @param page - the Playwright page
  */
-export async function closeLayout(page) {
+async function closeLayout(page) {
     const panel = layoutPanel(page);
     while (await panel.isVisible()) await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
@@ -33,7 +31,7 @@ export async function closeLayout(page) {
  * @param page - the Playwright page
  * @param row - the row's accessible name, from its start
  */
-export async function openLayoutForm(page, row) {
+async function openLayoutForm(page, row) {
     await page.getByRole("button", { name: "Layout", exact: true }).click();
     const option = layoutPanel(page).getByRole("option", { name: row }).first();
     await option.scrollIntoViewIfNeeded();

@@ -151,6 +151,20 @@ the nodes already on screen. An edge record may spell its endpoints `source`/`ta
 or `from`/`to`; the element decides once per batch. An edge the graph already holds is not
 duplicated.
 
+Those two draw a fresh neighborhood as a star: only the expanded node's own edges come back. To
+also get the edges among the new neighbors, and between them and the nodes already on screen,
+add a third function. It is handed the ids of the nodes just fetched, and the edges it returns
+are added in the same undoable step; an edge whose other end is neither in the graph nor just
+fetched is left out:
+
+```javascript
+element.layoutBehavior = {
+    fetchEdges: (node) => fetchEdgesFor(node.id),
+    fetchNodes: (nodeIds) => fetchNodesFor([...nodeIds]),
+    fetchNeighborEdges: (nodeIds) => fetchEdgesTouching([...nodeIds]), // an iterable of edge records
+};
+```
+
 ### Pacing the layout
 
 `layoutBehavior.layout` carries the four settings that decide how hard the element drives the
@@ -216,6 +230,18 @@ element.layoutBehavior = { camera: { refitOnResize: true } };
 It only moves a camera the element framed itself or `zoomToFit()` framed. Once the reader zooms,
 turns or pans, or `setCameraState` places the camera, a resize leaves it alone until the next
 load or layout change. With `autoFrame` off it does nothing.
+
+### No hover while the camera is dragged
+
+By default a drag that turns or pans the camera hovers every node the pointer crosses on the way,
+which on a fast drag shows as a flicker of hover styles. Turn `layoutBehavior.camera.hoverWhileDragging`
+off and a camera drag hovers nothing: the `hovered` value stays as it was, no tooltip opens and no
+`node-hover` event fires. When the button is released, the node under the pointer is hovered at once.
+Dragging a node is not affected.
+
+```javascript
+element.layoutBehavior = { camera: { hoverWhileDragging: false } };
+```
 
 ### A sharp picture on a high-resolution screen
 

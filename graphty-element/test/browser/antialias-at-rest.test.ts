@@ -176,26 +176,30 @@ function differing(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
  * Drag node 4 with the mouse.
  * @param element - The element.
  * @param frames - The element's frame log.
- * @returns Where in the log the button went down: the mouse's move onto the node before it is
- *     a motion of its own, which may end in a held frame.
+ * @returns Where in the log the button went down (`down`: the mouse's move onto the node before it
+ *     is a motion of its own, which may end in a held frame), and the loop's multisampled frame count
+ *     then (`smooth`). Both are read as the button goes down, not after the drag returns: the reply
+ *     to the release can reach the test after the loop has already drawn the held frame (issue #9481).
  */
-async function dragNode(element: Graphty, frames: readonly FrameLog[]): Promise<number> {
+async function dragNode(element: Graphty, frames: readonly FrameLog[]): Promise<{ down: number; smooth: number }> {
     const node = element.graph.getNode(4);
     assert.isDefined(node);
     const from = element.worldToScreen(node.drawnWorldPosition);
     const { x } = node.drawnPosition;
     let down = -1;
+    let smooth = -1;
     element.addEventListener(
         "pointerdown",
         () => {
             down = frames.length;
+            ({ smooth } = loopOf(element).ticks);
         },
         { once: true, capture: true },
     );
     await drag(element, from, { x: from.x + 40, y: from.y + 30 });
     assert.notEqual(node.drawnPosition.x, x, "the drag moved the node");
     assert.isAtLeast(down, 0, "the button went down on the element");
-    return down;
+    return { down, smooth };
 }
 
 /**
@@ -221,6 +225,25 @@ describe('antialias "at-rest"', () => {
         assert.strictEqual(differing(atRest, smooth), 0);
     });
 
+    // Issue #10687: the wait settled on the fast frame that first drew the finished picture, a tick
+    // or two before the multisampled one.
+    it("resolves waitForStableFrame on the multisampled frame", async () => {
+        const smoothLoaded = await loaded(true);
+        const smooth = shown(smoothLoaded.element);
+        smoothLoaded.element.remove();
+
+        const { element } = await loaded("at-rest");
+        assert.strictEqual(differing(shown(element), smooth), 0, "the picture antialias true draws");
+        assert.isAbove(loopOf(element).ticks.smooth, 0, "the multisampled frame was drawn");
+    });
+
+    it("resolves waitForStableFrame while the camera turns by itself, with no multisampled frame to wait for", async () => {
+        const { element } = await loaded("at-rest");
+        element.autoRotate = 1;
+        await element.waitForStableFrame();
+        assert.strictEqual(element.autoRotate, 1);
+    });
+
     it("draws 2D straight lines with the lean program under antialias false: 6 vertices an edge", async () => {
         const { element } = await loaded(false, "webgl", "2d");
         const batches = [...element.graph.getMeshCache().pulledBatchMap.entries()];
@@ -241,8 +264,7 @@ describe('antialias "at-rest"', () => {
             const { element, frames } = await loaded("at-rest", renderer, viewMode);
             await untilHeld(element);
             const { ticks } = loopOf(element);
-            const down = await dragNode(element, frames);
-            const smoothAtDown = ticks.smooth;
+            const { down, smooth: smoothAtDown } = await dragNode(element, frames);
             await untilHeld(element);
 
             const drawn = frames.slice(down);
@@ -339,7 +361,7 @@ describe('antialias "at-rest"', () => {
         element.antialias = "at-rest";
         assert.strictEqual(element.antialias, "at-rest");
         await untilHeld(element);
-        const down = await dragNode(element, frames);
+        const { down } = await dragNode(element, frames);
         await untilHeld(element);
         assert.isTrue(
             frames.slice(down, -1).every((frame) => frame.lean && frame.fast),

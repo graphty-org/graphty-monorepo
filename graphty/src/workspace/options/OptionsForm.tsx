@@ -1,6 +1,16 @@
 import "./options.css";
 
-import { CompactColorInput, DataRow, PanelField, ResetButton } from "@graphty/compact-mantine";
+import {
+    CompactColorInput,
+    ControlGroup,
+    DataRow,
+    FieldRow,
+    PanelField,
+    PanelLabelsProvider,
+    ResetButton,
+    SegmentedControl,
+    Slider,
+} from "@graphty/compact-mantine";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import {
@@ -19,6 +29,7 @@ import React, { useEffect, useState } from "react";
 import { type Meaning, weightName, weightRead } from "../analyze/words";
 import { GLYPHS } from "../glyphs";
 import { runName } from "../runWords";
+import { shortNumber } from "../settings/numberFormat";
 import { drawnYet } from "./notYetDrawn";
 import { splitOptions } from "./splitOptions";
 
@@ -38,30 +49,6 @@ const ONE_NAME: Readonly<Partial<Record<string, string>>> = {
  */
 const sentenceCase = (name: string): string =>
     name.replaceAll(/ ([A-Z])(?=[a-z])/gu, (_all, letter: string) => ` ${letter.toLowerCase()}`);
-
-/**
- * One line of a form: the name at its left, its control filling the rest, as Figma's property rows and the approved prototype's settings.
- * @param props - Component props
- * @param props.label - the name
- * @param props.children - the control
- * @param props.after - drawn after the control, on its line
- * @returns The line
- */
-export function OptionRow({
-    label,
-    children,
-    after,
-}: Readonly<{ label: string; children: React.ReactNode; after?: React.ReactNode }>): React.JSX.Element {
-    return (
-        <div className="ws-option-row">
-            <Text size="xs" span className="ws-option-name" title={label}>
-                {label}
-            </Text>
-            <div className="ws-option-value">{children}</div>
-            {after}
-        </div>
-    );
-}
 
 /** What the app calls one option, and each of its choices. */
 interface OptionLabel {
@@ -108,6 +95,8 @@ interface OptionsFormProps {
     choiceNote?: (option: OptionDescriptor, refusal: { readonly code: string }) => string;
     /** Options drawn side by side, each group in one row, by name. */
     rows?: readonly (readonly string[])[];
+    /** Draw the options in catalog order with no "Advanced" word between the key and advanced ones. */
+    flat?: boolean;
 }
 
 /**
@@ -149,7 +138,7 @@ function choiceLabel(
 /** Props for one field. */
 interface FieldProps extends Omit<
     OptionsFormProps,
-    "options" | "values" | "after" | "fieldInset" | "trailing" | "rows"
+    "options" | "values" | "after" | "fieldInset" | "trailing" | "rows" | "flat"
 > {
     option: OptionDescriptor;
     value: unknown;
@@ -211,8 +200,9 @@ function AttributeField({
                   .attributes()
                   .filter((a) => a.kind === on && (option.type !== "partition" || a.type !== "number"))
                   .map((a) => ({ value: a.name, label: a.plainName }));
+    // An attribute or a partition with no default can be left at None, which the box then shows.
     const optional =
-        option.type === "attribute" &&
+        (option.type === "attribute" || option.type === "partition") &&
         (option.default === undefined || option.default === null || option.default === "");
     if (optional) {
         data.unshift({ value: "", label: empty ?? "None" });
@@ -386,15 +376,92 @@ interface ControlProps {
     onChange: (v: unknown) => void;
 }
 
+/** Props of a number with a range: its slider and its number field, under one small label. */
+interface RangeFieldProps {
+    readonly label: string;
+    readonly value: number;
+    readonly min: number;
+    readonly max: number;
+    readonly step?: number;
+    readonly decimalScale?: number;
+    readonly unit?: string;
+    readonly trailing?: React.ReactNode;
+    readonly onChange: (next: number) => void;
+}
+
 /**
- * A number or integer option as a number box.
+ * A number picked from a range (owner, 2026-11-23: a range uses a slider): the slider, and the number field beside
+ * it for an exact value, under the option's small label.
+ * @param props - Component props
+ * @param props.label - The option's name
+ * @param props.value - The value in force
+ * @param props.min - The range's start
+ * @param props.max - The range's end
+ * @param props.step - The step
+ * @param props.decimalScale - The decimals the number field keeps
+ * @param props.unit - The unit after the number
+ * @param props.trailing - A control at the line's end (Reset)
+ * @param props.onChange - Called with the new value
+ * @returns The line
+ */
+export function RangeField({
+    label,
+    value,
+    min,
+    max,
+    step,
+    decimalScale,
+    unit,
+    trailing,
+    onChange,
+}: Readonly<RangeFieldProps>): React.JSX.Element {
+    const sliderStep = step ?? (max - min) / 100;
+    return (
+        <div data-range={label}>
+            <ControlGroup label={label}>
+                <PanelLabelsProvider showLabels={false}>
+                    <FieldRow trailing={trailing}>
+                        <Slider
+                            size="xs"
+                            min={min}
+                            max={max}
+                            step={sliderStep}
+                            value={Math.min(max, Math.max(min, value))}
+                            // The number field beside it writes the value: a label over the thumb would cover the line.
+                            label={null}
+                            thumbLabel={label}
+                            onChange={onChange}
+                        />
+                        <PanelField
+                            label={label}
+                            kind="number"
+                            // Short to read; the exact value stays the owner's until the reader edits it.
+                            value={shortNumber(value)}
+                            min={min}
+                            max={max}
+                            step={step}
+                            decimalScale={decimalScale}
+                            unit={unit}
+                            onChange={(next) => {
+                                onChange(Number(next));
+                            }}
+                        />
+                    </FieldRow>
+                </PanelLabelsProvider>
+            </ControlGroup>
+        </div>
+    );
+}
+
+/**
+ * A number or integer option: a slider with its number field when the option has a range, else a number box.
  * @param props - Component props
  * @param props.option - The option descriptor
  * @param props.value - The value set
  * @param props.label - The app's words for it
  * @param props.empty - What an empty box means, when the default is no value
  * @param props.onChange - Called with the new value
- * @returns The number box
+ * @returns The line
  */
 function NumberOption({ option, value, label, empty, onChange }: Readonly<ControlProps>): React.JSX.Element {
     const integer = option.type === "integer";
@@ -402,7 +469,7 @@ function NumberOption({ option, value, label, empty, onChange }: Readonly<Contro
     // "not set" beside it. At the default there is nothing to reset: no Reset is drawn.
     const shown = num(value) ?? num(option.default);
     const changed = num(value) !== undefined && num(value) !== num(option.default);
-    const reset = changed && (
+    const reset = changed ? (
         <ResetButton
             label={label}
             onClick={() => {
@@ -410,34 +477,51 @@ function NumberOption({ option, value, label, empty, onChange }: Readonly<Contro
                 onChange(typeof option.default === "number" ? option.default : undefined);
             }}
         />
-    );
-    const field = (
-        <PanelField
-            label={label}
-            kind="number"
-            width="fill"
-            value={shown ?? null}
-            // A default of no value (a sample size left to every node) is an empty box
-            // that says what empty means, never a 0 the run would not use.
-            placeholder={option.default === null ? (empty ?? "Not set") : undefined}
-            min={num(option.min)}
-            max={num(option.max)}
-            step={option.step ?? (integer ? 1 : undefined)}
-            decimalScale={integer ? 0 : undefined}
-            onChange={(v) => {
-                onChange(Number(v));
-            }}
-        />
-    );
+    ) : undefined;
+    const min = num(option.min);
+    const max = num(option.max);
+    const step = option.step ?? (integer ? 1 : undefined);
+    if (min !== undefined && max !== undefined && shown !== undefined && max > min) {
+        return (
+            <RangeField
+                label={label}
+                value={shown}
+                min={min}
+                max={max}
+                step={step}
+                decimalScale={integer ? 0 : undefined}
+                trailing={reset}
+                onChange={onChange}
+            />
+        );
+    }
     return (
-        <OptionRow label={label} after={reset}>
-            {field}
-        </OptionRow>
+        <FieldRow trailing={reset}>
+            <PanelField
+                label={label}
+                kind="number"
+                width="fill"
+                value={shown === undefined ? null : shortNumber(shown)}
+                // A default of no value (a sample size left to every node) is an empty box
+                // that says what empty means, never a 0 the run would not use.
+                placeholder={option.default === null ? (empty ?? "Not set") : undefined}
+                min={min}
+                max={max}
+                step={step}
+                decimalScale={integer ? 0 : undefined}
+                onChange={(v) => {
+                    onChange(Number(v));
+                }}
+            />
+        </FieldRow>
     );
 }
 
+/** The most choices drawn as grouped buttons (owner, 2026-11-23: fewer than six options). */
+const MOST_BUTTONS = 5;
+
 /**
- * An enum option as a select of its values.
+ * An enum option: grouped buttons for two to five values, else a drop-down of its values.
  * @param props - Component props
  * @param props.option - The option descriptor
  * @param props.value - The value set
@@ -458,15 +542,32 @@ function EnumOption({
     disabled,
 }: Readonly<ControlProps & { choice: (value: string) => string; disabled?: boolean }>): React.JSX.Element {
     const fallback = typeof option.default === "string" ? option.default : null;
+    const values = option.values ?? [];
+    const picked = typeof value === "string" ? value : fallback;
+    if (values.length >= 2 && values.length <= MOST_BUTTONS && picked !== null) {
+        return (
+            <FieldRow>
+                <SegmentedControl
+                    label={label}
+                    fullWidth
+                    size="xs"
+                    disabled={disabled}
+                    value={picked}
+                    data={values.map(({ value: v }) => ({ value: v, label: choice(v) }))}
+                    onChange={onChange}
+                />
+            </FieldRow>
+        );
+    }
     return (
         <Select
             size="xs"
             label={label}
             disabled={disabled}
-            value={typeof value === "string" ? value : fallback}
+            value={picked}
             // A default of no value says what empty means, like a number's empty box.
             placeholder={option.default === null ? (empty ?? "Not set") : undefined}
-            data={(option.values ?? []).map(({ value: v }) => ({ value: v, label: choice(v) }))}
+            data={values.map(({ value: v }) => ({ value: v, label: choice(v) }))}
             allowDeselect={false}
             comboboxProps={{ withinPortal: false }}
             onChange={onChange}
@@ -631,11 +732,8 @@ function OptionControl({
                     set(event.currentTarget.checked);
                 },
             };
-            return (
-                <OptionRow label={label}>
-                    <Checkbox size="xs" aria-label={label} {...box} />
-                </OptionRow>
-            );
+            // The name to the box's right, never to its left (owner, 2026-11-24).
+            return <Checkbox size="xs" label={label} {...box} />;
         }
         case "string": {
             return (
@@ -706,6 +804,7 @@ function OptionControl({
  * @param props.fieldInset - Insets the fields from the section's content edge
  * @param props.trailing - Controls after an option's field, on its line
  * @param props.rows - Options drawn side by side, each group in one row
+ * @param props.flat - Whether to leave out the "Advanced" word
  * @returns The fields
  */
 export function OptionsForm({
@@ -715,6 +814,7 @@ export function OptionsForm({
     fieldInset,
     trailing,
     rows = [],
+    flat = false,
     ...rest
 }: Readonly<OptionsFormProps>): React.JSX.Element {
     const { key, advanced } = splitOptions(options.filter((option) => drawnYet(rest.algorithm, option.name)));
@@ -738,7 +838,7 @@ export function OptionsForm({
     const placed = list.flatMap((option) => {
         const row = rowOf(option);
         if (row === undefined) {
-            return key.length > 0 && option === advanced[0]
+            return !flat && key.length > 0 && option === advanced[0]
                 ? [
                       <Text key="advanced" size="xs" c="dimmed" className="ws-options-more">
                           Advanced
@@ -757,15 +857,20 @@ export function OptionsForm({
             </Group>,
         ];
     });
-    return fieldInset === undefined ? (
-        <>
-            {placed}
-            {more}
-        </>
-    ) : (
-        <Stack gap={8} px={fieldInset}>
-            {placed}
-            {more}
-        </Stack>
+    // Every field's small label above it (owner, 2026-11-24: labels never left of an input).
+    return (
+        <PanelLabelsProvider showLabels>
+            {fieldInset === undefined ? (
+                <>
+                    {placed}
+                    {more}
+                </>
+            ) : (
+                <Stack gap={8} px={fieldInset}>
+                    {placed}
+                    {more}
+                </Stack>
+            )}
+        </PanelLabelsProvider>
     );
 }

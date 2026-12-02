@@ -254,6 +254,13 @@ type StartingRowId =
 /** The template id the Pinned row carries. */
 const PINNED_ROW_ID = "graphty:starting-pinned";
 
+/**
+ * The template id the Draft row carried while new projects under the source-steps experiment got
+ * one. A project saved then still names it; nothing reads it differently from any other layer's
+ * source, and the join preview is drawn by `styles.showDraft` now.
+ */
+export const LEGACY_DRAFT_ROW_ID = "graphty:source-draft";
+
 /** One default row: its template id, where it is pinned, and what it is written with. */
 export interface StartingRow {
     readonly templateId: StartingRowId;
@@ -299,6 +306,10 @@ export const STARTING_GHOST_LOOK = {
  * @param look.pinned.color - The halo's color.
  * @param look.pinned.scale - The halo's size.
  * @param look.pinned.opacity - How solid the halo is.
+ * @param look.hovered - The halo Hovered draws; Hovered writes nothing when absent.
+ * @param look.hovered.color - The halo's color.
+ * @param look.hovered.scale - The halo's size.
+ * @param look.hovered.opacity - How solid the halo is.
  * @returns The rows, in the order they are added: Everything (pinned to the bottom), then Pinned,
  *   Selected and Hovered, each pinned to the top above the one before. Given `timelineHidden`
  *   instead, the timeline's one row, Timeline Hidden, pinned to the top: `"hidden"` sets
@@ -315,6 +326,7 @@ export function startingRows(
               };
               readonly everything?: StaticStyle;
               readonly pinned?: { readonly color: string; readonly scale: number; readonly opacity: number };
+              readonly hovered?: { readonly color: string; readonly scale: number; readonly opacity: number };
           }
         | { readonly timelineHidden: TimelineHiddenLook },
 ): readonly StartingRow[] {
@@ -341,7 +353,7 @@ export function startingRows(
         ];
     }
 
-    const { selection, pinned } = look;
+    const { selection, pinned, hovered } = look;
 
     return [
         {
@@ -399,6 +411,15 @@ export function startingRows(
                 name: "Hovered",
                 target: "node",
                 selector: { match: "state", state: "hovered" },
+                ...(hovered === undefined
+                    ? {}
+                    : {
+                          set: {
+                              "node.haloColor": hovered.color,
+                              "node.haloScale": hovered.scale,
+                              "node.haloOpacity": hovered.opacity,
+                          },
+                      }),
                 source: source("graphty:starting-hovered"),
             },
         },

@@ -12,7 +12,7 @@ import { Mesh, MeshBuilder, NullEngine, RawTexture, Scene, VertexData } from "@b
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { CustomLineRenderer } from "../../src/meshes/CustomLineRenderer";
-import { JOIN_TEMPLATE_INDICES, JOIN_TEMPLATE_POSITIONS } from "../../src/meshes/edgeJoinShader";
+import { JOIN_TEMPLATE_POSITIONS } from "../../src/meshes/edgeJoinShader";
 import { ANIMATED_TEMPLATE, createPulledAnimatedLineMesh } from "../../src/meshes/pulledAnimatedLine";
 import { LEAN_TEMPLATE, PulledLineBatch } from "../../src/meshes/PulledLineBatch";
 
@@ -89,6 +89,38 @@ describe("pulled line batch draw order", () => {
         assert.deepEqual(drawn(), [0, 5, 3, 4, 1, 2]);
     });
 
+    it("draws a piece of a higher draw order after every piece of a lower one, whatever its width", () => {
+        const pieces = [
+            [2, 50],
+            [1, 0],
+            [2, 0],
+            [1, 10],
+        ].map(([width, order]) => batch.acquire(width, order));
+
+        assert.deepEqual(pieces, [0, 1, 2, 3]);
+        assert.deepEqual(drawn(), [2, 1, 3, 0]);
+        // a piece with none draws after every piece with one, as the object path's batches are drawn
+        assert.equal(batch.acquire(2), 4);
+        assert.deepEqual(drawn(), [2, 1, 3, 0, 4]);
+    });
+
+    it("orders one width's pieces by draw order alone", () => {
+        [30, 0, 20].forEach((order) => batch.acquire(3, order));
+
+        assert.deepEqual(drawn(), [1, 2, 0]);
+    });
+
+    it("draws a curve's pieces in its entry's draw order", () => {
+        const curve = new PulledLineBatch(MeshBuilder.CreateBox("curve", {}, scene), scene, () => rows, true);
+        const high = curve.acquire(1, 40);
+        const low = curve.acquire(1, 0);
+        curve.flush();
+        const order = curve.drawOrder ?? [];
+
+        assert.isAbove(order.indexOf(high), order.indexOf(low));
+        curve.dispose();
+    });
+
     it("keeps plain piece order for one width, freed pieces included, with no order table", () => {
         [3, 3, 3, 3].forEach((width) => batch.acquire(width));
         batch.release(1);
@@ -96,6 +128,24 @@ describe("pulled line batch draw order", () => {
 
         assert.deepEqual(drawn(), [0, 1, 2, 3]);
         assert.equal(batch.drawOrder, null);
+    });
+
+    it("draws a straight piece's rectangle alone on either program: 6 vertices a piece, not the join template's 30", () => {
+        // a straight piece's join triangles have no area, so the vertex stage runs 6 times a piece, not 30 (#10057)
+        for (const pulledLean of [false, true]) {
+            const mesh = CustomLineRenderer.createJoinedLineMesh(
+                { width: 1, color: "#ffffff", pulled: true, pulledLean },
+                scene,
+            );
+            const pulled = new PulledLineBatch(mesh, scene, () => rows, false, pulledLean ? LEAN_TEMPLATE : undefined);
+            for (let i = 0; i < 1000; i++) {
+                pulled.acquire();
+            }
+            pulled.flush();
+
+            assert.equal(mesh.subMeshes[0]?.verticesCount, 1000 * 6, `lean ${String(pulledLean)}`);
+            pulled.dispose();
+        }
     });
 
     it("draws each kind of pulled mesh with no index buffer, a template's worth of vertices a piece", () => {
@@ -124,7 +174,7 @@ describe("pulled line batch draw order", () => {
             assert.isTrue(mesh.isUnIndexed, mesh.name);
             // Babylon gives every geometry an index list; a pulled mesh's stays empty however many pieces it draws
             assert.equal(mesh.getTotalIndices(), 0, mesh.name);
-            const corners = (template ?? { indices: JOIN_TEMPLATE_INDICES }).indices.length;
+            const corners = (template ?? LEAN_TEMPLATE).indices.length;
             assert.equal(mesh.subMeshes[0]?.verticesCount, 5000 * corners, mesh.name);
             pulled.dispose();
         }
@@ -139,6 +189,6 @@ describe("pulled line batch draw order", () => {
         pulled.acquire();
 
         assert.equal(mesh.getTotalIndices(), 0);
-        assert.equal(mesh.subMeshes[0]?.verticesCount, JOIN_TEMPLATE_INDICES.length);
+        assert.equal(mesh.subMeshes[0]?.verticesCount, LEAN_TEMPLATE.indices.length);
     });
 });

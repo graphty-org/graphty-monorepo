@@ -165,7 +165,7 @@ const configSet: UndoableDefinition<ConfigSetCommand> = {
             code: "config.set",
             params: { keys: configLeaves(command.values).map(([path]) => path) },
         }),
-        // Dragging a color picker is one step: sets of the same keys recorded close together merge.
+        // Dragging a color picker is one step: consecutive sets of the same keys merge.
         coalesce: (command) =>
             `config:${configLeaves(command.values)
                 .map(([path]) => path)
@@ -202,7 +202,7 @@ const configSet: UndoableDefinition<ConfigSetCommand> = {
         dropUnusedShaderCopies(named, ctx.state, ctx.draft, ctx.services);
 
         // The default rows arrive with the setting, in its step: undo takes both back. Written once
-        // every key is, so they take the `editableBase`, `pinnedStyle` and selection look written
+        // every key is, so they take the `editableBase`, `pinnedStyle`, `hoveredStyle` and selection look written
         // with it. They are plain data from then on: no later setting adds, removes or rewrites one.
         if (addDefaultRows) {
             ctx.services.styles?.execute({ op: "style.patch", action: "addDefaultRows" }, ctx.draft);
@@ -270,12 +270,14 @@ export function readProjectConfig(slice: ReadonlyMap<string, unknown>, base: Ses
     const framing = read("framing") as GraphFraming | undefined;
     const minMarkSize = read("minMarkSize") as ProjectConfig["minMarkSize"];
     const pinned = slice.has("pinnedStyle") ? (read("pinnedStyle") as GraphSelectionStyleConfig) : undefined;
+    const hovered = slice.has("hoveredStyle") ? (read("hoveredStyle") as GraphSelectionStyleConfig) : undefined;
     return Object.freeze({
         data: Object.freeze(data) as SessionDataConfig,
         runAlgorithmsOnLoad: read("runAlgorithmsOnLoad") as boolean,
         background: read("background") as GraphBackgroundConfig,
         selectionStyle: read("selectionStyle") as GraphSelectionStyleConfig,
         ...(pinned === undefined ? {} : { pinnedStyle: pinned }),
+        ...(hovered === undefined ? {} : { hoveredStyle: hovered }),
         startingRows: read("startingRows") as boolean,
         editableBase: read("editableBase") as boolean,
         timelineHiddenLook: read("timelineHiddenLook") as TimelineHiddenLook,

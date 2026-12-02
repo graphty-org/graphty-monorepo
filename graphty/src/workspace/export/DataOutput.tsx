@@ -1,8 +1,8 @@
-import { EntityChip, MenuCheckItem, ModalFooter, PopoutManager } from "@graphty/compact-mantine";
-import type { ExportLoss } from "@graphty/graphty-element";
+import { EntityChip, MenuCheckItem, ModalFooter } from "@graphty/compact-mantine";
+import type { ExportLoss, PendingWorkProgress } from "@graphty/graphty-element";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import { type GraphSession, isGraphtyError, projectFileName } from "@graphty/graphty-element/session";
-import { Alert, Badge, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
+import { Alert, Box, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { allowlisted, count } from "../../lib/analytics";
@@ -11,8 +11,8 @@ import { fileStylesOn } from "../features";
 import { useAsyncValue } from "../inspector/hooks";
 import { formatNumber } from "../inspector/words";
 import { OptionsForm } from "../options/OptionsForm";
-import { SettingsPopout } from "../options/SettingsPopout";
 import { splitOptions } from "../options/splitOptions";
+import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import {
     type DataChoices,
@@ -22,8 +22,10 @@ import {
     fileName,
     formatRows,
     previewOf,
+    waitingWords,
     writesNoStyles,
 } from "./choices";
+import { GroupedSettings, type SettingsGroup } from "./GroupedSettings";
 import { isStyleLoss, layersBackWords, listedStyleLosses, type LossRow, lossRows, lossSummary } from "./lossWords";
 
 /** Why a file was not written: the export's refusals (its E_ losses) as rows, else a label from its error code. */
@@ -82,11 +84,12 @@ function LossList({ rows }: Readonly<{ rows: readonly LossRow[] }>): React.JSX.E
                     <Text size="xs" span>
                         {row.what}
                     </Text>
-                    {row.columns.map((column) => (
-                        <Badge key={column} size="xs" variant="default" tt="none">
-                            {column}
-                        </Badge>
-                    ))}
+                    {row.columns.length === 0 ? null : (
+                        // The columns as plain words, never text pills (owner, 2026-11-07).
+                        <Text size="xs" c="dimmed" span>
+                            {row.columns.join(", ")}
+                        </Text>
+                    )}
                     <LossCount row={row} />
                 </li>
             ))}
@@ -103,6 +106,7 @@ function LossList({ rows }: Readonly<{ rows: readonly LossRow[] }>): React.JSX.E
  * @returns the line and, when open, the rows.
  */
 function LossSummary({ lead, rows }: Readonly<{ lead?: string; rows: readonly LossRow[] }>): React.JSX.Element {
+    // on reload: fresh: pointer: the loss rows opened for a look
     const [open, setOpen] = useState(false);
     const line = lossSummary(rows);
     return (
@@ -378,6 +382,36 @@ function ScopeChips({
 }
 
 /**
+ * What the previewed file loses: a warning for what changes the data, a quiet line for what the
+ * format never holds (the element's `expected` losses, such as positions in CSV).
+ * @param props - Component props
+ * @param props.formatName - the format's name.
+ * @param props.warnings - the rows that change the data.
+ * @param props.notes - the rows the format never holds.
+ * @returns the warning and the line, each when it has rows.
+ */
+function PreviewLosses({
+    formatName,
+    warnings,
+    notes,
+}: Readonly<{ formatName: string; warnings: readonly LossRow[]; notes: readonly LossRow[] }>): React.JSX.Element {
+    return (
+        <>
+            {warnings.length > 0 ? (
+                <Alert color="yellow" role="note">
+                    <LossSummary lead={`Lost in ${formatName}`} rows={warnings} />
+                </Alert>
+            ) : null}
+            {notes.length > 0 ? (
+                <Box component="output" c="dimmed" display="block">
+                    <LossSummary lead={`Not in ${formatName}`} rows={notes} />
+                </Box>
+            ) : null}
+        </>
+    );
+}
+
+/**
  * Why the file was not written.
  * @param props - Component props
  * @param props.failure - the refusals' rows, or a label.
@@ -389,6 +423,29 @@ function FailureAlert({ failure }: Readonly<{ failure: Failure }>): React.JSX.El
             {typeof failure === "string" ? failure : <LossList rows={failure} />}
         </Alert>
     );
+}
+
+/** The writer options about ids and edge directions, in the format's settings' second group. */
+const IDS_AND_DIRECTIONS = new Set(["sanitizeIds", "sanitizeKeys", "onMixedDirection"]);
+
+/** The writer options that add the session's own data to the file, in the third group. */
+const INCLUDED = new Set(["notes", "groupRanks", "styles"]);
+
+/**
+ * A format's rarer settings in the groups its "..." lists: the format's own (File), what to do
+ * with ids and directions the format cannot hold, and what else to include. Empty groups go.
+ * @param options - the advanced options, in catalog order.
+ * @returns the groups.
+ */
+function settingsGroups(
+    options: readonly OptionDescriptor[],
+): { id: string; title: string; options: OptionDescriptor[] }[] {
+    const of = (test: (name: string) => boolean): OptionDescriptor[] => options.filter((o) => test(o.name));
+    return [
+        { id: "file", title: "File", options: of((name) => !IDS_AND_DIRECTIONS.has(name) && !INCLUDED.has(name)) },
+        { id: "ids", title: "Ids and directions", options: of((name) => IDS_AND_DIRECTIONS.has(name)) },
+        { id: "include", title: "Include", options: of((name) => INCLUDED.has(name)) },
+    ].filter((group) => group.options.length > 0);
 }
 
 /**
@@ -428,10 +485,22 @@ export function DataOutput({
 }: Readonly<DataOutputProps>): React.JSX.Element {
     const { element, session } = useWorkspace();
     const project = useWorkspaceState((state) => state.project?.name ?? "untitled");
-    const [preview, setPreview] = useState<{ lines: string; notes: readonly LossRow[] } | null>(null);
+    // on reload: fresh: derived: rebuilt from the chosen format and the graph
+    const [preview, setPreview] = useState<{
+        lines: string;
+        /** What the format holds differently from the graph: shown as a warning. */
+        warnings: readonly LossRow[];
+        /** What the format never holds (the element's `expected` losses): shown as a quiet note. */
+        notes: readonly LossRow[];
+    } | null>(null);
+    // on reload: fresh: notice: why the last preview or save failed
     const [failure, setFailure] = useState<Failure | null>(null);
+    // on reload: fresh: in flight: a save under way
     const [busy, setBusy] = useState(false);
+    // on reload: fresh: in flight: the graph work the preview or a save is waiting behind
+    const [waiting, setWaiting] = useState<PendingWorkProgress | null>(null);
     /** The style losses of the export the reader asked to save, until they save anyway or choose again. */
+    // on reload: fresh: in flight: a save waiting on the reader to save anyway or choose again
     const [styleLosses, setStyleLosses] = useState<readonly ExportLoss[] | null>(null);
     const formatField = useRef<HTMLInputElement>(null);
 
@@ -453,7 +522,12 @@ export function DataOutput({
             .map((entry) => ({ value: entry.id, label: entry.plainName }));
 
     const { kinds, columns, chosen, written } = columnsWritten(session, table, choices);
-    const scopes = useAsyncValue(() => (session === null ? null : scopeOptions(session)), session === null ? 0 : 1);
+    // Read again as the data changes: a dialog reopened by a reload opens before its data is in.
+    const dataVersion = useSessionEvents(session, VISIBILITY_EVENTS, true);
+    const scopes = useAsyncValue(
+        () => (session === null ? null : scopeOptions(session)),
+        session === null ? -1 : dataVersion,
+    );
     const scope = scopes?.find((option) => option.value === choices.scope);
     const all = scopes?.[0]?.rows;
     const options = row === undefined ? {} : dataExportOptions(row, choices, written);
@@ -469,13 +543,22 @@ export function DataOutput({
         let losses: readonly ExportLoss[] = [];
         // The options as a key, since they are a new object every render.
         const asked = JSON.parse(optionsKey) as Readonly<Record<string, unknown>>;
+        const onProgress = (fact: PendingWorkProgress): void => {
+            if (live) {
+                setWaiting(fact);
+            }
+        };
         element
-            .exportGraph(choices.format, asked)
+            .exportGraph(choices.format, { ...asked, onProgress, reuse: true })
             .then(async (result) => {
                 ({ losses } = result);
                 const lines = binary ? `${formatName}: no preview` : await previewOf(result);
                 if (live) {
-                    setPreview({ lines, notes: lossRows(result.losses) });
+                    setPreview({
+                        lines,
+                        warnings: lossRows(result.losses.filter((loss) => !loss.expected)),
+                        notes: lossRows(result.losses.filter((loss) => loss.expected)),
+                    });
                     setFailure(null);
                 }
             })
@@ -501,7 +584,12 @@ export function DataOutput({
         setBusy(true);
         let losses: readonly ExportLoss[] = [];
         try {
-            const result = await element.exportGraph(choices.format, options);
+            // The preview's export, when nothing has changed since it was made: the file is built once.
+            const result = await element.exportGraph(choices.format, {
+                ...options,
+                onProgress: setWaiting,
+                reuse: true,
+            });
             ({ losses } = result);
             // A refusal (an E_ code) means the file cannot be written: say why, never offer "Save anyway".
             if (losses.some((loss) => loss.code.startsWith("E_"))) {
@@ -517,7 +605,7 @@ export function DataOutput({
                 return;
             }
             setStyleLosses(null);
-            await element.downloadGraph(choices.format, { ...options, fileName: name });
+            await element.downloadGraph(result, { fileName: name });
             count("export_done", {
                 kind: "graph",
                 format: allowlisted(choices.format, new Set(formats.map((entry) => entry.id))),
@@ -567,16 +655,19 @@ export function DataOutput({
                         // The format's rarer settings: the settings button at the end of its row.
                         inputContainer={withTrailing(
                             advanced.length === 0 ? null : (
-                                // Its own floating layer: the page's is under this modal.
-                                <PopoutManager key={row?.id}>
-                                    <SettingsPopout
-                                        label="Format settings"
-                                        changed={advanced.some((o) => keyed[o.name] !== undefined)}
-                                        onOpenChange={onSettingsOpen}
-                                    >
-                                        <Stack gap={8}>{optionsOf(advanced)}</Stack>
-                                    </SettingsPopout>
-                                </PopoutManager>
+                                <GroupedSettings
+                                    key={row?.id}
+                                    label="Format settings"
+                                    groups={settingsGroups(advanced).map(
+                                        ({ id, title, options: shown }): SettingsGroup => ({
+                                            id,
+                                            title,
+                                            changed: shown.some((o) => keyed[o.name] !== undefined),
+                                            content: <Stack gap={8}>{optionsOf(shown)}</Stack>,
+                                        }),
+                                    )}
+                                    onOpenChange={onSettingsOpen}
+                                />
                             ),
                         )}
                         onChange={(id) => {
@@ -657,21 +748,21 @@ export function DataOutput({
                         </Group>
                     </Alert>
                 ) : null}
-                {failure === null && styleLosses === null && preview !== null && preview.notes.length > 0 ? (
-                    <Alert color="yellow" role="note">
-                        <LossSummary lead={`Lost in ${formatName}`} rows={preview.notes} />
-                    </Alert>
+                {failure === null && styleLosses === null && preview !== null ? (
+                    <PreviewLosses formatName={formatName} warnings={preview.warnings} notes={preview.notes} />
                 ) : null}
                 <pre
                     className="ws-export-text"
                     tabIndex={0} // eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region must take focus so a keyboard can scroll it
                     aria-label="Preview of the exported data"
                 >
-                    {preview?.lines ?? "Writing the preview..."}
+                    {preview?.lines ?? waitingWords(waiting) ?? "Writing the preview..."}
                 </pre>
             </div>
             <ModalFooter className="ws-export-footer">
-                <span className="ws-export-note" />
+                <Text component="span" size="sm" c="dimmed" className="ws-export-note">
+                    {busy ? waitingWords(waiting) : null}
+                </Text>
                 <Button variant="default" onClick={onCancel}>
                     Cancel
                 </Button>

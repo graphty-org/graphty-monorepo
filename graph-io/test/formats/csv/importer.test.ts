@@ -701,6 +701,13 @@ describe("csvImporter: ids, weights and direction", () => {
         expect(weightsOf(snapshot)).toEqual([Infinity]);
     });
 
+    it("keeps a cell with a leading plus sign, such as a phone number, as text", async () => {
+        const { snapshot } = await load("source,target,phone,score\na,b,+15551007,4\nb,c,+15551014,-5\n");
+        expect(snapshot.edges.get("phone")?.dtype).toBe("string");
+        expect(column(snapshot, "edges", "phone")).toEqual(["+15551007", "+15551014"]);
+        expect(snapshot.edges.get("score")?.dtype).toBe("i32");
+    });
+
     it("keeps 0.1 and 16777217 exact through the f64 default", async () => {
         const { snapshot } = await load("source,target,weight\na,b,0.1\nb,c,16777217\n");
         expect(weightsOf(snapshot)).toEqual([0.1, 16777217]);
@@ -955,6 +962,33 @@ describe("csvImporter: node tables", () => {
         expect(column(snapshot, "nodes", "age")).toEqual([30, 5, 7, 6]);
         expect(report.issues).toEqual([]);
         await expect(load("id\na\n", { table: "nodes", blankIdPrefix: 1 as unknown as string })).rejects.toMatchObject({
+            code: "E_UNSUPPORTED",
+        });
+    });
+
+    it("reads the missing option's cell texts as unset, compared after NFC and never trimmed", async () => {
+        const text = 'id,age,note\na,30,N/A\nb,N/A,ok\nc,7," N/A"\nd,8,"N/A"\ne,9,cafe\u0301\n';
+        const plain = await load(text, { table: "nodes" });
+        expect(column(plain.snapshot, "nodes", "note")).toEqual(["N/A", "ok", " N/A", "N/A", "cafe\u0301"]);
+        expect(column(plain.snapshot, "nodes", "age")).toEqual(["30", "N/A", "7", "8", "9"]);
+        const { snapshot } = await load(text, { table: "nodes", missing: ["N/A", "caf\u00e9"] });
+        expect(column(snapshot, "nodes", "note")).toEqual([undefined, "ok", " N/A", undefined, undefined]);
+        // the column stays numeric: the placeholder is unset before inference
+        expect(column(snapshot, "nodes", "age")).toEqual([30, undefined, 7, 8, 9]);
+    });
+
+    it("reads a missing endpoint or id from the missing option, and never compares the header", async () => {
+        const edges = await load("source,target,N/A\na,b,1\nN/A,c,2\n", { missing: ["N/A"] });
+        expect(edgesOf(edges.snapshot)).toEqual(["a->b"]);
+        expect(codes(edges.report)).toContain(MISSING_ENDPOINT_CODE);
+        expect(column(edges.snapshot, "edges", "N/A")).toEqual([1]);
+        const nodes = await load("id,x\na,1\nN/A,2\n", { table: "nodes", idColumn: "id", missing: ["N/A"] });
+        // the id guess sees the placeholder as blank too, so no column keys every row
+        const guessed = await load("id,x\na,1\nN/A,2\n", { table: "nodes", missing: ["N/A"] });
+        expect(guessed.snapshot.ids.toArray()).toEqual([0, 1]);
+        expect(nodes.snapshot.ids.toArray()).toEqual(["a"]);
+        expect(codes(nodes.report)).toContain(MISSING_ID_CODE);
+        await expect(load("id\na\n", { missing: "N/A" as unknown as string[] })).rejects.toMatchObject({
             code: "E_UNSUPPORTED",
         });
     });

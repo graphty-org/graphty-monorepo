@@ -9,11 +9,13 @@ import { factSentence, paintWords, swatchName } from "../canvas/legendWords";
 import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { count } from "../inspector/words";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useKeptEntry } from "../state/useKeptEntry";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useAssetLine } from "./ModelField";
 import {
+    bulkOpened,
     carriedOpacity,
     type DataBinding,
     type DataChoice,
@@ -32,7 +34,15 @@ import {
     type Target,
     writeIn,
 } from "./row";
-import { focusLineNext, focusSectionNext, lineTarget, listOpensNext, openListNext } from "./useFocusLine";
+import {
+    focusLineNext,
+    focusSectionNext,
+    lineTarget,
+    listOpensNext,
+    openListNext,
+    useFocusOnRemoval,
+} from "./useFocusLine";
+import { useTypedWords } from "./useTypedWords";
 import { ModelNameField, ValueField } from "./ValueField";
 import { ValuePicker } from "./ValuePicker";
 import {
@@ -311,30 +321,6 @@ function undrawnCode(session: GraphSession, layer: LayerId, channel: Channel): s
 }
 
 /**
- * Hands focus to its section's "+" when a row that holds focus goes away (its minus, Delete, or an
- * Undo of the add), so focus never falls to the page (WCAG 2.4.3).
- * @param box - the row.
- */
-function useFocusOnRemoval(box: React.RefObject<HTMLElement | null>): void {
-    useLayoutEffect(() => {
-        const node = box.current;
-        return () => {
-            if (!node?.contains(document.activeElement)) {
-                return;
-            }
-            const section = node.closest<HTMLElement>("[data-section]")?.dataset.section;
-            // Only focus that fell to the page: a tab that replaced this row's (a selection's first
-            // line made a layer) may already have handed focus to its own copy of the row.
-            requestAnimationFrame(() => {
-                if (section !== undefined && (document.activeElement ?? document.body) === document.body) {
-                    document.querySelector<HTMLElement>(`[data-section="${section}"] [data-plus]`)?.focus();
-                }
-            });
-        };
-    }, [box]);
-}
-
-/**
  * The control of a line keyboard focus is on, or on its way to: a Tab out of a box that writes
  * moves focus on as the write redraws the line, so the control it was going to can leave the page
  * before focus lands on it. Module state, so the line's copy in a tab drawn anew (a selection's
@@ -378,11 +364,19 @@ function useFocusKept(box: React.RefObject<HTMLElement | null>): void {
             }
             // No next focus: the control is leaving the page, so the line takes focus back.
         };
+        // A press anywhere puts focus where the reader pressed: a control kept from before is no
+        // longer on its way anywhere, and must not take focus from a tab the press opens (a press
+        // on a tab draws its panel before the browser focuses the tab, #8927).
+        const onPress = (): void => {
+            kept = null;
+        };
         node.addEventListener("focusin", onIn);
         node.addEventListener("focusout", onOut);
+        node.ownerDocument.addEventListener("pointerdown", onPress, true);
         return () => {
             node.removeEventListener("focusin", onIn);
             node.removeEventListener("focusout", onOut);
+            node.ownerDocument.removeEventListener("pointerdown", onPress, true);
         };
     }, [box]);
     // No dependency list: the control is drawn anew on whatever render the element's change causes.
@@ -485,8 +479,11 @@ function fieldWrite(ctx: RowContext, channel: Channel, store: Store): (next: Fie
     const fail = failureOf(store, channel);
     return (next, words) => {
         writeIn(ctx, channel, next)
-            .then((id) => {
+            .then(async (id) => {
                 if (words !== undefined && ctx.many === undefined) {
+                    // Said once the change is on the screen: counting it and re-rendering for the
+                    // words would otherwise hold back the frame that draws it.
+                    await ctx.session.afterFrame();
                     store.set({ announcement: reachWords(ctx.session, id, channel, ctx.side, words) });
                 }
             })
@@ -844,7 +841,14 @@ function OneValue({
     if (descriptor.channel === "node.model") {
         return <ModelNameField label={name} value={value} />;
     }
-    return <TextValue name={name} value={value} writeValue={writeValue} />;
+    return (
+        <TextValue
+            keptAs={`${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`}
+            name={name}
+            value={value}
+            writeValue={writeValue}
+        />
+    );
 }
 
 /** What a color box just added with "+" says it takes, in place of a color nobody chose. */
@@ -968,42 +972,75 @@ function NumberValue({
 }
 
 /**
- * Typed words a layer sets.
+ * Typed words a layer sets. The words typed and not yet written are kept in the workspace store, so
+ * a reload puts them back in the field.
  * @param props - Component props
+ * @param props.keptAs - the key its typed words are kept under (`node:<row ids>:<channel>`)
  * @param props.name - the property's name
  * @param props.value - the value it sets
  * @param props.writeValue - writes a new value
  * @returns The field
  */
 function TextValue({
+    keptAs,
     name,
     value,
     writeValue,
-}: Readonly<{ name: string; value: unknown; writeValue: (value: ChannelValue) => void }>): React.JSX.Element {
+}: Readonly<{
+    keptAs: string;
+    name: string;
+    value: unknown;
+    writeValue: (value: ChannelValue) => void;
+}>): React.JSX.Element {
     const text = typeof value === "string" ? value : "";
+    // The words typed and not yet written, kept in the workspace store until the field is left.
+    const typed = useTypedWords(keptAs, text, writeValue);
     return (
         <TextInput
             // Keyed by the value, so Undo, Redo or another edit shows the new text.
             key={text}
             size="xs"
             aria-label={name}
-            defaultValue={text}
+            // on reload: fresh: derived: the kept words typed, else the words the layer sets
+            defaultValue={typed.kept ?? text}
+            onChange={typed.onChange}
             onBlur={(event) => {
-                const next = event.currentTarget.value;
-                if (next !== "" && next !== text) {
-                    writeValue(next);
-                }
+                typed.commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
                 // Enter commits and keeps focus in the field (drawn again with the new text,
                 // it takes focus back), never on the page.
-                const next = event.currentTarget.value;
-                if (event.key === "Enter" && next !== "" && next !== text) {
-                    writeValue(next);
+                if (event.key === "Enter") {
+                    typed.commit(event.currentTarget.value);
                 }
             }}
         />
     );
+}
+
+/**
+ * Keeps the field just picked for a property of several layers edited together, so the vary glyph
+ * of another property of the same layers opens on it, as a single layer's property opens on its own
+ * binding.
+ * @param store - the workspace store
+ * @param ctx - the row
+ * @param choice - the field
+ */
+function keepBulkField(store: Store, ctx: RowContext, choice: DataChoice): void {
+    if (ctx.many === undefined) {
+        return;
+    }
+    const key = bulkFieldKey(ctx);
+    store.set((state) => ({ bulkFields: { ...state.bulkFields, [key]: choice } }));
+}
+
+/**
+ * Where the field last picked for several layers is kept: by side and the rows edited together.
+ * @param ctx - the row
+ * @returns the key
+ */
+function bulkFieldKey(ctx: RowContext): string {
+    return `${ctx.side}:${ctx.row.join(",")}`;
 }
 
 /** What a property row's vary column needs. */
@@ -1210,13 +1247,14 @@ export function Field({
     const { channel } = descriptor;
     // "=" in a field opens the value picker, as Figma's "apply variable" does (a typed text keeps
     // its "="). A Tooltip just added opens it at once: an empty tooltip says nothing.
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [varyOpen, setVaryOpen] = useState(() => listOpensNext(channel));
-    // Several layers: the value picked in Vary ("layer" for Layer), held in the binding popover
-    // until it closes.
-    const [pendingVary, setPendingVary] = useState<DataChoice | "layer" | null>(null);
+    // Several layers: the binding popover opened from Vary (by Layer, or by a value of the data),
+    // kept in the workspace store so a reload opens it again as the reader left it.
+    const [bulk, keepBulk] = useKeptEntry("bulkBindings", `${ctx.side}:${ctx.row.join(",")}:${channel}`);
     const fail = failureOf(store, channel);
     const { escapedBulk, bulkWrite } = useBulkWrites(session, box, fail, () => {
-        setPendingVary(null);
+        keepBulk(undefined);
     });
     useFocusOnRemoval(box);
     useFocusKept(box);
@@ -1254,14 +1292,25 @@ export function Field({
         ((): void => {
             removeField({ ctx, channel, name, lines, box, store, onCancel });
         });
+    // Every layer a write reaches, those holding no value among them.
+    const reachedLayers = ctx.many?.inOrder?.(channel) ?? [];
+    const pickedField = (choice: DataChoice): void => {
+        keepBulkField(store, ctx, choice);
+    };
+    const openBulk = (start: DataChoice | "layer"): void => {
+        if (start !== "layer") {
+            pickedField(start);
+        }
+        keepBulk(bulkOpened(session, descriptor, reachedLayers.length, start, start === "layer" ? spread : undefined));
+    };
     const onLayers = (): void => {
-        setPendingVary("layer");
+        openBulk("layer");
     };
     const bind = (choice: DataChoice): void => {
         const proposal = propose(session, choice, channel);
         // Several layers: the binding popover holds it, and closing it copies it into each.
         if (proposal.ok && ctx.many !== undefined) {
-            setPendingVary(choice);
+            openBulk(choice);
         } else if (proposal.ok) {
             write(
                 { binding: proposal.binding },
@@ -1283,8 +1332,7 @@ export function Field({
         },
         remove,
     };
-    // Every layer a write reaches, those holding no value among them.
-    const reached = ctx.many?.inOrder?.(channel).length ?? 0;
+    const reached = reachedLayers.length;
     const control =
         asset?.control ??
         fieldControl({
@@ -1379,13 +1427,14 @@ export function Field({
                 </span>
             </div>
             {asset?.extras}
-            {pendingVary === null ? null : (
+            {bulk === undefined ? null : (
                 <BulkBinding
                     session={session}
                     descriptor={descriptor}
-                    layers={ctx.many?.inOrder?.(channel) ?? []}
-                    start={pendingVary}
-                    prefill={pendingVary === "layer" ? spread : undefined}
+                    layers={reachedLayers}
+                    kept={bulk}
+                    onKeep={keepBulk}
+                    onPicked={pickedField}
                     anchor={box}
                     onApplyEach={(sequence, combine, last) => {
                         bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
@@ -1397,7 +1446,7 @@ export function Field({
                         escapedBulk.current = true;
                     }}
                     onCancel={() => {
-                        setPendingVary(null);
+                        keepBulk(undefined);
                         // Closed unchanged: focus goes back to the field's pill, as on one layer.
                         requestAnimationFrame(() => {
                             box.current?.querySelector<HTMLElement>(".ws-varied button")?.focus();
@@ -1438,6 +1487,7 @@ export function VarySlot({
     onFail?: (error: unknown) => void;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [open, setOpen] = useState(false);
     const bind = (choice: DataChoice): void => {
         const proposal = propose(ctx.session, choice, to);
@@ -1509,7 +1559,16 @@ function VaryButton({
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     const channel = to ?? descriptor.channel;
+    // Several layers: the field last picked for any of their properties, which this one takes at
+    // once (the binding's own Change source picks another).
+    const lastField = useWorkspaceState((state) =>
+        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+    );
     const openList = (next: boolean): void => {
+        if (next && lastField !== undefined && propose(ctx.session, lastField, channel).ok) {
+            onPick(lastField);
+            return;
+        }
         if (!next) {
             openListNext(null);
         }
@@ -1534,8 +1593,6 @@ function VaryButton({
             </Popout.Trigger>
             <Popout.Panel
                 width={POPOUT_WIDTH}
-                placement="left"
-                alignment="start"
                 header={{ variant: "title", title: label }}
                 closeLabel={`Close ${label}`}
             >
@@ -1570,6 +1627,7 @@ function VaryButton({
                         if (ctx.many === undefined) {
                             focusLineNext(ctx.session, channel, true);
                         }
+                        keepBulkField(store, ctx, choice);
                         onPick(choice);
                     }}
                     onClose={() => {
@@ -1623,9 +1681,17 @@ function BoundValue({
     source,
 }: Readonly<{ ctx: RowContext; descriptor: ChannelDescriptor; source: BoundSource }>): React.JSX.Element {
     const { session } = ctx;
-    const [open, setOpen] = useState(false);
-    // Several layers: the popover holds its edits, and closing it writes them to every layer.
-    const [draft, setDraft] = useState<DataBinding | null>(null);
+    // The binding pop-out is open, and for several layers the edits it holds until it closes, when
+    // they are written to every layer: kept in the workspace store so a reload opens it again.
+    const [kept, keep] = useKeptEntry("bindingDrafts", `${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`);
+    const open = kept?.open === true;
+    const draft = kept?.draft ?? null;
+    const setOpen = (next: boolean): void => {
+        keep(next ? (was) => ({ ...was, open: true }) : undefined);
+    };
+    const setDraft = (next: DataBinding): void => {
+        keep((was) => ({ ...was, draft: next }));
+    };
     const pill = useRef<HTMLDivElement>(null);
     const describedId = useId();
     const { channel } = descriptor;
@@ -1669,7 +1735,6 @@ function BoundValue({
         const inside = focusIsLost() || document.activeElement?.closest("[role=dialog]") !== null;
         setOpen(next);
         if (!next && draft !== null) {
-            setDraft(null);
             write({ binding: draft });
         }
         if (!next && inside) {
@@ -1718,8 +1783,6 @@ function BoundValue({
             </div>
             <Popout.Panel
                 width={POPOUT_WIDTH}
-                placement="left"
-                alignment="start"
                 anchorY={pill}
                 header={{ variant: "title", title: bindingTitle(channel, sourceWords) }}
                 closeLabel={`Close ${bindingTitle(channel, sourceWords)}`}
@@ -1789,7 +1852,7 @@ function dataView(
     // text field (Tooltip), whose words are the source's own values: it shows the source.
     // A pill with no swatch shows its detail in place of the source's name, so a shape or a
     // pattern by data shows the source ("Louvain"), never the property's own name.
-    let detail: string | undefined = palette === undefined ? word : paletteWord(palette.id);
+    let detail: string | undefined = palette === undefined ? word : paletteWord(palette.id, palette.plainName);
     if (descriptor.accepts !== "color") {
         detail = undefined;
     }

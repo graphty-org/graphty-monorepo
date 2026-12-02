@@ -22,18 +22,18 @@ export const BASICS_DATA = { ...BASICS_CLIP, dataset: "Les Miserables" };
 /** The node the hand clicks: the novel's hero, 36 neighbors. */
 export const HERO = "Valjean";
 /** The style rule: the most connected characters. */
-export const RULE = "=degree >= 10";
+const RULE = "=degree >= 10";
 /** Where the hand rests after a beat: the canvas's empty lower right, off the graph. */
 export const REST = { x: 1470, y: 900, width: 100, height: 60 };
 /** Where the saved project goes (tmp/demo-video/basics). */
-export const SAVED = join(OUT, "basics");
+const SAVED = join(OUT, "basics");
 
 /**
  * Camera > Focus selected off (setup only): with it on, a click on a node flies the camera to it and
  * the circle leaves the canvas.
  * @param page - the Playwright page
  */
-export async function focusOff(page) {
+async function focusOff(page) {
     await page.getByRole("button", { name: "Camera", exact: true }).click();
     const item = page.getByRole("menuitemcheckbox", { name: /^Focus selected/ });
     if ((await item.getAttribute("aria-checked")) === "true") await item.click();
@@ -88,7 +88,7 @@ async function layerSize(page, n) {
  * community colors read as specks.
  * @param page - the Playwright page
  */
-export async function biggerAll(page) {
+async function biggerAll(page) {
     const insp = page.getByRole("complementary", { name: "Inspector" });
     await page.getByRole("treeitem", { name: /^Everything, / }).click();
     await insp.getByRole("heading", { name: /^Everything, / }).waitFor();
@@ -123,7 +123,7 @@ export async function circle(h, before) {
  * Where clip 5 ends: the circle colored by Louvain community.
  * @param h - the hand
  */
-export async function communities(h) {
+async function communities(h) {
     await circle(h);
     await runAnalysis(h, "louv", "Louvain");
     await h.app.settled();

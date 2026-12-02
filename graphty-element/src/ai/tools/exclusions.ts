@@ -46,7 +46,9 @@ type ExclusionReason =
     /** What a settings panel reads or arranges (folders, pins, hover): it paints nothing a reader asks about. */
     | "panel-state"
     /** The reader's own trust, which the assistant must never decide for them. */
-    | "reader-trust";
+    | "reader-trust"
+    /** Behind an experiment that is off by default; the assistant gets it when the experiment ships. */
+    | "experimental";
 
 /** One thing the assistant does not reach, and why. Names exactly one of root, door, op, catalog or option. */
 export interface Exclusion {
@@ -98,10 +100,12 @@ const CAMERA_VERBS: Readonly<Record<string, readonly string[]>> = {
         "setCameraPan",
         "zoomStep",
         "setCameraMode",
+        // The camera action applies a saved view's camera by name; view.restore brings back the
+        // rest it keeps too, a write.
+        "loadCameraPreset",
     ],
     "view.fit": ["resetCamera", "zoomToFit"],
     "view.zoom_to": ["zoomToSelection", "zoomToNodes"],
-    "view.restore": ["loadCameraPreset"],
 };
 
 /** The assistant's own connection on the graph and the element. */
@@ -220,6 +224,14 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         owner: "WAIVER_OWNER_UNASSIGNED",
         expires: "2027-01-11",
     },
+    // The table formats' missing-value texts are a list of strings, a type no option schema offers yet.
+    ...["json", "csv", "xlsx"].map((format): Exclusion => ({
+        option: `formats/${format}/missing`,
+        reason: "unoffered-type",
+        kind: "defect",
+        owner: "WAIVER_OWNER_UNASSIGNED",
+        expires: "2027-01-11",
+    })),
 
     // An annotation is a union of shapes (shape, text, arrow, picture) no tool schema offers yet; the
     // assistant reaches the annotations only through a load that writes a file's own.
@@ -246,7 +258,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     ...(["GraphSession", "ElementSession"] as const).flatMap((root): Exclusion[] => [
         {
             root,
-            members: ["assets", "network", "time", "shaders", "features", "groups", "annotations"],
+            members: ["assets", "network", "time", "shaders", "features", "groups", "annotations", "recipes", "files"],
             reason: "namespace",
             kind: BY_DESIGN,
         },
@@ -272,6 +284,8 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     ]),
     // How a capture's camera ends a tour and is put back: the capture's own machinery.
     { root: "Graph", members: ["replaceTour", "applyCaptureCamera"], reason: "internal-handle", kind: BY_DESIGN },
+    // How autosave's keepCamera plays a running tour on after a reload: autosave's own machinery.
+    { root: "Graph", members: ["resumeTour"], reason: "internal-handle", kind: BY_DESIGN },
     // A figure is a file for the reader to save; its SVG text is nothing the assistant reads or acts on.
     { root: "Graphty", members: ["exportFigure"], reason: "raw-data", kind: BY_DESIGN },
     // The live handle modelPreview returns: it draws in a canvas of its own, which no tool can show.
@@ -332,10 +346,15 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         reason: "panel-state",
         kind: BY_DESIGN,
     },
-    { root: "VisibilityApi", members: ["draft", "notDrawn"], reason: "panel-state", kind: BY_DESIGN },
+    {
+        root: "VisibilityApi",
+        members: ["draft", "draftOf", "openDrafts", "notDrawn"],
+        reason: "panel-state",
+        kind: BY_DESIGN,
+    },
     {
         root: "SessionVisibilityApi",
-        members: ["draft", "openDrafts", "notDrawn"],
+        members: ["draft", "draftOf", "openDrafts", "notDrawn"],
         reason: "panel-state",
         kind: BY_DESIGN,
     },
@@ -390,11 +409,141 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     },
     {
         root: "NodeDragHandler",
-        members: ["onPointerDown", "onPointerMove", "onPointerUp", "onHover"],
+        members: ["onPointerDown", "onPointerMove", "onPointerUp", "cancelPress", "onHover"],
         reason: "internal-handle",
         kind: BY_DESIGN,
     },
     { root: "SessionDataApi", members: ["ignoreIssue"], reason: "covered-by", by: "issues.ignore", kind: BY_DESIGN },
+    // The source-steps experiment's op and doors: refused while the experiment is off, and not
+    // offered to the assistant until the experiment ships.
+    ...[
+        { op: "data.steps-set" },
+        {
+            root: "SessionDataApi",
+            members: [
+                "steps",
+                "staged",
+                "spaces",
+                "types",
+                "edits",
+                "ref",
+                "nodeRef",
+                "typeOf",
+                "stage",
+                "declareType",
+                "removeEdit",
+                "settleEdit",
+                "resolveStep",
+                "merge",
+                "connect",
+                "extract",
+                "moveColumns",
+                "pick",
+                "use",
+                "removeStep",
+                "setStepOff",
+                "add",
+                "lineage",
+                "values",
+                "cell",
+                "conflicts",
+                "draft",
+                "currentDraft",
+                "matchCounts",
+                "matchValues",
+                "sourceTable",
+                "profile",
+                "setMapping",
+            ],
+        },
+        {
+            root: "SourceDraft",
+            members: [
+                "id",
+                "open",
+                "stage",
+                "import",
+                "add",
+                "merge",
+                "connect",
+                "extract",
+                "link",
+                "moveColumns",
+                "renameColumn",
+                "declareType",
+                "pick",
+                "use",
+                "editStep",
+                "removeStep",
+                "moveStep",
+                "replaceStep",
+                "removeSource",
+                "removeEdit",
+                "setMapping",
+                "undo",
+                "redo",
+                "canUndo",
+                "canRedo",
+                "steps",
+                "types",
+                "edits",
+                "commit",
+                "dispose",
+                "matchCounts",
+                "matchValues",
+                "sourceTable",
+                "profile",
+                "preview",
+                "pickAll",
+                "clearPicks",
+                "exclude",
+                "include",
+                "answerOverlap",
+                "displayed",
+                "side",
+                "display",
+                "show",
+                "batch",
+                "suggestMatches",
+                "sideFields",
+                "joinRows",
+                "joinOutcomes",
+                "spaces",
+                "columns",
+                "renameJoin",
+            ],
+        },
+        { root: "SourceTable", members: ["source", "summary", "profile", "rows"] },
+        {
+            root: "SourceDraftPreview",
+            members: [
+                "draft",
+                "before",
+                "after",
+                "nodes",
+                "edges",
+                "steps",
+                "sources",
+                "edits",
+                "issues",
+                "rows",
+                "elements",
+                "cells",
+                "questions",
+                "marks",
+                "ids",
+                "made",
+            ],
+        },
+        { root: "VisibilityApi", members: ["held"] },
+        { root: "SessionVisibilityApi", members: ["held"] },
+    ].map((row): Exclusion => ({
+        ...row,
+        reason: "experimental",
+        kind: "defect",
+        owner: "WAIVER_OWNER_UNASSIGNED",
+        expires: "2027-01-11",
+    })),
     {
         root: "SessionDataApi",
         members: [
@@ -406,6 +555,8 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "remap",
             "sourceSettings",
             "sourceInput",
+            "copies",
+            "setCopy",
         ],
         reason: "needs-host",
         kind: BY_DESIGN,
@@ -441,6 +592,8 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         kind: BY_DESIGN,
     },
     { root: "SessionLayout", members: ["play", "pause", "tick", "settle"], reason: "in-flight", kind: BY_DESIGN },
+    // The package versions and hardware that draw the layout: what a save records, not a question a reader asks.
+    { root: "SessionLayout", members: ["provenance"], reason: "internal-handle", kind: BY_DESIGN },
     {
         root: "SessionConfig",
         members: ["backgroundColor"],
@@ -544,7 +697,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "BasemapManager", members: ["dispose"], reason: "lifecycle", kind: BY_DESIGN },
     ...(["StylesApi", "SessionStylesApi"] as const).flatMap((root): Exclusion[] => [
         ...coveredBy(root, {
-            "style.add": ["addRow"],
+            "style.add": ["addRow", "duplicateRow"],
             "style.update": [
                 "writeRow",
                 "updateMany",
@@ -575,14 +728,24 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
                 "sequence",
                 "defaultValue",
                 "showBranches",
+                "showDraft",
                 "showingBranches",
                 "shownBranches",
+                "shownDraft",
             ],
             reason: "panel-state",
             kind: BY_DESIGN,
         },
         { root, members: ["toFile"], reason: "whole-document", kind: BY_DESIGN },
         { root, members: ["setHighlightColor"], reason: "app-default", kind: BY_DESIGN },
+        // A saved palette paints nothing until a binding names it; the assistant reads saved ones
+        // through catalog.palettes() and names them with style.update like any palette.
+        {
+            root,
+            members: ["savedPalettes", "savePalette", "removeSavedPalette"],
+            reason: "panel-state",
+            kind: BY_DESIGN,
+        },
     ]),
     { root: "SessionStylesApi", members: ["modelUrlFromCode"], reason: "reader-trust", kind: BY_DESIGN },
 
@@ -597,7 +760,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "GraphSession", members: ["snapshot", "fingerprint"], reason: "raw-data", kind: BY_DESIGN },
     { root: "GraphSession", members: ["run"], reason: "covered-by", by: "run_algorithm.run", kind: BY_DESIGN },
     { root: "GraphSession", members: ["execute", "transaction", "plan"], reason: "mechanism", kind: BY_DESIGN },
-    { root: "GraphSession", members: ["on", "dispose"], reason: "lifecycle", kind: BY_DESIGN },
+    { root: "GraphSession", members: ["on", "afterFrame", "dispose"], reason: "lifecycle", kind: BY_DESIGN },
     { root: "ElementSession", members: ["paint"], reason: "internal-handle", kind: BY_DESIGN },
     { root: "ElementSession", members: SESSION_NAMESPACES, reason: "namespace", kind: BY_DESIGN },
     {
@@ -611,14 +774,20 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "ElementSession", members: ["edgeAges"], reason: "internal-handle", kind: BY_DESIGN },
     { root: "ElementSession", members: ["run"], reason: "covered-by", by: "run_algorithm.run", kind: BY_DESIGN },
     { root: "ElementSession", members: ["execute", "transaction", "plan"], reason: "mechanism", kind: BY_DESIGN },
-    { root: "ElementSession", members: ["on", "dispose"], reason: "lifecycle", kind: BY_DESIGN },
+    { root: "ElementSession", members: ["on", "afterFrame", "dispose"], reason: "lifecycle", kind: BY_DESIGN },
     {
         root: "Run",
         members: ["distinguishedBy", "siblingsDifferBy", "determinate", "engine", "record", "journalId"],
         reason: "internal-handle",
         kind: BY_DESIGN,
     },
-    { root: "RunsApi", members: ["batch", "sweep"], reason: "covered-by", by: "run_algorithm.run", kind: BY_DESIGN },
+    {
+        root: "RunsApi",
+        members: ["batch", "stability", "sweep"],
+        reason: "covered-by",
+        by: "run_algorithm.run",
+        kind: BY_DESIGN,
+    },
     { root: "RunsApi", members: ["bindings", "painting"], reason: "covered-by", by: "style.list", kind: BY_DESIGN },
     { root: "ScopeApi", members: ["resolve"], reason: "covered-by", by: "query.count", kind: BY_DESIGN },
     { root: "ScopeApi", members: ["remove"], reason: "covered-by", by: "sets.remove", kind: BY_DESIGN },
@@ -640,8 +809,17 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "StepsReading", reason: "panel-state", kind: BY_DESIGN },
     { root: "SetsApi", members: ["pathKind"], reason: "covered-by", by: "sets.get", kind: BY_DESIGN },
     { root: "NotesApi", members: ["toDocument", "mergeDocument"], reason: "whole-document", kind: BY_DESIGN },
-    { root: "ProjectApi", members: ["save", "markSaved", "assetChoices"], reason: "needs-host", kind: BY_DESIGN },
+    // How an editor holds a note being written across a reload; the assistant writes notes whole.
+    { root: "NotesApi", members: ["savedTarget"], reason: "panel-state", kind: BY_DESIGN },
+    {
+        root: "ProjectApi",
+        members: ["save", "markSaved", "assetChoices", "describe", "inspect"],
+        reason: "needs-host",
+        kind: BY_DESIGN,
+    },
     { root: "ProjectApi", members: ["open"], reason: "replaces-project", kind: BY_DESIGN },
+    { root: "RecipesApi", members: ["export", "apply"], reason: "needs-host", kind: BY_DESIGN },
+    { root: "FilesApi", members: ["kindOf"], reason: "needs-host", kind: BY_DESIGN },
     // Showing another graph replaces the session's graph and starts its history afresh, as an open does.
     {
         root: "SessionGraphs",
@@ -674,7 +852,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         by: "query.node",
         kind: BY_DESIGN,
     },
-    { root: "SessionDataApi", members: ["prepare"], reason: "needs-host", kind: BY_DESIGN },
+    { root: "SessionDataApi", members: ["prepare", "prepared"], reason: "needs-host", kind: BY_DESIGN },
     // The column a role would pick: `columns.list` gives each column's facts to choose from.
     {
         root: "SessionDataApi",
@@ -808,7 +986,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "SessionStylesApi", members: ["settled"], reason: "lifecycle", kind: BY_DESIGN },
     { root: "SessionStylesApi", members: ["applyTemplate", "toDocument"], reason: "whole-document", kind: BY_DESIGN },
     { root: "SessionStylesApi", members: ["setDefaultPalettes"], reason: "app-default", kind: BY_DESIGN },
-    { root: "SessionStylesApi", members: ["compiled"], reason: "internal-handle", kind: BY_DESIGN },
+    { root: "SessionStylesApi", members: ["compiled", "refreshDraftView"], reason: "internal-handle", kind: BY_DESIGN },
     { root: "ElementPaint", reason: "internal-handle", kind: BY_DESIGN },
     { root: "ElementMask", reason: "raw-data", kind: BY_DESIGN },
     { root: "RunResult", reason: "covered-by", by: "results.summary", kind: BY_DESIGN },
@@ -978,7 +1156,12 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         reason: "internal-handle",
         kind: BY_DESIGN,
     },
-    { root: "Graph", members: ["fetchNodes", "fetchEdges"], reason: "needs-host", kind: BY_DESIGN },
+    {
+        root: "Graph",
+        members: ["fetchNodes", "fetchEdges", "fetchNeighborEdges"],
+        reason: "needs-host",
+        kind: BY_DESIGN,
+    },
     {
         root: "Graph",
         members: [
@@ -1018,6 +1201,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "nodeCache",
             "meshCache",
             "getSnapshot",
+            "builtEdgesOfPairs",
             "positions",
             "updateStyles",
             "setGraphContext",
@@ -1104,7 +1288,10 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "loadArrangement",
             "step",
             "stepBatch",
+            "takeFrameHold",
             "updatePositions",
+            "publishOrReport",
+            "answered",
             "onRest",
             "restoring",
             "replacing",
@@ -1165,6 +1352,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "setHoldMask",
             "wakeForResize",
             "wakeForClusters",
+            "wakeForLift",
         ],
         reason: "internal-handle",
         kind: BY_DESIGN,

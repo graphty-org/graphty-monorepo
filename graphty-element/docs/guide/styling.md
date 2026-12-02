@@ -213,17 +213,21 @@ await element.session.styles.add({
 
 ### Values the element provides
 
-A path that starts `graphty.` reads a value the element itself provides, not a column of your
-data:
+A path that starts `graphty.` or `store.` reads a value the element itself provides, not a column
+of your data. `store.<namespace>.` is the area where values kept on each node and edge live, one
+namespace per owner; graphty-element's own are under `store.graphty.`. A saved project or style
+that still reads a note value at its older address, `graphty.notes.<field>`, opens reading
+`store.graphty.notes.<field>`.
 
-| Path                                        | Value                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `graphty.notes.count`                       | How many notes name a node or an edge; no value when none do                                                              |
-| `graphty.notes.latest`                      | The text of the newest of those notes                                                                                     |
-| `graphty.notes.latestTime`                  | The `time` of the newest of those notes                                                                                   |
-| `graphty.degree`                            | How many edges a node has, as the graph stands now; no value on an edge                                                   |
-| `graphty.inDegree`, `graphty.outDegree`     | How many edges reach a node, and how many leave it                                                                        |
-| `graphty.style.<format>.<node\|edge>.<key>` | A value a load with `styles: "file"` wrote for the element; see [Styles from Files](./file-styles#values-the-load-writes) |
+| Path                                        | Value                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `store.graphty.notes.count`                 | How many notes name a node or an edge; no value when none do                                                                            |
+| `store.graphty.notes.latest`                | The text of the newest of those notes                                                                                                   |
+| `store.graphty.notes.latestTime`            | The `time` of the newest of those notes                                                                                                 |
+| `graphty.degree`                            | How many edges a node has, as the graph stands now; no value on an edge                                                                 |
+| `graphty.inDegree`, `graphty.outDegree`     | How many edges reach a node, and how many leave it                                                                                      |
+| `graphty.members`                           | How many nodes a group holds directly; no value on a node that holds none. See [Groups](./data-sources#groups-nodes-inside-other-nodes) |
+| `graphty.style.<format>.<node\|edge>.<key>` | A value a load with `styles: "file"` wrote for the element; see [Styles from Files](./file-styles#values-the-load-writes)               |
 
 They work in a layer's `selector` and in a binding's `by`. A label or tooltip bound to one is drawn
 as literal text: a note reading `<bold>x</bold>` shows the tags, never bold text. See
@@ -299,7 +303,7 @@ A channel is one visual property with one name. These are all of them:
 | `node.labelWrapSpaceCount`    | 0 or more: how many blanks a blank between two words counts as against the wrap width (vis-network counts 3)                                     |
 | `node.labelRunAlign`          | `baseline`, `hanging` or `middle`: where runs of different sizes in one line of label markup meet                                                |
 | `node.labelMinScreenSize`     | a number of screen pixels: the label is hidden while its letters are drawn smaller                                                               |
-| `node.labelOnTop`             | true or false: draw the label over every node and edge                                                                                           |
+| `node.labelOnTop`             | true or false: draw the label over every node and edge; off by default, so a nearer node or edge hides the part behind it                        |
 | `node.labelDeclutter`         | `degree` or `size`: hide the label where it overlaps one kept before it                                                                          |
 | `node.labelRotation`          | degrees, clockwise as the reader sees it: how far the label is turned                                                                            |
 | `node.tooltip`                | the words to show on hover                                                                                                                       |
@@ -322,6 +326,7 @@ A channel is one visual property with one name. These are all of them:
 | `edge.color`                  | any CSS color                                                                                                    |
 | `edge.width`                  | 0 or more; 0 draws no line (the caps and label still draw)                                                       |
 | `edge.opacity`                | 0 to 1                                                                                                           |
+| `edge.drawOrder`              | 0 to 100: which of two crossing lines is drawn on top                                                            |
 | `edge.fadeEnd`                | CSS pixels: a line this long on screen or longer draws at `edge.fadeOpacity` times its opacity; unset, no fade   |
 | `edge.fadeStart`              | CSS pixels: a line this long on screen or shorter does not fade (0)                                              |
 | `edge.fadeOpacity`            | 0 to 1: what the fade multiplies the longest lines' opacity by (0.25)                                            |
@@ -355,6 +360,8 @@ A channel is one visual property with one name. These are all of them:
 | `edge.animationSpeed`         | a number                                                                                                         |
 | `edge.label`                  | the words to draw                                                                                                |
 | `edge.labelStyle`             | as `node.labelStyle`                                                                                             |
+| `edge.tooltip`                | the words to show while the pointer is over the edge                                                             |
+| `edge.tooltipStyle`           | as `node.labelStyle`, for the tooltip                                                                            |
 | `edge.labelColor`             | as `node.labelColor`                                                                                             |
 | `edge.labelSize`              | as `node.labelSize`                                                                                              |
 | `edge.labelLetterSize`        | as `node.labelLetterSize`                                                                                        |
@@ -479,8 +486,9 @@ Edges end at their outline.
 In a 2D view, `node.zIndex` puts a node behind the rest of the drawing: a node below 0 is drawn
 behind every edge and every node with a higher value, so a group (compound) node at -1 never
 hides the nodes inside it, and an outer group at -2 stays behind an inner one. Loading a file
-with `styles: "file"` sets it on the file's group nodes. A 3D view draws by real depth and
-ignores it.
+with `styles: "file"` sets it on the file's group nodes. A 3D view moves a flat shape (a
+rectangle, an ellipse, any `node.planar` node) back the same way, so a flat group is drawn
+behind its members there too, and draws a solid shape by real depth.
 
 `node.drawOrder` decides which of two overlapping nodes is drawn on top in a 2D view: the one with
 the higher value, from 0 to 100. A node with a draw order is drawn in front of every edge and of
@@ -489,6 +497,16 @@ every node without one; a node without one is drawn as before. Loading a file wi
 stored `z` (XGMML, CX, CX2 and sessions) or Cytoscape.js's `z-index` where the file has one, and
 otherwise by the file's own order, a node later in the file on top. Each distinct value is its own source mesh, so use a few
 levels on a large graph. A 3D view draws by real depth and ignores it.
+
+`node.onTop` draws a node after the rest of the graph, in front of every edge and every node without it, in 2D and 3D
+views alike, so a node many edges meet is never covered by them. Nodes with it are drawn among themselves by depth.
+
+`edge.drawOrder` decides which of two crossing lines is drawn on top: the one with the higher value, from 0 to 100.
+A line without one is drawn over every line with one, and lines without one keep the order they always had, so give
+every line that may cross a value. Loading a Cytoscape.js file with `styles: "file"` sets it on every edge from the
+file's `z-index` where its edges have different ones, a later edge on top among equal ones. It orders lines among
+lines only: a node is never hidden behind a line by it. A line drawn as a row of shapes (dots, stars, boxes) is
+not ordered.
 
 The numbers behind the default look -- the default edge width
 (`EDGE_CONSTANTS.DEFAULT_LINE_WIDTH`), arrow sizes, line pattern spacing and node shape
@@ -683,11 +701,34 @@ await element.session.styles.add({
 vocabulary `node.labelStyle` takes. The words are what switch a tooltip on, so a layer that
 writes only the appearance draws nothing.
 
-**An edge has no tooltip.** `edge.tooltip` was published through 1.x and drawn by nothing in any
-released version, and it was withdrawn in 2.0: a tooltip needs the pointer to land on the thing
-it belongs to, and an edge is not pickable -- the same reason the element emits no `edge-click`.
-Put the words on the edge itself with `edge.label`, or at one of its ends with
-`edge.arrowHeadText` and `edge.arrowTailText`.
+### A tooltip on an edge
+
+An edge's tooltip works the same way: nothing is drawn until a style layer gives an edge tooltip
+words, and then only while the pointer is over that edge, at the point where the pointer met the
+line. It works on straight, curved and patterned lines, in 2D and 3D, on both render paths.
+
+```typescript
+const element = document.querySelector("graphty-element");
+await element.session.data.addNodes([{ id: "Paris" }, { id: "Lyon" }]);
+await element.session.data.addEdges([{ src: "Paris", dst: "Lyon", road: "A6", km: 465 }]);
+
+await element.session.styles.add({
+    name: "Which road each edge is",
+    target: "edge",
+    selector: { match: "everything" },
+    encode: { "edge.tooltip": { template: ["{data.road}", "{data.km} km"] } },
+});
+
+element.addEventListener("graphty-edge-hover", (event) => {
+    console.log(event.detail.edgeId, event.detail.tooltip); // "A6\n465 km" over the line
+});
+```
+
+`edge.tooltipStyle` sets how it is drawn, in the `node.labelStyle` vocabulary, and
+`edge.tooltipSize`, `edge.tooltipColor` and `edge.tooltipBackground` set its size and colors
+alone. The `graphty-edge-hover` event fires whenever the pointer arrives on an edge, with the
+edge's id, and with the tooltip's words when it has some: a page that draws its own tooltip in
+HTML reads them there and writes no style for the element to draw.
 
 An arrow that is told nothing about its own appearance follows the line it caps, at either end:
 

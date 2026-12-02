@@ -1,7 +1,10 @@
+import { pickFiles } from "@graphty/compact-mantine";
 import type { ColumnRef, GraphSession } from "@graphty/graphty-element/session";
 
 import { type CommandContext, defineRegistration } from "../commands/registry";
-import { DEFAULT_NAME_KEY, selectionName } from "./cards";
+import { fileName, saveBlob } from "../export/choices";
+import { openProjectFile } from "../project/actions";
+import { DEFAULT_NAME_KEY, selectionName, writeKind } from "./cards";
 import { addLabelLine, labelRow, selectionRow, topmostRow } from "./row";
 import { CUSTOM_MODEL, logUnexpected, madeWords } from "./words";
 
@@ -66,17 +69,26 @@ async function layerFromSelection(session: GraphSession, workspace: CommandConte
             target = "both";
         }
         const base = topmostRow(session);
-        const parts = await session.styles.addRow(
-            {
-                name,
-                selector: session.selection.layerSelector,
-                target,
-                // The name is a default: it follows the layer's cards until the reader renames it.
-                userData: { [DEFAULT_NAME_KEY]: name },
-            },
-            base === undefined ? undefined : { above: base.id },
-        );
-        ({ id } = parts);
+        // A neighborhood is a node and its connections: its layer also styles the edges among its
+        // nodes, as "Style edges" would (an Ends card on the node pick), so Add to edge line shows.
+        const { origin } = session.selection;
+        const neighborhood = target === "node" && origin !== null && "neighborsOf" in origin;
+        id = await session.transaction(`New layer ${name}`, async (tx) => {
+            const parts = await tx.styles.addRow(
+                {
+                    name,
+                    selector: session.selection.layerSelector,
+                    target,
+                    // The name is a default: it follows the layer's cards until the reader renames it.
+                    userData: { [DEFAULT_NAME_KEY]: name },
+                },
+                base === undefined ? undefined : { above: base.id },
+            );
+            if (neighborhood) {
+                await writeKind(session, tx, parts.id, "edge", true);
+            }
+            return parts.id;
+        });
     }
     const layerName = session.styles.get(id)?.name ?? name;
     workspace.set({
@@ -99,6 +111,38 @@ async function layerFromSelection(session: GraphSession, workspace: CommandConte
 export const registration = defineRegistration({
     owner: "style",
     commands: [
+        {
+            id: "style.save-file",
+            label: "Save styles",
+            group: "Graph tree",
+            keywords: ["export", "download", "style", "layers", "file"],
+            description: "Save the style layers as a .style.json file",
+            disabled: (ctx) => (ctx.session === null ? "Open a graph first" : null),
+            run: ({ session, workspace }) => {
+                if (session === null) {
+                    return;
+                }
+                const text = JSON.stringify(session.styles.toFile(), null, 2);
+                saveBlob(
+                    new Blob([text], { type: "application/json" }),
+                    fileName(workspace.get().project?.name ?? "untitled", "styles", "style.json"),
+                );
+            },
+        },
+        {
+            id: "style.load-file",
+            label: "Load styles...",
+            group: "Graph tree",
+            keywords: ["import", "open", "style", "layers", "file"],
+            description: "Add the layers of a .style.json file to this graph's styles",
+            disabled: (ctx) => (ctx.session === null ? "Open a graph first" : null),
+            run: async (ctx) => {
+                const files = await pickFiles({ accept: ".json" });
+                if (files.length > 0) {
+                    await openProjectFile(ctx, files[0]);
+                }
+            },
+        },
         {
             id: "model.custom",
             label: CUSTOM_MODEL.button,

@@ -103,6 +103,12 @@ describe("settled arrows", () => {
         expect(values("edge", "targetArrowOutlineWidth")).toEqual([1]);
         expect(values("edge", "targetArrowExtent")).toEqual([10]);
     });
+
+    it("widens Graphviz's triangle with a pen past 4 points, its length unchanged", async () => {
+        const { values } = await load("digraph { a -> b [penwidth=4]; b -> c [penwidth=7]; }", "dot");
+        expect(values("edge", "targetArrowExtent")).toEqual([10, 10]);
+        expect(values("edge", "targetArrowBreadth")).toEqual([7, 12.25]);
+    });
 });
 
 describe("settled shapes, corners and dashes", () => {
@@ -171,6 +177,21 @@ ${node("a", 2)}${node("b", 0)}${node("c", 1)}${node("d", 1)}
             style: [{ selector: "#a", style: { "z-index": 5 } }],
         });
         expect((await load(doc, "json")).values("node", "drawOrder")).toEqual([100, 0, 50]);
+    });
+
+    it("stacks Cytoscape.js's edges by z-index, then in element order", async () => {
+        const doc = JSON.stringify({
+            elements: {
+                nodes: [{ data: { id: "a" } }, { data: { id: "b" } }],
+                edges: [
+                    { data: { id: "e1", source: "a", target: "b" } },
+                    { data: { id: "e2", source: "b", target: "a" } },
+                    { data: { id: "e3", source: "a", target: "b" } },
+                ],
+            },
+            style: [{ selector: "#e1", style: { "z-index": 5 } }],
+        });
+        expect((await load(doc, "json")).values("edge", "drawOrder")).toEqual([100, 0, 50]);
     });
 
     it("places Cytoscape.js's outside labels by their words", async () => {

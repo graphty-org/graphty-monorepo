@@ -109,6 +109,7 @@ export const ARROWS: ReadonlyMap<string, string> = new Map([
     ["other:kite", "kite"],
     ["other:deltoid", "deltoid"],
     ["other:open-vee", "open-vee"],
+    ["other:hollow-vee", "hollow-vee"],
     // the end cap of each arrow of several pieces (`ARROW_RUNS`); the rest is its row
     ["other:white_delta_bar", "triangle-open"],
     ["other:crows_foot_many_optional", "crow"],
@@ -226,6 +227,7 @@ const TRIANGLE_PROPORTIONS: ReadonlySet<string> = new Set([
     "vee",
     // an open vee has the vee's proportions
     "other:open-vee",
+    "other:hollow-vee",
     "inverted",
     "diamond",
     "diamond-open",
@@ -612,6 +614,30 @@ function styleKeysOf(rule: StyleRule): string[] {
 }
 
 /**
+ * Whether a file states any style of its own. A file that states none (a NetworkX node-link document, a Cytoscape
+ * desktop export without a stylesheet, a GEXF file without `viz:` values) still has styles, its program's defaults
+ * and the values settling derives from them; this tells a consumer that wants to draw only what a file states that
+ * there is nothing to draw.
+ * @param extracted - the styles, settled or not
+ * @returns true when a rule, a note or a graph value comes from the file rather than its program's defaults, or the
+ * import was given program settings of its own (`gephiPreview`)
+ * @category Styles
+ */
+export function statesStyles(extracted: ExtractedStyles): boolean {
+    const { rules, notes, graph, source } = extracted.styles;
+    if (
+        source.settingsGiven === true ||
+        notes.length > 0 ||
+        rules.some((rule) => rule.origin !== "tool" && markOf(rule)?.derived !== true)
+    ) {
+        return true;
+    }
+    const defaults = (source.tool === null ? null : toolDefaults(source.tool)?.graph) as
+        Readonly<Record<string, { readonly value: unknown } | undefined>> | null | undefined;
+    return Object.entries(graph).some(([property, value]) => defaults?.[property]?.value !== value);
+}
+
+/**
  * Settles a file's styles: every decision that depends on the program that wrote the file is written onto the rules
  * as neutral properties, so a consumer draws them the same way whatever produced them. `extractStyles()` and
  * `importGraph()` return settled styles; settling them again changes nothing.
@@ -680,7 +706,9 @@ export function settleFor(
     }
     labelGrid(extracted, snapshot, work, options.frame ?? null);
     renameAll(extracted, snapshot, work, tool);
-    const lengths: StyleLengths = graphty ? { units: "scene" } : lengthsOf(defaults, snapshot.nodeCount);
+    const lengths: StyleLengths = graphty
+        ? { units: "scene" }
+        : lengthsOf(defaults, snapshot.nodeCount, () => medianHalfDiagonal(extracted, snapshot, work));
     const notes = [...extracted.styles.notes, ...nearestNotes(work)];
     return {
         ...extracted,
@@ -924,18 +952,44 @@ function labelGrid(
 
 /**
  * How the lengths are meant to be drawn, and how far apart the program lays out a file's nodes: its stated settled
- * spacing or, for a program that scatters the nodes over a square at random (Gephi), the median nearest-node distance
- * of that many uniform points, side * sqrt(ln 2 / (pi n)).
+ * spacing; for a program that scatters the nodes over a square at random (Gephi), the median nearest-node distance
+ * of that many uniform points, side * sqrt(ln 2 / (pi n)); for one whose layout keeps a gap between the circles round
+ * the nodes (OGDF), the gap plus twice the median half-diagonal, and that gap.
  * @param defaults - the program's defaults, or null
  * @param nodes - how many nodes the file has
+ * @param halfDiagonal - the file's median node half-diagonal, read only when the program needs it
  * @returns the lengths
  */
-function lengthsOf(defaults: ToolDefaults | null, nodes: number): StyleLengths {
+function lengthsOf(defaults: ToolDefaults | null, nodes: number, halfDiagonal: () => number | null): StyleLengths {
     const side = defaults?.layoutScatterSide?.value;
+    const gap = defaults?.layoutNodeGap?.value;
+    const radius = gap === undefined ? null : halfDiagonal();
     const spacing =
         defaults?.layoutSpacing?.value ??
-        (side === undefined || nodes < 2 ? undefined : side * Math.sqrt(Math.LN2 / (Math.PI * nodes)));
-    return spacing !== undefined && spacing > 0 ? { units: "file", spacing } : { units: "file" };
+        (side === undefined || nodes < 2 ? undefined : side * Math.sqrt(Math.LN2 / (Math.PI * nodes))) ??
+        (gap === undefined || radius === null ? undefined : gap + 2 * radius);
+    if (spacing === undefined || spacing <= 0) {
+        return { units: "file" };
+    }
+    return gap === undefined || radius === null ? { units: "file", spacing } : { units: "file", spacing, gap };
+}
+
+/**
+ * The median half-diagonal of the file's nodes, from their widths and heights.
+ * @param extracted - the styles being settled
+ * @param snapshot - the graph
+ * @param work - the work
+ * @returns the half-diagonal, or null when no node has a size
+ */
+function medianHalfDiagonal(extracted: ExtractedStyles, snapshot: GraphSnapshot, work: Work): number | null {
+    const widths = resolved(extracted, snapshot, work, "node", "width");
+    const heights = resolved(extracted, snapshot, work, "node", "height");
+    const radii = widths
+        .map((w, i) => [w, heights[i]])
+        .filter((pair): pair is [number, number] => pair.every((x) => typeof x === "number" && x >= 0))
+        .map(([w, h]) => Math.hypot(w, h) / 2)
+        .sort((a, b) => a - b);
+    return radii.length === 0 ? null : radii[Math.floor((radii.length - 1) / 2)];
 }
 
 /**

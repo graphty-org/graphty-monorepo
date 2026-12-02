@@ -7,34 +7,23 @@ import "@graphty/graphty-element";
 
 import { type AiManagerConfig, MockLlmProvider } from "@graphty/graphty-element/ai";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
-import { loadSiteConfig, resetSiteConfig } from "../../../siteConfig";
 import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
 import { effortConfig, effortLevels, readAssistantChoice, writeAssistantChoice } from "../../assistant-door/provider";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-const SITE = `data:application/json,${encodeURIComponent(JSON.stringify({ features: ["assistant"] }))}`;
+import { scriptEnable } from "./script-enable";
 
 /** Every configuration the app enabled the assistant with. */
 let enabled: AiManagerConfig[] = [];
 
-beforeEach(async () => {
-    resetSiteConfig();
-    await loadSiteConfig(SITE);
+beforeEach(() => {
     enabled = [];
-    const tag = customElements.get("graphty-element") as unknown as {
-        prototype: HTMLElementTagNameMap["graphty-element"];
-    };
-    const realEnable = tag.prototype.enableAiControl;
-    vi.spyOn(tag.prototype, "enableAiControl").mockImplementation(async function enable(
-        this: HTMLElementTagNameMap["graphty-element"],
-        config: AiManagerConfig,
-    ) {
+    scriptEnable((config) => {
         enabled.push(config);
         // The mock answers in the provider's place; a stand-in key makes the panel read as set up.
-        await realEnable.call(this, { ...config, apiKey: "stand-in-key", providerInstance: new MockLlmProvider() });
+        return { ...config, apiKey: "stand-in-key", providerInstance: new MockLlmProvider() };
     });
 });
 
@@ -42,63 +31,69 @@ afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
     writeAssistantChoice(null);
-    resetSiteConfig();
 });
 
 /**
- * The effort rows of the composer's options menu, opening it first.
- * @param open - whether to open the menu; false reads the one already open.
- * @returns the rows, lowest first.
+ * The effort buttons of the composer's options, opening them first.
+ * @param open - whether to open the options; false reads the ones already open.
+ * @returns the buttons' radios, lowest first.
  */
-async function effortItems(open = true): Promise<HTMLElement[]> {
+async function effortItems(open = true): Promise<HTMLInputElement[]> {
     if (open) {
-        await userEvent.click(await screen.findByRole("button", { name: "Options" }));
+        await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
     }
-    const menu = await screen.findByRole("menu");
-    const scope = ["Whole graph", "Selection"];
-    return within(menu)
-        .getAllByRole("menuitemradio")
-        .filter((item) => !scope.some((name) => item.textContent.startsWith(name)));
+    const options = await screen.findByRole("dialog", { name: "Options" });
+    const effort = within(options).queryByRole("radiogroup", { name: "Effort" });
+    return effort === null ? [] : within(effort).getAllByRole<HTMLInputElement>("radio");
+}
+
+/**
+ * The words on a grouped button.
+ * @param radio - the button's radio.
+ * @returns its label's words.
+ */
+function words(radio: HTMLInputElement): string | null {
+    return radio.labels?.[0]?.textContent ?? null;
 }
 
 describe("the Assistant's effort", () => {
     it("starts Gemini Flash at Low, offers its three levels, and a pick in the options is saved and sent", async () => {
         writeAssistantChoice({ provider: "google", model: "gemini-3.8-flash", remember: false });
         render(<Workspace store={createWorkspaceStore({ project: { name: "Effort", id: 1 } })} />);
-        await userEvent.click(await screen.findByRole("button", { name: "Assistant" }));
+        await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
         await waitFor(() => {
             assert.strictEqual(enabled.at(-1)?.reasoningEffort, "low");
         });
 
         const levels = await effortItems();
+        assert.deepEqual(levels.map(words), ["Low", "Medium", "High"]);
         assert.deepEqual(
-            levels.map((item) => item.textContent),
-            ["Low", "Medium", "High"],
+            levels.map((item) => item.checked),
+            [true, false, false],
         );
-        assert.deepEqual(
-            levels.map((item) => item.getAttribute("aria-checked")),
-            ["true", "false", "false"],
-        );
-        await userEvent.click(levels[2]);
+        await userEvent.click(page.getByRole("radiogroup", { name: "Effort" }).getByText("High", { exact: true }));
 
         await waitFor(() => {
             assert.strictEqual(enabled.at(-1)?.reasoningEffort, "high");
             // Kept once the assistant has taken it.
             assert.strictEqual(readAssistantChoice()?.effort, "high");
         });
+        await userEvent.keyboard("{Escape}");
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("menu"));
+            assert.isNull(screen.queryByRole("dialog", { name: "Options" }));
         });
         const again = await effortItems();
-        assert.strictEqual(again[2].getAttribute("aria-checked"), "true");
+        assert.isTrue(again[2].checked);
     });
 
     it("offers no effort for a model the catalog lists no reasoning setting for", async () => {
         writeAssistantChoice({ provider: "openai", model: "gpt-4o", remember: false });
         render(<Workspace store={createWorkspaceStore({ project: { name: "Effort", id: 1 } })} />);
-        await userEvent.click(await screen.findByRole("button", { name: "Assistant" }));
-        await userEvent.click(await screen.findByRole("button", { name: "Options" }));
-        await screen.findByRole("menuitem", { name: "GPT-4o..." });
+        await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
+        await within(await screen.findByRole("dialog", { name: "Options" })).findByRole("button", {
+            name: "GPT-4o...",
+        });
         assert.lengthOf(await effortItems(false), 0);
     });
 

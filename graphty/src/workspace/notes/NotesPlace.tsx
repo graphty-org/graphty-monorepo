@@ -1,8 +1,20 @@
 import "./notes.css";
 
-import { ControlSection } from "@graphty/compact-mantine";
+import { ControlSection, SegmentedControl } from "@graphty/compact-mantine";
 import type { GraphSession, Note, NoteTarget, NoteTargetInput } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, Pill, Select, Stack, TagsInput, Text, Textarea, Tooltip } from "@mantine/core";
+import {
+    ActionIcon,
+    Button,
+    Group,
+    Input,
+    Pill,
+    Select,
+    Stack,
+    TagsInput,
+    Text,
+    Textarea,
+    Tooltip,
+} from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { CommandButton } from "../frame/CommandButton";
@@ -17,6 +29,7 @@ import { aboutWords, type NoteSort, noteTimeWords, sortNotes, targetStateWords, 
  * @returns a number that changes with each change.
  */
 function useNotesVersion(session: GraphSession | null): number {
+    // on reload: fresh: derived: a redraw count, read again from the session's notes
     const [version, setVersion] = useState(0);
     useEffect(() => {
         if (session === null) {
@@ -145,6 +158,7 @@ function Editor({
     const { session, store } = useWorkspace();
     const draft = useWorkspaceState((state) => state.noteDraft);
     const warningClosed = useWorkspaceState((state) => state.authorWarningClosed);
+    // on reload: fresh: notice: why the last save was refused
     const [error, setError] = useState<string | null>(null);
     // Add note while a note is open (its text kept, or new targets) puts the cursor back in it:
     // notes.add writes a fresh `targets`, typing does not.
@@ -219,15 +233,13 @@ function Editor({
                     </Tooltip>
                 </Group>
             )}
-            <Group gap={4}>
-                <Text size="xs" c="dimmed">
-                    About
-                </Text>
+            <Input.Wrapper label="About" size="xs">
                 <Chips session={session} targets={draft.targets} />
-            </Group>
+            </Input.Wrapper>
             <Textarea
                 ref={field}
-                aria-label="Note"
+                label="Note"
+                size="xs"
                 autosize
                 minRows={3}
                 data-autofocus
@@ -287,6 +299,7 @@ export function NoteList({
     onEmptied?: () => void;
 }>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: pointer: the note the arrow keys are on
     const [active, setActive] = useState(0);
     const items = useRef<(HTMLLIElement | null)[]>([]);
     const own = useRef<string | null>(null);
@@ -430,7 +443,7 @@ export function NoteList({
 }
 
 /** The Notes place's filter and order: every field "all" or null shows every note. */
-interface NoteView {
+export interface NoteView {
     readonly status: "all" | "open" | "done";
     readonly tag: string | null;
     readonly author: string | null;
@@ -440,7 +453,7 @@ interface NoteView {
 const ALL_NOTES: NoteView = { status: "all", tag: null, author: null, sort: "newest" };
 
 /**
- * The filter row over the notes: Status, Tag and Author (each only once a note has one), and Sort.
+ * The filters over the notes: Status, Tag and Author (each only once a note has one), and Sort.
  * @param props - Component props
  * @param props.view - The filter and order now
  * @param props.tags - Every tag in use
@@ -459,20 +472,32 @@ function NoteFilters({
     authors: readonly string[];
     onChange: (view: NoteView) => void;
 }>): React.JSX.Element {
-    const pick = (
+    // A one-of under six is grouped buttons, each on its own line; Tag and Author, the two lists
+    // of what is in use, share one line (the input rules).
+    const grouped = (
         label: string,
         value: string,
         data: { value: string; label: string }[],
         set: (v: string) => void,
     ): React.JSX.Element => (
+        <Input.Wrapper label={label} size="xs">
+            <SegmentedControl fullWidth size="xs" data={data} value={value} onChange={set} />
+        </Input.Wrapper>
+    );
+    const pick = (
+        label: string,
+        value: string,
+        values: readonly string[],
+        set: (v: string) => void,
+    ): React.JSX.Element => (
         <Select
             size="xs"
             label={label}
-            data={data}
+            data={[{ value: "", label: "All" }, ...values.map((entry) => ({ value: entry, label: entry }))]}
             value={value}
             allowDeselect={false}
             comboboxProps={{ withinPortal: false }}
-            style={{ flex: "1 1 6rem", minWidth: 0 }}
+            style={{ flex: "1 1 0", minWidth: 0 }}
             onChange={(picked) => {
                 if (picked !== null) {
                     set(picked);
@@ -480,13 +505,9 @@ function NoteFilters({
             }}
         />
     );
-    const anyOf = (values: readonly string[]): { value: string; label: string }[] => [
-        { value: "", label: "All" },
-        ...values.map((value) => ({ value, label: value })),
-    ];
     return (
-        <Group gap={6} px="md" py={4} wrap="wrap" align="flex-end">
-            {pick(
+        <Stack gap={4} px="md" py={4} className="nt-filters">
+            {grouped(
                 "Status",
                 view.status,
                 [
@@ -498,15 +519,19 @@ function NoteFilters({
                     onChange({ ...view, status: status as NoteView["status"] });
                 },
             )}
-            {tags.length > 0 &&
-                pick("Tag", view.tag ?? "", anyOf(tags), (tag) => {
-                    onChange({ ...view, tag: tag === "" ? null : tag });
-                })}
-            {authors.length > 0 &&
-                pick("Author", view.author ?? "", anyOf(authors), (author) => {
-                    onChange({ ...view, author: author === "" ? null : author });
-                })}
-            {pick(
+            {tags.length + authors.length > 0 && (
+                <Group gap={6} wrap="nowrap" align="flex-end">
+                    {tags.length > 0 &&
+                        pick("Tag", view.tag ?? "", tags, (tag) => {
+                            onChange({ ...view, tag: tag === "" ? null : tag });
+                        })}
+                    {authors.length > 0 &&
+                        pick("Author", view.author ?? "", authors, (author) => {
+                            onChange({ ...view, author: author === "" ? null : author });
+                        })}
+                </Group>
+            )}
+            {grouped(
                 "Sort",
                 view.sort,
                 [
@@ -518,7 +543,7 @@ function NoteFilters({
                     onChange({ ...view, sort: sort as NoteSort });
                 },
             )}
-        </Group>
+        </Stack>
     );
 }
 
@@ -529,11 +554,15 @@ function NoteFilters({
  * @returns The Notes place
  */
 export function NotesPlace(): React.JSX.Element {
-    const { session } = useWorkspace();
+    const { session, store } = useWorkspace();
     // Re-reads the notes on every change to them, or to what their targets point at.
     useNotesVersion(session);
     const editing = useWorkspaceState((state) => state.noteDraft !== null);
-    const [view, setView] = useState(ALL_NOTES);
+    // The reader's Status, Tag, Author and Sort live in the kept notesView, so a reload keeps them.
+    const view = useWorkspaceState((state) => state.notesView) ?? ALL_NOTES;
+    const setView = (next: NoteView): void => {
+        store.set({ notesView: next });
+    };
     const any = (session?.notes.counts().notes ?? 0) > 0;
     const tags = session?.notes.tags() ?? [];
     const authors = session?.notes.authors() ?? [];

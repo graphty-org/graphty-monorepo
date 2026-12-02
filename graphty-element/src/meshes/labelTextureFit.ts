@@ -2,6 +2,7 @@ import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { pendingWorkOf } from "../managers/PendingWork";
+import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { FrameRoster } from "./FrameRoster";
 
 /** A label whose texture can be redrawn at the pixels it covers on screen. */
@@ -15,10 +16,19 @@ export interface ScreenFittedTexture {
 }
 
 /**
- * The most labels checked before one frame. A scene with more is checked over several frames, so a zoom
- * across a scale step costs a bounded redraw per frame however large the graph.
+ * The fewest labels checked before one frame. A scene with more is checked over several frames, so a zoom
+ * across a scale step spreads its redraws over frames.
  */
 export const TEXTURE_FIT_CHECKS_PER_FRAME = 256;
+
+/**
+ * The most frames one walk through a scene's labels takes: a scene with more than this many times
+ * {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels checks more a frame. A walk of a fixed 256 a frame took frames in
+ * proportion to the labels while the graph waits to settle, and each of those frames draws the whole graph, so
+ * settling cost labels x graph: 3,000 labeled nodes and 12,000 arrows took 40 to 60 seconds, 750 and 3,000 took 5
+ * (issue #9364).
+ */
+const TEXTURE_FIT_FRAMES_PER_WALK = 4;
 
 /** One scene's sweep; see {@link fitTexturesToScreen}. */
 class Sweep {
@@ -32,6 +42,11 @@ class Sweep {
     private epoch = -1;
     private view = -1;
     private projection = -1;
+    /**
+     * Set when a label was made while the camera was still to frame the graph, so its first upload is owed; the
+     * first frame after the framing checks every label, see {@link noteUploadOwed}.
+     */
+    uploadsOwed = false;
     /** Takes the sweep off the scene's record of pending work, once it is on it. */
     private unwatch: (() => void) | null = null;
 
@@ -72,12 +87,20 @@ class Sweep {
         // A reader's own zoom moves the camera without moving the picture: checked, but never waited for.
         const view = camera.getViewMatrix().updateFlag;
         const projection = camera.getProjectionMatrix().updateFlag;
-        if (view !== this.view || projection !== this.projection) {
+        const moved = view !== this.view || projection !== this.projection;
+        if (moved) {
             this.unchecked = this.labels.size;
         }
 
+        // The first frame the sweep sees is not a move.
+        const moving = moved && this.view !== -1;
+
+        // While the camera moves every fit is stale a frame later, so a moving frame checks the fixed
+        // 256 and the walk's quarter of the labels waits for the camera to stop (orbiting 10,000 labels
+        // checked 2,500 a frame).
         let redrawn = false;
-        for (let i = 0; i < TEXTURE_FIT_CHECKS_PER_FRAME && this.unchecked > 0; i++) {
+        const checks = this.walkOwedUploads() ? this.labels.size : this.checksPerFrame(moving);
+        for (let i = 0; i < checks && this.unchecked > 0; i++) {
             const label = this.next();
             if (label === undefined) {
                 break;
@@ -89,13 +112,46 @@ class Sweep {
         }
 
         // A redrawn label changes the picture; the next frame checks every label again, and finds them matched.
+        // Only the view: the label's texture is uploaded again, at once, through the same material and shader.
         if (redrawn) {
-            work?.changed();
+            work?.viewChanged();
         }
 
         this.epoch = work?.epoch ?? -1;
         this.view = view;
         this.projection = projection;
+    }
+
+    /**
+     * Start a walk through every label in this frame when labels made before the camera framed the graph still owe
+     * their first upload and the framing is done.
+     *
+     * Such a label has no texture on the GPU yet, and a mesh without one is not ready, which holds back the final
+     * picture. Spread over the walk's frames, the labels uploaded last became ready frames after the rest, the
+     * picture moved again, and a whole second walk followed: on SwiftShader, an 868-label graph took ten seconds
+     * longer to settle than with its labels uploaded at creation, and missed its 30 s wait (issue #10552).
+     * @returns True when this frame checks every label.
+     */
+    private walkOwedUploads(): boolean {
+        if (!this.uploadsOwed || (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true) {
+            return false;
+        }
+
+        this.uploadsOwed = false;
+        this.unchecked = this.labels.size;
+        this.owed = Math.max(this.owed, this.labels.size);
+        return true;
+    }
+
+    /**
+     * How many labels one frame checks: the fixed 256 while the camera moves, else a walk's share.
+     * @param moving - Whether the camera moved since the last frame.
+     * @returns The number of labels.
+     */
+    private checksPerFrame(moving: boolean): number {
+        return moving
+            ? TEXTURE_FIT_CHECKS_PER_FRAME
+            : Math.max(TEXTURE_FIT_CHECKS_PER_FRAME, Math.ceil(this.labels.size / TEXTURE_FIT_FRAMES_PER_WALK));
     }
 
     /**
@@ -123,9 +179,9 @@ const sweeps = new WeakMap<Scene, Sweep>();
  *
  * A label drawn from a texture with many more pixels than it covers on screen is shrunk by the GPU's
  * mipmaps, which blur its letters; one with fewer is magnified, which blurs them too. Before each frame the
- * sweep asks up to {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels whether their texture still matches, and each
- * that does not redraws it. Until every label has been asked since the picture last changed, the frame on
- * screen is not final.
+ * sweep asks {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels, or a {@link TEXTURE_FIT_FRAMES_PER_WALK}th of them when
+ * that is more and the camera did not move this frame, whether their texture still matches, and each that does not redraws it. Until every label has
+ * been asked since the picture last changed, the frame on screen is not final.
  * @param scene - The scene.
  * @param labels - The scene's labels; read live, so labels added later are swept too.
  */
@@ -139,4 +195,17 @@ export function fitTexturesToScreen(scene: Scene, labels: Set<ScreenFittedTextur
     textureFitFrames.join(scene, () => {
         sweep.run();
     });
+}
+
+/**
+ * Say that a label of the scene was made while the camera was still to frame the graph, and left its first upload to
+ * the sweep: the first frame after the framing checks every label of the scene, so all of them are on the GPU in one
+ * frame.
+ * @param scene - The label's scene.
+ */
+export function noteUploadOwed(scene: Scene): void {
+    const sweep = sweeps.get(scene);
+    if (sweep !== undefined) {
+        sweep.uploadsOwed = true;
+    }
 }

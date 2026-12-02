@@ -9,7 +9,6 @@ import { OUT } from "../../lib/env.mjs";
 import { add, cross, len, mul, sub, unit } from "../../lib/vec.mjs";
 import {
     addLayer,
-    dimAll,
     backdrop,
     bankIntro,
     camera,
@@ -137,46 +136,6 @@ export async function huntLook(h, id) {
     return { wide, pos, size, ring: { radius, edges: ringEdges, trail } };
 }
 
-/**
- * The payoff: a reticle locks onto MARK (mark "lock"), a shockwave runs round the ring account by
- * account from it ("shock"), then everything else fades dark and only the ring glows red ("dark").
- * Real time (the reticle and the shockwave run on the clock). Run it beside a camera move.
- * @param h - the hand
- * @param ring - huntLook's ring (its `edges`)
- */
-export async function lockRing(h, ring) {
-    const at = RING.indexOf(MARK);
-    h.mark("lock");
-    await shade(h, { shader: "lock-on-reticle", nodes: [MARK], params: { spin: 0.8, lineWidth: 2.4 } });
-    await h.pause(900);
-    h.mark("shock");
-    for (let i = 0; i < RING.length; i++) {
-        const n = RING[(at + i) % RING.length];
-        await shade(h, { shader: "shockwave", nodes: [n], params: { ringGlow: 1.3 }, name: `Shock ${n}` });
-        await h.pause(70);
-    }
-    await h.pause(300);
-    h.mark("dark");
-    const dim = await dimAll(h);
-    await addLayer(h, {
-        name: "Ring",
-        target: "node",
-        selector: { match: "ids", nodes: [...RING, FLAT] },
-        set: { "node.opacity": 1, "node.color": "#ff3b30", "node.size": 2 },
-    });
-    await addLayer(h, {
-        name: "Ring edges",
-        target: "edge",
-        selector: { match: "ids", edges: ring.edges },
-        set: { "edge.opacity": 1, "edge.color": "#ff6a3d", "edge.width": 1 },
-    });
-    await shade(h, { shader: "lantern", nodes: [...RING, FLAT], params: { flicker: 0.5, bloom: 1.2 } });
-    await Promise.all([
-        tween(h, dim.nodes, { "node.opacity": 1 }, { "node.opacity": 0.05 }, 900),
-        tween(h, dim.edges, { "edge.opacity": 1 }, { "edge.opacity": 0.03 }, 900),
-    ]);
-}
-
 // ---------------------------------------------------------------- round 5: camera geometry
 
 const UP = { x: 0, y: 1, z: 0 };
@@ -281,7 +240,7 @@ export const clearView = (h, center, distance) =>
 // ---------------------------------------------------------------- round 5: the communities snap
 
 /** Saturated community colors, none of them the ring's amber or its final red. */
-export const PALETTE = [
+const PALETTE = [
     "#00e5ff",
     "#7dff3a",
     "#ff3df2",
@@ -360,7 +319,7 @@ export async function prepareCommunities(h) {
  * @param on - true to switch them on
  * @returns when they are switched
  */
-export const enable = (h, ids, on = true) =>
+const enable = (h, ids, on = true) =>
     onElement(
         h,
         async (el, o) => {

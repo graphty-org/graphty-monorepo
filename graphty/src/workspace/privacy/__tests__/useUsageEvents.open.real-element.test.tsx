@@ -16,6 +16,7 @@ import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import {
+    graphSizeBucket,
     onUsageEvent,
     resetAnalyticsForTests,
     setAnalyticsCallsForTests,
@@ -39,7 +40,15 @@ import { USE_CASE_CHOICES, USE_CASE_SURVEY } from "./surveyFixtures";
 const VISITS = "graphty.visits.v1";
 const NDEX = "https://www.ndexbio.org";
 /** The loads a reader's own opening sends, which a reopen of this tab's work never does. */
-const LOAD_EVENTS = ["own_file_opened", "sample_loaded", "algorithm_run", "graph_action"];
+const LOAD_EVENTS = [
+    "own_file_opened",
+    "sample_loaded",
+    "algorithm_run",
+    "graph_action",
+    "style_changed",
+    // This tab's own work coming back by itself is no reopen the reader asked for.
+    "project_reopened",
+];
 
 /** What the anonymous mode's stand-in recorded, after cleaning. */
 const anonymous: Recorded[] = [];
@@ -138,8 +147,8 @@ function catchDownloads(): string[] {
     return names;
 }
 
-// The usage-analytics experiment on, with PostHog's ids, in both test configurations: these counts
-// are its own, and the survey corner is shown only where the page sends PostHog.
+// PostHog's ids, in both test configurations: these counts
+// need them, and the survey corner is shown only where the page sends PostHog.
 withPostHogSite();
 
 describe("usage counts when a project opens", () => {
@@ -188,11 +197,15 @@ describe("usage counts when a project opens", () => {
         });
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
-        const tile = await screen.findByRole("button", { name: "Load network data: WikiPathways WP5483" });
+        await screen.findByRole("button", { name: "Load network data: WikiPathways WP5483" });
         const loaded = next("sample_loaded");
-        await openBy(store, () => userEvent.click(tile));
-        assert.deepEqual({ ...(await loaded) }, { sample: "ndex-wp5483" });
-        assert.deepEqual(sent("sample_loaded").counted, [{ sample: "ndex-wp5483" }]);
+        await openBy(store, () =>
+            userEvent.click(page.getByRole("button", { name: "Load network data: WikiPathways WP5483", exact: true })),
+        );
+        const props = await loaded;
+        assert.strictEqual(props.sample, "ndex-wp5483");
+        assert.include(["1-100", "101-1k", "1k-10k", "10k+"], props.size);
+        assert.deepEqual(sent("sample_loaded").counted, [{ sample: "ndex-wp5483", size: props.size }]);
         assert.deepEqual(
             sent("sample_loaded").posthog.map(({ sample }) => sample),
             ["ndex-wp5483"],
@@ -274,10 +287,13 @@ describe("usage counts when a project opens", () => {
         await screen.findByRole("button", { name: "New project" });
         const own = next("own_file_opened");
         drop(new File([JSON.stringify(doc)], "SECRET_DOC.graphty.json"));
-        assert.deepEqual({ ...(await own) }, { format: "graphty", via: "file" });
+        const ownProps = { ...(await own) };
         // Not vacuous: the document's graph is in (it is counted once the element's open returned).
-        assert.isAbove(openedSession().data.statistics().nodeCount, 0);
-        assert.deepEqual(sent("own_file_opened").counted, [{ format: "graphty", via: "file" }]);
+        const { nodeCount } = openedSession().data.statistics({ scope: "all" });
+        assert.isAbove(nodeCount, 0);
+        const expected = { format: "graphty", via: "file", size: graphSizeBucket(nodeCount) };
+        assert.deepEqual(ownProps, expected);
+        assert.deepEqual(sent("own_file_opened").counted, [expected]);
         assert.lengthOf(sent("own_file_opened").posthog, 1);
         assert.isEmpty(sent("sample_loaded").posthog);
         assert.isEmpty(sent("graph_action").posthog, "the document's own entries are not the reader's");
@@ -295,15 +311,15 @@ describe("usage counts when a project opens", () => {
         const dialog = await screen.findByRole("dialog", { name: "Export" });
         const outputs = within(dialog).getByRole("grid", { name: "What to export" });
         // Choices: Project, then Data, then its format twice; none of them writes a file.
-        await userEvent.click(within(outputs).getByText("Project"));
-        await userEvent.click(within(outputs).getByText("Data"));
+        await userEvent.click(page.elementLocator(outputs).getByText("Project", { exact: true }));
+        await userEvent.click(page.elementLocator(outputs).getByText("Data", { exact: true }));
         for (const label of ["GML", "GraphML"]) {
-            await userEvent.click(within(dialog).getByRole("combobox", { name: "Format" }));
-            await userEvent.click(await screen.findByRole("option", { name: label }));
+            await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Format", exact: true }));
+            await userEvent.click(page.getByRole("option", { name: label, exact: true }));
             await waitFor(() => {
-                assert.notInclude(
-                    within(dialog).getByLabelText("Preview of the exported data").textContent,
-                    "Writing the preview",
+                assert.notMatch(
+                    within(dialog).getByLabelText("Preview of the exported data").textContent ?? "",
+                    /^(Writing the preview|Waiting on)/,
                 );
             });
         }
@@ -312,7 +328,7 @@ describe("usage counts when a project opens", () => {
         assert.isEmpty(downloads);
 
         const exported = next("export_done");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Export" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Export", exact: true }));
         assert.deepEqual({ ...(await exported) }, { kind: "graph", format: "graphml", destination: "download" });
         await waitFor(() => {
             assert.lengthOf(downloads, 1);
@@ -334,15 +350,20 @@ describe("usage counts when a project opens", () => {
         const answeredAt = posthog.length;
         assert.isAbove(answeredAt, 0);
 
-        await userEvent.click(within(card).getByRole("radio", { name: USE_CASE_CHOICES[2] }));
-        await userEvent.click(within(card).getByRole("button", { name: "Send" }));
+        // Six choices are a drop-down (the input rules).
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "What are you trying to do?", exact: true }),
+        );
+        // The choices open over the page, outside the card (a portal), so they stay inside the window.
+        await userEvent.click(page.getByRole("option", { name: USE_CASE_CHOICES[2], exact: true }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Send", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("complementary", { name: "Survey" }));
         });
 
         // A later event: a panel the reader opens from its button.
         const panel = next("panel_opened");
-        await userEvent.click(screen.getByRole("button", { name: /^Settings/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Settings/ }));
         await panel;
 
         const earlier = posthog.slice(0, answeredAt);

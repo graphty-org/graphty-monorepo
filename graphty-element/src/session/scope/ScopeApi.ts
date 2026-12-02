@@ -51,6 +51,7 @@ import type {
     ScopeInput,
     SetDefinition,
     SetDefinitionInput,
+    SourceKey,
     UnionLeaf,
     UnionStep,
 } from "../../catalog/types";
@@ -88,6 +89,8 @@ import {
     readUnionLeaf,
     type ScopeLeaf,
     type UnionStepSource,
+    valuePaths,
+    waitingSources,
 } from "../visibility/filter";
 import type { ElementMask } from "./ElementMask";
 import { edgeSpaceOf } from "./spaces";
@@ -104,6 +107,7 @@ import {
     type ValueHistogram,
     valueHistogram,
     type ValueHistogramOptions,
+    type WaitingSteps,
 } from "./steps";
 
 export type { ComponentLabels } from "../sets/resolve";
@@ -163,6 +167,13 @@ export interface ScopeSources {
     snapshot(): GraphSnapshot;
     /** The store instance every resolution is tagged with. Absent tags them with null. */
     readonly store?: object;
+    /**
+     * Whether the source-steps experiment is on; while it is off a `{ types }` scope is refused, as
+     * before the experiment. Absent reads on.
+     */
+    readonly sourceSteps?: () => boolean;
+    /** Under the source-steps experiment, a staged source's rows as a graph of their own ({@link FilterSources}). */
+    readonly waiting?: FilterSources["waiting"];
     /** What is visible. Absent means nothing hides anything, so `visible` is the whole graph. */
     readonly visibility?: ScopeVisibilitySource;
     /** What is selected. Absent refuses the `selection` scope. */
@@ -296,6 +307,12 @@ export interface ScopeCount {
     readonly missingNodes?: number;
     /** For a kept fixed or path set: the edge members (a path's steps) no edge of the graph matches. */
     readonly missingEdges?: number;
+    /**
+     * Under the source-steps experiment: `W_SCOPE_NO_EDGES { nodes }` when a Source scope on
+     * edges named sources that supplied none, so it holds their nodes instead.
+     * @experimental source-steps
+     */
+    readonly issues?: readonly CodedFact<"W_SCOPE_NO_EDGES">[];
 }
 
 /** What {@link ScopeApi.count} accepts. */
@@ -753,6 +770,19 @@ function countOf(resolution: Resolution, kind: string | undefined): ScopeCount {
 }
 
 /**
+ * Run synchronous work for a Promise-returning method, so a refusal rejects rather than throws.
+ * @param work - The work.
+ * @returns Its value, or its refusal as a rejection.
+ */
+function settled<T>(work: () => T): Promise<T> {
+    try {
+        return Promise.resolve(work());
+    } catch (error) {
+        return Promise.reject(error);
+    }
+}
+
+/**
  * Build the scope resolver one session uses.
  *
  * Each specification is resolved through the session's resolution cache
@@ -800,7 +830,8 @@ export function createScopeApi(sources: ScopeSources): ScopeResolver {
      * What a `state` leaf and a step's focus read: the pointer and the selection, live.
      * @returns The readers the sources supply.
      */
-    const stateReaders = (): Pick<ResolveContext, "focus" | "inState" | "stateRevision"> => ({
+    const stateReaders = (): Pick<ResolveContext, "focus" | "inState" | "stateRevision" | "sourceSteps"> => ({
+        ...(sources.sourceSteps === undefined ? {} : { sourceSteps: sources.sourceSteps }),
         ...(sources.focus === undefined ? {} : { focus: sources.focus }),
         ...(sources.inState === undefined ? {} : { inState: sources.inState }),
         ...(sources.stateRevision === undefined ? {} : { stateRevision: sources.stateRevision }),
@@ -868,7 +899,53 @@ export function createScopeApi(sources: ScopeSources): ScopeResolver {
      * @returns The scope.
      * @throws `E_BAD_COMMAND` when it is not a scope.
      */
-    const scopeOf = (spec: ScopeInput): Scope => parseScope(stabiliseEdgeRefs(spec, stable));
+    /**
+     * Under source-steps, the `W_SCOPE_NO_EDGES` a scope's `source` leaves on edges report when
+     * their sources supplied no edges (design 8.6).
+     * @param spec - The scope.
+     * @param nodes - How many nodes it holds.
+     * @returns The issues, or undefined when there are none.
+     */
+    const noEdgeIssues = (spec: Scope, nodes: number): readonly CodedFact<"W_SCOPE_NO_EDGES">[] | undefined => {
+        if (sources.sourceSteps?.() !== true || sources.supplied === undefined || typeof spec !== "object") {
+            return undefined;
+        }
+        if (!("define" in spec) || spec.define.kind !== "rule") {
+            return undefined;
+        }
+        const { supplied } = sources;
+        const empty = (node: unknown): boolean => {
+            if (typeof node !== "object" || node === null) {
+                return false;
+            }
+            const leaf = node as { kind?: unknown; side?: unknown; sources?: readonly SourceKey[] };
+            if (leaf.kind === "source" && leaf.side === "edges" && Array.isArray(leaf.sources)) {
+                return supplied(leaf.sources).edges.size === 0;
+            }
+            return Object.values(node).some((each) => empty(each));
+        };
+        return empty(spec.define.where) ? [{ code: "W_SCOPE_NO_EDGES", params: { nodes } }] : undefined;
+    };
+
+    /**
+     * A `{ types }` scope in its canonical `{ where }` form, refused while source-steps is off.
+     * @param spec - The `{ types }` scope.
+     * @returns The `{ where }` scope.
+     */
+    const typesScope = (spec: Record<string, unknown>): Scope => {
+        if (sources.sourceSteps?.() === false) {
+            throw new GraphtyError({
+                code: "E_FEATURE_OFF",
+                message: 'A { types } scope needs the "source-steps" experiment.',
+                source: "run",
+                details: { feature: "source-steps", key: "types" },
+            });
+        }
+
+        return parseScope(spec);
+    };
+
+    const scopeOf = (spec: ScopeInput): Scope => parseScope(stabiliseEdgeRefs(spec, stable, typesScope));
 
     /**
      * The nodes one specification covers, and the edge constraint it came with. Uncached: only an
@@ -1093,7 +1170,46 @@ export function createScopeApi(sources: ScopeSources): ScopeResolver {
     };
 
     const { visibility } = sources;
+    /**
+     * A selection of one staged source's rows, read over them: nothing of it is in the graph, so it holds
+     * no elements of it, shows none, and reads no run.
+     * @param leaf - The selection.
+     * @returns How it is read, or undefined for a selection of the graph.
+     */
+    const waitingOf = (leaf: UnionLeaf): WaitingSteps | undefined => {
+        const [source, ...more] = leaf.sources ?? [];
+        const rows = more.length > 0 || source === undefined ? undefined : sources.waiting?.(source);
+        if (rows === undefined) {
+            return undefined;
+        }
+
+        const { graph } = rows;
+        const from: FilterSources = { ...waitingSources(filterSourcesIn(context()), rows), steps: undefined };
+        return {
+            read: () => readUnionLeaf(graph, leaf, from),
+            valuesOf: (step, input) => {
+                const path = valuePaths(step.rule).at(0);
+                if (path === undefined) {
+                    return null;
+                }
+
+                const readers = readersOf(graph, path, from);
+                return valueHistogram(
+                    {
+                        count: leaf.side === "nodes" ? graph.nodeCount : graph.edgeCount,
+                        read: (leaf.side === "nodes" ? readers.node : readers.edge) ?? ((): unknown => undefined),
+                        within: input,
+                        unstable: false,
+                        bin: (column, binning) => buildHistogram(column, binning),
+                    },
+                    // A listed value is counted by itself.
+                    step.rule.kind === "categories" ? { as: "categorical" } : {},
+                );
+            },
+        };
+    };
     const steps = createScopeSteps({
+        waiting: waitingOf,
         read: (leaf) => readUnionLeaf(sources.snapshot(), leaf, filterSourcesIn(context())),
         reading: {
             scopeOf: (side, bytes) => {
@@ -1158,6 +1274,60 @@ export function createScopeApi(sources: ScopeSources): ScopeResolver {
             );
         },
     });
+
+    /**
+     * Count a scope now, for `count`.
+     * @param input - The scope.
+     * @param options - The count's options.
+     * @returns The counts.
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a bad sample, or the scope's refusal.
+     */
+    const countNow = (input: ScopeInput, options: ScopeCountOptions): ScopeCount => {
+        const spec = scopeOf(input);
+        const sample = options.sample ?? DEFAULT_SCOPE_SAMPLE;
+
+        if (!Number.isInteger(sample) || sample <= 0) {
+            throw new GraphtyError({
+                code: "E_OPTION_RANGE",
+                message: `A scope count's sample must be a positive integer, not ${String(sample)}.`,
+                source: "run",
+                details: { sample },
+            });
+        }
+
+        // A kept set is counted from its resolution, which says what it names that is gone. A
+        // removed set counts from its kept record; one whose record was dropped, or whose
+        // definition cannot be evaluated, counts nothing rather than throwing, so a panel
+        // counting every row never throws; an id never issued refuses.
+        if (typeof spec === "object" && "set" in spec) {
+            const record = kept.get(spec.set);
+            if (record !== undefined) {
+                return countOf(resolveSet(record, context()), record.definition.kind);
+            }
+
+            if (kept.register().has(spec.set) && kept.tombstone(spec.set)?.record === undefined) {
+                return { nodes: 0, edges: 0, exact: true };
+            }
+        }
+
+        const graph = sources.snapshot();
+
+        // The whole graph is two numbers the snapshot already holds, and a session with
+        // nothing hidden reaches the same two numbers through "visible".
+        if (spec === "graph" || (spec === "visible" && sources.visibility === undefined)) {
+            return { nodes: graph.nodeCount, edges: graph.edgeCount, exact: true };
+        }
+
+        if (options.approximate === true) {
+            return estimateEdges(spec, graph, sample);
+        }
+
+        const { resolution } = membershipOf(spec);
+        const counted = countOf(resolution, undefined);
+        const issues = noEdgeIssues(spec, counted.nodes);
+
+        return issues === undefined ? counted : { ...counted, issues };
+    };
 
     return {
         resolveNow,
@@ -1251,7 +1421,8 @@ export function createScopeApi(sources: ScopeSources): ScopeResolver {
         },
 
         admit<T>(value: T): T {
-            const admitted = stabiliseEdgeRefs(value, stable);
+            // A { types } scope anywhere in it is written as its canonical { where }.
+            const admitted = stabiliseEdgeRefs(value, stable, typesScope);
             assertIssued(admitted as Scope, kept);
             refuseNotePaths(admitted as Scope, sources.pathsOf);
 
@@ -1294,52 +1465,11 @@ export function createScopeApi(sources: ScopeSources): ScopeResolver {
         },
 
         resolve(input: ScopeInput): Promise<ResolvedScope> {
-            return Promise.resolve(resolveNow(scopeOf(input)));
+            return settled(() => resolveNow(scopeOf(input)));
         },
 
         count(input: ScopeInput, options: ScopeCountOptions = {}): Promise<ScopeCount> {
-            const spec = scopeOf(input);
-            const sample = options.sample ?? DEFAULT_SCOPE_SAMPLE;
-
-            if (!Number.isInteger(sample) || sample <= 0) {
-                throw new GraphtyError({
-                    code: "E_OPTION_RANGE",
-                    message: `A scope count's sample must be a positive integer, not ${String(sample)}.`,
-                    source: "run",
-                    details: { sample },
-                });
-            }
-
-            // A kept set is counted from its resolution, which says what it names that is gone. A
-            // removed set counts from its kept record; one whose record was dropped, or whose
-            // definition cannot be evaluated, counts nothing rather than throwing, so a panel
-            // counting every row never throws; an id never issued refuses.
-            if (typeof spec === "object" && "set" in spec) {
-                const record = kept.get(spec.set);
-                if (record !== undefined) {
-                    return Promise.resolve(countOf(resolveSet(record, context()), record.definition.kind));
-                }
-
-                if (kept.register().has(spec.set) && kept.tombstone(spec.set)?.record === undefined) {
-                    return Promise.resolve({ nodes: 0, edges: 0, exact: true });
-                }
-            }
-
-            const graph = sources.snapshot();
-
-            // The whole graph is two numbers the snapshot already holds, and a session with
-            // nothing hidden reaches the same two numbers through "visible".
-            if (spec === "graph" || (spec === "visible" && sources.visibility === undefined)) {
-                return Promise.resolve({ nodes: graph.nodeCount, edges: graph.edgeCount, exact: true });
-            }
-
-            if (options.approximate === true) {
-                return Promise.resolve(estimateEdges(spec, graph, sample));
-            }
-
-            const { resolution } = membershipOf(spec);
-
-            return Promise.resolve(countOf(resolution, undefined));
+            return settled(() => countNow(input, options));
         },
 
         save(name: string, spec: Scope): ScopeId {

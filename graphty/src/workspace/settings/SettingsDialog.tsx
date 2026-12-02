@@ -3,6 +3,7 @@ import type { AccelerationStatus } from "@graphty/graphty-element/session";
 import {
     Anchor,
     Button,
+    Group,
     Input,
     type MantineColorScheme,
     Modal,
@@ -17,14 +18,15 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { siteFileStyles } from "../../siteConfig";
 import { AiProviderPage, type PageCommit } from "../assistant-door/AssistantPlace";
-import { AI_PROVIDER_SECTION, assistantOn } from "../assistant-door/commands";
+import { AI_PROVIDER_SECTION } from "../assistant-door/commands";
 import { providerDisclosure } from "../assistant-door/provider";
 import { fileStylesOn } from "../features";
 import { useAccelerationStatus } from "../frame/useAccelerationStatus";
-import { answerUsageData, useAnalyticsSends, useUsageAnswer } from "../privacy/usageData";
+import { ANONYMOUS_COUNTS, answerUsageData, useAnalyticsSends, useUsageAnswer } from "../privacy/usageData";
 import { UsageDataText } from "../privacy/UsageDataText";
 import { useAssistantSendsTo } from "../privacy/useAssistantSendsTo";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
+import { keepProjectStyle, readDefaultStyle, writeDefaultStyle } from "./defaultStyle";
 import { setNumberFormat, useNumberFormats } from "./numberFormat";
 import {
     ACCELERATION,
@@ -45,9 +47,10 @@ const SECTIONS = [
     { id: "privacy", name: "Privacy" },
     { id: "accessibility", name: "Accessibility and input" },
     { id: "performance", name: "Performance" },
+    AI_PROVIDER_SECTION,
 ] as const;
 
-type SectionId = (typeof SECTIONS)[number]["id"] | typeof AI_PROVIDER_SECTION.id;
+type SectionId = (typeof SECTIONS)[number]["id"];
 
 /**
  * Your name: kept in this browser and written on the open project's author setting, which
@@ -84,8 +87,64 @@ function YourName(): React.JSX.Element {
 }
 
 /**
- * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Import
- * styles from files and the map layout's node size rule.
+ * Default style: the open project's style kept in this browser and added to every new project
+ * before its data, or none.
+ * @returns The field
+ */
+function DefaultStyleField(): React.JSX.Element {
+    const { session } = useWorkspace();
+    const projectName = useWorkspaceState((state) => state.project?.name ?? null);
+    // on reload: fresh: read: the kept style's name is read again from the browser's storage
+    const [kept, setKept] = useState(() => readDefaultStyle()?.name ?? null);
+    // on reload: fresh: notice: the browser's refusal to keep it is said again on the next try
+    const [refused, setRefused] = useState(false);
+    const keepThis = async (): Promise<void> => {
+        if (session === null || projectName === null) {
+            return;
+        }
+        const ok = await keepProjectStyle(session, projectName);
+        setRefused(!ok);
+        setKept(ok ? projectName : (readDefaultStyle()?.name ?? null));
+    };
+    let description = "Added to every new graph you open.";
+    if (refused) {
+        description = "This browser would not keep it.";
+    } else if (kept !== null) {
+        description = `From ${kept}. Added to every new graph you open.`;
+    }
+    return (
+        <Input.Wrapper label="Default style" description={description}>
+            <Group gap="xs" mt={4}>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    disabled={session === null || projectName === null}
+                    onClick={() => {
+                        void keepThis();
+                    }}
+                >
+                    Use this project's style
+                </Button>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    disabled={kept === null}
+                    onClick={() => {
+                        writeDefaultStyle(null);
+                        setKept(null);
+                        setRefused(false);
+                    }}
+                >
+                    Clear
+                </Button>
+            </Group>
+        </Input.Wrapper>
+    );
+}
+
+/**
+ * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Default
+ * style, Import styles from files and the map layout's node size rule.
  * @returns The section
  */
 function General(): React.JSX.Element {
@@ -154,6 +213,7 @@ function General(): React.JSX.Element {
                     ]}
                 />
             </Input.Wrapper>
+            <DefaultStyleField />
             {styled ? (
                 <Switch
                     label="Import styles from files"
@@ -182,7 +242,7 @@ function General(): React.JSX.Element {
 
 /**
  * Privacy: the usage data switch with the owner's words, and where the reader's data goes. With
- * the assistant experiment on and a provider saved, the provider is named and no line says otherwise.
+ * a provider saved, the provider is named and no line says otherwise.
  * @returns The section
  */
 function Privacy(): React.JSX.Element {
@@ -193,7 +253,7 @@ function Privacy(): React.JSX.Element {
     if (analytics) {
         usageOff =
             sendsTo === null
-                ? "Usage data: off. Anonymous counts are still sent: visits, the site that sent you, and which sample, file format, layout, measure and export you use."
+                ? `Usage data: off. Anonymous counts are still sent: ${ANONYMOUS_COUNTS}.`
                 : "Usage data: off. Anonymous counts are still sent.";
     }
     return (
@@ -224,7 +284,7 @@ function Privacy(): React.JSX.Element {
                 </Text>
                 {analytics && !on ? (
                     <Text size="xs">
-                        Anonymous counts: while Share is off, with no cookies or stored id (PostHog, EU).
+                        Anonymous counts: while Share is off, with no cookies or stored id (PostHog, US).
                     </Text>
                 ) : null}
                 {analytics ? (
@@ -321,12 +381,11 @@ function Performance(): React.JSX.Element {
  * @returns The dialog
  */
 export function SettingsDialog(): React.JSX.Element {
-    const { store, element } = useWorkspace();
+    const { store } = useWorkspace();
     const dialog = useWorkspaceState((state) => state.dialog);
     const opened = dialog === "settings" || (dialog?.startsWith("settings:") ?? false);
     const asked = dialog?.split(":")[1];
-    const sections = assistantOn(element) === true ? [...SECTIONS, AI_PROVIDER_SECTION] : SECTIONS;
-    const section: SectionId = sections.find((s) => s.id === asked)?.id ?? "general";
+    const section: SectionId = SECTIONS.find((s) => s.id === asked)?.id ?? "general";
     const close = (): void => {
         store.set({ dialog: null });
     };
@@ -358,7 +417,7 @@ export function SettingsDialog(): React.JSX.Element {
 
     // Opened from the start page (no project open), it takes the page's look: start.css.
     const onStart = useWorkspaceState((state) => state.project === null);
-    const title = sections.find((s) => s.id === section)?.name ?? "";
+    const title = SECTIONS.find((s) => s.id === section)?.name ?? "";
     return (
         <Modal
             opened={opened}
@@ -375,7 +434,7 @@ export function SettingsDialog(): React.JSX.Element {
             <div className="ws-dialog-columns">
                 <PageList
                     label="Settings sections"
-                    items={sections}
+                    items={SECTIONS}
                     current={section}
                     onCurrentChange={(id) => {
                         store.set({ dialog: `settings:${id}` });

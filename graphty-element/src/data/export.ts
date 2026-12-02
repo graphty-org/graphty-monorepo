@@ -73,16 +73,22 @@ import {
 import { GraphtyError } from "../errors";
 import { featureOff } from "../features/resolve";
 import type { PendingWorkProgress } from "../managers/OperationQueueManager";
+import { inputCountersOf } from "../session/attributes";
+import { SOURCE_VALUE } from "../session/commands/data";
+import { storeOfSession } from "../session/dispatchers";
 import { dispatcherOf, scopeResolverOfSession } from "../session/GraphSession";
 import { rowsOf } from "../session/notes/countIndex";
 import { resolveEdgeWeight } from "../session/project/ingest";
 import { partitionGroupRanks } from "../session/results/pageColumns";
+import { resultFieldOf } from "../session/results/RunResult";
 import type { CodedFact, CodedFactParam } from "../session/shared";
 import type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
 import { layersToStyles } from "../session/styles/fileStyles/fromLayers";
 import type { EdgeRecord, GraphSession, GroupTableOptions, NodeRecord } from "../session/types";
 import { wholeGraph } from "../session/working/graphs";
+import { EXPECTED_EXPORT_LOSS_CODES } from "./exportLossCodes";
 import { writtenPositions } from "./filePositions";
+import { sourceMetaExtra } from "./graph-io-import";
 
 export type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
 
@@ -120,6 +126,13 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> &
         readonly groupTable?: ExportGroupTable;
         /** Told how much queued work the export waits behind, until it starts writing. */
         readonly onProgress?: (fact: PendingWorkProgress) => void;
+        /**
+         * Hand back the export the last call with `reuse: true` made, when it asked for the same format and options
+         * and nothing it writes has changed since (the graph, its results and notes, the positions, the styles): no
+         * second build. Off by default: every call builds a new export, and nothing is kept.
+         * @defaultValue false
+         */
+        readonly reuse?: boolean;
     };
 
 /**
@@ -207,7 +220,19 @@ export type ExportLossCode =
  * `code` is an {@link ExportLossCode} for a built-in writer; a writer registered with
  * `registerFormatWriter` reports its own codes.
  */
-export type ExportLoss = CodedFact<ExportLossCode | (string & {})>; // the open-union idiom; keeps the known codes in autocomplete while accepting a registered writer's
+export interface ExportLoss extends CodedFact<ExportLossCode | (string & {})> {
+    // the open-union idiom; keeps the known codes in autocomplete while accepting a registered writer's
+    /**
+     * True when the loss is the format's normal behavior: a kind of information the format (or
+     * the table chosen) has no place for at all, so every graph that holds it loses it there, such
+     * as positions in CSV, styles in a format that writes none, or graph attributes. The nodes,
+     * edges, ids and values the file does hold are written as they are. False when the export
+     * changes or drops part of the data itself (ids rewritten, parallel edges or columns dropped,
+     * values that read back differently), refuses the graph (an `E_` code), or the code is a
+     * registered writer's own.
+     */
+    readonly expected: boolean;
+}
 
 /** What `exportGraph` returns. */
 export interface ExportResult {
@@ -246,6 +271,11 @@ interface ExportViewState {
      * @returns Its color and width, or undefined when nothing is drawn.
      */
     edgeStyle?(row: number): { readonly color: Rgba | null; readonly width: number | undefined } | undefined;
+    /**
+     * What the drawing multiplies positions by on top of positionScale: the fixed layout's spread.
+     * @returns The factor; 1 when absent.
+     */
+    readonly positionFactor?: () => number;
 }
 
 type AnyExporter = GraphExporter<Record<string, unknown> & CommonExportOptions>;
@@ -264,6 +294,24 @@ const BUILT_IN_WRITERS: Readonly<Record<string, AnyExporter>> = {
     cx: cxExporter,
     cys: cysExporter,
 };
+
+/**
+ * The built-in writers that write no color, size, shape or thickness column (graph-io's deprecated role columns; a
+ * format's styles reach it through its style writer). For them the drawn looks are never resolved, only reported as
+ * lost (issue #10804: resolving them was half of a CSV export at 100k nodes).
+ * `test/data/export-drawn-looks.test.ts` checks this list against what each writer actually writes.
+ */
+const DROPS_DRAWN_LOOKS: ReadonlySet<AnyExporter> = new Set([
+    csvExporter,
+    graphmlExporter,
+    gmlExporter,
+    dotExporter,
+    pajekExporter,
+    xgmmlExporter,
+    cx2Exporter,
+    cxExporter,
+    cysExporter,
+]);
 
 /**
  * Record keys the element reads with a meaning of its own; never written as attributes. A loaded
@@ -371,6 +419,11 @@ interface ExportBuildOptions {
     readonly styles?: boolean;
     /** The format written, which decides how node coordinates are spelled. */
     readonly format?: string;
+    /**
+     * The writer writes no drawn color, size, shape or width column: the view's looks are not resolved, and each
+     * column the file loses is reported as graph-io reports it (`W_VIZ_DROPPED`).
+     */
+    readonly dropsDrawnLooks?: boolean;
     /** The session rows written, ascending; every row when absent. */
     readonly rows?: ExportRows;
     /** The attribute columns written, by name, `data.<name>` or result path; every one when absent. */
@@ -381,23 +434,52 @@ interface ExportBuildOptions {
 interface ExportRows {
     readonly nodes: readonly number[];
     readonly edges: readonly number[];
+    /** Every node and edge record of the graph, when choosing the rows already built them. */
+    readonly records?: ExportRecords;
+}
+
+/** Every node and edge record of the graph, in row order. */
+interface ExportRecords {
+    readonly nodes: readonly NodeRecord[];
+    readonly edges: readonly EdgeRecord[];
+}
+
+/**
+ * Every record of the graph, built once per export: reused from the rows when they hold them.
+ * @param session - The session.
+ * @param rows - The rows being written.
+ * @returns The records.
+ */
+function recordsOf(session: GraphSession, rows: ExportRows): ExportRecords {
+    // No edge rows (a node table): no edge records either, the larger half of the build.
+    return (
+        rows.records ?? {
+            nodes: session.data.nodes({ scope: "graph" }),
+            edges: rows.edges.length === 0 ? [] : session.data.edges({ scope: "graph" }),
+        }
+    );
 }
 
 /**
  * The rows of the session a scope covers; with none, what `exportGraph` writes with none.
  * @param session - The session.
  * @param scope - The scope.
+ * @param nodesOnly - The file holds the nodes alone (a CSV node table): no edge rows, so no edge
+ * is read, painted or built into the snapshot.
  * @returns The rows.
  */
-function exportRows(session: GraphSession, scope: ExportScope | undefined): ExportRows {
+function exportRows(session: GraphSession, scope: ExportScope | undefined, nodesOnly = false): ExportRows {
     const all = (count: number): number[] => Array.from({ length: count }, (_value, row) => row);
-    const nodes = session.data.nodes({ scope: "graph" });
-    const edges = session.data.edges({ scope: "graph" });
     // No scope reads what every reader naming none reads: the working graph while it is on.
     const named = scope ?? (session.workingGraph ? "shown" : "all");
     if (named === "all") {
-        return { nodes: all(nodes.length), edges: all(edges.length) };
+        // Only the counts: building every record here would build them twice per export.
+        const counts = session.data.count({ scope: "graph" });
+        return { nodes: all(counts.nodes), edges: nodesOnly ? [] : all(counts.edges) };
     }
+
+    const nodes = session.data.nodes({ scope: "graph" });
+    const edges = nodesOnly ? [] : session.data.edges({ scope: "graph" });
 
     const resolver = scopeResolverOfSession(session);
     const resolved = resolver.resolveNow(resolver.canonical(scopeInputOf(named)));
@@ -408,6 +490,7 @@ function exportRows(session: GraphSession, scope: ExportScope | undefined): Expo
     const nodeRows = rowsIn(nodes, resolved.nodes);
     const written = new Set(nodeRows.map((row) => nodes[row].id));
     return {
+        records: { nodes, edges },
         nodes: nodeRows,
         // A scope's edges are the edges between its nodes; check the ends anyway, so no edge
         // brings back a node the scope left out.
@@ -541,17 +624,19 @@ function writtenRows(rows: readonly number[]): Map<number, number> {
  * Write each placed node's coordinates into the position column, spelled as the format's writer
  * expects (see `writtenPositions`). A node no layout has placed yet has no coordinates, not the
  * origin. The session holds scene units; a file holds file units, which a load multiplies by
- * positionScale, so divide here.
+ * positionScale and the drawing may spread by `factor`, so divide here.
  * @param builder - The export's builder, its node rows already added.
  * @param session - The session.
  * @param nodeRows - The session row of each node row written.
  * @param format - The format written.
+ * @param factor - What the drawing multiplied positions by on top of positionScale.
  */
 function writePositions(
     builder: GraphBuilder,
     session: GraphSession,
     nodeRows: readonly number[],
     format: string | undefined,
+    factor = 1,
 ): void {
     const { positions } = session;
     if (positions.placedCount === 0) {
@@ -559,7 +644,7 @@ function writePositions(
     }
 
     const count = nodeRows.length;
-    const scale = session.config.data.knownFields.positionScale;
+    const scale = session.config.data.knownFields.positionScale * factor;
     const coords = new Float64Array(3 * count).fill(Number.NaN);
     const at = { x: 0, y: 0, z: 0 };
     for (let row = 0; row < count; row++) {
@@ -601,10 +686,15 @@ export function buildExportSnapshot(
         addMissingNodes: true,
         weightDtype: "f64",
     });
+    // What the loaded file's reader recorded under `meta.extra` (DOT's `strict` and HTML labels), so
+    // the writer of that format writes it again (issue #7600).
+    const extra = sourceMetaExtra(dispatcherOf(session).state.graph.values.get(SOURCE_VALUE));
+    if (extra !== undefined) {
+        builder.setMeta({ extra });
+    }
 
-    const allNodes = session.data.nodes({ scope: "graph" });
-    const allEdges = session.data.edges({ scope: "graph" });
-    const rows = options.rows ?? exportRows(session, "all");
+    const rows = options.rows ?? exportRows(session, "all", options.nodesOnly === true);
+    const { nodes: allNodes, edges: allEdges } = recordsOf(session, rows);
     const nodes = rows.nodes.map((row) => allNodes[row]);
     const edges = rows.edges.map((row) => allEdges[row]);
     const kept = columnTest(options.columns);
@@ -635,9 +725,13 @@ export function buildExportSnapshot(
         });
     }
 
-    writePositions(builder, session, rows.nodes, options.format);
-    writeNodeStyles(builder, rows.nodes, view);
-    writeEdgeStyles(builder, rows.edges, view);
+    writePositions(builder, session, rows.nodes, options.format, view.positionFactor?.());
+    if (options.dropsDrawnLooks === true) {
+        noteDroppedLooks(notes, rows, view);
+    } else {
+        writeNodeStyles(builder, rows.nodes, view);
+        writeEdgeStyles(builder, rows.edges, view);
+    }
 
     for (const [column, count] of dropped) {
         notes.push({
@@ -805,6 +899,34 @@ function writeEdges(
         );
     });
     return unweighable;
+}
+
+/**
+ * The notes a writer with no drawn-look columns gives for them, without resolving a single look: every node and edge
+ * written is drawn with a color, size, shape and width, so each column would have held one per row.
+ * @param notes - Receives the notes.
+ * @param rows - The session rows written.
+ * @param view - Style, from the renderer.
+ */
+function noteDroppedLooks(notes: LossNote[], rows: ExportRows, view: ExportViewState): void {
+    const lost = [
+        ...(view.nodeStyle === undefined
+            ? []
+            : [NODE_COLOR, NODE_SIZE, NODE_SHAPE].map((c) => ["node", c, rows.nodes] as const)),
+        ...(view.edgeStyle === undefined
+            ? []
+            : [EDGE_COLOR, EDGE_THICKNESS].map((c) => ["edge", c, rows.edges] as const)),
+    ];
+    for (const [domain, column, written] of lost) {
+        if (written.length > 0) {
+            notes.push({
+                code: "W_VIZ_DROPPED",
+                message: `${domain} column "${column.name}" (${String(column.role)}) cannot be written`,
+                column: column.name,
+                count: written.length,
+            });
+        }
+    }
 }
 
 /**
@@ -1018,7 +1140,7 @@ function writeResultField(
         builder.setGraphValue(name, cell(rows.map((row, index) => ({ ...row, group: index + 1 }))));
     } else if (field.kind === "node") {
         nodes.forEach((record, row) => {
-            const value = result.node(record.id)?.[field.name];
+            const value = resultFieldOf(result, "node", record.id, field.name);
             if (value !== undefined && value !== null) {
                 builder.setNodeValue(name, row, cell(value));
             }
@@ -1085,10 +1207,17 @@ function writerFor(format: FormatId, options: ExportGraphOptions): ChosenWriter 
         id: format,
     });
     if (format !== "csv") {
+        const exporter = builtIn ?? (registered as FormatWriterRegistration).exporter;
         return {
-            exporter: builtIn ?? (registered as FormatWriterRegistration).exporter,
+            exporter,
             options: resolved,
-            build: { format, notes: notes === true, groupRanks: groupRanks === true, styles: styles === true },
+            build: {
+                format,
+                notes: notes === true,
+                groupRanks: groupRanks === true,
+                styles: styles === true,
+                dropsDrawnLooks: DROPS_DRAWN_LOOKS.has(exporter),
+            },
         };
     }
 
@@ -1101,8 +1230,9 @@ function writerFor(format: FormatId, options: ExportGraphOptions): ChosenWriter 
     if (rest.table === "adjacency" && options.header === undefined) {
         delete rest.header;
     }
+    const exporter = neo4j ? neo4jExporter : builtIn;
     return {
-        exporter: neo4j ? neo4jExporter : builtIn,
+        exporter,
         options: rest,
         build: {
             format,
@@ -1111,6 +1241,7 @@ function writerFor(format: FormatId, options: ExportGraphOptions): ChosenWriter 
             groupRanks: groupRanks === true,
             nodesOnly: !neo4j && rest.table === "nodes",
             styles: styles === true,
+            dropsDrawnLooks: DROPS_DRAWN_LOOKS.has(exporter),
         },
     };
 }
@@ -1148,6 +1279,28 @@ export function exportSnapshot(
     notes: readonly LossNote[] = [],
 ): ExportResult {
     return writeWith(writerFor(format, options), snapshot, format, notes);
+}
+
+/**
+ * What an export of a session reads, as a revision that moves whenever any of it may have changed: the store's input
+ * tick (records, results, masks, selection), the positions, the features on, the `workingGraph` option (what an
+ * export with no scope writes; turning it records no project change), and the caller's own count of project changes
+ * (state the commands write: styles, notes, layouts, settings).
+ * @param session - The session.
+ * @param projectChanges - How many times the project has changed or been redrawn.
+ * @returns The revision, compared item by item.
+ */
+export function exportRevision(session: GraphSession, projectChanges: number): readonly unknown[] {
+    const store = storeOfSession(session) as { readonly inputs?: ReturnType<typeof inputCountersOf> };
+    const { positions } = session;
+    return [
+        (store.inputs ?? inputCountersOf(store)).tick.value,
+        positions.generation,
+        positions.count,
+        session.features.enabled.join(),
+        session.workingGraph,
+        projectChanges,
+    ];
 }
 
 /**
@@ -1191,13 +1344,17 @@ export function exportSession(
     }
 
     const writer = writerFor(format, writerOptions);
-    const rows = exportRows(session, scope);
+    const chosen = exportRows(session, scope, writer.build.nodesOnly === true);
+    // One record build serves the snapshot and the style writer alike.
+    const rows = { ...chosen, records: recordsOf(session, chosen) };
     const build = { ...writer.build, rows, ...(columns === undefined ? {} : { columns: new Set(columns) }) };
     let built: { snapshot: GraphSnapshot; notes: LossNote[] };
     let styles: StylesToWrite | null = null;
     try {
         // With styles, the style writer is the only path: the drawn color, size and width columns are left out.
-        built = buildExportSnapshot(session, writer.build.styles === true ? {} : view, build);
+        // The drawing's spread still comes out of the positions.
+        const looks = writer.build.styles === true ? { positionFactor: view.positionFactor } : view;
+        built = buildExportSnapshot(session, looks, build);
         if (writer.build.styles === true) {
             styles = sessionStyles(session, built.snapshot, writer.exporter, rows);
         }
@@ -1263,8 +1420,7 @@ function sessionStyles(
 ): StylesToWrite {
     const block = exporter.styles?.capabilities.block;
     const { state } = dispatcherOf(session);
-    const allNodes = session.data.nodes({ scope: "graph" });
-    const allEdges = session.data.edges({ scope: "graph" });
+    const { nodes: allNodes, edges: allEdges } = recordsOf(session, rows);
     const nodes = rows.nodes.map((row) => allNodes[row]);
     const edges = rows.edges.map((row) => allEdges[row]);
     const nodeMask = session.visibility.nodeMask();
@@ -1354,6 +1510,7 @@ function lossOf(note: ElementLossNote): ExportLoss {
     const columns = note.columns ?? (note.column === null ? [] : [note.column]);
     return Object.freeze({
         code: note.code,
+        expected: EXPECTED_EXPORT_LOSS_CODES.has(note.code),
         params: Object.freeze({
             columns: Object.freeze([...columns]),
             count: note.count,

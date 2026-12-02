@@ -14,7 +14,7 @@ import type { AutosaveEntryMeta, AutosaveStore, AutosaveWrite } from "../../src/
 import { setDefaultFeatures } from "../../src/features/resolve";
 import { dispatcherOf, laneOf } from "../../src/session/GraphSession";
 import { type FaultAutosaveStore, faultAutosaveStore } from "../../src/testing/faultAutosaveStore";
-import { baseSession } from "../helpers/project-session";
+import { baseSession, sessionWithRuns } from "../helpers/project-session";
 import { FakeClock, FakeLocks } from "./fakes";
 
 const KEY = "test.autosave";
@@ -167,6 +167,39 @@ describe("the schedule", () => {
         assert.strictEqual(saver.status.state, "saved");
     });
 
+    it("a style edit serializes nothing in its own task: the save is built when its timer fires", async () => {
+        // Issue #10314: the save after a restyle must stay out of the restyle's frame.
+        const { session, store, clock, saver } = await written();
+        let reads = 0;
+        dispatcherOf(session).services.camera = {
+            move: () => Promise.resolve(),
+            current: () => ({}),
+            state: () => {
+                reads += 1;
+                return {};
+            },
+            poser: () => {
+                reads += 1;
+                return () => ({});
+            },
+        };
+        await session.views.save([{ name: "Top", follows: "topView" }]);
+        clock.advance(500);
+        await saver.settled();
+        const before = store.commitCalls;
+        reads = 0;
+
+        await session.styles.add(STYLE);
+        await saver.settled();
+        assert.strictEqual(reads, 0, "the edit's task read no camera pose");
+        assert.strictEqual(store.commitCalls, before, "the edit's task wrote nothing");
+
+        clock.advance(500);
+        await saver.settled();
+        assert.strictEqual(store.commitCalls, before + 1);
+        assert.isAbove(reads, 0, "the save built at the timer read the poses");
+    });
+
     it("forces a write at the maximum wait while changes keep coming", async () => {
         const { session, store, clock, saver } = await written();
         const before = store.commitCalls;
@@ -294,8 +327,12 @@ describe("the parts a change writes", () => {
         assert.deepStrictEqual(partsOf(store.log.at(-1) ?? [], saver.status.entry), [
             "arrangement",
             "data",
+            "drafts",
+            "inputs",
+            "prepared",
             "rest",
             "run:links",
+            "sourceDraft",
             "sources",
             "stash",
         ]);
@@ -380,6 +417,48 @@ describe("project boundaries", () => {
         assert.strictEqual((await store.list(KEY)).length, 1);
     });
 
+    it("the automatic restore at the start leaves no entry the page's setup started (issue #10003)", async () => {
+        const store = recorded();
+        const earlier = await written({ store });
+        const kept = earlier.saver.status.entry;
+        earlier.saver.stop();
+        // The entry is read slowly: the page's setup changes a setting meanwhile, and it is written.
+        let reached = (): void => undefined;
+        const reading = new Promise<void>((resolve) => {
+            reached = resolve;
+        });
+        let finish = (): void => undefined;
+        const finished = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        const slow: AutosaveStore = Object.assign(Object.create(store) as AutosaveStore, {
+            read: async (id: string) => {
+                reached();
+                await finished;
+                return store.read(id);
+            },
+        });
+        const { session, saver } = await setup({ session: sessionWithRuns(), store: slow });
+        made.push(() => session.dispose());
+        const recovering = saver.recover();
+        await reading;
+        await session.config.set({ name: "Set by the page" });
+        await saver.flush();
+        const setupEntry = saver.status.entry;
+        assert.isNotNull(setupEntry, "the page's setup started an entry");
+        assert.notStrictEqual(setupEntry, kept);
+        finish();
+
+        assert.strictEqual((await recovering)?.entry.id, kept, "the kept work is restored");
+        await saver.settled();
+        await saver.settled();
+        assert.deepStrictEqual(
+            (await store.list(KEY)).map((meta) => meta.id),
+            [kept],
+            "only the kept work is listed",
+        );
+    });
+
     it("clearing the history and disposing the session do not end the entry", async () => {
         const { session, store, clock, saver } = await written();
         session.history.clear();
@@ -405,15 +484,15 @@ describe("fencing", () => {
     it("rejects a stale held write; the entry holds one writer's state and the other's work moves", async () => {
         const store = recorded();
         const clock = new FakeClock();
-        const locks = new FakeLocks();
-        const a = await written({ store, clock, locks });
+        const a = await written({ store, clock });
         const id = a.saver.status.entry;
         const meta = (await store.read(id ?? ""))?.meta;
 
-        // A second tab took the entry over (A lost its lock while frozen), from the same state.
+        // A second tab took the entry over, from the same state, in a browser with no Web Locks
+        // (each tab's locks are its own), so the store's fence alone stands between them.
         const sessionB = createGraphSession();
         await sessionB.project.open((await a.session.project.save({ markSaved: false })).text);
-        const b = await setup({ session: sessionB, store, clock, locks });
+        const b = await setup({ session: sessionB, store, clock, locks: new FakeLocks() });
         b.saver.adopt(meta ?? ({} as AutosaveEntryMeta));
 
         a.session.notes.add({ text: "written by A", targets: [{ node: "a" }] });
@@ -436,6 +515,54 @@ describe("fencing", () => {
         assert.notStrictEqual(moved, id, "A moved to a new entry");
         assert.deepStrictEqual((await entryOf(store, moved)).document, await saveOf(a.session), "A's work is whole");
         assert.strictEqual(a.saver.status.state, "saved");
+    });
+
+    it("a tab that lost the entry's lock never writes it: one writer per entry (#818)", async () => {
+        const store = recorded();
+        const clock = new FakeClock();
+        const locks = new FakeLocks();
+        const a = await written({ store, clock, locks });
+        const id = a.saver.status.entry;
+
+        // A goes into the back/forward cache, and a second tab opens the same work and takes its lock.
+        a.saver.releaseLockNow();
+        const b = await setup({ session: createGraphSession(), store, clock, locks });
+        made.push(() => b.session.dispose());
+        assert.strictEqual((await b.saver.recover())?.entry.id, id, "the second tab opened A's entry");
+        assert.strictEqual(b.session.project.name, "Project", "with A's work");
+
+        // A writes before it reclaims the lock: the lease is the second tab's.
+        a.session.notes.add({ text: "written by A", targets: [{ node: "a" }] });
+        await a.saver.flush();
+        const moved = a.saver.status.entry;
+        assert.notStrictEqual(moved, id, "A moved to a new entry");
+        assert.deepStrictEqual((await entryOf(store, moved)).document, await saveOf(a.session), "A's work is whole");
+        assert.deepStrictEqual((await entryOf(store, id)).document, await saveOf(b.session), "B's entry is untouched");
+
+        // The holder keeps writing its entry with no conflict.
+        await b.session.styles.add(STYLE);
+        await b.saver.flush();
+        assert.strictEqual(b.saver.status.entry, id, "B still writes the entry it holds");
+        assert.deepStrictEqual((await entryOf(store, id)).document, await saveOf(b.session));
+        assert.isTrue((await locks.held()).has(lockName(KEY, id ?? "")), "B holds its lock");
+    });
+
+    it("the lease decides, not the store's fence: a write without the lock moves before the holder commits", async () => {
+        const { session, store, locks, saver } = await written();
+        const id = saver.status.entry ?? "";
+        const before = await entryOf(store, id);
+
+        // Another tab took the lock and has not written yet, so the entry's generation still matches.
+        saver.releaseLockNow();
+        locks.holdElsewhere(lockName(KEY, id));
+        await session.styles.add(STYLE);
+        await saver.flush();
+
+        assert.notStrictEqual(saver.status.entry, id, "the work moved to a new entry");
+        assert.deepStrictEqual((await entryOf(store, id)).document, before.document, "the held entry is untouched");
+        assert.strictEqual((await entryOf(store, id)).meta.gen, before.meta.gen, "and was never committed to");
+        assert.deepStrictEqual((await entryOf(store, saver.status.entry)).document, await saveOf(session));
+        assert.strictEqual(saver.status.state, "saved");
     });
 });
 

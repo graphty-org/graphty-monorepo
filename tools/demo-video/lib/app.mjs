@@ -185,11 +185,26 @@ function countFrames(k) {
  * @param [canvas] - the drawing to watch (default: the workspace's Graph drawing)
  */
 export async function settled(page, canvas = page.getByRole("region", { name: "Graph drawing" })) {
+    await watch(page, canvas, 3, Infinity);
+}
+
+/**
+ * Whether the graph drawing is still now: two looks at the canvas, 20 frames apart, give the same
+ * picture (record.mjs asks just before filming starts).
+ * @param page - the Playwright page
+ * @param [canvas] - the drawing to watch (default: the workspace's Graph drawing)
+ * @returns true when nothing moved
+ */
+export const still = (page, canvas = page.getByRole("region", { name: "Graph drawing" })) => watch(page, canvas, 2, 2);
+
+// `need` looks in a row, 20 frames apart, the same; at most `tries` looks: true when they matched
+async function watch(page, canvas, need, tries) {
     const { PNG } = await import("pngjs");
     const cdp = await page.context().newCDPSession(page);
     try {
         let last = [];
-        for (;;) {
+        for (let i = 0; i < tries; i++) {
+            if (i) await frames(page, 20);
             const b = await canvas.boundingBox();
             const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
             const img = PNG.sync.read(Buffer.from(data, "base64"));
@@ -199,10 +214,10 @@ export async function settled(page, canvas = page.getByRole("region", { name: "G
             for (let y = Math.max(0, Math.round(b.y)); y < Math.min(img.height, Math.round(b.y + b.height)); y += 2)
                 rows.push(img.data.subarray((y * img.width + x0) * 4, (y * img.width + x1) * 4));
             const look = Buffer.concat(rows);
-            last = [...last.slice(-2), look];
-            if (last.length === 3 && last.every((d) => d.equals(last[0]))) return;
-            await frames(page, 20);
+            last = [...last.slice(1 - need), look];
+            if (last.length === need && last.every((d) => d.equals(last[0]))) return true;
         }
+        return false;
     } finally {
         await cdp.detach();
     }

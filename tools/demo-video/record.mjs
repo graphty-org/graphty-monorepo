@@ -19,6 +19,7 @@ import { parseArgs } from "node:util";
 import * as app from "./lib/app.mjs";
 import { screencast } from "./lib/capture.mjs";
 import { allClips } from "./lib/clips.mjs";
+import { watchLayout } from "./lib/cut-rules.mjs";
 import { appUrl, FPS, H, launch, mkdirp, OUT, serve, TOOL, W } from "./lib/env.mjs";
 import { duration, run as ffmpeg } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
@@ -90,8 +91,18 @@ async function recordReal(clip, origin) {
         await h.park();
         await clip.setup?.(h);
         await app.frames(page, 60); // the page has drawn a second of frames since setup
+        // the same data never settles on camera twice (lib/cut-rules.mjs): a clip that does not say it
+        // shows a layout settling starts on a still drawing, settled in setup (h.app.ready2D)
+        const drawing = page.getByRole("region", { name: "Graph drawing" });
+        if (!clip.forceOnCamera && (await drawing.isVisible()) && !(await app.still(page, drawing)))
+            problems.push("the drawing is still moving as filming starts: settle it in setup (h.app.ready2D)");
         h.events.length = 0;
         h.path.length = 0;
+        // which data's layout runs on camera, for assemble.mjs; again on every page a clip goes to
+        const layout = [];
+        await page.exposeFunction("__layoutLogged", (e) => layout.push(e));
+        await page.addInitScript(watchLayout);
+        await page.evaluate(watchLayout);
         // filmed to a temporary name, renamed only when the encode is done: a killed recorder leaves the old take whole
         const tmpMp4 = join(CLIPS, `${clip.id}.part.mp4`);
         const cap = await screencast(page, join(CLIPS, `${clip.id}.frames`), tmpMp4);
@@ -116,7 +127,9 @@ async function recordReal(clip, origin) {
             capturedFps: +((res.frames.length * 1000) / (res.t1 - res.t0)).toFixed(1),
             // share of the 30 fps slots that got a new frame (the rest repeat the one before)
             slotsFilled: +(res.filled / res.slots).toFixed(3),
-            events: h.events.map((e) => ({ ...e, t: rel(e.t) })),
+            events: [...h.events, ...layout.map((e) => ({ type: "layout", ...e }))]
+                .sort((x, y) => x.t - y.t)
+                .map((e) => ({ ...e, t: rel(e.t) })),
             cursor: h.path.map((p) => ({ ...p, t: rel(p.t) })),
             problems,
         };

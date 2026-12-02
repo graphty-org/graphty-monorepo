@@ -36,7 +36,9 @@ import { FPS, mkdirp, OUT } from "./lib/env.mjs";
 import { bigNameFade, fasterThanFilmed, nameHoldSeconds, numberNames, readingSeconds } from "./lib/chapters.mjs";
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
+import { cutProblems, shownRuns } from "./lib/cut-rules.mjs";
 import { closeLook, png, STAGE } from "./lib/look.mjs";
+import { allClips } from "./lib/clips.mjs";
 import { cutTextProblems } from "./lib/text.mjs";
 
 // parts are near-lossless and quick to make; only the final pass spends time on compression
@@ -59,6 +61,8 @@ function noPlaceholder(what) {
         );
 }
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
+const broken = cutProblems(cut, await allClips());
+if (broken.length) throw new Error(`the cut breaks the clip rules (lib/cut-rules.mjs):\n  ${broken.join("\n  ")}`);
 // every word on screen held to the text rules (lib/text.mjs): a draft may show a bad line, a finished video never
 const wordProblems = cutTextProblems(cut);
 if (wordProblems.length && !DRAFT)
@@ -369,7 +373,7 @@ function controlRuns(events) {
         } else if (moving) {
             cur = { from: e.t, end, box: e.box };
             runs.push(cur);
-        } else if (cur && e.type !== "mark" && e.type !== "window") cur.end = Math.max(cur.end, end);
+        } else if (cur && !["mark", "window", "layout"].includes(e.type)) cur.end = Math.max(cur.end, end);
     }
     return runs;
 }
@@ -579,11 +583,49 @@ async function dropSpans(src, meta, item) {
         ]);
         src = cut;
         const gap = (b - a) * 1000;
+        // a layout entry in the span is kept at the cut: a run that starts there is still on screen after it
         meta.events = (meta.events ?? [])
-            .filter((e) => e.t < a * 1000 || e.t >= b * 1000)
-            .map((e) => (e.t >= b * 1000 ? { ...e, t: e.t - gap } : e));
+            .filter((e) => e.type === "layout" || e.t < a * 1000 || e.t >= b * 1000)
+            .map((e) => {
+                if (e.t >= b * 1000) return { ...e, t: e.t - gap };
+                return e.t >= a * 1000 ? { ...e, t: a * 1000 } : e;
+            });
     }
     return src;
+}
+
+// "<data> <layout>" of each layout run the video has shown so far -> the cut item that showed it
+const shownSoFar = new Map();
+
+/**
+ * The same data never goes through the same layout on camera twice in one video (the owner: "watching
+ * the same data go through the same force layout over and over is annoying"). Measured, not declared:
+ * record.mjs logs graphty-element's layout motion and the data's fingerprint through the take, and
+ * this refuses a part that shows a run the video already showed, however the clip started it (opening
+ * a file, a 2D/3D switch, another layout picked). A take recorded before the log existed is refused
+ * too, except in a --draft.
+ * @param meta - the clip's json (events in the time of the part's take, after drops, speed and ramp)
+ * @param start - where the part starts, s
+ * @param seconds - how long it plays
+ * @param part - the cut's item: built again (an `onBeat` after it changes its length), it is no repeat
+ */
+function onCamera(meta, start, seconds, part) {
+    if (meta.placeholder) return;
+    if (!meta.events?.some((e) => e.type === "layout")) {
+        if (DRAFT) return;
+        throw new Error(
+            `clip ${meta.id}: its take has no layout log (recorded before record.mjs kept one); record it again`,
+        );
+    }
+    for (const run of shownRuns(meta.events, start, seconds)) {
+        const before = shownSoFar.get(run);
+        if (before && before.part !== part)
+            throw new Error(
+                `clip ${meta.id} shows the same data going through the ${run.split(" ")[1]} layout that clip ${before.part.clip} ` +
+                    "already showed: start this part after it settles, or end the earlier one before it runs",
+            );
+        shownSoFar.set(run, { part });
+    }
 }
 
 /**
@@ -595,8 +637,11 @@ async function dropSpans(src, meta, item) {
  * @returns the part: { file, seconds, clip, start }
  */
 async function clipSegment(item, extra = 0) {
+    const part = item; // as the cut gives it, before `at`, speed and ramp rewrite it
     const meta = clipMeta(item.clip);
     if (!meta || meta.placeholder) noPlaceholder(`clip ${item.clip}`);
+    const moving = meta?.problems?.find((p) => p.includes("still moving as filming starts"));
+    if (moving) throw new Error(`clip ${item.clip}: ${moving}; record it again`);
     if (!meta) {
         // what the clip will show, said in its own caption
         const card = item.placeholder
@@ -614,6 +659,7 @@ async function clipSegment(item, extra = 0) {
     const asked = snap(Math.min(item.seconds ?? total - (item.from ?? 0), total));
     const start = snap(Math.max(0, Math.min(item.from ?? total - asked, total - asked)));
     const want = snap(Math.max(1 / FPS, Math.min(asked + extra, total - start)));
+    onCamera(meta, start, want, part);
     if (meta.placeholder) {
         const mp4 = next("mp4");
         await run([...seek(src, start), "-frames:v", String(toFrames(want)), "-an", ...ENC, mp4]);

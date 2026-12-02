@@ -394,19 +394,6 @@ export async function createHuman(page, seed) {
         },
 
         /**
-         * Click a control that opens the browser's file chooser, and choose the file in it, with no
-         * dialog drawn (prefer h.openFile: a file appearing from nowhere is hard to follow).
-         * @param target - the control
-         * @param file - the file's path
-         */
-        async chooseFile(target, file) {
-            const chooser = page.waitForEvent("filechooser");
-            await h.click(target);
-            await (await chooser).setFiles(file);
-            log({ type: "choose-file", file: basename(file) });
-        },
-
-        /**
          * A deliberate pause (a dwell, or a hold on a result).
          * @param ms - how long
          * @returns when it is over

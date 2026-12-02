@@ -9,6 +9,7 @@ let mule;
 
 export default {
     id: "combine-data",
+    forceOnCamera: false, // the added file joins columns onto the drawn graph; nothing is laid out again (lib/cut-rules.mjs)
     // A placeholder while the app cannot join a list of accounts onto the accounts of an edge-list
     // file: Add source > File... now only adds watchlist.csv as a waiting source (no Join screen, no
     // "10 matched"), and the Join editor pairs it only with transfers' edge columns (from, to:

@@ -90,15 +90,6 @@ describe("one path to any control", () => {
     });
 });
 
-/**
- * Graph settings whose per-layer twin is a Style line on purpose, with why it is not a second path. Empty is the aim.
- */
-const LAYER_TWINS: Readonly<Record<string, string>> = {
-    // Graph settings' "Same size at any depth" switches every node to Focus; the Size row's Unit is one layer's own
-    // unit, Graph, Focus or Screen, so Screen has no other home.
-    "node.sizeSpace": "the Size row's Unit offers Screen, which Graph settings does not",
-};
-
 describe("one path to any setting across panels", () => {
     it("no Style line writes what a Graph settings line sets", () => {
         const keys = [
@@ -137,15 +128,9 @@ describe("one path to any setting across panels", () => {
         };
         const found = keys.flatMap((key) =>
             twins(key)
-                .filter((twin) => styleWrites.has(twin) && LAYER_TWINS[key] === undefined)
+                .filter((twin) => styleWrites.has(twin))
                 .map((twin) => `${key}: ${styleWrites.get(twin) ?? twin}`),
         );
         assert.deepEqual(found, []);
-        for (const key of Object.keys(LAYER_TWINS)) {
-            assert.isTrue(
-                twins(key).some((twin) => styleWrites.has(twin)),
-                `${key} is still a Style line, or leaves LAYER_TWINS`,
-            );
-        }
     });
 });

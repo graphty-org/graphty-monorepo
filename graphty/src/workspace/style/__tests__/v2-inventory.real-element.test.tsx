@@ -114,6 +114,8 @@ const OWNER_REMOVED_LABEL_FIELDS: Readonly<Partial<Record<LabelField, string>>> 
 /** Check 1: renderable channels the owner ordered out of the panel, with the ones a file's styles reach. */
 const OWNER_REMOVED_CHANNELS: Readonly<Record<string, string>> = {
     ...OWNER_REMOVED_FILE_STYLES,
+    // The Size row's Unit set node.sizeSpace as Graph settings' Same size at any depth does (#10950).
+    "node.sizeSpace": "#10950",
     // On top is the third of the Order thing's channels (parts.ts), with z-index and draw order.
     "node.onTop": "E420",
 };

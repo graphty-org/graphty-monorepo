@@ -467,7 +467,8 @@ dim anything. Dimming means only this.
 
 Unit writes: border Graph `width` / Screen `screenWidth`; label size Graph `size` / Screen `sizePx` with
 `sizeMode: "screen"` / Letter `letterSize` (each removes the other two and `sizeMode`); label padding Text
-`padding` / Box `boxPadding`; shape size Graph / Pivot / Screen `sizeSpace`.
+`padding` / Box `boxPadding`. A node's size unit (`sizeSpace`) has no Style line: Graph settings' Same size at
+any depth is its one home (#10950).
 
 ## Input rules (owner, 2026-11-23)
 
@@ -847,7 +848,7 @@ follows.
 | Label: Glyph                           | char R14                          | Size, Color | Main: font R13, weight R5b                                                                                                                                                                                                                      |
 | Tooltip, External label                | text source R12                   | Size, Color | 7.3                                                                                                                                                                                                                                             |
 | Record                                 | fields R15r                       | -           | Main: Fields R15 (`shapeTexts`: point, text R12). Table: the label table editor R15, cell picture R7, padding R5, font R13                                                                                                                      |
-| Size                                   | size R5                           | -           | Main: Unit R8f, sizeMode R8f, width \| height, keep ratio R7, depth R5, relativeExtents, planar R7. Fit to label: labelFit R8, padding X \| Y, labelFitSquare R7, labelFitQuantum R5. Fit image: labelFitImage R7, labelFitImagePadding R5      |
+| Size                                   | size R5                           | -           | Main: sizeMode R8f, width \| height, keep ratio R7, depth R5, relativeExtents, planar R7. Fit to label: labelFit R8, padding X \| Y, labelFitSquare R7, labelFitQuantum R5. Fit image: labelFitImage R7, labelFitImagePadding R5                |
 | Shape: Basic shape                     | shape R10                         | -           | No pop-over. Set lines only: shapeRotation R5, cornerRadius R5, exactCornerRadius R7, cornerFraction R5, shapePoints R15, shapeStretchPoints R7, shapeParts R15, inner lines R15, inner line width R5, inner line backing color R1 and width R5 |
 | Shape: Model                           | shape R10, naming the model       | -           | Main: Fallback shape R10, modelTint R9, modelFit R8f, modelCenter R8. Orient: modelSourceUp R9, modelTurn R5, modelDoubleSided R8f. Animation: modelAnimation R9, speed \| offset                                                               |
 | Shape: replace shader                  | shape R10, naming the shader      | -           | Main: ShaderParamRows R16; reach, minSize R5                                                                                                                                                                                                    |

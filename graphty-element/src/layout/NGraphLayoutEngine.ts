@@ -99,6 +99,16 @@ const ngraphLayoutOptionsSchema = defineOptions({
     },
     nodeGap: nodeGapOption,
     nodeGapFront: nodeGapFrontOption,
+    packComponents: {
+        schema: z.boolean().default(false),
+        meta: {
+            label: "Pack Components",
+            description:
+                "Once the layout settles, set each separate piece of the graph (nodes joined to nothing else) in rows, " +
+                "largest first, instead of where the forces left it. Off, pieces drift as far apart as the forces push them",
+            advanced: true,
+        },
+    },
     seed: {
         schema: seedSchema,
         meta: {
@@ -120,6 +130,11 @@ const STALL_COOLING = 0.8;
 
 /** How many extra sweeps a forced stop, or a stop at an overlap standoff, may spend pushing overlapping nodes apart. */
 const MAX_FINAL_SWEEPS = 100;
+
+/** The clear space packed components keep round each other, in spring lengths. */
+const PACK_MARGIN = 1;
+/** How wide a row of packed components runs, against the side of a square that holds them all. */
+const PACK_ROW_WIDTH = 1.3;
 
 /** The mass of a group following its members: small enough that it pushes and pulls nothing. */
 const FOLLOWER_MASS = 1e-9;
@@ -244,6 +259,8 @@ export class NGraphEngine extends LayoutEngine {
     private readonly nodeGap: number | null = null;
     /** Whether `nodeGap` ignores depth: see the option. */
     private readonly nodeGapFront: boolean = false;
+    /** Whether a settled layout sets its connected components in rows: see the option. */
+    private readonly packComponents: boolean = false;
     /** Reused by {@link NGraphEngine.separate}: each body, its radius and whether it may move. */
     private readonly bodies: { x: number; y: number; z?: number }[] = [];
     private radii = new Float64Array(0);
@@ -334,6 +351,7 @@ export class NGraphEngine extends LayoutEngine {
         }
 
         this.nodeGapFront = typedConfig.nodeGapFront === true;
+        this.packComponents = typedConfig.packComponents === true;
 
         this.timeStep = typedConfig.timeStep as number;
         this.ngraphLayout = ngraphCreateLayout(this.ngraph, ngraphConfig);
@@ -402,6 +420,10 @@ export class NGraphEngine extends LayoutEngine {
             }
         }
 
+        if (this._settled && this.packComponents) {
+            this.pack();
+        }
+
         // KEPT DELIBERATELY, even though `LayoutManager` publishes after every step batch as
         // well. This engine is driven directly, with no manager, by
         // `test/layout/layout-positions.test.ts`, which is what pins that a simulation's own
@@ -409,6 +431,87 @@ export class NGraphEngine extends LayoutEngine {
         // testable without a renderer; an engine that never publishes is still correct, which is
         // what the layout extension test pins from the other side.
         this.publishPositions();
+    }
+
+    /**
+     * Set the connected components in rows from the top, largest first (most nodes; the first loaded on a tie), each
+     * row {@link PACK_ROW_WIDTH} times the side of a square holding them all, every component kept as the forces drew
+     * it and {@link PACK_MARGIN} spring lengths clear of its neighbors; the whole keeps the center the forces left it
+     * at. Packed again whenever the layout settles. Packs nothing while any body is pinned or follows a
+     * group, which it would carry away from what holds it.
+     */
+    private pack(): void {
+        const parent = new Map<NodeIdType, NodeIdType>();
+        const root = (id: NodeIdType): NodeIdType => {
+            let at = id;
+            while (parent.get(at) !== at) {
+                at = parent.get(at) as NodeIdType;
+            }
+            parent.set(id, at);
+            return at;
+        };
+        let held = false;
+        this.ngraph.forEachNode((node) => {
+            parent.set(node.id, node.id);
+            held ||= this.ngraphLayout.isNodePinned(node) || this.ngraphLayout.getBody(node.id)?.mass === FOLLOWER_MASS;
+        });
+        if (held || parent.size < 2) {
+            return;
+        }
+        this.ngraph.forEachLink((link) => {
+            parent.set(root(link.fromId), root(link.toId));
+        });
+
+        const pieces = new Map<NodeIdType, Body[]>();
+        for (const id of parent.keys()) {
+            const body = this.ngraphLayout.getBody(id);
+            if (body !== undefined) {
+                const key = root(id);
+                pieces.set(key, [...(pieces.get(key) ?? []), body]);
+            }
+        }
+        if (pieces.size < 2) {
+            return;
+        }
+
+        const margin = PACK_MARGIN * this.ngraphLayout.simulator.settings.springLength;
+        const boxes = [...pieces.values()].map((bodies) => {
+            const xs = bodies.map((b) => b.pos.x);
+            const ys = bodies.map((b) => b.pos.y);
+            const [x, y] = [Math.min(...xs), Math.min(...ys)];
+            return { bodies, x, y, w: Math.max(...xs) - x + margin, h: Math.max(...ys) - y + margin };
+        });
+        // a stable sort, so a tie keeps load order
+        boxes.sort((a, b) => b.bodies.length - a.bodies.length);
+        const all = boxes.flatMap((box) => box.bodies);
+        const center = [
+            all.reduce((t, b) => t + b.pos.x, 0) / all.length,
+            all.reduce((t, b) => t + b.pos.y, 0) / all.length,
+        ];
+        const width = Math.max(
+            PACK_ROW_WIDTH * Math.sqrt(boxes.reduce((t, box) => t + box.w * box.h, 0)),
+            ...boxes.map((box) => box.w),
+        );
+        let [x, y, rowHeight] = [0, 0, 0];
+        const moves = boxes.map((box) => {
+            if (x > 0 && x + box.w > width) {
+                [x, y, rowHeight] = [0, y + rowHeight, 0];
+            }
+            // rows run down the page from the top, y up
+            const move = { box, dx: x - box.x, dy: -y - box.h - box.y };
+            x += box.w;
+            rowHeight = Math.max(rowHeight, box.h);
+            return move;
+        });
+        const [cx, cy] = [
+            moves.reduce((t, m) => t + m.box.bodies.reduce((u, b) => u + b.pos.x + m.dx, 0), 0) / all.length,
+            moves.reduce((t, m) => t + m.box.bodies.reduce((u, b) => u + b.pos.y + m.dy, 0), 0) / all.length,
+        ];
+        for (const { box, dx, dy } of moves) {
+            for (const body of box.bodies) {
+                body.setPosition(body.pos.x + dx + center[0] - cx, body.pos.y + dy + center[1] - cy, body.pos.z);
+            }
+        }
     }
 
     /**

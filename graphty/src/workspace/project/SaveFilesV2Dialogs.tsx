@@ -1007,7 +1007,9 @@ function OpenV2Dialog(): React.JSX.Element {
         setRestore(new Set());
         setFetch(false);
         setBind(false);
-        setApply(false);
+        // A file with no data (a recipe, a starting kit) is opened onto the data open now, so its
+        // recipe runs there unless the reader turns it off; a project's recipe is only kept.
+        setApply(!(openQuestion(store)?.facts.sections ?? []).some((section) => section.section === "data"));
         setFiles({});
         setColumns({});
         // Closed without an answer (another dialog took the slot): the open is canceled.

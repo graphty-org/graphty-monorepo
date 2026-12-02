@@ -9,6 +9,7 @@ import { sha256HexSync } from "@graphty/graph-io";
 
 import { GraphtyError } from "../../errors/GraphtyError";
 import { withAddedDefaults } from "../project/addedSettings";
+import { isLoadedSource, withHeldChoices } from "../sources/listedLoads";
 import { type LoadFacts, readSourcesMember, type SourcesRead } from "../sources/member";
 import { keylessEdgeKeys } from "../sources/rowKeys";
 import type { SourceLoadRecord } from "../sources/types";
@@ -667,77 +668,6 @@ function mappingOf(
     };
 }
 
-/** What a load's entry in the data member's `sources` holds that the sources member does not. */
-const HELD_CHOICES = ["join", "choices", "mapping", "leftOut"] as const;
-
-/**
- * The loads a sources member lists, each with the join, choices and mapping the data member's
- * `sources` holds for the same key, which the sources member does not record.
- * @param listed - The loads the sources member lists.
- * @param held - The data member's `sources`.
- * @returns The loads, with what the data member held for each.
- */
-function withHeldChoices(listed: unknown, held: unknown): unknown {
-    if (!Array.isArray(listed) || !Array.isArray(held)) {
-        return listed;
-    }
-
-    const byKey = new Map(held.filter(isObject).map((each) => [each.key, each]));
-    return listed.map((each: unknown) => {
-        const saved = isObject(each) ? byKey.get(each.key) : undefined;
-        if (saved === undefined) {
-            return each;
-        }
-
-        const kept = HELD_CHOICES.filter((name) => saved[name] !== undefined).map((name): [string, unknown] => [
-            name,
-            saved[name],
-        ]);
-        return { ...(each as JsonObject), ...Object.fromEntries(kept) };
-    });
-}
-
-/**
- * Whether a saved value is shaped like one entry of `data.sources()`: only then are a file's loads
- * listed, as a version 1 open lists them.
- * @param value - The saved value.
- * @returns True when it is.
- */
-function isLoadedSource(value: unknown): boolean {
-    if (!isObject(value) || !Array.isArray(value.tables) || !isObject(value.added)) {
-        return false;
-    }
-
-    const { leftOut, tableRows, join } = value;
-    const edgeOk = (edge: unknown): boolean =>
-        isObject(edge) &&
-        isObject(edge.values) &&
-        (edge.line === undefined || typeof edge.line === "number") &&
-        (edge.missingEnds === undefined ||
-            (Array.isArray(edge.missingEnds) && edge.missingEnds.every((end) => end === "source" || end === "target")));
-    const leftOutOk =
-        leftOut === undefined ||
-        (isObject(leftOut) &&
-            typeof leftOut.rows === "number" &&
-            typeof leftOut.values === "number" &&
-            (leftOut.endColumns === undefined ||
-                (isObject(leftOut.endColumns) &&
-                    typeof leftOut.endColumns.source === "string" &&
-                    typeof leftOut.endColumns.target === "string")) &&
-            (leftOut.edges === undefined ||
-                (Array.isArray(leftOut.edges) && leftOut.edges.every((edge) => edgeOk(edge)))));
-    return (
-        // A joined table's join carries the table it joins again from.
-        (join === undefined ||
-            (isObject(join) && isObject(join.table) && Array.isArray(join.table.rows) && isObject(join.choices))) &&
-        (tableRows === undefined ||
-            (Array.isArray(tableRows) && tableRows.every((rows) => rows === "nodes" || rows === "edges"))) &&
-        typeof value.added.nodes === "number" &&
-        typeof value.added.edges === "number" &&
-        leftOutOk
-    );
-}
-
 /** What a version 1 open reads of a file's loads. */
 interface LoadsRead {
     /** The rows as the open puts them in: a row keeps only the `_source.loads` of loads that can run. */
@@ -793,7 +723,7 @@ function loadsReadOf(
     const source = graph === undefined ? data.source : graph.source;
     const loads =
         isObject(source) && Array.isArray(listed) && listed.every((each) => isLoadedSource(each))
-            ? (listed as JsonObject[])
+            ? (listed as unknown[]).filter(isObject)
             : undefined;
     const provenance = graph === undefined ? data.provenance : graph.provenance;
     const supplied =

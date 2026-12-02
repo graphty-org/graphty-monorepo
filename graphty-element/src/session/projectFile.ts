@@ -72,6 +72,7 @@ import type { RunLiveScope } from "./runs/types";
 import { edgeSpaceOf } from "./scope/spaces";
 import type { CodedFact } from "./shared";
 import { SOURCE_RECORD_MEMBER, sourceLoadsOf, SOURCES_MEMBER_VERSION } from "./sources/ids";
+import { isLoadedSource, withHeldChoices } from "./sources/listedLoads";
 import {
     type LoadFacts,
     readSourcesMember,
@@ -92,7 +93,6 @@ import type {
     DataSourceInput,
     GraphSession,
     LoadDraft,
-    LoadedSource,
     ProjectConfigPatch,
     ProjectSlice,
     SavedView,
@@ -1913,6 +1913,38 @@ function nodeLinkOf(saved: Record<string, unknown>): NodeLink {
 }
 
 /**
+ * A version 1 project file's data, checked before anything is changed: its data member (a file
+ * with none is refused), its sources member, its graph and its session member. A file cannot
+ * approve its own fetches: an older one's saved network policy is ignored, and reported.
+ * @param doc - The read document.
+ * @param problems - Collects the report.
+ * @returns The members and the graph.
+ */
+function projectDataOf(
+    doc: ReadDocument,
+    problems: ProjectProblem[],
+): {
+    data: Record<string, unknown>;
+    member: Record<string, unknown> | undefined;
+    graph: NodeLink;
+    state: Record<string, unknown> | undefined;
+} {
+    const data = doc.members.get("graphty-data")?.[0];
+    const member = doc.members.get(SOURCE_RECORD_MEMBER)?.[0];
+    if (data === undefined) {
+        throw member?.data === "steps" ? stepsOnly() : badDocument({ member: "graphty-data" });
+    }
+
+    const graph = withoutTypes(nodeLinkOf(data), member);
+    const state = doc.members.get("graphty-session")?.[0];
+    if (state?.network !== undefined) {
+        problems.push({ code: "W_NETWORK_POLICY_IGNORED", params: { kind: "graphty-session" } });
+    }
+
+    return { data, member, graph, state };
+}
+
+/**
  * Put a document's embedded models into the session, before anything names them (the assets
  * member applies first, wherever it sits in `members`).
  * @param session - The session.
@@ -2121,9 +2153,6 @@ function withKeptEntries(
     );
 }
 
-/** What a load's entry in the data member's `sources` holds that the sources member does not. */
-const HELD_CHOICES = ["join", "choices", "mapping", "leftOut"] as const;
-
 /**
  * Where the data came from: what a read sources member says, with the join, choices and mapping
  * the data member holds for each load; else the data member's own fields.
@@ -2135,74 +2164,6 @@ function openedLoads(loads: SourcesRead, legacy: Record<string, unknown>): Recor
     return loads.graph === undefined
         ? legacy
         : { ...loads.graph, sources: withHeldChoices(loads.graph.sources, legacy.sources) };
-}
-
-/**
- * The loads a sources member lists, each with the join, choices and mapping the data member's
- * `sources` holds for the same key, which the sources member does not record.
- * @param listed - The loads the sources member lists.
- * @param held - The data member's `sources`.
- * @returns The loads, with what the data member held for each.
- */
-function withHeldChoices(listed: unknown, held: unknown): unknown {
-    if (!Array.isArray(listed) || !Array.isArray(held)) {
-        return listed;
-    }
-
-    const byKey = new Map(held.filter(isObject).map((each) => [each.key, each]));
-    return listed.map((each: unknown) => {
-        const saved = isObject(each) ? byKey.get(each.key) : undefined;
-        if (saved === undefined) {
-            return each;
-        }
-
-        const kept = HELD_CHOICES.filter((name) => saved[name] !== undefined).map((name): [string, unknown] => [
-            name,
-            saved[name],
-        ]);
-        return { ...(each as Record<string, unknown>), ...Object.fromEntries(kept) };
-    });
-}
-
-/**
- * Whether a saved value is shaped like one entry of `data.sources()`.
- * @param value - The saved value.
- * @returns True when it is.
- */
-function isLoadedSource(value: unknown): value is LoadedSource {
-    if (!isObject(value) || !Array.isArray(value.tables) || !isObject(value.added)) {
-        return false;
-    }
-
-    const { leftOut, tableRows, join } = value;
-    return (
-        // A joined table's join carries the table it joins again from.
-        (join === undefined ||
-            (isObject(join) && isObject(join.table) && Array.isArray(join.table.rows) && isObject(join.choices))) &&
-        (tableRows === undefined ||
-            (Array.isArray(tableRows) && tableRows.every((rows) => rows === "nodes" || rows === "edges"))) &&
-        typeof value.added.nodes === "number" &&
-        typeof value.added.edges === "number" &&
-        (leftOut === undefined ||
-            (isObject(leftOut) &&
-                typeof leftOut.rows === "number" &&
-                typeof leftOut.values === "number" &&
-                (leftOut.endColumns === undefined ||
-                    (isObject(leftOut.endColumns) &&
-                        typeof leftOut.endColumns.source === "string" &&
-                        typeof leftOut.endColumns.target === "string")) &&
-                (leftOut.edges === undefined ||
-                    (Array.isArray(leftOut.edges) &&
-                        leftOut.edges.every(
-                            (edge) =>
-                                isObject(edge) &&
-                                isObject(edge.values) &&
-                                (edge.line === undefined || typeof edge.line === "number") &&
-                                (edge.missingEnds === undefined ||
-                                    (Array.isArray(edge.missingEnds) &&
-                                        edge.missingEnds.every((end) => end === "source" || end === "target"))),
-                        )))))
-    );
 }
 
 /** What one open is doing. */
@@ -3695,19 +3656,7 @@ export function projectOf(
         ownWork: boolean,
     ): Promise<void> => {
         refuseUnsaved(isDirty(), discard);
-
-        const data = doc.members.get("graphty-data")?.[0];
-        const member = doc.members.get(SOURCE_RECORD_MEMBER)?.[0];
-        if (data === undefined) {
-            throw member?.data === "steps" ? stepsOnly() : badDocument({ member: "graphty-data" });
-        }
-
-        const graph = withoutTypes(nodeLinkOf(data), member);
-        const state = doc.members.get("graphty-session")?.[0];
-        // A file cannot approve its own fetches: an older one's saved network policy is ignored.
-        if (state?.network !== undefined) {
-            problems.push({ code: "W_NETWORK_POLICY_IGNORED", params: { kind: "graphty-session" } });
-        }
+        const { data, member, graph, state } = projectDataOf(doc, problems);
         // How the project it replaces kept its URLs is not this project's.
         (session.assets as AssetsApiInternal).forgetProjectStorage();
         await restoreAssetsOf(session, doc, problems);
@@ -4062,19 +4011,8 @@ export function projectOf(
         fileName: unknown,
     ): Promise<ProjectOpenReport> => {
         refuseUnsaved(isDirty(), options.discard === true);
-        const data = doc.members.get("graphty-data")?.[0];
-        const member = doc.members.get(SOURCE_RECORD_MEMBER)?.[0];
-        if (data === undefined) {
-            throw member?.data === "steps" ? stepsOnly() : badDocument({ member: "graphty-data" });
-        }
-
-        const graph = withoutTypes(nodeLinkOf(data), member);
-        const state = doc.members.get("graphty-session")?.[0];
         const problems: ProjectProblem[] = [...doc.problems];
-        // A file cannot approve its own fetches: an older one's saved network policy is ignored.
-        if (state?.network !== undefined) {
-            problems.push({ code: "W_NETWORK_POLICY_IGNORED", params: { kind: "graphty-session" } });
-        }
+        const { data, member, graph, state } = projectDataOf(doc, problems);
 
         (session.assets as AssetsApiInternal).forgetProjectStorage();
         projectBoundary(session, "open");

@@ -9,7 +9,11 @@
  * starts differing (a regression) and when one stops (shrink the list). Filter steps, filter
  * conditions, data issues and what the session keeps of the loads beside the graph (each load's
  * key and record, the network loads' records and which wait) are not in the digest, and are
- * compared on their own. Each run's execution token is left out: every session mints its own.
+ * compared on their own. Each run's execution token and duration are left out: every session mints
+ * its own token and the clock decides the duration. `rows` compares the rows alone, positions and
+ * pins among them; `restored` compares the open report's list of restored slices. Not yet in the
+ * corpus: drawn annotations (the migration never reads the session member's `annotations`), and
+ * embedded assets with no style member.
  */
 
 import { readFileSync } from "node:fs";
@@ -140,7 +144,11 @@ async function sessionFiles(): Promise<[string, string][]> {
                 session.sets.create({ kind: "fixed", nodes: ["a", "b"], reading: "induced" }, { name: "Core" });
                 session.notes.add({ text: "b is the hub", targets: [{ node: "b" }] });
                 session.notes.add({ text: "the second link", targets: [{ edge: session.data.edges()[1].id }] });
-                await session.positions.set([{ id: "a", x: 1, y: 2, z: 3 }]);
+                // A pinned node and one only placed.
+                await session.positions.set([
+                    { id: "a", x: 1, y: 2, z: 3 },
+                    { id: "b", x: 5, y: 6, z: 7 },
+                ]);
                 await session.positions.pin(["a"]);
                 await session.selection.apply({ nodes: ["c"], edges: [] });
             }),
@@ -175,6 +183,18 @@ async function sessionFiles(): Promise<[string, string][]> {
             "filter",
             await savedAfter(async (session) => {
                 await session.visibility.set({ kind: "expression", where: "data.dept >= `2`" });
+            }),
+        ],
+        [
+            "value labels",
+            await savedAfter(async (session) => {
+                await session.data.setValueLabel("data.dept", 1, "Research");
+            }),
+        ],
+        [
+            "timed",
+            await savedAfter(async (session) => {
+                await session.time.setField({ nodes: { start: "dept" } });
             }),
         ],
         [
@@ -292,18 +312,48 @@ function corpusOnce(): Promise<[string, string][]> {
 
 /**
  * The slices still opened differently by the migration, per file; see the file comment. Why, today:
- * - `styles` (and so `rows`, which digests the whole state), the run file: the layer the run's
- *   encoding made keeps `kind: "encoding"` in a version 1 open, and comes back `custom` from the
- *   migration. A version 2 layer has no `kind` (spec 4.2 rule 1, "there are no special layers"),
- *   so carrying it needs a decision on the format, not a migration fix.
+ * - `restored`, every file: the open's report names the slices a version 2 open restored, which
+ *   are not the ones a version 1 open names (no `arrangement`, `layout` or `pins`, for one).
+ * - `rows`, the notes file: a node placed but not pinned gets no position. The migration writes
+ *   only pinned nodes to view's `pinned`; the others go to the results layout record, which a
+ *   version 2 open does not place nodes from.
+ * - `valueLabels`, the value labels file: version 1 saves a label's value as text and its open
+ *   reads it back as the column's type (`1`); the migration keeps the text (`"1"`).
+ * - `styles`, the run file: the layer the run's encoding made keeps `kind: "encoding"` in a
+ *   version 1 open, and comes back `custom` from the migration. A version 2 layer has no `kind`
+ *   (spec 4.2 rule 1, "there are no special layers"), so carrying it needs a decision on the
+ *   format, not a migration fix.
  */
 const STILL_DIFFERENT: Readonly<Record<string, string>> = {
-    run: "rows,styles",
+    declarations: "restored",
+    "default-settings 0": "restored",
+    "defaultPalettes 0": "restored",
+    derived: "restored",
+    filter: "restored",
+    "fixed column issue": "restored",
+    "fixed issue": "restored",
+    groups: "restored",
+    "labelLooks 0": "restored",
+    "master-steps": "restored",
+    "master-steps-malformed": "restored",
+    network: "restored",
+    notes: "restored,rows",
+    "palettes 0": "restored",
+    reference: "restored",
+    run: "restored,styles",
+    "shaders 0": "restored",
+    "shaders 1": "restored",
+    steps: "restored",
+    timed: "restored",
+    tours: "restored",
+    "value labels": "restored,valueLabels",
 };
 
 /** What one open left. */
 interface Opened {
     readonly state: ProjectState;
+    /** The slices the open's report says it restored, sorted. */
+    readonly restored: string;
     /** The rows behind the graph. */
     readonly snapshot: GraphSnapshot;
     readonly steps: string;
@@ -332,8 +382,8 @@ async function open(text: string, migrate: boolean): Promise<Opened> {
     const session = sessionWithRuns(V2.features);
     session.network.setPolicy("allow");
     vi.setSystemTime(OPENED_AT);
-    await session.project.open(text, { migrate, fetchSources: true });
-    const opened = openedOf(session);
+    const report = await session.project.open(text, { migrate, fetchSources: true });
+    const opened = { ...openedOf(session), restored: [...report.restored].sort().join(",") };
     session.dispose();
     return opened;
 }
@@ -343,7 +393,7 @@ async function open(text: string, migrate: boolean): Promise<Opened> {
  * @param session - The session.
  * @returns What it holds.
  */
-function openedOf(session: GraphSession): Opened {
+function openedOf(session: GraphSession): Omit<Opened, "restored"> {
     const { state } = dispatcherOf(session);
     const loads = new Set(session.data.sources().map((each) => each.key));
     const issues = session.data
@@ -377,8 +427,13 @@ function differing(a: Opened, b: Opened): string {
     const slices = (Object.keys(left) as (keyof ProjectState)[]).filter(
         (key) => stateDigest({ ...left, [key]: right[key] }) !== base,
     );
-    const rows = stateDigest(left, { snapshot: a.snapshot }) === stateDigest(right, { snapshot: b.snapshot });
-    return [...slices, ...(rows ? [] : ["rows"])].sort().join(",");
+    // The rows alone, the positions and pins among them: one state, each open's snapshot.
+    const rows =
+        stateDigest(left, { snapshot: a.snapshot, arrangement: true }) ===
+        stateDigest(left, { snapshot: b.snapshot, arrangement: true });
+    // The report's list of what came back, which a caller reads.
+    const report = a.restored === b.restored ? [] : ["restored"];
+    return [...slices, ...(rows ? [] : ["rows"]), ...report].sort().join(",");
 }
 
 /**

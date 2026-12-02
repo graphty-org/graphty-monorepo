@@ -105,21 +105,18 @@ export function JoinHead({
                 </Group>
             ) : null}
             <span className="sel-spacer" />
-            <Tooltip label={WORKSPACE_WORDS.cardColorsTip} openDelay={500} multiline w={260}>
-                <div>
-                    <SegmentedControl
-                        aria-label={WORKSPACE_WORDS.preview}
-                        value={colors ? "colors" : "styled"}
-                        data={[
-                            { value: "colors", label: WORKSPACE_WORDS.cardColors },
-                            { value: "styled", label: WORKSPACE_WORDS.styled },
-                        ]}
-                        onChange={(value) => {
-                            onColors(value === "colors");
-                        }}
-                    />
-                </div>
-            </Tooltip>
+            {/* Each option's tooltip (compact-mantine tips every option); Card colors' says what it shows. */}
+            <SegmentedControl
+                aria-label={WORKSPACE_WORDS.preview}
+                value={colors ? "colors" : "styled"}
+                data={[
+                    { value: "colors", label: WORKSPACE_WORDS.cardColors, tooltip: WORKSPACE_WORDS.cardColorsTip },
+                    { value: "styled", label: WORKSPACE_WORDS.styled },
+                ]}
+                onChange={(value) => {
+                    onColors(value === "colors");
+                }}
+            />
             <Tooltip
                 label={<TooltipShortcut label={WORKSPACE_WORDS.sideTip} shortcut={formatKey(SIDE_KEY)} />}
                 openDelay={500}

@@ -1,9 +1,12 @@
 // browser-file-seconds.mjs -- rewrites browser-file-seconds.json, the measured time of each file of the
-// graphty-element-browser-N shards on a CI runner, which test/browser-shards.ts splits those shards by.
+// graphty-element-browser-N and graphty-element-forced-batched-N shards on a CI runner, which
+// test/browser-shards.ts splits those shards by.
 //
-// Give it the logs of the graphty-element-browser-N jobs (CI / Test (graphty-element-browser-1) and so on) of a few
-// full runs, fetched with `gh api repos/graphty-org/graphty-monorepo/actions/jobs/<job id>/logs > <file>`. A file's
-// time, per project, is the median of its runs, so one slow run does not move it.
+// Give it the logs of both families' jobs (CI / Test (graphty-element-browser-1),
+// CI / Test (graphty-element-forced-batched-1) and so on) of a few full runs, fetched with
+// `gh api repos/graphty-org/graphty-monorepo/actions/jobs/<job id>/logs > <file>`; a project left out loses its rows.
+// A file's time, per project, is the median of its runs, so one slow run does not move it (in full run 46775042987
+// one forced-batched runner ran every file about four times slower than the others, #10976).
 //
 //   node graphty-element/test/browser-file-seconds.mjs <log>...
 import console from "node:console";

@@ -2,7 +2,7 @@
 
 This registry names and defines every code-backed built-in a graphty document may name: node
 shapes, arrowheads, line patterns, transitions, the fixed sequences an overflow policy steps
-through, label looks, the closed choices of the style channels, the scales, the camera controllers, the formats a source record names, the column dtypes it
+through, label looks, the closed choices of the style channels and of the project settings, the scales, the camera controllers, the formats a source record names, the column dtypes it
 declares, and the parse options it may carry. A document that names one of these depends on its definition here; the
 specification (README.md, "Versions" rule 5) says that a definition never changes.
 
@@ -250,8 +250,11 @@ label's own values override it.
 
 ## Closed choices
 
-Choices a style channel accepts from a fixed list. Source: `src/config/NodeStyle.ts` and
-`src/config/EdgeStyle.ts`, under the exported name in each heading.
+Every choice a style channel accepts from a fixed list: each channel whose descriptor in
+`src/session/styles/channels.ts` (`CHANNEL_DESCRIPTORS`) lists `values`. Source:
+`src/config/NodeStyle.ts`, `src/config/EdgeStyle.ts` and `src/config/RichTextStyle.ts`, under the
+exported name or the channel in each heading. One table serves every channel that accepts the same
+names.
 
 ### Node border styles (`NodeBorderStyles`)
 
@@ -353,14 +356,430 @@ Choices a style channel accepts from a fixed list. Source: `src/config/NodeStyle
 | `dot`      | The band in `dot` elements.      |
 | `dash-dot` | The band in `dash-dot` elements. |
 
-### Not yet registered
+### Node size spaces (`node.sizeSpace`)
 
-These closed choices are saved by name but have no exported list in graphty-element, so this
-registry cannot check them yet; each needs an exported list before version 2 is locked: image
-`fit`, `autoSize`, `repeat` and `clip`, stripe `direction`, chart `kind`, label `paddingOf`
-(`src/config/NodeStyle.ts`); arrow `side`, gradient `kind`, `bendCurve`, `supportModel`,
-`supportScale` and `route` (`src/config/EdgeStyle.ts`); and `runPlacement`
-(`src/session/configKeys.ts`).
+<!-- registry: nodeSizeSpaces -->
+
+| Name     | Definition                                                                                                                                                                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scene`  | Plain perspective: a nearer node looks bigger and zooming in grows it (drawn when unset; informative).                                                                                                                |
+| `pivot`  | Drawn as if it stood at the depth of the point the camera turns about, so near and far nodes compare as their sizes; zooming still scales it. Only a 3D perspective view with the orbit camera; elsewhere as `scene`. |
+| `screen` | A node of size `s` covers `s / L` of the view's height at any depth and zoom, `L` being the running layout's node screen reference (50 when it gives none).                                                           |
+
+### Node image fits (`node.imageFit`)
+
+<!-- registry: nodeImageFits -->
+
+| Name      | Definition                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------- |
+| `contain` | The whole picture, keeping its proportions, as large as fits in the node's box (drawn when unset; informative). |
+| `cover`   | The picture, keeping its proportions, as small as covers the node's box; what reaches past is cropped.          |
+| `fill`    | The picture stretched to the node's box.                                                                        |
+| `none`    | The picture at the image's `width` and `height`, sized by `autoSize` where one is unset.                        |
+
+### Node image auto sizes (`node.imageAutoSize`)
+
+<!-- registry: nodeImageAutoSizes -->
+
+| Name           | Definition                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `proportional` | With fit `none`, a side left unset follows the other in the picture's proportions (drawn when unset; informative). |
+| `natural`      | With fit `none`, a side left unset is the picture's own pixels times the image's `pixelSize`.                      |
+
+### Node image repeats (`node.imageRepeat`)
+
+<!-- registry: nodeImageRepeats -->
+
+| Name        | Definition                                                 |
+| ----------- | ---------------------------------------------------------- |
+| `no-repeat` | The picture is drawn once (drawn when unset; informative). |
+| `repeat`    | The picture is tiled across and down.                      |
+| `repeat-x`  | The picture is tiled across only.                          |
+| `repeat-y`  | The picture is tiled down only.                            |
+
+### Node image clips (`node.imageClip`)
+
+<!-- registry: nodeImageClips -->
+
+| Name   | Definition                                                                     |
+| ------ | ------------------------------------------------------------------------------ |
+| `node` | The picture is kept inside the node's outline (drawn when unset; informative). |
+| `none` | The picture may reach past the node's outline.                                 |
+
+### Node stripe directions (`node.stripeDirection`)
+
+<!-- registry: nodeStripeDirections -->
+
+| Name    | Definition                                                                  |
+| ------- | --------------------------------------------------------------------------- |
+| `down`  | The bands follow one another top to bottom (drawn when unset; informative). |
+| `right` | The bands follow one another left to right.                                 |
+
+### Node chart kinds (`node.chartKind`)
+
+<!-- registry: nodeChartKinds -->
+
+| Name          | Definition                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `bar`         | One bar per value, side by side, each from 0 (or the nearer end of the range) to its value (drawn when unset; informative).  |
+| `stacked-bar` | One bar of the values piled up.                                                                                              |
+| `line`        | A line through the values, in order.                                                                                         |
+| `box`         | A box and whiskers: the values are the low whisker, the lower quartile, the median, the upper quartile and the high whisker. |
+| `cells`       | A row of colored cells, one per value.                                                                                       |
+
+### Node chart places (`node.chartPlace`)
+
+<!-- registry: nodeChartPlaces -->
+
+| Name      | Definition                                                                                                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `over`    | The chart is drawn over the node's shape (drawn when unset; informative).                                                                                                                                             |
+| `replace` | The chart is drawn in place of the shape: the node's body becomes a rectangle the chart's box in size, at the node's center, which its border, halo and edge ends follow, filled in the node's color under the chart. |
+
+### Node group padding sides (`node.groupPaddingOf`)
+
+<!-- registry: nodeGroupPaddingSides -->
+
+| Name      | Definition                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `width`   | The group's padding ratio multiplies its members' box's width (drawn when unset; informative). |
+| `height`  | It multiplies the box's height.                                                                |
+| `average` | It multiplies the mean of the box's width and height.                                          |
+| `min`     | It multiplies the smaller of the two.                                                          |
+| `max`     | It multiplies the larger of the two.                                                           |
+
+### Node gradient kinds (`node.gradientKind`)
+
+<!-- registry: nodeGradientKinds -->
+
+| Name     | Definition                                                                     |
+| -------- | ------------------------------------------------------------------------------ |
+| `linear` | The node's colors blend along a straight line (drawn when unset; informative). |
+| `radial` | The node's colors blend outward from a middle point.                           |
+
+### Node model tints (`node.modelTint`)
+
+A file writes `false` and `true` as JSON booleans.
+
+<!-- registry: nodeModelTints -->
+
+| Name         | Definition                                                                              |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `false`      | The model keeps its own colors (drawn when unset; informative).                         |
+| `true`       | The model's base color is multiplied by the node color.                                 |
+| `untextured` | Only the parts with no picture and no vertex colors are painted flat in the node color. |
+| `replace`    | The whole model is painted flat in the node color.                                      |
+
+A part the file gives no material takes the node color whatever the tint says.
+
+### Node model faces (`node.modelDoubleSided`)
+
+A file writes `true` and `false` as JSON booleans.
+
+<!-- registry: nodeModelFaces -->
+
+| Name    | Definition                                                                   |
+| ------- | ---------------------------------------------------------------------------- |
+| `file`  | Each material draws the faces its file says (drawn when unset; informative). |
+| `true`  | Both faces of every triangle are drawn.                                      |
+| `false` | Only the front face of every triangle is drawn.                              |
+
+### Label weights (`node.labelWeight` and every other label weight)
+
+<!-- registry: labelWeights -->
+
+| Name     | Definition                                           |
+| -------- | ---------------------------------------------------- |
+| `normal` | CSS font weight 400 (drawn when unset; informative). |
+| `bold`   | CSS font weight 700.                                 |
+| `100`    | CSS font weight 100, thin.                           |
+| `200`    | CSS font weight 200.                                 |
+| `300`    | CSS font weight 300.                                 |
+| `500`    | CSS font weight 500.                                 |
+| `600`    | CSS font weight 600.                                 |
+| `800`    | CSS font weight 800.                                 |
+| `900`    | CSS font weight 900, black.                          |
+
+### Label locations (`node.labelLocation` and every other label location)
+
+<!-- registry: labelLocations -->
+
+| Name                  | Definition                                                                                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `top`                 | Outside its target, above it (drawn when unset; informative).                                                                                       |
+| `top-right`           | Outside its target, past its top right corner.                                                                                                      |
+| `top-left`            | Outside its target, past its top left corner.                                                                                                       |
+| `left`                | Outside its target, to its left.                                                                                                                    |
+| `center`              | On its target's center.                                                                                                                             |
+| `right`               | Outside its target, to its right.                                                                                                                   |
+| `bottom`              | Outside its target, below it.                                                                                                                       |
+| `bottom-left`         | Outside its target, past its bottom left corner.                                                                                                    |
+| `bottom-right`        | Outside its target, past its bottom right corner.                                                                                                   |
+| `inside-top`          | Inside its target, against its top side, as a group's header label.                                                                                 |
+| `inside-bottom`       | Inside its target, against its bottom side.                                                                                                         |
+| `inside-left`         | Inside its target, against its left side.                                                                                                           |
+| `inside-right`        | Inside its target, against its right side.                                                                                                          |
+| `inside-top-left`     | Inside its target, in its top left corner.                                                                                                          |
+| `inside-top-right`    | Inside its target, in its top right corner.                                                                                                         |
+| `inside-bottom-left`  | Inside its target, in its bottom left corner.                                                                                                       |
+| `inside-bottom-right` | Inside its target, in its bottom right corner.                                                                                                      |
+| `automatic`           | Wherever the drawing program chooses; graphty-element draws a node's above it and an edge's where that piece of text sits by default (informative). |
+
+### Label text aligns (`node.labelTextAlign` and every other label text align)
+
+<!-- registry: labelTextAligns -->
+
+| Name     | Definition                                                                     |
+| -------- | ------------------------------------------------------------------------------ |
+| `left`   | Lines of different widths share their left ends.                               |
+| `center` | Lines of different widths share their middles (drawn when unset; informative). |
+| `right`  | Lines of different widths share their right ends.                              |
+
+### Label run aligns (`node.labelRunAlign`, `edge.labelRunAlign`)
+
+<!-- registry: labelRunAligns -->
+
+| Name       | Definition                                                              |
+| ---------- | ----------------------------------------------------------------------- |
+| `baseline` | Runs of different sizes in one line meet at their alphabetic baselines. |
+| `hanging`  | They meet at their hanging baselines.                                   |
+| `middle`   | They meet at their middles.                                             |
+
+### Label line boxes (`node.labelLineBox`, `edge.labelLineBox`)
+
+<!-- registry: labelLineBoxes -->
+
+| Name     | Definition                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| `font`   | One line, before the label's line height multiplies it, is as tall as its font's ascent plus descent. |
+| `size`   | As tall as its font size.                                                                             |
+| `glyphs` | As tall as its letters' ink.                                                                          |
+
+### Label border aligns (`node.labelBorderAlign`, `edge.labelBorderAlign`)
+
+<!-- registry: labelBorderAligns -->
+
+| Name      | Definition                                        |
+| --------- | ------------------------------------------------- |
+| `outside` | The border is drawn wholly past the panel's edge. |
+| `center`  | The border is centered on the panel's edge.       |
+
+### Label border styles (`node.labelBorderStyle`, `edge.labelBorderStyle`)
+
+<!-- registry: labelBorderStyles -->
+
+| Name     | Definition                                               |
+| -------- | -------------------------------------------------------- |
+| `solid`  | One line.                                                |
+| `double` | Two lines, the second one line's width inside the first. |
+
+### Label background shapes (`node.labelBackgroundShape`, `edge.labelBackgroundShape`)
+
+<!-- registry: labelBackgroundShapes -->
+
+| Name        | Definition                                                   |
+| ----------- | ------------------------------------------------------------ |
+| `rectangle` | The panel is a rectangle around the words.                   |
+| `circle`    | The panel is a disc as wide as the rectangle's shorter side. |
+
+### Label measures (`node.labelShiftOf`, `node.labelGapOf` and the edge label's)
+
+<!-- registry: labelMeasures -->
+
+| Name    | Definition                                                                                                                            |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `box`   | The label's whole box, margins and all: what its shifts are fractions of, or what a label outside its target is placed against it by. |
+| `words` | The words alone (their own font box for a gap).                                                                                       |
+
+### Label boxes (`node.labelBox`, `edge.labelBox`)
+
+<!-- registry: labelBoxes -->
+
+| Name            | Definition                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `words`         | The box is sized to its words; one larger than its target is centered on it.                                                       |
+| `words-at-side` | The box is sized to its words and stays against the side its location names even when larger than its target, its far end past it. |
+| `target-width`  | As `words-at-side`, and the box is at least its target's drawn width; the letters keep their size.                                 |
+
+### Label declutter orders (`node.labelDeclutter`)
+
+<!-- registry: labelDeclutterOrders -->
+
+| Name     | Definition                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------ |
+| `degree` | The label is hidden where it overlaps a label kept first, the label of the node of higher degree kept first. |
+| `size`   | As `degree`, the label of the larger node kept first.                                                        |
+
+### Edge color sources (`edge.colorFrom`)
+
+<!-- registry: edgeColorSources -->
+
+| Name     | Definition                                                                                                                                      |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`   | The line is drawn in its own color (drawn when unset; informative).                                                                             |
+| `source` | The line is drawn in the color the style layers painted its source node, kept current; a source no layer colored leaves the line its own color. |
+| `target` | As `source`, with its target node.                                                                                                              |
+
+### Edge gradient kinds (`edge.gradientKind`)
+
+<!-- registry: edgeGradientKinds -->
+
+| Name     | Definition                                                                               |
+| -------- | ---------------------------------------------------------------------------------------- |
+| `linear` | The gradient runs from the source end to the target end (drawn when unset; informative). |
+| `radial` | The gradient runs out from the line's middle to both ends.                               |
+| `none`   | No gradient.                                                                             |
+
+### Edge bend curves (`edge.bendCurve`)
+
+<!-- registry: edgeBendCurves -->
+
+| Name                 | Definition                                                                                                                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `corners`            | A curved line runs straight through each bend with its corner rounded (drawn when unset; informative).                                                                                                    |
+| `midpoints`          | One smooth curve that uses the bends as control points, running from the middle of each segment to the next, pulled toward the bend between them, and leaving each end along its first and last segments. |
+| `midpoints-headroom` | As `midpoints`, with each end that carries an arrowhead keeping its control at least the head's length behind the line's end.                                                                             |
+| `bezier`             | One Bezier curve whose control points are the bends (one bend a quadratic curve, two a cubic), leaving each end toward the bend next to it.                                                               |
+| `arc`                | An arc of the circle through both ends and the one bend, the bend on the arc between them; with another number of bends, drawn as `corners`.                                                              |
+
+### Edge support models (`edge.supportModel`)
+
+<!-- registry: edgeSupportModels -->
+
+| Name          | Definition                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `barnesHut`   | A curved line passes through a support point that every node and every other support point pushes away by `supportRepulsion / d^2`, pulled toward the middle of the nodes by a constant `supportCentralGravity`, and tied to the edge's two nodes by two springs of half `supportSpringLength` and stiffness `supportSpringConstant`. |
+| `forceAtlas2` | As `barnesHut`, pushed by `supportRepulsion / d` and pulled by `supportCentralGravity * d`.                                                                                                                                                                                                                                           |
+
+### Edge support scales (`edge.supportScale`)
+
+<!-- registry: edgeSupportScales -->
+
+| Name      | Definition                                                                                         |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `unit`    | The support's lengths and forces are in `supportUnit`'s units (drawn when unset; informative).     |
+| `drawing` | They are in the drawing's own units, the size at which the forces hold the drawn nodes in balance. |
+
+### Edge routes (`edge.route`)
+
+<!-- registry: edgeRoutes -->
+
+| Name           | Definition                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| `straight`     | A straight line between the two ends.                                                       |
+| `arc`          | A raised arc in the vertical plane through both ends, bowed toward the viewer (-z).         |
+| `great-circle` | Along the great circle about the scene's origin between the two ends, lifted at its middle. |
+
+A self-loop ignores its route.
+
+### Arrow sides (`edge.arrowHeadSide` and every other arrow side)
+
+<!-- registry: arrowSides -->
+
+| Name    | Definition                                                                              |
+| ------- | --------------------------------------------------------------------------------------- |
+| `left`  | Only the half of the cap left of its line, looking along the line toward the cap's tip. |
+| `right` | Only the half right of its line.                                                        |
+
+## Project setting choices
+
+Choices a project setting (`config.set`) accepts from a fixed list. Source:
+`src/session/configKeys.ts` (`CONFIG_KEYS`), under the setting named in each heading.
+
+### Time units (`data.knownFields.nodeTimeUnit`, `data.knownFields.edgeTimeUnit`)
+
+<!-- registry: timeUnits -->
+
+| Name      | Definition                                                                   |
+| --------- | ---------------------------------------------------------------------------- |
+| `ms`      | Numbers in the time column are epoch milliseconds (read when unset or null). |
+| `s`       | Epoch seconds.                                                               |
+| `year`    | Years.                                                                       |
+| `ordinal` | Plain ordered numbers.                                                       |
+
+Text and dates ignore the unit.
+
+### Location roles (`data.knownFields.nodeLocationRole`)
+
+<!-- registry: locationRoles -->
+
+| Name      | Definition                                                              |
+| --------- | ----------------------------------------------------------------------- |
+| `auto`    | Coordinates are read first, then place names (read when unset or null). |
+| `coords`  | Only coordinates are read.                                              |
+| `country` | The location column is read as country names.                           |
+| `region`  | The location column is read as region names.                            |
+| `city`    | The location column is read as city names.                              |
+| `none`    | No location key is read, and no location is found by name or value.     |
+
+### Repeated edge policies (`data.knownFields.repeatedEdges`)
+
+<!-- registry: repeatedEdgePolicies -->
+
+| Name    | Definition                                                                               |
+| ------- | ---------------------------------------------------------------------------------------- |
+| `keep`  | A second edge between the same source and target is kept beside the first (the default). |
+| `error` | It is refused.                                                                           |
+| `first` | Only the first is kept.                                                                  |
+| `last`  | Only the last is kept.                                                                   |
+| `sum`   | They merge into one edge whose weight is their sum.                                      |
+| `min`   | They merge into one edge whose weight is the least.                                      |
+| `max`   | They merge into one edge whose weight is the greatest.                                   |
+
+### Edge weight meanings (`data.knownFields.edgeWeightMeaning`)
+
+<!-- registry: edgeWeightMeanings -->
+
+| Name       | Definition                               |
+| ---------- | ---------------------------------------- |
+| `distance` | A larger weight is farther.              |
+| `strength` | A larger weight is closer.               |
+| `capacity` | The weight is how much the edge carries. |
+
+### Id coercions (`data.knownFields.idCoercion`)
+
+<!-- registry: idCoercions -->
+
+| Name        | Definition                                                                    |
+| ----------- | ----------------------------------------------------------------------------- |
+| `canonical` | A numeric id and the same number written as text name one node (the default). |
+| `keep`      | They name two nodes.                                                          |
+
+### Skybox projections (`background`)
+
+<!-- registry: skyboxProjections -->
+
+| Name   | Definition                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------------- |
+| `dome` | The skybox image wraps the graph, turning with the camera (drawn when unset; informative).                |
+| `flat` | The image is drawn still behind the graph, covering the canvas and cropped to its shape, never stretched. |
+
+### Timeline hidden looks (`timelineHiddenLook`)
+
+<!-- registry: timelineHiddenLooks -->
+
+| Name     | Definition                                                    |
+| -------- | ------------------------------------------------------------- |
+| `hidden` | What lies outside the time window is not drawn (the default). |
+| `ghost`  | It is drawn gray at low opacity.                              |
+
+### Run placements (`runPlacement`)
+
+<!-- registry: runPlacements -->
+
+| Name      | Definition                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beneath` | A finished run's layer lands under the lowest layer somebody wrote that drives the same property, and not at all when such a layer covers every element (the default). |
+| `top`     | It lands on top of the unpinned rows, never held back by a layer somebody wrote.                                                                                       |
+
+### Framing extents (`framing`)
+
+<!-- registry: framingExtents -->
+
+| Name      | Definition                                                   |
+| --------- | ------------------------------------------------------------ |
+| `drawn`   | Each node counts as the box it is drawn in, with its labels. |
+| `centers` | Each node counts as its center alone.                        |
 
 ## Scales
 
@@ -394,12 +813,6 @@ changes what the pose means. Neither built-in writes a `controllers` entry.
 | ------- | --------- | ------------------------------------------------------------------------- |
 | `orbit` | 3         | turns about `target` and moves toward and away from it; reads the 3D pose |
 | `2d`    | 2         | pans, zooms and turns a flat drawing; reads the 2D pose                   |
-
-A `controllers` entry is named by its controller, or by a name this registry reserves:
-
-| Entry | Holds                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `xr`  | where the graph stands in the viewer's room during an immersive session (README.md 4.7 rule 2): `mode` (`vr` or `ar`, REQUIRED), `position` `{ "x", "y", "z" }` in meters in the session's `local-floor` reference space, where the camera's `target` is placed (REQUIRED), `rotation` (radians counterclockwise about +y, default 0) and `scale` (meters per world unit, greater than 0, default 1) |
 
 ## Formats
 

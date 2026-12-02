@@ -41,6 +41,8 @@ const config: KnipConfig = {
                 // The nx cache Worker (deployed by wrangler) and its tests
                 "tools/nx-cache-worker/src/worker.js",
                 "tools/nx-cache-worker/test/*.test.mjs",
+                // The demo video recorder loads every .mjs under clips/ as a clip by path (record.mjs)
+                "tools/demo-video/clips/**/*.mjs",
             ],
             project: ["*.ts", "*.js", "tools/**/*.{ts,js,cjs}"],
             ignoreDependencies: [

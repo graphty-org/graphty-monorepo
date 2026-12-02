@@ -674,20 +674,15 @@ describe("a label entry's size, keys, lists and widths", () => {
     it("the Fixed text box shows what is typed, and adding a label narrows no other field", async () => {
         const { session } = await openWithGraph();
         await screen.findByTestId("style-tab", {});
-        await userEvent.click(
-            page.getByTestId("style-tab").getByRole("button", { name: "Add to node shape", exact: true }),
-        );
-        await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
-        // A line "+" adds waits for a value, with focus in its field once the line is drawn; typed
-        // before that, the keys go to the menu's button and no shape is picked.
-        await waitFor(() => {
-            assert.isNotNull(
-                document.activeElement?.closest('[data-line="node.shape"]'),
-                "focus is in the new Shape line",
-            );
+        // The default look's Everything row already sets a shape, an ordinary line of the row.
+        const shape = await waitFor(() => {
+            const line = document.querySelector<HTMLElement>('[data-line="node.shape"]');
+            assert.isNotNull(line);
+            return within(line).getByRole("combobox");
         });
+        await userEvent.click(shape);
         // A picked value is written and stays.
-        await userEvent.keyboard("Box{Enter}");
+        await userEvent.keyboard("{Control>}a{/Control}Box{Enter}");
         await waitFor(() => {
             assert.isTrue(session.styles.list().some((layer) => layer.set?.["node.shape"] === "box"));
         });

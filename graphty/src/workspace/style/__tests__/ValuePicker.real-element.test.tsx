@@ -46,20 +46,22 @@ async function openEverything(nodes: readonly Record<string, unknown>[]): Promis
 }
 
 /**
- * How many node columns graphty-element refuses for node size.
+ * How many node values the picker lists that graphty-element refuses for node size: the data
+ * columns and the values the element itself answers (the note values, and the record paths under
+ * the source-steps experiment), never the node id.
  * @param session - the session.
  * @returns the count.
  */
 function refusedForSize(session: GraphSession): number {
     return session.data
-        .attributes()
-        .filter((a) => a.kind === "node" && a.origin !== "result")
-        .filter((a) => {
-            const proposal = session.styles.proposeEncoding({
-                column: { kind: "node", name: a.name },
-                channel: "node.size",
-            });
-            return !proposal.ok;
+        .readableValues()
+        .filter((v) => v.on === "node" && v.end === undefined && v.path !== "id" && v.from !== "run")
+        .filter((v) => {
+            const column =
+                v.from === "data"
+                    ? { kind: "node" as const, name: v.path.slice("data.".length) }
+                    : { on: "node" as const, path: v.path };
+            return !session.styles.proposeEncoding({ column, channel: "node.size" }).ok;
         }).length;
 }
 

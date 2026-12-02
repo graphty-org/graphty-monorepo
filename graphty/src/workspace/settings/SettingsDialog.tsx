@@ -143,7 +143,7 @@ function DefaultStyleField(): React.JSX.Element {
 }
 
 /**
- * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Default
+ * General: Your name, Theme (the app's chrome only), Number format, Timeline Hidden layer, Default
  * style, Import styles from files and the map layout's node size rule.
  * @returns The section
  */

@@ -108,7 +108,7 @@
         "src/workspace/style/PicturePopover.tsx": ["busy", "focused", "model", "problem", "url"],
         "src/workspace/style/Section.tsx": ["element", "gallery", "hidden", "waiting"],
         "src/workspace/style/ShaderCodeEditor.tsx": ["extensions", "view"],
-        "src/workspace/style/ShaderGallery.tsx": ["origin", "query", "stop"],
+        "src/workspace/style/ShaderGallery.tsx": ["query", "stop"],
         "src/workspace/style/ShaderParamRows.tsx": ["open", "typed", "typed"],
         "src/workspace/style/ShaderParams.tsx": ["live"],
         "src/workspace/style/ShaderRow.tsx": ["dragging", "open", "open", "why"],

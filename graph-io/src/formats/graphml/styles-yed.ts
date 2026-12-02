@@ -3364,12 +3364,13 @@ const YED_NESTED_GROUP_DARKER = 20;
 /**
  * A put that paints an open group's fill as yEd 3.25 does inside another group: each channel 20 darker
  * (yed-graphml-specimen-groups' #CAECFF inner group is drawn #B6D8EB; graphml-galaxy-lcms-workflow's and
- * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1), its border as stored. Only groups one
- * level down are drawn in the oracles; deeper ones are painted the same.
+ * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1; yEd's GML groups the same:
+ * gml-specimen-groups' #E0E0FF inner group is drawn #CCCCEB, gml-synthetic-coverage's #F5F5F5 one #E1E1E1), its border
+ * as stored. Only groups one level down are drawn in the oracles; deeper ones are painted the same.
  * @param put - where the values go
  * @returns the put
  */
-function nestedGroupPut(put: PutValue): PutValue {
+export function yedNestedGroupPut(put: PutValue): PutValue {
     return (property, value) => {
         const darker =
             property === "fill" && typeof value === "string" && HEX_COLOR.test(value)
@@ -3496,7 +3497,7 @@ export function readYedStyles(snapshot: GraphSnapshot, notes: StyleNotes, budget
     const readNodeRow = (i: number, found: Realizer, put: PutValue, at: SiteOf): void => {
         const box = groups.get(i);
         const real = box === undefined ? found : realizerAt(found, box);
-        readNode(real, box !== undefined && nestedRows.has(i) ? nestedGroupPut(put) : put, at, resources, icons);
+        readNode(real, box !== undefined && nestedRows.has(i) ? yedNestedGroupPut(put) : put, at, resources, icons);
         if (boxOutline(real)) {
             boxOutlined.add(i);
         }

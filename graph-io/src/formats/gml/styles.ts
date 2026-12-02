@@ -97,6 +97,7 @@ import {
     yedDrawnWidth,
     yedFontName,
     yedNearestShape,
+    yedNestedGroupPut,
     yedSpelled,
     yedValue,
 } from "../graphml/styles-yed.js";
@@ -1952,6 +1953,28 @@ function drawnBare(writer: GmlWriter, target: StyleTarget): boolean {
 }
 
 /**
+ * How a node's values are painted: yEd paints an open group inside another group darker than its file's fill
+ * (`yedNestedGroupPut`); every other node, and every node of a file yEd did not write, as read.
+ * @param snapshot - the graph, its nesting in the `parent` node role
+ * @param writer - the writer
+ * @param groups - the open groups' boxes, by node index
+ * @returns the put to read node `i` into
+ */
+function groupPainter(
+    snapshot: GraphSnapshot,
+    writer: GmlWriter,
+    groups: ReadonlyMap<number, YedBox>,
+): (i: number, put: Put) => Put {
+    const parent = snapshot.nodes.byRole("parent");
+    const nested = new Set(
+        writer.tool === "yed"
+            ? [...groups.keys()].filter((row) => parent?.isSet(row) === true && typeof parent.value(row) === "number")
+            : [],
+    );
+    return (i, put) => (nested.has(i) ? yedNestedGroupPut(put) : put);
+}
+
+/**
  * Every element's values, read with a writer's vocabulary.
  * @param snapshot - the graph
  * @param writer - the writer
@@ -1975,6 +1998,8 @@ function readValues(
         }
         // yEd draws an open group round its members, not at the size the file stores
         const groups = target === "node" ? gmlGroupBounds(snapshot) : new Map<number, YedBox>();
+        // yEd paints an open group inside another group darker than its file's fill
+        const paint = groupPainter(snapshot, writer, groups);
         for (let i = 0; i < n; i++) {
             context.budget.spend(target, 1);
             const at: At = (property) => ({ notes, target, property, element: i, budget: context.budget });
@@ -1986,12 +2011,12 @@ function readValues(
                 cellOf(table, "LabelGraphics", i),
                 labelOf(snapshot, writer, target, i),
                 writer,
-                (property, value) => {
+                paint(i, (property, value) => {
                     if (value !== null) {
                         found = true;
                         out.put(i, property, value);
                     }
-                },
+                }),
                 at,
             );
             if (target === "edge" && writer.vocabulary === "graphviz") {

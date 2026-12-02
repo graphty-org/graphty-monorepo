@@ -5,6 +5,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type FindHit, type GraphSession } from "../../session";
+import { findCounters } from "../../src/session/query";
 import { resolveCounters } from "../../src/session/sets/resolve";
 import { lesMiserables } from "../helpers/les-miserables";
 import { rejectionCode } from "./helpers";
@@ -205,6 +206,22 @@ describe("finding without selecting", () => {
 
         assert.strictEqual(found.total, 2);
         assert.strictEqual(resolveCounters.idSetBuilds - builds, 0, "no id set of the whole graph per keystroke");
+        session.dispose();
+    });
+
+    it("keeps its index when only the selection or the hover moved (#10801)", async () => {
+        const session = await cast();
+        // Twice: the first find also works out the filters' masks, which moves the revision once.
+        session.find("valjean");
+        session.find("valjean");
+        const builds = findCounters.indexBuilds;
+
+        await session.selection.apply({ nodes: ["n2"] }, "replace", { cause: "user" });
+        session.selection.hover("n3");
+        const found = session.find("valjean");
+
+        assert.strictEqual(found.total, 2);
+        assert.strictEqual(findCounters.indexBuilds - builds, 0, "no rebuild of the whole index per keystroke");
         session.dispose();
     });
 

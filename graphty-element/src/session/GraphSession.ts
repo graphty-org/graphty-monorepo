@@ -4755,7 +4755,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const paths = pathDirectoryOf(data, runs, sourceStepsOn);
     query = createQueryEngine({
         snapshot,
-        revision: () => inputs.tick.value,
+        // The input tick less the pointer's moves: the find index reads data and run values only,
+        // so a hover or a selection between two keystrokes no longer rebuilds it (#10801: at 100k
+        // nodes each rebuild took a Find keystroke past 300 ms).
+        revision: () => inputs.tick.value - pointerTicks,
         elements,
         answers: (path, target) => paths.answers(path, target),
         // Every readable value but the id (read once, as "id") and the node values read at an

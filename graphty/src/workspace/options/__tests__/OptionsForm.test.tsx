@@ -279,6 +279,28 @@ describe("the options form", () => {
             assert.deepEqual(changes, [["tint", "#00AA00"]]);
         });
 
+        it("draws a long number short, keeps it exact until the reader edits it, and takes what is typed", async () => {
+            // Two columns' aspect ratio is 4/3 (issue #10999): its box read 1.3333333333333333.
+            const changes = await renderOwn([
+                { name: "aspectRatio", plainName: "Aspect ratio", type: "number", default: 4 / 3 },
+                { name: "spread", plainName: "Spread", type: "number", default: 2 / 3, min: 0, max: 1 },
+            ]);
+            const ratio = screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Aspect ratio(,|$)/ });
+            const spread = screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Spread(,|$)/ });
+            assert.strictEqual(ratio.value, "1.333");
+            assert.strictEqual(spread.value, "0.6667");
+
+            // Entering and leaving a box, or pressing Enter in it, changes nothing.
+            await userEvent.click(page.getByRole("spinbutton", { name: /^Aspect ratio(,|$)/ }));
+            await userEvent.keyboard("{Enter}{Tab}");
+            assert.deepEqual(changes, []);
+
+            await userEvent.tripleClick(page.getByRole("spinbutton", { name: /^Aspect ratio(,|$)/ }));
+            await userEvent.keyboard("1.5{Enter}");
+            assert.deepEqual(changes, [["aspectRatio", 1.5]]);
+            assert.strictEqual(ratio.value, "1.5");
+        });
+
         it("draws a text option with its default as the hint, and a cleared box as unset", async () => {
             const changes = await renderOwn([{ name: "prefix", plainName: "Prefix", type: "string", default: "n" }]);
             const box = screen.getByRole<HTMLInputElement>("textbox", { name: "Prefix" });
@@ -386,14 +408,11 @@ describe("the options form", () => {
                 ],
                 { rows: [["height", "width"]] },
             );
-            const names = [...document.querySelectorAll(".ws-option-name")].map((n) => n.textContent);
-            assert.sameMembers(names, ["Height", "Width", "Gap"]);
-            assert.strictEqual(names.indexOf("Width"), names.indexOf("Height") + 1, "Width right after Height");
-            const line = (name: string): Element | null | undefined =>
-                screen.getByRole("spinbutton", { name: new RegExp(`^${name}(,|$)`) }).closest(".ws-option-row")
-                    ?.parentElement;
-            assert.strictEqual(line("Height"), line("Width"), "one row holds both");
-            assert.notStrictEqual(line("Gap"), line("Height"));
+            const box = (name: string): DOMRect =>
+                screen.getByRole("spinbutton", { name: new RegExp(`^${name}(,|$)`) }).getBoundingClientRect();
+            assert.strictEqual(box("Height").top, box("Width").top, "one line holds both");
+            assert.isBelow(box("Height").left, box("Width").left, "Width right after Height");
+            assert.isBelow(box("Gap").bottom, box("Height").top, "Gap on a line of its own, before the row");
         });
     });
 

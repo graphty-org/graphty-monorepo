@@ -100,8 +100,27 @@ async function fields(): Promise<Within> {
     // Exact, so "Data place" (the region) does not also match.
     await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
     const place = await screen.findByRole("region", { name: "Data place" });
-    const sections = place.querySelector<HTMLElement>(".dp-source-sections");
-    return within(sections ?? within(place).getByRole("group", { name: "Attributes" }));
+    // The place draws a load's sections after the frame that shows the load (`afterFrame`): with a
+    // graph in, read them once drawn, not the empty Attributes section shown before.
+    const loaded = [...document.querySelectorAll<ElementUnderTest>("graphty-element")].some(
+        (element) => (element.session?.data.statistics().nodeCount ?? 0) > 0,
+    );
+    return loaded ? loadedSections(place) : within(within(place).getByRole("group", { name: "Attributes" }));
+}
+
+/**
+ * The open Data place's sections for the loaded sources, read once drawn.
+ * @param place - the Data place.
+ * @returns queries inside them.
+ */
+async function loadedSections(place: HTMLElement): Promise<Within> {
+    return within(
+        await waitFor(() => {
+            const found = place.querySelector<HTMLElement>(".dp-source-sections");
+            assert.exists(found?.querySelector("[data-source]"), "the loaded source's entry");
+            return found;
+        }),
+    );
 }
 
 /**
@@ -233,8 +252,10 @@ describe("Data > Fields as a + list on the real element", () => {
             userEvent.click(page.elementLocator(samples).getByRole("button", { name: /^OpenFlights airline routes/ })),
         );
         assert.equal(element.session.data.statistics().nodeCount, 3214);
-        // The load is a section of its own on the Sources tab.
-        const section = await fields();
+        // The load is a section of its own on the Sources tab, shown in the Data place already open,
+        // with no click: a click now would wait behind every frame of the airline's 36,906 edges
+        // laying out, about twenty frames of up to 2 s each on a software GPU (issue #10839).
+        const section = await loadedSections(await screen.findByRole("region", { name: "Data place" }));
         await waitFor(() => {
             assert.includeMembers(entries(section, "nodes"), ["label", "latitude", "longitude"]);
             assert.include(entries(section, "edges"), "weight");
@@ -612,6 +633,9 @@ describe("Data > Fields' settings rows on the real element", () => {
         await choose(section, "Edge time end", "until");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "year", unit: "year", end: "until" } });
+            // The entry redraws after the frame that shows the end (`afterFrame`): None is picked once
+            // the box shows until, or it would pick what the box already shows.
+            assert.equal(shown(section, "Edge time end"), "until");
         });
         await choose(section, "Edge time end", "None");
         await waitFor(() => {

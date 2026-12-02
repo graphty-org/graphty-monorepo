@@ -111,6 +111,23 @@ const EDGE_LABEL_LOCATION: AttachPosition = "center";
 /** How far an edge's own label sits from the middle of the line when its block does not say. */
 const EDGE_LABEL_OFFSET = 0;
 
+/**
+ * Whether an end placed last frame is where it is now, to a thousandth: Babylon's `equalsWithEpsilon` read inline. The
+ * update pass asks it twice of every edge on every frame, and through the vector's accessors and `WithinEpsilon` it
+ * was a fifth of placing 100,000 edges after a layout switch on the "objects" path (issue #10638).
+ * @param last - Where the end was placed, or null when it never was.
+ * @param now - Where it is now.
+ * @returns False for an end never placed.
+ */
+function within(last: Readonly<Vector3> | null, now: Readonly<Vector3>): boolean {
+    return (
+        last !== null &&
+        Math.abs(last.x - now.x) <= 0.001 &&
+        Math.abs(last.y - now.y) <= 0.001 &&
+        Math.abs(last.z - now.z) <= 0.001
+    );
+}
+
 /** The pair `Edge.drawnEnds` fills for the edge being placed, so placing an edge allocates none. */
 const DRAWN_ENDS: EdgePosition = { src: { x: 0, y: 0, z: 0 }, dst: { x: 0, y: 0, z: 0 } };
 
@@ -2088,8 +2105,8 @@ export class Edge {
         const srcPos = rows ? this.endPosition("source") : this.srcNode.drawnPosition;
         const dstPos = rows ? this.endPosition("target") : this.dstNode.drawnPosition;
 
-        const srcMoved = !(this._lastSrcPos?.equalsWithEpsilon(srcPos, 0.001) ?? false);
-        const dstMoved = !(this._lastDstPos?.equalsWithEpsilon(dstPos, 0.001) ?? false);
+        const srcMoved = !within(this._lastSrcPos, srcPos);
+        const dstMoved = !within(this._lastDstPos, dstPos);
         // An edge added beside this one, or taken away, fans this one out or back in.
         const { edgeVersion } = this.context.getDataManager();
 
@@ -2734,12 +2751,21 @@ export class Edge {
             return;
         }
 
+        const drawnBefore = this.drawnStyle;
         this.meshKey = meshKey;
         this.drawnStyle = style;
 
         // Invalidate position cache to force edge redraw with new style
         this._lastSrcPos = null;
         this._lastDstPos = null;
+
+        // The same look, its batch gone with the mesh cache (a 2D/3D switch): the line takes a slot
+        // in the batch the cache now hands out, and nothing else is built again. With no text to
+        // place against the new caps and the same look, the content has nothing to change.
+        if (meshDisposed && sameGeometry && this.moveLine(style, drawnBefore)) {
+            return;
+        }
+
         // PHASE 5: Dispose pattern lines or solid lines appropriately
         this.releaseLine();
 
@@ -2780,6 +2806,72 @@ export class Edge {
         // Every mesh above is new, so whatever the visibility mask said about this edge has to be
         // said again -- otherwise a restyle silently puts a filtered-out edge back on screen.
         this.applyRenderState();
+    }
+
+    /**
+     * Move a plain straight line whose batch the mesh cache disposed (a 2D/3D switch clears it) to
+     * the batch the cache builds for the same look now, build its end caps again and show or park it
+     * as the edge is drawn or hidden: what the full
+     * rebuild in {@link Edge.paintFrom} does for such a line, without releasing slots of a batch that
+     * is gone or reading the style's route, outline, gradient and strands again (issue #10226). At
+     * 10,000 nodes the switch rebuilt 20,000 lines in full before its first frame.
+     * @param style - The look, the one the line was drawn in.
+     * @param drawnBefore - The look the edge was drawn in before this paint.
+     * @returns True when the line was moved; false, having changed nothing, when it must be rebuilt.
+     */
+    private moveLine(style: EdgeStyleConfig, drawnBefore: EdgeStyleConfig | null): boolean {
+        const old = this.lineBatch;
+        const width = style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH;
+        if (
+            old?.mesh.isDisposed() !== true ||
+            this.lineSlots.length !== 1 ||
+            this.lineIsCurve ||
+            width <= 0 ||
+            flavorOf(style) !== "plain" ||
+            this.effectRuns.size > 0 ||
+            !this.drawsPlainLine()
+        ) {
+            return false;
+        }
+
+        // The caps first, as the full rebuild makes them: the first cap builds the caps' batch and the
+        // first line the lines' batch, and the order they are built in is the order they are drawn in,
+        // so a line moved before its caps blended over them otherwise. If the line cannot move after
+        // all, the full rebuild makes the caps again.
+        for (const cap of [this.arrowCap, this.arrowTailCap]) {
+            if (cap && !cap.isDisposed()) {
+                cap.dispose();
+            }
+        }
+
+        this.arrowCap = this.createEndCap(style, "arrowHead");
+        this.arrowTailCap = this.createEndCap(style, "arrowTail");
+
+        const next = EdgeMesh.lineBatch(
+            this.context.getMeshCache(),
+            { styleId: this.meshKey, width, color: style.line?.color ?? "#FFFFFF" },
+            style,
+            this.context.getScene(),
+            false,
+            true,
+        );
+        // a curve takes its slot when it is first placed (`createLine`, `takeLineSlot`)
+        if (next === null || (next.drawsCurves && EdgeMesh.pullsCurve(style, this.isLoop, this.route))) {
+            return false;
+        }
+
+        this.lineBatch = next;
+        this.lineSlots = [next.acquire(this)];
+        this.mesh = next.mesh;
+        this.colorLine(style);
+        this.lineStatic = null;
+        // With no text to place against the new caps and the same look, the content has nothing to change.
+        if (this.label !== null || this.xlabelLabel !== null || !sameStyle(style, drawnBefore)) {
+            this.syncContent(style, true);
+        }
+
+        this.applyRenderState();
+        return true;
     }
 
     /**

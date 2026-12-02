@@ -7,8 +7,16 @@
  * 50,000 nodes made full-size textures faster than the sweep shrank them: 5.7 GB of them, until the GPU ran out of
  * memory and the WebGL context was lost.
  *
- * Counted, on both render paths: the uploads of each label's texture, and the most texture bytes the labels held at
- * once, from the style call to the stable frame. Read from the scene: each label's uploaded texture against the
+ * Labels made with the graph, before the camera has framed it, waited for that framing (issue #10552): fitted from the
+ * camera's starting place, 50,000 labels came out at 117 texels each, filled the label atlas, uploaded 4 GB of textures
+ * of their own beside it, and the first frame lost the WebGL context.
+ *
+ * Those still owed once the framing is done are uploaded together, in the frame after it: spread over the sweep's frames, the
+ * labels uploaded last had no texture while the rest were drawn, and the picture settled a whole walk of the sweep
+ * later (on SwiftShader, an 868-label file took ten seconds longer and missed its 30 s wait).
+ *
+ * Counted, on both render paths: the uploads of each label's texture, the frames they fell in, and the most texture
+ * bytes the labels held at once, from the style call to the stable frame. Read from the scene: each label's uploaded texture against the
  * pixels its plane covers, and the two paths' pictures against each other.
  */
 
@@ -16,7 +24,9 @@ import { Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { setMinimumWorkPerFrame } from "../../src/managers/minimumWork";
 import { LabelTexture } from "../../src/meshes/LabelTexture";
+import { TEXTURE_FIT_CHECKS_PER_FRAME } from "../../src/meshes/labelTextureFit";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
 import { type CanvasFrame, pixelsOverBar, readCanvas } from "../helpers/whole-canvas";
 
@@ -28,6 +38,8 @@ interface Uploads {
     count: Map<LabelTexture, number>;
     live: Map<LabelTexture, number>;
     peak: number;
+    /** The engine frames during which a label texture was uploaded. */
+    frames: Set<number>;
 }
 
 const { update, dispose } = LabelTexture.prototype;
@@ -43,7 +55,7 @@ afterEach(() => {
  * @returns The running counts.
  */
 function countUploads(): Uploads {
-    const uploads: Uploads = { count: new Map(), live: new Map(), peak: 0 };
+    const uploads: Uploads = { count: new Map(), live: new Map(), peak: 0, frames: new Set() };
     const total = (): number => [...uploads.live.values()].reduce((sum, bytes) => sum + bytes, 0);
     LabelTexture.prototype.update = function (this: LabelTexture, ...args: Parameters<LabelTexture["update"]>) {
         update.apply(this, args);
@@ -51,6 +63,10 @@ function countUploads(): Uploads {
         uploads.count.set(this, (uploads.count.get(this) ?? 0) + 1);
         uploads.live.set(this, uploaded ? uploaded.width * uploaded.height * 4 : 0);
         uploads.peak = Math.max(uploads.peak, total());
+        const engine = this.getScene()?.getEngine();
+        if (engine) {
+            uploads.frames.add(engine.frameId);
+        }
     };
     LabelTexture.prototype.dispose = function (this: LabelTexture) {
         uploads.live.delete(this);
@@ -59,14 +75,24 @@ function countUploads(): Uploads {
     return uploads;
 }
 
+/** The labels' style layer. */
+const LABELS = {
+    name: "labels",
+    target: "node",
+    selector: { match: "everything" },
+    set: { "node.label": "XRCC2", "node.labelStyle": { location: "center" } },
+} as const;
+
 /**
  * Label every node of a grid on one render path.
  * @param path - The render path.
+ * @param withLoad - Label the nodes as they are added, before the camera frames them, rather than once drawn.
  * @returns What was uploaded, how many labels are fitted to their pixels on screen, the bytes they hold, and the
  * picture.
  */
 async function labelGrid(
     path: "objects" | "batched",
+    withLoad = false,
 ): Promise<{ uploads: Uploads; fitted: number; bytes: number; frame: CanvasFrame }> {
     renderPathDefault.value = path;
     const container = document.createElement("div");
@@ -77,6 +103,10 @@ async function labelGrid(
     try {
         await graph.init();
         assert.strictEqual(graph.renderPath, path);
+        const early = withLoad ? countUploads() : null;
+        if (withLoad) {
+            await graph.getSession().styles.add(LABELS);
+        }
         await graph.addNodes(
             Array.from({ length: COUNT }, (_, at) => ({
                 id: `n${String(at)}`,
@@ -87,14 +117,11 @@ async function labelGrid(
         await operationQueueOf(graph).waitForCompletion();
         await graph.waitForStableFrame();
 
-        const uploads = countUploads();
-        await graph.getSession().styles.add({
-            name: "labels",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.label": "XRCC2", "node.labelStyle": { location: "center" } },
-        });
-        await graph.waitForStableFrame();
+        const uploads = early ?? countUploads();
+        if (!withLoad) {
+            await graph.getSession().styles.add(LABELS);
+            await graph.waitForStableFrame();
+        }
 
         const { scene } = graph;
         const engine = scene.getEngine();
@@ -130,10 +157,13 @@ async function labelGrid(
 }
 
 describe("a new label's texture", () => {
-    it("is uploaded once, at the pixels it covers on screen, on both render paths", async () => {
+    it.each([
+        ["added to a graph on screen", false],
+        ["made with the graph, before the camera frames it", true],
+    ])("is uploaded once, at the pixels it covers on screen, on both render paths: %s", async (_, withLoad) => {
         const frames: CanvasFrame[] = [];
         for (const path of ["objects", "batched"] as const) {
-            const { uploads, fitted, bytes, frame } = await labelGrid(path);
+            const { uploads, fitted, bytes, frame } = await labelGrid(path, withLoad);
             frames.push(frame);
             assert.strictEqual(fitted, COUNT, `${path}: every label is uploaded at about the pixels it covers`);
             assert.strictEqual(uploads.count.size, COUNT, `${path}: one texture per label`);
@@ -141,9 +171,77 @@ describe("a new label's texture", () => {
             assert.strictEqual(again, 0, `${path}: labels whose texture was uploaded more than once`);
             // Never more at once than the fitted textures the picture ends with.
             assert.isAtMost(uploads.peak, bytes, `${path}: the most label texture bytes held at once`);
+            if (withLoad) {
+                // At the sweep's own pace a walk of COUNT labels takes three frames; the labels still owed once the
+                // framing is done are uploaded together in the frame after it.
+                assert.isBelow(
+                    uploads.frames.size,
+                    Math.ceil(COUNT / TEXTURE_FIT_CHECKS_PER_FRAME),
+                    `${path}: frames the labels made with the graph were uploaded in`,
+                );
+            }
         }
 
         const [objects, batched] = frames;
         assert.strictEqual(pixelsOverBar(objects, batched), 0, "the two paths draw the same labels");
+    });
+});
+
+describe("a label made while a force layout runs", () => {
+    it("is uploaded within a few frames of being made, after the camera has framed the graph once", async () => {
+        const container = document.createElement("div");
+        container.style.width = "640px";
+        container.style.height = "480px";
+        document.body.appendChild(container);
+        // At full speed: the minimum-work mode paints 4 nodes a frame, so the labels of 3,000 nodes are made
+        // thousands of frames in, after the layout has settled, and none is made while it runs.
+        setMinimumWorkPerFrame(false);
+        const graph = new Graph(container);
+        try {
+            await graph.init();
+            await graph.addNodes(Array.from({ length: COUNT * 5 }, (_, at) => ({ id: `n${String(at)}` })));
+            await graph.addEdges(
+                Array.from({ length: COUNT * 5 - 1 }, (_, at) => ({
+                    src: `n${String(at + 1)}`,
+                    dst: `n${String(at >> 1)}`,
+                })),
+            );
+            await graph.setLayout("ngraph", { seed: 3 });
+            await operationQueueOf(graph).waitForCompletion();
+
+            // Auto-framing follows the layout until it settles; the labels arrive while it moves.
+            const uploads = countUploads();
+            let frame = 0;
+            let firstMade = -1;
+            let runningAtFirst = false;
+            const textures = (): LabelTexture[] =>
+                graph
+                    .getNodes()
+                    .map((node) => (node.label as unknown as { texture: unknown } | undefined)?.texture)
+                    .filter((texture): texture is LabelTexture => texture instanceof LabelTexture);
+            const allUploaded = new Promise<number>((resolve) => {
+                const watch = graph.scene.onAfterRenderObservable.add(() => {
+                    frame++;
+                    const all = textures();
+                    if (all.length > 0 && firstMade < 0) {
+                        firstMade = frame;
+                        runningAtFirst = graph.getLayoutManager().layoutEngine?.isSettled !== true;
+                    }
+                    if (all.length === COUNT * 5 && all.every((texture) => uploads.count.has(texture))) {
+                        graph.scene.onAfterRenderObservable.remove(watch);
+                        resolve(frame);
+                    }
+                });
+            });
+            await graph.getSession().styles.add(LABELS);
+            const done = await allUploaded;
+
+            assert.isTrue(runningAtFirst, "the labels were made while the layout ran");
+            // At the sweep's pace, 256 a frame while the camera follows the layout, 3,000 labels took 9 frames.
+            assert.isAtMost(done - firstMade, 2, "frames from the first label made to every label uploaded");
+        } finally {
+            graph.dispose();
+            container.remove();
+        }
     });
 });

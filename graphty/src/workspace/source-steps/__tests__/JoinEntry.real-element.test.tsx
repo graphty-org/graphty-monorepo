@@ -258,7 +258,10 @@ describe("the doors into the join workspace (source-steps)", () => {
         const [undo] = screen.getAllByRole("button", { name: "Undo" });
         assert.isNull(undo.closest("[inert]"), "the notice offers Undo, reachable as soon as it shows (issue #10279)");
         assert.isNull(screen.queryByText("Joined"), "the notice names the removal, not a join (issue #10217)");
-        assert.isNull(within(place).queryByRole("grid", { name: "Joins" }), "and its line went with it");
+        // The place redraws after the frame that shows the removal (`afterFrame`).
+        await waitFor(() => {
+            assert.isNull(within(place).queryByRole("grid", { name: "Joins" }), "and its line went with it");
+        });
         await within(place).findByRole("listitem", { name: "entries.csv" });
         assert.deepStrictEqual(
             session.data.staged().map((each) => each.name),

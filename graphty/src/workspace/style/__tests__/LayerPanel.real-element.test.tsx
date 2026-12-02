@@ -189,6 +189,11 @@ describe("the layer panel", () => {
             assert.strictEqual(session.styles.get(made.id)?.name, "name contains Co");
         });
         await session.styles.update(made.id, { name: "My people" });
+        // The panel redraws after the frame that shows the new name (`afterFrame`): type once the
+        // layer's row is named by it, so the typing writes to the layer as it now is.
+        await within(screen.getByRole("tree", { name: "Style layers" })).findByRole("treeitem", {
+            name: /^My people, /,
+        });
         await userEvent.type(
             page.elementLocator(region).getByRole("combobox", { name: "name: text to match", exact: true }),
             "s",

@@ -38,7 +38,7 @@ import { fontFamilies, noteLabelFont } from "./labelFonts";
 import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelScreenFit";
 import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
 import { LabelTexture } from "./LabelTexture";
-import { fitTexturesToScreen } from "./labelTextureFit";
+import { fitTexturesToScreen, noteUploadOwed } from "./labelTextureFit";
 import { labelBoxOf } from "./NodeShapeGeometry";
 import { drawablePicture } from "./pictureSize";
 import { type ContentArea as PointerContentArea, type PointerDirection, PointerRenderer } from "./PointerRenderer";
@@ -68,6 +68,18 @@ const DEFAULT_LAYER_MASK = 0x0fffffff;
 
 /** The Babylon rendering group a label drawn on top uses: after every other, depth cleared. */
 export const ON_TOP_RENDERING_GROUP = 2;
+
+/** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
+const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
+
+/**
+ * A scene's label planes, every one made and not yet disposed, pickable or not.
+ * @param scene - The scene.
+ * @returns The planes, or undefined when the scene has made none.
+ */
+export function labelPlanesOf(scene: Scene): ReadonlySet<Mesh> | undefined {
+    return labelPlanes.get(scene);
+}
 
 /** The line height a label is drawn at when its style names none. */
 const DEFAULT_LINE_HEIGHT = 1.2;
@@ -625,6 +637,12 @@ export class RichTextLabel {
     /** Set while the label is made: its texture is drawn but not uploaded until its size on screen is known. */
     private uploadHeld = false;
 
+    /**
+     * Set when the label was made while the camera was still to frame the graph: its texture is drawn and not yet
+     * uploaded, and the texture sweep uploads it at its size once it is on screen (issue #10552).
+     */
+    private uploadOwed = false;
+
     /** Whether the scene's label atlas draws the label, its plane drawing nothing; see {@link drawInAtlas}. */
     private inAtlas = false;
 
@@ -669,7 +687,8 @@ export class RichTextLabel {
             perEm = this.screenFontPx(camera) * scale;
         }
 
-        if (this.uploadAt(texture, perEm)) {
+        if (this.uploadAt(texture, perEm) || this.uploadOwed) {
+            this.uploadOwed = false;
             uploadPremultiplied(texture);
         }
     }
@@ -816,6 +835,7 @@ export class RichTextLabel {
             smartOverflow: false,
             maxNumber: 999,
             overflowSuffix: "+",
+            overflowMode: "abbreviate",
             closeButton: false,
             _badgeType: undefined,
             _smartSizing: undefined,
@@ -999,7 +1019,14 @@ export class RichTextLabel {
                 if (this.mesh && camera) {
                     // `visibility`, not `isVisible` or `setEnabled`: those are the declutter's and the
                     // visibility mask's switches, and a label hidden for its size is neither.
-                    this.mesh.visibility = this.tooSmall(camera) ? 0 : 1;
+                    const visibility = this.tooSmall(camera) ? 0 : 1;
+                    const shows = visibility === 1 && this.mesh.visibility === 0;
+                    this.mesh.visibility = visibility;
+                    // The texture sweep ran before this in the frame and skipped the label as hidden: fit it
+                    // now, or it is drawn at the zoom it was last fitted for until the camera moves (#10737).
+                    if (shows) {
+                        this.fitTextureToScreen(camera);
+                    }
                 }
             });
         }
@@ -1460,15 +1487,20 @@ export class RichTextLabel {
     public fitTextureToScreen(camera: Camera): boolean {
         const { mesh, texture } = this;
         const shown = mesh?.isEnabled() === true && mesh.isVisible && mesh.visibility > 0;
-        if (!(texture instanceof LabelTexture) || !shown) {
+        if (!(texture instanceof LabelTexture)) {
             return false;
         }
 
-        const target = this.screenFit(camera, texture);
-        if (target === undefined || target === this.screenTexelsPerEm) {
+        const target = shown ? this.screenFit(camera, texture) : undefined;
+        if (target === undefined) {
+            return this.payOwedUpload();
+        }
+
+        if (target === this.screenTexelsPerEm && !this.uploadOwed) {
             return false;
         }
 
+        this.uploadOwed = false;
         this.screenTexelsPerEm = target;
         this.uploadAt(texture, this.screenTexelsPerEm);
         uploadPremultiplied(texture);
@@ -1485,8 +1517,7 @@ export class RichTextLabel {
      */
     private screenFit(camera: Camera, texture: LabelTexture): number | null | undefined {
         const { mesh } = this;
-        const fittable = this.options.autoSize && this.captureScale === 1 && !capturing.has(this.scene);
-        if (!fittable || !mesh) {
+        if (!this.screenFittable() || !mesh) {
             return undefined;
         }
 
@@ -1506,6 +1537,30 @@ export class RichTextLabel {
     }
 
     /**
+     * Give a label still owed its first upload that upload, once the camera has framed the graph, when the sweep
+     * cannot fit it: it is hidden, or has no plane in front of the camera. Babylon's scene is ready only when every
+     * mesh's texture is, hidden ones included, so a label left owed kept the picture from ever being final.
+     * @returns True when it was uploaded.
+     */
+    private payOwedUpload(): boolean {
+        if (!this.uploadOwed || (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true) {
+            return false;
+        }
+
+        this.uploadOwed = false;
+        this.firstUpload();
+        return true;
+    }
+
+    /**
+     * Whether the label's texture is sized to its words on screen: it sizes itself, and is not drawn for a capture.
+     * @returns True when the texture sweep fits it.
+     */
+    private screenFittable(): boolean {
+        return this.options.autoSize && this.captureScale === 1 && !capturing.has(this.scene);
+    }
+
+    /**
      * Upload a new label's texture for the first time, at its size on screen when it has a plane where the camera
      * sees it (issue #10018).
      *
@@ -1522,6 +1577,24 @@ export class RichTextLabel {
 
         // Undefined, not null, in a scene that never had a camera.
         const camera = this.scene.activeCamera;
+        // While the camera is still to frame the graph, the size a label covers now says nothing about the size it
+        // will be drawn at: from the camera's starting place, 50,000 labels fitted at 117 texels each filled the label
+        // atlas, uploaded 4 GB of textures of their own beside it, and the first frame lost the WebGL context. Left for
+        // the texture sweep, each is uploaded once, at its size from the camera that draws it.
+        if (
+            texture instanceof LabelTexture &&
+            camera &&
+            this.screenFittable() &&
+            (this.scene.metadata as GraphSceneMetadata | null)?.framingOwed?.() === true
+        ) {
+            this.uploadOwed = true;
+            noteUploadOwed(this.scene);
+            // Its drawing is painted again when it is uploaded: held until then, 100,000 drawings of a load took
+            // about 7 GB beside everything else, and the page crashed before the first frame (issue #10552).
+            texture.release();
+            return;
+        }
+
         if (texture instanceof LabelTexture && camera) {
             const fit = this.screenFit(camera, texture);
             if (fit !== undefined) {
@@ -1700,8 +1773,8 @@ export class RichTextLabel {
     /**
      * Draw the label from the scene's label atlas, in one draw with every other such label, when its
      * texture is shrunk for its size on screen and nothing about it needs a material of its own: it
-     * is not animated or depth-faded, not drawn on top, and faces the camera (issue #10230). Any
-     * other label draws its own plane, as before.
+     * is not animated or depth-faded, not drawn on top, faces the camera (issue #10230) and its
+     * plane is switched on (issue #10689). Any other label draws its own plane, as before.
      * @param texture - The label's texture.
      * @param shown - What the texture would upload.
      * @returns True when the atlas took the upload.
@@ -1710,6 +1783,7 @@ export class RichTextLabel {
         const { mesh, options } = this;
         const drawable =
             mesh !== null &&
+            mesh.isEnabled() &&
             texture === this.texture &&
             texture.shrunk &&
             texture.samplingMode === Texture.BILINEAR_SAMPLINGMODE &&
@@ -1829,7 +1903,10 @@ export class RichTextLabel {
             : texture.getContext()) as unknown as CanvasRenderingContext2D;
         const { width, height } = texture.getSize();
         this.paint(ctx, width, height);
-        if (!this.uploadHeld) {
+        // A label owed its first upload gets it, at its size, from the texture sweep, which paints it again then.
+        if (this.uploadOwed && texture instanceof LabelTexture) {
+            texture.release();
+        } else if (!this.uploadHeld) {
             uploadPremultiplied(this.texture);
         }
     }
@@ -2497,6 +2574,15 @@ export class RichTextLabel {
         );
 
         this.mesh.material = this.material;
+        const plane = this.mesh;
+        let planes = labelPlanes.get(this.scene);
+        if (planes === undefined) {
+            planes = new Set();
+            labelPlanes.set(this.scene, planes);
+        }
+
+        planes.add(plane);
+        plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
         // stops a click as it always has: a click on it reaches no node behind it. A node's own
@@ -2504,6 +2590,16 @@ export class RichTextLabel {
         if (this.options.closeButton) {
             this.unmarkClose = markCloseLabel(this.mesh, () => this.closeBounds);
         }
+
+        // A plane switched off (its node hidden) is drawn nowhere, so the atlas lets it go, as it never takes one that
+        // starts switched off; switched on again, the label is uploaded again, to the atlas or its own texture (#10689).
+        this.mesh.onEnabledStateChangedObservable.add((enabled) => {
+            if (!enabled) {
+                this.leaveAtlas();
+            } else if (this.texture instanceof LabelTexture && this.texture.shrunk && !this.uploadHeld) {
+                uploadPremultiplied(this.texture);
+            }
+        });
 
         this.mesh.billboardMode = this.billboard();
         // Turned in its own plane, which faces the camera: clockwise on screen is a negative turn about z.
@@ -2999,7 +3095,12 @@ export class RichTextLabel {
      */
     public setText(text: string): void {
         this.options.text = this.options.smartOverflow
-            ? BadgeStyleManager.overflowText(text, this.options.maxNumber, this.options.overflowSuffix)
+            ? BadgeStyleManager.overflowText(
+                  text,
+                  this.options.maxNumber,
+                  this.options.overflowSuffix,
+                  this.options.overflowMode,
+              )
             : text;
 
         this._parseRichText();

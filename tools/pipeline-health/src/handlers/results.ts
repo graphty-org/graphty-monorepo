@@ -165,7 +165,8 @@ function mayHave(body: Record<string, unknown>, fields: Record<string, "string" 
 }
 
 function ownId(id: unknown, who: ResultsWho): string {
-    const prefix = `${String(who.claims.run_id)}.${String(who.claims.run_attempt)}.`;
+    // a local token (ingest.ts, /v1/local/results/) writes only under `local.`, as the Worker's ownId
+    const prefix = who.kind === "local" ? "local." : `${String(who.claims.run_id)}.${String(who.claims.run_attempt)}.`;
     if (typeof id !== "string" || !id.startsWith(prefix)) {
         refuse(403, `the id must start with ${prefix}`);
     }
@@ -1005,6 +1006,18 @@ const runOrder = (runId: number, attempt: number): string => `${pad(runId)}.${pa
 const storyOf = (c: { project: unknown; story: unknown; mode: unknown }): string =>
     h16(`${String(c.project)}\u0000${String(c.story)}\u0000${String(c.mode)}`);
 
+// A story's first changed, new or unseeded render since its last unchanged one, under its newest capture's baselines
+// tree (tools/full-run.mjs's pick rule), kept on each write as the Worker's migration 0014 trigger keeps it.
+// ponytail: arrival order, as the Worker: a late re-run of an older slice, and renders under a tree the story had
+// before its last tree change, no longer count; recompute from the RS#CAP history if that ever matters.
+function firstUnapproved(c: { status: unknown; sha: unknown; baselinesTree: unknown }, prev?: Item): unknown {
+    if (c.status === "unchanged") {
+        return null;
+    }
+    const kept = prev?.baselinesTree === c.baselinesTree ? prev?.firstUnapproved : null;
+    return kept ?? (QUEUE_STATUSES.has(c.status as string) ? c.sha : null);
+}
+
 async function recordStoryCaptures(
     b: Record<string, unknown>,
     who: ResultsWho,
@@ -1064,7 +1077,11 @@ async function recordStoryCaptures(
                 { pk: RS.captures, sk: `${storyOf(c)}#${order}`, ...c, ttl },
                 { notExists: true },
             );
-            await db.put({ pk: RS.newestCaptures, sk: storyOf(c), ...c }, newer);
+            const prev = await db.get({ pk: RS.newestCaptures, sk: storyOf(c) });
+            await db.put(
+                { pk: RS.newestCaptures, sk: storyOf(c), ...c, firstUnapproved: firstUnapproved(c, prev) },
+                newer,
+            );
             return fresh;
         }),
     );
@@ -1646,38 +1663,19 @@ const byStory = (a: Item, b: Item): number =>
     String(a.story).localeCompare(String(b.story)) ||
     String(a.mode).localeCompare(String(b.mode));
 
-// A story's first unapproved render since its last unchanged one, under its newest capture's baselines tree.
-function firstUnapproved(newest: Item, history: Item[]): string {
-    const runs = new Map(history.map((c) => [c.order as string, c]));
-    runs.set(newest.order as string, newest);
-    const same = [...runs.values()]
-        .filter((c) => c.baselinesTree === newest.baselinesTree)
-        .toSorted((a, b) => String(a.order).localeCompare(String(b.order)));
-    const clear = same.findLastIndex((c) => c.status === "unchanged");
-    const first = same.slice(clear + 1).find((c) => QUEUE_STATUSES.has(c.status as string));
-    return (first?.sha as string | undefined) ?? (newest.sha as string);
-}
-
 /**
  * GET /v1/story-captures: each story's newest capture, a summary, when the owner was last notified, and each slice
- * unit's newest capture.
+ * unit's newest capture. One item per story and per unit: each story's first unapproved render is kept on write.
  * @param _q - the query string (unused)
  * @param db - the store
- * @param now - the current time, in ms
  * @returns captures, summary, notified and units
  */
-async function getStoryCaptures(_q: URLSearchParams, db: Store, now: number): Promise<Record<string, unknown>> {
-    const [newest, history, units, notified] = await Promise.all([
+async function getStoryCaptures(_q: URLSearchParams, db: Store): Promise<Record<string, unknown>> {
+    const [newest, units, notified] = await Promise.all([
         db.query(RS.newestCaptures),
-        db.query(RS.captures),
         db.query(RS.units),
         db.query(RS.notified),
     ]);
-    const kept = new Map<string, Item[]>();
-    for (const c of history.filter((h) => isLive(h, now))) {
-        const story = c.sk.split("#")[0];
-        kept.set(story, [...(kept.get(story) ?? []), c]);
-    }
     const captures = newest.toSorted(byStory);
     const statuses: Record<string, number> = {};
     for (const c of captures) {
@@ -1703,7 +1701,7 @@ async function getStoryCaptures(_q: URLSearchParams, db: Store, now: number): Pr
             baselineHash: c.baselineHash ?? null,
             at: c.at,
             ...(QUEUE_STATUSES.has(c.status as string) && {
-                firstUnapprovedSha: firstUnapproved(c, kept.get(c.sk) ?? []),
+                firstUnapprovedSha: (c.firstUnapproved as string | null | undefined) ?? c.sha,
             }),
         })),
         summary: {

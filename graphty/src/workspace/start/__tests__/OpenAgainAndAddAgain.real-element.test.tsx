@@ -3,16 +3,18 @@
  * before its project's first write opens the project again as it was opened (a dataset, a
  * generated graph), and lands on the start screen when the catalog no longer has it; the same
  * file opened again in its project replaces it at once, and another file with the same columns
- * offers to replace it; Paste with nothing on the clipboard says so.
+ * offers to replace it; Paste with nothing on the clipboard, or a clipboard the browser will not
+ * read, says so, and pasting text that is not a graph leaves the app working.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { afterEach, assert, beforeEach, describe, it } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
+import { HOSTILE } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { forgetAutosave } from "../../../test/reload";
 import { render, screen, waitFor } from "../../../test/test-utils";
@@ -61,6 +63,40 @@ async function openedSession(
     )?.session;
     assert.isDefined(session);
     return session;
+}
+
+/**
+ * Waits for the app to answer what it was handed (a notice, the join screen or an opened
+ * project), then checks it still answers input: the Main menu opens and closes, or, when the
+ * input was refused from the empty app, the start page is back and opens a good file.
+ * @param store - the workspace store.
+ * @param fromEmpty - the app was empty, so an opened project also answers it.
+ */
+async function assertAnsweredAndResponsive(store: WorkspaceStore, fromEmpty = false): Promise<void> {
+    if (fromEmpty) {
+        // The open settles first: a project shows while the file is read, and goes if it is refused.
+        await waitFor(() => {
+            assert.isNotNull(store.get().opened, "the open started");
+        });
+        await store.get().opened?.catch(() => undefined);
+    }
+    await waitFor(() => {
+        const { notice, joining, project } = store.get();
+        assert.isTrue(notice !== null || joining !== null || (fromEmpty && project !== null), "the input was answered");
+    });
+    if (store.get().project === null) {
+        // Refused from the empty app: back on the start page, which still opens a good file.
+        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.click(page.getByRole("button", { name: /^Open a file/ })));
+        assert.isAtLeast(session.data.statistics().nodeCount, 3, "a good file opens after the refusal");
+        return;
+    }
+    await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+    await screen.findByRole("menu");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+        assert.isNull(screen.queryByRole("menu"));
+    });
 }
 
 beforeEach(async () => {
@@ -146,4 +182,87 @@ describe("Paste", () => {
         });
         assert.equal(session.data.sources().length, 1, "nothing was added");
     });
+
+    it("says so when the browser refuses to read the clipboard (a dismissed Paste prompt)", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        const read = vi
+            .spyOn(navigator.clipboard, "readText")
+            .mockRejectedValue(new DOMException("Read permission denied.", "NotAllowedError"));
+        try {
+            await userEvent.keyboard("{Control>}v{/Control}");
+            await waitFor(() => {
+                assert.equal(store.get().notice?.message, "Clipboard not readable");
+            });
+        } finally {
+            read.mockRestore();
+        }
+        assert.equal(session.data.sources().length, 1, "nothing was added");
+    });
+
+    // The owner's case (2026-11-23): people opened by its address, then the buildings copied, as
+    // its address or as its rows, and pasted by mistake where a network was meant to be loaded.
+    for (const kind of ["address", "rows"] as const) {
+        it(`keeps the app working after pasting the buildings' ${kind} over people opened by address`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await navigator.clipboard.writeText(new URL("/prototype-data/door-entry/people.csv", location.href).href);
+            const session = await openBy(store, () => userEvent.keyboard("{Control>}v{/Control}"));
+            assert.equal(session.data.statistics().nodeCount, 24, "people opened");
+            const buildings = new URL("/prototype-data/door-entry/buildings.csv", location.href).href;
+            await navigator.clipboard.writeText(kind === "address" ? buildings : await (await fetch(buildings)).text());
+            await userEvent.keyboard("{Control>}v{/Control}");
+            await assertAnsweredAndResponsive(store);
+            assert.equal(session.data.statistics().nodeCount, 24, "people are still there");
+        });
+    }
+
+    for (const [kind, text] of HOSTILE) {
+        it(`keeps the app working after pasting ${kind}`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+            const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+            await navigator.clipboard.writeText(text);
+            await userEvent.keyboard("{Control>}v{/Control}");
+            await assertAnsweredAndResponsive(store);
+            assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+        });
+    }
+
+    it("keeps the app working after pasting an address that serves no data", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        await navigator.clipboard.writeText(new URL("/no-such-table.csv", location.href).href);
+        await userEvent.keyboard("{Control>}v{/Control}");
+        await assertAnsweredAndResponsive(store);
+        assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+    });
+});
+
+describe("Open... with a file that is not a graph", () => {
+    for (const [kind, text] of HOSTILE) {
+        it(`answers ${kind} opened from the empty app, and the app keeps working`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("broken.csv", "text/csv", text);
+            await userEvent.keyboard("{Control>}o{/Control}");
+            await assertAnsweredAndResponsive(store, true);
+        });
+
+        it(`answers ${kind} opened over a graph, and the graph stays`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+            const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+            await commands.chooseNextFile("broken.csv", "text/csv", text);
+            await userEvent.keyboard("{Control>}o{/Control}");
+            await assertAnsweredAndResponsive(store);
+            assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+        });
+    }
 });

@@ -121,7 +121,7 @@ async function addCondition(u, column) {
         return;
     }
     const value = ws.getByRole("button", { name: "Value", exact: true });
-    await ((await value.isVisible()) ? value : ws.getByRole("button", { name: "Keep", exact: true })).click();
+    await ((await value.isVisible()) ? value : ws.getByRole("button", { name: "Condition", exact: true })).click();
     await u.page.getByRole("combobox", { name: "Find attributes, results" }).waitFor();
     await u.type(column);
     await u.key("Enter");

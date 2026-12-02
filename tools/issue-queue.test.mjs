@@ -1,12 +1,25 @@
 // Tests of tools/issue-queue.mjs on GraphQL answers shaped like GitHub's (the fields its queries ask for).
 // Run: node tools/issue-queue.test.mjs
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { claimsCommand, fetchLabeled, heldBy, heldEntry, main, namedIssues, sweepClaims } from "./issue-queue.mjs";
+import {
+    claimsCommand,
+    fetchLabeled,
+    heldBy,
+    heldEntry,
+    machineFacts,
+    main,
+    namedIssues,
+    sweepClaims,
+} from "./issue-queue.mjs";
+import { isolateGit } from "./isolated-git-env.mjs";
+
+isolateGit();
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const user = (login) => ({ __typename: "User", login });
@@ -581,6 +594,36 @@ describe("sweepClaims", () => {
         assert.equal(judge(issue, facts({ transcriptAt: (s, b) => (b === "fix/1-a" ? NOW - 5 * MIN : 0) })).live, true);
         assert.equal(judge(issue, facts({ openPrBranches: new Set(["fix/1-a"]) })).why, "open pull request");
         assert.equal(judge(issue, facts({ worktreeChangedAt: () => NOW - 10 * MIN })).live, true);
+    });
+
+    it("keeps a claim whose worktree has uncommitted edits newer than the claim, releases a clean idle one", () => {
+        const at = NOW - 89 * MIN;
+        const issue = claimed(1, [marker(1, takenBody("round", "fix/1-a"), at)]);
+        const dirty = (t) => facts({ worktreeDirtyAt: (wt) => (wt === ".worktrees/w7" ? t : 0) });
+        const c = judge(issue, dirty(at + 30 * MIN));
+        assert.equal(c.live, true);
+        assert.equal(c.why, "uncommitted edits since the claim");
+        assert.equal(judge(issue, dirty(at - MIN)).action, "release"); // edits older than the claim are not its work
+        assert.equal(judge(issue).action, "release");
+    });
+
+    it("reads one unstaged edit and an untracked file as uncommitted edits in a real worktree", () => {
+        const dir = mkdtempSync(join(tmpdir(), "claims-dirty-"));
+        const run = (...args) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+        run("init", "-q");
+        writeFileSync(join(dir, "a.ts"), "1\n");
+        run("add", "a.ts");
+        run("commit", "-qm", "init");
+        const f = machineFacts(dir, new Set());
+        assert.equal(f.worktreeDirtyAt("."), 0);
+        // one unstaged edit: `git status --porcelain` printed ` M a.ts`, whose leading space trim() removed
+        writeFileSync(join(dir, "a.ts"), "2\n");
+        const edited = statSync(join(dir, "a.ts")).mtimeMs;
+        assert.equal(f.worktreeDirtyAt("."), edited);
+        assert.ok(f.worktreeChangedAt(".") >= edited);
+        writeFileSync(join(dir, "b.ts"), "new\n");
+        assert.equal(f.worktreeDirtyAt("."), Math.max(edited, statSync(join(dir, "b.ts")).mtimeMs));
+        assert.equal(f.worktreeDirtyAt("missing"), 0);
     });
 
     it("keeps another live session's claim for 24 h of branch activity, never the round's own", () => {

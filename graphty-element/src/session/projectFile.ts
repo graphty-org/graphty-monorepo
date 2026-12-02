@@ -857,15 +857,17 @@ function badDocument(details: Readonly<Record<string, unknown>> = {}): GraphtyEr
  * @returns The settings as a patch.
  */
 function configOf(session: GraphSession): ProjectConfigPatch {
-    const { data, runAlgorithmsOnLoad, background, selectionStyle, pinnedStyle, layoutBehavior } = session.config;
+    const { data, runAlgorithmsOnLoad, background, selectionStyle, pinnedStyle, hoveredStyle, layoutBehavior } =
+        session.config;
     // Through JSON text, so the settings hold only what the saved file can: no undefined values,
-    // so an unset `pinnedStyle` is left out.
+    // so an unset `pinnedStyle` or `hoveredStyle` is left out.
     const text = JSON.stringify({
         data: { algorithms: data.algorithms, directed: data.directed, knownFields: data.knownFields },
         runAlgorithmsOnLoad,
         background,
         selectionStyle,
         pinnedStyle,
+        hoveredStyle,
         layoutBehavior,
     });
     return JSON.parse(text) as ProjectConfigPatch;

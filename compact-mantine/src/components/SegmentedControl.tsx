@@ -1,8 +1,47 @@
-import { SegmentedControl as MantineSegmentedControl, useInputWrapperContext } from "@mantine/core";
+import {
+    SegmentedControl as MantineSegmentedControl,
+    type SegmentedControlItem as MantineSegmentedControlItem,
+    Tooltip,
+    useInputWrapperContext,
+} from "@mantine/core";
 import React from "react";
 
 /**
- * Mantine's SegmentedControl, named by the `Input.Wrapper` around it.
+ * One option of a {@link SegmentedControl}: Mantine's option, with the words its hover tooltip shows.
+ */
+export interface SegmentedControlItem extends MantineSegmentedControlItem {
+    /**
+     * The option's hover tooltip (figma-spec 5.2, "Tooltip per option"). A word option shows its
+     * word when this is not given; an option drawn as an icon must name itself here.
+     */
+    tooltip?: React.ReactNode;
+}
+
+/**
+ * Puts an option's label inside a hover tooltip.
+ * @param item - an option, as a string or an object.
+ * @returns the option for Mantine, its label inside a hover tooltip when it has words to show.
+ */
+function tipped(item: string | SegmentedControlItem): MantineSegmentedControlItem {
+    const { tooltip, ...option } = typeof item === "string" ? { value: item, label: item } : item;
+    const tip = tooltip ?? (typeof option.label === "string" ? option.label : undefined);
+    if (tip === undefined) {
+        return option;
+    }
+    return {
+        ...option,
+        label: (
+            <Tooltip label={tip}>
+                <span className="cm-sc-tip">{option.label}</span>
+            </Tooltip>
+        ),
+    };
+}
+
+/**
+ * Mantine's SegmentedControl, named by the `Input.Wrapper` around it, with a hover tooltip on every
+ * option (figma-spec 5.2): a word option shows its word, and an option drawn as an icon shows its
+ * `tooltip`.
  *
  * `Input.Wrapper` names its child with `<label for={id}>`, and only a control
  * that reads the wrapper's context takes that id. Mantine's SegmentedControl
@@ -19,6 +58,7 @@ import React from "react";
  * `aria-label`, so give the control one in that case.
  * @param props - Mantine's SegmentedControl props, and its name
  * @param props.label - The control's name, for a `FieldRow` caption and its accessible name
+ * @param props.data - The options, each with the words its hover tooltip shows
  * @returns The segmented control
  * @example
  * ```tsx
@@ -29,8 +69,11 @@ import React from "react";
  */
 export function SegmentedControl({
     label,
+    data,
     ...props
-}: React.ComponentProps<typeof MantineSegmentedControl> & {
+}: Omit<React.ComponentProps<typeof MantineSegmentedControl>, "data"> & {
+    /** The options: each a word, or an object whose `tooltip` names an option drawn as an icon. */
+    data: readonly (string | SegmentedControlItem)[];
     /**
      * The control's name: its accessible name outside an `Input.Wrapper`, and the caption a
      * `FieldRow` draws for it while labels are shown, as it does for a `PanelField`.
@@ -45,6 +88,7 @@ export function SegmentedControl({
             aria-describedby={wrapper?.describedBy}
             {...(label === undefined || wrapper?.labelId !== undefined ? {} : { "aria-label": label })}
             {...props}
+            data={data.map((item) => tipped(item))}
         />
     );
 }

@@ -525,6 +525,7 @@ export const LABEL_FIELD_HOMES: Readonly<Record<keyof LabelStyle, Home>> = {
     maxNumber: BADGE,
     icon: BADGE,
     overflowSuffix: BADGE,
+    overflowMode: BADGE,
     letterSize: NOT_PLACED,
     wrapWidth: NOT_PLACED,
     wrapTrailingSpace: NOT_PLACED,

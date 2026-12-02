@@ -196,6 +196,29 @@ describe("the style tree on the real element", () => {
         });
     });
 
+    it("draws a row's eye only while the row is hovered, as Figma does (owner, 2026-11-27)", async () => {
+        await openTree();
+        // The pointer rests on the toolbar, away from every row.
+        await userEvent.hover(page.getByRole("toolbar", { name: "Canvas tools", exact: true }));
+        const eye = async (name: string): Promise<HTMLElement> =>
+            within(await row(name)).getByRole("button", { name: `Hide ${name}` });
+        const shown = (button: HTMLElement): number => Number(getComputedStyle(button).opacity);
+        const degreeEye = await eye("Degree");
+        const keyEye = await eye("Key people");
+        await waitFor(() => {
+            assert.equal(shown(degreeEye), 0, "no eye on a row at rest");
+            assert.equal(shown(keyEye), 0, "no eye on a row at rest");
+        });
+
+        await userEvent.hover(
+            page.getByRole("tree", { name: "Style layers", exact: true }).getByRole("treeitem", { name: /^Degree, / }),
+        );
+        await waitFor(() => {
+            assert.equal(shown(degreeEye), 1, "the hovered row shows its eye");
+        });
+        assert.equal(shown(keyEye), 0, "the other row keeps its eye hidden");
+    });
+
     it("keeps focus on the row's lock when it is clicked, never on the page", async () => {
         const { session, key } = await openTree();
         const keyRow = await row("Key people");

@@ -103,11 +103,19 @@ const OWNER_REMOVED_FILE_STYLES: Readonly<Record<string, string>> = {
     "node.groupMinWidthBiasLeft": "E420, E422",
     "node.groupMinHeightBiasTop": "E420, E422",
     "node.groupIncludeLabels": "E420, E422",
+    // A label's own Declutter hid overlapping labels as Graph settings' Hide overlaps does: "make sure we aren't
+    // duplicating settings across multiple panels" (owner, 2026-11-27, #10950).
+    "node.labelDeclutter": "#10950",
 };
+
+/** Check 2: label style fields the owner ordered out of the panel, for the same reasons. */
+const OWNER_REMOVED_LABEL_FIELDS: Readonly<Partial<Record<LabelField, string>>> = { declutter: "#10950" };
 
 /** Check 1: renderable channels the owner ordered out of the panel, with the ones a file's styles reach. */
 const OWNER_REMOVED_CHANNELS: Readonly<Record<string, string>> = {
     ...OWNER_REMOVED_FILE_STYLES,
+    // The Size row's Unit set node.sizeSpace as Graph settings' Same size at any depth does (#10950).
+    "node.sizeSpace": "#10950",
     // On top is the third of the Order thing's channels (parts.ts), with z-index and draw order.
     "node.onTop": "E420",
 };
@@ -391,13 +399,17 @@ describe("Style panel v2's style inventory", () => {
             "every label style field graphty-element lists, it describes",
         );
         // Every field has a line, and every field with its own channel varies by data through it.
+        const kept = LABEL_STYLE_FIELDS.filter((field) => OWNER_REMOVED_LABEL_FIELDS[field] === undefined);
+        for (const field of Object.keys(OWNER_REMOVED_LABEL_FIELDS)) {
+            assert.isFalse(LABEL_COVERED.has(field as LabelField), `${field} is out of the panel`);
+        }
         assert.deepEqual(
-            LABEL_STYLE_FIELDS.filter((field) => !LABEL_COVERED.has(field)),
+            kept.filter((field) => !LABEL_COVERED.has(field)),
             [],
             "every label field has a line",
         );
         const missing = TEXT_KINDS.flatMap(({ side, style }) =>
-            LABEL_STYLE_FIELDS.filter((field) => !fieldCovered(side, style, field)).map((field) => `${style}.${field}`),
+            kept.filter((field) => !fieldCovered(side, style, field)).map((field) => `${style}.${field}`),
         );
         assertGaps(missing, KNOWN_LABEL_FIELD_GAPS, "KNOWN_LABEL_FIELD_GAPS");
         assert.lengthOf(KNOWN_LABEL_FIELD_GAPS, 0, "the gap list stays empty: a gap needs a control");
@@ -438,7 +450,7 @@ describe("Style panel v2's style inventory", () => {
             ...LABEL_RUBRIC.groups.flatMap((group) => group.lines),
         ];
         for (const descriptor of LABEL_STYLE_DESCRIPTORS) {
-            if (descriptor.accepts !== "enum") {
+            if (descriptor.accepts !== "enum" || OWNER_REMOVED_LABEL_FIELDS[descriptor.field] !== undefined) {
                 continue;
             }
             const values = descriptor.values ?? [];

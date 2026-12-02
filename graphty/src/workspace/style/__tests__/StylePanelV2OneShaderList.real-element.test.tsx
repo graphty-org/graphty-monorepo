@@ -200,7 +200,7 @@ describe("custom and built-in shaders are one list", () => {
                 id,
             );
             const bare = tiles
-                .filter((tile) => tile.querySelector("img.ws-gallery-picture[src]") === null)
+                .filter((tile) => tile.querySelector("img.cm-tile-button-picture[src]") === null)
                 .map((tile) => tile.getAttribute("data-shader"));
             assert.deepEqual(bare, [], "every pickable tile has a picture");
         });

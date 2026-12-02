@@ -1,12 +1,12 @@
-import { ContextMenu, SearchInput } from "@graphty/compact-mantine";
+import { ContextMenu, SearchInput, TileButton } from "@graphty/compact-mantine";
 import { shaderAnimates, type ShaderDescriptor, type ShaderPlace } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { Menu, Text, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
-import { ShaderPicture } from "./ShaderPicture";
 import { roveTiles } from "./tileRoving";
+import { useShaderPicture } from "./useShaderPicture";
 import { shaderHidden } from "./v2/drawn";
 import {
     GALLERY_WORDS,
@@ -278,11 +278,12 @@ export function ShaderGallery({
             .filter((part) => part !== undefined)
             .join(", ");
         const button = (
-            <GalleryTile
+            <ShaderTile
                 key={descriptor.id}
+                session={session}
+                descriptor={descriptor}
                 id={descriptor.id}
                 name={descriptor.plainName}
-                picture={<ShaderPicture session={session} descriptor={descriptor} className="ws-gallery-picture" />}
                 // No place on a tile: a place is chosen only when creating a shader, never when choosing one (E368).
                 facts={bare ? undefined : <ShaderFacts descriptor={descriptor} />}
                 second={bare ? undefined : reason}
@@ -384,6 +385,26 @@ export function ShaderGallery({
 }
 
 /**
+ * A shader's gallery tile, its picture drawn by graphty-element when the shader supplies none.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.descriptor - the shader
+ * @returns The tile
+ */
+function ShaderTile({
+    session,
+    descriptor,
+    ...props
+}: Readonly<
+    Omit<React.ComponentProps<typeof GalleryTile>, "picture"> & {
+        session: GraphSession;
+        descriptor: ShaderDescriptor;
+    }
+>): React.JSX.Element {
+    return <GalleryTile {...props} picture={useShaderPicture(session, descriptor)} />;
+}
+
+/**
  * One gallery tile, a button that adds what it shows: the picture, the name and the facts, and a
  * second line when there is one (its origin, an option's section, or why it cannot be picked). Its name is the shader's name; everything else it shows, and whether it is already in
  * use, is its description, so a screen reader hears it all and not only the name.
@@ -419,7 +440,7 @@ function GalleryTile({
     Omit<React.HTMLAttributes<HTMLButtonElement>, "id"> & {
         id: string;
         name: string;
-        picture?: React.ReactNode;
+        picture?: string;
         facts?: React.ReactNode;
         second?: string;
         description?: string;
@@ -433,10 +454,11 @@ function GalleryTile({
 >): React.JSX.Element {
     const describedBy = useId();
     const button = (
-        <UnstyledButton
+        <TileButton
             {...handlers}
             className="ws-gallery-tile"
-            aria-label={name}
+            name={name}
+            src={picture}
             aria-describedby={description === undefined || description === "" ? undefined : describedBy}
             data-shader={id}
             data-marked={marked ? "" : undefined}
@@ -461,10 +483,6 @@ function GalleryTile({
                 }
             }}
         >
-            {picture ?? <span className="ws-gallery-picture" aria-hidden />}
-            <Text size="xs" truncate>
-                {name}
-            </Text>
             {facts}
             {second !== undefined && !quiet && (
                 <Text size="xs" c="dimmed" truncate>
@@ -474,7 +492,7 @@ function GalleryTile({
             {description !== undefined && description !== "" && (
                 <VisuallyHidden id={describedBy}>{description}</VisuallyHidden>
             )}
-        </UnstyledButton>
+        </TileButton>
     );
     return disabled && second !== undefined ? <Tooltip label={second}>{button}</Tooltip> : button;
 }

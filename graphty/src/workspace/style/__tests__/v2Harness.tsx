@@ -7,7 +7,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceState } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -512,15 +512,13 @@ export async function plusItems(section: HTMLElement, plus: RegExp): Promise<str
 }
 
 /**
- * Makes a value calculated from its link, as a reader does: clicks the link icon after its control and picks where
- * the value comes from ("Field", "Graph value") or "Unlink".
+ * Makes a value calculated from its link, as a reader does: clicks the calculated link icon after its control and picks
+ * a row of the value picker it opens: a field ("amount"), "Graph value", or its fixed choice ("Fixed values") to unlink.
  * @param name - the link's name ("Node stripes by data").
- * @param source - the menu row to pick.
+ * @param row - the picker row to pick, by the start of its name.
  */
-export async function linkTo(name: string, source: string): Promise<void> {
+export async function linkTo(name: string, row: string): Promise<void> {
     await userEvent.click(page.getByRole("button", { name, exact: true }));
-    await screen.findByRole("menu", { name });
-    await userEvent.click(
-        page.getByRole("menu", { name, exact: true }).getByRole("menuitem", { name: source, exact: true }),
-    );
+    const picker = await findValuePicker();
+    await userEvent.click(page.elementLocator(picker).getByRole("option", { name: new RegExp(String.raw`^${row}\b`) }));
 }

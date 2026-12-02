@@ -140,9 +140,9 @@ export const LABEL_RUBRIC: LabelRubric = {
     main: [
         { field: "enabled", name: "Show" },
         { field: "font", name: "Font", rule: "R13" },
-        // A text editor's font style line (owner, 2026-11-23): one Weight drop-down, Regular, Bold or any weight
-        // graphty-element draws (Thin to Black, or a number), then the Italic, Underline and Strikethrough toggles. A Bold
-        // toggle beside a Weight line would be two paths to the weight (owner, 2026-11-27, #10380).
+        // A text editor's font style line (owner, 2026-11-23: "the typical wysiwyg buttons: bold, italic, underline"):
+        // the weight as the Bold toggle, then the Italic, Underline and Strikethrough toggles. No other line writes the
+        // weight, so Bold is its one path (owner, 2026-11-27, #10380, #10950).
         { field: "weight", name: "Style", rule: "R7t", toggles: ["italic", "underline", "strikethrough"] },
         { field: "location", name: "Location", rule: "R2" },
     ],
@@ -176,7 +176,6 @@ export const LABEL_RUBRIC: LabelRubric = {
             lines: [
                 { field: "minScreenSize", name: "Min size" },
                 { field: "minNodeScreenSize", name: "Min node" },
-                { field: "declutter", name: "Declutter", rule: "R8f" },
                 { field: "depthFade", name: "Depth fade" },
                 { field: "depthFadeNear", name: "Fade", pair: "depthFadeFar" },
             ],
@@ -356,7 +355,7 @@ export const LABEL_RUBRIC: LabelRubric = {
 
 /**
  * The option-name table for label style fields: every option of every segment line (R8, R8f),
- * the presets of the weight (R5b), and the look's and location's names where the panel's word is
+ * and the look's and location's names where the panel's word is
  * not the element's. The widths test checks that its ids are the element's values.
  */
 export const LABEL_OPTION_NAMES: Readonly<Partial<Record<LabelField, Readonly<Record<string, OptionName>>>>> = {
@@ -393,12 +392,9 @@ export const LABEL_OPTION_NAMES: Readonly<Partial<Record<LabelField, Readonly<Re
     },
     shiftOf: { box: { name: "Box" }, words: { name: "Words" } },
     gapOf: { box: { name: "Box" }, words: { name: "Words" } },
-    // Unset, only the layout's own declutter hides labels: "Off", which picking unsets (no empty line).
-    declutter: { degree: { name: "Degree" }, size: { name: "Size" }, "": { name: "Off" } },
     backgroundShape: { rectangle: { name: "Box" }, circle: { name: "Circle" } },
     borderStyle: { solid: { name: "Solid" }, double: { name: "Double" } },
     gradientDirection: { vertical: { name: "Down" }, horizontal: { name: "Across" }, diagonal: { name: "Diagonal" } },
-    weight: { normal: { name: "Regular" }, bold: { name: "Bold" } },
 };
 
 /** Every label style field's descriptor, by field. */

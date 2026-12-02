@@ -379,8 +379,8 @@ describe("the code dialog on the real element", () => {
         await waitFor(() => {
             const bare = tiles()
                 .filter((tile) => tile.getAttribute("aria-disabled") === null)
-                .filter((tile) => tile.querySelector("img.ws-gallery-picture[src]") === null)
-                .map((tile) => tile.getAttribute("aria-label"));
+                .filter((tile) => tile.querySelector("img.cm-tile-button-picture[src]") === null)
+                .map((tile) => tile.dataset.shader);
             assert.deepEqual(bare, []);
         });
         assert.notInclude(custom.textContent ?? "", "This project", "no origin line sets it apart");

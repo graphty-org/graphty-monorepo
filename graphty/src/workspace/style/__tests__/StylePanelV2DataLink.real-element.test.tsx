@@ -12,7 +12,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
 import { DATA_OF } from "../v2/dataEntries";
 import { linkTo, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
@@ -42,6 +42,20 @@ async function add(tab: HTMLElement, name: string): Promise<void> {
 }
 
 /**
+ * Asserts a data link is THE calculated link icon: the same button, with the same look and the same kind of pop-out,
+ * as a line's by-data link elsewhere in the tab (owner, 2026-11-28).
+ * @param tab - the Style tab.
+ * @param link - the data link.
+ */
+function sameAsEveryLink(tab: HTMLElement, link: HTMLElement): void {
+    const other = tab.querySelector<HTMLElement>('button[aria-label$=" by attribute"]');
+    assert.isNotNull(other, "a line's by-data link to compare with");
+    assert.strictEqual(link.className, other.className, "the same button and look");
+    assert.strictEqual(link.getAttribute("aria-haspopup"), other.getAttribute("aria-haspopup"), "the same pop-out");
+    assert.strictEqual(link.innerHTML, other.innerHTML, "the same icon");
+}
+
+/**
  * The options an open listbox offers.
  * @param list - the listbox.
  * @returns their names.
@@ -58,12 +72,14 @@ describe("Style panel v2: calculated is the link icon", () => {
     for (const [thing, channel] of Object.entries(DATA_OF)) {
         const name = thing.charAt(0).toUpperCase() + thing.slice(1);
         const title = `Node ${thing}`;
-        it(`${name}: starts fixed with a link, its link's Field makes it calculated and Unlink fixed again`, async () => {
+        it(`${name}: starts fixed with a link, its link (the shared one) reads a field and its Fixed values row unlinks`, async () => {
             const { session, id } = await openProject();
             await session.data.updateNodes([
                 { id: "a", values: { amount: 3, sets: ["x", "y"] } },
                 { id: "b", values: { amount: 1, sets: ["y"] } },
             ]);
+            // A basic Shape row, whose line draws its by-data link, to compare the data link with.
+            await session.styles.update(id, { set: { "node.shape": "box" } });
             await session.styles.settled();
             const tab = await openStyle("Key people");
             await add(tab, name);
@@ -81,35 +97,28 @@ describe("Style panel v2: calculated is the link icon", () => {
                 assert.isUndefined(channel === undefined ? undefined : written(session, id, channel), "fixed");
             });
             assert.isNull(screen.queryByRole("combobox", { name: `${title} data` }), "no fixed/calculated picker");
+            // THE calculated link icon: the same button every other line's link is, opening the same value picker.
             const link = screen.getByRole("button", { name: `${title} by data` });
-            assert.isFalse(link.hasAttribute("data-linked"), "not calculated yet");
+            sameAsEveryLink(tab, link);
 
-            // The link's menu: where the value can come from, no Unlink while fixed.
             await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
-            const menu = await screen.findByRole("menu", { name: `${title} by data` });
-            const rows = within(menu)
-                .getAllByRole("menuitem")
+            const picker = await findValuePicker();
+            const rows = within(picker)
+                .getAllByRole("option")
                 .map((each) => each.textContent.trim());
-            assert.deepEqual(rows, ["Field", "Graph value"]);
-            await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: "Field", exact: true }));
-            const list = await screen.findByRole("listbox", { name: `${title} data` });
-            assert.notOk(
-                optionsOf(list).some((each) => SEPARATE.test(each)),
-                "the field list offers no Fixed",
+            assert.deepEqual(rows.slice(0, 2), ["Fixed values", "Graph value"], "fixed first, then a Graph value");
+            assert.isTrue(
+                rows.some((each) => each.startsWith("amount")),
+                `the fields follow: ${rows.join(" | ")}`,
             );
-            await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^amount\b/ }));
-            await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
+            await userEvent.click(page.elementLocator(picker).getByRole("option", { name: /^amount\b/ }));
             await waitFor(() => {
                 assert.deepEqual(channel === undefined ? undefined : written(session, id, channel), {
                     entries: [{ field: "data.amount" }],
                 });
-                assert.isTrue(
-                    screen.getByRole("button", { name: `${title} by data` }).hasAttribute("data-linked"),
-                    "the link shows it is calculated",
-                );
             });
             // The entry's own source is fixed or calculated by its own link, never by tabs in its pop-over.
-            assert.isNotNull(screen.queryByRole("button", { name: "amount by data" }), "the entry's link");
+            sameAsEveryLink(tab, screen.getByRole("button", { name: "amount by data" }));
             const more = screen.getByRole("button", { name: "amount settings" });
             const settings = page.getByRole("button", { name: "amount settings", exact: true });
             await userEvent.hover(settings);
@@ -125,13 +134,9 @@ describe("Style panel v2: calculated is the link icon", () => {
             assert.isNull(pop.querySelector('[data-line="entry.kind"]'), "no kind tabs");
             await userEvent.keyboard("{Escape}");
 
-            await linkTo(`${title} by data`, "Unlink");
+            await linkTo(`${title} by data`, "Fixed values");
             await waitFor(() => {
                 assert.isUndefined(channel === undefined ? undefined : written(session, id, channel), "fixed again");
-                assert.isFalse(
-                    screen.getByRole("button", { name: `${title} by data` }).hasAttribute("data-linked"),
-                    "the link shows it is fixed",
-                );
             });
         });
     }

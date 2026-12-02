@@ -81,7 +81,7 @@ function lineDim(pop: HTMLElement, line: string): string | undefined {
 describe("Style panel v2: options that would change nothing", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("the Size pop-over shows the drawn choice, names its unit, and hides Pivot and Depth in 2D", async () => {
+    it("the Size pop-over shows the drawn choice and hides Depth in 2D", async () => {
         const { session, id } = await openProject();
         await session.styles.update(id, { set: { "node.color": "#E8590C", "node.size": 2 } });
         await session.styles.settled();
@@ -89,28 +89,8 @@ describe("Style panel v2: options that would change nothing", () => {
         const tab = await openStyle("Key people");
         const pop = await openSettings(sectionOf(tab, "node-shape"), "size", "Node size settings");
 
-        // Unset, the mode and the unit show what is drawn: graphty-element's defaults, Scale and Graph.
-        const graph = within(
-            within(pop).getByRole("radiogroup", { name: "Node size space" }),
-        ).getByRole<HTMLInputElement>("radio", {
-            name: "Graph",
-        });
-        assert.isTrue(graph.checked, "Graph, the default, is the unit shown");
-        // Words alone say nothing of what they choose: the line's name is shown above them (owner's input rules).
-        assert.strictEqual(
-            pop.querySelector('[data-line="node.sizeSpace"] .cm-legend-text')?.textContent,
-            "Unit",
-            "Graph | Pivot | Screen is named",
-        );
-
-        // Pivot draws only in 3D (valueViews): hidden in 2D.
-        assert.isNull(
-            within(within(pop).getByRole("radiogroup", { name: "Node size space" })).queryByRole("radio", {
-                name: "Focus",
-            }),
-            "Focus is hidden in 2D",
-        );
-        assert.isUndefined(optionDim(pop, "Node size space", "Screen"));
+        // The unit is Graph settings' Same size at any depth alone (#10950): the Size pop-over has no Unit line.
+        assert.isNull(pop.querySelector('[data-line="node.sizeSpace"]'), "no Unit line");
         // What a number does with the value underneath is chosen in the link dialog only (owner, 2026-11-23).
         assert.isNull(within(pop).queryByRole("radiogroup", { name: "Combine" }), "no Combine on a plain size");
         // The mode and the depth are the Extents group's, opened beside from the "..." menu (design "Input rules").
@@ -130,8 +110,7 @@ describe("Style panel v2: options that would change nothing", () => {
 
         await switchView("3D");
         const again = await openSettings(sectionOf(tab, "node-shape"), "size", "Node size settings");
-        assert.isUndefined(optionDim(again, "Node size space", "Focus"), "Focus draws in 3D");
-        assert.isUndefined(lineDim(await openGroup(again, "Extents"), "node.depth"), "so does depth");
+        assert.isUndefined(lineDim(await openGroup(again, "Extents"), "node.depth"), "depth draws in 3D");
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
 

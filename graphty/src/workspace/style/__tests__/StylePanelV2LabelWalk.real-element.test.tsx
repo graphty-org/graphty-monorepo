@@ -101,8 +101,8 @@ const CASES: Readonly<Record<LabelField, WalkCase>> = {
     imageOffsetX: { value: 2, base: { image: LABEL_PICTURE } },
     imageOffsetY: { value: 2, base: { image: LABEL_PICTURE } },
     minScreenSize: { value: 200 },
-    // labels wide enough to overlap their neighbors
-    declutter: { value: "size", base: { size: 40 } },
+    // Out of the panel (#10950): Graph settings' Hide overlaps is its one home.
+    declutter: {},
     minNodeScreenSize: { value: 2000 },
     onTop: { base: { size: 4 } },
     textAlign: { value: "right" },
@@ -315,27 +315,6 @@ describe("every label field is reachable from the Label row and draws (E673)", (
             assert.isDefined(canvas ?? undefined, "the element draws on a canvas");
             return canvas as HTMLCanvasElement;
         };
-        /**
-         * Graph settings' "Hide overlaps", which a label's Declutter order needs to do anything, by real clicks.
-         * @param on - checked or not.
-         */
-        const hideOverlaps = async (on: boolean): Promise<void> => {
-            const place = screen.getByRole("region", { name: "Graph place" });
-            await userEvent.click(within(place).getAllByRole("button", { name: /^Graph/ })[0]);
-            const inspector = screen.getByRole("complementary", { name: "Inspector" });
-            const style = await within(inspector).findByRole("tab", { name: "Style" });
-            if (style.getAttribute("aria-selected") !== "true") {
-                await userEvent.click(style);
-            }
-            const hide = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Hide overlaps" });
-            if (hide.checked !== on) {
-                await userEvent.click(hide);
-            }
-            await waitFor(() => {
-                assert.strictEqual(element.layoutBehavior?.labels?.declutter, on);
-            });
-            tab = await openStyle("Key people");
-        };
         const rowOf = async (): Promise<HTMLElement> =>
             waitFor(() => {
                 const found = sectionOf(tab, "node-text").querySelector<HTMLElement>('[data-thing="label"]');
@@ -437,26 +416,6 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                 base = found;
             }
             await hold(words, base);
-            let big: string | undefined;
-            /** Which of the three labels graphty-element draws. */
-            const drawnLabels = (): string[] => ["a", "b", "c"].filter((id) => element.labelOf(id)?.drawn === true);
-            if (field === "declutter") {
-                // Overlaps hidden, and the label of the node of least degree the largest, so keeping by size and by
-                // degree differ. The size order compares the words' height on screen first: the three labels sit at
-                // different depths, so a larger node alone keeps nothing if its label is the farthest (issue 10236).
-                big = (
-                    await session.styles.add({
-                        name: "Big a",
-                        target: "node",
-                        selector: { match: "ids", nodes: ["a"] },
-                        set: { "node.labelStyle": { size: 120 } },
-                    })
-                ).id;
-                await session.styles.settled();
-                await hideOverlaps(true);
-                await element.waitForStableFrame();
-                assert.notInclude(drawnLabels(), "a", "by degree, b's label is kept and a's, which it covers, hidden");
-            }
             const before = await picture(element);
             // pickable draws nothing: where the words are drawn, a click selects nothing until it is set.
             const labelAt = field === "pickable" ? await labelPoint(words, base, before) : undefined;
@@ -494,14 +453,6 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                 return;
             }
             const after = await picture(element);
-            if (big !== undefined) {
-                const kept = drawnLabels();
-                assert.include(kept, "a", "by size, the largest label is kept");
-                assert.notInclude(kept, "b", "by size, the label it covers is hidden");
-                await hideOverlaps(false);
-                await session.styles.remove(big);
-                await session.styles.settled();
-            }
             if (needs.length === 0) {
                 assert.isAbove(pixelsApart(before, after), 0, "the picture does not change");
                 return;
@@ -578,11 +529,12 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                     return field === "sizeMode" ? "screen" : undefined;
                 }
                 const line = await lineIn(root, `node.labelStyle.${place.line.field}`);
-                if (place.line.rule === "R7t" && field !== place.line.field) {
-                    // A font style toggle (owner, 2026-11-23) writes its flag; the line's own field is its weight.
-                    const word = `${field.charAt(0).toUpperCase()}${field.slice(1)}`;
+                if (place.line.rule === "R7t") {
+                    // A font style toggle (owner, 2026-11-23) writes its flag; the line's own field, the weight, is Bold.
+                    const weight = field === place.line.field;
+                    const word = weight ? "Bold" : `${field.charAt(0).toUpperCase()}${field.slice(1)}`;
                     await userEvent.click(within(line).getByRole("button", { name: word }));
-                    return true;
+                    return weight ? "bold" : true;
                 }
                 // The fields a reader types in: a slider's hidden value input is not one.
                 const inputs = (): HTMLInputElement[] =>
@@ -656,7 +608,7 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                             await pickSegment(line, "Inside");
                         } else if (rule === "R8" || rule === "R8f") {
                             await pickSegment(line, optionName(field, value));
-                        } else if (rule === "R5b" || rule === "R7t") {
+                        } else if (rule === "R5b") {
                             // A weight's presets are a combo box: its name typed picks it.
                             await typeIn(inputs()[0], optionName(field, value));
                         } else {
@@ -676,7 +628,9 @@ describe("every label field is reachable from the Label row and draws (E673)", (
 
         const reached: LabelField[] = [];
         const failed: string[] = [];
-        for (const field of LABEL_STYLE_FIELDS) {
+        // A label's own Declutter is out of the panel: Graph settings' Hide overlaps is its one home (#10950).
+        const inPanel = LABEL_STYLE_FIELDS.filter((field) => field !== "declutter");
+        for (const field of inPanel) {
             try {
                 await walkOne(field);
                 reached.push(field);
@@ -692,7 +646,7 @@ describe("every label field is reachable from the Label row and draws (E673)", (
             console.info(`[walk] ${field}: ${last?.startsWith(`${field}:`) === true ? `FAILED (${last})` : "ok"}`);
         }
         assert.deepEqual(failed, [], "every field is reached, written and drawn from the panel");
-        assert.sameMembers(reached, [...LABEL_STYLE_FIELDS], "every field is reached");
+        assert.sameMembers(reached, inPanel, "every field the panel offers is reached");
         assert.lengthOf(LABEL_STYLE_FIELDS, 99);
     });
 });

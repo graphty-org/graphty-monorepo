@@ -130,6 +130,8 @@ export type {
     FileSourceVariant,
     PickFilesOptions,
     SearchInputProps,
+    TileButtonProps,
+    TileButtonSize,
     UseFileDropOptions,
     VariablePillProps,
 } from "../components/inputs";

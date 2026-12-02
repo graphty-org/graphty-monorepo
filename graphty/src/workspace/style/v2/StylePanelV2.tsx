@@ -17,7 +17,7 @@ import { Divider } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
 import { cosmographOn } from "../../features";
-import { GLYPHS } from "../../glyphs";
+import { GLYPHS, THING_GLYPHS } from "../../glyphs";
 import { useWorkspace, useWorkspaceState } from "../../state/WorkspaceContext";
 import type { FoundHome } from "../parts/find";
 import { FindSettingBox, FindSettingResults } from "../parts/FindSetting";
@@ -287,6 +287,16 @@ const TEXT_STARTS: readonly { readonly start: TextStart; readonly name: string }
     { start: "formatted", name: "Formatted string" },
 ];
 
+/**
+ * The icon before a "+" menu item, by the thing it adds (or `label+<start>` for a label's kind of text).
+ * @param key - the item's key.
+ * @returns the icon, or nothing for a thing with none.
+ */
+function thingIcon(key: string): React.ReactNode {
+    const Glyph = THING_GLYPHS[key];
+    return Glyph === undefined ? undefined : <Glyph size={14} aria-hidden />;
+}
+
 /** What a Text "+" item that adds a label is keyed with. */
 const LABEL_ADD = "label+";
 
@@ -508,7 +518,7 @@ function ThingSection({
             channels: [ctx.side === "node" ? "node.shaders" : "edge.shaders"],
             shaders: true,
             shapeOwnsReplace: true,
-            renderRow: (entry) => <ShaderUseRow ctx={ctx} entry={entry} />,
+            renderRow: (entry, onRemoved) => <ShaderUseRow ctx={ctx} entry={entry} onRemoved={onRemoved} />,
             // A use of a shader drawn only in the other view is hidden in this one; the layer keeps it.
             listed: (entry) => !shaderHidden(ctx.session, entry.descriptor?.views),
         },
@@ -548,7 +558,7 @@ function ThingSection({
             group.flatMap(({ thing }): AddOption[] => {
                 if (thing.shader === true) {
                     // Any number of shaders: the item always opens the gallery.
-                    return [{ key: thing.id, label: thing.name }];
+                    return [{ key: thing.id, label: thing.name, icon: thingIcon(thing.id) }];
                 }
                 // A label is added as one of its kinds of text. Several rows edited together share plain channels
                 // only, so a further label waits for one row; graphty-element draws at most LABEL_CAP further labels.
@@ -557,16 +567,17 @@ function ThingSection({
                     return TEXT_STARTS.map(({ start, name }) => ({
                         key: `${LABEL_ADD}${start}`,
                         label: name,
+                        icon: thingIcon(`${LABEL_ADD}${start}`),
                         disabled: room ? undefined : true,
                     }));
                 }
                 if (!shown.some((each) => each.thing === thing)) {
-                    return [{ key: thing.id, label: thing.name, hint: thing.hint }];
+                    return [{ key: thing.id, label: thing.name, hint: thing.hint, icon: thingIcon(thing.id) }];
                 }
                 // A kind group with a kind still free adds it (a second Arrow is the source end, ia-design 2).
                 const free = freeKind(ctx, thing, waiting);
                 if (free !== undefined) {
-                    return [{ key: thing.id, label: thing.name, hint: thing.hint }];
+                    return [{ key: thing.id, label: thing.name, hint: thing.hint, icon: thingIcon(thing.id) }];
                 }
                 return [];
             }),

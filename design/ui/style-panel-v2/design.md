@@ -211,7 +211,8 @@ Every hit target counts. Budgets: an empty layer at most 8; the default Everythi
 
 **Fit to label** (`node.labelFit*`) is a sub-group of Size's settings, since it sizes the shape and overrules
 Size (`x-size-labelfit`). Its two picture lines (`labelFitImage`, `labelFitImagePadding`) are Size's group "Fit
-image", so Fit to label stays within six lines with its padding's sides apart. In the "+" lists below, `|` is a divider between tiers.
+image", so Fit to label stays within six lines with its padding's sides apart. In the "+" lists below, `|` is a divider between tiers. Every item of a "+" menu draws an icon of the thing it adds before its name, as Figma's menus do (owner,
+2026-10-12); the icons are `THING_GLYPHS` in `graphty/src/workspace/glyphs.ts`.
 
 ### 4.1 Node tab
 
@@ -253,6 +254,9 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 - **Visibility**: Visible, Shown or Hidden.
 - **Ring**: a stroke standing off the node's edge, outside any border (width, opacity, style, offset, count).
   The old wide translucent ring is a Ring with a width and an opacity.
+- **A shader the layers beneath draw**, picked from a higher layer's Shader gallery, is not drawn a second time: the
+  row it gets there adjusts it, each parameter changed written alone (`node.shaders.<shader>.<param>: { value }`, as a
+  slice of a list beneath is), and its "-" takes those parameters off (owner's defect list, 2026-11-18, item 5).
 - **Shader** is ONE gallery for the node from `catalog.shaders`, the shaders that declare place "paint" or
   "around", built-in and custom alike, "New shader..." first; the list is not split by place. A replace shader
   is a Shape kind instead, so no shader shows in two lists. A place is chosen only in the code dialog, when a
@@ -463,7 +467,8 @@ dim anything. Dimming means only this.
 
 Unit writes: border Graph `width` / Screen `screenWidth`; label size Graph `size` / Screen `sizePx` with
 `sizeMode: "screen"` / Letter `letterSize` (each removes the other two and `sizeMode`); label padding Text
-`padding` / Box `boxPadding`; shape size Graph / Pivot / Screen `sizeSpace`.
+`padding` / Box `boxPadding`. A node's size unit (`sizeSpace`) has no Style line: Graph settings' Same size at
+any depth is its one home (#10950).
 
 ## Input rules (owner, 2026-11-23)
 
@@ -784,7 +789,7 @@ hovered, and shown while focus is within the line, while their pop-out is open, 
 | R5s  | A number with a fixed minimum and maximum (opacity, 0-1 or 0-100% values, a fixed range)          | compact-mantine `Slider`, opacity in percent; a pair's ranged half takes its own line                                                                                             |
 | R5b  | A number with named presets                                                                       | `ComboInput` with the presets as options: mesh detail (Full, Low, or a number); font weight (Regular, Bold, Thin to Black, or 1-1000), a label's and a glyph's one weight control |
 | R7   | A boolean                                                                                         | `Checkbox` with its name, checked as graphty-element draws it when unset                                                                                                          |
-| R7t  | Font style: italic, underline, strikethrough                                                      | `ToggleIconButton`s on one line, lucide glyphs, each with a hover tooltip; the weight is its own R5b line                                                                         |
+| R7t  | Font style: bold, italic, underline, strikethrough                                                | `ToggleIconButton`s on one line, lucide glyphs, each with a hover tooltip; Bold is the weight's one control (#10950)                                                              |
 | R8   | 2 to 5 exclusive options (fewer than six) fitting the line where they sit                         | `SegmentedControl`, icons when pictured, else words                                                                                                                               |
 | R8f  | The same, fitting only a popover full line (200)                                                  | `SegmentedControl` on an unnamed popover line under its sub-group legend; popovers only                                                                                           |
 | R9   | 6 to 12 options, without pictures                                                                 | `PanelField kind="select"`                                                                                                                                                        |
@@ -809,7 +814,7 @@ label "Scene" or "World".
 | Rubric              | Settings (width)                                                                                                                                                                                                                                                                                            |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R8 icons            | textAlign (84), iconPosition, stripes direction, gradient kind Linear / Radial (56), border position and labelBorderAlign Inside / Center / Outside (84), arrow side (84), repeat None / Both / X / Y (112)                                                                                                 |
-| R8 words, 120       | shiftOf and gapOf Box / Words (91), declutter Degree / Size (102), labelFit Inside / Bounds (116), modelCenter Bounds / Origin (116), supportScale Unit / Drawing (109), clip (88), Unit Graph / Screen (109), px / % (80), Text / Box (84), overflow (95), Show On / Off (80)                              |
+| R8 words, 120       | shiftOf and gapOf Box / Words (91), labelFit Inside / Bounds (116), modelCenter Bounds / Origin (116), supportScale Unit / Drawing (109), clip (88), Unit Graph / Screen (109), px / % (80), Text / Box (84), overflow (95), Show On / Off (80)                                                             |
 | R8 words, panel 176 | Visibility Shown / Hidden (109), framing extent Drawn / Centers (116)                                                                                                                                                                                                                                       |
 | R8f, 200            | sizeMode (188), location (167), mapping (142), box (167), lineBox (146), runAlign (195), supportModel (179), autoSize (165), modelFit Contain / Stretch (130), modelDoubleSided (124), Combine (177), label Unit Graph / Screen / Letter (167), unmapped (123), pointerDirection four arrows and Auto (152) |
 | R9                  | imageFit (204), modelTint, badge, animation, label text Canvas / Atlas (116, on a 96 named panel line), paddingOf, modelSourceUp, modelAnimation, the Force curves row's supportModel (179 over 176)                                                                                                        |
@@ -843,7 +848,7 @@ follows.
 | Label: Glyph                           | char R14                          | Size, Color | Main: font R13, weight R5b                                                                                                                                                                                                                      |
 | Tooltip, External label                | text source R12                   | Size, Color | 7.3                                                                                                                                                                                                                                             |
 | Record                                 | fields R15r                       | -           | Main: Fields R15 (`shapeTexts`: point, text R12). Table: the label table editor R15, cell picture R7, padding R5, font R13                                                                                                                      |
-| Size                                   | size R5                           | -           | Main: Unit R8f, sizeMode R8f, width \| height, keep ratio R7, depth R5, relativeExtents, planar R7. Fit to label: labelFit R8, padding X \| Y, labelFitSquare R7, labelFitQuantum R5. Fit image: labelFitImage R7, labelFitImagePadding R5      |
+| Size                                   | size R5                           | -           | Main: sizeMode R8f, width \| height, keep ratio R7, depth R5, relativeExtents, planar R7. Fit to label: labelFit R8, padding X \| Y, labelFitSquare R7, labelFitQuantum R5. Fit image: labelFitImage R7, labelFitImagePadding R5                |
 | Shape: Basic shape                     | shape R10                         | -           | No pop-over. Set lines only: shapeRotation R5, cornerRadius R5, exactCornerRadius R7, cornerFraction R5, shapePoints R15, shapeStretchPoints R7, shapeParts R15, inner lines R15, inner line width R5, inner line backing color R1 and width R5 |
 | Shape: Model                           | shape R10, naming the model       | -           | Main: Fallback shape R10, modelTint R9, modelFit R8f, modelCenter R8. Orient: modelSourceUp R9, modelTurn R5, modelDoubleSided R8f. Animation: modelAnimation R9, speed \| offset                                                               |
 | Shape: replace shader                  | shape R10, naming the shader      | -           | Main: ShaderParamRows R16; reach, minSize R5                                                                                                                                                                                                    |
@@ -889,18 +894,18 @@ are **Label shadow**, not Shadow, so Find a setting never shows one word for two
 Label shadow, every stroke of the box in Box stroke and the letters' own stroke in Letters, so no look has two
 homes.
 
-| Sub-group           | Lines                                                                                                                                                                                                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main (always shown) | Show R7 (`enabled`); font R13; Weight R5b (Regular, Bold or any weight; #10380); Style R7t (Italic, Underline, Strikethrough toggles; owner, 2026-11-23); textAlign R8 icons; location R2; Unit R8f (`sizeMode`); the look is the row's kind (2.3), never a line here |
-| Position            | attachOffset R5, offset X \| Y, box R8f, onTop R7, shift X \| Y, shiftOf R8, gapOf R8, keepInView R7                                                                                                                                                                  |
-| Letters             | opacity, lineHeight, rotation R5; runAlign R8f; Letter outline R1 (`outline`), Letter outline width R5, Letter outline opacity R5                                                                                                                                     |
-| Wrap                | width \| maxLines, Break anywhere R7 (`wrapAnywhere`), Cut long lines R7 (`wrapEllipsis`), Ellipsis at max lines R7, keepBlankLines R7, wrapTrailingSpace R7, wrapSkipEndSpace R7, wrapSpaceCount R5                                                                  |
-| Background          | background R1, opacity R5; backgroundShape R8; cornerRadius R5; padding R5; boxPadding R5; gradient R7, gradientType R8, gradientColors R15, gradientDirection R5                                                                                                     |
-| Box stroke          | borderWidth R5, borderColor R1, borderOpacity R5, borderAlign R8 icons, lineBox R8f; margin top \| right, bottom \| left                                                                                                                                              |
-| Label shadow        | Text shadow R7 (`shadow`), Text shadow color R1, Text shadow blur R5, Text shadow offset X \| Y; Box shadow R7 (`panelShadow`), Box shadow color R1, Box shadow blur R5, Box shadow offset X \| Y                                                                     |
-| Callout             | pointerDirection R8f, width \| height, pointerOffset R5, pointerCurve R7                                                                                                                                                                                              |
-| Badge               | badge R9, then its kind's lines: Icon beside text R14 (`icon`), Icon side R8 icons (`iconPosition`); or progress R5; or maxNumber R5, overflowSuffix R14, smartOverflow R7                                                                                            |
-| Behavior            | minScreenSize R5, declutter R8, minNodeScreenSize R5, depthFade R7, near \| far, animation R9, animationSpeed R5, pickable R7, closeButton R7                                                                                                                         |
+| Sub-group           | Lines                                                                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main (always shown) | Show R7 (`enabled`); font R13; Style R7t (Bold, Italic, Underline, Strikethrough toggles; owner, 2026-11-23; Bold is the weight's one control, #10950); textAlign R8 icons; location R2; Unit R8f (`sizeMode`); the look is the row's kind (2.3), never a line here |
+| Position            | attachOffset R5, offset X \| Y, box R8f, onTop R7, shift X \| Y, shiftOf R8, gapOf R8, keepInView R7                                                                                                                                                                |
+| Letters             | opacity, lineHeight, rotation R5; runAlign R8f; Letter outline R1 (`outline`), Letter outline width R5, Letter outline opacity R5                                                                                                                                   |
+| Wrap                | width \| maxLines, Break anywhere R7 (`wrapAnywhere`), Cut long lines R7 (`wrapEllipsis`), Ellipsis at max lines R7, keepBlankLines R7, wrapTrailingSpace R7, wrapSkipEndSpace R7, wrapSpaceCount R5                                                                |
+| Background          | background R1, opacity R5; backgroundShape R8; cornerRadius R5; padding R5; boxPadding R5; gradient R7, gradientType R8, gradientColors R15, gradientDirection R5                                                                                                   |
+| Box stroke          | borderWidth R5, borderColor R1, borderOpacity R5, borderAlign R8 icons, lineBox R8f; margin top \| right, bottom \| left                                                                                                                                            |
+| Label shadow        | Text shadow R7 (`shadow`), Text shadow color R1, Text shadow blur R5, Text shadow offset X \| Y; Box shadow R7 (`panelShadow`), Box shadow color R1, Box shadow blur R5, Box shadow offset X \| Y                                                                   |
+| Callout             | pointerDirection R8f, width \| height, pointerOffset R5, pointerCurve R7                                                                                                                                                                                            |
+| Badge               | badge R9, then its kind's lines: Icon beside text R14 (`icon`), Icon side R8 icons (`iconPosition`); or progress R5; or maxNumber R5, overflowSuffix R14, smartOverflow R7                                                                                          |
+| Behavior            | minScreenSize R5, minNodeScreenSize R5 (declutter is Graph settings' Hide overlaps, #10950), depthFade R7, near \| far, animation R9, animationSpeed R5, pickable R7, closeButton R7                                                                                |
 
 The **Callout** kind and the **Callout** group are one home: the kind is a look that writes the box fields
 and the Callout group's fields (`pointer`, `pointerDirection`), and those fields show in the Callout group like

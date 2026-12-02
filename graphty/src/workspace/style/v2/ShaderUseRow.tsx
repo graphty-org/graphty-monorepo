@@ -3,6 +3,9 @@
  * 7.2): a thing row like every other. A use in the Shaders section shows its preset, which opens the
  * Shaders list to draw another. Its settings pop-over holds its parameters, each empty until
  * the layer writes it, with a "-" that takes it off the use. The row's "-" takes the use off.
+ *
+ * A shader the layers beneath draw, picked again on a higher layer, is adjusted rather than drawn twice: its row
+ * writes each parameter changed alone over the use beneath, and its "-" takes those parameters off.
  */
 
 import React, { useRef, useState } from "react";
@@ -46,7 +49,7 @@ function PickerField({
 function mainControl(args: {
     readonly entry: ShaderEntry;
     readonly title: string;
-    readonly onGallery: () => void;
+    readonly onGallery: (() => void) | undefined;
 }): React.ReactNode {
     const { entry, title, onGallery } = args;
     const name = entry.descriptor?.plainName ?? entry.use.shader;
@@ -61,9 +64,14 @@ function mainControl(args: {
  * @param props - Component props
  * @param props.ctx - the row and kind
  * @param props.entry - the use
+ * @param props.onRemoved - called when its "-" is pressed, before the write
  * @returns The row
  */
-export function ShaderUseRow({ ctx, entry }: Readonly<{ ctx: RowContext; entry: ShaderEntry }>): React.JSX.Element {
+export function ShaderUseRow({
+    ctx,
+    entry,
+    onRemoved,
+}: Readonly<{ ctx: RowContext; entry: ShaderEntry; onRemoved?: () => void }>): React.JSX.Element {
     const { store } = useWorkspace();
     // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(false);
@@ -111,13 +119,22 @@ export function ShaderUseRow({ ctx, entry }: Readonly<{ ctx: RowContext; entry: 
     const control = mainControl({
         entry,
         title,
-        onGallery: () => {
-            setGallery(true);
-        },
+        // The shader beneath stays what it is: this layer only adjusts its parameters.
+        onGallery:
+            entry.beneath === true
+                ? undefined
+                : () => {
+                      setGallery(true);
+                  },
     });
     const removeName = `Remove ${title.toLowerCase()}`;
     return (
-        <div ref={box} data-thing="shader" data-shader={use.shader}>
+        <div
+            ref={box}
+            data-thing="shader"
+            data-shader={use.shader}
+            data-beneath={entry.beneath === true ? "" : undefined}
+        >
             <LineFrame
                 line={entry.key}
                 name={null}
@@ -128,6 +145,7 @@ export function ShaderUseRow({ ctx, entry }: Readonly<{ ctx: RowContext; entry: 
                 removeName={removeName}
                 onRemove={() => {
                     store.set({ announcement: `${name} removed` });
+                    onRemoved?.();
                     removeShader(ctx, entry).catch(fail("removed"));
                 }}
             />

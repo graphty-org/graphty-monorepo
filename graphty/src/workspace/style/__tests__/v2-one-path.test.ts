@@ -4,10 +4,16 @@
  * Letters group's Weight line duplicated the Style line's Bold, issue #10380). That no channel is a line of two things
  * is v2-homes.test.ts's check. A Unit line only moves the value its number line edits to another unit's field, so it
  * is not a second path to that value.
+ *
+ * Across panels: no Style line writes what a Graph settings line sets ("make sure we aren't duplicating settings
+ * across multiple panels", owner, 2026-11-27, #10950). A graph setting `labels.<x>` is a label's field `<x>`, and
+ * `node.<x>` or `<x>` is the channel `node.<x>` or `edge.<x>`, the way graphty-element names a graph-wide default
+ * and its per-layer twin (`labels.declutter`, `LabelStyle.declutter`).
  */
 
 import { assert, describe, it } from "vitest";
 
+import graphSettingsSource from "../../inspector/GraphSettingsV2.tsx?raw";
 import { LABEL_RUBRIC, type LabelLineSpec } from "../v2/labelRubric";
 import { EDGE_RUBRIC, type LineSpec, NODE_RUBRIC, type ThingRubric } from "../v2/rubric";
 
@@ -81,5 +87,50 @@ describe("one path to any control", () => {
             ),
         ];
         assert.deepEqual(twice(lines), []);
+    });
+});
+
+describe("one path to any setting across panels", () => {
+    it("no Style line writes what a Graph settings line sets", () => {
+        const keys = [
+            ...new Set([
+                ...[...graphSettingsSource.matchAll(/line\(\s*"([\w.]+)"/g)].map(([, key]) => key),
+                ...[...graphSettingsSource.matchAll(/line="([\w.]+)"/g)].map(([, key]) => key),
+            ]),
+        ];
+        assert.include(keys, "labels.declutter", "the sweep reads Graph settings' lines");
+        const styleWrites = new Map<string, string>();
+        for (const [side, rubrics] of [
+            ["node", NODE_RUBRIC],
+            ["edge", EDGE_RUBRIC],
+        ] as const) {
+            for (const [key, rubric] of Object.entries(rubrics)) {
+                for (const [name, written] of thingLines(rubric)) {
+                    written.forEach((channel) => styleWrites.set(channel, `${side} ${key} ${name}`));
+                }
+            }
+        }
+        for (const line of [
+            ...LABEL_RUBRIC.common,
+            ...LABEL_RUBRIC.main,
+            ...LABEL_RUBRIC.groups.flatMap((group) => group.lines),
+        ]) {
+            writes(line).forEach((field) => styleWrites.set(`label:${field}`, `label ${line.name ?? line.field}`));
+        }
+        const twins = (key: string): readonly string[] => {
+            const [scope, ...rest] = key.split(".");
+            const own = rest.join(".");
+            if (scope === "labels") {
+                return [`label:${own}`];
+            }
+            const bare = scope === "node" || scope === "edge" ? own : key;
+            return [`node.${bare}`, `edge.${bare}`];
+        };
+        const found = keys.flatMap((key) =>
+            twins(key)
+                .filter((twin) => styleWrites.has(twin))
+                .map((twin) => `${key}: ${styleWrites.get(twin) ?? twin}`),
+        );
+        assert.deepEqual(found, []);
     });
 });

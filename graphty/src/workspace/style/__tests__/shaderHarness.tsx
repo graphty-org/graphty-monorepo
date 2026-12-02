@@ -169,7 +169,7 @@ export async function openGallery(side: "node" | "edge" = "node"): Promise<HTMLE
  */
 export async function addByName(name: string, side: "node" | "edge" = "node"): Promise<void> {
     const gallery = await openGallery(side);
-    const search = within(gallery).getByRole("textbox");
+    const search = within(gallery).getByRole("searchbox");
     await waitFor(() => {
         assert.strictEqual(document.activeElement, search, "the search has focus when the gallery opens");
     });

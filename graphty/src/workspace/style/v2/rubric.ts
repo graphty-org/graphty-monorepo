@@ -153,11 +153,6 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
         linear: { name: "Linear", glyph: "gradientLinear" },
         radial: { name: "Radial", glyph: "gradientRadial" },
     },
-    "node.sizeSpace": {
-        scene: { name: "Graph" },
-        pivot: { name: "Focus", tip: "Sized as at the point the camera turns around" },
-        screen: { name: "Screen" },
-    },
     "node.sizeMode": { scale: { name: "Scale" }, diameter: { name: "Diameter" }, uniform: { name: "Uniform" } },
     "node.modelFit": { contain: { name: "Contain" }, stretch: { name: "Stretch" } },
     // Short words so four fit the line: the model's own colors, tinted, its plain parts painted, or all painted.
@@ -270,10 +265,12 @@ export const SIZE_CHANNELS: readonly Channel[] = [
     ...FIT_TO_LABEL,
 ];
 
-/** The Size row: its settings are the size's unit, mode and extents, and Fit to label (ia-design 2). */
+/**
+ * The Size row: its settings are the size's mode and extents, and Fit to label (ia-design 2). Its unit, Graph, Focus
+ * or Screen, is Graph settings' "Same size at any depth" alone: one setting in one panel (owner, 2026-11-27, #10950).
+ */
 const SIZE_RUBRIC: ThingRubric = {
     main: [
-        { channel: "node.sizeSpace", name: "Unit", rule: "R8f" },
         // "W / H", so the pop-over names no second "Size" under its main value.
         { channel: "node.width", name: "W / H", pair: "node.height", letters: ["W", "H"] },
     ],

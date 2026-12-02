@@ -5,6 +5,7 @@ import { CYTOSCAPE_SESSION, FILES_CLIP, FROM_CYTOSCAPE, FROM_START, openFromStar
 
 export default {
     id: "opens-looking-same",
+    forceOnCamera: false, // the session opens at Cytoscape's own positions (lib/cut-rules.mjs)
     // A placeholder while a Cytoscape session opens with none of its styles: the yeast galactose
     // session draws plain default nodes and only the Everything layer (no "By COMMON" label layer,
     // no colors), with every experiment on. Delete `placeholder` and `seconds` to film it again.

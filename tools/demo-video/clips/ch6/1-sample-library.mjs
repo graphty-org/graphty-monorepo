@@ -3,6 +3,7 @@
 // A click on the filter, not a typed search: the page jumped while a typed search narrowed.
 export default {
     id: "sample-library",
+    forceOnCamera: "Les Miserables", // the sample opens into its force layout and settles on camera (lib/cut-rules.mjs)
     chapter: 1,
     caption: "Or start from a sample",
     async setup(h) {

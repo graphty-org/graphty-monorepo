@@ -294,3 +294,28 @@ test("the studio's waits keep the shared gate's lanes: a low-lane waiter never h
         rmSync(pool, { recursive: true, force: true });
     }
 });
+
+test("a test-slots.mjs --gpu command takes the GPU slot first and its browser slot inside it (#10979)", () => {
+    const pool = mkdtempSync(join(tmpdir(), "with-browser-test-"));
+    try {
+        const order = join(pool, "order");
+        // a stand-in for tools/test-slots.mjs that records whether it runs inside a browser slot, then runs the rest
+        const fake = join(pool, "test-slots.mjs");
+        writeFileSync(
+            fake,
+            `import { appendFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+appendFileSync(${JSON.stringify(order)}, "gpu: browser slot " + (process.env.BROWSER_SLOT ?? "none") + "\\n");
+const [cmd, ...args] = process.argv.slice(3);
+process.exit(spawnSync(cmd, args, { stdio: "inherit" }).status ?? 1);
+`,
+        );
+        const env = { ...process.env, BROWSER_SLOT_DIR: pool, BROWSER_SLOTS: "1" };
+        const inner = ["sh", "-c", `echo "browser: slot $BROWSER_SLOT" >> ${order}`];
+        const r = spawnSync(gate, [process.execPath, fake, "--gpu", ...inner], { env, encoding: "utf8" });
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(readFileSync(order, "utf8").trim().split("\n"), ["gpu: browser slot none", "browser: slot 1"]);
+    } finally {
+        rmSync(pool, { recursive: true, force: true });
+    }
+});

@@ -228,6 +228,31 @@ describe("several layers edited together", () => {
         });
     });
 
+    it("reads the field last picked with one click from another property's own values", async () => {
+        const session = await openSample();
+        const layers = await folderOfThree(session);
+        await clickRow("Story");
+        const color = await openPill("node.color");
+        await userEvent.click(page.elementLocator(color).getByRole("button", { name: "Change source", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^Node id\b/ }));
+        await close(await screen.findByRole("dialog", { name: /by Node id$/ }));
+
+        // Shape differs on each layer: its pill offers Node id at once, with no list to pick from.
+        const shape = await openPill("node.shape");
+        // Drawn with Change source, in the same frame.
+        await within(shape).findByRole("button", { name: "Change source" });
+        assert.isNotNull(
+            within(shape).queryByRole("button", { name: "By Node id" }),
+            "the pill offers the field last picked",
+        );
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "By Node id", exact: true }));
+        assert.isNull(screen.queryByRole("option", { name: /^Node id\b/ }), "no list of fields to pick from");
+        await close(await screen.findByRole("dialog", { name: /by Node id$/ }));
+        await waitFor(() => {
+            assert.isTrue(allBound(session, layers, "node.shape"), "each layer's shape reads Node id");
+        });
+    });
+
     it("opens a property of different values on each layer's own, writing nothing until changed", async () => {
         const session = await openSample();
         const layers = await folderOfThree(session);

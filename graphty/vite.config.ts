@@ -7,6 +7,7 @@ import { defineConfig, loadEnv, type Plugin, UserConfig } from "vite";
 import { aliases, elementSourcePlugins } from "./vite.aliases";
 import { bootFilesPlugin } from "./vite.boot-files";
 import { buildStampPlugin } from "./vite.build-stamp";
+import { keepPageOnReconnect } from "./vite.keep-page";
 import { sampleDataPlugin } from "./vite.sample-data";
 import { workspaceSourcePlugin } from "./vite.workspace-source";
 
@@ -128,6 +129,8 @@ export default defineConfig(({ mode }) => {
         ...elementSourcePlugins,
         unversionedDepsNotImmutable(),
         http1DevServer(),
+        // No reload when the reader returns to the tab and nothing changed (dev server only).
+        keepPageOnReconnect(),
         // The workspace packages from source, so rebuilding one cannot break a running dev server.
         workspaceSourcePlugin(),
         // The commit and release tag in a <meta name="graphty-build">, read by Help > About.

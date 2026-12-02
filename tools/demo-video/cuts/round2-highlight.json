@@ -12,7 +12,7 @@
                     "card": "title",
                     "over": { "clip": "co-ring-lit" },
                     "lines": ["Find what's hidden in connected data."],
-                    "laterLines": ["Network analysis in your browser \u2014 fraud, biology, your own data"],
+                    "laterLines": ["Fraud, biology, your own data"],
                     "laterSec": 1.0
                 }
             ]

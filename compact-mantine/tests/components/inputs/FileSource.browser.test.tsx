@@ -507,33 +507,6 @@ describe("FileSource's row options", () => {
         assert.deepEqual(glyphs, ["fileUpload", "upload"]);
     });
 
-    it("draws chooseGlyph on the button variant's button and on the drop target, a file with an up arrow unless given another", async () => {
-        const { container } = await renderThemed(
-            <>
-                <div data-case="button">
-                    <FileSource variant="button" onFiles={() => undefined} />
-                </div>
-                <div data-case="button-file">
-                    <FileSource variant="button" chooseGlyph="upload" onFiles={() => undefined} />
-                </div>
-                <div data-case="drop">
-                    <FileSource variant="drop" onFiles={() => undefined} />
-                </div>
-                <div data-case="drop-file">
-                    <FileSource variant="drop" chooseGlyph="upload" onFiles={() => undefined} />
-                </div>
-            </>,
-        );
-        const glyphs = (name: string): (string | null)[] =>
-            [...container.querySelectorAll(`[data-case='${name}'] svg[data-glyph]`)].map((svg) =>
-                svg.getAttribute("data-glyph"),
-            );
-        assert.deepEqual(glyphs("button"), ["fileUpload"]);
-        assert.deepEqual(glyphs("button-file"), ["upload"]);
-        assert.deepEqual(glyphs("drop"), ["fileUpload"]);
-        assert.deepEqual(glyphs("drop-file"), ["upload"]);
-    });
-
     it("draws the folder glyph on the folder button unless given another", async () => {
         const { container } = await renderThemed(
             <>

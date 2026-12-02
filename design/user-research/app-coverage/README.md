@@ -136,6 +136,7 @@ Missing or element-only capabilities ranked by how many in-scope workflows requi
 | [communities.md](communities.md)                     | Each research community: personas with tier, scope and coverage inside the community, workflow classes, most-needed missing capabilities. |
 | [have-features.md](have-features.md)                 | Every have and partial capability by the app area its UI path starts from, with UI path, test sketch and existing tests.                  |
 | [missing-features.md](missing-features.md)           | Every capability with a gap (including have ones with remaining gaps), with who needs it and the raw counts.                              |
+| [element-feature-gaps.md](element-feature-gaps.md)   | Every graphty-element feature checked against the app, and the 262 missing or partial ones ranked major, moderate and minor.              |
 | [capability-coverage.json](capability-coverage.json) | All of the above in one machine-readable file, with requirement-level evidence.                                                           |
 | [inventory/](inventory/)                             | The surveys of the app's code and tests that are the evidence for each have claim.                                                        |
 

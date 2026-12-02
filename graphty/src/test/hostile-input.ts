@@ -1,6 +1,7 @@
 import { assert } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
+import { isMac } from "../workspace/keys/keys";
 import type { WorkspaceStore } from "../workspace/state/store";
 import { openBy } from "./open";
 import { screen, waitFor } from "./test-utils";
@@ -20,6 +21,39 @@ export const HOSTILE = [
     ["an edge list naming missing nodes", "source,target\n,b\na,\n"],
     ["only a header", "source,target,weight\n"],
 ] as const;
+
+/**
+ * The key the app reads as Mod, as userEvent spells it: Meta where the browser says it is a Mac,
+ * iPhone or iPad (Playwright's WebKit does), else Control. Mod+O is Open..., Mod+V is Paste.
+ */
+export const MOD = isMac() ? "Meta" : "Control";
+
+/**
+ * Puts text on the clipboard, as a reader copying it. Written from a click, since WebKit lets a page
+ * write the clipboard only while handling the reader's input.
+ * @param text - the text.
+ */
+export async function copyText(text: string): Promise<void> {
+    const button = document.createElement("button");
+    button.textContent = "Copy";
+    button.style.cssText = "position: fixed; left: 0; top: 0; z-index: 2147483647";
+    let written: Promise<void> = Promise.reject(new Error("the Copy button was not clicked"));
+    written.catch(() => undefined);
+    button.addEventListener(
+        "click",
+        () => {
+            written = navigator.clipboard.writeText(text);
+        },
+        { once: true },
+    );
+    document.body.append(button);
+    try {
+        await userEvent.click(button);
+        await written;
+    } finally {
+        button.remove();
+    }
+}
 
 /** A small edge list: the good file opened before, or after, the bad input. */
 export const FRIENDS_CSV = "source,target,weight\nann,bob,1\nbob,cy,2\n";

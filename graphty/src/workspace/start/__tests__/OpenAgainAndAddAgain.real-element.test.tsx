@@ -14,7 +14,7 @@ import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { assertAnsweredAndResponsive, FRIENDS_CSV, HOSTILE } from "../../../test/hostile-input";
+import { assertAnsweredAndResponsive, copyText, FRIENDS_CSV, HOSTILE, MOD } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { forgetAutosave } from "../../../test/reload";
 import { render, screen, waitFor } from "../../../test/test-utils";
@@ -109,11 +109,11 @@ describe("a file taken in again", () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
         assert.equal(session.data.statistics().nodeCount, 3);
 
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        await userEvent.keyboard("{Control>}o{/Control}");
+        await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
         await waitFor(() => {
             assert.match(store.get().notice?.message ?? "", /^Replaced friends\.csv with friends\.csv/);
         });
@@ -121,7 +121,7 @@ describe("a file taken in again", () => {
         assert.equal(session.data.sources().length, 1);
 
         await commands.chooseNextFile("march.csv", "text/csv", MARCH_CSV);
-        await userEvent.keyboard("{Control>}o{/Control}");
+        await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
         const joining = await waitFor(() => {
             const held = store.get().joining;
             assert.isNotNull(held, "another file opens the join screen");
@@ -137,9 +137,9 @@ describe("Paste", () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
-        await navigator.clipboard.writeText("  ");
-        await userEvent.keyboard("{Control>}v{/Control}");
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+        await copyText("  ");
+        await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Clipboard empty");
         });
@@ -150,12 +150,12 @@ describe("Paste", () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
         const read = vi
             .spyOn(navigator.clipboard, "readText")
             .mockRejectedValue(new DOMException("Read permission denied.", "NotAllowedError"));
         try {
-            await userEvent.keyboard("{Control>}v{/Control}");
+            await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
             await waitFor(() => {
                 assert.equal(store.get().notice?.message, "Clipboard not readable");
             });
@@ -171,12 +171,12 @@ describe("Paste", () => {
         it(`keeps the app working after pasting the buildings' ${kind} over people opened by address`, async () => {
             const store = createWorkspaceStore();
             render(<Workspace store={store} />);
-            await navigator.clipboard.writeText(new URL("/prototype-data/door-entry/people.csv", location.href).href);
-            const session = await openBy(store, () => userEvent.keyboard("{Control>}v{/Control}"));
+            await copyText(new URL("/prototype-data/door-entry/people.csv", location.href).href);
+            const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}v{/${MOD}}`));
             assert.equal(session.data.statistics().nodeCount, 24, "people opened");
             const buildings = new URL("/prototype-data/door-entry/buildings.csv", location.href).href;
-            await navigator.clipboard.writeText(kind === "address" ? buildings : await (await fetch(buildings)).text());
-            await userEvent.keyboard("{Control>}v{/Control}");
+            await copyText(kind === "address" ? buildings : await (await fetch(buildings)).text());
+            await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
             await assertAnsweredAndResponsive(store);
             assert.equal(session.data.statistics().nodeCount, 24, "people are still there");
         });
@@ -187,9 +187,9 @@ describe("Paste", () => {
             const store = createWorkspaceStore();
             render(<Workspace store={store} />);
             await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-            const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
-            await navigator.clipboard.writeText(text);
-            await userEvent.keyboard("{Control>}v{/Control}");
+            const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+            await copyText(text);
+            await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
             await assertAnsweredAndResponsive(store);
             assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
         });
@@ -199,9 +199,9 @@ describe("Paste", () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
-        await navigator.clipboard.writeText(new URL("/no-such-table.csv", location.href).href);
-        await userEvent.keyboard("{Control>}v{/Control}");
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+        await copyText(new URL("/no-such-table.csv", location.href).href);
+        await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
         await assertAnsweredAndResponsive(store);
         assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
     });
@@ -213,7 +213,7 @@ describe("Open... with a file that is not a graph", () => {
             const store = createWorkspaceStore();
             render(<Workspace store={store} />);
             await commands.chooseNextFile("broken.csv", "text/csv", text);
-            await userEvent.keyboard("{Control>}o{/Control}");
+            await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
             await assertAnsweredAndResponsive(store, true);
         });
 
@@ -221,9 +221,9 @@ describe("Open... with a file that is not a graph", () => {
             const store = createWorkspaceStore();
             render(<Workspace store={store} />);
             await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-            const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+            const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
             await commands.chooseNextFile("broken.csv", "text/csv", text);
-            await userEvent.keyboard("{Control>}o{/Control}");
+            await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
             await assertAnsweredAndResponsive(store);
             assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
         });

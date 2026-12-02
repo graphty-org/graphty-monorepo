@@ -4,16 +4,17 @@
  * with the state digest (`src/session/project/digest.ts`), so a slice the migration opens
  * differently shows up by name.
  *
- * Issue #10876 routes every version 1 open through the migration once the two agree. Until then
- * `STILL_DIFFERENT` lists, per file, the slices that still differ: the test fails when a slice
- * starts differing (a regression) and when one stops (shrink the list). Filter steps, filter
+ * Issue #10876 routes every version 1 open through the migration once the two agree.
+ * `INTENDED` lists, per file, the one intended difference (a layer's kind): the test fails when
+ * anything else starts differing. Filter steps, filter
  * conditions, data issues and what the session keeps of the loads beside the graph (each load's
  * key and record, the network loads' records and which wait) are not in the digest, and are
  * compared on their own. Each run's execution token and duration are left out: every session mints
  * its own token and the clock decides the duration. `rows` compares the rows alone, positions and
- * pins among them; `restored` compares the open report's list of restored slices. Not yet in the
- * corpus: drawn annotations (the migration never reads the session member's `annotations`), and
- * embedded assets with no style member.
+ * pins among them; `restored` compares the open report's list of restored slices. Not compared:
+ * the open report's problems, the selection and the live camera (not project state), and starting
+ * cameras (the sessions here set none). Not yet in the corpus: a style tree, a layer naming edges
+ * by id, the source-steps experiment, and a timed file saved before the outside-window state.
  */
 
 import { readFileSync } from "node:fs";
@@ -25,7 +26,7 @@ import { createGraphSession, defineSource, type GraphSession, registerSource } f
 import type { RunId } from "../../../src/catalog/types";
 import { dispatcherOf } from "../../../src/session/GraphSession";
 import { stateDigest } from "../../../src/session/project/digest";
-import { createProjectState, type ProjectState, type RunEntry } from "../../../src/session/project/state";
+import type { ProjectState, RunEntry } from "../../../src/session/project/state";
 import { binaryStl } from "../../fixtures/models/fixtures";
 import { baseSession, sessionWithRuns } from "../../helpers/project-session";
 import { FIXTURE_EDGES, FIXTURE_NODES, SELF_CONTAINED_KINDS } from "../../saved-format/kinds";
@@ -470,63 +471,6 @@ function differing(a: Opened, b: Opened): string {
     return [...slices, ...(rows ? [] : ["rows"]), ...report].sort().join(",");
 }
 
-/** What a version 1 open left, kept as text and digests so it can be recorded in a fixture. */
-interface Summary {
-    /** Each slice's digest, the rest of the state empty. */
-    readonly slices: Readonly<Record<string, string>>;
-    /** The style layers' digest with their kinds left out. */
-    readonly kindless: string;
-    /** The rows' digest, positions and pins among them. */
-    readonly rows: string;
-    readonly restored: string;
-    readonly steps: string;
-    readonly conditions: string;
-    readonly issues: string;
-    readonly loads: string;
-    readonly assets: string;
-    readonly derived: string;
-}
-
-/**
- * An open, summarized.
- * @param opened - The open.
- * @returns Its summary.
- */
-function summaryOf(opened: Opened): Summary {
-    const base = createProjectState();
-    const state = comparable(opened.state);
-    const keys = Object.keys(base) as (keyof ProjectState)[];
-    return {
-        slices: Object.fromEntries(keys.map((key) => [key, stateDigest({ ...base, [key]: state[key] })])),
-        kindless: stateDigest({ ...base, styles: kindless(state.styles) }),
-        rows: stateDigest(base, { snapshot: opened.snapshot, arrangement: true }),
-        restored: opened.restored,
-        steps: opened.steps,
-        conditions: opened.conditions,
-        issues: opened.issues,
-        loads: opened.loads,
-        assets: opened.assets,
-        derived: opened.derived.join(","),
-    };
-}
-
-/**
- * What differs between two summaries: each slice, `layer kind` when the style layers differ only
- * in their kinds, `rows`, and each other part by its name.
- * @param a - The version 1 open's.
- * @param b - The open compared with it.
- * @returns The names, sorted and joined.
- */
-function summaryDiff(a: Summary, b: Summary): string {
-    const slices = Object.keys(a.slices)
-        .filter((key) => a.slices[key] !== b.slices[key])
-        .map((key) => (key === "styles" && a.kindless === b.kindless ? "layer kind" : key));
-    const parts = (["rows", "restored", "steps", "conditions", "issues", "loads", "assets", "derived"] as const).filter(
-        (key) => a[key] !== b[key],
-    );
-    return [...slices, ...parts].sort().join(",");
-}
-
 /**
  * A state as two opens of one file can hold it alike: each run's execution token, which every
  * session mints afresh from a counter of its own (design/sets 5.2), and how long it took, which
@@ -618,7 +562,7 @@ describe("a version 1 file opened through the migration", () => {
         }
     });
 
-    it("keeps them through a version 2 save of the migrated session and a reopen", async () => {
+    it("keeps its steps, conditions and issues through a version 2 save of the migrated session and a reopen", async () => {
         for (const [name, text] of await corpusOnce()) {
             const migrated = createGraphSession(V2);
             migrated.network.setPolicy("allow");
@@ -641,18 +585,6 @@ describe("a version 1 file opened through the migration", () => {
         const found: Record<string, string> = {};
         for (const [name, text] of await corpusOnce()) {
             const slices = differing(await open(text, false), await open(text, true));
-            if (slices !== "") {
-                found[name] = slices;
-            }
-        }
-
-        assert.deepEqual(found, INTENDED);
-    });
-
-    it("differs in the same way summarized", async () => {
-        const found: Record<string, string> = {};
-        for (const [name, text] of await corpusOnce()) {
-            const slices = summaryDiff(summaryOf(await open(text, false)), summaryOf(await open(text, true)));
             if (slices !== "") {
                 found[name] = slices;
             }

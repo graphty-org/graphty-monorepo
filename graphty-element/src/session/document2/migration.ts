@@ -18,8 +18,9 @@
  *   `kind:` respellings stay in the key. The `edgeIdPath` known field and the weight, time and
  *   location known fields (codecs/roles.ts) become mapping roles where the rows hold the column;
  *   the whole `config.data` is carried as the data section's `dataSettings`, which an open applies
- *   as version 1 did. A `label` role is not written as a style layer. A file whose reader-added
- *   rows come before a load's rows opens with the loads' rows first.
+ *   as version 1 did. A `label` role is not written as a style layer. The section's node-link `graph`
+ *   keeps the version 1 row order, which a migrated open restores, so rows the reader added
+ *   before a load stay first. Drawn annotations go in `version1Sources`.
  * - Algorithm names. A run keeps the key version 1 wrote (`scc`); the version 2 read upgrades a
  *   former key or option name to the current one (spec 10.1 rule 2, `src/session/document2/algorithmNames.ts`).
  * - Runs. Every run becomes a view run record; a hand-started run keeps its id, a recipe-made one
@@ -1199,6 +1200,20 @@ interface Placed {
 }
 
 /**
+ * Whether the arrangement member's ids and columns read, as its version 1 open needs to restore it.
+ * @param arrangement - The arrangement member.
+ * @returns True when every column decodes for every id.
+ */
+function arrangementReads(arrangement: JsonObject | undefined): boolean {
+    if (arrangement === undefined || !Array.isArray(arrangement.ids)) {
+        return false;
+    }
+
+    const count = arrangement.ids.length;
+    return ["x", "y", "z"].every((axis) => decodeColumn(arrangement[axis], count) !== undefined);
+}
+
+/**
  * The placed nodes of the arrangement member: positions decoded from base64 into plain numbers.
  * @param arrangement - The arrangement member.
  * @param data - The data.
@@ -1462,8 +1477,8 @@ function migrateView(
                 ([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0),
             ),
         ),
-        // A file with an arrangement restores its pins, none among them, as its version 1 open does.
-        ...(context.members.has("graphty-arrangement") ? { pinned } : {}),
+        // A file whose arrangement reads restores its pins, none among them, as its version 1 open does.
+        ...(arrangementReads(context.members.get("graphty-arrangement")) ? { pinned } : {}),
     };
 }
 

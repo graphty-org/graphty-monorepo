@@ -39,27 +39,24 @@
                     ],
                     "to": ["communities colored", 0.6]
                 },
-                {
-                    "clip": "basics-circle",
-                    "caption": "Set layouts",
-                    "at": ["applied", -0.6],
-                    "seconds": 3.5
-                },
+                { "clip": "basics-circle", "caption": "Set layouts", "at": ["applied", -0.05], "seconds": 3.5 },
                 {
                     "clip": "basics-lift-3d",
                     "caption": "Switch between 2D and 3D",
                     "ramp": [
                         [["3D", -1], 1],
                         [["3D", 0.6], 2],
-                        [["lifted", 0], 1.5]
+                        [["lifted", 0], 3],
+                        [["orbit", 1.2], 1.5]
                     ],
-                    "to": ["turned", 1.0]
+                    "to": ["orbit", 5.8]
                 },
                 {
                     "clip": "basics-save",
                     "caption": "Save and reopen projects",
                     "at": ["saved", -1.9],
-                    "seconds": 3.5
+                    "seconds": 3.5,
+                    "zoomTo": [{ "t": 0 }, { "t": 0.1 }, { "t": 0.7, "x": 0, "y": 0, "w": 960 }]
                 },
                 {
                     "clip": "hotkeys-shortcuts",
@@ -91,42 +88,60 @@
                     "to": ["settled", 0.3]
                 },
                 {
+                    "clip": "data-graph-query",
+                    "caption": "Load data from graph databases",
+                    "from": 6.78,
+                    "seconds": 4.2,
+                    "zoomTo": [
+                        { "t": 0, "x": 0, "y": 40, "w": 720 },
+                        { "t": 1.0, "x": 0, "y": 40, "w": 720 },
+                        { "t": 2.0 }
+                    ]
+                },
+                {
                     "clip": "data-expand-node",
                     "caption": "Pull in a node's neighbors on demand",
-                    "zoom": false,
                     "ramp": [
-                        [0.9, 1],
-                        [1.6, 2.2],
+                        [0.2, 1],
+                        [2.0, 2.2],
                         [["expand", -0.4], 1],
                         [["arrived", 0.9], 2.5],
                         [["expand 2", -0.4], 1],
                         [["arrived 2", 1.3], 2.5]
                     ],
-                    "to": ["expanded 2", 0.6]
+                    "to": ["expanded 2", 0.6],
+                    "zoomTo": [
+                        { "t": 0, "x": 0, "y": 0, "w": 800 },
+                        { "t": 1.0, "x": 0, "y": 0, "w": 800 },
+                        { "t": 1.8, "x": 0, "y": 48, "w": 1690 }
+                    ]
                 },
                 {
                     "clip": "data-table",
                     "caption": "Browse every node and edge",
                     "at": ["table", -1.4],
-                    "to": ["selected", 1.4],
-                    "zoomTo": [{ "t": 0 }, { "t": 1.6 }, { "t": 2.4, "x": 296, "y": 40, "w": 1384 }]
+                    "to": ["selected", 2.0],
+                    "zoomTo": [
+                        { "t": 0 },
+                        { "t": 1.6 },
+                        { "t": 2.3, "x": 296, "y": 540, "w": 960 },
+                        { "t": 3.9, "x": 296, "y": 540, "w": 960 },
+                        { "t": 4.6, "x": 296, "y": 40, "w": 1384 }
+                    ]
                 },
                 {
                     "clip": "data-filter",
                     "caption": "Filter nodes and edges by value",
                     "cut": true,
-                    "ramp": [
-                        [1.4, 1],
-                        [2.6, 3],
-                        [["matches", -0.6], 1]
-                    ],
-                    "to": ["matches", 1.6],
+                    "drop": [2.3, 7.03],
+                    "ramp": [[1.4, 1]],
+                    "to": ["matches", 2.2],
                     "zoomTo": [
                         { "t": 0 },
                         { "t": 1.0 },
                         { "t": 1.6, "x": 20, "y": 30, "w": 900 },
-                        { "t": 3.6, "x": 20, "y": 30, "w": 900 },
-                        { "t": 4.4, "x": 860, "y": 60, "w": 1020 }
+                        { "t": 4.1, "x": 20, "y": 30, "w": 900 },
+                        { "t": 4.9, "x": 860, "y": 60, "w": 1020 }
                     ]
                 },
                 {
@@ -188,20 +203,47 @@
                 {
                     "clip": "data-tree",
                     "caption": "Draw hierarchies as trees",
-                    "at": ["applied", -0.8],
-                    "seconds": 4.0
+                    "ramp": [
+                        [3.6, 1],
+                        [4.5, 1.6],
+                        [5.5, 1]
+                    ],
+                    "to": ["tree", 0.4],
+                    "zoomTo": [
+                        { "t": 0, "x": 560, "y": 500, "w": 900 },
+                        { "t": 1.8, "x": 560, "y": 500, "w": 900 },
+                        { "t": 2.6 }
+                    ]
                 },
                 {
                     "clip": "data-two-columns",
                     "caption": "Split two kinds of nodes into columns",
-                    "at": ["applied", -0.4],
-                    "seconds": 3
+                    "ramp": [
+                        [3.7, 1],
+                        [4.6, 1.6],
+                        [5.6, 1]
+                    ],
+                    "to": ["columns", 0.3],
+                    "zoomTo": [
+                        { "t": 0, "x": 560, "y": 500, "w": 900 },
+                        { "t": 1.8, "x": 560, "y": 500, "w": 900 },
+                        { "t": 2.6 }
+                    ]
                 },
                 {
                     "clip": "steps-from-one",
                     "caption": "Rings around any node",
-                    "at": ["applied", -0.5],
-                    "seconds": 3
+                    "ramp": [
+                        [5.55, 1],
+                        [6.6, 1.6],
+                        [7.7, 1]
+                    ],
+                    "to": ["applied", 2.5],
+                    "zoomTo": [
+                        { "t": 0, "x": 560, "y": 500, "w": 900 },
+                        { "t": 2.0, "x": 560, "y": 500, "w": 900 },
+                        { "t": 2.8 }
+                    ]
                 }
             ]
         },
@@ -225,11 +267,12 @@
                     "clip": "size-by-importance",
                     "caption": "Set size based on algorithm results",
                     "ramp": [
-                        [4.9, 2],
-                        [["ranked", -0.2], 2],
-                        [["sized", -0.4], 1]
+                        [["ranked", -0.8], 2.5],
+                        [["range", 0], 3],
+                        [["applied", -0.6], 1]
                     ],
-                    "to": ["sized", 1.4]
+                    "to": ["applied", 2.4],
+                    "zoomTo": [{ "t": 0 }, { "t": 4.3 }, { "t": 5.6, "x": 255, "y": 125, "w": 1440 }]
                 },
                 {
                     "clip": "styles-labels",
@@ -255,8 +298,8 @@
                 {
                     "clip": "shape-around-groups",
                     "caption": "Outline groups of nodes",
-                    "at": ["communities outlined", -1.2],
-                    "seconds": 3
+                    "at": ["communities outlined", -1.4],
+                    "seconds": 3.5
                 }
             ]
         },
@@ -307,36 +350,27 @@
                 "bigSeconds": 1.0
             },
             "items": [
-                {
-                    "clip": "path-moves",
-                    "at": ["comets", -2.4],
-                    "seconds": 4.9
-                },
+                { "clip": "path-moves", "at": ["comets", 0.2], "seconds": 5.0 },
                 {
                     "clip": "fly-through",
                     "ramp": [
                         [["play", 0], 1.3],
                         [["glided", -0.3], 3],
                         [["record", -0.5], 1],
-                        [["record", 0.9], 4]
+                        [["record", 2.0], 4]
                     ],
                     "to": ["exported", -0.6],
-                    "zoomTo": [{ "t": 0 }, { "t": 6.6 }, { "t": 7.4, "x": 410, "y": 250, "w": 1100 }]
+                    "zoomTo": [{ "t": 0 }, { "t": 6.9 }, { "t": 7.7, "x": 570, "y": 320, "w": 780 }]
                 },
                 {
-                    "video": "~/ch9/fly-through-export-169.mp4",
+                    "video": "~/ch9/fly-through-export-hq.mp4",
                     "cut": true,
                     "caption": "Fly camera tours, export video",
                     "tag": "The exported video",
-                    "from": 3.3,
-                    "seconds": 2.6
+                    "from": 3.2,
+                    "seconds": 3.2
                 },
-                {
-                    "clip": "picture",
-                    "at": ["copied", -3.2],
-                    "seconds": 4.5,
-                    "zoomAfter": "dialog"
-                }
+                { "clip": "picture", "at": ["copied", -3.2], "seconds": 4.5, "zoomAfter": "dialog", "cut": true }
             ]
         },
         {
@@ -428,43 +462,33 @@
                 {
                     "clip": "advanced-ask",
                     "caption": "Ask for changes in plain words",
-                    "dropMarks": ["sent", 0.5, "answered", -0.6],
+                    "dropMarks": ["sent", 0.5, "answered", -0.1],
                     "ramp": [
-                        [["sent", -9.0], 1],
-                        [["sent", -6.6], 2.6],
-                        [["sent", -0.6], 1],
-                        [["answered", -0.6], 1.5],
+                        [["sent", -8.0], 1],
+                        [["sent", -7.5], 3],
+                        [["sent", -0.4], 1],
+                        [["answered", 0.1], 1.5],
                         [["colored", -0.3], 1]
                     ],
-                    "to": ["colored", 1.6],
+                    "to": ["colored", 3.3],
                     "zoomTo": [
-                        { "t": 0 },
-                        { "t": 1.2 },
-                        { "t": 2.0, "x": 0, "y": 520, "w": 960 },
-                        { "t": 5.78, "x": 0, "y": 520, "w": 960 },
-                        { "t": 5.82, "x": 590, "y": 90, "w": 1060 }
+                        { "t": 0, "x": 0, "y": 200, "w": 1520 },
+                        { "t": 5.2, "x": 0, "y": 200, "w": 1520 },
+                        { "t": 6.0 }
                     ]
                 },
                 {
                     "clip": "advanced-ask-selected",
                     "caption": "Ask it to run algorithms for you",
                     "cut": true,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5],
+                    "dropMarks": ["sent", 0.6, "answered", -0.1],
                     "ramp": [
-                        [["sent", -7.8], 1],
-                        [["sent", -7.4], 2.4],
-                        [["sent", -0.6], 1],
-                        [["answered", -0.5], 1.5],
-                        [["colored", -0.3], 1]
+                        [["sent", -0.3], 1],
+                        [["answered", 0.2], 1.6],
+                        [["colored", -0.2], 1]
                     ],
-                    "to": ["colored", 1.8],
-                    "zoomTo": [
-                        { "t": 0, "x": 0, "y": 520, "w": 960 },
-                        { "t": 4.3, "x": 0, "y": 520, "w": 960 },
-                        { "t": 4.34, "x": 0, "y": 40, "w": 1280 },
-                        { "t": 6.8, "x": 0, "y": 40, "w": 1280 },
-                        { "t": 7.6 }
-                    ]
+                    "to": ["colored", 2.6],
+                    "zoomTo": [{ "t": 0, "x": 0, "y": 40, "w": 1640 }]
                 }
             ]
         },

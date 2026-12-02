@@ -1,7 +1,8 @@
 // Style by your data: size from an algorithm's result. Les Miserables flat, every node the same size,
 // the inspector on Everything's node style (setup). On camera: Analyze, PageRank, Run (the nodes take
 // PageRank's color ramp), then Everything's Size bound to the PageRank result: the equal nodes become
-// unequal, Valjean largest.
+// unequal, Valjean largest; then its Size by popover: Logarithmic, sizes 1 to 6, so most nodes
+// visibly change size, not only the 3-4 hubs.
 // Cosmograph is left off: with it on, 2D draws no edges (README.md, "Known app defects").
 import { analyzeOnCamera, tap } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend } from "../r2-5b-and-more/more.js";
@@ -38,10 +39,26 @@ export default {
         }
         await tap(h, vary);
         await tap(h, page.getByRole("dialog", { name: "Node size by attribute" }).getByRole("option", { name: /^PageRank/ }));
-        await h.waitFor(insp.getByRole("button", { name: /^Node size: / }));
+        const chip = insp.getByRole("button", { name: /^Node size: / });
+        await h.waitFor(chip);
+        // PageRank's few hubs dwarf the rest, so a straight mapping in the default narrow range grew
+        // only 3-4 nodes: a logarithmic scale over sizes 1 to 6 makes most of the 77 visibly differ
         const popover = page.getByRole("dialog", { name: /^Size by / });
-        if (await popover.isVisible()) await h.press("Escape");
+        if (!(await popover.isVisible())) await tap(h, chip);
+        await popover.waitFor();
+        h.mark("range");
+        await tap(h, popover.getByLabel("Scale", { exact: true }));
+        await tap(h, page.getByRole("option", { name: "Logarithmic", exact: true }));
+        await tap(h, popover.getByLabel("Size from", { exact: true }));
+        await h.type("1");
+        await tap(h, popover.getByLabel("Size to", { exact: true }));
+        await h.type("6");
+        await h.press("Enter");
+        h.mark("applied");
+        await h.press("Escape");
+        await popover.waitFor({ state: "hidden" });
         await h.move({ x: 1560, y: 880, width: 100, height: 60 }); // off the drawing so the sizes read
+        await h.app.settled();
         h.mark("sized");
     },
     holdMs: 2500,

@@ -47,8 +47,16 @@ export async function alzLouvain(h) {
  * @param h - the hand
  */
 export async function alzOutline(h) {
-    const { page } = h;
     await alzLouvain(h);
+    await hullOutline(h);
+}
+
+/**
+ * The Hull shader added on Everything in its Outline look, not grouped yet (setup only).
+ * @param h - the hand
+ */
+export async function hullOutline(h) {
+    const { page } = h;
     await everythingNodes(h);
     await page.getByRole("button", { name: "Add to node shaders" }).click();
     await page.getByRole("textbox", { name: "Find node shader" }).fill("hull");

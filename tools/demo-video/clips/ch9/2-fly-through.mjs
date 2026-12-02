@@ -1,6 +1,6 @@
 // Present and share: a video tour of saved cameras on College football in 3D, colored by community.
 // Setup saves three views that differ a lot (the whole graph, close on one community, round to the
-// far side) and builds a tour of them. On camera: Play, so the camera flies the tour on the open
+// far side; the community view is zoomed toward it from the far side) and builds a tour of them. On camera: Play, so the camera flies the tour on the open
 // canvas; then More > Export video..., Record: the dialog's bar and "Stop n of 3" show the video
 // being made while the camera flies again behind it, and the file is saved (a cut shows it playing
 // after this clip, from ~/ch9/). Marks: "play" (the click), "glided" (the tour ends), "record" (the
@@ -10,8 +10,6 @@ import { join } from "node:path";
 
 import { OUT } from "../../lib/env.mjs";
 import { FOOTBALL, football } from "../r6-5-hotkeys/hot.js";
-
-const insp = (page) => page.getByRole("complementary", { name: "Inspector" });
 
 // the tour's stops: [camera, fly in s, stay s]
 const STOPS = [
@@ -44,6 +42,22 @@ async function openViews(page) {
     await save.waitFor();
 }
 
+/** Where the light blue community sits in the far side view (px), and the wheel notches toward it. */
+const COMMUNITY_AT = { x: 1330, y: 880 };
+const COMMUNITY_ZOOM = 4;
+/** How far (px) the drag that turns the whole graph round to its far side goes. */
+const FAR_DRAG = 600;
+
+/**
+ * A still of a saved camera, to check the tour's stops differ (setup only).
+ * @param page - the Playwright page
+ * @param name - the file's name
+ */
+async function shot(page, name) {
+    mkdirSync(join(OUT, "r10"), { recursive: true });
+    await page.screenshot({ path: join(OUT, "r10", `fly-${name}.png`) });
+}
+
 export default {
     id: "fly-through",
     chapter: 9,
@@ -55,29 +69,22 @@ export default {
         await football(h); // Louvain colors, legend off, Fit
         await openViews(page);
         await saveCamera(page, STOPS[0][0]);
-        // close on one community: its Values row selects it, Frame selection (F), selection cleared
-        await page.getByRole("button", { name: "Graph", exact: true }).click(); // the Style layers again
-        await page.getByRole("treeitem", { name: /^Louvain/ }).first().click();
-        await insp(page).getByRole("tab", { name: "Values" }).click();
-        await insp(page).getByText(/^Group \d+$/).first().click();
-        await page.getByRole("heading", { name: /nodes?, \d+ edges? selected$/ }).waitFor();
-        await page.mouse.click(700, 20); // keys to the app
-        await page.keyboard.press("f");
-        await h.app.settled();
-        await page.keyboard.press("Escape");
-        await page.getByRole("treeitem", { name: /^Selected, .*\b0 nodes, 0 edges/ }).waitFor();
-        await h.app.settled();
-        await openViews(page);
-        await saveCamera(page, STOPS[1][0]);
-        // round to the far side: back to the whole graph, then a long drag on the empty canvas turns it
-        await page.getByRole("button", { name: `Go to ${STOPS[0][0]}` }).click();
-        await h.app.settled();
-        await page.mouse.move(380, 260);
+        // round to the far side: a long drag on the empty canvas turns the whole graph
+        await page.mouse.move(400, 300);
         await page.mouse.down();
-        await page.mouse.move(1180, 330, { steps: 40 });
+        await page.mouse.move(400 + FAR_DRAG, 340, { steps: 60 });
         await page.mouse.up();
         await h.app.settled();
         await saveCamera(page, STOPS[2][0]);
+        await shot(page, "far-side");
+        // close on one community: from the far side, the wheel zooms toward the pointer on the light
+        // blue community (Louvain's groups mix on screen from the front, and Frame selection on a
+        // group framed several others with it)
+        await page.mouse.move(COMMUNITY_AT.x, COMMUNITY_AT.y);
+        for (let i = 0; i < COMMUNITY_ZOOM; i++) await page.mouse.wheel(0, -100);
+        await h.app.settled();
+        await saveCamera(page, STOPS[1][0]);
+        await shot(page, "one-community");
         // the tour
         await page.getByRole("button", { name: "New tour" }).click();
         await page.getByRole("textbox", { name: "Rename Tour 1" }).fill("Fly-through");

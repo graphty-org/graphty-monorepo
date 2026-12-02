@@ -978,6 +978,14 @@ export interface VisibilitySources extends FilterSources {
      */
     readonly workingGraph?: () => boolean;
     /**
+     * Whether a style layer speaks about what the filters leave out (it selects the state
+     * `"filteredOut"`): then everything is drawn, and that layer hides it, ghosts it, or draws it as
+     * any other, as the time window's layers do, the working graph on or off; every reader still
+     * reads what the filters keep. Absent or false, what the filters leave out is not drawn.
+     * @returns True when a layer selects it.
+     */
+    readonly stylesFilteredOut?: () => boolean;
+    /**
      * Told when `notDrawn` changes, with the new list.
      * @param notDrawn - What is not drawn now.
      */
@@ -1780,6 +1788,12 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const { filter, conditions } = dispatcher.state.visibility;
         const holding = conditions.find((each) => each.id === held);
         const lifts = heldAll ? held !== null : holding !== undefined && holding.on && holding.effect !== "select";
+        // A style layer decides how what the filters leave out looks, as the time window's do:
+        // every element is drawn, the working graph on or off. Readers still read the view.
+        if (sources.stylesFilteredOut?.() === true) {
+            return null;
+        }
+
         // The working graph draws only the view: a held condition lifts nothing.
         if (held === null || !lifts || workingOn()) {
             return ruleNow();

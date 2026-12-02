@@ -230,7 +230,7 @@ import {
     type ResolvedStyle,
 } from "./styles/repaint";
 import { createScaleRegistry } from "./styles/scales";
-import { selectorScope } from "./styles/selector";
+import { selectorScope, selectorStates } from "./styles/selector";
 import {
     createSelectorSource,
     edgeEndPathOf,
@@ -3073,7 +3073,7 @@ function baseStyleOf(style: unknown, target: "node" | "edge"): StaticStyle {
 const HOVER_STATES: readonly ElementState[] = ["hovered"];
 const PIN_STATES: readonly ElementState[] = ["pinned"];
 const SELECTION_STATES: readonly ElementState[] = ["selected", "hovered"];
-const WINDOW_STATES: readonly ElementState[] = ["ghosted", "outsideWindow"];
+const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsideWindow"];
 
 /**
  * The layers the element owns, which sit at the bottom of every stack.
@@ -3795,6 +3795,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // Set once the style stack exists: what a selection change repaints.
     let repaintSelected = (_delta?: SelectionDelta): void => undefined;
     let repaintGhosts = (_moved?: SlideCounts): void => undefined;
+    /** Whether the stack last had a layer selecting `filteredOut` (`styles` `onChange`). */
+    let drawsFilteredOut = false;
 
     // The style stack, late-bound because the runs are built before it and the auto-apply policy
     // hands a run's derived layer to it. A thunk rather than a captured object for the reason the
@@ -4318,6 +4320,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         dropsHiddenSelection: () => working.enabled,
         // On, nothing outside the view is drawn: no context nodes, no held condition's removals.
         workingGraph: () => working.enabled,
+        // A layer selecting `filteredOut` (the Filtered Out starting row) hides or ghosts what the
+        // filters leave out, so it is drawn for that layer to decide.
+        stylesFilteredOut: () => stylesFilteredOut(dispatcher.state.styles),
         onNotDrawn: (notDrawn) => {
             publish(watchers, "visibility:not-drawn-changed", { notDrawn });
         },
@@ -5561,14 +5566,14 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         return now[key] ?? null;
     };
     elementInState = (state, target, index) => {
-        if (state === "ghosted" || state === "outsideWindow") {
+        if (state === "ghosted" || state === "filteredOut" || state === "outsideWindow") {
+            // Filtered out and ghosted are the same elements: drawn, but left out by a filter.
+            const outside = state === "outsideWindow";
             if (resolved === null) {
-                return state === "ghosted"
-                    ? visibility.ghosted(target, index)
-                    : visibility.outsideWindow(target, index);
+                return outside ? visibility.outsideWindow(target, index) : visibility.ghosted(target, index);
             }
 
-            return resolvedBytes(state === "ghosted" ? "ghosts" : "outside")?.[target][index] === 1;
+            return resolvedBytes(outside ? "outside" : "ghosts")?.[target][index] === 1;
         }
 
         if (state === "pinned") {
@@ -5696,6 +5701,14 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         onChange: (change) => {
             // Only the scopes the stack names stay live.
             layerScopes.keep(layerScopesOf(stack, working.enabled));
+            // A layer selecting `filteredOut` came or went: what is drawn, and so what is filtered
+            // out and drawn, moved with it.
+            const readsFilteredOut = stylesFilteredOut(dispatcher.state.styles);
+            if (readsFilteredOut !== drawsFilteredOut) {
+                drawsFilteredOut = readsFilteredOut;
+                repaintGhosts();
+            }
+
             publish(watchers, "style:changed", change);
         },
         onRefused: (refusal) => {
@@ -5889,6 +5902,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * The counts {@link paintedThrough} holds, as the graph stands now.
      * @returns The renumber count and the row counts.
      */
+    /**
+     * The states an element is in or out of by itself now: `"filteredOut"` too while no filter
+     * leaves anything out.
+     * @returns The states.
+     */
+    const rowLocalStates = (): ReadonlySet<string> =>
+        visibility.ghosts() === null ? ROW_LOCAL_STATES_UNFILTERED : ROW_LOCAL_STATES;
     const rowsNow = (): { readonly renumbers: number; readonly nodes: number; readonly edges: number } => {
         const graph = snapshot();
         return {
@@ -5915,7 +5935,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         const moved = rowsMoved(through, now, store.store.lastRenumbering ?? null);
         const followed = moved !== null && (followsRenumbering || (moved.node === null && moved.edge === null));
         const added = dirty.has(NODES_ADDED) || dirty.has(EDGES_ADDED);
-        const narrows = added && through?.renumbers === now.renumbers ? paintsFromRowAndColumn : paintsRowAlone;
+        const rowLocal = rowLocalStates();
+        const narrows = (entry: CompiledLayer): boolean =>
+            added && through?.renumbers === now.renumbers
+                ? paintsFromRowAndColumn(entry, rowLocal)
+                : paintsRowAlone(entry, rowLocal);
         if (through === null || !followed || ![...dirty].every(changesRowsOnly) || !stack.every(narrows)) {
             return false;
         }
@@ -6011,7 +6035,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         if (layers.length > 0 && (rows.node.length > 0 || rows.edge.length > 0)) {
             // Under layers that paint each element from itself, the added rows are all that changed:
             // the renderer places them and walks nothing else (issue #9164).
-            const alone = layers.every(paintsRowAlone);
+            const rowLocal = rowLocalStates();
+            const alone = layers.every((entry) => paintsRowAlone(entry, rowLocal));
             await painter.repaintElements(layers, rows, alone ? ROWS_PASS : RUNS_PASS);
             // These rows settled each binding against a graph the other rows were not painted for.
             if (!alone) {
@@ -6364,14 +6389,46 @@ function changesRowsOnly(key: string): boolean {
  * structure or a set. A presence test at an edge's end reads another element's row, which the
  * same pass may have edited. So a layer with any of those is not of this kind.
  * @param entry - The layer.
+ * @param rowLocal - The states an element is in or out of by itself now.
  * @returns True when it does.
  */
-function paintsRowAlone(entry: CompiledLayer): boolean {
-    return entry.layer.encode === undefined && entry.selector.match !== "expression" && paintsFromRowAndColumn(entry);
+function paintsRowAlone(entry: CompiledLayer, rowLocal: ReadonlySet<string> = ROW_LOCAL_STATES): boolean {
+    return (
+        entry.layer.encode === undefined &&
+        entry.selector.match !== "expression" &&
+        paintsFromRowAndColumn(entry, rowLocal)
+    );
 }
 
 /** The element states one element is in or out of by itself; see {@link paintsFromRowAndColumn}. */
+/** The stack {@link stylesFilteredOut} last answered for, and its answer. */
+let filteredOutSeen: { readonly stack: unknown; readonly reads: boolean } | null = null;
+
+/**
+ * Whether any layer of a stack selects the state `"filteredOut"`, its eye on or off: then that
+ * layer, not the filter, decides how what the filters leave out looks.
+ * @param stack - The compiled stack.
+ * @returns True when one does.
+ */
+function stylesFilteredOut(stack: readonly CompiledLayer[]): boolean {
+    if (filteredOutSeen?.stack !== stack) {
+        filteredOutSeen = {
+            stack,
+            reads: stack.some(({ layer }) => selectorStates(layer.selector).includes("filteredOut")),
+        };
+    }
+
+    return filteredOutSeen.reads;
+}
+
 const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "pinned", "outsideWindow"]);
+
+/**
+ * {@link ROW_LOCAL_STATES} while no filter leaves anything out: `"filteredOut"` holds no element
+ * before or after an edit then, so a layer selecting it (the Filtered Out starting row) paints
+ * nothing an edit beside it could change.
+ */
+const ROW_LOCAL_STATES_UNFILTERED: ReadonlySet<string> = new Set([...ROW_LOCAL_STATES, "filteredOut"]);
 
 /**
  * Whether a layer paints each element from that element's own values, read through bindings the
@@ -6388,9 +6445,10 @@ const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "p
  * it outside the window, each follows a renumbering, and the pass that changes one repaints what
  * it moved in or out.
  * @param entry - The layer.
+ * @param rowLocal - The states an element is in or out of by itself now.
  * @returns True when it does.
  */
-function paintsFromRowAndColumn(entry: CompiledLayer): boolean {
+function paintsFromRowAndColumn(entry: CompiledLayer, rowLocal: ReadonlySet<string> = ROW_LOCAL_STATES): boolean {
     const { match } = entry.selector;
     const { selector } = entry.layer;
     return (
@@ -6398,7 +6456,7 @@ function paintsFromRowAndColumn(entry: CompiledLayer): boolean {
             match === "has" ||
             match === "ids" ||
             match === "expression" ||
-            (selector.match === "state" && ROW_LOCAL_STATES.has(selector.state))) &&
+            (selector.match === "state" && rowLocal.has(selector.state))) &&
         !entry.reads.some((path) => edgeEndPathOf(path) !== undefined || path === MEMBERS_PATH) &&
         !Object.values(entry.layer.encode ?? {}).some(
             (binding) => binding !== undefined && "template" in binding && readsWholeColumn(binding.template),

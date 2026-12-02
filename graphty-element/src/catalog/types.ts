@@ -1577,7 +1577,9 @@ export type Selector =
     /**
      * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
      * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-     * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+     * condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+     * layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+     * outside the time window (`"outsideWindow"`:
      * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
      * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
      * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -3036,11 +3038,12 @@ export type RuleTree =
 
 /**
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
- * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`), or pinned
- * in place.
+ * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
+ * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
+ * the time window (`"outsideWindow"`), or pinned in place.
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,

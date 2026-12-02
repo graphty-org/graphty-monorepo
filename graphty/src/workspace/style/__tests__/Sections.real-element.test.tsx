@@ -705,11 +705,14 @@ describe("the Style tab's sections", () => {
         await userEvent.unhover(page.getByRole("tree", { name: "Style layers", exact: true }));
         const eyes = within(tree).getAllByRole("button", { name: /^(Hide|Show) / });
         assert.isAbove(eyes.length, 3);
-        // As Figma's eye (owner, 2026-11-27): drawn on a hovered or focused row, or while the layer is hidden.
+        // As Figma's eye (owner, 2026-11-27): drawn on a hovered, focused or selected row, or while the layer
+        // is hidden.
         await waitFor(() => {
             for (const eye of eyes) {
                 const name = eye.getAttribute("aria-label") ?? "";
-                assert.equal(getComputedStyle(eye).opacity, name.startsWith("Show") ? "1" : "0", `${name} at rest`);
+                const selected = eye.closest('[role="treeitem"]')?.getAttribute("aria-selected") === "true";
+                const shown = name.startsWith("Show") || selected;
+                assert.equal(getComputedStyle(eye).opacity, shown ? "1" : "0", `${name} at rest`);
             }
         });
         const key = within(tree).getByRole("treeitem", { name: /^Key people, / });

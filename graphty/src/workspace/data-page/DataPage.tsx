@@ -744,6 +744,7 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                             {entry ? (
                                 <Input.Wrapper label="Address" size="sm" labelElement="div">
                                     <FileSource
+                                        chooseGlyph="fileUpload"
                                         submitOnBlur
                                         barUnderField
                                         variant="row"
@@ -923,6 +924,7 @@ function MainView({
         return (
             <div className="dp-drop">
                 <FileSource
+                    chooseGlyph="fileUpload"
                     submitOnBlur
                     barUnderField
                     variant="drop"

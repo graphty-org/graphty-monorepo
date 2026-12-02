@@ -57,21 +57,42 @@ const GRAPH_SECTIONS = new Set<string>(["data", "results", "notes", "view"]);
 /** A graph id: `graph_` plus a ULID (spec 3.3). */
 const GRAPH_ID = /^graph_[0-9A-HJKMNP-TV-Z]{26}$/;
 
+/** The sections every graph of a file shares unless a later graph carries its own (spec 2.2 rule 4). */
+const FILE_SECTIONS = ["style", "recipe", "settings"] as const;
+
+/** One entry of a file's `graphs` list as read; a later graph's `sections` are present. */
+export interface FileGraph {
+    readonly id: string;
+    readonly name: string;
+    /** The entry as read, unknown members included. */
+    readonly entry: JsonObject;
+    readonly sections?: JsonObject;
+}
+
+/** The graphs of a file holding several: the first (top-level) one, the later ones, and the shared sections. */
+export interface FileGraphs {
+    readonly first: FileGraph;
+    readonly later: readonly FileGraph[];
+    /** The top-level `style`, `recipe` and `settings`, as read: a later graph without its own uses these. */
+    readonly shared: JsonObject;
+}
+
 /**
- * The later graphs of a file holding several (spec 2.2 rule 4): an ordered list of two or more
+ * The graphs of a file holding several (spec 2.2 rule 4): an ordered list of two or more
  * objects, each with a graph id and a string `name`, the ids distinct, the first naming the
  * top-level graph and holding no `sections`, each later one holding a `sections` object. An entry
- * is open: a member this reader does not know is kept, as the whole list is written back as read.
+ * is open: a member this reader does not know is kept.
  * @param graphs - The wrapper's `graphs` member.
- * @returns Each later graph's id and sections, or undefined when the member is not that.
+ * @param top - The top-level `sections`.
+ * @returns The graphs, or undefined when the member is not that.
  */
-function laterGraphs(graphs: unknown): { readonly id: string; readonly sections: JsonObject }[] | undefined {
+function fileGraphs(graphs: unknown, top: JsonObject): FileGraphs | undefined {
     if (!Array.isArray(graphs) || graphs.length < 2) {
         return undefined;
     }
 
     const ids = new Set<string>();
-    const later: { id: string; sections: JsonObject }[] = [];
+    const read: FileGraph[] = [];
     for (const [at, entry] of graphs.entries()) {
         const fits =
             isJsonObject(entry) &&
@@ -85,12 +106,28 @@ function laterGraphs(graphs: unknown): { readonly id: string; readonly sections:
         }
 
         ids.add(entry.id as string);
-        if (at > 0) {
-            later.push({ id: entry.id as string, sections: entry.sections as JsonObject });
-        }
+        read.push({
+            id: entry.id as string,
+            name: entry.name as string,
+            entry,
+            ...(at === 0 ? {} : { sections: entry.sections as JsonObject }),
+        });
     }
 
-    return later;
+    const shared = Object.fromEntries(FILE_SECTIONS.filter((key) => key in top).map((key) => [key, top[key]]));
+    return { first: read[0], later: read.slice(1), shared };
+}
+
+/**
+ * A later graph as a file of one graph: the file's wrapper, its own sections, and the file's shared
+ * sections it does not carry itself (spec 2.2 rule 4).
+ * @param wrapper - The file's wrapper members other than `sections` and `graphs`.
+ * @param graph - The later graph.
+ * @param shared - The file's shared sections.
+ * @returns The file.
+ */
+export function graphFile(wrapper: Readonly<JsonObject>, graph: FileGraph, shared: Readonly<JsonObject>): JsonObject {
+    return { ...wrapper, sections: { ...shared, ...graph.sections } };
 }
 
 /** A section kept verbatim and written back on save. */
@@ -109,6 +146,8 @@ export interface ParsedDocument {
     /** The sections no codec loads, by key, verbatim. */
     readonly held: ReadonlyMap<string, HeldSection>;
     readonly problems: readonly DocumentProblem[];
+    /** A full file's graphs, when it holds several and its `graphs` member reads. */
+    readonly graphs?: FileGraphs;
 }
 
 /**
@@ -481,24 +520,17 @@ const versionOf = (section: unknown): number | null =>
     isJsonObject(section) && typeof section.version === "number" ? section.version : null;
 
 /**
- * What a reader that opens only the first graph reports for each later graph's sections: a graph
- * section kept, and a key this reader does not know skipped (`W_UNKNOWN_KIND`); both are written
- * back as read (spec 2.2 rule 4).
+ * What a reader reports for each later graph's section keys it does not know: skipped
+ * (`W_UNKNOWN_KIND`) and written back as read (spec 2.2 rule 4). Its graph sections are built when
+ * the graph is shown (`session.graphs.switch`).
  * @param later - The later graphs.
- * @returns One problem per section, naming its graph.
+ * @returns One problem per unknown key, naming its graph.
  */
-function keptGraphSections(
-    later: readonly { readonly id: string; readonly sections: JsonObject }[],
-): DocumentProblem[] {
-    return later.flatMap(({ id, sections }) =>
-        Object.entries(sections).map(([key, each]): DocumentProblem =>
-            GRAPH_SECTIONS.has(key)
-                ? {
-                      code: "W_SECTION_KEPT",
-                      params: { section: key, version: versionOf(each), reason: "graphs", graph: id },
-                  }
-                : { code: "W_UNKNOWN_KIND", params: { section: key, graph: id } },
-        ),
+function unknownGraphSections(later: readonly FileGraph[]): DocumentProblem[] {
+    return later.flatMap(({ id, sections = {} }) =>
+        Object.keys(sections)
+            .filter((key) => !GRAPH_SECTIONS.has(key) && !(FILE_SECTIONS as readonly string[]).includes(key))
+            .map((key): DocumentProblem => ({ code: "W_UNKNOWN_KIND", params: { section: key, graph: id } })),
     );
 }
 
@@ -559,10 +591,11 @@ export function parseDocument(value: JsonObject, codecs: CodecRegistry): ParsedD
         throw badDocument({ member: "sections" });
     }
 
-    // The top-level sections are the first graph; this reader opens it and keeps the later ones in
-    // `graphs`, which is written back as read. A `graphs` it cannot read holds the first graph too.
-    const later = "graphs" in wrapper ? laterGraphs(wrapper.graphs) : [];
-    problems.push(...keptGraphSections(later ?? []));
+    // The top-level sections are the first graph; `session.graphs` holds the later ones. A `graphs`
+    // this reader cannot read holds the first graph too, and is written back as read.
+    const graphs = "graphs" in wrapper ? fileGraphs(wrapper.graphs, listed) : null;
+    const later = graphs === undefined ? undefined : (graphs?.later ?? []);
+    problems.push(...unknownGraphSections(later ?? []));
 
     for (const [key, each] of Object.entries(listed)) {
         if (later === undefined && GRAPH_SECTIONS.has(key)) {
@@ -574,7 +607,7 @@ export function parseDocument(value: JsonObject, codecs: CodecRegistry): ParsedD
         }
     }
 
-    return { form: "full", wrapper, sections, held, problems };
+    return { form: "full", wrapper, sections, held, problems, ...(graphs ? { graphs } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------

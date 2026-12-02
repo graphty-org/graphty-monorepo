@@ -31,7 +31,9 @@ import {
     NodeShapes,
     NodeSizeModes,
 } from "../../src/config/NodeStyle";
+import { CONFIG_KEYS } from "../../src/session/configKeys";
 import { PARSE_OPTIONS } from "../../src/session/document2/codecs/parseOptions";
+import { CHANNEL_DESCRIPTORS } from "../../src/session/styles/channels";
 import { OVERFLOW_PATTERNS, OVERFLOW_SHAPES } from "../../src/session/styles/encoding";
 import { TRANSITION_PRESETS } from "../../src/transitions/presets";
 
@@ -614,7 +616,7 @@ describe("readable paths, map bindings and several graphs", () => {
                 (doc: JsonObject) => (doc.graphs = [{ ...graphs[0], id: "people" }, graphs[1]]),
             ],
             [
-                "a style section in a later graph",
+                "a malformed style section in a later graph",
                 (doc: JsonObject) =>
                     (doc.graphs = [
                         graphs[0],
@@ -626,6 +628,14 @@ describe("readable paths, map bindings and several graphs", () => {
             change(copy);
             assert.notStrictEqual(errorsOf(copy), "", what);
         }
+    });
+
+    it("take a later graph's own style, recipe and settings", () => {
+        const two = readJson(new URL("examples/minimal/minimal-graphs.graphty.json", SPEC));
+        const graphs = two.graphs as JsonObject[];
+        const { style, recipe, settings } = sectionsOf(cardFraud());
+        graphs[1] = { ...graphs[1], sections: { ...(graphs[1].sections as JsonObject), style, recipe, settings } };
+        assert.strictEqual(errorsOf(two), "");
     });
 
     it("take a graph entry's unknown member and a later graph's unknown section key", () => {
@@ -743,6 +753,85 @@ const FILE_DTYPES = [
 /** Compiles only while FILE_DTYPES holds every graph-format dtype but `list`. */
 const EVERY_DTYPE: [Exclude<Dtype, "list" | (typeof FILE_DTYPES)[number]>] extends [never] ? true : false = true;
 
+/**
+ * The names a style channel accepts from a fixed list.
+ * @param channel - The channel.
+ * @returns Its `values`, in order.
+ */
+function channelValues(channel: keyof typeof CHANNEL_DESCRIPTORS): readonly string[] {
+    const { values } = CHANNEL_DESCRIPTORS[channel];
+    assert.isDefined(values, channel);
+    return values;
+}
+
+/**
+ * Every fixed list of names a zod schema accepts anywhere inside it: each enum, and each literal of
+ * more than one value.
+ * @param schema - The schema.
+ * @returns The lists, in the order met.
+ */
+function choicesIn(schema: unknown): string[][] {
+    const found: string[][] = [];
+    const seen = new Set<unknown>();
+    const walk = (node: unknown): void => {
+        const def = (node as { _zod?: { def?: Record<string, unknown> } } | undefined)?._zod?.def;
+        if (def === undefined || seen.has(node)) {
+            return;
+        }
+        seen.add(node);
+        const inner = (...keys: string[]): void => keys.forEach((key) => walk(def[key]));
+        switch (def.type) {
+            case "enum":
+                found.push(Object.values(def.entries as Record<string, string>));
+                return;
+            case "literal":
+                if ((def.values as unknown[]).length > 1) {
+                    found.push((def.values as unknown[]).map(String));
+                }
+                return;
+            case "object":
+                Object.values(def.shape as Record<string, unknown>).forEach(walk);
+                return;
+            case "union":
+                (def.options as unknown[]).forEach(walk);
+                return;
+            case "tuple":
+                (def.items as unknown[]).forEach(walk);
+                return;
+            case "array":
+                inner("element");
+                return;
+            case "record":
+                inner("valueType");
+                return;
+            case "pipe":
+                inner("in", "out");
+                return;
+            case "intersection":
+                inner("left", "right");
+                return;
+            default:
+                inner("innerType");
+        }
+    };
+    walk(schema);
+    return found;
+}
+
+/**
+ * The setting a project setting choice table cites, and the list it takes from it.
+ * @param key - The `CONFIG_KEYS` key.
+ * @param index - Which of its lists, in the order `choicesIn` meets them.
+ * @returns The names.
+ */
+function settingChoices(key: string, index = 0): readonly string[] {
+    const schema = CONFIG_KEYS.get(key)?.schema;
+    assert.isDefined(schema, key);
+    const lists = choicesIn(schema);
+    assert.isAbove(lists.length, index, key);
+    return lists[index];
+}
+
 describe("the built-ins registry", () => {
     const CODE: Record<string, readonly string[]> = {
         nodeShapes: NodeShapes.options,
@@ -761,6 +850,45 @@ describe("the built-ins registry", () => {
         nodeModelUpAxes: NodeModelUpAxes.options,
         nodeModelFits: NodeModelFits.options,
         nodeModelCenters: NodeModelCenters.options,
+        nodeSizeSpaces: channelValues("node.sizeSpace"),
+        nodeImageFits: channelValues("node.imageFit"),
+        nodeImageAutoSizes: channelValues("node.imageAutoSize"),
+        nodeImageRepeats: channelValues("node.imageRepeat"),
+        nodeImageClips: channelValues("node.imageClip"),
+        nodeStripeDirections: channelValues("node.stripeDirection"),
+        nodeChartKinds: channelValues("node.chartKind"),
+        nodeChartPlaces: channelValues("node.chartPlace"),
+        nodeGroupPaddingSides: channelValues("node.groupPaddingOf"),
+        nodeGradientKinds: channelValues("node.gradientKind"),
+        nodeModelTints: channelValues("node.modelTint"),
+        nodeModelFaces: channelValues("node.modelDoubleSided"),
+        labelWeights: channelValues("node.labelWeight"),
+        labelLocations: channelValues("node.labelLocation"),
+        labelTextAligns: channelValues("node.labelTextAlign"),
+        labelRunAligns: channelValues("node.labelRunAlign"),
+        labelLineBoxes: channelValues("node.labelLineBox"),
+        labelBorderAligns: channelValues("node.labelBorderAlign"),
+        labelBorderStyles: channelValues("node.labelBorderStyle"),
+        labelBackgroundShapes: channelValues("node.labelBackgroundShape"),
+        labelMeasures: channelValues("node.labelShiftOf"),
+        labelBoxes: channelValues("node.labelBox"),
+        labelDeclutterOrders: channelValues("node.labelDeclutter"),
+        edgeColorSources: channelValues("edge.colorFrom"),
+        edgeGradientKinds: channelValues("edge.gradientKind"),
+        edgeBendCurves: channelValues("edge.bendCurve"),
+        edgeSupportModels: channelValues("edge.supportModel"),
+        edgeSupportScales: channelValues("edge.supportScale"),
+        edgeRoutes: channelValues("edge.route"),
+        arrowSides: channelValues("edge.arrowHeadSide"),
+        timeUnits: settingChoices("data.knownFields.nodeTimeUnit"),
+        locationRoles: settingChoices("data.knownFields.nodeLocationRole"),
+        repeatedEdgePolicies: settingChoices("data.knownFields.repeatedEdges"),
+        edgeWeightMeanings: settingChoices("data.knownFields.edgeWeightMeaning"),
+        idCoercions: settingChoices("data.knownFields.idCoercion"),
+        skyboxProjections: settingChoices("background"),
+        timelineHiddenLooks: settingChoices("timelineHiddenLook"),
+        runPlacements: settingChoices("runPlacement"),
+        framingExtents: settingChoices("framing"),
         formats: KNOWN_FORMAT_IDS.filter((id) => id !== "graphty"),
         dtypes: FILE_DTYPES,
         parseOptions: Object.keys(PARSE_OPTIONS),
@@ -773,6 +901,28 @@ describe("the built-ins registry", () => {
         for (const [list, names] of lists) {
             assert.deepEqual(names, [...CODE[list]], list);
         }
+    });
+
+    // A sweep, so a channel or a setting added later with its own fixed list fails here until the
+    // registry names and defines it (the owner, 2026-11-14: "name them and define them in the
+    // specification").
+    it("has a table for every fixed list a style channel accepts", () => {
+        const tables = [...registryLists().values()].map((names) => JSON.stringify(names));
+        const missing = Object.values(CHANNEL_DESCRIPTORS)
+            .filter((descriptor) => descriptor.values !== undefined)
+            .filter((descriptor) => !tables.includes(JSON.stringify(descriptor.values)))
+            .map((descriptor) => descriptor.channel);
+        assert.deepEqual(missing, [], "channels whose names spec/builtins.md does not list");
+    });
+
+    it("has a table for every fixed list a project setting accepts", () => {
+        const tables = [...registryLists().values()].map((names) => JSON.stringify(names));
+        const missing = [...CONFIG_KEYS].flatMap(([key, { schema }]) =>
+            choicesIn(schema)
+                .filter((names) => !tables.includes(JSON.stringify(names)))
+                .map((names) => `${key}: ${names.join(", ")}`),
+        );
+        assert.deepEqual(missing, [], "settings whose names spec/builtins.md does not list");
     });
 
     it("gives every column dtype in the data and view schemas the same names", () => {

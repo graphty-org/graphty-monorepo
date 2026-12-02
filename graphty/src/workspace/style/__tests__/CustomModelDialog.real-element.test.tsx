@@ -2111,6 +2111,20 @@ describe("the Load custom model dialog, on the real element", () => {
         assert.isUndefined(session.assets.find(ref)?.defaults?.style["node.modelTint"], "and its settings");
     });
 
+    it("names an unset Color by what it draws, and offers Model's own to keep a gray model gray", async () => {
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        await choose(dialog, "Choose folder", [KIT_FOLDER]);
+        await previewOf(dialog, "police");
+        const rows = await openSettings(dialog);
+        assert.isNotNull(
+            within(rows).queryByRole("combobox", { name: "Color, default Model's own, gray in node color" }),
+            "the unset Color names what it draws",
+        );
+        await userEvent.click(page.elementLocator(rows).getByRole("combobox", { name: /^Color, / }));
+        assert.isNotNull(await screen.findByRole("option", { name: "Model's own" }), "and offers Model's own");
+    });
+
     it("says a lone picture is not a model from the Main menu, offering no layer's picture", async () => {
         await openShapes();
         const dialog = await fromMenu();

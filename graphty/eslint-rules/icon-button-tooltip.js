@@ -12,24 +12,7 @@
  * Tooltip where it is used) says so with an eslint-disable comment naming that caller.
  */
 
-/**
- * A JSX element name as written: `Tooltip`, `Menu.Target`; undefined for a namespaced name.
- * @param {any} name - the JSX name node, if any.
- * @returns {string | undefined} the name.
- */
-function nameOf(name) {
-    if (name === undefined) {
-        return undefined;
-    }
-    if (name.type === "JSXIdentifier") {
-        return name.name;
-    }
-    if (name.type === "JSXMemberExpression") {
-        const object = nameOf(name.object);
-        return object === undefined ? undefined : `${object}.${name.property.name}`;
-    }
-    return undefined;
-}
+import { nameOf } from "./jsx-name.js";
 
 /** @type {import("eslint").Rule.RuleModule} */
 const rule = {

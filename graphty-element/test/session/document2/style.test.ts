@@ -324,6 +324,23 @@ describe("the style codec reads", () => {
         assert.deepEqual(names(), ["Mine", "Kept"]);
     });
 
+    it("saves every layer after a section's base look took the place of the project's", async () => {
+        const source = createGraphSession(ON);
+        await source.styles.add({ name: "Theirs", target: "node", selector: { match: "has", path: "data.x" } });
+        const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
+        const session = createGraphSession(ON);
+        await session.styles.add({ name: "Mine", target: "node", selector: { match: "has", path: "data.y" } });
+        await session.project.open(text);
+
+        const { section } = await saveStyle(session);
+        const written = section.layers as JsonObject[];
+        assert.deepEqual(
+            written.map((layer) => layer.name),
+            ["Everything", "Everything", "Mine", "Theirs"],
+        );
+        assert.strictEqual(new Set(written.map((layer) => layer.id)).size, written.length, "no id twice");
+    });
+
     it("puts a section's base look in place of the project's, rather than over every layer", async () => {
         const source = createGraphSession(ON);
         await source.styles.add({ name: "Theirs", target: "node", selector: { match: "has", path: "data.x" } });

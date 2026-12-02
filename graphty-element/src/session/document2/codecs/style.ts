@@ -22,6 +22,7 @@ import { assetsMember, restoreAssets, withAcceptedAssetIds } from "../../assets/
 import { dispatcherOf } from "../../dispatchers";
 import type { ProjectSaveOptions } from "../../projectFile";
 import { channelDescriptor, isEnumCount } from "../../styles/channels";
+import { floorLayerIds } from "../../styles/defaultLook";
 import { quotePath, renamePaths, renameRunInPath } from "../../styles/predicate";
 import type { GraphSession } from "../../types";
 import { valueLabelOf } from "../../valueLabels";
@@ -1248,10 +1249,16 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         unknown(reading, `/layers/${index}`, code);
     }
 
-    // The session's new layers, bottom first, are the applied ones in file order.
+    // The session's new layers, bottom first, are the applied ones in file order. A section that
+    // holds a whole look puts its floor in place of the project's, under the ids the project's
+    // floor gave up: a layer there now that is not the one the project held is new too.
+    const floorBefore = floorLayerIds(ownBefore);
     const added = session.styles
         .list()
-        .filter((layer) => !layer.locked && !before.has(layer.id))
+        .filter(
+            (layer) =>
+                !layer.locked && (!before.has(layer.id) || (floorBefore.has(layer.id) && !ownBefore.includes(layer))),
+        )
         .map((layer) => layer.id);
     const applied = indexes.filter((index) => !keptAt.has(index));
     added.forEach((id, place) => {

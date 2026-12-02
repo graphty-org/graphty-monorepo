@@ -1910,10 +1910,8 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         assert.isNull(moreButton(dialog), 'the link dialog has no "..."');
         // A color ramp's No value is the binding's own line (buttons are icons), and it writes the binding.
         assert.isNull(within(dialog).queryByRole("button", { name: /^No value: / }), "no worded No value chit");
-        const one = within(dialog).getByRole("radio", { name: "One value" });
-        const oneLabel = document.querySelector<HTMLElement>(`label[for="${one.id}"]`);
-        assert.isNotNull(oneLabel, "One value's label");
-        await userEvent.click(page.elementLocator(dialog).getByCss(`label[for="${CSS.escape(one.id)}"]`));
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: /^No value/ }));
+        await userEvent.click(page.getByRole("option", { name: "One value", exact: true }));
         await waitFor(() => {
             const bound = session.styles.get(nodes)?.encode?.["node.color"];
             assert.isObject(

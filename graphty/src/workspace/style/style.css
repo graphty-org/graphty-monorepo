@@ -141,13 +141,8 @@
     color: var(--cm-icon-secondary, var(--mantine-color-dimmed));
 }
 
-/* A chip in the selection step pane. */
-/* How many a number or date card leaves out: a mark the size of its glyph, never a stretched row. */
-.ws-not-measured {
-    align-self: flex-start;
-}
-
-.ws-chip {
+/* A changed setting in the selection step pane: a control (open its settings, reset it with x). */
+.sel-setting-chip {
     padding: 0 6px;
     font-size: 11px;
     line-height: 18px;

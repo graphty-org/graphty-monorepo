@@ -98,7 +98,7 @@ function SectionsField({
                         <Group gap={6}>
                             {option.label}
                             {facts.held === undefined ? null : (
-                                <Text component="span" size="xs" c={SECONDARY}>
+                                <Text span size="xs" c={SECONDARY}>
                                     Held
                                 </Text>
                             )}
@@ -858,7 +858,7 @@ function columnsOption(columns: ColumnMap): ColumnMap | undefined {
  * @param props.columns - the mapping so far.
  * @param props.onColumns - takes the new mapping.
  * @param props.bindChoice - the bind-by-key choice, if any.
- * @param props.applyChoice - the apply-recipe choice, if the section is a recipe.
+ * @param props.applyChoice - the section's own choice: apply a recipe, or replace the style.
  * @param props.onCancel - cancels the open.
  * @param props.onAdd - adds the section.
  * @returns the dialog.
@@ -944,6 +944,43 @@ function AddSectionDialog({
 }
 
 /**
+ * The open's style mode: a style file replaces the open project's style rows, or is added beside
+ * them; any other file names none.
+ * @param addsStyle - whether the file is a style file added to the project.
+ * @param replace - whether the reader left Replace on.
+ * @returns the option.
+ */
+function styleModeOption(addsStyle: boolean, replace: boolean): Pick<ProjectOpenOptions, "styleMode"> {
+    if (!addsStyle) {
+        return {};
+    }
+    return { styleMode: replace ? "replace" : "add" };
+}
+
+/**
+ * A style file opened onto other data takes the place of its style, so the style applies as
+ * saved; the reader can add it to the open style instead.
+ * @param props - the props.
+ * @param props.checked - whether it replaces.
+ * @param props.onChange - takes the reader's choice.
+ * @returns the switch.
+ */
+function ReplaceStyleChoice({
+    checked,
+    onChange,
+}: Readonly<{ checked: boolean; onChange: (checked: boolean) => void }>): React.JSX.Element {
+    return (
+        <Switch
+            label="Replace this graph's style"
+            checked={checked}
+            onChange={(event) => {
+                onChange(event.currentTarget.checked);
+            }}
+        />
+    );
+}
+
+/**
  * The sections an open would load by default: every one the file holds that is not held.
  * @param facts - what graphty-element read of the file.
  * @returns the sections.
@@ -977,6 +1014,9 @@ function OpenV2Dialog(): React.JSX.Element {
     // Whether a recipe the file holds runs on the open data, or is only kept for the next save.
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [apply, setApply] = useState(false);
+    // Whether a style file takes the place of the open project's style, or is added to it.
+    // on reload: fresh: in flight: the open asked about, which a reload ends
+    const [replaceStyle, setReplaceStyle] = useState(true);
     // on reload: fresh: in flight: the open asked about, which a reload ends
     const [files, setFiles] = useState<Record<string, File>>({});
     // The column mapping of a section file added to the project.
@@ -994,7 +1034,10 @@ function OpenV2Dialog(): React.JSX.Element {
         setRestore(new Set());
         setFetch(false);
         setBind(false);
-        setApply(false);
+        // A file with no data (a recipe, a starting kit) is opened onto the data open now, so its
+        // recipe runs there unless the reader turns it off; a project's recipe is only kept.
+        setApply(!(openQuestion(store)?.facts.sections ?? []).some((section) => section.section === "data"));
+        setReplaceStyle(true);
         setFiles({});
         setColumns({});
         // Closed without an answer (another dialog took the slot): the open is canceled.
@@ -1036,6 +1079,10 @@ function OpenV2Dialog(): React.JSX.Element {
         .filter((section) => section.binding === "other-data")
         .map((section) => section.section);
     const applying = apply && chosen.includes("recipe");
+    // A section file other than data is added to the project.
+    const only = sections.at(0);
+    const adds = facts?.form === "section" && only !== undefined && only.section !== "data" ? only : undefined;
+    const addsStyle = adds?.section === "style";
     const open = (): void => {
         const mapped = columnsOption(columns);
         finish({
@@ -1046,6 +1093,7 @@ function OpenV2Dialog(): React.JSX.Element {
             fetchSources: fetch,
             bindOtherData: bind,
             ...(applying ? { applyRecipe: true } : {}),
+            ...styleModeOption(addsStyle, replaceStyle),
             ...(Object.keys(files).length === 0 ? {} : { files }),
         });
     };
@@ -1133,10 +1181,6 @@ function OpenV2Dialog(): React.JSX.Element {
             ),
         });
     }
-    // A section file other than data is added to the project.
-    const only = sections.at(0);
-    const adds = facts?.form === "section" && only !== undefined && only.section !== "data" ? only : undefined;
-
     if (adds !== undefined) {
         return (
             <AddSectionDialog
@@ -1147,7 +1191,9 @@ function OpenV2Dialog(): React.JSX.Element {
                 columns={columns}
                 onColumns={setColumns}
                 bindChoice={bindChoice}
-                applyChoice={applyChoice}
+                applyChoice={
+                    addsStyle ? <ReplaceStyleChoice checked={replaceStyle} onChange={setReplaceStyle} /> : applyChoice
+                }
                 onCancel={cancel}
                 onAdd={open}
             />

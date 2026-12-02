@@ -13,7 +13,7 @@ const NAMES = 25;
 
 /**
  * One coded fact: a failure in the danger ink, as the app's other inline errors are; a warning in
- * plain words after a warning mark, never in a pill (owner, 2026-11-07).
+ * the warning ink.
  * @param props - Component props
  * @param props.fact - the code and its params.
  * @returns the fact.
@@ -27,12 +27,9 @@ export function CodeChip({ fact }: Readonly<{ fact: CodedFact }>): React.JSX.Ele
         );
     }
     return (
-        <Group gap={4} wrap="nowrap" maw="100%" data-code={fact.code}>
-            <GLYPHS.warning size={12} aria-hidden style={{ flex: "none" }} />
-            <Text span size="xs" truncate>
-                {codeWords(fact)}
-            </Text>
-        </Group>
+        <Text span size="xs" c="var(--cm-text-warning)" data-code={fact.code} truncate>
+            {codeWords(fact)}
+        </Text>
     );
 }
 
@@ -78,6 +75,7 @@ export function PreviewRows({ preview }: Readonly<{ preview: SourcePreview }>): 
                                 key={code}
                                 span
                                 size="xs"
+                                c="dimmed"
                                 title={`${code.replace(/^source\./, "")}: ${String(params.value)}`}
                             >
                                 {String(params.value)}

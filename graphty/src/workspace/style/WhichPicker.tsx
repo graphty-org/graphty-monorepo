@@ -34,7 +34,6 @@ import React, { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { flushSync } from "react-dom";
 
 import { sourceName } from "../data-place/words";
-import { GlyphMark } from "../GlyphMark";
 import { GLYPHS, VALUE_GLYPHS } from "../glyphs";
 import { findTreeRow } from "../graph-place/rows";
 import { useAsyncValue } from "../inspector/hooks";
@@ -2868,8 +2867,8 @@ function FieldMessage({
 }
 
 /**
- * How many a number or date card leaves out for having no value: a warning mark, with how many and
- * what it means in its tooltip. Nothing when every one has a value. Drawn only in the
+ * How many a number or date card leaves out for having no value: a fact, not a sentence -- plain
+ * text (no pill, owner 2026-11-17), with what it means in its tooltip. Nothing when every one has a value. Drawn only in the
  * selection workspace's steps, never in the Style sidebar (#8739).
  * @param props - Component props
  * @param props.missing - how many have no value.
@@ -2882,11 +2881,14 @@ function NotMeasured({ missing, side }: Readonly<{ missing: number; side: Side }
     }
     // A mark, never a text pill (owner, 2026-11-07): its tooltip and name say how many are left out.
     return (
-        <GlyphMark
-            className="ws-not-measured"
-            glyph={GLYPHS.warning}
-            name={`${many(missing, side)} ${missing === 1 ? "has" : "have"} no value and ${missing === 1 ? "is" : "are"} left out`}
-        />
+        <Tooltip
+            label={`${many(missing, side)} ${missing === 1 ? "has" : "have"} no value and ${missing === 1 ? "is" : "are"} left out`}
+        >
+            {/* eslint-disable-next-line graphty/style-sidebar-controls -- drawn only in the selection workspace's steps (a card with a variant), never in the Style sidebar */}
+            <Text span size="xs" c="dimmed" style={{ alignSelf: "flex-start" }}>
+                Not measured: {missing}
+            </Text>
+        </Tooltip>
     );
 }
 

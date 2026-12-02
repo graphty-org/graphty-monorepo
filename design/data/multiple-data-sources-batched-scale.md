@@ -4,7 +4,7 @@ What graphty-element on master needed so a graph built from several data sources
 sizes the `"batched"` render path draws (100,000 nodes, 1,000,000 edges), and what the
 multiple-data-sources experiment must still change before it leaves the experiment. The experiment
 is `feat/element-sources-steps` and `feat/element-source-drafts` (tracking issue #8928); its design
-document, `multiple-data-sources-design.md`, is not yet committed anywhere.
+document is `design/data/multiple-data-sources-design.md`.
 
 ## What master changed (issue #9169)
 

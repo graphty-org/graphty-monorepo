@@ -2,7 +2,7 @@
  * Settings > General > Default style, on the real graphty-element: Use this project's style keeps
  * the open project's style in this browser, and every new graph the reader opens afterwards starts
  * with it -- a sample, a data file, a blank project -- while a saved project opens with its own
- * style. Clear stops it. Real clicks and keys throughout; the style tree is read through
+ * style unless Also on saved projects is on. Clear stops it. Real clicks and keys throughout; the style tree is read through
  * graphty-element's `session.styles`.
  */
 
@@ -151,6 +151,30 @@ describe("Default style", () => {
             assert.isAbove(session.data.sources().length, 0);
         });
         assert.strictEqual(layersNamed(session, LAYER), 0);
+    });
+
+    it("replaces a saved project's style with the kept style once Also on saved projects is on", async () => {
+        const store = mount();
+        const first = await openBy(store, () => pickSample("Marvel films"));
+        const without = tree(first);
+        const saved = await first.project.save();
+        await keepRedStyle();
+        const dialog = await openSettings();
+        await userEvent.click(page.elementLocator(dialog).getByRole("switch", { name: "Also on saved projects" }));
+        await waitFor(() => {
+            assert.isTrue(readDefaultStyle()?.saved);
+        });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Done", exact: true }));
+
+        const next = mount();
+        vi.stubGlobal("showOpenFilePicker", undefined);
+        await commands.chooseNextFile("marvel.graphty.json", "application/json", saved.text);
+        const session = await openBy(next, () => userEvent.keyboard("{Control>}o{/Control}"));
+        await waitFor(() => {
+            assert.isAbove(session.data.sources().length, 0);
+        });
+        // The open settles once the kept style is in, and it replaced the saved one: the starting rows stay one each.
+        assert.deepEqual(tree(session), [...without, `${LAYER}/node`].sort());
     });
 
     it("adds nothing once Clear is clicked", async () => {

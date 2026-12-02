@@ -70,8 +70,8 @@ function LossCount({ row }: Readonly<{ row: LossRow }>): React.JSX.Element | nul
 }
 
 /**
- * What a file cannot hold, one compact row per loss: what is lost, the columns it is about as
- * chips, and how many nodes or edges (as a node or edge chip).
+ * What a file cannot hold, one compact row per loss: what is lost, the columns it is about in
+ * words, and how many nodes or edges (as a node or edge chip).
  * @param props - Component props
  * @param props.rows - the rows.
  * @returns the list.

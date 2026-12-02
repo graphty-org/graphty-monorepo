@@ -910,7 +910,7 @@ html.ws-land-page #root {
     background: var(--ws-land-raised);
 }
 
-/* The sample's field, in plain words: no pill around it (owner, 2026-11-07). */
+/* The sample's field: a word, not a pill (owner, 2026-11-17: no pills that add no value). */
 .ws-land-sample-field {
     margin-bottom: 4px;
     color: var(--ws-land-muted);

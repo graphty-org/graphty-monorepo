@@ -3,6 +3,7 @@ import type { GraphSession, StaleNote, StyleRow, UnionLeaf } from "@graphty/grap
 import { ActionIcon, Button, Group, Menu, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
+import { CommandButton } from "../frame/CommandButton";
 import { CommandMenuItem } from "../frame/menus";
 import { GLYPHS } from "../glyphs";
 import { resolveInspected } from "../inspector/inspected";
@@ -551,6 +552,8 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
                 <Text span className="ws-style-tree-title">
                     Style layers
                 </Text>
+                <CommandButton id="style.load-file" size="sm" icon={<GLYPHS.open size={14} aria-hidden />} />
+                <CommandButton id="style.save-file" size="sm" icon={<GLYPHS.saveLocal size={14} aria-hidden />} />
                 <AddMenu session={session} store={store} selected={selectedIds({ inspected, styleRow }, session)} />
             </div>
             {selecting && (

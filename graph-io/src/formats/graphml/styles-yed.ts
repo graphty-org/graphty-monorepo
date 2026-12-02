@@ -2577,13 +2577,14 @@ function umlNameDrop(r: unknown): number {
 
 /**
  * The width yEd draws a line or a node's border of a given width: the whole pixels of it, at least 1. 0.2, 0.5, 1.5
- * and 1.9 draw 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
+ * and 1.9 draw 1, 0 draws 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
  * lines and borders alike; yed-graphml-specimen-arrows, yed-graphml-specimen-node-fills-borders).
  * @param width - the file's width
  * @returns the drawn width
  */
 export function yedDrawnWidth(width: number | null): number | null {
-    return width !== null && width > 0 ? Math.max(1, Math.floor(width)) : width;
+    // Java draws a stroke of width 0 as its thinnest line, one pixel (gml-specimen-node-fills-borders-p2 outlinewidth-0)
+    return width !== null && width >= 0 ? Math.max(1, Math.floor(width)) : width;
 }
 
 /**
@@ -3364,12 +3365,13 @@ const YED_NESTED_GROUP_DARKER = 20;
 /**
  * A put that paints an open group's fill as yEd 3.25 does inside another group: each channel 20 darker
  * (yed-graphml-specimen-groups' #CAECFF inner group is drawn #B6D8EB; graphml-galaxy-lcms-workflow's and
- * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1), its border as stored. Only groups one
- * level down are drawn in the oracles; deeper ones are painted the same.
+ * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1; yEd's GML groups the same:
+ * gml-specimen-groups' #E0E0FF inner group is drawn #CCCCEB, gml-synthetic-coverage's #F5F5F5 one #E1E1E1), its border
+ * as stored. Only groups one level down are drawn in the oracles; deeper ones are painted the same.
  * @param put - where the values go
  * @returns the put
  */
-function nestedGroupPut(put: PutValue): PutValue {
+export function yedNestedGroupPut(put: PutValue): PutValue {
     return (property, value) => {
         const darker =
             property === "fill" && typeof value === "string" && HEX_COLOR.test(value)
@@ -3496,7 +3498,7 @@ export function readYedStyles(snapshot: GraphSnapshot, notes: StyleNotes, budget
     const readNodeRow = (i: number, found: Realizer, put: PutValue, at: SiteOf): void => {
         const box = groups.get(i);
         const real = box === undefined ? found : realizerAt(found, box);
-        readNode(real, box !== undefined && nestedRows.has(i) ? nestedGroupPut(put) : put, at, resources, icons);
+        readNode(real, box !== undefined && nestedRows.has(i) ? yedNestedGroupPut(put) : put, at, resources, icons);
         if (boxOutline(real)) {
             boxOutlined.add(i);
         }

@@ -41,22 +41,17 @@ function readerName(session: GraphSession, reader: RunReader): string {
 }
 
 /**
- * A layer or a selection the result reaches, named in plain words beside its glyph, not in a pill.
+ * A name with its kind's glyph: a style layer or a selection the removal touches.
  * @param props - Component props
- * @param props.glyph - the glyph of what it is: a layer or a selection
- * @param props.name - its name
- * @returns the name
+ * @param props.glyph - the kind's glyph.
+ * @param props.name - the name.
+ * @returns the name.
  */
-function GlyphName({
-    glyph: Glyph,
-    name,
-}: Readonly<{ glyph: (typeof GLYPHS)[keyof typeof GLYPHS]; name: string }>): React.JSX.Element {
+function Named({ glyph: Glyph, name }: Readonly<{ glyph: React.ElementType; name: string }>): React.JSX.Element {
     return (
         <Group gap={4} wrap="nowrap">
             <Glyph size={12} aria-hidden />
-            <Text size="sm" span>
-                {name}
-            </Text>
+            <Text size="sm">{name}</Text>
         </Group>
     );
 }
@@ -273,13 +268,13 @@ function ResultRow({
                     <Stack gap={6}>
                         {layers.map((id) => (
                             <Group key={id} gap={6} wrap="nowrap" data-goes="">
-                                <GlyphName glyph={GLYPHS.layer} name={session.styles.get(id)?.name ?? id} />
+                                <Named glyph={GLYPHS.layer} name={session.styles.get(id)?.name ?? id} />
                                 <GLYPHS.delete size={12} aria-label="removed" />
                             </Group>
                         ))}
                         {readers.map((reader) => (
                             <Group key={`${reader.kind}:${reader.id}`} gap={6} wrap="nowrap" data-waits="">
-                                <GlyphName glyph={GLYPHS.selection} name={readerName(session, reader)} />
+                                <Named glyph={GLYPHS.selection} name={readerName(session, reader)} />
                                 <GLYPHS.waiting size={12} aria-label="waits for Run" />
                             </Group>
                         ))}

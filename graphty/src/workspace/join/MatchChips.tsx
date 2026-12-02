@@ -1,8 +1,8 @@
 import { EntityChip } from "@graphty/compact-mantine";
 import type { JoinChoices, JoinReport } from "@graphty/graphty-element/session";
+import { Text } from "@mantine/core";
 import React from "react";
 
-import { GLYPHS } from "../glyphs";
 import { formatNumber } from "../inspector/words";
 import { LabeledChoice } from "../LabeledChoice";
 import { type JoinShow, shownChips } from "./shownChips";
@@ -97,8 +97,9 @@ function CountFacts({
             ) : null}
             {report.unreadRows > 0 ? (
                 <li>
-                    <GLYPHS.warning size={12} aria-hidden />{" "}
-                    {counted(report.unreadRows, "line not read", "lines not read")}
+                    <Text span size="xs" c="var(--cm-text-warning)">
+                        {counted(report.unreadRows, "line not read", "lines not read")}
+                    </Text>
                 </li>
             ) : null}
         </>

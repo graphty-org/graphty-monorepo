@@ -11,6 +11,7 @@ import { EXPORTS, FILES_CLIP, FROM_START, openFromStart, REST } from "./files.js
 
 export default {
     id: "drop-gephi",
+    forceOnCamera: "alzheimer-network.gexf", // opens into a fresh force layout (the cut drops most of the settle) (lib/cut-rules.mjs)
     ...FILES_CLIP,
     ...FROM_START,
     featuresOff: ["file-styles"],

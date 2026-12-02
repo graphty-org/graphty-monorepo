@@ -8,11 +8,8 @@ export default {
     ...BANK_CLIP,
     caption: "Accounts cluster by who pays whom",
     async setup(h) {
-        const { page } = h;
         await h.app.openFile(h.file(BANK));
-        // the data table opens with a new file and takes the lower half of the canvas: closed
-        await page.getByRole("button", { name: "Table", exact: true, pressed: true }).click();
-        await page.getByRole("button", { name: "Table", exact: true, pressed: false }).waitFor();
+        await h.app.closeTable(); // when it opens with a new file it takes the lower half of the canvas
         await h.app.settled();
         await h.park({ x: 1180, y: 860 });
     },

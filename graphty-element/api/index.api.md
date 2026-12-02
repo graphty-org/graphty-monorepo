@@ -9040,6 +9040,7 @@ export interface ScreenshotLegendSection {
     rows?: readonly {
         label: string;
         color?: string;
+        colors?: readonly string[];
         value?: string;
     }[];
     title: string;
@@ -9753,6 +9754,8 @@ export class UpdateManager implements Manager {
     nodeRowSelected(row: number): boolean;
     // @internal
     nodeRowsMoved(remap: ArrayLike<number>): void;
+    // @internal
+    nodesWithHeldMeshes(): Iterable<Node_2>;
     // @internal
     noteEndsChanged(row: number): void;
     nothingIsOwed(): boolean;

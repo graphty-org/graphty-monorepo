@@ -12,9 +12,10 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it, vi } from "vitest";
-import { type Locator, page, userEvent } from "vitest/browser";
+import { type Locator, page, server, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
+import { dropOnFileRow } from "../../../test/file-row";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
 import colormapUrl from "../__fixtures__/car-kit/Textures/colormap.png?url";
@@ -39,6 +40,8 @@ withoutFeatures(["file-styles"]);
 const KIT_FOLDER = "src/workspace/style/__fixtures__/car-kit";
 
 const PART = "Textures/colormap.png";
+/** colormap.png on disk, for a file dragged in from the desktop. */
+const COLORMAP_FILE = `${server.config.root}/${KIT_FOLDER}/${PART}`;
 /** The part as the reader reads and hears it: its file name (design 13.9). */
 const PART_NAME = "colormap.png";
 
@@ -222,7 +225,10 @@ describe("a model missing parts, on the real element", () => {
         const parts = await openParts(chip);
         const row = within(parts).getByRole("group", { name: PART_NAME });
         assert.isNotNull(within(row).getByText("Texture"));
-        dropOn(within(row).getByRole("textbox", { name: `${PART_NAME} address` }), [await colormapFile()]);
+        // colormap.png brought in from the desktop over the row's address field: the row says it
+        // takes a drop, and what the drop does while the file is held over it.
+        const address = within(row).getByRole<HTMLInputElement>("textbox", { name: `${PART_NAME} address` });
+        assert.strictEqual(await dropOnFileRow(address, COLORMAP_FILE), `Drop to use as ${PART_NAME}`);
         await finished(session, tab);
     });
 

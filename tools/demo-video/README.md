@@ -122,7 +122,6 @@ point `{x, y}`. It must already be on screen: the hand never scrolls by itself.
 | `h.scroll(target, dy, {ms = 700})`              | eased wheel scroll over a target                                                                                                                                                                                                                                                  |
 | `h.openFile(button, path, {folder, files})`     | the way to open a file on camera: click the app's real Open a file, then a drawn Open dialog (the folder, 4-6 named files with their kinds) where the hand picks the file and clicks Open; the real file chooser gets it. Up at least 2.5 s                                       |
 | `h.dropFile(path, target, {folder, files, at})` | a drawn folder window at the left lists the files; the hand presses on the file and drags it over the app: a real browser drag (CDP `Input.dispatchDragEvent`), trusted drag events, a file chip by the cursor                                                                    |
-| `h.chooseFile(target, path)`                    | click a control that opens the file chooser and choose the file, with no dialog drawn (prefer `h.openFile`)                                                                                                                                                                       |
 | `h.pause(ms)`                                   | a deliberate human pause                                                                                                                                                                                                                                                          |
 | `h.waitFor(locator)`                            | wait for something the app does on its own time (never a sleep)                                                                                                                                                                                                                   |
 | `h.mark(name)`                                  | a named moment in the clip's json                                                                                                                                                                                                                                                 |
@@ -137,7 +136,7 @@ testing and accessibility tree. The drawn Open dialog and folder window take the
 input (rows highlight and select under it) and keep it from the app beneath, as a real dialog would.
 
 Why a drawn Open dialog, not a drag: round 1 dragged a file chip in from the screen edge and the
-app's drop target whitened most of the screen, and viewers could not tell where the file came from.
+app's drop target whitened most of the screen (the app now only outlines the window: #9282), and viewers could not tell where the file came from.
 The Open dialog starts from a button the viewer can find in the app, shows the folder and the file
 names large enough to read, and the click on Open is the moment the file arrives. A drag is kept only
 for the clip whose point is drag and drop, and it starts from a visible folder window.
@@ -210,6 +209,20 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
   it does). Every other clip starts on a drawing settled
   in `setup` (`h.app.ready2D()`: table closed, 2D, settled, Fit, one notch out); the app seeds every
   new project, so the drawing is the same on every take.
+- The check that decides is measured: record.mjs logs graphty-element's layout motion and the data's
+  fingerprint through every take (`layout` entries in its json), and assemble.mjs refuses a cut whose
+  parts show the same data running through the same layout twice -- opened, switched between 2D and
+  3D, or re-run after a reload -- naming both clips. Trim the earlier part to end before the run
+  (`to: ["file chosen", -0.1]`) or start the later one after it settles. A take recorded before the
+  log existed is refused outside `--draft`: record it again. A clip that opens data on camera also
+  says what settles there (`forceOnCamera: "<data>"`, or `false`), an early check from its source.
+- Files open on camera only through `h.openFile`, a helper built on it, `h.dropFile` or a sample card
+  the hand clicks; never `h.app.openFile`, `h.app.openSample` or the file chooser directly.
+  assemble.mjs refuses a cut that breaks either rule (lib/cut-rules.mjs; lib/cut-rules.test.mjs checks
+  every cut in cuts/). The file rule also holds while filming, whatever helper `run` calls: record.mjs
+  films with `app.film`, so a setup shortcut on camera throws and a file chooser opened with no drawn
+  Open dialog is listed under `problems` ("a file came from nowhere"), which assemble.mjs refuses
+  (lib/film.test.mjs).
 - Bank-data clips carry `tag: "Synthetic data"` and leave the file-styles experiment off (below).
 - Check every take with `frames.mjs`: the cursor is visible and curves, the ring shows, the action
   and its result are on screen, no error dialog, and the clip's json lists no `problems`.
@@ -397,8 +410,6 @@ until then the clip uses round 1's les-miserables.cys) and the saved `bank-case`
 - Node labels draw in a serif font unless the label's Font is set; `labelLayer` sets Sans serif.
 - Map layout lines nodes with no location up in a row along the bottom of the map (and says "N of M
   nodes unplaced") instead of leaving them out; the bank's devices now carry their owners' city.
-- A drag of a file over the start page washes the whole page pale behind a small "Drop to open" card;
-  file clips open files through the Open a file button and the drawn Open dialog instead.
 - Switching 3D to 2D with the cosmograph experiment on lays the graph out again from a jumble (big
   nodes for about half a second) instead of flattening the 3D drawing (settle-2d shows it).
 

@@ -143,6 +143,8 @@ type BindingPopoverProps = {
     readonly onSource: (choice: DataChoice) => void;
     /** Several layers: Change source offers Layer, each layer back on its own value. */
     readonly byLayer?: { readonly count: number; readonly onPick: () => void };
+    /** Several layers on their own values: the field last picked for them, read with one click. */
+    readonly remembered?: { readonly name: string; readonly onPick: () => void };
 } & (
     | {
           /** The layer that holds the binding (several layers: the first one it is written to). */
@@ -178,7 +180,7 @@ type BindingPopoverProps = {
  */
 export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.Element | null {
     const { session } = useWorkspace();
-    const { descriptor, onSource, byLayer } = props;
+    const { descriptor, onSource, byLayer, remembered } = props;
     const { channel } = descriptor;
     const writesTo = `${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`;
     const groupsKept = `groups:${writesTo}`;
@@ -206,6 +208,7 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
                 inUse={parts.inUse}
                 onSource={onSource}
                 layerChoice={parts.noun === "layers" ? undefined : byLayer}
+                remembered={parts.noun === "layers" ? remembered : undefined}
             />
             {parts.ramp}
             {parts.categorical ? (
@@ -528,6 +531,7 @@ function layerParts(
  * @param props.onSource - reads another attribute or result instead
  * @param props.layerChoice - several layers on a value of the data: the Layer choice, back to each
  *     layer's own value
+ * @param props.remembered - several layers on their own values: the field last picked for them
  * @returns The line and, while choosing, the list
  */
 function SourceHeader({
@@ -537,6 +541,7 @@ function SourceHeader({
     inUse,
     onSource,
     layerChoice,
+    remembered,
 }: Readonly<{
     descriptor: ChannelDescriptor;
     source: string;
@@ -544,12 +549,13 @@ function SourceHeader({
     inUse: readonly string[];
     onSource: (choice: DataChoice) => void;
     layerChoice?: { readonly count: number; readonly onPick: () => void };
+    remembered?: { readonly name: string; readonly onPick: () => void };
 }>): React.JSX.Element {
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [choosing, setChoosing] = useState(false);
     return (
         <>
-            <Group justify="space-between" wrap="nowrap">
+            <Group justify="space-between" wrap={remembered === undefined ? "nowrap" : "wrap"}>
                 <Text size="xs">
                     Source:{" "}
                     {byLayer ? (
@@ -563,16 +569,24 @@ function SourceHeader({
                         <strong>{source}</strong>
                     )}
                 </Text>
-                <Button
-                    size="compact-xs"
-                    variant="default"
-                    aria-expanded={choosing}
-                    onClick={() => {
-                        setChoosing(!choosing);
-                    }}
-                >
-                    Change source
-                </Button>
+                <Group gap={4} wrap="nowrap">
+                    {remembered === undefined ? null : (
+                        // The field last picked for these layers, as their vary glyph reads it.
+                        <Button size="compact-xs" variant="default" onClick={remembered.onPick}>
+                            By {remembered.name}
+                        </Button>
+                    )}
+                    <Button
+                        size="compact-xs"
+                        variant="default"
+                        aria-expanded={choosing}
+                        onClick={() => {
+                            setChoosing(!choosing);
+                        }}
+                    >
+                        Change source
+                    </Button>
+                </Group>
             </Group>
             {choosing ? (
                 <ValuePicker

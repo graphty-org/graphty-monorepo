@@ -415,7 +415,7 @@ import {
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
-import { RichTextLabel } from "./meshes/RichTextLabel";
+import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
@@ -7048,6 +7048,7 @@ export class Graph implements GraphContext {
         const metadata = this.scene.metadata as GraphSceneMetadata;
         const was = metadata.viewMode;
         metadata.twoD = twoD;
+        keepLabelDepth(this.scene, twoD);
         metadata.viewMode = this.viewSettings.graph.immersive ?? (twoD ? "2d" : "3d");
         if (was !== undefined && was !== metadata.viewMode) {
             // The drawing mode switched: a tour playing ends, and every view is judged again.

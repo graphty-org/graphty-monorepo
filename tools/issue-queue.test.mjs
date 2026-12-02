@@ -17,6 +17,9 @@ import {
     namedIssues,
     sweepClaims,
 } from "./issue-queue.mjs";
+import { isolateGit } from "./isolated-git-env.mjs";
+
+isolateGit();
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const user = (login) => ({ __typename: "User", login });
@@ -610,7 +613,7 @@ describe("sweepClaims", () => {
         run("init", "-q");
         writeFileSync(join(dir, "a.ts"), "1\n");
         run("add", "a.ts");
-        run("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "init");
+        run("commit", "-qm", "init");
         const f = machineFacts(dir, new Set());
         assert.equal(f.worktreeDirtyAt("."), 0);
         // one unstaged edit: `git status --porcelain` printed ` M a.ts`, whose leading space trim() removed

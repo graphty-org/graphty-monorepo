@@ -26,6 +26,7 @@ node tools/demo-video/frames.mjs find-groups               # a frame every 0.5 s
 node tools/demo-video/assemble.mjs tools/demo-video/cuts/tour.json    # tour.mp4 (also highlight.json, proof.json)
 node --test tools/demo-video/lib/path.test.mjs             # self-check of the mouse and typing math
 node --test tools/demo-video/lib/chapters.test.mjs         # chapter names held long enough to read, numbered by place
+node tools/demo-video/clips/r5-intro-growth/globe-edges.check.js  # the growth intro's globe: no glow at its edge, on a drawn frame
 node tools/demo-video/data/make-data.mjs                   # re-make the prepared files from the sample
 node tools/demo-video/data/round2/make-fraud.mjs           # the bank, transfers.csv, watchlist.csv
 node tools/demo-video/data/round2/export-from-app.mjs      # alzheimer-network.gexf, by the app's own Export

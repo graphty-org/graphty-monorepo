@@ -170,11 +170,11 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
 ];
 
 /**
- * Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip. The ramp's
- * "No value: N" toggle is compact-mantine's RampEditor chit, drawn to Figma: making it an icon changes compact-mantine's
- * look, which waits for the owner's Figma approval.
+ * Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip (owner,
+ * 2026-11-28: "buttons must use icons"). None: a color ramp's No value is the binding's own line, not RampEditor's
+ * worded "No value: N" chit.
  */
-const KNOWN_WORDED_BUTTONS: readonly string[] = ["node.fill:bound"];
+const KNOWN_WORDED_BUTTONS: readonly string[] = [];
 
 /** Lines of two numbers where typing one writes it alone: two settings inherited apart on one line. */
 const KNOWN_TWO_SETTINGS: readonly string[] = [];
@@ -1946,6 +1946,47 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             walked,
         );
         FOUND.set("node.fill:bound", walked);
+    });
+
+    it("node.fill bound to data: No value is an icon line, not a worded chit, and One value writes the binding", async () => {
+        const { session, nodes } = await openGraph();
+        // A number of the data that two nodes carry and the rest lack, so No value has something to do. (A run's
+        // result is not used: graphty-element refuses One value on it, "the result covers only part of the graph".)
+        await session.data.addNodes([
+            { id: "d", weight: 1 },
+            { id: "e", weight: 5 },
+        ]);
+        const tab = await openStyle("Key people");
+        const row = tab.querySelector<HTMLElement>('[data-thing="fill"]');
+        assert.isNotNull(row, "the fill row");
+        await userEvent.hover(page.elementLocator(tab).getByCss('[data-thing="fill"]'));
+        const settings = within(row).getByRole("button", { name: /^Node fill settings/ });
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node fill settings/ }));
+        const pop = page.elementLocator(await openedBy(settings));
+        const line = pop.getByCss('.ws-row:has([aria-label="Node color by attribute"])');
+        await userEvent.hover(line);
+        await userEvent.click(line.getByRole("button", { name: "Node color by attribute" }));
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: /^weight(,|$)/i }),
+        );
+        await userEvent.click(page.getByCss("[data-thing-popover] .ws-varied button"));
+        const dialog = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>('[role="group"][aria-label$=" binding"]');
+            assert.isNotNull(found, "the link dialog is open");
+            return found.closest<HTMLElement>("[data-popout-id]") ?? found;
+        });
+        assert.isNull(within(dialog).queryByRole("button", { name: /^No value: / }), "no worded No value chit");
+        const one = within(dialog).getByRole("radio", { name: "One value" });
+        await userEvent.click(page.elementLocator(dialog).getByCss(`label[for="${CSS.escape(one.id)}"]`));
+        await waitFor(() => {
+            const bound = session.styles.get(nodes)?.encode?.["node.color"];
+            assert.isObject(
+                bound !== undefined && "missing" in bound ? bound.missing : undefined,
+                "One value is written",
+            );
+        });
+        assert.deepEqual(wordedButtons(dialogParts(dialog)), [], "no button in the dialog shows words");
+        assert.isAtMost(componentsTall(dialog), 6, "the dialog stays 6 components tall with One value");
     });
 
     it("node.borderWidth bound: its link dialog stays 6 components tall with Clamp outliers on, One value and Fit to the data", async () => {

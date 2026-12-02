@@ -6899,6 +6899,7 @@ export interface SessionDataApi {
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
     distances(options?: {
         readonly sources?: number;
+        readonly scope?: "all" | "visible";
     }): GraphDistances;
     draft(options?: SourceDraftOptions): SourceDraft;
     edge(id: EdgeId): EdgeRecord | undefined;

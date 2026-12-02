@@ -2699,8 +2699,9 @@ export interface SessionDataApi {
      */
     statistics(options?: { readonly scope?: "all" | "visible" } & SourceElementsFilter): GraphStatistics;
     /**
-     * How far apart the whole graph's nodes are: diameter, radius and average path length, by one
-     * breadth-first search per source node. Cached per snapshot, so read it when it is wanted (on
+     * How far apart the graph's nodes are: diameter, radius and average path length, by one
+     * breadth-first search per source node. Like `statistics()` it reads the working graph (what
+     * the filters leave shown) naming no scope. Cached per graph, so read it when it is wanted (on
      * opening a panel), not on every change.
      *
      * The work is bounded: a graph small enough is searched from every node and the answer is
@@ -2712,12 +2713,13 @@ export interface SessionDataApi {
      * @param options.sources - The most nodes to search from. Default: every node while
      *     `nodeCount * (nodeCount + edgeCount)` stays under 20,000,000, else enough to stay under
      *     it, and never fewer than 100.
+     * @param options.scope - `"all"` for the whole graph, `"visible"` for what is visible now.
      * @returns the distances
      * @throws A `GraphtyError` with `E_OPTION_RANGE` for a `sources` that is not a whole number of
      *     one or more.
      * @since 3.40.0
      */
-    distances(options?: { readonly sources?: number }): GraphDistances;
+    distances(options?: { readonly sources?: number; readonly scope?: "all" | "visible" }): GraphDistances;
     /**
      * A stable identity for the graph's topology: equal fingerprints mean the same node ids in
      * the same order with the same arcs between them. Attributes and coordinates are not in it.

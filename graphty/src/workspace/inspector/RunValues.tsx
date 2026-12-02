@@ -7,7 +7,7 @@ import {
     type RunId,
     type ScopeInput,
 } from "@graphty/graphty-element/session";
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Button, Group, Progress, Stack, Text } from "@mantine/core";
 import React, { useEffect } from "react";
 
 import { isPathFollow, ranOptionWords, weightRead, wordsFor } from "../analyze/words";
@@ -153,12 +153,35 @@ export function RunStateBar({
             <Text size="xs" role="status">
                 {words}
             </Text>
+            <RunProgress run={run} />
             {buttons ? (
                 <Group gap={4} wrap="nowrap">
                     {buttons}
                 </Group>
             ) : null}
         </Group>
+    );
+}
+
+/**
+ * How far a running run has got, as the element reports it.
+ * @param props - Component props
+ * @param props.run - The run
+ * @returns The bar while the run runs: the element's own fraction, or with none a full moving bar,
+ *     never an invented one
+ */
+function RunProgress({ run }: Readonly<{ run: Run }>): React.JSX.Element | null {
+    if (run.status !== "running") {
+        return null;
+    }
+    const { fraction } = run.progress;
+    return (
+        <Progress
+            flex={1}
+            value={fraction === null ? 100 : fraction * 100}
+            animated={fraction === null}
+            aria-label="Progress"
+        />
     );
 }
 

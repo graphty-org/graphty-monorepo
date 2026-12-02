@@ -105,11 +105,10 @@ export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutp
                 </Text>
                 <Group gap={12}>
                     {contents?.rows.map((row) => (
-                        <Text
-                            key={row.label}
-                            size="xs"
-                            c={row.warn === true ? "var(--cm-text-warning)" : "dimmed"}
-                        >{`${row.label} ${String(row.value)}`}</Text>
+                        // Plain counts, never text pills (owner, 2026-11-07).
+                        <Text key={row.label} size="xs" c={row.warn === true ? "orange" : "dimmed"} span>
+                            {`${row.label} ${String(row.value)}`}
+                        </Text>
                     ))}
                 </Group>
                 {contents?.text === undefined ? null : (

@@ -54,6 +54,7 @@ import {
     unparsedWaitLines,
     waitPrRef,
     validate,
+    workspaceSink,
 } from "./issue-groups.mjs";
 
 const NOW = Date.parse("2026-11-16T20:00:00Z");
@@ -2485,5 +2486,29 @@ describe("landed branches", () => {
 describe("tests never reach GitHub", () => {
     it("refuses the default GraphQL runner, since node was not started with the tool", () => {
         assert.throws(() => fetchAgentPrs(), /gh refused/);
+    });
+});
+
+describe("workspaceSink", () => {
+    const at = "2026-12-01T20:00:00Z";
+    const later = Date.parse(at) + 2 * 3_600_000;
+    it("names no sink when the owner's files block the merge, whatever conflict lies behind them (#10926)", () => {
+        const sync = { at, behindSince: at, behind: 19, ahead: 0, conflict: true, dirtyBlocked: ["design/x.md"] };
+        assert.equal(workspaceSink(sync, later), null);
+        const v = idleVerdict({
+            running: 0,
+            slots: { count: 4, held: 0, waitedMs: 0 },
+            load: 1,
+            cores: 32,
+            startable: 0,
+            sinks: { workspace: workspaceSink(sync, later) },
+        });
+        assert.equal(v.reason, "nothing startable");
+    });
+    it("is a sink on a conflict, or behind master for over an hour", () => {
+        assert.match(workspaceSink({ at, behind: 1, conflict: true }, later), /conflicts with master/);
+        assert.match(workspaceSink({ at, behind: 3, conflict: false }, later), /^3 commits behind master/);
+        assert.equal(workspaceSink({ at, behind: 3, conflict: false }, Date.parse(at)), null);
+        assert.equal(workspaceSink(null, later), null);
     });
 });

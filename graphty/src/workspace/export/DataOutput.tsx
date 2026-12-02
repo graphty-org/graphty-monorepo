@@ -85,7 +85,8 @@ function LossList({ rows }: Readonly<{ rows: readonly LossRow[] }>): React.JSX.E
                         {row.what}
                     </Text>
                     {row.columns.length === 0 ? null : (
-                        <Text size="xs" span c="dimmed">
+                        // The columns as plain words, never text pills (owner, 2026-11-07).
+                        <Text size="xs" c="dimmed" span>
                             {row.columns.join(", ")}
                         </Text>
                     )}

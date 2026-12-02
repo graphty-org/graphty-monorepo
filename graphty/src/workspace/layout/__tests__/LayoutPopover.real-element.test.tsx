@@ -161,9 +161,9 @@ describe("the Layout popover", () => {
             .map((layout) => layoutEntry(layout.id)?.implementations.length ?? 1)
             .reduce((sum, count) => sum + count, 0);
         assert.strictEqual(rows.length, engines, "every catalog layout and each of its engines is listed");
-        // "Recommended" and "slow" are words beside the name, not pills.
+        // "Recommended" and "Slow" are glyphs named by their tooltips beside the name, not pills.
         assert.isTrue(
-            rows.some((row) => row.textContent.includes("Recommended")),
+            rows.some((row) => row.querySelector('[aria-label="Recommended"]') !== null),
             "the element's recommendation is marked",
         );
         assertNoPills(popover, "the Layout pop-over");

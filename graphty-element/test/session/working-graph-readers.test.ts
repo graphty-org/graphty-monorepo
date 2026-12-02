@@ -375,14 +375,20 @@ describe("a Top-N style rule", () => {
         ...(within === undefined ? {} : { within }),
     });
 
-    it("ranks the whole column by default, and only what is shown within the view", async () => {
+    it("ranks only what is shown by default, and the whole column when it names the graph", async () => {
         const harness = harnessOf();
         const { session } = harness;
-        const whole = await session.styles.add({
+        const byDefault = await session.styles.add({
             name: "Latest",
             target: "node",
             selector: { match: "rule", where: latest() },
             set: { "node.color": "#ff0000" },
+        });
+        const whole = await session.styles.add({
+            name: "Latest of all",
+            target: "node",
+            selector: { match: "rule", where: latest("graph") },
+            set: { "node.color": "#0000ff" },
         });
         const shown = await session.styles.add({
             name: "Latest shown",
@@ -397,14 +403,44 @@ describe("a Top-N style rule", () => {
         assert.strictEqual(session.styles.counts(whole.id).visible?.matched, 0);
         assert.strictEqual(session.styles.counts(shown.id).visible?.matched, 2);
         assert.strictEqual(session.styles.counts(shown.id).matched, 2);
+        assert.strictEqual(session.styles.counts(byDefault.id).visible?.matched, 2, "a filter applies by default");
+        assert.strictEqual(session.styles.counts(byDefault.id).matched, 2);
+        assert.deepStrictEqual(
+            session.styles.list().find((layer) => layer.id === byDefault.id)?.selector,
+            { match: "rule", where: latest() },
+            "the layer keeps the rule as written",
+        );
 
         // Its facts are ranked the same way: three are shown, so a top five takes three.
-        await session.styles.update(shown.id, {
-            selector: { match: "rule", where: { kind: "threshold", path: "data.seen", top: 5, within: "visible" } },
+        for (const id of [shown.id, byDefault.id]) {
+            const where = { kind: "threshold", path: "data.seen", top: 5 } as const;
+            await session.styles.update(id, {
+                selector: { match: "rule", where: id === shown.id ? { ...where, within: "visible" } : where },
+            });
+            assert.deepStrictEqual(session.styles.counts(id).tops, [
+                { code: "top.fewerMeasured", params: { path: "data.seen", n: 5, taken: 3, ties: "fewer" } },
+            ]);
+        }
+        session.dispose();
+    });
+
+    it("ranks the whole column by default while the working graph is off, and follows it when switched", async () => {
+        const harness = harnessOf(false);
+        const { session } = harness;
+        const layer = await session.styles.add({
+            name: "Latest",
+            target: "node",
+            selector: { match: "rule", where: latest() },
+            set: { "node.color": "#ff0000" },
         });
-        assert.deepStrictEqual(session.styles.counts(shown.id).tops, [
-            { code: "top.fewerMeasured", params: { path: "data.seen", n: 5, taken: 3, ties: "fewer" } },
-        ]);
+        await session.visibility.set(HOSTS);
+        await session.styles.settled();
+        assert.strictEqual(session.styles.counts(layer.id).matched, 2);
+        assert.strictEqual(session.styles.counts(layer.id, { scope: "graph" }).visible?.matched, 0);
+
+        session.workingGraph = true;
+        await session.styles.settled();
+        assert.strictEqual(session.styles.counts(layer.id).visible?.matched, 2, "switched on, it ranks what is shown");
         session.dispose();
     });
 

@@ -166,11 +166,11 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
 ];
 
 /**
- * Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip. The ramp's
- * "No value: N" toggle is compact-mantine's RampEditor chit, drawn to Figma: making it an icon changes compact-mantine's
- * look, which waits for the owner's Figma approval.
+ * Lines with a grouped, toggle or action button that shows words, not an icon named by its tooltip (owner,
+ * 2026-11-28: "buttons must use icons"). None: a color ramp's No value is the binding's own line, not RampEditor's
+ * worded "No value: N" chit.
  */
-const KNOWN_WORDED_BUTTONS: readonly string[] = ["node.fill:bound"];
+const KNOWN_WORDED_BUTTONS: readonly string[] = [];
 
 /** Lines of two numbers where typing one writes it alone: two settings inherited apart on one line. */
 const KNOWN_TWO_SETTINGS: readonly string[] = [];
@@ -1908,6 +1908,19 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         const names = namesNotBuiltIn(dialogParts(dialog));
         const worded = wordedButtons(dialogParts(dialog));
         assert.isNull(moreButton(dialog), 'the link dialog has no "..."');
+        // A color ramp's No value is the binding's own line (buttons are icons), and it writes the binding.
+        assert.isNull(within(dialog).queryByRole("button", { name: /^No value: / }), "no worded No value chit");
+        const one = within(dialog).getByRole("radio", { name: "One value" });
+        const oneLabel = document.querySelector<HTMLElement>(`label[for="${one.id}"]`);
+        assert.isNotNull(oneLabel, "One value's label");
+        await userEvent.click(page.elementLocator(dialog).getByCss(`label[for="${CSS.escape(one.id)}"]`));
+        await waitFor(() => {
+            const bound = session.styles.get(nodes)?.encode?.["node.color"];
+            assert.isObject(
+                bound !== undefined && "missing" in bound ? bound.missing : undefined,
+                "One value is written",
+            );
+        });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isFalse(dialog.isConnected, "the link dialog closed");

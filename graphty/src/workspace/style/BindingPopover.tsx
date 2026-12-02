@@ -5,6 +5,7 @@ import {
     PanelLabelsProvider,
     RampEditor,
     type RampEditorHandle,
+    type RampEditorProps,
     ResetButton,
     ToggleRow,
 } from "@graphty/compact-mantine";
@@ -641,7 +642,8 @@ function dataParts(
                 {...(held ? { onHeld: onChange } : {})}
             />
         ),
-        noValue: preview !== null && (categorical || !isColor),
+        // v2: a color ramp's No value is this line too, never the ramp's worded chit (input rules: buttons are icons).
+        noValue: preview !== null && (categorical || !isColor || stylePanelV2On(session)),
     };
 }
 
@@ -1163,6 +1165,35 @@ function FitToData({ patch }: Readonly<{ patch: (change: Partial<DataBinding>) =
 }
 
 /**
+ * Style panel v1's no-value chit on a color ramp. v2 draws No value as RareChoices' line instead, never this worded
+ * chit (input rules: buttons are icons).
+ * @param v2 - Style panel v2: no chit
+ * @param session - the element's session
+ * @param descriptor - the bound property
+ * @param preview - the binding's preview
+ * @param patch - writes a change
+ * @returns the RampEditor's noValue props, none in v2
+ */
+function rampNoValue(
+    v2: boolean,
+    session: GraphSession,
+    descriptor: ChannelDescriptor,
+    preview: Preview,
+    patch: (change: Partial<LayerBinding>) => void,
+): Pick<RampEditorProps, "noValue" | "onNoValueChange"> {
+    if (v2) {
+        return {};
+    }
+    return {
+        noValue: { count: preview.noValue, paint: cssOf(preview.noValuePaints) ?? null },
+        onNoValueChange: (paint: boolean) => {
+            const start = cssOf(startingValue(descriptor, session)) ?? "#999999";
+            patch({ missing: paint ? { value: start } : "skip" });
+        },
+    };
+}
+
+/**
  * A numeric binding: the ramp editor, a clamp, and for a stepped scale its steps with counts.
  * @param props - Component props
  * @param props.session - the element's session
@@ -1270,11 +1301,7 @@ function Ramp({
                       onReverseChange: (reverse: boolean) => {
                           patch({ reverse: reverse || undefined });
                       },
-                      noValue: { count: preview.noValue, paint: cssOf(preview.noValuePaints) ?? null },
-                      onNoValueChange: (paint: boolean) => {
-                          const start = cssOf(startingValue(descriptor, session)) ?? "#999999";
-                          patch({ missing: paint ? { value: start } : "skip" });
-                      },
+                      ...rampNoValue(v2, session, descriptor, preview, patch),
                   }
                 : {})}
         />

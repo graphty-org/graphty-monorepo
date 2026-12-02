@@ -88,13 +88,56 @@ export function realElementSeconds(source: string): number {
 }
 
 /**
+ * The helpers of src/test/real-pointer.ts that switch Chromium's touch emulation on. Switched off again, the page
+ * does not go back to a mouse: it matches `(hover: none)` and `(pointer: none)` until the browser closes, on this
+ * machine and on a CI runner alike (no CDP call restores it; a new page starts with a mouse). Every real-element
+ * file after one of these in a run shares that page, so a row's controls shown only on hover were drawn at rest and
+ * StyleTree's "eye only while hovered" test waited out the 900 s hang guard (#11046).
+ */
+export const TOUCH_SCREEN_HELPERS = [
+    "onTouchScreen",
+    "pinchFrom",
+    "pinchOver",
+    "swipeAcross",
+    "swipeOver",
+    "tap",
+    "touchDragCanceled",
+    "touchHold",
+] as const;
+
+/**
+ * Whether a test file turns the page into a touch screen for the rest of the run: it imports one of
+ * TOUCH_SCREEN_HELPERS from real-pointer.
+ * @param source - the file's text.
+ * @returns true when it does.
+ */
+export function makesTouchScreen(source: string): boolean {
+    const helpers = new Set<string>(TOUCH_SCREEN_HELPERS);
+    return [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*\/real-pointer["']/g)].some((match) =>
+        (match[1] ?? "").split(",").some((name) => helpers.has(name.trim())),
+    );
+}
+
+/**
  * Vitest's sequencer with a --shard split by time where vitest's hash split comes out uneven: a run of the
  * storybook project alone (ci.yml's Story tests (graphty-N) legs) splits its story files by STORY_SECONDS, and a
  * run with the real-element project or its twin (the graphty-N and graphty-features-on-N parts) splits that
  * project's files by REAL_ELEMENT_SECONDS (realElementSeconds for a file it lacks) and every other file as vitest
- * splits it.
+ * splits it. Real-element files that make the page a touch screen (makesTouchScreen) run after the others, since
+ * the page stays one for every file after them.
  */
 export class StoryShardSequencer extends BaseSequencer {
+    override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+        const sorted = await super.sort(files);
+        const touch = new Set(
+            sorted.filter(
+                (spec) =>
+                    isRealElementProject(spec.project.name) && makesTouchScreen(readFileSync(spec.moduleId, "utf8")),
+            ),
+        );
+        return [...sorted.filter((spec) => !touch.has(spec)), ...touch];
+    }
+
     override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
         const { index, count } = this.ctx.config.shard ?? { index: 1, count: 1 };
         const { root } = this.ctx.config;

@@ -124,6 +124,11 @@ information circles ("i" inside a circle) where on-hover or on-click would displ
   beside it (`graphty/src/workspace/Explained.tsx`, compact-mantine's `InfoCircle`, which opens on hover, focus or
   tap); a list row's (a layout's) is its hover tooltip. A field's description keeps only a short fact about its
   state ("From Florentine families."). `graphty/eslint.config.js` reports a `description` of six words or more.
+- The same holds for a section's intro and a dialog's explanation: the start page's library sections, a
+  generator's description, a large dataset's opening time and Recent projects' notes each sit behind a circled "i"
+  beside the heading or fact they explain. A fact stays visible (a size, a count, where data comes from), and so
+  does a sample card's line, which is the library's content. `ExplanationsInInfoCircles.test.tsx` sweeps those
+  surfaces for any visible sentence of six words or more.
 
 ## Where they apply
 

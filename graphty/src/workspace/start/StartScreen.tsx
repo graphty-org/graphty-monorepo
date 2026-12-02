@@ -1,6 +1,6 @@
 import "./start.css";
 
-import { SegmentedControl, useFileDrop } from "@graphty/compact-mantine";
+import { InfoCircle, SegmentedControl, useFileDrop } from "@graphty/compact-mantine";
 import type { DatasetMeta, GeneratorDescriptor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import {
@@ -254,6 +254,23 @@ function Headset(): React.JSX.Element {
 }
 
 /**
+ * A section's heading, with what the section holds behind a circled "i" beside it rather than as a paragraph under it
+ * (owner, 2026-09-05: "consider moving some of the newbie text to information circles").
+ * @param props - Component props
+ * @param props.title - the heading
+ * @param props.children - the explanation
+ * @returns the heading and its circle
+ */
+function SectionHead({ title, children }: Readonly<{ title: string; children: React.ReactNode }>): React.JSX.Element {
+    return (
+        <div className="ws-land-h3row">
+            <h3 className="ws-land-h3">{title}</h3>
+            <InfoCircle label={title}>{children}</InfoCircle>
+        </div>
+    );
+}
+
+/**
  * The sample library: every sample tile and every generator, and a box and a field filter that
  * narrow them.
  * @returns The section
@@ -374,11 +391,10 @@ function SampleLibrary(): React.JSX.Element {
             )}
             {programSamples.length === 0 ? null : (
                 <section aria-label="Files from other programs">
-                    <h3 className="ws-land-h3">Files from other programs</h3>
-                    <p className="ws-land-intro">
+                    <SectionHead title="Files from other programs">
                         One file from each program graphty reads, drawn with the shapes, colors and labels its program
                         gave it.
-                    </p>
+                    </SectionHead>
                     <div className="ws-land-samples" data-view={view}>
                         {programSamples.map((tile) => (
                             <SampleCard
@@ -395,11 +411,10 @@ function SampleLibrary(): React.JSX.Element {
             )}
             {networkSamples.length === 0 ? null : (
                 <section aria-label="Load network data">
-                    <h3 className="ws-land-h3">Load network data</h3>
-                    <p className="ws-land-intro">
+                    <SectionHead title="Load network data">
                         Read a graph live from a server: a biology repository, a graph database, a linked-data endpoint
                         or a web API.
-                    </p>
+                    </SectionHead>
                     <div className="ws-land-samples" data-view={view}>
                         {networkSamples.map((tile) => (
                             <SampleCard
@@ -417,11 +432,10 @@ function SampleLibrary(): React.JSX.Element {
             )}
             {generators.length === 0 ? null : (
                 <section aria-label="Generate a graph">
-                    <h3 className="ws-land-h3">Generate a graph</h3>
-                    <p className="ws-land-intro">
+                    <SectionHead title="Generate a graph">
                         Build a network from a model instead: random, grown, planted with communities, or one of the
                         classic shapes. The same settings always build the same graph.
-                    </p>
+                    </SectionHead>
                     <div className="ws-land-samples" data-view={view}>
                         {generators.map((tile) => (
                             <SampleCard

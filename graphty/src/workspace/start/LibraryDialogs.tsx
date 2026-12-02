@@ -3,7 +3,7 @@
  * generator's parameters, before it builds a graph.
  */
 
-import { SegmentedControl, Slider } from "@graphty/compact-mantine";
+import { InfoCircle, SegmentedControl, Slider } from "@graphty/compact-mantine";
 import type {
     DatasetMeta,
     GeneratorDescriptor,
@@ -51,11 +51,13 @@ export function DatasetDialog({
         <Modal opened={dataset !== null} onClose={onClose} title={dataset?.title ?? ""} centered>
             {dataset === null ? null : (
                 <Stack gap="sm">
-                    <Text size="sm">{size}</Text>
-                    <Text size="sm">
-                        A graph this size takes a while to open: first the download, then laying it out and drawing it.
-                        Expect anything from several seconds to a minute or two, depending on your computer.
-                    </Text>
+                    <Group gap={4} wrap="nowrap">
+                        <Text size="sm">{size}</Text>
+                        <InfoCircle label="Opening time">
+                            A graph this size takes a while to open: first the download, then laying it out and drawing
+                            it. Expect anything from several seconds to a minute or two, depending on your computer.
+                        </InfoCircle>
+                    </Group>
                     <Text size="xs" c="dimmed">
                         Data from{" "}
                         <Anchor href={dataset.source} target="_blank" rel="noopener noreferrer" size="xs">
@@ -360,19 +362,21 @@ export function GeneratorDialog({
                     }}
                 >
                     <Stack gap="sm">
-                        <Text size="sm">{generator.description}</Text>
-                        {generator.params.length === 0 ? (
-                            <Text size="sm" c="dimmed">
-                                This graph is always the same, so there is nothing to set.
-                            </Text>
-                        ) : (
+                        {generator.params.length === 0 ? null : (
                             <ParamLines lines={main} values={values} onChange={write} />
                         )}
-                        <Group justify="flex-end">
-                            <Button variant="default" onClick={onClose}>
-                                Cancel
-                            </Button>
-                            <Button type="submit">Generate</Button>
+                        {/* What the model builds is behind a circled "i", never a paragraph over the settings. */}
+                        <Group justify="space-between" wrap="nowrap">
+                            <InfoCircle label={generator.plainName}>
+                                {generator.description}
+                                {generator.params.length === 0 ? " This graph is always the same." : null}
+                            </InfoCircle>
+                            <Group gap="xs" wrap="nowrap">
+                                <Button variant="default" onClick={onClose}>
+                                    Cancel
+                                </Button>
+                                <Button type="submit">Generate</Button>
+                            </Group>
                         </Group>
                     </Stack>
                 </form>

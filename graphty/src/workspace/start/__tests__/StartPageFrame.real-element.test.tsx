@@ -316,7 +316,8 @@ describe("the start page in the app's frame", () => {
         await userEvent.click(page.getByRole("button", { name: sampleTile("Gene Ontology (go-basic)"), exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "Gene Ontology (go-basic)" });
         assert.include(dialog.textContent, "48,340 nodes and 71,496 edges, a 1.4 MB download.");
-        assert.include(dialog.textContent, "takes a while to open");
+        // How long it takes is behind an info circle (ExplanationsInInfoCircles.test.tsx opens it).
+        assert.isNotNull(within(dialog).queryByRole("button", { name: "About Opening time" }));
         await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog"));

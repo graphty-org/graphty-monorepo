@@ -19,8 +19,8 @@ import { agoWords, whenWords } from "../words";
 
 const OPEN: Partial<WorkspaceState> = { project: { name: "Les Miserables", id: 1 } };
 
-/** The note under Recent projects when the browser may clear what it keeps. */
-const MAY_CLEAR = "This browser can clear projects kept here. Save a local copy of any project you need to keep.";
+/** The note under Recent projects when the browser may clear what it keeps; its advice is behind an info circle. */
+const MAY_CLEAR = "This browser may clear these";
 
 /**
  * Keeps a project in this browser through graphty-element, from a stand-in session: only what
@@ -201,6 +201,14 @@ describe("the Project package", () => {
         await keepInBrowser("Les Miserables", 77);
         const { unmount } = render(<Workspace />);
         assert.isNotNull(await screen.findByText(MAY_CLEAR));
+        const about = screen.getByRole("button", { name: "About Projects kept in this browser" });
+        await userEvent.hover(page.getByRole("button", { name: "About Projects kept in this browser", exact: true }));
+        const bubble = await waitFor(() => {
+            const id = about.getAttribute("aria-describedby");
+            assert.isNotNull(id, "the circle opens on hover");
+            return document.getElementById(id);
+        });
+        assert.include(bubble?.textContent, "Save a local copy of any project you need to keep.");
         unmount();
 
         persisted.mockResolvedValue(true);

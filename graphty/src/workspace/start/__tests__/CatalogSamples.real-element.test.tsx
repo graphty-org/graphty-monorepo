@@ -83,7 +83,15 @@ describe("the start page lists graphty-element's catalog", () => {
                 .getByRole("button", { name: "Generate a graph: Fake ring", exact: true }),
         );
         const dialog = await screen.findByRole("dialog", { name: "Fake ring" });
-        assert.include(dialog.textContent, FAKE_GENERATOR.description);
+        // Its description is behind the dialog's info circle, read on hover.
+        const about = within(dialog).getByRole("button", { name: "About Fake ring" });
+        await userEvent.hover(page.getByRole("button", { name: "About Fake ring", exact: true }));
+        const bubble = await waitFor(() => {
+            const id = about.getAttribute("aria-describedby");
+            assert.isNotNull(id, "the circle opens on hover");
+            return document.getElementById(id);
+        });
+        assert.include(bubble?.textContent, FAKE_GENERATOR.description);
         assert.equal(within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Nodes" }).value, "9");
         assert.isTrue(within(dialog).getByRole<HTMLInputElement>("switch", { name: "Closed" }).checked);
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Cancel", exact: true }));

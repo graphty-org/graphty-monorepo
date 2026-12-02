@@ -23,8 +23,8 @@ const GREEN = (r: number, g: number, b: number): boolean => g > 100 && r < 70 &&
 /** Tinted green at all: a see-through green over the light canvas. */
 const GREENISH = (r: number, g: number, b: number): boolean => g > r + 12 && g > b + 12;
 const BLUE = (r: number, g: number, b: number): boolean => b > 100 && r < 70 && g < 70;
-/** The default Selected layer's halo, #0077BB (selectionStyle's default). */
-const MARK = (r: number, g: number, b: number): boolean => r < 50 && g > 90 && g < 150 && b > 160;
+/** The default Selected layer's halo, #A67C00 (selectionStyle's default gold). */
+const MARK = (r: number, g: number, b: number): boolean => r > 120 && g > 80 && g < r && b < 60;
 const MAGENTA = (r: number, g: number, b: number): boolean => r > 170 && b > 170 && g < 110;
 
 /**

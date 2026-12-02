@@ -2355,6 +2355,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             followRenumberedRows: RENDER,
             togglesOwnMeshes: READ,
             columnEnd: READ,
+            rowEnd: READ,
+            hiddenEnd: READ,
             endRow: READ,
             batchEndRow: READ,
             endDrawnAsGroup: READ,

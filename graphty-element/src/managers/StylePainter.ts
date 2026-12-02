@@ -1133,8 +1133,10 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
 
 /**
  * Whether an edge's paint follows from its key alone: every channel it carries keys its mesh, or
- * is the color, the opacity or the visible flag, which the paint's shared identity carries beside
- * the key ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge.
+ * is the color or the opacity the key folds back in, or the visible flag, which the shared paint's
+ * identity adds ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge and not in
+ * the key. A hidden edge shares its paint too: one style per hidden edge made showing a layer
+ * again compare every edge's whole style with the shown one (issue #10748).
  * @param resolved - Everything the stack painted this edge.
  * @returns True when two edges with the same key are painted the same.
  */

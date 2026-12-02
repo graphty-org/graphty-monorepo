@@ -468,8 +468,17 @@ class KindExport {
         ranked(-1);
         own.forEach((entry, at) => {
             const { layer } = entry;
-            if (!floor.has(layer.id) && layer.enabled && !readsViewState(layer.selector)) {
+            if (!layer.enabled || readsViewState(layer.selector)) {
+                return;
+            }
+
+            if (!floor.has(layer.id)) {
                 this.#layer(entry, at);
+                ranked(stack.indexOf(entry));
+            } else if (layer.encode !== undefined) {
+                // The floor's fixed values are the defaults; what it binds to data is a rule like any other.
+                const { set: _defaults, ...bound } = layer;
+                this.#layer({ ...entry, layer: bound }, at);
                 ranked(stack.indexOf(entry));
             }
         });

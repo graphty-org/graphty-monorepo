@@ -183,9 +183,11 @@ describe("the value picker on the real element", () => {
         assert.strictEqual(session.data.statistics().directedness, "undirected");
 
         const tab = await screen.findByTestId("style-tab", {});
-        // Size is a row once Shape's "+" adds it; its vary glyph opens the picker.
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
+        // The default look's Everything row already sets a size, an ordinary line of the row; its
+        // vary glyph opens the picker.
+        await waitFor(() => {
+            assert.isNotNull(tab.querySelector('.ws-row[data-line="node.size"]'), "Everything sets a size");
+        });
         const button = await screen.findByRole("button", { name: "Node size by attribute" });
         await userEvent.click(page.getByRole("button", { name: "Node size by attribute", exact: true }));
         const picker = await findValuePicker();

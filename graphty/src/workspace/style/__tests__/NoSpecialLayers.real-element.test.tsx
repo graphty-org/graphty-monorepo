@@ -39,6 +39,9 @@ async function openProject(): Promise<GraphSession> {
         { source: "b", target: "c" },
     ]);
     await session.styles.settled();
+    // The panel shows the starting rows: until then it may still show the new project's default
+    // look, the row the starting Everything takes the place of.
+    await treeRow("Selected");
     return session;
 }
 

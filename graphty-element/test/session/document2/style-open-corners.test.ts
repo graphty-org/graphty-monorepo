@@ -10,6 +10,7 @@ import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../../session";
 import type { DocumentProblem, JsonObject } from "../../../src/session/document2/types";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 const ON = { features: ["save-files-v2"] };
 
@@ -18,12 +19,7 @@ const ON = { features: ["save-files-v2"] };
  * @returns The session.
  */
 async function blankSession(): Promise<GraphSession> {
-    const session = createGraphSession(ON);
-    for (const row of session.styles.tree()) {
-        await session.styles.deleteRow(row.id);
-    }
-
-    return session;
+    return withoutDefaultLook(createGraphSession(ON));
 }
 
 /**

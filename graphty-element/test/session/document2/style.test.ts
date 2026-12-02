@@ -20,6 +20,7 @@ import { openDocument2, saveDocument2 } from "../../../src/session/document2/doc
 import { parseDocument } from "../../../src/session/document2/framing";
 import type { CodecRegistry, DocumentProblem, JsonObject, SectionCodec } from "../../../src/session/document2/types";
 import { expressionPaths } from "../../../src/session/styles/predicate";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 const SPEC = new URL("../../../spec/", import.meta.url);
 const readJson = (path: string): JsonObject => JSON.parse(readFileSync(new URL(path, SPEC), "utf8")) as JsonObject;
@@ -30,12 +31,7 @@ const ON = { features: ["save-files-v2"] };
  * @returns The session.
  */
 async function blankSession(): Promise<GraphSession> {
-    const session = createGraphSession(ON);
-    for (const row of session.styles.tree()) {
-        await session.styles.deleteRow(row.id);
-    }
-
-    return session;
+    return withoutDefaultLook(createGraphSession(ON));
 }
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });

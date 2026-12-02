@@ -3,14 +3,15 @@
  * before its project's first write opens the project again as it was opened (a dataset, a
  * generated graph), and lands on the start screen when the catalog no longer has it; the same
  * file opened again in its project replaces it at once, and another file with the same columns
- * offers to replace it; Paste with nothing on the clipboard says so.
+ * offers to replace it; Paste with nothing on the clipboard, or a clipboard the browser will not
+ * read, says so, and pasting text that is not a graph leaves the app working.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { afterEach, assert, beforeEach, describe, it } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
 import { openBy } from "../../../test/open";
@@ -146,4 +147,55 @@ describe("Paste", () => {
         });
         assert.equal(session.data.sources().length, 1, "nothing was added");
     });
+
+    it("says so when the browser refuses to read the clipboard (a dismissed Paste prompt)", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        const read = vi
+            .spyOn(navigator.clipboard, "readText")
+            .mockRejectedValue(new DOMException("Read permission denied.", "NotAllowedError"));
+        try {
+            await userEvent.keyboard("{Control>}v{/Control}");
+            await waitFor(() => {
+                assert.equal(store.get().notice?.message, "Clipboard not readable");
+            });
+        } finally {
+            read.mockRestore();
+        }
+        assert.equal(session.data.sources().length, 1, "nothing was added");
+    });
+
+    // Every kind of text a reader may paste by mistake: each is answered, and the app still responds.
+    for (const [kind, text] of [
+        ["a truncated CSV", "source,target,weight\nann,bob,1\nbob,c"],
+        ["truncated JSON", '{"nodes":[{"id":"a"},{"id":"b"}],"edges":[{"source":"a","tar'],
+        ["an HTML error page", "<!doctype html><html><body><h1>404 Not Found</h1></body></html>"],
+        ["a JSON number", "42"],
+        ["binary noise", "\u0000\u0001\u0002PK\u0003\u0004\uFFFD\uFFFD"],
+        ["a CSV with no ids", ",,,\n,,,\n"],
+    ] as const) {
+        it(`keeps the app working after pasting ${kind}`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+            const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+            await navigator.clipboard.writeText(text);
+            await userEvent.keyboard("{Control>}v{/Control}");
+            // It ends in a notice (refused) or the join screen (read as a table of its own).
+            await waitFor(() => {
+                const { notice, joining } = store.get();
+                assert.isTrue(notice !== null || joining !== null, "the paste was answered");
+            });
+            // Still answering: the main menu opens and closes.
+            await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+            await screen.findByRole("menu");
+            await userEvent.keyboard("{Escape}");
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("menu"));
+            });
+            assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+        });
+    }
 });

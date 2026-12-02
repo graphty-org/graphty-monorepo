@@ -29,10 +29,11 @@ export type NetworkRequestKind = "model" | "texture" | "source" | "data";
 /**
  * What asked for it: a layer from a project or style file or a template (`file`), a layer an AI
  * command wrote (`ai`), a value an encoding or expression read from the data (`data`), or a saved
- * network-source load of a reopened project (`source`), or a part of a model handed to
- * `assets.supply` by its URL on another host (`supplied`). OPEN UNION.
+ * network-source load of a reopened project (`source`), a part of a model handed to
+ * `assets.supply` by its URL on another host (`supplied`), or a part a model fetched by URL names
+ * by its address on another host (`part`). OPEN UNION.
  */
-export type NetworkRequestAsker = "file" | "ai" | "data" | "source" | "supplied";
+export type NetworkRequestAsker = "file" | "ai" | "data" | "source" | "supplied" | "part";
 
 /** A fetch waiting for the page's answer: `{ code, params }`, as every fact the element reports. */
 export interface NetworkRequest {
@@ -52,7 +53,7 @@ export interface NetworkRequest {
         readonly host: string;
         /** What would be fetched: a model, a texture, a network-source load or saved data rows. */
         readonly kind: NetworkRequestKind;
-        /** What asked for the fetch: a file or template, an AI command, the data, a source or a supplied part. */
+        /** What asked for the fetch: a file or template, an AI command, the data, a source, a supplied part or a model's part. */
         readonly by: NetworkRequestAsker;
         /** The layers that name it, for a model or texture. */
         readonly layerIds: readonly LayerId[];

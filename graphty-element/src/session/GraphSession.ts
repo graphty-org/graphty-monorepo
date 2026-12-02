@@ -4907,6 +4907,14 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // The columnar pass, over the session's own data. It resolves what every element shows and
     // stops there: binding a renderer to those columns is a separate step, and nothing here
     // reaches one.
+    const scaleRows = (target: "node" | "edge"): Uint8Array | null => {
+        if (!working.enabled) {
+            return null;
+        }
+
+        const passing = visibility.passingBytes();
+        return target === "node" ? passing.nodes : passing.edges;
+    };
     const painter = repaintAgainstCurrentData(
         createLayerRepaint({
             nodeCount: () => snapshot().nodeCount,
@@ -4928,6 +4936,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             fileStyles: fileStylesOn,
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
+            // A binding's automatic scale reads what the filters show while the working graph is on.
+            shown: (target) => scaleRows(target),
             ...(internals.now === undefined ? {} : { now: internals.now }),
             // On both render paths: the keys come out the same either way, and on "objects" hiding a layer over
             // 10,000 nodes interned every row one by one, most of the pass before its first frame (issue #10323).
@@ -5389,7 +5399,43 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         const bytes = now ?? { node: new Uint8Array(graph.nodeCount), edge: new Uint8Array(graph.edgeCount) };
         return { node: changedBytes(before?.node, bytes.node), edge: changedBytes(before?.edge, bytes.edge) };
     };
+    // What a filter change or the working graph switch moves: the elements a binding's automatic
+    // scale reads, so the layers binding a value are prepared again and repainted from the lowest.
+    let scaleRowsPainted: { node: Uint8Array | null; edge: Uint8Array | null } = { node: null, edge: null };
+    const repaintScaleReaders = (): void => {
+        const now = { node: scaleRows("node"), edge: scaleRows("edge") };
+        const before = scaleRowsPainted;
+        scaleRowsPainted = now;
+        if (stack === null || (sameBytes(before.node, now.node) && sameBytes(before.edge, now.edge))) {
+            return;
+        }
+
+        const compiled = stack.compiled();
+        const readers = compiled.filter(({ layer }) =>
+            Object.values(layer.encode ?? {}).some((binding) => binding !== undefined && "by" in binding),
+        );
+        if (readers.length === 0) {
+            return;
+        }
+
+        painter.invalidate();
+        painter
+            .repaint(
+                {
+                    reason: "update",
+                    edits: readers.map((entry) => ({ previous: entry, next: entry })),
+                    stack: compiled,
+                    fromIndex: compiled.indexOf(readers[0]),
+                },
+                RUNS_PASS,
+            )
+            .catch(repaintFailed("hidden"));
+    };
     repaintGhosts = (moved?: SlideCounts): void => {
+        // A window step never moves what the filters show, so only a filter change or the switch asks.
+        if (moved === undefined) {
+            repaintScaleReaders();
+        }
         const ghosts = visibility.ghosts();
         const outside = visibility.outsideWindowBytes();
         // A slide can carry the same bytes forward with different rows in them.
@@ -5629,6 +5675,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         dispatcher,
         // Read through a call: the working graph is built below.
         workingGraph: () => working.enabled,
+        scaleRows,
         elements: {
             ...elements,
             nodeIndex,
@@ -6683,6 +6730,22 @@ export function inputCountersOfSession(session: GraphSession): InputCounters {
 }
 
 /** The context of the `runs` hook's repaint: nothing cancels it, and it reports nowhere. */
+/**
+ * Whether two byte masks hold the same bytes; null is every element.
+ * @param a - One mask.
+ * @param b - The other.
+ * @returns True when they agree.
+ */
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+    if (a === b) {
+        return true;
+    }
+    if (a === null || b === null) {
+        return false;
+    }
+    return a.length === b.length && a.every((byte, at) => byte === b[at]);
+}
+
 const RUNS_PASS = Object.freeze({ signal: new AbortController().signal, report: () => undefined });
 
 /**

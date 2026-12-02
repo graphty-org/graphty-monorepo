@@ -1,7 +1,7 @@
 /**
  * The Selected look of a new project, on the REAL graphty-element: a node the reader clicks wears
- * a yellow halo (owner, 2026-10-13: "the highlight for the selected node is grey instead of
- * yellow"), and the Style panel's Highlight color shows the same yellow.
+ * a yellow halo (owner, 2026-10-13: "the highlight for the selected node is gray instead of
+ * yellow").
  */
 
 // Registers the real <graphty-element>, as main.tsx does.

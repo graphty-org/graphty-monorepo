@@ -60,7 +60,7 @@ const PINNED_LOOK = { color: "#868e96", scale: 1.3, opacity: 1 } as const;
 
 /**
  * The look a new project gives a selected node: a solid yellow ring (owner, 2026-10-13: "the
- * highlight for the selected node is grey instead of yellow"). Only the node halo's color is the
+ * highlight for the selected node is gray instead of yellow"). Only the node halo's color is the
  * app's; the edge band and the sizes stay graphty-element's defaults.
  */
 const SELECTED_HALO_COLOR = "#FFD700";

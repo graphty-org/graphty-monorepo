@@ -492,6 +492,7 @@ describe("the inspector", () => {
         });
         const statistics = on.data.statistics();
 
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
         await waitFor(() => {
             assert.isNotNull(
                 screen.getByText(`${String(statistics.components.isolatedCount)} nodes joined to no other node`),

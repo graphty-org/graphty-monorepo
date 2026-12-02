@@ -30,7 +30,7 @@ import type { RowMeasure, RowTable } from "../render/RowTable";
 import { toColorValue } from "../session/styles/channels";
 import { downloadBlob } from "../utils/download";
 import { captureError } from "./captureError";
-import { LEGEND_METRICS, legendSections, legendSize } from "./drawLegend";
+import { LEGEND_METRICS, legendSections, legendSize, rowChips } from "./drawLegend";
 import { figurePdf, readPictures } from "./figurePdf";
 import type { ScreenshotLegendPosition, ScreenshotLegendSection, ScreenshotOptions } from "./types";
 
@@ -422,8 +422,8 @@ function rowMarks(
     for (const row of rows) {
         let x = left;
         const mid = y + LINE / 2;
-        if (row.color !== undefined) {
-            marks.push({ rect: { x, y: mid - CHIP / 2, w: CHIP, h: CHIP }, fill: row.color });
+        for (const color of rowChips(row)) {
+            marks.push({ rect: { x, y: mid - CHIP / 2, w: CHIP, h: CHIP }, fill: color });
             x += CHIP + GAP;
         }
         marks.push({ text: row.label, x, y: mid, anchor: "start", color: INK });

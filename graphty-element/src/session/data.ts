@@ -5643,12 +5643,14 @@ export class SessionData implements SessionDataApi {
             if (!isGraphtyError(error) || Object.keys(options).length === 0) {
                 throw error;
             }
+            const table = src.mapping.edges === undefined ? "nodes" : "edges";
             const raw = await readWithProgress(source, undefined, () => undefined);
             const rows = raw.tables.flatMap((held) => held.rows) as readonly Row[];
             if (rows.length === 0) {
                 throw emptyCopy(source.type);
             }
-            const tables: CopyTables = src.mapping.edges === undefined ? { nodes: rows } : { edges: rows };
+            await this.refuseOtherShape(key, source, table, holdsAnEnd(rows, options));
+            const tables: CopyTables = { [table]: rows };
             const counts = await this.swapStepsCopy(key, tables, {
                 label: source.name ?? src.label,
                 input: this.keep(source),
@@ -5681,6 +5683,39 @@ export class SessionData implements SessionDataApi {
             unbound: counts.unbound,
             issues: counts.issues,
         });
+    }
+
+    /**
+     * Refuse a newer copy of another shape than its source: a new reading, not a vanished column,
+     * which read into the source's table builds nothing (#10896). Node rows for an edge source hold
+     * neither end; edge rows for a node source are what a plain read of the copy finds.
+     * @param key - The source's id.
+     * @param source - The newer copy.
+     * @param table - The table the source's mapping reads.
+     * @param holdsEnd - Whether the copy's rows hold an edge end the mapping reads.
+     * @throws A `GraphtyError` with `E_UNSUPPORTED` (reason `shape`).
+     */
+    private async refuseOtherShape(
+        key: SourceKey,
+        source: DataSourceInput,
+        table: "nodes" | "edges",
+        holdsEnd: boolean,
+    ): Promise<void> {
+        let other = !holdsEnd;
+        if (table === "nodes") {
+            const plain = await this.captureLoad(source, {});
+            const compiled = plain === undefined ? null : compileImport(plain, {}, this.readConfig().knownFields);
+            const tables = compiled?.copies?.[copyKey(compiled.edit.source)];
+            other = tables?.edges !== undefined && tables.nodes === undefined;
+        }
+        if (other) {
+            throw new GraphtyError({
+                code: "E_UNSUPPORTED",
+                message: `The newer copy is not ${table} rows, as load ${JSON.stringify(key)} reads.`,
+                source: "data",
+                details: { reason: "shape", key, table },
+            });
+        }
     }
 
     /**
@@ -10057,6 +10092,17 @@ function withStepsMapping<O extends LoadChoices>(options: O): O {
             ? { rowsAre: "nodes", key: options.key ?? null }
             : { rowsAre: "edges", source: options.edges.from.column, target: options.edges.to.column };
     return { ...options, mapping };
+}
+
+/**
+ * Whether rows hold either edge end column the choices read them by.
+ * @param rows - The rows.
+ * @param options - The choices, from {@link readChoicesOf}.
+ * @returns True when a row holds the source or the target column.
+ */
+function holdsAnEnd(rows: readonly Row[], options: ImportOptions): boolean {
+    const ends = [options.edges?.from.column, options.edges?.to.column];
+    return rows.some((row) => ends.some((column) => column !== undefined && column in row));
 }
 
 /**

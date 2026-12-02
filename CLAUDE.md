@@ -394,8 +394,8 @@ session, `/loop` included (tools/README.md, "Where a change takes effect").
   its pull request and stops. A prompt that starts an agent carries this rule.
 - Tell the owner when work is done locally, never only after CI or the merge (owner, 2026-11-14): once it is
   committed and its local checks pass, say what changed. A mock, story or new behavior he can see gets a running
-  local URL and an `ACTION NEEDED` line to review it. A graphty app page he opens is `npm run review` (built,
-  compressed), never the Vite dev server: that took 17-39 s to load remotely and reloaded on every tab switch.
+  local URL and an `ACTION NEEDED` line to review it. A graphty app page he opens is `npm run dev` (built,
+  compressed), never `npm run dev:hot`, the Vite dev server: that took 17-39 s to load remotely.
 - Every session shares graphty-agent's 5,000 GitHub requests an hour: ask about many pull requests in one GraphQL
   query, read pull request status from the broker's `tmp/pr-status/status.json`, poll every 5 minutes or slower,
   and on a 403 rate limit stop and wait. A prompt that starts an agent which talks to GitHub carries these rules.

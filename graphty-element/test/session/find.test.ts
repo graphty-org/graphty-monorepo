@@ -209,15 +209,17 @@ describe("finding without selecting", () => {
         session.dispose();
     });
 
-    it("keeps its index when only the selection or the hover moved (#10801)", async () => {
+    it("keeps its index when only the selection, the hover or a filter moved (#10801)", async () => {
         const session = await cast();
-        // Twice: the first find also works out the filters' masks, which moves the revision once.
-        session.find("valjean");
+        // The first find also works out the filters' masks: that alone must not throw its index away.
         session.find("valjean");
         const builds = findCounters.indexBuilds;
+        session.find("valjean");
+        assert.strictEqual(findCounters.indexBuilds - builds, 0, "the masks the first find filled kept its index");
 
         await session.selection.apply({ nodes: ["n2"] }, "replace", { cause: "user" });
         session.selection.hover("n3");
+        await session.visibility.set({ kind: "range", attribute: "data.group", min: 3 });
         const found = session.find("valjean");
 
         assert.strictEqual(found.total, 2);

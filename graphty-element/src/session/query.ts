@@ -32,7 +32,7 @@ import {
     type SelectorSource,
     type SelectorTarget,
 } from "./styles/predicate";
-import { matchText, normalizeText, textMatcher } from "./text";
+import { isPlainText, matchText, normalizeText, textMatcher } from "./text";
 import type {
     FindAtLeastRow,
     FindContainsRow,
@@ -479,8 +479,10 @@ interface FindIndex {
     readonly edge: IndexedKind;
     /** Each node's name, by dense index. */
     readonly names: readonly string[];
-    /** Each edge's ends, as node indices. */
-    readonly ends: readonly (readonly [number, number])[];
+    /** Each node's name, normalized when it is plain text (see `isPlainText`), else null. */
+    readonly plainNames: readonly (string | null)[];
+    /** Each edge's ends, as node indices: the source at twice its index, the target after it. */
+    readonly ends: Uint32Array;
     /** Each joiner's edge-name column, built on first use. */
     readonly edgeNames: Map<string, IndexedColumn>;
 }
@@ -549,10 +551,12 @@ function buildIndex(parts: QueryEngineParts): FindIndex {
         count: number,
         read: (index: number) => unknown,
         kind: FindKind = "node",
+        each?: (index: number, value: unknown) => void,
     ): IndexedColumn => {
         const byValue = new Map<string | number | boolean, IndexedValue>();
         for (let index = 0; index < count; index++) {
             const value = read(index);
+            each?.(index, value);
             if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
                 continue;
             }
@@ -573,30 +577,53 @@ function buildIndex(parts: QueryEngineParts): FindIndex {
     };
 
     const nodeIds = Array.from({ length: graph.nodeCount }, (_, index) => elements.nodeIdOf(index));
+    // A node's name is its label, else its id; the label column, when searched, is read once for both.
+    const labels: unknown[] = [];
+    const keepLabel = (index: number, value: unknown): void => {
+        labels[index] = value;
+    };
+    const searched = parts.searchPaths().filter((path) => path !== idPath);
     const nodeColumns = [
         column("id", true, graph.nodeCount, (index) => nodeIds[index]),
-        ...parts
-            .searchPaths()
-            .filter((path) => path !== idPath)
-            .map((path) =>
-                column(path, path === labelPath, graph.nodeCount, (index) => elements.nodeValue(index, path)),
+        ...searched.map((path) =>
+            column(
+                path,
+                path === labelPath,
+                graph.nodeCount,
+                (index) => elements.nodeValue(index, path),
+                "node",
+                path === labelPath ? keepLabel : undefined,
             ),
+        ),
     ];
+    const labelRead = labelPath !== null && searched.includes(labelPath);
+    const labelOf = (index: number): unknown => {
+        if (labelPath === null) {
+            return undefined;
+        }
+        return labelRead ? labels[index] : elements.nodeValue(index, labelPath);
+    };
     const names = nodeIds.map((id, index) => {
-        const label = labelPath === null ? undefined : elements.nodeValue(index, labelPath);
+        const label = labelOf(index);
         return typeof label === "string" || typeof label === "number" ? String(label) : String(id);
     });
+    const plainNames = names.map((name) => (name !== "" && isPlainText(name) ? name.toLowerCase() : null));
     const edgeIds = Array.from({ length: graph.edgeCount }, (_, index) => elements.edgeIdOf(index));
     // An edge's id is a counter the element assigned, which no reader typed: it is not searched.
     const edgeColumns = (parts.edgeSearchPaths?.() ?? []).map((path) =>
         column(path, false, graph.edgeCount, (index) => elements.edgeValue(index, path), "edge"),
     );
-    const ends = edgeIds.map((_, index) => [graph.edgeSource(index), graph.edgeTarget(index)] as const);
+    const ends = new Uint32Array(graph.edgeCount * 2);
+    for (let index = 0; index < graph.edgeCount; index++) {
+        ends[index * 2] = graph.edgeSource(index);
+        ends[index * 2 + 1] = graph.edgeTarget(index);
+    }
 
     return {
         node: { columns: nodeColumns, ids: nodeIds },
         edge: { columns: edgeColumns, ids: edgeIds },
         names,
+        plainNames,
         ends,
         edgeNames: new Map(),
     };
@@ -612,10 +639,23 @@ function buildIndex(parts: QueryEngineParts): FindIndex {
 function edgeNameColumn(index: FindIndex, joiner: string): IndexedColumn {
     let column = index.edgeNames.get(joiner);
     if (column === undefined) {
-        const values = index.ends.map(([source, target], at): IndexedValue => {
+        // Two plain names joined by plain text are plain, and normalizing it only lowers its
+        // case: the names' own lower case is reused rather than normalizing 200,000 edge names
+        // at 100k nodes (#10801).
+        const plainJoiner = isPlainText(`x${joiner}x`) ? joiner.toLowerCase() : null;
+        const values: IndexedValue[] = [];
+        for (let at = 0; at < index.ends.length / 2; at++) {
+            const source = index.ends[at * 2];
+            const target = index.ends[at * 2 + 1];
             const value = `${index.names[source]}${joiner}${index.names[target]}`;
-            return { value, norm: normalizeText(value), wholeOnly: false, members: [at] };
-        });
+            const plainSource = index.plainNames[source];
+            const plainTarget = index.plainNames[target];
+            const norm =
+                plainJoiner !== null && plainSource !== null && plainTarget !== null
+                    ? `${plainSource}${plainJoiner}${plainTarget}`
+                    : normalizeText(value);
+            values.push({ value, norm, wholeOnly: false, members: [at] });
+        }
         column = { path: "ends", names: true, values };
         index.edgeNames.set(joiner, column);
     }
@@ -1242,7 +1282,8 @@ function hitOf(parts: QueryEngineParts, index: FindIndex, best: BestMatch, kind:
         return { kind: "node", id, name: index.names[at], ...base, target: { nodes: [id] } };
     }
 
-    const [source, target] = index.ends[at];
+    const source = index.ends[at * 2];
+    const target = index.ends[at * 2 + 1];
     const end = (node: number): FindEnd => ({ id: index.node.ids[node], name: index.names[node] });
     return {
         kind: "edge",

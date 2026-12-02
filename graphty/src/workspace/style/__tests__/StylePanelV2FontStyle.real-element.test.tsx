@@ -1,9 +1,10 @@
 /**
- * Style panel v2's label font style on the REAL graphty-element: Italic, Underline and Strikethrough are a text
- * editor's toggle buttons on one line of the label's pop-over (owner, 2026-11-23), each press writing its label style
- * field; the weight is one drop-down at the start of that line, Regular, Bold or any weight graphty-element draws, with
- * no Bold toggle and no second Weight line in the Letters group (owner, 2026-11-27: one path to any control, #10380). The
- * toggles end before the line's link button, so a press on Strikethrough never opens the link dialog.
+ * Style panel v2's label font style on the REAL graphty-element: Bold, Italic, Underline and Strikethrough are a text
+ * editor's toggle buttons on one line of the label's pop-over (owner, 2026-11-23: "the typical wysiwyg buttons: bold,
+ * italic, underline"), each press writing its label style field and changing the drawing. Bold is the weight's one path:
+ * no Weight drop-down on that line, in the Letters group or in any other group of the pop-over (owner, 2026-11-27:
+ * "font weight ... is duplicative of bold", #10380, #10950). The toggles end before the line's link button, so a press
+ * on Strikethrough never opens the link dialog.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -14,12 +15,12 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { waitFor, within } from "../../../test/test-utils";
-import { openGraph, openGroup, openStyle, picture, pixelsApart, written } from "./v2Harness";
+import { groupNames, openGraph, openGroup, openStyle, picture, pixelsApart, written } from "./v2Harness";
 
 describe("Style panel v2's label font style", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("Italic, Underline and Strikethrough toggle their fields, and one Weight line writes every weight", async () => {
+    it("Bold, Italic, Underline and Strikethrough toggle their fields, and nothing else writes the weight", async () => {
         const { session, element, nodes } = await openGraph();
         await session.styles.update(nodes, { set: { ...session.styles.get(nodes)?.set, "node.label": "Hello" } });
         await session.styles.settled();
@@ -45,19 +46,38 @@ describe("Style panel v2's label font style", () => {
             assert.isNotNull(found, "the Style line's toggles");
             return found;
         });
-        // The toggles are the line's pressed-state buttons; the weight drop-down's opener is not one.
         const pressable = within(toggles)
             .getAllByRole("button")
             .filter((button) => button.getAttribute("aria-pressed") !== null);
         assert.deepEqual(
             pressable.map((button) => button.getAttribute("aria-label")),
-            ["Italic", "Underline", "Strikethrough"],
+            ["Bold", "Italic", "Underline", "Strikethrough"],
         );
-        assert.isNull(within(pop).queryByRole("button", { name: "Bold" }), "no Bold toggle beside the weight");
+        assert.isNull(toggles.querySelector("input"), "no Weight drop-down beside the toggles");
         // Unset, each shows what is drawn: none pressed.
         for (const button of pressable) {
             assert.strictEqual(button.getAttribute("aria-pressed"), "false");
         }
+
+        // Bold: pressed, the letters are drawn heavier; pressed again, regular.
+        const regular = await picture(element);
+        const bold = within(toggles).getByRole("button", { name: "Bold" });
+        await userEvent.click(bold);
+        await waitFor(() => {
+            assert.strictEqual(style().weight, "bold", "Bold writes bold");
+            assert.strictEqual(bold.getAttribute("aria-pressed"), "true");
+        });
+        await waitFor(async () => {
+            assert.isAbove(pixelsApart(regular, await picture(element)), 0, "the bold letters are drawn");
+        });
+        await userEvent.click(bold);
+        await waitFor(() => {
+            assert.strictEqual(style().weight, "normal", "Bold pressed again writes regular");
+            assert.strictEqual(bold.getAttribute("aria-pressed"), "false");
+        });
+        await waitFor(async () => {
+            assert.strictEqual(pixelsApart(regular, await picture(element)), 0, "regular letters again");
+        });
 
         const before = await picture(element);
         await userEvent.click(within(toggles).getByRole("button", { name: "Underline" }));
@@ -81,30 +101,18 @@ describe("Style panel v2's label font style", () => {
             assert.isTrue(style().strikethrough);
         });
 
-        // The one weight drop-down, at the start of the Style line: Bold picked by name, then a typed 900 (Black), drawn heavier than
-        // regular. (A lighter weight would draw the same as regular in a font with no light face.)
-        const regular = await picture(element);
-        const weight = await waitFor(() => {
-            const found = toggles.querySelector<HTMLInputElement>("input");
-            assert.isNotNull(found, "the weight drop-down");
-            return found;
-        });
-        await userEvent.tripleClick(weight);
-        await userEvent.keyboard("Bold{Enter}");
-        await waitFor(() => {
-            assert.strictEqual(style().weight, "bold", "Weight writes Bold");
-        });
-        await userEvent.tripleClick(weight);
-        await userEvent.keyboard("900{Enter}");
-        await waitFor(() => {
-            assert.strictEqual(style().weight, 900, "Weight writes the number typed");
-        });
-        await waitFor(async () => {
-            assert.isAbove(pixelsApart(regular, await picture(element)), 0, "the heavier letters are drawn");
-        });
-
-        // The Letters group has no second Weight line.
-        const letters = await openGroup(pop, "Letters");
-        assert.isNull(letters.querySelector('[data-line="node.labelStyle.weight"]'), "no Weight line in Letters");
+        // No group of the pop-over has a second path to the weight: every group, opened from the "..." menu.
+        const groups = await groupNames(pop);
+        assert.include(groups, "Letters", "the sweep reads the pop-over's groups");
+        for (const name of groups) {
+            const group = await openGroup(pop, name);
+            assert.isNull(group.querySelector('[data-line="node.labelStyle.weight"]'), `no Weight line in ${name}`);
+            assert.isNull(within(group).queryByRole("combobox", { name: /weight/i }), `no weight drop-down in ${name}`);
+            assert.isNull(within(group).queryByRole("button", { name: "Bold" }), `no second Bold in ${name}`);
+            await userEvent.keyboard("{Escape}");
+            await waitFor(() => {
+                assert.isNull(document.querySelector("[data-group-pop]"));
+            });
+        }
     });
 });

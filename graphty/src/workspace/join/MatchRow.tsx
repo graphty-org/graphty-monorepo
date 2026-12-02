@@ -1,6 +1,6 @@
 import { PopoutManager } from "@graphty/compact-mantine";
 import type { JoinChoices, JoinKey, JoinShape } from "@graphty/graphty-element/session";
-import { ActionIcon, Checkbox, Select } from "@mantine/core";
+import { ActionIcon, Checkbox, Select, Tooltip } from "@mantine/core";
 import React from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -172,18 +172,20 @@ export function MatchRow({
                 })}
             </div>
             {edges ? null : (
-                <ActionIcon
-                    variant="subtle"
-                    size="sm"
-                    aria-label="Add key pair"
-                    onClick={() => {
-                        const used = new Set(choices.keys.map((key) => key.file));
-                        const file = columns.find((column) => !used.has(column)) ?? columns.at(0) ?? "";
-                        onChange({ ...choices, keys: [...choices.keys, { file, graph: "id" }] });
-                    }}
-                >
-                    <GLYPHS.add size={14} aria-hidden />
-                </ActionIcon>
+                <Tooltip label="Add key pair">
+                    <ActionIcon
+                        variant="subtle"
+                        size="sm"
+                        aria-label="Add key pair"
+                        onClick={() => {
+                            const used = new Set(choices.keys.map((key) => key.file));
+                            const file = columns.find((column) => !used.has(column)) ?? columns.at(0) ?? "";
+                            onChange({ ...choices, keys: [...choices.keys, { file, graph: "id" }] });
+                        }}
+                    >
+                        <GLYPHS.add size={14} aria-hidden />
+                    </ActionIcon>
+                </Tooltip>
             )}
             <PopoutManager>
                 <GroupsMenu

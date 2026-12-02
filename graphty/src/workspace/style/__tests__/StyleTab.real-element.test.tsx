@@ -161,7 +161,8 @@ describe("labels from an attribute (task T10) on the real element", () => {
         store.set({ inspected: { kind: "attribute", id: "data.name" } });
         await command.run(ctx);
         assert.deepEqual(userLayers(), byPlus);
-        assert.deepEqual(store.get().inspected, { kind: "everything-row" });
+        // The element's default look is the row that paints the whole graph.
+        assert.deepEqual(store.get().inspected, { kind: "layer-row", id: session.styles.tree()[0]?.id });
     });
 });
 

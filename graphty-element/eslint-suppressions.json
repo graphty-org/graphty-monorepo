@@ -864,11 +864,6 @@
       "count": 1
     }
   },
-  "src/session/styles/fileStyles/apply.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
   "src/session/styles/intern.ts": {
     "unicorn/prefer-math-trunc": {
       "count": 1

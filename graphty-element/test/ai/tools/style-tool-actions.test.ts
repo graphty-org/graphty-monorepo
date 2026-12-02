@@ -10,6 +10,7 @@ import { assert, describe, it } from "vitest";
 
 import type { GraphSession } from "../../../src/session";
 import { assistantSession, ScriptedAssistant } from "../../helpers/assistant";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 /** What the model read for one call. */
 interface Read {
@@ -26,7 +27,7 @@ async function styleAssistant(): Promise<{
     session: GraphSession;
     call: (args: Record<string, unknown>) => Promise<Read>;
 }> {
-    const session = await assistantSession();
+    const session = await withoutDefaultLook(await assistantSession());
     const assistant = new ScriptedAssistant(session);
     return {
         session,

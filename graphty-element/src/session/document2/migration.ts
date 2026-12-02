@@ -552,6 +552,7 @@ function migrateStyle(
             ...(results.size === 0 ? {} : { dependencies: { results: [...results] } }),
         }),
         layers,
+        ...(style.defaultLookInLayers === true ? { defaultLookInLayers: true } : {}),
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(shaders.length === 0 ? {} : { shaders }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),

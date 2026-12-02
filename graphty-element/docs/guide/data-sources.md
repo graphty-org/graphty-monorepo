@@ -1191,7 +1191,7 @@ a `W_STYLE_` code (`W_STYLE_NOT_WRITTEN`, `W_STYLE_APPROXIMATED`, `W_STYLE_RULES
 drawn color, size, shape and width columns are left out, because the style slots carry them.
 
 Without `styles: true` the export is the file it always was, and a graph with layers of its own
-above the element's base layers reports one more loss, `W_STYLES_NOT_EXPORTED`, whose `count` is
+above its floor (the bottom row that selects everything) reports one more loss, `W_STYLES_NOT_EXPORTED`, whose `count` is
 how many layers were left out. Use it to warn a reader before their styles are lost. See
 [Styles from Files](./file-styles#exporting-with-styles).
 

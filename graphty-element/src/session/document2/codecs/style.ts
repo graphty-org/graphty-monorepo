@@ -608,6 +608,8 @@ function compose(
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(document.shaders === undefined ? {} : { shaders: document.shaders.map(({ id, text }) => ({ id, text })) }),
         layers,
+        // The layers are the whole look, the default look's row included or deleted.
+        defaultLookInLayers: true,
         ...(tree === undefined ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(kept === undefined ? {} : { assets: kept }),
@@ -1232,6 +1234,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
     const document: StyleDocument = {
         version: 1,
         layers: specs,
+        ...(body.defaultLookInLayers === true ? { defaultLookInLayers: true } : {}),
         ids: writtenIds.map((id) => (typeof id === "string" ? id : undefined)),
         ...(shaders.length === 0 ? {} : { shaders }),
         ...(body.tree === undefined ? {} : { tree: readTree(body.tree, placeOf) }),
@@ -1291,7 +1294,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
     // What the session now writes for each opened layer and, when it held no layer of its own
     // before, for the whole section: a save that still writes these writes the file's own form.
     rememberBaselines(session, memory, added);
-    if (ownBefore.length === 0) {
+    if (session.styles.list().every((layer) => added.includes(layer.id))) {
         memory.body = { original: body, baseline: JSON.stringify(compose(session, []).body) };
     }
 
@@ -1332,7 +1335,7 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
+    members: ["palettes", "shaders", "layers", "defaultLookInLayers", "tree", "valueLabels", "assets", "savedPalettes"],
     write(context: WriteContext) {
         return Promise.resolve(
             compose(context.session, context.problems, context.sections.has("view"), context.assets),

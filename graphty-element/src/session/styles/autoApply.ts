@@ -58,6 +58,7 @@ import type { StyleCommand } from "../commands/style";
 import type { RunRef } from "../results/types";
 import type { RunPainting, RunStatus, RunStyle, SuggestionOutcome } from "../runs/types";
 import type { RunPlacement } from "../types";
+import { floorLayerIds } from "./defaultLook";
 import { type StyleSuggestion, suggestStyles } from "./derive";
 import type { EncodingRun } from "./EncodingSpec";
 import type { Layer } from "./Layer";
@@ -266,44 +267,6 @@ function authoredCovering(layers: readonly Layer[], channels: readonly Channel[]
 }
 
 /**
- * The layers that hold the base look while `editableBase` is on: the bottom row of the stack, when
- * every layer of it selects everything. Which row that is follows from where it sits and what it
- * selects, never from who made it or what it is called, so every row is read the same way: the
- * Everything starting row is the floor because it is the bottom everything row, and a reader's row
- * in its place would be too.
- * @param layers - The stack, bottom first.
- * @param editableBase - Whether the base look lives in the stack.
- * @returns The floor's layer ids; none when `editableBase` is off.
- */
-export function floorLayerIds(layers: readonly Layer[], editableBase: boolean): ReadonlySet<LayerId> {
-    const floor = new Set<LayerId>();
-    if (!editableBase) {
-        return floor;
-    }
-
-    const own = layers.filter((layer) => !layer.locked);
-    const first = own[0];
-    if (first === undefined) {
-        return floor;
-    }
-
-    const row = first.row ?? first.id;
-    for (const layer of own) {
-        if ((layer.row ?? layer.id) !== row) {
-            break;
-        }
-
-        if (layer.selector.match !== "everything") {
-            return new Set();
-        }
-
-        floor.add(layer.id);
-    }
-
-    return floor;
-}
-
-/**
  * The stack as run placement reads it: the floor's values (see {@link floorLayerIds}) are the base
  * look, not a decision somebody made, so they neither hold a run back nor put it beneath them.
  * Read as disabled, in place, so indices still match.
@@ -416,7 +379,9 @@ export function createAutoApplyPolicy(sources: AutoApplySources): AutoApplyPolic
             return { paint: Object.freeze([...suggestions]), suppressed: [] };
         }
 
-        const stack = styles.list();
+        // The floor's values are the base look, not a decision somebody made: they hold no run back.
+        const listed = styles.list();
+        const stack = placementLayers(listed, floorLayerIds(listed));
         const paint: StyleSuggestion[] = [];
         const suppressed: SuggestionOutcome[] = [];
 

@@ -1745,6 +1745,14 @@ export interface StyleDocument {
     /** The layers, bottom first. */
     layers: readonly LayerSpec[];
     /**
+     * True when `layers` are a project's whole look, its default look included: `toDocument()`
+     * writes it. A project's default look is an ordinary row (Everything), so a document that
+     * holds none had it deleted. A document without this mark was written before that row was
+     * saved; a project opened from one gets its default look beneath the document's layers.
+     * @since 3.40.0
+     */
+    defaultLookInLayers?: true;
+    /**
      * The id each layer had in the session that wrote it, by its place in `layers`. Applying the
      * document gives a layer this id again when no layer in the session already has it, and mints a
      * new one from the layer's name otherwise, so an application that holds a layer by id (the

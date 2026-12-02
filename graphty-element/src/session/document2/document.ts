@@ -11,6 +11,7 @@ import { GraphtyError } from "../../errors/GraphtyError";
 import type { TransactionOptions } from "../project/Dispatcher";
 import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import { ELEMENT_VERSION } from "../runs";
+import { restoreDefaultLook } from "../styles/defaultLook";
 import type { GraphSession, ProjectSlice, TransactionScope } from "../types";
 import { newDocumentId } from "./basics";
 import { refetchOptionsOf } from "./codecs/dataFetch";
@@ -700,9 +701,9 @@ async function applyDocument(
                 });
             }
 
-            if (!replaced && choices.styleMode === "replace" && chosen.has("style")) {
-                // The style section takes the place of every row of the open project's style tree;
-                // the element's own layers stay, as a project open leaves them.
+            const styleReplaced = !replaced && choices.styleMode === "replace" && chosen.has("style");
+            if (styleReplaced) {
+                // The style section takes the place of every row of the open project's style tree.
                 for (const row of tx.styles.tree()) {
                     await tx.styles.deleteRow(row.id);
                 }
@@ -736,6 +737,12 @@ async function applyDocument(
                 };
                 await codec.read(section, context);
                 rememberUnknownMembers(state, name, section, codec);
+            }
+
+            if (replaced || styleReplaced) {
+                // The look was replaced: a file with no style section, or one written before the
+                // default look was a saved row, is drawn from the default look it was drawn with.
+                await restoreDefaultLook(tx, chosen.get("style")?.body.defaultLookInLayers === true);
             }
         },
         options,

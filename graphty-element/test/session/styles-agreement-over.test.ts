@@ -143,7 +143,7 @@ describe("what lies beneath a row, read over the row's own elements", () => {
         }
     });
 
-    it("names the element's own base layer as the source of a channel no row sets", async () => {
+    it("names the floor, the Everything row, as the source of a channel no row sets", async () => {
         const session = await lesMis();
         const { styles } = session;
         await session.config.set({ startingRows: true });
@@ -153,7 +153,7 @@ describe("what lies beneath a row, read over the row's own elements", () => {
         const [shape] = styles.agreement("graph", "node.shape", { below: selected, over: selected }).channels;
         assert.strictEqual(shape?.state, "agree");
         const layerId = shape?.state === "agree" ? shape.layerId : "";
-        assert.strictEqual(styles.get(layerId)?.source.by, "element", "the element's own floor");
+        assert.strictEqual(styles.get(layerId)?.name, "Everything", "the floor");
     });
 });
 

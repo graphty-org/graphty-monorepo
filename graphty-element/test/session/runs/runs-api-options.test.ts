@@ -188,7 +188,10 @@ describe("what a run's layer is called beside a sibling", () => {
         await session.styles.settled();
 
         assert.deepStrictEqual(
-            session.styles.tree().map((row) => row.name),
+            session.styles
+                .tree()
+                .slice(1)
+                .map((row) => row.name),
             [
                 "Connections (whole graph)",
                 "Connections (2 nodes)",
@@ -407,7 +410,10 @@ describe("what a run's layer is called beside a sibling of other parameters", ()
         await session.styles.settled();
 
         assert.deepStrictEqual(
-            session.styles.tree().map((row) => row.name),
+            session.styles
+                .tree()
+                .slice(1)
+                .map((row) => row.name),
             [
                 "Influence (dampingFactor 0.5, directed on, useDelta on)",
                 "Influence (dampingFactor 0.85, directed off, useDelta off)",
@@ -435,7 +441,10 @@ describe("what a run's layer is called beside a sibling of other parameters", ()
         await session.styles.settled();
 
         assert.deepStrictEqual(
-            session.styles.tree().map((row) => row.name),
+            session.styles
+                .tree()
+                .slice(1)
+                .map((row) => row.name),
             ["Connections (selection)", "Connections (Kept)"],
         );
     });

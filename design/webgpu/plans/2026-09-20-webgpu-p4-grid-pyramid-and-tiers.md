@@ -2371,7 +2371,7 @@ vitest 3.2.7, the `webgpu` npm package 0.4.0 (Dawn), <OS>, NVIDIA driver <versio
 The rule of this record (spec 10.4): every number is measured and names the command or the file it came from; a
 missed target is never relaxed here -- it is re-fixed by an owner decision in section 7, or the phase stays open.
 
-GATE STATUS: <GREEN / OPEN> on the dev box; the GPU lane rows carry `{{OPEN: ...}}` until the labelled PR has run.
+GATE STATUS: <GREEN / OPEN> on the dev box; the GPU lane rows carry `{{OPEN: ...}}` until the labeled PR has run.
 
 ## 0. What the phase built (the deliverable of spec 13 row P4)
 
@@ -2385,7 +2385,7 @@ The departures are `design/decisions/2026-09-20-compact-lands-with-the-frontier-
 `-scan-has-no-subgroup-variant.md`, `-far-field-levels-are-a-uniform.md`, `-cell-histogram-is-zeroed-by-a-fill-dispatch.md`,
 `-workgroup-row-tiers-fold-without-kahan.md`; the fixture substitution DEP-P4-C (`polyline163`), the sequencing DEP-P4-F,
 the kernel-id reuse DEP-P4-I (G3 is `histogram`, G4a is `indirect-finalize`), the near-field own-cell scale DEP-P4-K
-(`others / sampled` over the realised sample), G4b's sixth binding DEP-P4-L (`hubCount`) and the `nearMax >= 2`
+(`others / sampled` over the realized sample), G4b's sixth binding DEP-P4-L (`hubCount`) and the `nearMax >= 2`
 contract tightening DEP-P4-M (a published option; `nearMax: 1` is now `E_INVALID_ARGUMENT`).
 
 ## 1. Adapters exercised
@@ -2405,7 +2405,7 @@ contract tightening DEP-P4-M (a published option; `nearMax: 1` is now `E_INVALID
 | 6   | bitwise determinism with `deterministic: true`                                                                                                                                                    | `grid-settle.test.ts` case 2; every grid suite runs twice                                                                                                                    | bitwise                                                                          | pass / fail |
 | 7   | pyramid <= 40 MB in 3D                                                                                                                                                                            | `grid.test.ts` case 1 (`gridPyramidBytes` at 1M 3D = 38,347,792); `grid-settle.test.ts` case 4                                                                               | 38.3 MB                                                                          | pass / fail |
 | 8   | the one-iteration + unbiasedness checks at 1M in `node-limits`                                                                                                                                    | `test/limits/layout-1m.test.ts` cases 1-2                                                                                                                                    | <RMS / p99 / mean at 1M>                                                         | pass / fail |
-| 9   | the settle test on the isolated-node fixture                                                                                                                                                      | `grid-settle.test.ts` case 1                                                                                                                                                 | settled at <it>; the bbox normaliser would have fired at <it>                    | pass / fail |
+| 9   | the settle test on the isolated-node fixture                                                                                                                                                      | `grid-settle.test.ts` case 1                                                                                                                                                 | settled at <it>; the bbox normalizer would have fired at <it>                    | pass / fail |
 | 10  | `radixSort` equals a stable `Array.sort` on 8 / 16 / 24 / 32-bit keys with values, sizes 0..2^22 (scaled), all-equal keys                                                                         | `test/primitives/radix-sort.test.ts`                                                                                                                                         | bitwise                                                                          | pass / fail |
 | 11  | `histogram` / counting sort equal their oracles with one hot bucket                                                                                                                               | `test/primitives/histogram.test.ts` case 2                                                                                                                                   | bitwise                                                                          | pass / fail |
 | 12  | `cellStart` correct with empty cells and a 1M-entry hub cell dispatched through G4b                                                                                                               | `grid.test.ts` case 4; `grid-pyramid.test.ts` case 1 (`hubcell`); `layout-1m.test.ts` case 2 (1M)                                                                            | bitwise / <hub level-0 error>                                                    | pass / fail |

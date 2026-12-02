@@ -94,6 +94,22 @@ assert.equal(
     fixFile("a.md", "```ts\nconst colour = 1; // the neighbours\n```\n"),
     "```ts\nconst colour = 1; // the neighbors\n```\n",
 );
+// a block with no language is our own words (a quoted comment, a sketch of a screen): read whole, in capitals too
+assert.equal(
+    fixFile("a.md", "```\n * samples the MOST COLOURFUL pixel; grey is the background\n[ Neighbours ]\n```\n"),
+    "```\n * samples the MOST COLORFUL pixel; gray is the background\n[ Neighbors ]\n```\n",
+);
+// a markdown block, even one fenced with four backticks around a three-backtick example, is read as Markdown
+assert.equal(
+    fixFile(
+        "a.md",
+        "````markdown\nderived colour layer\n```ts\nconst colour = 1; // the neighbours\n```\nthe end colour\n````\nafter colour\n",
+    ),
+    "````markdown\nderived color layer\n```ts\nconst colour = 1; // the neighbors\n```\nthe end color\n````\nafter color\n",
+);
+// a text block is a program's recorded output, and GitHub's status words are its own
+assert.equal(fixFile("a.md", "```text\ncolor=lightgrey cancelled\n```\n"), "```text\ncolor=lightgrey cancelled\n```\n");
+assert.equal(fixFile("a.md", "```\nstatus=completed/cancelled\n```\n"), "```\nstatus=completed/cancelled\n```\n");
 // a name that only holds a British-looking piece keeps its spelling
 assert.equal(fixFile("a.md", "C. Demetrescu, 5 kilometres\n"), "C. Demetrescu, 5 kilometers\n");
 // every surface a reader sees: a JSON description (never its keys or a lower-case value), one capitalized word in a

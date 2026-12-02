@@ -2571,7 +2571,7 @@ mid-edit with its cost gate pending. Legend measured today: **306px**, four enco
    ```
    THE 240 CAP AND THIS BOARD. Measured after C3's two subtractions this legend is 306, not 240: four
    encoded channels, every line of them floor. Reaching 240 by C6's per-row shortening would leave the
-   Color block at one row plus Other while the canvas paints five colours, which is the one thing
+   Color block at one row plus Other while the canvas paints five colors, which is the one thing
    LEGEND-1.8 section 4 forbids. The cap is held at 334 here and the overflow is recorded rather than
    paid for with a floor item; DECISIONS-1.8 C6's "the cap binds nothing today" has exactly one
    measured counter-example and this is it.

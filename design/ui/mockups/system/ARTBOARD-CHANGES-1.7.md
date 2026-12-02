@@ -19,7 +19,7 @@ File: `ImportOptions.dc.html`. State: Import options over the Empty shell, nothi
    INPUTS: no graph loaded; format class delimited; header signature unknown; one guessed type column;
      size below both numbers; "Always show import options" off.
    CLAUSE: guessed column. Evaluated from the end, first match wins -- it beats "delimited file",
-     which also matched. This board was mislabelled "delimited file" before 1.7.
+     which also matched. This board was mislabeled "delimited file" before 1.7.
    RENDERS: item 2 recognition banner no; item 3 picker no; item 6 Load defaults to Everything;
      no departure line.
    PRIMARY: Import.
@@ -135,7 +135,7 @@ File: `ImportRecognised.dc.html`. State: Import options over the Empty shell, no
      nothing guessed -- roles were pre-assigned; size below both numbers; "Always show import
      options" off.
    CLAUSE: delimited file. Evaluated from the end, first match wins; nothing later in the list matched,
-     because a recognised export leaves no guessed column.
+     because a recognized export leaves no guessed column.
    RENDERS: item 2 recognition banner YES; item 3 picker no; item 6 Load defaults to Everything;
      no departure line.
    PRIMARY: Import.

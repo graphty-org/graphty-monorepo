@@ -1626,7 +1626,7 @@ from `webgpu-graph-algorithms/` in the worktree `.worktrees/gpu-scale-layouts` (
 The rule of this record (spec 10.4): every number is measured and names the command or the file it came from; a
 missed target is never relaxed here -- it is re-fixed by an owner decision in section 7, or the phase stays open.
 
-GATE STATUS: <GREEN / OPEN> on the dev box; the GPU lane rows carry `{{OPEN: ...}}` until the labelled PR has run.
+GATE STATUS: <GREEN / OPEN> on the dev box; the GPU lane rows carry `{{OPEN: ...}}` until the labeled PR has run.
 
 ## 0. What the phase built (the deliverable of spec 13 row P5)
 

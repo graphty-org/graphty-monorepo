@@ -270,7 +270,7 @@ One tool is active at a time (`aria-pressed`, the brand-blue fill). Keyboard let
 tools. Left to right:
 
 ```
-[ Select v ] [ Filter v ] [ Neighbours ] [ Path v ] [ Groups v ] [ Rank v ] [ Note ]  |  [ Hand ]  |  [ 2D | 3D | VR | AR ]
+[ Select v ] [ Filter v ] [ Neighbors ] [ Path v ] [ Groups v ] [ Rank v ] [ Note ]  |  [ Hand ]  |  [ 2D | 3D | VR | AR ]
      V           R              E            P           G           K          N           H              (the mode switch slot)
 ```
 

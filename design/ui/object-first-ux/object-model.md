@@ -209,7 +209,7 @@ precedence over it.
 The toolbar, left to right, with the key that selects each tool:
 
 ```
-[ Select v ] [ Hand ]  |  [ Filter v ] [ Neighbours ] [ Path v ] [ Groups v ] [ Rank v ]  |  [ Note ]  |  [ 2D | 3D | VR | AR ]
+[ Select v ] [ Hand ]  |  [ Filter v ] [ Neighbors ] [ Path v ] [ Groups v ] [ Rank v ]  |  [ Note ]  |  [ 2D | 3D | VR | AR ]
       V         H             F              E            P           G           R             N
 ```
 

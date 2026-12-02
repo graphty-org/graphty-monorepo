@@ -256,7 +256,7 @@ only when they need them.
          +----------------+                                   +----------------+
          |                                                                     |
   +------+------+                                                      +-------+-----+
-  | view A      |   two views, ONE session: synchronised Compare.     | view B      |
+  | view A      |   two views, ONE session: synchronized Compare.     | view B      |
   | camera A    |   one data copy, one selection, one filter,          | camera B    |
   +-------------+   one layer stack, one set of positions.             +-------------+
                     Two views that must DIFFER -- different runs,

@@ -171,7 +171,7 @@ packages/webgpu-graph-algorithms/
 +-- test/helpers/noise-floor.ts        P1-T5  noise fixture writer / reader, recordNoiseRow, noiseFloorFor (5.2; Node only)
 +-- test/helpers/noise-floor-browser.ts  P1-T7  the browser twin of the two writers over the commands bridge (5.2)
 +-- test/helpers/frame-loop.ts         P3-T6  runFrameLoop, the element bridge logic (5.2)
-+-- test/helpers/metrics.ts            P3-T5  stress, edge-length quantiles, nearest-neighbour histogram, component separation (5.2)
++-- test/helpers/metrics.ts            P3-T5  stress, edge-length quantiles, nearest-neighbor histogram, component separation (5.2)
 +-- test/oracle/degree.ts              P1-T5  outDegreeOracle (5.3)
 +-- test/oracle/reduce.ts              P1-T5  reduceOracle in f64 (5.3)
 +-- test/oracle/segmented-reduce.ts    P2-T2  segmentedReduceOracle in f64 (5.3)

@@ -7,14 +7,14 @@
 //                                                   (git diff <base>...HEAD), so spelling already in a file never blocks;
 //                                                   CI checks every file instead when a pull request changes this check
 //
-// It reads Markdown whole (in its code blocks, only the comments), the comments of code (TypeScript and JavaScript),
+// It reads Markdown whole (a block with no language whole, a markdown block as Markdown, in other code blocks only the comments), the comments of code (TypeScript and JavaScript),
 // CSS, WGSL, YAML, shell and HTML, in code outside tests the words a reader sees in strings (sentences such as error
 // messages, one capitalized word such as a label or a category) and the comments in strings that hold code (CSS, a
 // shader), the text between JSX tags, and in JSON the values of prose members (description, title, caption, note,
 // ...; never keys or data); other files (plain text, data, fixtures, test outputs) are not read. Left alone, as names and data that
-// are not ours to respell: code and quotes (`...`, "...", fenced blocks, {@link ...}, JSDoc types and @param names), camelCase,
+// are not ours to respell: code and quotes (`...`, "...", code blocks, {@link ...}, JSDoc types and @param names), camelCase,
 // snake_case and CONSTANT names (a word in capitals with no digit or "_", such as BEHAVIOUR, is prose; public names keep their spelling until they are renamed with an alias),
-// URLs, link targets and file names, GitHub Actions' cancelled(), the Graph Modelling Language (GML's name), event names ending -cancelled, aria-labelledby, and
+// URLs, link targets and file names, GitHub Actions' cancelled() and completed/cancelled, the Graph Modelling Language (GML's name), event names ending -cancelled, aria-labelledby, and
 // the paths in SKIP (lockfiles, changelogs, transcripts, screenshots, fixtures and test corpora, and the
 // files that guard the owner).
 // Runs with --diff in CI's lint job and in .husky/pre-push, on the lines a branch adds (CI runs it whole when this file changes).
@@ -357,7 +357,7 @@ export const SKIP = new RegExp(
     ].join("|"),
 );
 const KEEP =
-    /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b(?![A-Z]+\b)[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|Graph Modelling Language|[Ll]abelled[Bb]y|\b[a-z]+\/[\w.]*-[\w./-]*/g;
+    /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b(?![A-Z]+\b)[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|\bcompleted\/cancelled\b|Graph Modelling Language|[Ll]abelled[Bb]y|\b[a-z]+\/[\w.]*-[\w./-]*/g;
 
 const MARK = String.fromCodePoint(0); // a character no text holds, around each kept piece
 
@@ -425,21 +425,34 @@ function codeComments(file, text) {
 const spans = (text, re) => [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
 
 /**
- * The prose of a Markdown file: all of it outside code blocks, and the comments inside them (a guide's
- * examples are read as closely as its paragraphs).
+ * The prose of a Markdown file: all of it outside code blocks; all of a block with no language (a quoted comment,
+ * a sketch of a screen, a draft); a markdown block read as Markdown; and only the comments inside a block of code or
+ * of `text`, which is a program's recorded output (a guide's examples are read as closely as its paragraphs). A fence is three or more backticks or tildes, closed by a run of
+ * the same character at least as long, so a four-backtick block can hold three-backtick ones.
  * @param text - the file's text
+ * @param base - where `text` starts in the whole file
  * @returns [start, end) pairs
  */
-function markdownRanges(text) {
+function markdownRanges(text, base = 0) {
     const out = [];
     let at = 0;
-    for (const m of text.matchAll(/```[\s\S]*?```/g)) {
-        out.push([at, m.index]);
-        for (const [s, e] of spans(m[0], /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm))
-            out.push([m.index + s, m.index + e]);
-        at = m.index + m[0].length;
+    const open = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^\n]*$/gm;
+    for (let m = open.exec(text); m; m = open.exec(text)) {
+        const body = m.index + m[0].length + 1;
+        const close = new RegExp(String.raw`^ {0,3}${m[1][0]}{${m[1].length},}[ \t]*$`, "m").exec(text.slice(body));
+        const end = close ? body + close.index : text.length;
+        out.push([base + at, base + m.index]);
+        const inner = text.slice(body, end);
+        const lang = m[2].toLowerCase();
+        if (/^(md|mdx|markdown)$/.test(lang)) out.push(...markdownRanges(inner, base + body));
+        else if (lang === "") out.push([base + body, base + end]);
+        else
+            for (const [s, e] of spans(inner, /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm))
+                out.push([base + body + s, base + body + e]);
+        at = close ? end + close[0].length : text.length;
+        open.lastIndex = at;
     }
-    out.push([at, text.length]);
+    out.push([base + at, base + text.length]);
     return out;
 }
 

@@ -191,6 +191,8 @@ function releaseTogether(batch: readonly LabelResources[]): void {
 
         if (texture !== null) {
             textures.add(texture);
+            // A label the label atlas draws has no material, and its plane may be gone with its node's mesh.
+            scene ??= texture.getScene() ?? undefined;
         }
     }
 

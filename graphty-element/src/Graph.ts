@@ -1619,6 +1619,7 @@ export class Graph implements GraphContext {
             flushesFrameFence: this.#batchedFrames,
             antialias: this.#multisampled,
             antialiasAtRest: this.#antialiasAtRest,
+            smoothsAfterDrawing: this.#antialias === "shader",
             preserveDrawingBuffer: this.preserveDrawingBuffer,
         });
         // A shader WebGL refuses is reported as WebGPU's are; WebGPU's own engine is watched once it opens.
@@ -3107,6 +3108,7 @@ export class Graph implements GraphContext {
             restsBetweenLandings: this.#batchedFrames,
             flushesFrameFence: this.#batchedFrames,
             antialiasAtRest: this.#antialiasAtRest,
+            smoothsAfterDrawing: this.#antialias === "shader",
         });
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;

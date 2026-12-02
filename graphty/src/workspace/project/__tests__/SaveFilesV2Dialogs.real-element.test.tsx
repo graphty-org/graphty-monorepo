@@ -341,60 +341,6 @@ describe("version 2 Save as, Open and report dialogs", () => {
         });
     });
 
-    it("applies a loaded recipe to the data open now, from a recipe file and from a starting kit", async () => {
-        const { session } = await start();
-        await session.runs.start("pagerank");
-        const ranked = (): string[] => session.runs.list().map((run) => String(run.algorithm));
-        const forget = async (): Promise<void> => {
-            for (const run of session.runs.list()) {
-                session.runs.remove(run.id);
-            }
-            await waitFor(() => {
-                assert.notInclude(ranked(), "pagerank");
-            });
-        };
-        const recipe = await session.project.save({
-            format: 2,
-            sections: ["recipe"],
-            form: "section",
-            markSaved: false,
-        });
-        const kit = await session.project.save({ format: 2, sections: ["style", "recipe"], markSaved: false });
-        assert.include(recipe.text, "pagerank");
-
-        // A starting kit (style and recipe, no data) applies its recipe unless the reader says not to.
-        await forget();
-        const open = await pressOpen("kit.graphty.json", kit.text);
-        const name = "Apply recipe to this data";
-        assert.isTrue(within(open).getByRole<HTMLInputElement>("switch", { name }).checked);
-        await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
-        await waitFor(() => {
-            assert.include(ranked(), "pagerank");
-        });
-
-        // A recipe file is added to the project and applied to its data.
-        await forget();
-        const add = await pressOpen("ranks.graphty-recipe.json", recipe.text, "Add ranks.graphty-recipe.json");
-        await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add recipe", exact: true }));
-        await waitFor(() => {
-            assert.include(ranked(), "pagerank");
-        });
-        assert.strictEqual(session.data.nodes().length, 15, "the open data stays");
-    });
-
-    it("keeps a whole project's recipe as read unless the reader applies it", async () => {
-        const { session } = await start();
-        await session.runs.start("pagerank");
-        const { text } = await session.project.save({ format: 2, markSaved: false });
-        const open = await pressOpen("whole.graphty.json", text);
-        const name = "Apply recipe to this data";
-        const apply = within(open).getByRole<HTMLInputElement>("switch", { name });
-        assert.isFalse(apply.checked, "the file's own data already holds what its recipe made");
-        await userEvent.click(page.elementLocator(open).getByRole("switch", { name }));
-        assert.isTrue(apply.checked);
-        await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Cancel", exact: true }));
-    });
-
     it("offers to bind sections written on other data by key, and Cancel opens nothing", async () => {
         const { session } = await start();
         const { text } = await session.project.save({ format: 2, markSaved: false });

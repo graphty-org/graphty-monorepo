@@ -5018,6 +5018,7 @@ export interface ProjectConfig {
     readonly data: SessionDataConfig;
     readonly editableBase: boolean;
     readonly framing?: GraphFraming;
+    readonly hoveredStyle?: GraphSelectionStyleConfig;
     readonly layoutBehavior: {
         readonly preSteps: number;
         readonly stepMultiplier: number;
@@ -5051,6 +5052,7 @@ export interface ProjectConfigPatch {
     };
     readonly editableBase?: boolean;
     readonly framing?: GraphFraming;
+    readonly hoveredStyle?: GraphSelectionStyleInput;
     readonly layoutBehavior?: Partial<ProjectConfig["layoutBehavior"]>;
     readonly layoutTransition?: LayoutTransitionConfig;
     readonly minMarkSize?: ProjectConfig["minMarkSize"];
@@ -5143,6 +5145,7 @@ export interface ProjectOpenOptions {
     readonly limits?: {
         readonly fileBytes?: number;
     };
+    readonly load?: LoadChoices;
     readonly location?: string;
     readonly migrate?: boolean;
     readonly ownWork?: boolean;
@@ -5157,6 +5160,7 @@ export interface ProjectOpenOptions {
 export interface ProjectOpenReport {
     readonly draft?: LoadDraft;
     readonly extensions: Readonly<Record<string, unknown>>;
+    readonly loaded?: boolean;
     readonly name: string | null;
     readonly opened: "project" | "document" | "graph";
     readonly problems: readonly ProjectProblem[];

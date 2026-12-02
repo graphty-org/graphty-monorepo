@@ -139,6 +139,7 @@ import {
     keyExpression,
     LABEL_COLUMNS,
     LOAD_ROLES,
+    readsGraph,
     type ReadSource,
     readSource,
     weightAmong,
@@ -4651,6 +4652,23 @@ export class SessionData implements SessionDataApi {
      */
     drawnReport(): LoadReport | null {
         return this.afterReport;
+    }
+
+    /**
+     * Whether a source is a graph file, whose format sets every column's role, so it loads with no
+     * draft to decide them: any format but a table (CSV, a JSON collection). Internal.
+     * @param source - What `import` takes.
+     * @returns False for a table, or a source whose format cannot be settled.
+     */
+    async readsAsGraph(source: DataSourceInput): Promise<boolean> {
+        try {
+            const resolving = resolveImportSource(source);
+            const resolved = resolving instanceof Promise ? await resolving : resolving;
+            return readsGraph(resolved.type ?? "", resolved.config ?? {});
+        } catch {
+            // The draft's read refuses it, and says why.
+            return false;
+        }
     }
 
     /** Discard the open draft, if any: a project opened or the graph cleared replaces what it drafted. */

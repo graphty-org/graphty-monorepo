@@ -126,6 +126,28 @@ export default tseslint.config(
     // Builds made into a named folder (dist-<name>/) for a preview server: output, not source.
     { ignores: ["dist-*/**"] },
 
+    // Every type-aware file is linted against one program, tsconfig.eslint.json (its header says
+    // why: one program per tsconfig ran lint out of heap, #10963). The stories and the Node configs
+    // keep the root config's syntactic-only blocks, so they are left out here.
+    {
+        files: [
+            "src/**/*.{ts,tsx}",
+            ".storybook/**/*.{ts,tsx}",
+            "test/**/*.ts",
+            "bench/**/*.ts",
+            "vite.*.ts",
+            "eslint-rules/__tests__/*.ts",
+        ],
+        ignores: ["**/*.stories.ts", "**/*.stories.tsx", "**/stories/**/*.ts", "**/*.config.ts"],
+        languageOptions: {
+            parserOptions: {
+                projectService: false,
+                project: "./tsconfig.eslint.json",
+                tsconfigRootDir: import.meta.dirname,
+            },
+        },
+    },
+
     // The lint rules are Node modules in plain JavaScript, type-checked with checkJs
     // (`tsc -p eslint-rules`), so their JSDoc carries the types.
     {

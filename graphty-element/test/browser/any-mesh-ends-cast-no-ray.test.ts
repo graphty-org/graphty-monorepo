@@ -59,7 +59,7 @@ describe("an edge between two torus knots", () => {
 
             // where Babylon's search of every triangle meets each knot, coming from the other node's center
             const searched = (from: Vector3, to: Vector3, mesh: typeof a.mesh): Vector3 | null => {
-                const instance = a.drawnInBatch ? a.drawnSourceMesh.clone("probe", null) : mesh;
+                const instance = a.drawnInBatch ? (a.drawnSourceMesh.clone("probe", null) ?? mesh) : mesh;
                 if (a.drawnInBatch) {
                     instance.position.copyFrom(to);
                     instance.computeWorldMatrix(true);

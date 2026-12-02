@@ -1826,12 +1826,9 @@ export class Node implements ModelUser {
      * @returns The radius, or null.
      */
     private measureRoundRadius(): number | null {
-        // A model's edges stop at its fitted bounding sphere (design section 3.8).
+        // A model (a user's car or statue) is not round: its edges end where a ray meets its parts (drawnRayHit).
         if (this.drawnModel !== null) {
-            const { scaling } = this.#anchor;
-            // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
-            const deep = this.context.is2D() ? 0 : Math.abs(scaling.z);
-            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), deep);
+            return null;
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
@@ -2458,9 +2455,40 @@ export class Node implements ModelUser {
             return null;
         }
 
-        // a closed convex shape (box, cylinder, cone, polyhedron) is met from its face planes, not by a triangle search
-        const convex = convexRayHit(mesh, ray);
-        return convex === undefined ? (ray.intersectsMeshes([mesh])[0]?.pickedPoint ?? null) : convex;
+        // A model (a user's car or statue) is drawn as one instance per material group: the ray meets the nearest of
+        // them all, not the first group alone. Each part is met from its face planes, outline or triangle tree
+        // (convexRayHit), never by a search of every triangle.
+        const parts = NodeMesh.modelParts(mesh) ?? [mesh];
+        let nearest: Vector3 | null = null;
+        let nearestDistance = Infinity;
+        for (const part of parts) {
+            if (part !== mesh) {
+                part.computeWorldMatrix(true);
+            }
+            const hit = Node.partRayHit(part, ray, part === mesh);
+            const distance = hit === null ? Infinity : Vector3.DistanceSquared(hit, ray.origin);
+            if (distance < nearestDistance) {
+                [nearest, nearestDistance] = [hit, distance];
+            }
+        }
+        return nearest;
+    }
+
+    /**
+     * Where a world ray meets one drawn mesh: from its face planes, outline or triangle tree. A mesh bent by bones or
+     * morphs is not where its positions say: the node's own mesh is then met by Babylon's search (a model's own
+     * instance answers that from the model's box alone), and a model's other part is left to it.
+     * @param part - The mesh, its world matrix computed.
+     * @param ray - The ray.
+     * @param own - Whether it is the node's own mesh.
+     * @returns The point, or null for a miss.
+     */
+    private static partRayHit(part: AbstractMesh, ray: Ray, own: boolean): Vector3 | null {
+        const convex = convexRayHit(part, ray);
+        if (convex !== undefined) {
+            return convex;
+        }
+        return own ? (ray.intersectsMeshes([part])[0]?.pickedPoint ?? null) : null;
     }
 
     /**

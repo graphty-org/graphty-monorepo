@@ -935,6 +935,15 @@ describe("batchableOf", () => {
         ["a shape option no batch draws", { shape: { width: 2 } }, false],
         ["a label, which hangs from the row's anchor", { label: { enabled: true } }, true],
         ["a tooltip", { tooltip: { enabled: true } }, true],
+        [
+            "a flat shape's border, by a border batch (issue #10928)",
+            { shape: { type: "round-rectangle" }, border: { color: "#000", width: 0.13, position: "center" } },
+            true,
+        ],
+        ["a round rectangle's corners, in its source", { shape: { type: "round-rectangle", cornerRadius: 3 } }, true],
+        ["a solid's border, which turns with the camera", { shape: { type: "box" }, border: { width: 1 } }, false],
+        ["a border in screen pixels", { shape: { type: "ellipse" }, border: { width: 1, screenWidth: 2 } }, false],
+        ["a dashed border", { shape: { type: "ellipse" }, border: { width: 1, style: "dashed" } }, false],
         ["a style option added later", { laterOption: true }, false],
     ])("%s", (_name, over, batchable) => {
         assert.equal(batchableOf({ style: style(over) }, plain), batchable);

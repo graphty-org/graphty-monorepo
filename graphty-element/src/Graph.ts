@@ -6097,7 +6097,20 @@ export class Graph implements GraphContext {
                             row.paint.style.effect?.halo,
                             this.styles.config.graph.selection ?? DEFAULT_SELECTION_STYLE,
                             this.getViewMode() === "2d",
+                            row.borderReach,
                         ),
+                    borderOf: ({ sourcePaint: paint, paintedSourceMesh }) =>
+                        NodeMesh.borderSourceOf(
+                            this.dataManager.meshCache,
+                            {
+                                styleId: paint.meshKey,
+                                is2D: this.getViewMode() === "2d",
+                                size: paint.style.shape?.size ?? 0,
+                            },
+                            { shape: paint.style.shape, border: paint.style.border },
+                            paintedSourceMesh,
+                            this.scene,
+                        )?.source ?? null,
                 },
                 this.scene,
             );

@@ -761,6 +761,10 @@ const ROUND_TYPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
 
 /** Each source mesh's reach outline ({@link ColumnRow.reachOutline}): every row of a look shares it. */
 const REACH_OUTLINES = new WeakMap<Mesh, Point2[] | null>();
+/** How far each source's outline reaches past its fill drawn in by a border ({@link ColumnRow.outlineHalfExtents}). */
+const OUTLINE_GROWTH = new WeakMap<Mesh, { x: number; y: number }>();
+/** The smallest size a node is measured at, as `Node.fillInset` floors it. */
+const MIN_SIZE = 1e-3;
 
 /**
  * A row with no `Node`, drawn from its paint alone: the look, color and size the style stack
@@ -911,11 +915,16 @@ export class ColumnRow implements RowMeasure {
     }
 
     /**
-     * A drawable paint has no border.
-     * @returns 0.
+     * How far its border reaches past its fill, as `Node.borderReach` measures a node's: none when it draws none.
+     * @returns The ring's width.
      */
     get borderReach(): number {
-        return 0;
+        const { shape, border } = this.paint.style;
+        if (border === undefined || shape?.type === undefined || shape.type === "none" || (border.opacity ?? 1) <= 0) {
+            return 0;
+        }
+
+        return NodeMesh.borderFit(shape, border, NodeMesh.extentsOf(shape, Math.max(shape.size ?? 0, MIN_SIZE))).ring;
     }
 
     /**
@@ -938,11 +947,30 @@ export class ColumnRow implements RowMeasure {
     }
 
     /**
-     * With no border, its outline is its drawn surface.
+     * Its outline's box half-size: its drawn surface, out by what a border drawn in from the outline (inside or
+     * centered) drew its fill in by, measured from its outline and its fill as `Node.outlineHalfExtents` measures them.
      * @returns The half-extents.
      */
     get outlineHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
-        return this.drawnHalfExtents;
+        const half = this.drawnHalfExtents;
+        const source = this.paintedSourceMesh;
+        let grow = OUTLINE_GROWTH.get(source);
+        if (grow === undefined) {
+            grow = { x: 0, y: 0 };
+            const { shape, border } = this.paint.style;
+            if (this.borderReach > 0 && shape !== undefined) {
+                const size = shape.size ?? 0;
+                const { outline } = NodeMesh.faceOf({ shape }, size, source);
+                const fill = NodeMesh.faceOf({ shape, border }, size, source).outline;
+                const span = (points: readonly Point2[], axis: 0 | 1): number =>
+                    Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
+                grow = { x: (span(outline, 0) - span(fill, 0)) / 2, y: (span(outline, 1) - span(fill, 1)) / 2 };
+            }
+
+            OUTLINE_GROWTH.set(source, grow);
+        }
+
+        return grow.x === 0 && grow.y === 0 ? half : { x: half.x + grow.x, y: half.y + grow.y, z: half.z };
     }
 
     /**
@@ -1085,6 +1113,13 @@ export interface NodeBatchHost {
      * @returns The two, or null when it draws none.
      */
     haloOf?(row: ColumnRow): { readonly source: Mesh; readonly matrix: ArrayLike<number> } | null;
+    /**
+     * The border source a row drawn with no `Node` carries, the one a `Node` of its paint would draw an instance
+     * of, drawn at the row's place as it is.
+     * @param row - The row.
+     * @returns The source, or null when it draws none.
+     */
+    borderOf?(row: ColumnRow): Mesh | null;
 }
 
 /** Decides which rows are batched and keeps the batches up to date, once a frame. */
@@ -1107,6 +1142,8 @@ export class NodeBatches {
     private readonly haloRows = new RowMap<NodeBatch>();
     /** The halo batches written since the last flush. */
     private readonly haloFlushes = new Set<NodeBatch>();
+    /** Of the rows drawn with no `Node`, each whose border a batch draws, and that batch; flushed with the halos. */
+    private readonly borderRows = new RowMap<NodeBatch>();
 
     /**
      * Whether any row drawn with no `Node` has been painted below z-index 0, which a 2D view draws behind edges.
@@ -1394,6 +1431,33 @@ export class NodeBatches {
         if (batch !== undefined && halo !== null) {
             batch.put(row.index, null, 1, 0, halo.matrix);
             this.haloRows.set(row.index, batch);
+            this.haloFlushes.add(batch);
+        }
+
+        this.syncBorder(row, drawn);
+    }
+
+    /**
+     * Draw a row's border from a border batch while the row's own batch draws it, or take it down, as
+     * {@link NodeBatches.syncHalo} draws its halo: from the source a `Node`'s border would be an instance of, at the
+     * row's place (issue #10928).
+     * @param row - The row.
+     * @param drawn - Whether the row is drawn by its batch.
+     */
+    private syncBorder(row: ColumnRow, drawn: boolean): void {
+        const had = this.borderRows.get(row.index);
+        const source = drawn && row.paint.style.border !== undefined ? (this.host.borderOf?.(row) ?? null) : null;
+        const batch =
+            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
+        if (had !== undefined && had !== batch) {
+            had.free(row.index);
+            this.haloFlushes.add(had);
+            this.borderRows.delete(row.index);
+        }
+
+        if (batch !== undefined) {
+            batch.put(row.index, null);
+            this.borderRows.set(row.index, batch);
             this.haloFlushes.add(batch);
         }
     }
@@ -1700,6 +1764,12 @@ export class NodeBatches {
             }
 
             this.haloRows.clear();
+            for (const [index, batch] of this.borderRows) {
+                batch.free(index);
+                this.haloFlushes.add(batch);
+            }
+
+            this.borderRows.clear();
         }
 
         for (const row of rows) {

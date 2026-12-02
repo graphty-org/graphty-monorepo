@@ -2209,6 +2209,8 @@ export class Node implements ModelUser {
             this.halo?.isEnabled() === true ||
             this.contextPoint?.isEnabled() === true ||
             this.batchTable?.isHeld(this.row) === true ||
+            // A border hangs from the anchor too, now that a bordered node is batched (issue #10928).
+            (this.border !== null && !this.border.isDisposed()) ||
             // A label hangs from the anchor, which only a visit moves while the layout moves the row.
             this.labels().length > 0
         );
@@ -5279,13 +5281,14 @@ export class Node implements ModelUser {
     /**
      * The halo a row drawn with no `Node` carries, as a `Node` painted the same would draw it ({@link Node.showOverlay}):
      * its source, and its matrix against the row's place -- the shape stretched to an even band, and a 2D halo
-     * lifted in front of the edges. Such a row has no border, sits at its source's own size, and is never selected
-     * itself: the selection draws on it only through a layer.
+     * lifted in front of the edges. Such a row sits at its source's own size, and is never selected itself: the
+     * selection draws on it only through a layer. Its band starts past the row's border, as a `Node`'s does.
      * @param cache - The mesh cache.
      * @param shape - The row's source mesh.
      * @param layer - The halo its paint carries.
      * @param selection - The selection style.
      * @param is2D - Whether the view is 2D.
+     * @param borderReach - How far the row's border reaches past its fill.
      * @returns The two, or null when the row draws no halo.
      * @internal
      */
@@ -5295,6 +5298,7 @@ export class Node implements ModelUser {
         layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined,
         selection: GraphSelectionStyleConfig,
         is2D: boolean,
+        borderReach = 0,
     ): { source: Mesh; matrix: ArrayLike<number> } | null {
         const look = haloLookOf(layer, selection, false);
         if (look === null || look.opacity === 0) {
@@ -5302,7 +5306,7 @@ export class Node implements ModelUser {
         }
 
         const source = Node.haloSource(cache, shape, look, selection, is2D);
-        const grow = haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale);
+        const grow = haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale, borderReach);
         const matrix = Matrix.Scaling(grow.x, grow.y, grow.z);
         // the 2D camera looks along +z, so toward it is down z (`syncOverlayPositions`)
         matrix.setTranslationFromFloats(0, 0, -sourceHaloLift(source, 1));

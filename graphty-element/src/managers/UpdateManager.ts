@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
@@ -3731,7 +3732,10 @@ export class UpdateManager implements Manager {
         }
 
         for (const mesh of scene.meshes) {
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled()) {
+            // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
+            // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
+            // a frame after every selection, hover and repaint (issue #10728).
+            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 
@@ -7062,12 +7066,60 @@ function drawHalosIntoFrozenList(
             (scene as unknown as FrozenListInternals)._activeMesh(drawn, source);
         }
 
-        if (listed || drawn !== null) {
+        if (drawn !== null) {
             patched.add(source);
+        } else if (listed) {
+            // Its last halo was hidden: a source left in the rendering groups with no instance listed draws once,
+            // stale, as a plain mesh (Babylon reads an instance count of 0 as no instancing), and a deselected node
+            // kept its halo until something thawed the list. A halo shown again dispatches it again.
+            leaveRenderingGroups(scene, source);
+            source._internalAbstractMeshDataInfo._isActive = false;
+            patched.delete(source);
         }
     }
 
     return true;
+}
+
+/** The lists of sub-meshes a rendering group draws, in Babylon 9 (`RenderingGroup`). */
+const RENDERING_GROUP_LISTS = [
+    "_opaqueSubMeshes",
+    "_alphaTestSubMeshes",
+    "_transparentSubMeshes",
+    "_depthOnlySubMeshes",
+] as const;
+
+/** The parts of a rendering group {@link leaveRenderingGroups} edits. */
+type RenderingGroupLists = Partial<
+    Record<(typeof RENDERING_GROUP_LISTS)[number], { data: SubMesh[]; length: number } | undefined>
+>;
+
+/**
+ * Take a source mesh's sub-meshes out of a frozen scene's rendering groups, as if Babylon's evaluation had not
+ * dispatched it, keeping the order of the rest.
+ * @param scene - The scene, frozen.
+ * @param source - The source mesh.
+ */
+function leaveRenderingGroups(scene: Scene, source: Mesh): void {
+    const groups = (scene.renderingManager as unknown as { _renderingGroups: (RenderingGroupLists | undefined)[] })
+        ._renderingGroups;
+    for (const group of groups) {
+        for (const key of RENDERING_GROUP_LISTS) {
+            const list = group?.[key];
+            if (list === undefined) {
+                continue;
+            }
+
+            let kept = 0;
+            for (let at = 0; at < list.length; at++) {
+                const subMesh = list.data[at];
+                if (subMesh.getRenderingMesh() !== source) {
+                    list.data[kept++] = subMesh;
+                }
+            }
+            list.length = kept;
+        }
+    }
 }
 
 /**

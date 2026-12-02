@@ -2838,6 +2838,14 @@ export class RichTextLabel {
 
         this.ring = next;
         this._attachToTarget();
+        if (this.mesh) {
+            // A selection keeps the list of what is drawn frozen, and a frozen list computes no world matrix: the plane
+            // is placed here, and the atlas, which reads it, writes its instances again.
+            this.mesh.computeWorldMatrix(true);
+            if (this.inAtlas) {
+                LabelAtlas.moved(this.scene);
+            }
+        }
         return true;
     }
 

@@ -46,7 +46,7 @@ import { FileSource, type FileSourceProps } from "../../../src";
  * | Part | Value |
  * |---|---|
  * | Row | a 24px field with a 24px upload button in its end slot |
- * | Drop target | 1px dashed border, radius 5px, 16px by 8px padding, a 24px upload glyph |
+ * | Drop target | 1px dashed border, radius 5px, 16px by 8px padding, a 24px file-with-up-arrow glyph |
  * | Gap between parts | 8px |
  * | `auto` | `row` below 280px wide, else `drop` |
  */

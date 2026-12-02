@@ -494,33 +494,33 @@ describe("FileSource's picker", () => {
 });
 
 describe("FileSource's row options", () => {
-    it("draws the upload glyph on the row's choose button unless given another", async () => {
+    it("draws the file-with-up-arrow glyph on the row's choose button unless given another (owner, 2026-11-15)", async () => {
         const { container } = await renderThemed(
             <>
                 <FileSource variant="row" onFiles={() => undefined} onUrl={() => undefined} />
-                <FileSource variant="row" chooseGlyph="fileUpload" onFiles={() => undefined} onUrl={() => undefined} />
+                <FileSource variant="row" chooseGlyph="upload" onFiles={() => undefined} onUrl={() => undefined} />
             </>,
         );
         const glyphs = [...container.querySelectorAll("button[aria-label='Choose file'] svg")].map((svg) =>
             svg.getAttribute("data-glyph"),
         );
-        assert.deepEqual(glyphs, ["upload", "fileUpload"]);
+        assert.deepEqual(glyphs, ["fileUpload", "upload"]);
     });
 
-    it("draws chooseGlyph on the button variant's button and on the drop target, upload unless given another", async () => {
+    it("draws chooseGlyph on the button variant's button and on the drop target, a file with an up arrow unless given another", async () => {
         const { container } = await renderThemed(
             <>
                 <div data-case="button">
                     <FileSource variant="button" onFiles={() => undefined} />
                 </div>
                 <div data-case="button-file">
-                    <FileSource variant="button" chooseGlyph="fileUpload" onFiles={() => undefined} />
+                    <FileSource variant="button" chooseGlyph="upload" onFiles={() => undefined} />
                 </div>
                 <div data-case="drop">
                     <FileSource variant="drop" onFiles={() => undefined} />
                 </div>
                 <div data-case="drop-file">
-                    <FileSource variant="drop" chooseGlyph="fileUpload" onFiles={() => undefined} />
+                    <FileSource variant="drop" chooseGlyph="upload" onFiles={() => undefined} />
                 </div>
             </>,
         );
@@ -528,10 +528,10 @@ describe("FileSource's row options", () => {
             [...container.querySelectorAll(`[data-case='${name}'] svg[data-glyph]`)].map((svg) =>
                 svg.getAttribute("data-glyph"),
             );
-        assert.deepEqual(glyphs("button"), ["upload"]);
-        assert.deepEqual(glyphs("button-file"), ["fileUpload"]);
-        assert.deepEqual(glyphs("drop"), ["upload"]);
-        assert.deepEqual(glyphs("drop-file"), ["fileUpload"]);
+        assert.deepEqual(glyphs("button"), ["fileUpload"]);
+        assert.deepEqual(glyphs("button-file"), ["upload"]);
+        assert.deepEqual(glyphs("drop"), ["fileUpload"]);
+        assert.deepEqual(glyphs("drop-file"), ["upload"]);
     });
 
     it("draws the folder glyph on the folder button unless given another", async () => {

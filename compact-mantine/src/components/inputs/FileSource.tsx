@@ -106,7 +106,7 @@ export interface FileSourceProps {
      * the Mantine Modal or Popover around it opens (`data-autofocus`). @default false
      */
     autoFocus?: boolean;
-    /** The choose-file glyph: on the choose-file button, the row's upload button, the drop target and the drop cue. @default "upload" */
+    /** The choose-file glyph: on the choose-file button, the row's upload button, the drop target and the drop cue. @default "fileUpload" (a file with an up arrow) */
     chooseGlyph?: UiGlyphName;
     /** The glyph on the folder button (with `folder`), as `chooseGlyph` is on the file button. @default "folder" */
     folderGlyph?: UiGlyphName;
@@ -416,7 +416,7 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
         onDiscard,
         fill = false,
         autoFocus = false,
-        chooseGlyph = "upload",
+        chooseGlyph = "fileUpload",
         folderGlyph = "folder",
         urlLabel,
         dropping = false,

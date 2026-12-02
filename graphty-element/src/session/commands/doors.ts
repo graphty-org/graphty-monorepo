@@ -2947,6 +2947,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             typeOf: READ,
             stage: SOURCE_STEPS_WRITE,
             declareType: SOURCE_STEPS_WRITE,
+            typeByValue: SOURCE_STEPS_WRITE,
             removeEdit: SOURCE_STEPS_WRITE,
             settleEdit: SOURCE_STEPS_WRITE,
             resolveStep: SOURCE_STEPS_WRITE,
@@ -3494,6 +3495,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             valueLabels: READ,
             statistics: READ,
             fingerprint: READ,
+            distances: READ,
             addNodes: calls([[{ id: "door-a" }]], [addNodes({ id: "door-a" })]),
             addEdges: calls([[{ src: "door-a", dst: "door-b" }]], [addEdges({ src: "door-a", dst: "door-b" })]),
             importColumns: calls(

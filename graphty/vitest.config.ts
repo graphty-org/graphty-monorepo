@@ -255,6 +255,63 @@ const realElementProject = (
     },
 });
 
+/** The bad-input sweep that also runs in WebKit (issue #11112): the owner's paste freeze was likely on an iPad. */
+const BAD_INPUT_TESTS = [
+    "src/workspace/start/__tests__/BadInputEverySurface.real-element.test.tsx",
+    "src/workspace/start/__tests__/OpenAgainAndAddAgain.real-element.test.tsx",
+];
+
+/**
+ * Every block of the sweep file but its file drops, and only the Paste block of the other (its other
+ * blocks do not handle pasted data). Playwright cannot drag a file in from the desktop in WebKit (it
+ * has no DevTools protocol, and a dispatched DragEvent is not a reader's drag), so the drops run with
+ * real input in Chromium only.
+ */
+const BAD_INPUT_CASES =
+    /^(?!a tab reloaded before|a file taken in again |Open\.\.\. with a file that is not a graph |.* dropped on )/;
+
+/**
+ * The cases of BAD_INPUT_CASES that still make sense when the browser refuses every clipboard read:
+ * those that paste bad data and ask only that the paste is answered and the app keeps working, and
+ * the refusal case itself. The rest need a read to succeed (a good paste after the bad one, people
+ * opened by pasting their address) and run with the clipboard readable.
+ */
+const REFUSED_CLIPBOARD_CASES =
+    /^(Paste from a menu answers .* with the Sources "\+" Paste|Paste keeps the app working after pasting (a|an|binary|only|truncated) |Paste says so when the browser refuses)/;
+
+/**
+ * A project of the bad-input sweep in headless WebKit, Safari's engine (issue #11112): the cases of
+ * BadInputEverySurface and the Paste cases of OpenAgainAndAddAgain. Its own CI shard
+ * (tools/ci-test-matrix.mjs, graphty-bad-input-webkit). No coverage: v8 coverage cannot instrument WebKit.
+ *
+ * Playwright's WebKit refuses every clipboard read whatever the context's permissions, and its Meta+V
+ * fires no paste event, so it plays only a reader who dismissed Safari's Paste prompt. The readable
+ * project plays the reader who tapped Paste with src/test/setup-webkit-clipboard.ts.
+ * @param name - the project's name.
+ * @param readable - whether a clipboard read gets what the page wrote, as a reader who tapped Paste;
+ *   otherwise every read is refused, as WebKit does here, and only REFUSED_CLIPBOARD_CASES run.
+ * @returns the project.
+ */
+const badInputWebkitProject = (name: string, readable: boolean) => ({
+    extends: true,
+    plugins: [testStandIns()],
+    test: {
+        name,
+        include: BAD_INPUT_TESTS,
+        exclude: BASE_EXCLUDE,
+        testNamePattern: readable ? BAD_INPUT_CASES : REFUSED_CLIPBOARD_CASES,
+        // One after the other, as every real-element file runs alone.
+        sequence: { groupOrder: readable ? 1 : 3 },
+        browser: { ...chromium(), provider: playwright(), instances: [{ browser: "webkit" as const }] },
+        setupFiles: [
+            MAP_TILES_SETUP,
+            "./src/test/setup.ts",
+            ...(readable ? ["./src/test/setup-webkit-clipboard.ts"] : []),
+        ],
+        fileParallelism: false,
+    },
+});
+
 /**
  * Answers the site's `site.json` with a 404 on the test server. The stories (through
  * src/elementLoader.ts) and the app's boot read it; without this the dev server's single-page
@@ -349,6 +406,8 @@ const config = defineConfig({
             },
             realElementProject("real-element", { exclude: [...BASE_EXCLUDE, LARGE_GRAPH_TESTS] }),
             realElementProject("large-graph", { include: [LARGE_GRAPH_TESTS] }),
+            badInputWebkitProject("bad-input-webkit", true),
+            badInputWebkitProject("bad-input-webkit-no-clipboard", false),
             {
                 // Every story's play function, run as a test: a story that shows an interaction
                 // drives it, and a play that throws or asserts wrongly fails here rather than

@@ -436,6 +436,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
                 "typeOf",
                 "stage",
                 "declareType",
+                "typeByValue",
                 "removeEdit",
                 "settleEdit",
                 "resolveStep",

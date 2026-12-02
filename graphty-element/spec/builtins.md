@@ -463,14 +463,18 @@ A file writes `false` and `true` as JSON booleans.
 
 <!-- registry: nodeModelTints -->
 
-| Name         | Definition                                                                              |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `false`      | The model keeps its own colors (drawn when unset; informative).                         |
-| `true`       | The model's base color is multiplied by the node color.                                 |
-| `untextured` | Only the parts with no picture and no vertex colors are painted flat in the node color. |
-| `replace`    | The whole model is painted flat in the node color.                                      |
+| Name         | Definition                                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `false`      | The model keeps its own colors (drawn when unset; informative).                                                                                                                    |
+| `true`       | The model's base color is multiplied by the node color.                                                                                                                            |
+| `untextured` | Only the parts with no picture and no vertex colors are painted flat in the node color.                                                                                            |
+| `replace`    | The whole model is painted flat in the node color.                                                                                                                                 |
+| `auto`       | The model keeps its own colors, but one with no look of its own (only plain opaque matte grays, or every picture gone) is drawn in the node color (drawn when unset; informative). |
 
 A part the file gives no material takes the node color whatever the tint says.
+
+An unset tint draws as `auto`; the `false` row's "drawn when unset" is kept as version 2 wrote it, and only a
+model of plain grays (or one whose pictures are all gone) draws differently under the two.
 
 ### Node model faces (`node.modelDoubleSided`)
 

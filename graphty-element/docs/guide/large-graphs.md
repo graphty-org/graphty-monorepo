@@ -142,7 +142,7 @@ await graph.session.data.importColumns({
 
 With a million edges, most of each frame is smoothing the lines. `antialias="false"` turns
 smoothing off, for harder edges and faster frames. `antialias="shader"` costs about as little and
-keeps plain straight lines smooth, though nodes stay hard-edged; see
+keeps the picture smooth, nodes included; see
 [Renderer](./renderer.md#smoothing-antialias).
 
 ```html

@@ -231,10 +231,12 @@ servherd_start({ name: "docs", cwd: "<repo>", command: "pnpm run docs:dev",
 
 **A graphty app page the owner opens is the built app (`npm run review`), never the dev server.** The dev
 server sends the app as about 1,400 separate modules (the entry script took 17 s over a remote link and 39 s on
-5G Safari), and its client reloads the whole page whenever its WebSocket drops, which happens on every switch away
-from a Safari tab or a sleeping one: each return was a 15 s reload. `npm run review` builds the app once, serves it
-compressed with `vite preview` and rebuilds it whenever the source changes (reload the page to see a change). Keep
-`npm run dev` for your own work on this machine.
+5G Safari), and any reload of it (a server restart, a change that needs a full reload, Safari dropping a
+background tab) takes as long again. Returning to a dev-server tab replays the hot updates it missed instead of
+reloading (`graphty/vite.keep-page.ts`), but only the built app reloads in under 2 s. `npm run review` builds the
+app once, serves it compressed with `vite preview` and rebuilds it whenever the source changes (reload the page to
+see a change). Keep `npm run dev` for your own work on this machine. A Stop hook (`tools/owner-dev-link-hook.mjs`)
+refuses a reply that links a graphty dev server by its servherd port.
 
 A server you start is yours to stop: before your task ends, `servherd_stop` and then `servherd_remove`
 every server you started, and say in your report which you stopped. Only a page the owner must open

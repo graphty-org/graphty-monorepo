@@ -825,6 +825,26 @@ export const FIXTURES: readonly RoundTripFixture[] = [
         command: { op: "style.patch", action: "addFolder", name: "Fixture folder" },
     },
     {
+        name: "style.patch savePalette",
+        variant: "savePalette",
+        tags: BOTH,
+        before: withLayers(nodeLayer("Fixture A", "#ff0000")),
+        command: {
+            op: "style.patch",
+            action: "savePalette",
+            palette: { name: "Fixture palette", colors: ["#000000", "#ffffff"] },
+        },
+    },
+    {
+        name: "style.patch removeSavedPalette",
+        variant: "removeSavedPalette",
+        tags: BOTH,
+        before: async (session) => {
+            await session.styles.savePalette({ name: "Fixture palette", colors: ["#000000", "#ffffff"] });
+        },
+        command: { op: "style.patch", action: "removeSavedPalette", id: "palette-1" },
+    },
+    {
         name: "style.patch renameRow",
         variant: "renameRow",
         tags: BOTH,

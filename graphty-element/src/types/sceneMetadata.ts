@@ -40,7 +40,8 @@ export interface GraphSceneMetadata {
     thawActiveMeshes?: () => void;
     /**
      * Whether the camera is still to frame the graph (a framing was asked for and not yet taken), so the size a
-     * mesh covers on screen now is not the size it will be drawn at.
+     * mesh covers on screen now is not the size it will be drawn at. False while the camera only follows a moving
+     * layout it has framed once.
      */
     framingOwed?: () => boolean;
 }

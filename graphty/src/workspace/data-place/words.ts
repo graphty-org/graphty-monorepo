@@ -53,7 +53,7 @@ export interface AttributeRow {
  * @param values - how many distinct such names.
  * @returns the words.
  */
-export function missingNodes(values: number): string {
+function missingNodes(values: number): string {
     return `${values === 1 ? "a node" : count(values, "node")} missing from the node rows`;
 }
 

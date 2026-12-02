@@ -10,6 +10,7 @@ import {
     assertDrawnVariety,
     assertEdgeVariety,
     assertGraphLoaded,
+    assertGroupsDrawnDifferently,
     type Drawn,
     drawn,
     holds,
@@ -102,6 +103,11 @@ interface AlgorithmStoryExpectations {
      * a consumer does: `{ algorithm, style: { size: [min, max] } }` in the load-time list.
      */
     readonly size?: readonly [min: number, max: number];
+    /**
+     * The exact grouping a community story must draw: every node in one group shares one color
+     * and no two groups share one. Name every node, so a group that splits or merges fails.
+     */
+    readonly groups?: Readonly<Record<string, readonly string[]>>;
     /** The algorithm's options, such as the seed a randomized method needs to draw the same picture every time. */
     readonly params?: Readonly<Record<string, unknown>>;
 }
@@ -177,6 +183,16 @@ export const createAlgorithmStory = (
 
             if (size !== undefined) {
                 await assertSizedBy(scene, algorithmKey(algorithmId), size);
+            }
+
+            if (asked.groups !== undefined) {
+                const named = Object.values(asked.groups).flat().length;
+
+                await holds(
+                    named === scene.nodes.length,
+                    `${algorithmId}: the story names ${String(named)} grouped nodes and drew ${String(scene.nodes.length)}`,
+                );
+                await assertGroupsDrawnDifferently(scene, "hex", asked.groups);
             }
 
             if (asked.edgeVariety !== undefined) {

@@ -106,6 +106,7 @@ export type {
     FindOptions,
     FindResult,
     FindValueRow,
+    GraphDistances,
     GraphFraming,
     GraphKinds,
     GraphSession,

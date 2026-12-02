@@ -18,7 +18,7 @@ import {
     type LabelLocationPlace,
 } from "@graphty/graphty-element/catalog";
 import type { LabelStyle } from "@graphty/graphty-element/schema";
-import { Box, Checkbox, Group, Stack } from "@mantine/core";
+import { Checkbox, Group, Stack } from "@mantine/core";
 import React from "react";
 
 import { GLYPHS } from "../../glyphs";
@@ -417,41 +417,57 @@ function locationControl({ label, field, name }: LineControlArgs): React.ReactNo
 
 /** A font style toggle's glyph and word, by the field it writes. */
 const FONT_TOGGLES: Readonly<Partial<Record<string, { glyph: keyof typeof GLYPHS; word: string }>>> = {
+    weight: { glyph: "fontBold", word: "Bold" },
     italic: { glyph: "fontItalic", word: "Italic" },
     underline: { glyph: "fontUnderline", word: "Underline" },
     strikethrough: { glyph: "fontStrikethrough", word: "Strikethrough" },
 };
 
+/** The weight from which letters read as bold (CSS's semi bold), for a label written with a number. */
+const BOLD_FROM = 600;
+
 /**
- * R7t: a text editor's font style line (owner, 2026-11-23): the weight's drop-down of named weights (R5b), then a
- * toggle button for each flag, pressed while the label draws it (unset, graphty-element's default).
+ * Whether a toggle's field is drawn on: a weight bold or heavier, a flag true (unset, graphty-element's default).
+ * @param style - the label style.
+ * @param field - the toggle's field.
+ * @returns whether it is pressed.
+ */
+function toggleOn(style: Readonly<LabelStyle>, field: LabelField): boolean {
+    const value = valueOf(style, field) ?? labelFieldDescriptor(field)?.default;
+    if (field === "weight") {
+        return value === "bold" || (typeof value === "number" && value >= BOLD_FROM);
+    }
+    return value === true;
+}
+
+/**
+ * R7t: a text editor's font style line (owner, 2026-11-23: "the typical wysiwyg buttons: bold, italic, underline"):
+ * a toggle button for the line's weight (Bold), then one for each flag, pressed while the label draws it. The weight
+ * has no other line, so Bold is its one path (owner, 2026-11-27).
  * @param args - the line.
  * @returns The line's controls
  */
 function fontToggles(args: LineControlArgs): React.ReactNode {
-    const { label, line, field, descriptor } = args;
+    const { label, line, field } = args;
     return (
         // 8 apart: under a finger each toggle's target is 32 px wide, so 2 apart they would take each other's taps.
         // Right padding 8 too: the last toggle's target clears the link slot after the line.
         <Group gap={8} pr={8} wrap="nowrap" data-font-style="">
-            <Box flex={1} miw={0}>
-                {presetControl(label, field, descriptor, lineName(label.title, "Weight"))}
-            </Box>
-            {(line.toggles ?? []).map((flag) => {
+            {[field, ...(line.toggles ?? [])].map((flag) => {
                 const toggle = FONT_TOGGLES[flag];
                 if (toggle === undefined) {
                     return null;
                 }
                 const Glyph = GLYPHS[toggle.glyph];
-                const on = (valueOf(label.style, flag) ?? labelFieldDescriptor(flag)?.default) === true;
                 return (
                     <ToggleIconButton
                         key={flag}
                         label={toggle.word}
                         icon={<Glyph size={14} aria-hidden />}
-                        checked={on}
+                        checked={toggleOn(label.style, flag)}
                         onChange={(next) => {
-                            label.write({ [flag]: next });
+                            const weight = next ? "bold" : "normal";
+                            label.write({ [flag]: flag === "weight" ? weight : next });
                         }}
                     />
                 );

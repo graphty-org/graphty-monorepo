@@ -13,8 +13,8 @@ import {
 import { Button, ColorSwatch, Text } from "@mantine/core";
 import React, { useState } from "react";
 
-import { findTreeRow } from "../graph-place/rows";
-import { INSPECTOR_EVENTS, useSessionEvents } from "../sessionEvents";
+import { findTreeRow, layerGroupOf } from "../graph-place/rows";
+import { HOVER_EVENTS, INSPECTOR_EVENTS, NO_EVENTS, useSessionEvents } from "../sessionEvents";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { everythingRow, sourceName, wholeGraphRow } from "../style/row";
 import { useStyleVersion } from "../style/useStyleVersion";
@@ -23,7 +23,7 @@ import { DistributionRows } from "./Distribution";
 import { useAsyncValue } from "./hooks";
 import { nodeKey } from "./inspected";
 import { focusValuesNext, hidden, selectNode } from "./reads";
-import { PathValues } from "./RunValues";
+import { OverRepresented, PathValues } from "./RunValues";
 import { count, formatNumber, nodeName } from "./words";
 
 /** How many members, groups or top entries show before "N more". */
@@ -111,6 +111,7 @@ function valueScope(target: Layer["target"], path: Path, value: unknown): ScopeI
  * @returns the rows
  */
 function FirstRows({ rows }: Readonly<{ rows: readonly React.ReactNode[] }>): React.JSX.Element {
+    // on reload: fresh: pointer: the rest of the rows opened for a look
     const [all, setAll] = useState(false);
     const shown = all ? rows : rows.slice(0, FIRST);
     return (
@@ -422,6 +423,7 @@ const STATE_NAMES = {
     selected: "Is selected",
     hovered: "Is hovered",
     ghosted: "Is held out by the condition being edited",
+    filteredOut: "Is filtered out",
     outsideWindow: "Is outside the time window",
     pinned: "Is pinned",
 } as const;
@@ -568,11 +570,25 @@ function rowLayersOf(session: GraphSession, rowId: string): Layer[] {
 }
 
 /**
+ * The layers a Values tab reads: those named, else the row's.
+ * @param session - the session.
+ * @param rowId - the row.
+ * @param layerIds - the layers to read instead of the row's, or undefined.
+ * @returns the layers.
+ */
+function layersOf(session: GraphSession, rowId: string, layerIds: readonly string[] | undefined): Layer[] {
+    return layerIds === undefined
+        ? rowLayersOf(session, rowId)
+        : layerIds.flatMap((layerId) => session.styles.get(layerId) ?? []);
+}
+
+/**
  * The Values tab of a layer row (tier3 design, section 2.4): information, never styling, built the
  * same way for every row, Everything included. Covers (what it matches); Where its look shows (per
  * property, and who covers it); Values read; then, per value, its histogram (numbers), its groups
  * (categories) or its ordered steps (a path); a "Top N by" list, a small set's members, and
- * Selected's and Hovered's current elements.
+ * Selected's and Hovered's current elements; for a layer a grouping run paints one group with, what
+ * is over-represented in that group.
  * @param props - Component props
  * @param props.id - the row
  * @param props.layerIds - the layers to read instead of the row's, for Everything without a row
@@ -585,13 +601,13 @@ export function LayerValues({
     const { session, element } = useWorkspace();
     const styleVersion = useStyleVersion(session, element);
     const sessionVersion = useSessionEvents(session, INSPECTOR_EVENTS);
+    const layers = session === null ? [] : layersOf(session, id, layerIds);
+    const states = layers.flatMap((layer) => selectorStates(layer.selector));
+    // Only a row that reads the hover (its Now section, its counts) follows the pointer (#9813).
+    const hoverVersion = useSessionEvents(session, states.includes("hovered") ? HOVER_EVENTS : NO_EVENTS);
     if (session === null) {
         return null;
     }
-    const layers =
-        layerIds === undefined
-            ? rowLayersOf(session, id)
-            : layerIds.flatMap((layerId) => session.styles.get(layerId) ?? []);
     if (layers.length === 0) {
         return (
             <Text size="xs" c="dimmed" p="md">
@@ -602,10 +618,9 @@ export function LayerValues({
     const counted = layers.map((layer) => ({ layer, counts: session.styles.counts(layer.id) }));
     const paths = [...new Set(counted.flatMap(({ counts }) => counts.reads))];
     const reads = paths.map((path) => valueRead(session, path));
-    const states = layers.flatMap((layer) => selectorStates(layer.selector));
     const readers = (path: Path): Layer[] =>
         counted.filter(({ counts }) => counts.reads.includes(path)).map(({ layer }) => layer);
-    const version = `${String(styleVersion)}:${String(sessionVersion)}`;
+    const version = `${String(styleVersion)}:${String(sessionVersion)}:${String(hoverVersion)}`;
 
     return (
         <>
@@ -632,7 +647,10 @@ export function LayerValues({
                 </ControlSection>
             )}
             {[...new Set(states)].map((state) =>
-                state === "ghosted" || state === "outsideWindow" || state === "pinned" ? null : (
+                state === "ghosted" ||
+                state === "filteredOut" ||
+                state === "outsideWindow" ||
+                state === "pinned" ? null : (
                     <StateValues key={state} session={session} state={state} />
                 ),
             )}
@@ -656,6 +674,13 @@ export function LayerValues({
                     <MemberValues session={session} layer={layer} matched={counts.matched} version={version} />
                 </React.Fragment>
             ))}
+            {counted.map(({ layer }) => {
+                // A layer a grouping run paints one group with reads that group's profile too.
+                const painted = layerGroupOf(session, layer);
+                return painted === undefined ? null : (
+                    <OverRepresented key={layer.id} run={painted.run} group={painted.group} version={sessionVersion} />
+                );
+            })}
         </>
     );
 }

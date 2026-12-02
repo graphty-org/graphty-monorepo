@@ -24,13 +24,22 @@ import {
     setReaderSignal,
     settledOptionsOf,
 } from "../../data/DataSource";
-import { decideRepeat, edgeCounterOf, edgeIdOf, pairKey, recordType, reducesInto } from "../../data/edgeIdentity";
+import {
+    decideRepeat,
+    duplicateEdgeError,
+    edgeCounterOf,
+    edgeIdOf,
+    pairKey,
+    recordType,
+    reducesInto,
+} from "../../data/edgeIdentity";
 import { readEndpoint, type ResolvedEndpoints, resolveEndpoints, searchRecord } from "../../data/endpoints";
 import { type DataLoadingError, ErrorAggregator } from "../../data/ErrorAggregator";
 import { keepSourceMetaExtra, readerMetaExtra } from "../../data/graph-io-import";
 import type { GraphStore } from "../../data/GraphStore";
 import { containersOf, GROUPS_VALUE, RANK_SETS_VALUE, readGroups, readRankSets, withMembers } from "../../data/groups";
 import { JsonDataSource, setKnownEnds } from "../../data/JsonDataSource";
+import { allowEarlyRecords, lateRecordsOf } from "../../data/lateRecords";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import {
     type ImportReport,
@@ -61,6 +70,7 @@ import {
 import { ISSUES_VALUE, type IssueState, loadFactsOf, withLoadFacts } from "../issues";
 import { DEFAULT_LIMITS, type DefaultableLimits, tooLargeError } from "../limits";
 import type { ProgressChange } from "../shared";
+import { SOURCE_ATTR, sourceLoadsOf } from "../sources/ids";
 import { type Provenance, PROVENANCE_VALUE, provenanceIndex, withSupplied } from "../sources/provenance";
 import { HELD_READERS, type ImportOutcome } from "../styles/fileStyles/apply";
 import type { DataSourceDescriptor, EdgeEnd, LeftOutEdge, LoadedSource, LoadedSourceKind } from "../types";
@@ -88,6 +98,24 @@ const LEFT_OUT_KEPT = 100;
  * identity, so undo and redo, which put the same record objects back, keep the answer right.
  */
 const MADE_RECORDS = new WeakSet();
+
+/**
+ * A node row a merge brings for a node the graph holds, its `_source.loads` joined to the held
+ * node's: a node two network loads bring names both, the first load first.
+ * @param row - The incoming row.
+ * @param held - The node's record, when it has one.
+ * @returns The row, its loads joined when it carries any.
+ */
+function withHeldLoads(
+    row: Record<string, unknown>,
+    held: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> {
+    if (!(SOURCE_ATTR.loads in row)) {
+        return row;
+    }
+
+    return { ...row, [SOURCE_ATTR.loads]: [...new Set([...sourceLoadsOf(held), ...sourceLoadsOf(row)])] };
+}
 
 /**
  * The column an endpoint expression reads: the name itself, or a quoted name unquoted (as a draft
@@ -531,10 +559,14 @@ export interface IngestHost<K extends KnownEdge> {
     edgeStored(edge: StoredEdge): void;
     /** A batch of this many edge records is about to be stored, so whatever draws them can make room once. */
     edgesArriving?(count: number): void;
+    /** A batch adding this many nodes is about to be stored, so whatever draws them can draw them as the whole graph will be. */
+    nodesArriving?(count: number): void;
     /** Rows have been removed from the store; whatever draws them goes. */
     rowsRemoved(nodes: readonly NodeIdType[], edges: readonly EdgeId[]): void;
     /** The graph has been emptied. */
     cleared(): void;
+    /** A batch is about to bring the graph to this many nodes: said before the ceiling is checked or any is stored. */
+    nodesComing?(total: number): void;
     /** A non-empty batch of node records has been ingested. */
     nodesArrived(count: number): void;
     /** A non-empty batch of edge records has been ingested. */
@@ -549,6 +581,12 @@ export interface IngestHost<K extends KnownEdge> {
     loadFailed(format: string, error: Error, progress: LoadProgress): void;
     /** Where the session's `progress:changed` is fed from: every chunk, and once at the end. */
     progress?(change: ProgressChange): void;
+    /**
+     * After a chunk, the pause that lets a frame draw what is in; undefined, or absent, reads on at
+     * once (no view, nothing drawing).
+     * @param chunks - How many chunks are in.
+     */
+    betweenChunks?(chunks: number): Promise<void> | undefined;
     /**
      * The ceilings a load is refused above, as plain numbers the element worked out for its render
      * path; absent, or undefined, reads `DEFAULT_LIMITS`.
@@ -615,7 +653,7 @@ export function progressSource(opts: object, name: string | undefined): Progress
  */
 export function failedEnd(error: unknown, signal: AbortSignal | undefined): Pick<ProgressChange, "outcome" | "error"> {
     if (signal?.aborted === true) {
-        return { outcome: "cancelled" };
+        return { outcome: "canceled" };
     }
 
     return isGraphtyError(error)
@@ -816,6 +854,12 @@ export class Ingest<K extends KnownEdge> {
      * or of the `addEdges` batch in progress outside a load.
      */
     private readonly loadMadeEndpoints = new Set<NodeIdType>();
+
+    /**
+     * The edges the load in progress made, so a repeat of one is told from an edge held before the
+     * load however its rows were split into chunks; empty outside a load.
+     */
+    private readonly loadOwnEdges = new Set<number>();
 
     /** The load in progress drops an edge naming a node no node record holds. */
     private leaveOutUnmatched = false;
@@ -1184,7 +1228,8 @@ export class Ingest<K extends KnownEdge> {
             counts: Object.freeze({ nodes: supplied.nodes.size, edges: supplied.edges.size }),
         });
         // What the load saw that the graph does not keep, for `data.issues()`.
-        const facts = this.sealedTally === null ? null : loadFactsOf(this.sealedTally, this.leaveOutUnmatched);
+        const facts =
+            this.sealedTally === null ? null : loadFactsOf(this.sealedTally, this.leaveOutUnmatched, command.held);
         const prior = same < 0 ? undefined : earlier[same];
         const had = prior === undefined ? undefined : earlierProvenance?.[key];
         // What it supplied, joined to what the load it continues supplied; no copy when it continues none.
@@ -1369,6 +1414,7 @@ export class Ingest<K extends KnownEdge> {
             loadTally: this.loadTally,
             loadEndpoints: this.loadEndpoints,
             made: [...this.loadMadeEndpoints],
+            ownEdges: [...this.loadOwnEdges],
             leaveOutUnmatched: this.leaveOutUnmatched,
             leftOutEdges: this.leftOutEdges,
             leftOutEnds: this.leftOutEnds,
@@ -1384,6 +1430,7 @@ export class Ingest<K extends KnownEdge> {
         this.storedPairs = null;
         this.loadEndpoints = null;
         this.loadMadeEndpoints.clear();
+        this.loadOwnEdges.clear();
         this.leaveOutUnmatched = false;
         this.leftOutEdges = [];
         this.leftOutEnds = null;
@@ -1425,6 +1472,10 @@ export class Ingest<K extends KnownEdge> {
             for (const id of held.made) {
                 this.loadMadeEndpoints.add(id);
             }
+            this.loadOwnEdges.clear();
+            for (const edge of held.ownEdges) {
+                this.loadOwnEdges.add(edge);
+            }
         }
     }
 
@@ -1452,21 +1503,24 @@ export class Ingest<K extends KnownEdge> {
 
         // create path to node ids
         const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
+        const axes = this.host.dataConfig().knownFields;
 
         // The ids first, so the ceiling is checked against the nodes this batch would ADD (a
         // re-supplied node costs nothing) and checked before any of them is created: a batch
         // the renderer cannot hold is refused whole, not half-applied.
         // A node an earlier edge created is in the builder, and so in `heldCounts`, without a
         // render object yet: its row is not fresh, or the ceiling counts it twice.
-        const { builder } = this.host.store();
+        // Read without bringing a let-go builder back: a batch refused here writes nothing.
+        const { reads } = this.host.store();
         const ids = nodes.map(
             (node) =>
                 (this.loadTally === null
                     ? searchRecord(node, query)
                     : loadedKey(searchRecord(node, query))) as NodeIdType,
         );
-        const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && builder.hasNode(id))));
-        this.refuseAboveCeiling("nodes", this.heldCounts().nodes, fresh.size, this.ceilings().renderCeiling);
+        const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && reads.hasNode(id))));
+        this.refuseNodesAboveCeiling(this.heldCounts().nodes, fresh.size);
+        this.host.nodesArriving?.(fresh.size);
 
         for (const [i, node] of nodes.entries()) {
             const nodeId = ids[i];
@@ -1483,7 +1537,11 @@ export class Ingest<K extends KnownEdge> {
                     // its own record, whatever the repeat policy says about a declared one.
                     writer.setAttributes("node", nodeId, frozenRecord(node), true);
                 } else if (this.updateExisting && this.host.hasNode(nodeId)) {
-                    writer.setAttributes("node", nodeId, frozenRecord(node));
+                    writer.setAttributes("node", nodeId, frozenRecord(withHeldLoads(node, writer.nodeRecord(nodeId))));
+                } else if (SOURCE_ATTR.loads in node) {
+                    // A kept node still answers to every load that brought it (issue #9705).
+                    const loads = withHeldLoads(node, writer.nodeRecord(nodeId))[SOURCE_ATTR.loads];
+                    writer.setAttributes("node", nodeId, { [SOURCE_ATTR.loads]: loads });
                 }
 
                 continue;
@@ -1493,7 +1551,7 @@ export class Ingest<K extends KnownEdge> {
             // graph-format will not take, and the host draws the node anyway.
             // Frozen once, here, so the render object holds the record the graph slice holds.
             const record = frozenRecord(node);
-            const { index } = writer.addNode(nodeId, record, readSeedPosition(node));
+            const { index } = writer.addNode(nodeId, record, readSeedPosition(node, axes));
             this.noteMade(nodeId);
             this.host.nodeStored(nodeId, record, index);
         }
@@ -1635,12 +1693,7 @@ export class Ingest<K extends KnownEdge> {
             this.edgesAdded(edges, endpoints, policy, writer),
             this.ceilings().edgesDrawn,
         );
-        this.refuseAboveCeiling(
-            "nodes",
-            this.heldCounts().nodes,
-            this.endpointNodesAdded(edges, endpoints),
-            this.ceilings().renderCeiling,
-        );
+        this.refuseNodesAboveCeiling(this.heldCounts().nodes, this.endpointNodesAdded(edges, endpoints));
 
         const batch: EdgeBatch = {
             endpoints,
@@ -1649,7 +1702,10 @@ export class Ingest<K extends KnownEdge> {
             weightPath,
             legacyFallback,
             tally,
-            ...(options?.repeatedScope === "held" ? { ownEdges: new Set<number>() } : {}),
+            // A load's own edges span all its chunks; a lone `addEdges` call's span that call.
+            ...(options?.repeatedScope === "held"
+                ? { ownEdges: this.loadTally === null ? new Set<number>() : this.loadOwnEdges }
+                : {}),
             ownPolicy: knownFields.repeatedEdges,
             meaning: knownFields.edgeWeightMeaning,
             ...(ids === undefined ? {} : { ids }),
@@ -1978,7 +2034,7 @@ export class Ingest<K extends KnownEdge> {
     refuseNodeReplacement(nodes: readonly Record<string | number, unknown>[], idPath?: string): void {
         const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
         const ids = new Set(nodes.map((node) => searchRecord(node, query)));
-        this.refuseAboveCeiling("nodes", 0, ids.size, this.ceilings().renderCeiling);
+        this.refuseNodesAboveCeiling(0, ids.size);
     }
 
     /**
@@ -2293,15 +2349,7 @@ export class Ingest<K extends KnownEdge> {
         }
 
         if (decision.kind === "refuse") {
-            throw new GraphtyError({
-                code: "E_DUPLICATE_EDGE",
-                source: "data",
-                message:
-                    `Two edges run from ${JSON.stringify(sourceId)} to ${JSON.stringify(targetId)}, and ` +
-                    `data.knownFields.repeatedEdges is "error". Set it to "keep" to hold both, or to ` +
-                    `"first", "last", "sum", "min" or "max" to fold them into one.`,
-                details: { source: sourceId, target: targetId, existing: known.edgeIndex, repeat: record },
-            });
+            throw duplicateEdgeError(sourceId, targetId, record, known.edgeIndex);
         }
 
         if (decision.kind === "drop") {
@@ -2516,11 +2564,23 @@ export class Ingest<K extends KnownEdge> {
         // Whether the file's own direction has been dealt with, so the work and the log
         // line happen once per import rather than once per chunk.
         let directionSettled = false;
+        // Whether the pause before this chunk was taken already, after the chunk before it.
+        let paused = false;
+        // The caller writes the late records once the reader ends (writeLateRecords), so the
+        // reader may yield its first nodes before it has read the whole file.
+        allowEarlyRecords(reader);
 
         for await (const chunk of untilAborted(reader.getData(), signal)) {
             // Nothing is written once the load has been canceled: its writes are being
             // taken back, and a chunk written after that would outlive them.
             signal?.throwIfAborted();
+            // A frame between chunks, so the first chunk's nodes are drawn before the rest are
+            // written. Taken before the next chunk rather than after each one: after the last there
+            // is nothing left to draw ahead of, and the load ends at once.
+            if (progress.chunks > start.chunks && !paused) {
+                await this.pauseBetweenChunks(progress.chunks, signal);
+            }
+            paused = false;
             // BEFORE this chunk's edges, every time: the builder accepts a direction only
             // while it holds none. Read per chunk rather than once before the loop because
             // a source parses nothing until its first chunk is pulled, so before the loop
@@ -2547,6 +2607,49 @@ export class Ingest<K extends KnownEdge> {
             load.onChunk(progress);
             this.host.loadProgress(progress);
             this.host.progress?.(loadProgressChange(progress, "progress"));
+            // The reader has more of the file to read before its next chunk: what is in is drawn
+            // first, rather than after that read.
+            if (chunk.moreToRead === true) {
+                await this.pauseBetweenChunks(progress.chunks, signal);
+                paused = true;
+            }
+        }
+    }
+
+    /**
+     * Write again the node records a reader yielded before it had read the whole file and that the
+     * whole file reads differently, so the load holds what one read of the whole file would.
+     * ponytail: data only; a stored position read only from such a node's repeat does not move it.
+     * @param reader - The source.
+     * @param idPath - Where a node record holds its id, or undefined for the default.
+     * @param writer - The graph primitives to write through.
+     */
+    private writeLateRecords(reader: ChunkReader, idPath: string | undefined, writer: GraphWriter): void {
+        const late = lateRecordsOf(reader);
+        if (late.length === 0) {
+            return;
+        }
+
+        const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
+        for (const record of late) {
+            const id = loadedKey(searchRecord(record, query)) as NodeIdType;
+            if (this.hasNode(id)) {
+                writer.setAttributes("node", id, frozenRecord(record), true);
+            }
+        }
+        writer.announce();
+    }
+
+    /**
+     * The pause between two chunks of a load, in which a frame draws what is in.
+     * @param chunks - How many chunks are in.
+     * @param signal - The load's cancel signal, checked once the pause ends.
+     */
+    private async pauseBetweenChunks(chunks: number, signal: AbortSignal | undefined): Promise<void> {
+        const pause = this.host.betweenChunks?.(chunks);
+        if (pause !== undefined) {
+            await pause;
+            signal?.throwIfAborted();
         }
     }
 
@@ -2651,6 +2754,7 @@ export class Ingest<K extends KnownEdge> {
         const tally = newImportTally();
         this.loadTally = tally;
         this.loadEndpoints = null;
+        this.loadOwnEdges.clear();
 
         const endpointOverrides = endpointOverridesOf(type, opts, held);
         const nodeIdPath = held?.idPath;
@@ -2686,6 +2790,7 @@ export class Ingest<K extends KnownEdge> {
                     { type, signal, writer, nodeIdPath, endpointOverrides, onChunk },
                     progress,
                 );
+                this.writeLateRecords(reader, nodeIdPath, writer);
 
                 keepRequestedLayout(reader, writer);
                 keepMetaExtra(held === undefined ? source : HELD_READERS.get(held), writer);
@@ -2751,6 +2856,7 @@ export class Ingest<K extends KnownEdge> {
             this.storedPairs = null;
             this.loadEndpoints = null;
             this.loadMadeEndpoints.clear();
+            this.loadOwnEdges.clear();
         }
     }
 
@@ -2877,6 +2983,18 @@ export class Ingest<K extends KnownEdge> {
      */
     private ceilings(): Readonly<Ceilings> {
         return this.host.ceilings?.() ?? DEFAULT_LIMITS;
+    }
+
+    /**
+     * {@link Ingest.refuseAboveCeiling} for nodes, once the host has heard how many are coming:
+     * it may change render path, and with it the ceiling in force.
+     * @param held - how many the graph holds already
+     * @param adding - how many this call would add
+     * @throws A `GraphtyError` with `E_TOO_LARGE` when `held + adding` is past the ceiling
+     */
+    private refuseNodesAboveCeiling(held: number, adding: number): void {
+        this.host.nodesComing?.(held + adding);
+        this.refuseAboveCeiling("nodes", held, adding, this.ceilings().renderCeiling);
     }
 
     /**
@@ -3031,8 +3149,30 @@ function heldReader(held: HeldRows): ChunkReader {
 
             return errors;
         },
-        getData: () => [{ nodes: held.nodes, edges: held.edges } as DataSourceChunk],
+        getData: () => heldChunks(held),
     };
+}
+
+/** How many held rows go in one chunk, so a frame can draw the first ones before the rest are in. */
+const HELD_CHUNK_ROWS = 2000;
+
+/**
+ * Held rows in chunks: the nodes, then the edges, each a slice of at most {@link HELD_CHUNK_ROWS}.
+ * @param held - The rows.
+ * @yields Each chunk; one empty chunk for no rows.
+ */
+function* heldChunks(held: HeldRows): Generator<DataSourceChunk> {
+    const { nodes, edges } = held;
+    if (nodes.length + edges.length <= HELD_CHUNK_ROWS) {
+        yield { nodes, edges } as DataSourceChunk;
+        return;
+    }
+    for (let at = 0; at < nodes.length; at += HELD_CHUNK_ROWS) {
+        yield { nodes: nodes.slice(at, at + HELD_CHUNK_ROWS), edges: [] };
+    }
+    for (let at = 0; at < edges.length; at += HELD_CHUNK_ROWS) {
+        yield { nodes: [], edges: edges.slice(at, at + HELD_CHUNK_ROWS) };
+    }
 }
 
 /**

@@ -68,7 +68,13 @@ import {
 import { type PreparedBinding, requireChannel, type StyleAdjustmentCode } from "./encoding";
 import type { CompiledLayer, Layer, PathDirectory } from "./Layer";
 import type { EncodingLookup, ValueReach } from "./legend";
-import { columnsFor, type ElementColumns, type SelectorSource, type SelectorTarget } from "./predicate";
+import {
+    columnsFor,
+    type ElementColumns,
+    type ElementPredicate,
+    type SelectorSource,
+    type SelectorTarget,
+} from "./predicate";
 import type { ResolvedStyle } from "./repaint";
 
 // ---------------------------------------------------------------------------------------------
@@ -529,6 +535,59 @@ export interface ExplainSources {
      * cannot say, and no lift is reported as drawing nothing.
      */
     readonly liftDrawn?: () => boolean;
+    /**
+     * Whether a selector's test matches an element, answered from what an earlier reading of the
+     * same moment already tested ({@link createSelectorMatches}). Absent, every test is run.
+     */
+    readonly matches?: SelectorMatches;
+}
+
+/**
+ * Whether a selector's test matches the element on a row.
+ * @param test - The selector's test.
+ * @param index - The element's dense index.
+ * @returns True when it matches.
+ */
+export type SelectorMatches = (test: ElementPredicate, index: number) => boolean;
+
+/**
+ * Selector answers kept per test, one byte per element row (0 untested, 1 no, 2 yes), so the
+ * several readings a style panel takes of one moment test each layer's selector on each element
+ * once between them (issue #7966: every reading tested every layer on all 50,000 nodes). Valid
+ * only while nothing a selector reads changes: the caller drops it when the moment moves.
+ * @returns The answers, filled as they are asked for.
+ */
+export function createSelectorMatches(): SelectorMatches {
+    const masks = new WeakMap<ElementPredicate, Uint8Array>();
+    // The last test's mask: a walk asks one test of every element in a run (`groupByApplies`).
+    let lastTest: ElementPredicate | null = null;
+    let lastMask: Uint8Array | undefined;
+    return (test, index) => {
+        let mask = test === lastTest ? lastMask : masks.get(test);
+        if (mask === undefined || index >= mask.length) {
+            const grown = new Uint8Array(Math.max(index + 1, (mask?.length ?? 0) * 2, 64));
+            grown.set(mask ?? []);
+            mask = grown;
+            masks.set(test, mask);
+        }
+        lastTest = test;
+        lastMask = mask;
+        if (mask[index] === 0) {
+            mask[index] = testSelector(test, index) ? 2 : 1;
+        }
+        return mask[index] === 2;
+    };
+}
+
+/**
+ * Run a selector's test once, counted.
+ * @param test - The selector's test.
+ * @param index - The element's dense index.
+ * @returns True when it matches.
+ */
+function testSelector(test: ElementPredicate, index: number): boolean {
+    agreementCounters.selectorTests++;
+    return test(index);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -649,16 +708,17 @@ interface Winner {
  * Whether a layer has anything to say about this element.
  * @param entry - The compiled layer.
  * @param at - Where the element sits.
+ * @param matches - Selector answers an earlier reading kept. Absent, the selector is tested.
  * @returns True when the layer is enabled, paints this kind of element, and matches it.
  */
-function applies(entry: CompiledLayer, at: Located): boolean {
+function applies(entry: CompiledLayer, at: Located, matches?: SelectorMatches): boolean {
     const { layer, selector } = entry;
 
     if (!layer.enabled || layer.target !== at.target) {
         return false;
     }
 
-    return selector.test === null || selector.test(at.index);
+    return selector.test === null || (matches ?? testSelector)(selector.test, at.index);
 }
 
 /** One layer of the stack with the bindings it paints from, looked up once per read. */
@@ -688,15 +748,17 @@ function prepareStack(sources: ExplainSources): readonly StackEntry[] {
  * @param columns - What the session can read about elements of its kind.
  * @param paint - Called once per value painted, in paint order; a later call for the same channel
  *     paints over an earlier one.
+ * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
  */
 function paintOne(
     stack: readonly StackEntry[],
     at: Located,
     columns: ElementColumns,
     paint: (layer: Layer, prepared: PreparedBinding, result: unknown) => void,
+    matches?: SelectorMatches,
 ): void {
     for (const { entry, bindings } of stack) {
-        if (!applies(entry, at)) {
+        if (!applies(entry, at, matches)) {
             continue;
         }
 
@@ -901,6 +963,8 @@ function tallyOne(
 export const agreementCounters = {
     /** Walks of the stack over one element. */
     walks: 0,
+    /** Selector tests run to find which layers apply to an element. */
+    selectorTests: 0,
 };
 
 /**
@@ -946,18 +1010,24 @@ export function styleAgreement(
         let uses: unknown;
         const useLayers = new Map<ShaderUse, LayerId>();
         let shapeLayer: LayerId | undefined;
-        paintOne(stack, { target, index }, columns, (layer, prepared, result) => {
-            if (prepared.channel === list) {
-                uses = mergeListValue(list, uses, result, layer.id, useLayers);
-            } else if (prepared.channel === "node.shape") {
-                shapeLayer = layer.id;
-            }
+        paintOne(
+            stack,
+            { target, index },
+            columns,
+            (layer, prepared, result) => {
+                if (prepared.channel === list) {
+                    uses = mergeListValue(list, uses, result, layer.id, useLayers);
+                } else if (prepared.channel === "node.shape") {
+                    shapeLayer = layer.id;
+                }
 
-            if (only === undefined || prepared.channel === only) {
-                const value = prepared.channel === list ? uses : result;
-                winners.set(prepared.channel, { layerId: layer.id, value });
-            }
-        });
+                if (only === undefined || prepared.channel === only) {
+                    const value = prepared.channel === list ? uses : result;
+                    winners.set(prepared.channel, { layerId: layer.id, value });
+                }
+            },
+            sources.matches,
+        );
         const covering = coveringShader(
             target,
             { [list]: uses },
@@ -986,12 +1056,7 @@ export function styleAgreement(
             return;
         }
 
-        const groups = new Map<string, { index: number; weight: number }>();
-        for (const index of indices) {
-            countInGroup(groups, appliesKey(stack, { target, index }), index);
-        }
-
-        for (const { index, weight } of groups.values()) {
+        for (const { index, weight } of groupByApplies(stack, target, [...indices], sources.matches, []).values()) {
             one(target, columns, index, weight);
         }
     };
@@ -1240,7 +1305,11 @@ function walkWins(stack: readonly StackEntry[], at: Located, columns: ElementCol
             ? mergeListValue(channel, values[channel], result, winner.id, useLayers)
             : result;
         if (winner.id === layerId) {
-            own[channel] = isShaderListChannel(channel) ? [...((own[channel] as []) ?? []), ...(result as [])] : result;
+            // A bound shader parameter paints a patch to one use, not a list: merged, as the
+            // repaint merges it.
+            own[channel] = isShaderListChannel(channel)
+                ? mergeChannelValue(channel, own[channel], result as object)
+                : result;
         }
     });
 
@@ -1452,6 +1521,8 @@ function edgeDirectedOf(sources: ExplainSources): (edge: number) => boolean {
 export const countCounters = {
     /** Walks of the stack over one element. */
     walks: 0,
+    /** Tests of the counted layer's own selector on one element. */
+    ownTests: 0,
 };
 
 /**
@@ -1468,6 +1539,36 @@ function readsNoData(stack: readonly StackEntry[], own: readonly PreparedBinding
     );
 }
 
+/** Whether {@link styleCounts} groups alike elements; off, it walks every element (a test's oracle). */
+export const countGrouping = { enabled: true };
+
+/**
+ * The channels a count of one layer reads off a walk.
+ * @param target - Nodes or edges.
+ * @param painted - The channels the layer paints.
+ * @returns Every channel read (those it paints, the shader list and the shape a drawn shader is
+ *     weighed against, the arrows its end captions hang from), and those whose value is read, not
+ *     only who painted them.
+ */
+function countReads(
+    target: SelectorTarget,
+    painted: Partial<Record<Channel, number>>,
+): { readonly all: ReadonlySet<Channel>; readonly byValue: ReadonlySet<Channel> } {
+    const channels = Object.keys(painted) as Channel[];
+    const byValue = new Set<Channel>([`${target}.shaders`]);
+    for (const channel of channels) {
+        const arrow = CAPTION_ARROW[channel];
+        if (arrow !== undefined) {
+            byValue.add(arrow);
+        }
+    }
+    if ("edge.lift" in painted) {
+        byValue.add("edge.lift");
+    }
+
+    return { all: new Set<Channel>([...channels, ...byValue, "node.shape"]), byValue };
+}
+
 /**
  * Counts one element into the group of elements the same layers apply to, the first one standing
  * for the group.
@@ -1475,7 +1576,11 @@ function readsNoData(stack: readonly StackEntry[], own: readonly PreparedBinding
  * @param key - The element's key ({@link appliesKey}).
  * @param index - The element.
  */
-function countInGroup(groups: Map<string, { index: number; weight: number }>, key: string, index: number): void {
+function countInGroup(
+    groups: Map<number | string, { index: number; weight: number }>,
+    key: number | string,
+    index: number,
+): void {
     const group = groups.get(key);
     if (group === undefined) {
         groups.set(key, { index, weight: 1 });
@@ -1488,18 +1593,86 @@ function countInGroup(groups: Map<string, { index: number; weight: number }>, ke
  * Which layers of the stack apply to one element, as a key: equal keys walk alike.
  * @param stack - The stack.
  * @param at - Where the element sits.
+ * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
  * @returns One character per layer.
  */
-function appliesKey(stack: readonly StackEntry[], at: Located): string {
+function appliesKey(stack: readonly StackEntry[], at: Located, matches?: SelectorMatches): string {
     let key = "";
     for (const { entry } of stack) {
         // A layer of the other kind never applies: left out, the key is as long as the kind's stack.
         if (entry.layer.target === at.target) {
-            key += applies(entry, at) ? "1" : "0";
+            key += applies(entry, at, matches) ? "1" : "0";
         }
     }
 
     return key;
+}
+
+/** Above this many layers of a kind (plus the facts that keep elements apart), an element's key is a string, not bits. */
+const MOST_KEY_BITS = 30;
+
+/**
+ * The elements grouped by which layers apply to them ({@link appliesKey}), each group standing at
+ * its first element, in the order the first elements come.
+ *
+ * LAYER BY LAYER, NOT ELEMENT BY ELEMENT. Each layer's selector is asked of every element in one
+ * run, and an element's key is a number of one bit a layer: on 50,000 nodes a key spelled as a
+ * string per element, one character a layer, took most of a style panel's 150 ms count (issue
+ * #10557). Past {@link MOST_KEY_BITS} layers the string keys stand.
+ * @param stack - The stack.
+ * @param target - Nodes or edges.
+ * @param indices - The elements.
+ * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
+ * @param extras - More facts that keep elements apart (an edge's direction, whether a binding that
+ *     reads data paints the element), one bit each.
+ * @returns The groups.
+ */
+function groupByApplies(
+    stack: readonly StackEntry[],
+    target: SelectorTarget,
+    indices: readonly number[],
+    matches: SelectorMatches | undefined,
+    extras: readonly ((index: number) => boolean)[],
+): Map<number | string, { index: number; weight: number }> {
+    const groups = new Map<number | string, { index: number; weight: number }>();
+    const own = stack.filter(({ entry }) => entry.layer.target === target);
+    if (own.length + extras.length > MOST_KEY_BITS) {
+        for (const index of indices) {
+            countInGroup(
+                groups,
+                appliesKey(stack, { target, index }, matches) +
+                    extras.map((fact) => (fact(index) ? "1" : "0")).join(""),
+                index,
+            );
+        }
+        return groups;
+    }
+
+    const keys = new Int32Array(indices.length);
+    const test = matches ?? testSelector;
+    own.forEach(({ entry: { layer, selector } }, at) => {
+        const bit = 1 << at;
+        if (!layer.enabled) {
+            return;
+        }
+        for (let i = 0; i < indices.length; i++) {
+            if (selector.test === null || test(selector.test, indices[i] ?? 0)) {
+                keys[i] = (keys[i] ?? 0) | bit;
+            }
+        }
+    });
+    extras.forEach((fact, at) => {
+        const bit = 1 << (own.length + at);
+        for (let i = 0; i < indices.length; i++) {
+            if (fact(indices[i] ?? 0)) {
+                keys[i] = (keys[i] ?? 0) | bit;
+            }
+        }
+    });
+    for (let i = 0; i < indices.length; i++) {
+        countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
+    }
+    return groups;
 }
 
 /**
@@ -1562,46 +1735,86 @@ export function styleCounts(
             shaders.add(found, weight);
         },
     };
-    const count = (index: number, weight: number): void => {
+    const ownReadsData = own.some(({ path }) => path !== null);
+    // What the layer reads of the element itself: per element when its bindings read data.
+    const countOwn = (index: number, weight: number): void => {
         matched += weight;
         const { missing, outside } = readValues(own, columns, index);
         noValue += missing ? weight : 0;
         outsideScale += outside ? weight : 0;
         countAdjustments(own, columns, index, adjusted, weight);
-
+    };
+    const count = (index: number, weight: number): void => {
+        countOwn(index, weight);
         if (layer.enabled) {
-            countWins(stack, { target: layer.target, index }, columns, layerId, tally, weight);
+            countWins(relevant, { target: layer.target, index }, columns, layerId, tally, weight);
         }
     };
 
-    // WALKED ONCE PER LOOK. With no binding reading data, what an element is painted depends only
-    // on which layers apply to it, so elements the same layers apply to count alike: one walk
-    // stands for all of them (issue #7966: 50,000 nodes under a base row of fixed values took
-    // 450 ms a read). Groups are counted in the order their first element came, which keeps every
-    // tally's order the per-element walk gave.
+    // ONLY THE LAYERS THAT CAN TAKE A CHANNEL FROM IT. A layer that writes none of the channels
+    // this count reads cannot change it, so the walk leaves it out.
+    const { all, byValue } = countReads(layer.target, painted);
+    const relevant = stack.filter(
+        ({ entry, bindings }) =>
+            entry.layer.target === layer.target &&
+            (entry.layer.id === layerId || bindings.some(({ channel }) => all.has(channel))),
+    );
+    // WALKED ONCE PER LOOK. What an element is painted on the channels counted here depends only
+    // on which of those layers apply to it and, for a binding that reads data, on whether it paints
+    // the element at all (a value missing or hidden paints nothing and lets a layer below win), so
+    // elements alike in both count alike: one walk stands for all of them (issue #7966: 50,000
+    // nodes under a base row of fixed values took 450 ms a read; issue #10597: once a run's layer
+    // read data, every count walked all 10,000 nodes). Only where a count reads the value itself
+    // (a shader list, an arrow under a caption, a lift) does data walk every element. Groups are
+    // counted in the order their first element came, which keeps every tally's order the
+    // per-element walk gave.
     // A disabled layer walks nothing, so it has nothing to group.
-    const groups =
-        layer.enabled && readsNoData(stack, own) ? new Map<string, { index: number; weight: number }>() : null;
-    for (const index of indices) {
-        if (selector.test !== null && !selector.test(index)) {
-            continue;
+    const dataBindings = relevant.flatMap(({ bindings }) =>
+        bindings.filter(({ path, channel }) => path !== null && all.has(channel)),
+    );
+    const grouped =
+        countGrouping.enabled && layer.enabled && dataBindings.every(({ channel }) => !byValue.has(channel));
+    const paints = dataBindings.map(
+        (prepared) =>
+            (index: number): boolean =>
+                prepared.paint(prepared.path === null ? undefined : columns.value(index, prepared.path)) !== undefined,
+    );
+    // A selector that lists its rows (a state's) is walked over those, not tested on every element.
+    const members = selector.members?.() ?? null;
+    const inScope = members === null ? null : new Set(members);
+    const walked = inScope === null ? indices : indices.filter((at) => inScope.has(at));
+    const selected: number[] = [];
+    for (const index of walked) {
+        if (inScope === null && selector.test !== null) {
+            countCounters.ownTests++;
+            if (!selector.test(index)) {
+                continue;
+            }
         }
 
-        if (groups === null) {
+        if (!grouped) {
             count(index, 1);
             continue;
         }
-
-        // An edge's own direction decides the head no layer chose, so edges of differing direction
-        // never stand for each other.
-        const key =
-            appliesKey(stack, { target: layer.target, index }) +
-            (layer.target === "edge" && edgeDirected(index) ? "d" : "");
-        countInGroup(groups, key, index);
+        selected.push(index);
+        if (ownReadsData) {
+            countOwn(index, 1);
+        }
     }
 
+    // An edge's own direction decides the head no layer chose, so edges of differing direction
+    // never stand for each other.
+    const groups = grouped
+        ? groupByApplies(relevant, layer.target, selected, sources.matches, [
+              ...(layer.target === "edge" ? [edgeDirected] : []),
+              ...paints,
+          ])
+        : null;
     for (const { index, weight } of groups?.values() ?? []) {
-        count(index, weight);
+        if (!ownReadsData) {
+            countOwn(index, weight);
+        }
+        countWins(relevant, { target: layer.target, index }, columns, layerId, tally, weight);
     }
 
     const paintedBy = Object.freeze([...others].sort((a, b) => b[1] - a[1]).map(([id]) => id));
@@ -1623,7 +1836,13 @@ export function styleCounts(
             ...shaders.facts(),
             ...(flatLifts > 0 ? [{ code: "edge.lift-needs-flat-layout" as const, params: { count: flatLifts } }] : []),
         ]),
-        ...topFacts(layer.selector, columns, indices, layer.target === "node" ? shown?.nodes : shown?.edges),
+        ...topFacts(
+            layer.selector,
+            columns,
+            indices,
+            layer.target === "node" ? shown?.nodes : shown?.edges,
+            sources.elements.workingGraph?.() === true,
+        ),
         adjusted: Object.freeze(facts),
         revision,
     };
@@ -1733,9 +1952,10 @@ interface NamedTop {
  * Every "top N" a selector names, as a path, a count and a tie policy: a `top` selector, and each
  * `threshold` leaf with a `top` in a rule.
  * @param selector - The layer's selector.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown (`selectorScope`).
  * @returns The tops.
  */
-function topsOf(selector: Layer["selector"]): NamedTop[] {
+function topsOf(selector: Layer["selector"], shownByDefault: boolean): NamedTop[] {
     if (selector.match === "top") {
         return [{ path: selector.path, n: selector.n, ties: selector.ties ?? "fewer" }];
     }
@@ -1749,7 +1969,9 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
                 path: tree.path,
                 n: tree.top,
                 ties: tree.ties ?? "fewer",
-                ...(tree.within === "visible" ? { visible: true } : {}),
+                ...(tree.within === "visible" || (tree.within === undefined && shownByDefault)
+                    ? { visible: true }
+                    : {}),
             });
         } else if (tree.kind === "all" || tree.kind === "any") {
             tree.of.forEach(walk);
@@ -1769,17 +1991,19 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
  * @param columns - The layer's kind of element.
  * @param elements - The elements of that kind, as dense indices.
  * @param shown - The elements drawn, which a top within what is shown ranks.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown.
  * @returns A `top.tie` fact per top a tie stopped short, and a fact per top for what it took.
  */
 function topFacts(
     selector: Layer["selector"],
     columns: ElementColumns,
     elements: readonly number[],
-    shown?: Iterable<number>,
+    shown: Iterable<number> | undefined,
+    shownByDefault: boolean,
 ): Pick<StyleCounts, "leftOut" | "tops"> {
     const leftOut: CodedFact<LeftOutCode>[] = [];
     const tops: CodedFact<TopFactCode>[] = [];
-    for (const { path, n, ties, visible } of topsOf(selector)) {
+    for (const { path, n, ties, visible } of topsOf(selector, shownByDefault)) {
         const population: { id: NodeId; value: number }[] = [];
         // A top within what is shown is ranked over what is shown, as its selector ranks it.
         for (const index of visible === true && shown !== undefined ? shown : elements) {

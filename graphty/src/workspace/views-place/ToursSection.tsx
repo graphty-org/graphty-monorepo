@@ -5,10 +5,10 @@
  * worded here. The app keeps only which card is unfolded and the tour playing (`tour-progress`).
  */
 
-import { ActionRow, CardList, type CardListItem, ControlSection, PanelField } from "@graphty/compact-mantine";
+import { ActionRow, CardList, type CardListItem, ControlSection, SegmentedControl } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { EasingName, GraphSession, Tour, TourStop } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Menu, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Input, Menu, Text, Tooltip } from "@mantine/core";
 import React from "react";
 
 import { CommandMenuItem } from "../frame/menus";
@@ -17,7 +17,7 @@ import { orRefusal } from "../graph-place/actions";
 import { RowMore, type SelectionMenuItem } from "../selection/SelectionMenu";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspaceState } from "../state/WorkspaceContext";
-import { nextName } from "../toolbar/commands";
+import { nextName, refusedInThisMode } from "../toolbar/commands";
 import { nothingDrawn } from "../toolbar/disabledReasons";
 import { lengthWords, tourProblemWords } from "../toolbar/viewWords";
 import { cameraReason, copyName } from "./commands";
@@ -32,7 +32,7 @@ const EASINGS: readonly { readonly id: EasingName; readonly label: string }[] = 
     { id: "linear", label: "Linear" },
     { id: "easeIn", label: "Ease in" },
     { id: "easeOut", label: "Ease out" },
-    { id: "easeInOut", label: "Ease in and out" },
+    { id: "easeInOut", label: "In and out" },
 ];
 
 /** Props for ToursSection. */
@@ -150,7 +150,6 @@ export function ToursSection({ session, element, store }: ToursProps): React.JSX
                 <div className="vp-tour-foot">
                     <AddStops session={session} element={element} store={store} name={name} tour={tour} />
                     <Easing
-                        name={name}
                         easing={tour.easing ?? "easeInOut"}
                         onChange={(easing) => {
                             writeTour(`change ${name}`, name, { ...tour, easing });
@@ -218,7 +217,9 @@ function AddStops({
     const writeTour = (what: string, next: Tour): void => {
         void orRefusal(store, what, session.tours.save([{ name, tour: next }]));
     };
-    const none = session.views.size === 0 ? "No cameras" : null;
+    // A camera the drawing mode refuses (3D only in 2D) is not offered in this mode.
+    const offered = [...session.views].filter(([view]) => !refusedInThisMode(element, view));
+    const none = offered.length === 0 ? "No cameras" : null;
     return (
         <div className="vp-add-stops">
             <Menu position="bottom-start" withinPortal disabled={none !== null}>
@@ -237,7 +238,7 @@ function AddStops({
                     </Tooltip>
                 </Menu.Target>
                 <Menu.Dropdown data-portal="">
-                    {[...session.views].map(([view, saved]) => (
+                    {offered.map(([view, saved]) => (
                         <CommandMenuItem
                             key={view}
                             label={view}
@@ -278,28 +279,22 @@ function AddStops({
 }
 
 /**
- * A tour's Easing: one labeled row under the add row, the only way to set it.
+ * A tour's Easing: one line of grouped buttons under the add row, its small label above, the only
+ * way to set it.
  * @param props - Component props
- * @param props.name - the tour
  * @param props.easing - its easing now
  * @param props.onChange - saves a new easing
  * @returns The row
  */
 function Easing({
-    name,
     easing,
     onChange,
-}: Readonly<{ name: string; easing: EasingName; onChange: (easing: EasingName) => void }>): React.JSX.Element {
+}: Readonly<{ easing: EasingName; onChange: (easing: EasingName) => void }>): React.JSX.Element {
     return (
-        <div className="vp-field">
-            <Text span size="xs" className="vp-field-label" aria-hidden>
-                Easing
-            </Text>
-            <PanelField
-                kind="select"
-                label="Easing"
-                title={`Easing of ${name}`}
-                width="fill"
+        <Input.Wrapper size="xs" label="Easing" labelElement="div">
+            <SegmentedControl
+                fullWidth
+                aria-label="Easing"
                 data={EASINGS.map(({ id, label }) => ({ value: id, label }))}
                 value={easing}
                 onChange={(value) => {
@@ -309,7 +304,7 @@ function Easing({
                     }
                 }}
             />
-        </div>
+        </Input.Wrapper>
     );
 }
 

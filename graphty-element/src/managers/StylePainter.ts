@@ -17,6 +17,7 @@ import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
+import { drawnAgainstBox } from "../meshes/shapeOutlines";
 import type { ModelDefaults } from "../session/assets/AssetsApi";
 import {
     asColorValue,
@@ -53,6 +54,11 @@ export interface NodePaint {
      * may still pick the row, and then builds it a `Node` for the label.
      */
     readonly labelled?: boolean;
+    /**
+     * Set when a layer states where this node's label sits (`node.labelLocation`, or a location in
+     * `node.labelStyle`): label avoidance leaves such a label where it was put.
+     */
+    readonly labelPlaced?: true;
 }
 
 /**
@@ -84,12 +90,22 @@ export type { NodeSizeSpace } from "../config/NodeStyle";
 
 /**
  * The shape options a batch draws: everything else about a shape waits for a wider batch. A z order
- * (`zIndex`, `drawOrder`) is baked into the source's vertices in 2D, which the batch's geometry copy keeps.
+ * (`zIndex`, `drawOrder`) is baked into the source's vertices in 2D, which the batch's geometry copy keeps, and so
+ * are a node's extents, its rotation and a polygon's corners (`NodeMesh` builds them into the source's geometry).
  */
 const BATCHABLE_SHAPE_KEYS: ReadonlySet<string> = new Set([
     "type",
     "size",
     "detail",
+    "width",
+    "height",
+    "depth",
+    "relativeExtents",
+    "planar",
+    "sizeMode",
+    "rotation",
+    "points",
+    "stretchPoints",
     "zIndex",
     "drawOrder",
     "sizeSpace",
@@ -131,9 +147,28 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
     return (
         set(style).every((key) => BATCHABLE_STYLE_KEYS.has(key)) &&
         set(style.shape).every((key) => BATCHABLE_SHAPE_KEYS.has(key)) &&
+        // a polygon drawn against its box (`-1+24` corners) ends its edges at that box, which only a `Node` measures
+        !(style.shape?.type === "polygon" && drawnAgainstBox(style.shape.points)) &&
         set(style.effect).every((key) => BATCHABLE_EFFECT_KEYS.has(key)) &&
         set(style.texture).every((key) => key === "color" || key === "image")
     );
+}
+
+/**
+ * A style less its halo. A built `Node` draws its halo as an overlay of its own, hung from its anchor, whatever
+ * draws its body -- as it does for a selection drawn without the starting rows -- so a halo keeps its body on
+ * the batch. Counted as unbatchable, one selected node put every row of its look back on an instance mesh,
+ * and each such row needed a `Node` built for it (issue #9164).
+ * @param style - The style.
+ * @returns It, without `effect.halo`.
+ */
+export function withoutHalo(style: NodeStyleConfig): NodeStyleConfig {
+    if (style.effect?.halo === undefined) {
+        return style;
+    }
+
+    const { halo: _halo, ...effect } = style.effect;
+    return { ...style, effect };
 }
 
 /**
@@ -175,7 +210,7 @@ export function isPlainPaint(paint: { readonly meshKey: string }): boolean {
 }
 
 /** The line keys a plain line keeps. */
-const PLAIN_LINE_KEYS: ReadonlySet<string> = new Set(["width", "color", "opacity", "minScreenWidth"]);
+const PLAIN_LINE_KEYS: ReadonlySet<string> = new Set(["width", "color", "opacity", "minScreenWidth", "drawOrder"]);
 
 /**
  * The paint an edge past `limits.objectEdges` is drawn with: its line's width, color and opacity
@@ -753,10 +788,15 @@ function nodePaintOf(
         key.push(`g${hex}`);
     }
 
+    const labelStyle = resolved["node.labelStyle"] as { location?: unknown } | undefined;
+    const placed = resolved["node.labelLocation"] !== undefined || labelStyle?.location !== undefined;
     return {
         meshKey: key.join(""),
-        style: resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        style: chartInPlace(
+            resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        ),
         color: filled ? null : color,
+        ...(placed ? { labelPlaced: true as const } : {}),
     };
 }
 
@@ -782,6 +822,36 @@ function resolveRelativeExtents(style: NodeStyleConfig): NodeStyleConfig {
     }
 
     return { ...style, shape };
+}
+
+/**
+ * A style whose chart is drawn in place of its shape (`chart.place` "replace"), with the shape made the chart's box:
+ * a rectangle `chart.width` / `chart.height` (or `chart.size`) times the node's width and height, and the chart
+ * drawn across all of it at the center. Everything that draws or measures the node (its fill, border, halo, plates,
+ * shadow, edge ends, picking) then follows the chart, from one place.
+ * @param style - The node's style, with absolute extents.
+ * @returns The same style, or a copy whose shape is the chart's box.
+ */
+function chartInPlace(style: NodeStyleConfig): NodeStyleConfig {
+    const { chart } = style;
+    // a chart that draws nothing (no values or no colors, as chartPieces reads them) leaves the shape alone
+    if (chart?.place !== "replace" || (chart.values ?? "").trim() === "" || (chart.colors ?? "").trim() === "") {
+        return style;
+    }
+
+    const shape = style.shape ?? {};
+    const size = shape.size ?? 1;
+    const k = chart.size ?? 1;
+    return {
+        ...style,
+        shape: {
+            ...shape,
+            type: "rectangle",
+            width: (chart.width ?? k) * (shape.width ?? size),
+            height: (chart.height ?? k) * (shape.height ?? size),
+        },
+        chart: { ...chart, size: undefined, width: 1, height: 1, offsetX: undefined, offsetY: undefined },
+    };
 }
 
 /** The smallest node size and edge width drawn: the project setting `minMarkSize`. */
@@ -848,11 +918,11 @@ function keyedByFloor<T extends NodePaint | EdgePaint>(paint: T, resolved: Resol
 const COARSE = new WeakSet<ResolvedStyle>();
 
 /**
- * A node's resolved style drawn at low detail on a large graph (`Limits.largeGraphThreshold`):
+ * A node's resolved style drawn at low detail on a large graph (`Limits.fullDetailTriangleBudget`):
  * a node no layer gives a `node.meshDetail` is drawn `"low"`. A layer that sets one, `"full"`
  * included, keeps it, which is how a consumer keeps full detail on a large graph.
  * @param resolved - Everything the stack painted the node, after {@link floored}.
- * @param large - Whether the graph holds more nodes than the threshold.
+ * @param large - Whether the graph's nodes at full detail would pass the triangle budget.
  * @returns The style to paint from.
  */
 function coarsened(resolved: ResolvedStyle, large: boolean): ResolvedStyle {
@@ -977,10 +1047,32 @@ function sharedColorPaint(
     return made;
 }
 
+/** The selection halo's channels: content beside the node's mesh, but one look for every row that carries the same values. */
+const HALO_CHANNELS: ReadonlySet<Channel> = new Set<Channel>([
+    "node.halo",
+    "node.haloColor",
+    "node.haloScale",
+    "node.haloOpacity",
+]);
+
+/**
+ * One halo channel's value as it goes in a row's identity.
+ * @param value - The resolved value: a color, a number or a flag.
+ * @returns The value as text.
+ */
+function haloToken(value: unknown): string {
+    const color = asColorValue(value);
+    if (color !== null) {
+        return `${color.hex}/${String(color.a)}`;
+    }
+
+    return typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value);
+}
+
 /**
  * The look a node row shares with every row of the same mesh key, or null when its paint does not
- * follow from the key: every channel it carries keys its mesh, or is the color, the opacity or the
- * visible flag. The color's alpha (an opacity) and, under a gradient, its hex (the ramp's start)
+ * follow from the key: every channel it carries keys its mesh, or is the color, the opacity, the
+ * visible flag or the halo, whose values are in the identity. The color's alpha (an opacity) and, under a gradient, its hex (the ramp's start)
  * are folded into the mesh key by {@link nodePaintOf}, so they are in the identity too; the rest of
  * the color is only the instance's and is not.
  * @param resolved - Everything the stack painted this node.
@@ -989,10 +1081,16 @@ function sharedColorPaint(
  */
 function nodeIdentity(resolved: ResolvedStyle, meshKey: number): string | null {
     let gradient = false;
+    let halo = "";
     for (const name in resolved) {
         const channel = name as Channel;
         if (channelRole(channel) === "mesh") {
             gradient ||= channel.startsWith("node.gradient");
+        } else if (HALO_CHANNELS.has(channel)) {
+            // The halo's look is the same for every row that carries it, so it goes in the identity rather than
+            // making every halo row build its own style (issue #10048: a halo restyle on 50,000 batched rows took
+            // 3.6 s, a third of it building one style per row).
+            halo += `|${channel}=${haloToken(resolved[channel])}`;
         } else if (channel !== "node.color" && channel !== "node.opacity" && channel !== "node.visible") {
             return null;
         }
@@ -1001,7 +1099,7 @@ function nodeIdentity(resolved: ResolvedStyle, meshKey: number): string | null {
     const color = asColorValue(resolved["node.color"]);
     const alpha = color !== null && color.a < 1 ? String(color.a) : "";
     const hex = gradient ? (color?.hex ?? "") : "";
-    return `s${String(meshKey)}|${String(resolved["node.opacity"])}|${String(resolved["node.visible"])}|${alpha}|${hex}`;
+    return `s${String(meshKey)}|${String(resolved["node.opacity"])}|${String(resolved["node.visible"])}|${alpha}|${hex}${halo}`;
 }
 
 /**
@@ -1035,14 +1133,21 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
 
 /**
  * Whether an edge's paint follows from its key alone: every channel it carries keys its mesh, or
- * is the color or the opacity the key folds back in. Content (a label, a bend) and the visible
- * flag are per edge and are not in the key.
+ * is the color or the opacity the key folds back in, or the visible flag, which the shared paint's
+ * identity adds ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge and not in
+ * the key. A hidden edge shares its paint too: one style per hidden edge made showing a layer
+ * again compare every edge's whole style with the shown one (issue #10748).
  * @param resolved - Everything the stack painted this edge.
  * @returns True when two edges with the same key are painted the same.
  */
 function paintedByKeyAlone(resolved: ResolvedStyle): boolean {
     for (const channel in resolved) {
-        if (channel !== "edge.color" && channel !== "edge.opacity" && channelRole(channel as Channel) !== "mesh") {
+        if (
+            channel !== "edge.color" &&
+            channel !== "edge.opacity" &&
+            channel !== "edge.visible" &&
+            channelRole(channel as Channel) !== "mesh"
+        ) {
             return false;
         }
     }
@@ -1182,11 +1287,41 @@ export class PendingRows {
     }
 
     /**
+     * Follow a freeze that renumbered the rows: each waiting row takes its new number, in the same
+     * order, and a row the freeze dropped leaves the queue.
+     * @param remap - Old row to new; a value past the new row count, or a row past the remap, drops it.
+     * @param count - The new row count.
+     */
+    remap(remap: ArrayLike<number>, count: number): void {
+        if (this.size === 0) {
+            return;
+        }
+
+        const rows = Array.from(this.order.subarray(this.head, this.tail));
+        this.clear();
+        for (const row of rows) {
+            const moved = row < remap.length ? remap[row] : count;
+            if (moved < count) {
+                this.add(moved);
+            }
+        }
+    }
+
+    /**
      * How many bytes the queue holds, waiting or not.
      * @returns The bytes of its two arrays.
      */
     get bytes(): number {
         return this.waiting.byteLength + this.order.byteLength;
+    }
+
+    /**
+     * The rows {@link PendingRows.take} would take next, left in the queue.
+     * @param limit - The most to look at.
+     * @returns Up to `limit` rows, oldest first.
+     */
+    peek(limit: number): readonly number[] {
+        return Array.from(this.order.subarray(this.head, this.head + Math.min(limit, this.size)));
     }
 
     /**
@@ -1284,6 +1419,9 @@ const BOOTSTRAP_MESH_KEY = "graphty-bootstrap";
 /** The one node paint every unpainted node is drawn from, built on first use. */
 let bootstrapNode: NodePaint | null = null;
 
+/** The same at low detail, for a node arriving in a graph whose nodes pass the triangle budget; built on first use. */
+let bootstrapLowNode: NodePaint | null = null;
+
 /** The one edge paint every unpainted edge is drawn from, built on first use. */
 let bootstrapEdge: { readonly directed: EdgePaint; readonly undirected: EdgePaint } | null = null;
 
@@ -1303,9 +1441,22 @@ export function shaderPartOf(meshKey: string): string {
  * Built on first use rather than at module load, because `defaultNodeStyle` is a mutable exported
  * object: a constant built when this module was first imported would freeze whatever it happened
  * to say then, which is the same reason the session builds its base layers per session.
- * @returns The element's own default node paint. The same object every call.
+ * @param low - Whether the node arrives in a graph drawn at low detail (`Limits.fullDetailTriangleBudget`): its
+ *     first pass paints it `"low"` ({@link coarsened}), and a node built at full detail would be rebuilt by it.
+ * @returns The element's own default node paint. The same object every call with the same `low`.
  */
-export function bootstrapNodePaint(): NodePaint {
+export function bootstrapNodePaint(low = false): NodePaint {
+    if (low) {
+        if (bootstrapLowNode === null) {
+            const full = bootstrapNodePaint();
+            const style = cloneDeep(full.style);
+            setAtPath(style, "shape.detail", "low");
+            bootstrapLowNode = { meshKey: `${BOOTSTRAP_MESH_KEY}|low`, style, color: full.color };
+        }
+
+        return bootstrapLowNode;
+    }
+
     if (bootstrapNode === null) {
         const style = cloneDeep(NODE_BASE);
         const painted = toColorValue(typeof style.texture?.color === "string" ? style.texture.color : undefined);
@@ -1368,8 +1519,8 @@ export class StylePainter {
      *     `minMarkSize`), asked as often; absent, every mark is drawn as painted.
      * @param modelDefaults - A model's own settings, by what `node.model` names; asked once per
      *     node painted with a model.
-     * @param largeGraph - Whether the graph holds more nodes than `Limits.largeGraphThreshold`, so
-     *     a node no layer gives a detail is drawn at low detail ({@link coarsened}); asked once per
+     * @param largeGraph - Whether the graph's nodes at full detail would pass
+     *     `Limits.fullDetailTriangleBudget`, so a node no layer gives a detail is drawn at low detail ({@link coarsened}); asked once per
      *     node painted, so it must be cheap.
      * @param dark - Whether the color scheme is dark, so a label no layer colored is drawn light;
      *     asked as often as the minimums.
@@ -1446,6 +1597,31 @@ export class StylePainter {
 
     /** How to stop listening to the pass currently bound, or null when nothing is bound. */
     private stopListening: (() => void) | null = null;
+
+    /**
+     * Follow a freeze that renumbered the rows: the rows whose paint the renderer has not applied
+     * yet take their new numbers. A pass that paints only the rows an edit changed leaves these
+     * waiting, so read at their old numbers they would draw another element's paint.
+     * @param nodeRemap - The freeze's node remap, or null when nodes kept their rows.
+     * @param edgeRemap - The freeze's edge remap, or null when edges kept their rows.
+     * @param counts - The new row counts.
+     * @param counts.nodes - Nodes.
+     * @param counts.edges - Edges.
+     * @internal
+     */
+    rowsMoved(
+        nodeRemap: ArrayLike<number> | null,
+        edgeRemap: ArrayLike<number> | null,
+        counts: { readonly nodes: number; readonly edges: number },
+    ): void {
+        if (nodeRemap !== null) {
+            this.pendingNodes.remap(nodeRemap, counts.nodes);
+        }
+
+        if (edgeRemap !== null) {
+            this.pendingEdges.remap(edgeRemap, counts.edges);
+        }
+    }
 
     /**
      * Say where the renderer reads its paint from.
@@ -1598,15 +1774,23 @@ export class StylePainter {
      * drawn, which would otherwise keep the look it was built with until the next pass over it.
      * @param target - Nodes or edges.
      * @param index - Its dense index.
+     * @param added - True for an element an edit just added, whose own row is all that changed: with
+     *     nothing else waiting, the renderer places it and walks nothing else (issue #9164).
      */
-    queue(target: SelectorTarget, index: number): void {
+    queue(target: SelectorTarget, index: number, added = false): void {
         if (index >= 0) {
+            const pending = target === "node" ? this.pendingNodes : this.pendingEdges;
+            const alone = added && pending.size === 0;
             if (target === "node") {
-                this.nodesQueuedOnly ||= this.pendingNodes.size === 0;
+                this.nodesQueuedOnly ||= pending.size === 0;
             }
-            (target === "node" ? this.pendingNodes : this.pendingEdges).add(index);
-            this.nodesRowsOnly &&= target !== "node";
-            this.edgesRowsOnly &&= target !== "edge";
+
+            pending.add(index);
+            if (target === "node") {
+                this.nodesRowsOnly = alone || (this.nodesRowsOnly && added);
+            } else {
+                this.edgesRowsOnly = alone || (this.edgesRowsOnly && added);
+            }
         }
     }
 
@@ -1655,6 +1839,14 @@ export class StylePainter {
     }
 
     /**
+     * How many nodes are waiting to be drawn.
+     * @returns The count.
+     */
+    get pendingNodeCount(): number {
+        return this.pendingNodes.size;
+    }
+
+    /**
      * Whether one node is waiting to be drawn.
      * @param index - Its dense index.
      * @returns True when its paint has not been applied yet.
@@ -1664,12 +1856,30 @@ export class StylePainter {
     }
 
     /**
+     * Whether one edge is waiting to be drawn.
+     * @param index - Its dense index.
+     * @returns True when its paint has not been applied yet.
+     */
+    isEdgePending(index: number): boolean {
+        return this.pendingEdges.has(index);
+    }
+
+    /**
      * Take the nodes waiting to be drawn, or as many of them as one batch holds.
      * @param limit - The most to take; every one when absent.
      * @returns Their dense indices, which leave the set.
      */
     takeNodes(limit = Number.POSITIVE_INFINITY): readonly number[] {
         return this.pendingNodes.take(limit);
+    }
+
+    /**
+     * The nodes {@link StylePainter.takeNodes} would take next, left waiting.
+     * @param limit - The most to look at.
+     * @returns Their dense indices, oldest first.
+     */
+    peekNodes(limit: number): readonly number[] {
+        return this.pendingNodes.peek(limit);
     }
 
     /**
@@ -1877,7 +2087,9 @@ export class StylePainter {
         // not thousands, and an edge handed the paint it is already drawn from skips by reference.
         // The interned mesh style is held beside it because a released mesh key is minted again
         // for another style.
-        const identity = edgeIdentity(resolved, meshKey, directed);
+        // The visible flag is not in the paint's mesh key (hiding an edge keeps its mesh), so it joins the shared
+        // identity here: hiding a layer over 20,000 edges built one paint per edge (issue #10323).
+        const identity = `${edgeIdentity(resolved, meshKey, directed)}|${String(resolved["edge.visible"])}`;
         const mesh = paint.meshStyleOf("edge", meshKey);
         const known = this.edgePaints.get(identity);
 

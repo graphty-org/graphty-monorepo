@@ -57,12 +57,14 @@ import type {
     AttributeDescriptor,
     FormatDescriptor,
     LayoutDescriptor,
+    PaletteDescriptor,
     Path,
     Query,
     QueryValidation,
 } from "../catalog/types";
 import { catalogFormatDescriptors } from "../catalog/writerRegistry";
 import { isGraphtyError } from "../errors";
+import type { ColumnFit } from "../layout/locationMap/source";
 import { transitionDescriptors } from "../transitions/registry";
 import { describeMetrics, type MetricsSource } from "./metrics";
 import { optionsFor, type OptionsForSource } from "./optionsFor";
@@ -328,17 +330,39 @@ function validateQuery(
  */
 export function createSessionCatalog(
     source: MetricsSource &
-        Pick<OptionsForSource, "resolve" | "attributes" | "results" | "nodeValues"> & {
+        Pick<OptionsForSource, "resolve" | "attributes" | "results" | "nodeValues" | "nodeColumns"> & {
             /** The project's own shaders, listed after the presets and registered ones. */
             readonly projectShaders?: () => readonly ShaderDescriptor[];
+            /** The palettes the project saved, listed after the element's own and the registered ones. */
+            readonly projectPalettes?: () => readonly PaletteDescriptor[];
             /** Whether the file styles experiment is on; absent reads on. */
             readonly fileStyles?: () => boolean;
             /** `session.time.candidates()`, for `timeAttributes`; absent, only declared time columns are listed. */
             readonly timeCandidates?: () => readonly { readonly kind: "node" | "edge"; readonly column: string }[];
             /** What `validate` checks expressions against; absent, no path is reported unresolved. */
             readonly query?: CatalogQuerySource;
+            /** Moves whenever a node column may have changed; absent, `optionsFor` keeps no column reading. */
+            readonly columnsRevision?: () => number;
         },
 ): SessionCatalogApi {
+    /** The location column fits by role, read under one columns revision. */
+    let fits: { revision: number; byRole: Map<string, readonly ColumnFit[]> } | null = null;
+    const { columnsRevision } = source;
+    const keptFits =
+        columnsRevision === undefined
+            ? undefined
+            : (role: string, read: () => readonly ColumnFit[]): readonly ColumnFit[] => {
+                  const revision = columnsRevision();
+                  if (fits?.revision !== revision) {
+                      fits = { revision, byRole: new Map() };
+                  }
+                  let kept = fits.byRole.get(role);
+                  if (kept === undefined) {
+                      kept = read();
+                      fits.byRole.set(role, kept);
+                  }
+                  return kept;
+              };
     const fileStyles = (): boolean => source.fileStyles?.() !== false;
     const layouts = (): readonly LayoutDescriptor[] =>
         fileStyles() ? SESSION_CATALOG_TABLES.layouts() : layoutsWithoutStyles(SESSION_CATALOG_TABLES.layouts());
@@ -373,6 +397,16 @@ export function createSessionCatalog(
                     ? undefined
                     : sessionChannels(target, fileStyles()).find((each) => each.channel === channel),
             );
+        },
+        /**
+         * Every color palette a layer can paint with: the element's own, the registered ones, then
+         * the ones the project saved (`styles.savePalette`).
+         * @returns the palette descriptors, the element's own first
+         */
+        palettes: () => {
+            const saved = source.projectPalettes?.() ?? [];
+            const listed = SESSION_CATALOG_TABLES.palettes();
+            return saved.length === 0 ? listed : Object.freeze([...listed, ...saved]);
         },
         /**
          * Every shader, one entry per id: the element's presets, the registered ones, then the
@@ -427,6 +461,8 @@ export function createSessionCatalog(
                         attributes: source.attributes,
                         results: source.results,
                         nodeValues: source.nodeValues,
+                        nodeColumns: source.nodeColumns,
+                        ...(keptFits === undefined ? {} : { keptFits }),
                     },
                     key,
                     scope,

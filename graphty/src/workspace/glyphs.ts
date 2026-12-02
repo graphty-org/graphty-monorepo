@@ -45,6 +45,8 @@ import {
     createLucideIcon,
     Database,
     Disc,
+    EqualApproximately,
+    Eraser,
     Eye,
     EyeOff,
     FilePlus,
@@ -295,10 +297,14 @@ export const GLYPHS = {
     intersect: SquaresIntersect,
     // A step whose result depends on where it sits in its list.
     order: ArrowDownUp,
+    // Swap two fields, one above the other (the Join card).
+    swap: ArrowDownUp,
     // Take a value or a row out of a list.
     remove: Minus,
     // Delete a thing for good (a note).
     delete: Trash2,
+    // Empty a whole list at once (every join card), apart from deleting one thing.
+    clear: Eraser,
     link: Link2,
     // Take a property off the value it varies by, keeping one value.
     unlink: Unlink2,
@@ -307,6 +313,8 @@ export const GLYPHS = {
     next: ChevronRight,
     // The current choice in a list.
     check: Check,
+    // The likeliest choice, not picked.
+    suggested: EqualApproximately,
     expand: ChevronDown,
     show: Eye,
     hide: EyeOff,

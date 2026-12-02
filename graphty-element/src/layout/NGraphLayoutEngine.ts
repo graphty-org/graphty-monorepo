@@ -19,7 +19,14 @@ import {
     sameCommunities,
 } from "./clusterForce";
 import type { D3RowSource, RowExtent } from "./D3GraphLayoutEngine";
-import { EdgePosition, type EdgeRow, heldEdgeProblems, LayoutEngine, Position } from "./LayoutEngine";
+import {
+    edgeEndsFollowNodes,
+    EdgePosition,
+    type EdgeRow,
+    heldEdgeProblems,
+    LayoutEngine,
+    Position,
+} from "./LayoutEngine";
 import { nodeGapFrontOption, nodeGapOption } from "./nodeGapOptions";
 import { seedSchema } from "./seedOption";
 
@@ -111,7 +118,7 @@ const STALL_WANDER = 0.6;
 /** What a stalled simulation's time step is multiplied by. */
 const STALL_COOLING = 0.8;
 
-/** How many extra sweeps a forced stop may spend pushing overlapping nodes apart. */
+/** How many extra sweeps a forced stop, or a stop at an overlap standoff, may spend pushing overlapping nodes apart. */
 const MAX_FINAL_SWEEPS = 100;
 
 /** The mass of a group following its members: small enough that it pushes and pulls nothing. */
@@ -155,6 +162,20 @@ function pairOf(link: NGraphLink): PairData {
     return link.data as PairData;
 }
 
+/** The seed ngraph.forcelayout hard-codes for its own generator, kept for an unseeded layout's start. */
+const NGRAPH_OWN_SEED = 42;
+
+/**
+ * How many spring lengths a new body's start box spans per body along each axis, in 3D and in 2D.
+ * Measured on 2026-11-21: wider, the first frame after an open draws nodes closer to their settled
+ * size; narrower, the layout settles in fewer steps. At these values a 40-node tree is first drawn
+ * under twice its settled size (test/browser/open-first-frame.test.ts) and every graph in
+ * test/layout/ngraph-settle-budget.test.ts settles within its step budget; 2D at 1 took Les
+ * Miserables a quarter more steps.
+ */
+const START_SPREAD_3D = 1;
+const START_SPREAD_2D = 0.75;
+
 /**
  * NGraph force-directed layout engine using ngraph.forcelayout
  */
@@ -188,6 +209,15 @@ export class NGraphEngine extends LayoutEngine {
     edgeMapping = new Map<Edge, NGraphLink>();
     /** The link carrying each edge stored with no `Edge`, by edge id. See {@link NGraphEngine.addEdgeRows}. */
     private readonly rowLinks = new Map<string, NGraphLink>();
+    /**
+     * The middle of the box a new body starts in: the origin, or after a removal the middle of the
+     * bodies left. A removal leaves its survivors where the larger drawing had them, far from the
+     * origin, and a body started at the origin was pulled across the old drawing's width: each add
+     * after removing most of a 3,214-node graph took hundreds of steps (issue #9421).
+     */
+    private placeAround = { x: 0, y: 0, z: 0 };
+    /** A body left since {@link placeAround} was read: read it again before the next placement. */
+    private placeAroundStale = false;
     /** The one link between two nodes, keyed by both ids in the order the first edge gave them. */
     private readonly pairLinks = new Map<NodeIdType, Map<NodeIdType, NGraphLink>>();
     _settled = true;
@@ -199,6 +229,14 @@ export class NGraphEngine extends LayoutEngine {
     private leastMovement = Infinity;
     private mostMovement = 0;
     private stalledSteps = 0;
+    /**
+     * Steps in a row the simulation has been at rest with `nodeGap` still finding overlaps and its
+     * mean movement no longer falling (below {@link STALL_PROGRESS} of the least since the count
+     * began): the springs pulling a pair back together as fast as the sweep pushes it apart.
+     */
+    private overlapStandoffSteps = 0;
+    /** The least mean movement since {@link NGraphEngine.overlapStandoffSteps} began counting. */
+    private overlapStandoffLeast = Infinity;
     /** How far the bodies walked since the stall window began, and where each one began it. */
     private stallPath = 0;
     private readonly stallStart = new Map<Body, { x: number; y: number; z: number }>();
@@ -226,8 +264,11 @@ export class NGraphEngine extends LayoutEngine {
     private clusterCount = 0;
     /** The nodes changed since `clusterBy` was read. */
     private clustersStale = true;
-    /** Places each new node when `seed` is set; null leaves placement to ngraph. */
-    private readonly seededPlacement: { rng: ReturnType<typeof random>; dim: number } | null = null;
+    /**
+     * Places each new node with no neighbor to start beside: from `seed` when it is set, otherwise from
+     * ngraph's own fixed 42. See {@link NGraphEngine.place}.
+     */
+    private readonly placement: { rng: ReturnType<typeof random>; dim: number; seeded: boolean };
 
     /**
      * Create an NGraph layout engine
@@ -281,9 +322,12 @@ export class NGraphEngine extends LayoutEngine {
         // ngraph.forcelayout never reads a generator from its settings: it seeds its own with a
         // hard-coded 42, so every seed used to give the same picture. A seeded layout therefore
         // places each node itself, from this generator, before the simulation moves it.
-        if (typeof typedConfig.seed === "number") {
-            this.seededPlacement = { rng: random(typedConfig.seed), dim: ngraphConfig.dimensions as number };
-        }
+        const seeded = typeof typedConfig.seed === "number";
+        this.placement = {
+            rng: random(seeded ? (typedConfig.seed as number) : NGRAPH_OWN_SEED),
+            dim: ngraphConfig.dimensions as number,
+            seeded,
+        };
 
         if (typeof typedConfig.nodeGap === "number") {
             this.nodeGap = typedConfig.nodeGap;
@@ -349,7 +393,9 @@ export class NGraphEngine extends LayoutEngine {
         }
 
         const overlaps = this.separate(!resting);
-        this._settled = (resting && overlaps === 0) || this._stepCount >= maxSteps;
+        this.countOverlapStandoff(resting && overlaps > 0, avgMovement);
+        this._settled =
+            (resting && overlaps === 0) || this.overlapStandoffSteps >= STALL_STEPS || this._stepCount >= maxSteps;
         if (this._settled && overlaps > 0) {
             for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
                 // Each sweep resolves what the one before it pushed into a neighbor.
@@ -647,6 +693,15 @@ export class NGraphEngine extends LayoutEngine {
     }
 
     /**
+     * Step again from where the bodies are: the layout manager lifted them toward 3D.
+     * @returns True: the simulation was woken.
+     */
+    override wakeForLift(): boolean {
+        this.unsettle();
+        return true;
+    }
+
+    /**
      * Read `clusterBy` again and start the simulation when the communities changed.
      * @returns True when the simulation was woken.
      */
@@ -781,14 +836,21 @@ export class NGraphEngine extends LayoutEngine {
     }
 
     /**
-     * Pin each held row body and free the rest, and weigh each by whether its row follows.
+     * Pin each held row body where the element's array has it and free the rest, and weigh each by whether its row
+     * follows. A held row with no `Node` (renderPath "batched") is placed here, as a scoped layout places a held
+     * `Node` before it holds it (`LayoutManager.applyHold`) (issue #10052).
      */
     private holdRowBodies(): void {
         const snapshot = this.rowNodes.size > 0 && this.rowSource ? wholeGraph(this.rowSource) : undefined;
+        const at = { x: 0, y: 0, z: 0 };
         this.rowFollowers.clear();
         for (const [id, ngraphNode] of snapshot === undefined ? [] : this.rowNodes) {
             const row = snapshot?.ids.indexOf(id) ?? INVALID_INDEX;
             if (row !== INVALID_INDEX) {
+                if (this.isHeld(row) && this.readRowPosition(row, at, this.rowSource?.positions)) {
+                    this.moveRowBody(id, at);
+                }
+
                 this.ngraphLayout.pinNode(ngraphNode, this.isHeld(row));
                 this.weigh(row, id);
                 if (this.isFollower(row)) {
@@ -833,22 +895,56 @@ export class NGraphEngine extends LayoutEngine {
     }
 
     /**
-     * Place a new body from the seed, when `seed` is set; otherwise ngraph places it.
+     * Place a new body. Seeded, every body is placed from the seed. Unseeded, a body linked to one
+     * already placed stays where ngraph put it, beside them, and any other is placed here.
+     *
+     * In a box that grows with the number of bodies, about a spring length per body along each
+     * axis (see {@link START_SPREAD_3D}), as d3-force's phyllotaxis start grows with the square root
+     * of its count. Ngraph's own rule drops a body with no placed neighbor within half a spring
+     * length of the middle, so a graph loaded in one go started as one small dense ball, the camera
+     * framed it, and the first frames after a file opened drew every node many times its settled
+     * size until the layout had spread them (issue #9280). A box of ten spring lengths whatever the count was tried before: a
+     * 20-node graph took four times as long to settle, and was drawn a few pixels wide while it did.
      * @param id - The body's ngraph id.
+     * @param fresh - The body was just made by an edge to it, so its links lead to no placed neighbor.
      */
-    private place(id: NodeIdType): void {
-        if (this.seededPlacement) {
-            // THE RULE NGRAPH ITSELF USES for a node with no placed neighbor -- within half a
-            // spring length of the origin -- only drawn from the seed. A wider start is a graph
-            // that flies in from far away: a box of ten spring lengths took a 20-node graph four
-            // times as long to settle, and was drawn a few pixels wide while it did.
-            const { rng, dim } = this.seededPlacement;
-            const { springLength } = this.ngraphLayout.simulator.settings;
-            const coord = (): number => (rng.nextDouble() - 0.5) * springLength;
-            const x = coord();
-            const y = coord();
-            this.ngraphLayout.setNodePosition(id, x, y, dim === 3 ? coord() : 0);
+    private place(id: NodeIdType, fresh = false): void {
+        const { rng, dim, seeded } = this.placement;
+        if (!seeded && !fresh && (this.ngraph.getLinks(id)?.size ?? 0) > 0) {
+            return;
         }
+
+        if (this.placeAroundStale) {
+            this.placeAroundStale = false;
+            this.placeAround = this.middleOfBodies(id);
+        }
+
+        const { springLength } = this.ngraphLayout.simulator.settings;
+        const perAxis = Math.pow(this.ngraph.getNodeCount(), 1 / dim) * (dim === 3 ? START_SPREAD_3D : START_SPREAD_2D);
+        const side = springLength * Math.max(1, perAxis);
+        const coord = (): number => (rng.nextDouble() - 0.5) * side;
+        const x = this.placeAround.x + coord();
+        const y = this.placeAround.y + coord();
+        this.ngraphLayout.setNodePosition(id, x, y, dim === 3 ? this.placeAround.z + coord() : 0);
+    }
+
+    /**
+     * The mean position of the bodies in the simulation, leaving one out.
+     * @param skip - The id of the body being placed.
+     * @returns Their middle; the origin when there are none.
+     */
+    private middleOfBodies(skip: NodeIdType): { x: number; y: number; z: number } {
+        const sum = { x: 0, y: 0, z: 0 };
+        let count = 0;
+        this.ngraphLayout.forEachBody((body, bodyId) => {
+            if (bodyId !== skip) {
+                sum.x += body.pos.x;
+                sum.y += body.pos.y;
+                sum.z += body.pos.z ?? 0;
+                count++;
+            }
+        });
+        return count === 0 ? sum : { x: sum.x / count, y: sum.y / count, z: sum.z / count };
     }
 
     /**
@@ -935,8 +1031,17 @@ export class NGraphEngine extends LayoutEngine {
             }
 
             const data: PairData = { edges: new Set(), rows: new Set(), row, key: target };
+            // An end with no body yet is made by addLink, and ngraph puts it near the middle or
+            // beside the other end, placed the same way. Unseeded, it starts in the box instead;
+            // seeded, its own row places it from the seed when it arrives.
+            const fresh = this.placement.seeded
+                ? []
+                : [source, target].filter((id) => this.ngraph.getNode(id) === undefined);
             link = this.ngraph.addLink(source, target, data);
             row.set(target, link);
+            for (const id of fresh) {
+                this.place(id, true);
+            }
         }
 
         return link;
@@ -951,8 +1056,31 @@ export class NGraphEngine extends LayoutEngine {
         this.leastMovement = Infinity;
         this.mostMovement = 0;
         this.stalledSteps = 0;
+        this.overlapStandoffSteps = 0;
+        this.overlapStandoffLeast = Infinity;
         this.stallPath = 0;
         this.stallStart.clear();
+    }
+
+    /**
+     * Count the steps of a standoff between the forces and `nodeGap`: at rest, overlaps left, and
+     * the movement no longer falling. Only the forced stop's final sweeps end one, so the stop
+     * comes once it shows rather than at the step cap: the 43 OGDF boxes of the graphty app's
+     * sample stopped moving long before it and still ran all 1000 steps, in 3D and again in 2D
+     * (issue #10538). A drawing still drawing in stays on, so it ends where it would have.
+     * @param overlapping - Whether this step was at rest with overlaps left.
+     * @param avgMovement - The mean movement per node over the last steps.
+     */
+    private countOverlapStandoff(overlapping: boolean, avgMovement: number): void {
+        if (!overlapping) {
+            this.overlapStandoffSteps = 0;
+            this.overlapStandoffLeast = Infinity;
+        } else if (avgMovement < this.overlapStandoffLeast * STALL_PROGRESS) {
+            this.overlapStandoffSteps = 0;
+            this.overlapStandoffLeast = avgMovement;
+        } else {
+            this.overlapStandoffSteps++;
+        }
     }
 
     /**
@@ -1073,13 +1201,22 @@ export class NGraphEngine extends LayoutEngine {
         const at = { x: 0, y: 0, z: 0 };
         for (const id of snapshot === undefined ? [] : this.rowNodes.keys()) {
             if (this.readRowPosition(snapshot?.ids.indexOf(id) ?? INVALID_INDEX, at, this.rowSource?.positions)) {
-                const pos = this.ngraphLayout.getNodePosition(id);
-                pos.x = at.x;
-                pos.y = at.y;
-                // A 2D engine holds its bodies on the plane, whatever Z the array carries.
-                pos.z = this.ngraphLayout.simulator.settings.dimensions === 3 ? at.z : 0;
+                this.moveRowBody(id, at);
             }
         }
+    }
+
+    /**
+     * Move a row body to a position.
+     * @param id - The row's id.
+     * @param at - Where the element's array has the row.
+     */
+    private moveRowBody(id: NodeIdType, at: Required<Position>): void {
+        const pos = this.ngraphLayout.getNodePosition(id);
+        pos.x = at.x;
+        pos.y = at.y;
+        // A 2D engine holds its bodies on the plane, whatever Z the array carries.
+        pos.z = this.ngraphLayout.simulator.settings.dimensions === 3 ? at.z : 0;
     }
 
     /**
@@ -1142,6 +1279,34 @@ export class NGraphEngine extends LayoutEngine {
     protected pin(n: Node): void {
         const ngraphNode = this._getMappedNode(n);
         this.ngraphLayout.pinNode(ngraphNode, true);
+    }
+
+    /**
+     * Holds a node still for the duration of a drag, as a pinned body with no velocity left, without pinning it.
+     *
+     * Unheld, ngraph kept integrating the body between pointer moves: its velocity (up to one unit a step) carried the
+     * node on along the line of sight while the pointer moved it across, so a node dragged while the layout ran slid
+     * away from the reader.
+     * @param n - The node the pointer has taken.
+     */
+    beginDrag(n: Node): void {
+        const ngraphNode = this._getMappedNode(n);
+        this.ngraphLayout.pinNode(ngraphNode, true);
+        const body = this.ngraphLayout.getBody(ngraphNode.id);
+        if (body !== undefined) {
+            body.velocity.x = 0;
+            body.velocity.y = 0;
+            body.velocity.z = 0;
+        }
+    }
+
+    /**
+     * Gives the node back to the simulation, unless the drop pins it or it was pinned or held already.
+     * @param n - The node the pointer has let go of.
+     * @param pin - True when the drag ends in a pin.
+     */
+    endDrag(n: Node, pin: boolean): void {
+        this.ngraphLayout.pinNode(this._getMappedNode(n), pin || n.isPinned() || this.isHeld(n.index));
     }
 
     /**
@@ -1248,6 +1413,7 @@ export class NGraphEngine extends LayoutEngine {
 
         this.ngraph.removeNode(ngraphNode.id);
         this._settled = false;
+        this.placeAroundStale = true;
     }
 
     /**
@@ -1310,3 +1476,5 @@ export class NGraphEngine extends LayoutEngine {
         return ngraphNode;
     }
 }
+
+edgeEndsFollowNodes(NGraphEngine);

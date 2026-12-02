@@ -6,6 +6,7 @@ export default {
     methods: [
         "SessionDataApi.stage",
         "SessionDataApi.declareType",
+        "SessionDataApi.typeByValue",
         "SessionDataApi.removeEdit",
         "SessionDataApi.merge",
         "SessionDataApi.connect",
@@ -15,6 +16,7 @@ export default {
         "SessionDataApi.use",
         "SessionDataApi.removeStep",
         "SessionDataApi.setStepOff",
+        "SessionDataApi.setMapping",
         "SessionDataApi.add",
         "SessionDataApi.settleEdit",
         "SessionDataApi.resolveStep",

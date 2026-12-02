@@ -7,7 +7,7 @@ this page says how the parts are cut, saved, loaded, versioned and kept readable
 and a version 1 page disagree, this page wins. The data section's model -- source records, types,
 ids, the reader source, the build and how saved sections name nodes and edges -- is specified in
 design/data/data-store-options.md (sections 4 and 5); this page summarizes it and points there.
-Version 2 stays behind the save-files-v2 experiment, and its single data section is not final: a
+Version 2's single data section is not final: a
 later version may let one file hold more than one graph.
 
 ## Why version 2
@@ -481,8 +481,9 @@ header:
       `ColumnDecl.origin.title`.
     - `mapping` is, per table, graphty-element's `TableMapping` names, one value per table:
       `nodes: { key, space, weight, weightMeaning, time, timeUnit, timeEnd, timeSpells,
-timeParseZone, latitude, longitude, coordinates, country, region, city, renamed }` (the location
-      roles are graphty-element's `LocationKind` names, one column each) and `edges: { edgeId,
+timeParseZone, latitude, longitude, coordinates, country, region, city, x, y, z, renamed }` (the
+      location roles are graphty-element's `LocationKind` names, one column each; `x`, `y` and `z`
+      are the position roles, the columns a node's starting position is read from) and `edges: { edgeId,
 source, sourceSpace, target, targetSpace, weight, weightMeaning, time, timeUnit, timeEnd,
 timeSpells, timeParseZone, renamed }`. `timeEnd` and `timeSpells` are columns; `timeParseZone`
       is an IANA zone name, the zone time text without an offset reads in (absent, UTC). With `key` absent, every node row is

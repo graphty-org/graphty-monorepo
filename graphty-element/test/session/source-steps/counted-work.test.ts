@@ -62,6 +62,24 @@ describe("source-steps: counted work of the diff apply", () => {
         );
     });
 
+    it("splitting rows into types by a column's values writes in step with the rows", async () => {
+        await assertScalesLinearly(
+            async (size) => {
+                const session = createGraphSession({ features: ["source-steps"] });
+                const rows = Array.from({ length: size }, (_, i) => `k${String(i)},${i % 2 === 0 ? "a" : "b"}`);
+                await session.data.import(
+                    { type: "csv", config: { data: `id,kind\n${rows.join("\n")}` }, name: "k.csv" },
+                    { key: "id" },
+                );
+                await session.data.typeByValue("kind");
+                const bytes = stepBytes(session);
+                session.dispose();
+                return bytes;
+            },
+            { sizes: [500, 2_000], counter: "bytes the typing step retains" },
+        );
+    });
+
     it("a staged source retains bytes in step with its rows", async () => {
         await assertScalesLinearly(
             async (size) => {
@@ -125,6 +143,25 @@ describe("source-steps: counted work of the diff apply", () => {
                 return bytes;
             },
             { sizes: [500, 2_000], counter: "bytes the three steps retain" },
+        );
+    });
+
+    it("changing a staged source's key and type adds the same bytes however many rows it holds", async () => {
+        await assertScalesLinearly(
+            async (size) => {
+                const session = await loaded(size);
+                const rows = Array.from({ length: size }, (_, i) => `p${String(i)},q${String(i)}`).join("\n");
+                const staged = await session.data.stage(
+                    { type: "csv", config: { data: `badge,name\n${rows}` } },
+                    { key: "name" },
+                );
+                const before = stepBytes(session);
+                await session.data.setMapping(staged, { nodes: { key: "badge" }, type: "person" });
+                const added = stepBytes(session) - before;
+                session.dispose();
+                return added;
+            },
+            { sizes: [500, 2_000], growth: "constant", counter: "bytes the mapping change adds to its step" },
         );
     });
 

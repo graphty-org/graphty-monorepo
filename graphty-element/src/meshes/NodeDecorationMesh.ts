@@ -17,8 +17,9 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import type { NodeStyleConfig } from "../config";
 import { pendingWorkOf } from "../managers/PendingWork";
 import { fontFamilies, noteLabelFont } from "./labelFonts";
-import type { LabelTableImage } from "./labelTable";
+import type { LabelTableImage, TableGradient } from "./labelTable";
 import type { MeshCache } from "./MeshCache";
+import { refreshSharedBounds } from "./moveInstance";
 import {
     boxOf,
     chartPieces,
@@ -60,7 +61,13 @@ export interface NodeDecorationMetadata {
  * node's half width and half height from its center, y up.
  */
 export interface TableDecoration {
-    readonly fills: readonly { readonly box: PieceBox; readonly color: string }[];
+    /** Each background: its box, its color, its gradient, and a rounded one's outline in the same fractions. */
+    readonly fills: readonly {
+        readonly box: PieceBox;
+        readonly color: string;
+        readonly gradient?: TableGradient;
+        readonly outline?: readonly (readonly [number, number])[];
+    }[];
     readonly image: {
         readonly box: PieceBox;
         readonly image: LabelTableImage;
@@ -137,11 +144,13 @@ export function createNodeDecorations(
     if (!hasDecoration(o)) {
         return { pieces: null, image: null, glyph: null };
     }
+    // the face and depth are the node's own mesh's: a model's are not the shape's drawn while it loads (issue #10784)
+    const drawnKey = `${key}${NodeMesh.modelKey(fill)}`;
     const face = NodeMesh.faceOf(o, size, fill);
     const z = frontOf(fill) - FRONT_STEP;
     const colored = coloredPieces(o, face);
     const pieces =
-        colored.length === 0 ? null : cache.get(`node-decoration-${key}`, () => buildColored(colored, z, scene));
+        colored.length === 0 ? null : cache.get(`node-decoration-${drawnKey}`, () => buildColored(colored, z, scene));
     const scale = NodeMesh.extentPerSize(o.shape);
     // a table's picture is drawn in its cell, in place of the node's own
     const cellImage = o.table?.image ?? null;
@@ -150,13 +159,13 @@ export function createNodeDecorations(
     const image =
         picture === undefined || (picture.src ?? "") === ""
             ? null
-            : cache.get(`node-image-${key}`, () =>
+            : cache.get(`node-image-${drawnKey}`, () =>
                   buildImage(picture, drawn.face, scale, z - FRONT_STEP, scene, onImageFailed),
               );
     const glyph =
         (o.glyph?.text ?? "") === ""
             ? null
-            : cache.get(`node-glyph-${key}`, () =>
+            : cache.get(`node-glyph-${drawnKey}`, () =>
                   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked just above
                   buildGlyph(o.glyph!, face, NodeMesh.extentPerSize(o.shape), z - 2 * FRONT_STEP, scene),
               );
@@ -456,7 +465,8 @@ function buildColored(pieces: readonly Placed[], z: number, scene: Scene): Mesh 
     const colors: number[] = [];
     pieces.forEach((p, i) => {
         for (let k = 0; k < counts[i]; k++) {
-            colors.push(p.rgb[0], p.rgb[1], p.rgb[2], p.opacity);
+            const rgb = p.vertexRgb?.[k] ?? p.rgb;
+            colors.push(rgb[0], rgb[1], rgb[2], p.opacity);
         }
     });
     const mesh = new Mesh("node-decoration", scene);
@@ -541,7 +551,8 @@ function buildImage(
         data.indices = faces.indices;
         data.uvs = faces.uvs;
         data.applyToMesh(mesh, true);
-        mesh.refreshBoundingInfo();
+        // the picture arrives after its instances are made, which hold the box it had before
+        refreshSharedBounds(mesh);
         const metadata: NodeDecorationMetadata = {
             // the picture's own box, as an SVG image's is whatever cuts it; a tiled picture's, the part it covers
             nodePieces: drawn ? [{ kind: "image", box: repeat === "no-repeat" ? box : boxOf(outline) }] : [],

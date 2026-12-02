@@ -54,6 +54,10 @@ them while the job runs.
   writes the `fix attempt` marker. Outside failures (see "Failure classes"): re-run the failed jobs once instead.
   `2 fix attempts: close it, branch kept`: close the pull request with `pipeline-round: closed -- <reason>; branch
 kept` and give its issues a `released` marker with the evidence; never split it into a new pull request.
+- `rerun #<pr> <priority> <branch> -- setup network error in <checks> ...; gh run rerun <run> --failed; ...`: a
+  pull request red only because the pnpm setup hit a registry timeout (EIDLETIMEOUT, ETIMEDOUT, ECONNRESET,
+  EAI_AGAIN). Run the printed `gh run rerun` yourself (no subagent, no test slot) and write the `pipeline-round:
+rerun` marker on the pull request; it is never a fix attempt. Held after its one re-run per head commit.
 - `open <branch> <priority> <group> -- ready <sha> <h> h ago, no pull request; issues #a ...`: a finished branch
   whose ready commit is not on master, with no pull request for 2 hours and no live claim. Only while master's build
   is green and the branch does not touch a red full run's failing lane ("While master is red" in the shared file;
@@ -204,8 +208,10 @@ groups: 9 started, 16 ready, 8 waiting, 88 frozen, 0 parked, 24 grouped PRs open
 (count the `createdAt` and `closedAt` inside the last 24 hours) and the `gh issue list -l bug --json number,labels`
 above. Claims without a pull request, their idle times (the claims sweep's `claims` in
 `tmp/issue-round/state.json`) and the ready queue come from that file and the broker file. "Blocked by" is slots, load, memory, disk, runners, the
-GitHub budget or nothing. Each round also writes `tmp/issue-round/last-round` (one line: an ISO time and
-`$CLAUDE_CODE_SESSION_ID`), which pipeline-round reads to notice a lapsed loop.
+GitHub budget or nothing. Each round also writes `tmp/issue-round/last-round` when it starts (one line: an ISO
+time and `$CLAUDE_CODE_SESSION_ID`), which pipeline-round reads to notice a lapsed loop and the question hook reads
+to keep this session from blocking on the owner ("Never block on the owner" in the shared file). A report from a
+subagent re-runs the round, so the session never asks the owner anything, between rounds included.
 
 **Refill per job.** Start each job as its own background subagent (one Agent call per job), never as a Workflow
 batch: a batch reports only when its slowest job ends, which held finished jobs for about 30 job-hours on
@@ -269,6 +275,17 @@ rounds had closed 161 low bugs and 160 high ones in 7 days while 13 of 20 open c
       reason one of owner-only, needs-decision, `waits on #<m>` or `file collision with #<m>`. Only when no critical
       or high issue is startable may medium and low jobs start; idle slots go first to diagnoses of the blocked
       critical and high issues (step 1).
+- [ ] An `unjustified blocks:` line from `jobs` names critical or high issues the scan blocked with no `due` time
+      and none of those reasons (nor in flight, an X-exclusion, a tracker or a dependency on an open #m; a wait for
+      a recurrence needs a `due`): give each a diagnosis job this round. An `open-ended waits:` line names critical or
+      high issues a ledger wait with no `due` holds: check its branch or pull request still moves, then `wait` again
+      with `--due` or release it.
+- [ ] `issue-queue.mjs list` ends with `critical/high open N: in the queue Q, in progress W, alarms A, held H` and
+      `owner-rule candidates N undecided` (critical or high issues behind `ux-owner` or `needs-decision` with no
+      `issue-round: stays owner's` comment yet). Release every candidate a standing rule decides (below), and on
+      the rest write once `issue-round: stays owner's -- <reason>`; the tool then stops listing it. The round's last
+      line copies both lines' counts; `alarms` (ci-budget and alarm titles, which tools file and close) are never
+      counted as critical or high work, but the open total is the owner's label count.
 
 A load-sensitive failure (critical by the owner's rule, 2026-10-22) keeps its label: never lower it, and its job
 reproduces it under `taskset -c 0`, names the mechanism and never fixes it with a longer wait. Never lower a priority
@@ -326,7 +343,7 @@ owner-guarded paths, breaking with non-breaking, staged behind something else, a
 on master). For source changes the same topic, package, label, oracle program or record file is never enough. Each
 member records its own test, the member it holds against and its own reason, never the group's summary. Caps by the
 group's riskiest member: **docs** (only Markdown, `design/`, READMEs, doc and code comments) 10 issues; **tests**
-(only test files, fixtures, test helpers) 8 issues and 12 points; **source** 5 issues and 8 points (`effort:low` 1,
+(only test files, fixtures, test helpers) 8 issues and 12 points; **source** 2 issues and 3 points (`effort:low` 1,
 `medium` 2, `high` 3, none 2; a fold 0). When unsure about a source change, do not group.
 
 **Routing a single issue** (an `unscanned` job, or the top issue while `jobs` exits 3): read it and the code it points
@@ -364,7 +381,9 @@ issues: [<n>...], members: [{ n, test, with, class, why, points }], files: [<pat
 prs: [<n>...], group, reason }] }`, listing each job's issues lead first (its `test` is `lead`) and so that every
 member's `with` comes before it: `test` is the rubric test that holds, `with` the member it holds against, `class` docs, tests or source, and `why` that
 member's own reason (never the job's `why`; a member without one is not grouped). Every issue of the queue is in a
-job or in `blocked` (a reason such as owner-only or needs-decision with no pull request is fine)." followed by the
+job or in `blocked` (a reason such as owner-only or needs-decision with no pull request is fine). A block that waits
+for a measurement, a recurrence, a number of merges or a date also carries `due: <ISO time>`, when to look again;
+past it the tools offer the issue again." followed by the
 read-only rules paragraph from step 1. When the scan reports, run `node tools/issue-groups.mjs import-scan`: its jobs
 replace the ledger's proposed groups (a job over the cap is cut into consecutive groups).
 
@@ -517,9 +536,10 @@ Each: signal, meaning, action. Add to this list (see the next section).
   precision (`metrics`).
 - **Grouping metrics.** The first round after 00:00 Pacific runs `node tools/issue-groups.mjs metrics --append`. A
   breach it lists (a guardrail of design/ci/issue-grouping.md section 9, named with its risk class) gets an issue
-  labeled `priority:high` naming it, whose fix lowers that class's cap by about a quarter (source to 3 issues and 4
-  points); two breaches in a week make it `priority:critical`, and until it closes, group that class only by T1
-  folds.
+  labeled `priority:high` naming it, whose fix lowers that class's cap by about a quarter (source to 2 issues and 2
+  points) and sets its `CAP_SINCE`, so the next window judges the new cap alone; two breaches in a week make it
+  `priority:critical`, and run `node tools/issue-groups.mjs folds-only <class> --issue <n>`: until it closes, `jobs`
+  offers that class only a lead with its T1 folds (`check --fix` ends it when the issue closes).
 - **A `ready` marker with no pull request** (the subagent's `pr-open.sh` failed, or master was red): after 2 hours
   `jobs` offers it as an `open` job.
 - **A subagent released every issue of its group** (none reproduced, or all unrelated). The job is over: it holds no

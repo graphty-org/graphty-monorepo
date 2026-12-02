@@ -2,6 +2,7 @@ import { Ray } from "@babylonjs/core/Culling/ray.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
 import cloneDeep from "lodash/cloneDeep.js";
 import isEqual from "lodash/isEqual.js";
@@ -20,13 +21,14 @@ import { EDGE_CONSTANTS } from "./constants/meshConstants";
 import { edgeIdOf } from "./data/edgeIdentity";
 import { GraphtyError } from "./errors/GraphtyError";
 import type { Graph } from "./Graph";
-import { type EdgePosition, layoutEngineInternals } from "./layout/LayoutEngine";
+import { type EdgePosition, layoutEngineInternals, laysEdgeRoutes } from "./layout/LayoutEngine";
 import type { LocationMapFrame } from "./layout/locationMap/place";
 import { dataManagerInternals } from "./managers/DataManager";
 import type { GraphContext } from "./managers/GraphContext";
 import { LabelDeclutter } from "./managers/LabelDeclutter";
+import type { RowRenumbering } from "./managers/RowRenumbering";
 import { bootstrapEdgePaint, type EdgePaint } from "./managers/StylePainter";
-import type { ArrowCap } from "./meshes/ArrowCapBatch";
+import { type ArrowCap, type ArrowCapBatch, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { type ArrowStackPart, parseArrowStack } from "./meshes/arrowStack";
 import type { JoinedPatternKind } from "./meshes/CustomLineRenderer";
 import type { EdgeEffectBatch, ShadedEdgeBatch } from "./meshes/EdgeEffectBatch";
@@ -51,6 +53,7 @@ import {
     interiorOutside,
     liftRoute,
     loopTeardrop,
+    type MidpointHeads,
     parseBends,
     parsePort,
     pointFromEnd,
@@ -62,6 +65,7 @@ import {
     surfaceReach,
     type Xyz,
 } from "./meshes/edgeRoute";
+import { pulledLineSortsWith } from "./meshes/EdgeRowLines";
 import { EDGE_NEVER, EdgeShaderDrawing, type EdgeStaticLook, edgeStaticValues } from "./meshes/EdgeShaderDrawing";
 import { type EdgeTrimInput, TRIM_CLOSED, TRIM_NO_HIT, type TrimEnd, trimEnds } from "./meshes/edgeTrim";
 import { TEE_DEPTH } from "./meshes/FilledArrowRenderer";
@@ -69,17 +73,11 @@ import { batchUploadFrames } from "./meshes/FrameRoster";
 import type { ColumnRow } from "./meshes/NodeBatch";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { movingTexel } from "./meshes/pulledAnimatedLine";
-import {
-    CURVE_STRIDE,
-    curvePathPoint,
-    type CurveSpan,
-    curveSpan,
-    loopShape,
-    routed,
-    viaShare,
-} from "./meshes/pulledCurve";
-import { pulledEdgesDefault, type PulledLineBatch } from "./meshes/PulledLineBatch";
+import { CURVE_STRIDE, curvePath, type CurveSpan, curveSpan, loopShape, routed, viaShare } from "./meshes/pulledCurve";
+import { type PulledHead, pulledHeadBatch, pulledHeadOf, roundRow } from "./meshes/pulledHead";
+import { holdStraightPieces, pulledEdgesDefault, type PulledLineBatch } from "./meshes/PulledLineBatch";
 import { readColor } from "./meshes/readColor";
+import type { RestSource } from "./meshes/restPlacement";
 import { type AttachPosition, RichTextLabel, type RichTextLabelOptions } from "./meshes/RichTextLabel";
 import { isPositive } from "./meshes/shapeOutlines";
 import { SUPPORT_DEFAULTS, type SupportEdge } from "./meshes/supportPoints";
@@ -114,6 +112,26 @@ const EDGE_LABEL_LOCATION: AttachPosition = "center";
 const EDGE_LABEL_OFFSET = 0;
 
 /**
+ * Whether an end placed last frame is where it is now, to a thousandth: Babylon's `equalsWithEpsilon` read inline. The
+ * update pass asks it twice of every edge on every frame, and through the vector's accessors and `WithinEpsilon` it
+ * was a fifth of placing 100,000 edges after a layout switch on the "objects" path (issue #10638).
+ * @param last - Where the end was placed, or null when it never was.
+ * @param now - Where it is now.
+ * @returns False for an end never placed.
+ */
+function within(last: Readonly<Vector3> | null, now: Readonly<Vector3>): boolean {
+    return (
+        last !== null &&
+        Math.abs(last.x - now.x) <= 0.001 &&
+        Math.abs(last.y - now.y) <= 0.001 &&
+        Math.abs(last.z - now.z) <= 0.001
+    );
+}
+
+/** The pair `Edge.drawnEnds` fills for the edge being placed, so placing an edge allocates none. */
+const DRAWN_ENDS: EdgePosition = { src: { x: 0, y: 0, z: 0 }, dst: { x: 0, y: 0, z: 0 } };
+
+/**
  * Where an edge's external label (`xlabel`) hangs from the line's middle when its block does not say and no layout
  * placed it: up and left, its lower right corner on the middle, the first place Graphviz's lib/label/xlabels.c tries.
  */
@@ -146,17 +164,45 @@ const DEFAULT_ARC_HEIGHT = { arc: 0.25, "great-circle": 0.1 } as const;
  */
 export const pulledLines = { version: 0 };
 
+/** Each scene's edges whose line is pulled, so a renumbering visits only them (`UpdateManager.followRenumberedRows`). */
+const pulledByScene = new WeakMap<object, Set<Edge>>();
+
+/** The scenes whose pulled edges are named as holders of straight pieces ({@link Edge.holdStraightLines}). */
+const straightHolders = new WeakSet<Scene>();
+
+/**
+ * The edges of a scene whose line is pulled ({@link Edge.isPulled}), kept as each line is pulled and let go.
+ * @param scene - The scene.
+ * @returns They: a live set.
+ * @internal
+ */
+export function pulledEdgesOf(scene: object): Set<Edge> {
+    let edges = pulledByScene.get(scene);
+    if (edges === undefined) {
+        edges = new Set();
+        pulledByScene.set(scene, edges);
+    }
+
+    return edges;
+}
+
 /** Style keys a pulled line can carry; any other set keeps the edge an object edge (`Edge.pullsLine`). */
-const PULLED_STYLE_KEYS = new Set(["line", "label", "arrowHead", "arrowTail", "band", "visible"]);
+const PULLED_STYLE_KEYS = new Set(["line", "label", "tooltip", "arrowHead", "arrowTail", "band", "visible"]);
 
 /** Line keys a pulled line draws exactly as the plain line does. */
 const PULLED_LINE_KEYS = new Set([
     "type",
+    // a dashed or dotted line's pattern, which a straight pulled line draws in its shader (`EdgeMesh.pulledPattern`)
+    "dashLength",
+    "dashGap",
+    "dashArray",
+    "patternCount",
     "animationSpeed",
     "width",
     "color",
     "opacity",
     "minScreenWidth",
+    "drawOrder",
     "bezier",
     "fanned",
     "fanSpacing",
@@ -187,15 +233,6 @@ function setsOnly(block: object, keys: ReadonlySet<string>): boolean {
 }
 
 /**
- * Whether an end draws no cap and no words.
- * @param cap - The end's style.
- * @returns True for none.
- */
-function noCap(cap: EdgeStyleConfig["arrowHead"]): boolean {
-    return cap === undefined || ((cap.type ?? "none") === "none" && cap.text === undefined);
-}
-
-/**
  * Counts every time a look is judged for whether it can be pulled ({@link pulledLook}), so a test can count it.
  * @internal
  */
@@ -209,7 +246,7 @@ const pulledLookOf = new WeakMap<EdgeStyleConfig, boolean>();
 
 /**
  * The part of `Edge.pullsLine` that reads the style alone: it sets only keys a pulled line draws, a solid line,
- * no words, no cap and no band.
+ * no words, no band, no tail and no head but one drawn from the row table (`pulledHeadOf`).
  * @param style - The resolved style.
  * @returns True when the look can be pulled.
  */
@@ -221,10 +258,10 @@ function pulledLook(style: EdgeStyleConfig): boolean {
         pulls =
             setsOnly(style, PULLED_STYLE_KEYS) &&
             setsOnly(line, PULLED_LINE_KEYS) &&
-            (line.type ?? "solid") === "solid" &&
+            EdgeMesh.pulledPattern(style, line.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) !== null &&
             drawnText(style.label) === undefined &&
-            noCap(style.arrowHead) &&
-            noCap(style.arrowTail) &&
+            (EdgeMesh.drawsNoCap(style.arrowHead) || pulledHeadOf(style) !== null) &&
+            EdgeMesh.drawsNoCap(style.arrowTail) &&
             style.band?.color === undefined;
         pulledLookOf.set(style, pulls);
     }
@@ -242,6 +279,16 @@ const OUTLINE_BEHIND = 0.002;
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 /**
+ * Whether a line's curve through its bends uses them as control points from midpoint to midpoint
+ * (`line.bendCurve` "midpoints" or "midpoints-headroom").
+ * @param bendCurve - The line's bend curve.
+ * @returns True for a curve through midpoints.
+ */
+function isMidpointCurve(bendCurve: string | undefined): boolean {
+    return bendCurve === "midpoints" || bendCurve === "midpoints-headroom";
+}
+
+/**
  * Points from a flat x, y, z list.
  * @param flat - The coordinates.
  * @returns The points.
@@ -251,11 +298,17 @@ function points(flat: readonly number[]): Vector3[] {
 }
 
 /**
- * How far a selected edge's band is pushed back in depth (a material's `zOffset`, which scales
- * with the slope, and `zOffsetUnits`, which a band facing the camera needs), so the line it marks
- * wins every pixel they share and the band shows only beside it, as a casing.
+ * How far a selected edge's band is pulled forward in depth (a material's `zOffset`, which scales
+ * with the slope, and `zOffsetUnits`, which a band facing the camera needs), so it wins every
+ * pixel it shares with another line at its depth. Its middle is left open (`hollow`) for the line
+ * it marks, so it shows only beside that line, as a casing.
+ *
+ * It used to be pushed BACK by as much, so its own line would win the middle. That lost every
+ * pixel to every other line at the same depth as well, and a flat graph's lines all are: on a
+ * dense one, where other lines cover the whole canvas, a selected edge showed no band at all
+ * (#10312).
  */
-const HALO_DEPTH_OFFSET = 2;
+const HALO_DEPTH_OFFSET = -2;
 
 /**
  * The caption one end of an edge should be drawing, or undefined when it should draw none.
@@ -356,6 +409,9 @@ const ALONG_CAP = 4;
 
 /** How near, in `along, across` units, a laid bend may sit to a line end the layout gives and be that end. */
 const LAID_END_MATCH = 1e-4;
+
+/** How near a node's outline, in scene units, a route point counts as on it (`Edge.outside`'s `onOutline`). */
+const ON_OUTLINE = 1e-4;
 
 /**
  * Scratch vectors for the per-edge, per-frame placement of a straight line and its arrow head (issue #9420): read
@@ -475,7 +531,7 @@ function widensLine(style: EdgeStyleConfig | null): boolean {
  * @returns A shallow copy without those six values.
  */
 function withoutColours(style: EdgeStyleConfig): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...style };
+    const out: Record<string, unknown> = withoutVisible(style);
     for (const part of ["line", "arrowHead", "arrowTail"] as const) {
         const value = style[part];
         if (value !== undefined) {
@@ -526,13 +582,26 @@ function rememberedPair(
 }
 
 /**
- * Whether two looks are deep-equal.
+ * A style with `visible` left out. Hiding only disables what is drawn (`Edge.paintMarked`), so an
+ * edge a style hides and shows again keeps its line and caps; comparing it rebuilt every edge of a
+ * layer shown again (issue #10748).
+ * @param style - The resolved style.
+ * @returns A shallow copy without `visible`.
+ */
+function withoutVisible(style: EdgeStyleConfig): Record<string, unknown> {
+    return { ...style, visible: undefined };
+}
+
+/**
+ * Whether two looks are deep-equal but for `visible` (see {@link withoutVisible}).
  * @param a - One look.
  * @param b - The other, or null for none.
- * @returns True when they say the same thing.
+ * @returns True when they draw the same thing.
  */
 function sameStyle(a: EdgeStyleConfig, b: EdgeStyleConfig | null): boolean {
-    return a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(a, b)));
+    return (
+        a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(withoutVisible(a), withoutVisible(b))))
+    );
 }
 
 /**
@@ -583,16 +652,43 @@ function shaded(batch: EdgeLineBatch | null): ShadedEdgeBatch | null {
 const liftRule = new WeakMap<object, { frame: number; draws: boolean }>();
 
 /** Writes an edge's row; see {@link placeEdgeRow}. */
-let writeEdgeRow: (edge: Edge, row: number) => void;
+let writeEdgeRow: (edge: Edge, row: number, renumbering: RowRenumbering | null) => void;
 
 /**
  * Move an edge to a row of the current snapshot. Only the data manager calls it, as an edge is
  * added, removed or renumbered by a compacting freeze.
  * @param edge - The edge.
  * @param row - Its logical edge index, or INVALID_INDEX.
+ * @param renumbering - The renumberings of the graph's edge rows, which bring the row forward when
+ *     it is next read; null for a row nothing renumbers.
  */
-export function placeEdgeRow(edge: Edge, row: number): void {
-    writeEdgeRow(edge, row);
+export function placeEdgeRow(edge: Edge, row: number, renumbering: RowRenumbering | null = null): void {
+    writeEdgeRow(edge, row, renumbering);
+}
+
+/** Reads and writes an edge's build serial; see {@link edgeBuildSerial}. */
+let buildSerialOf: { get(edge: Edge): number; set(edge: Edge, serial: number): void };
+
+/**
+ * Where an edge stands in its data manager's edge map, oldest first; 0 before the manager has put it there. Kept
+ * on the edge, not in a WeakMap: a curve restyle under "batched" builds an `Edge` for each stored row, and an
+ * entry in a WeakMap for each of half a million made the restyle slower, in the setting and in the collector.
+ * @param edge - The edge.
+ * @returns Its serial.
+ * @internal
+ */
+export function edgeBuildSerial(edge: Edge): number {
+    return buildSerialOf.get(edge);
+}
+
+/**
+ * Record where an edge stands in its data manager's edge map; see {@link edgeBuildSerial}.
+ * @param edge - The edge.
+ * @param serial - Its serial.
+ * @internal
+ */
+export function setEdgeBuildSerial(edge: Edge, serial: number): void {
+    buildSerialOf.set(edge, serial);
 }
 
 /** Writes an edge's record; see {@link adoptEdgeRecord}. */
@@ -635,11 +731,18 @@ export const edgeInternals = {} as {
     boxReachOf(node: Node, direction: Vector3): number;
     /**
      * The world points the edge's line is drawn through: its curve's, or a straight line's two ends where
-     * the canvas ends it -- at an arrowhead's back, or at a node's outline or gap -- or null for a line
-     * drawn with no slot of its own (a pulled straight line, a patterned one), which runs between its
-     * nodes' centers.
+     * the canvas ends it -- at an arrowhead's back, or at a node's outline or gap, a pulled or patterned
+     * line's too -- or null for a line drawn by none of those.
      */
     lineInWorld(edge: Edge): Vector3[] | null;
+    /**
+     * Where a straight line with no cap leaves a node or row drawn in front of edges, from `centre` toward `toward`:
+     * its outline when its body is translucent (as `PULLED_TRIM_GLSL` stops a pulled piece), else its center. In
+     * graph-root's space.
+     */
+    seenThroughStop(node: RowMeasure, centre: Vector3, toward: Vector3): Vector3;
+    /** A test of whether a point lies outside a node's drawn shape, as a curve is cut there; see `Edge.outside`. */
+    outside(node: RowMeasure, centre: Xyz): (x: number, y: number, z: number) => boolean;
 };
 
 /**
@@ -775,18 +878,39 @@ export class Edge {
      * @returns The row.
      */
     get index(): number {
-        return this.row;
-    }
+        // A freeze that renumbered the rows since this edge last read its row is applied now, not
+        // to every edge of the graph at the freeze (issue #9164).
+        const { renumbering } = this;
+        if (renumbering !== null && this.readAt !== renumbering.epoch) {
+            this.row = renumbering.resolve(this.row, this.readAt);
+            this.readAt = renumbering.epoch;
+        }
 
-    private set index(row: number) {
-        this.row = row;
+        return this.row;
     }
 
     private row: number = INVALID_INDEX;
 
+    /** The renumberings the row follows; see {@link placeEdgeRow}. */
+    private renumbering: RowRenumbering | null = null;
+
+    /** The renumbering epoch {@link Edge.row} was read at. */
+    private readAt = 0;
+
+    /** Where it stands in its data manager's edge map; see {@link edgeBuildSerial}. */
+    private buildSerial = 0;
+
     static {
-        writeEdgeRow = (edge, row) => {
-            edge.index = row;
+        writeEdgeRow = (edge, row, renumbering) => {
+            edge.row = row;
+            edge.renumbering = renumbering;
+            edge.readAt = renumbering?.epoch ?? 0;
+        };
+        buildSerialOf = {
+            get: (edge) => edge.buildSerial,
+            set: (edge, serial) => {
+                edge.buildSerial = serial;
+            },
         };
         edgeInternals.drawn = (edge) => ({
             lineBatch: edge.lineBatch,
@@ -803,6 +927,7 @@ export class Edge {
         edgeInternals.leaveNode = (edge, node, centre, toward) => edge.leaveNode(node, centre, toward);
         edgeInternals.bareEnd = (edge, end, centre, toward) => edge.bareEnd(end, centre, toward);
         edgeInternals.boxReachOf = (node, direction) => Edge.boxReachOf(node, direction);
+        edgeInternals.outside = (node, centre) => Edge.outside(node, centre);
         edgeInternals.lineInWorld = (edge) => {
             const curve = edge.drawnCurve;
             if (curve !== null) {
@@ -810,8 +935,34 @@ export class Edge {
             }
 
             const slot = edge.lineSlots[0];
-            return edge.lineBatch === null || slot === undefined ? null : inWorld(edge, edge.lineBatch.endsOf(slot));
+            if (edge.lineBatch !== null && slot !== undefined) {
+                return inWorld(edge, edge.lineBatch.endsOf(slot));
+            }
+
+            if (edge.mesh instanceof PatternedLineMesh) {
+                const route = edge.mesh.drawnRoute();
+                return route === null ? null : inWorld(edge, route);
+            }
+
+            if (edge.pulled === null) {
+                return null;
+            }
+
+            if (edge.pulled.head !== null) {
+                // a line under a head pulled from the row table stops at the head's back, as `drawnLine` reads it
+                const { srcPoint, newEndPoint } = edge.getInterceptPoints();
+                if (srcPoint !== null && newEndPoint !== null) {
+                    return inWorld(edge, [srcPoint.clone(), newEndPoint.clone()]);
+                }
+            }
+
+            // a pulled straight piece runs between its ends' centers, its shader stopping it where bareEnd does
+            const src = edge.endPosition("source").clone();
+            const dst = edge.endPosition("target").clone();
+            return inWorld(edge, [edge.bareEnd("source", src, dst), edge.bareEnd("target", dst, src)]);
         };
+        edgeInternals.seenThroughStop = (node, centre, toward) =>
+            node.paintedOpacity < 1 ? Edge.leave(node, centre, toward) : centre.clone();
         writeRecord = (edge, record) => {
             edge.#record = frozenRecord(record);
             edge.shaderDataChanged();
@@ -883,7 +1034,7 @@ export class Edge {
      * @returns The position.
      */
     private endPosition(end: "source" | "target"): Readonly<Vector3> {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return table.centerOf(row.index);
@@ -925,6 +1076,11 @@ export class Edge {
             return (this.context.getNodeBatches?.()?.columnOpacityOf(row) ?? 1) <= 0;
         }
 
+        // a row its style hides is drawn at w = 0, which a pulled line reads as no end (`UpdateManager.endInvisible`)
+        if (this.endHiddenByStyle(end)) {
+            return true;
+        }
+
         if (this.unbuiltEnd(end) !== INVALID_INDEX) {
             return false;
         }
@@ -939,7 +1095,30 @@ export class Edge {
      * @returns The row or the node.
      */
     private endMeasure(end: "source" | "target"): RowMeasure {
-        return this.columnEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+        return this.rowEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+    }
+
+    /**
+     * The row one end is measured by when it has no `Node`: the row drawing it, or the row it was drawn as before its
+     * style hid it.
+     * @param end - Which end.
+     * @returns The row, or undefined while a `Node` draws the end.
+     * @internal
+     */
+    rowEnd(end: "source" | "target"): ColumnRow | undefined {
+        return this.columnEnd(end) ?? this.hiddenEnd(end);
+    }
+
+    /**
+     * The row one end was drawn as before its style hid it, while it has no `Node`: a hidden end is measured by it, so
+     * an edge ending at its outline builds no `Node` for it (issue #10774).
+     * @param end - Which end.
+     * @returns The row, or undefined when the end is not a row hidden so.
+     * @internal
+     */
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined {
+        const index = this.unbuiltEnd(end);
+        return index === INVALID_INDEX ? undefined : this.context.getNodeBatches?.()?.hiddenRowOf(index);
     }
 
     /**
@@ -963,6 +1142,12 @@ export class Edge {
      */
     private unbuiltEnd(end: "source" | "target"): number {
         const manager = this.context.getDataManager();
+        // every row has its `Node` (always, on "objects"): no id lookup, which a placed edge asked up to eight times a
+        // frame
+        if (dataManagerInternals.unbuiltCount(manager) === 0) {
+            return INVALID_INDEX;
+        }
+
         const row = dataManagerInternals.rowOf(manager, end === "source" ? this.srcId : this.dstId);
         return dataManagerInternals.unbuiltAt(manager, row) === undefined ? INVALID_INDEX : row;
     }
@@ -1123,10 +1308,14 @@ export class Edge {
         run: number[];
         /** The look its pieces are given, for the pieces a curve takes later. */
         look: { color: Color3; opacity: number; width: number };
+        /** Its `line.drawOrder`, undefined for none, for the pieces a curve takes later ({@link PulledLineBatch.acquire}). */
+        drawOrder: number | undefined;
         /** A curve's last span and the centers it was cut between, null while it draws nothing ({@link Edge.drawnCurve}). */
         path?: { src: Vector3; dst: Vector3; span: CurveSpan } | null;
         /** A line through bends' block in the batch's route table and the cut path it holds ({@link Edge.pullSpan}). */
         route?: { at: number; points: readonly number[] } | null;
+        /** Its head drawn from the row table (`meshes/pulledHead.ts`), in place of {@link Edge.arrowCap}; null for none. */
+        head: { batch: ArrowCapBatch; slot: number; size: number } | null;
     } | null = null;
 
     /**
@@ -1179,6 +1368,12 @@ export class Edge {
 
     /** Whether this edge's line is a curve, drawn as a run of slots rebuilt as its ends move. */
     private lineIsCurve = false;
+
+    /**
+     * The lone curve this edge's one line slot draws whole ({@link Edge.placeCurveRun}, issue #10046): the two centers it
+     * is cut between and its span; null while the line is drawn another way.
+     */
+    private curveRun: { src: Vector3; dst: Vector3; span: CurveSpan } | null = null;
 
     /** The batch this edge's selection halo is drawn from while it is selected; see `paintHalo`. */
     private haloBatch: EdgeLineBatch | null = null;
@@ -1425,6 +1620,16 @@ export class Edge {
     }
 
     /**
+     * Whether this edge's line is drawn from a shared batch: {@link Edge.drawnLine} is not null. Asked without
+     * measuring the line, which `drawnLine` does: a 2D/3D switch asks it of every edge (issue #10226).
+     * @returns True when a batch draws the line.
+     * @internal
+     */
+    get drawnInBatch(): boolean {
+        return this.pulled !== null || this.lineBatch !== null;
+    }
+
+    /**
      * What this edge's line is drawn as, when it is drawn from a shared batch.
      *
      * THE ONLY READING OF A BATCHED LINE THERE IS. A line drawn as a thin instance has no mesh of
@@ -1449,8 +1654,15 @@ export class Edge {
         pattern: JoinedPatternKind | null;
     } | null {
         if (this.pulled) {
-            const src = this.endPosition("source");
-            const dst = this.endPosition("target");
+            let src = this.endPosition("source");
+            let dst = this.endPosition("target");
+            // a line under a head runs from its source's outline to the head's back, as an object edge's
+            if (this.pulled.head !== null) {
+                const { srcPoint, newEndPoint } = this.getInterceptPoints();
+                src = srcPoint ?? src;
+                dst = newEndPoint ?? dst;
+            }
+
             const center = Vector3.Center(src, dst);
             return {
                 name: this.pulled.name,
@@ -1459,7 +1671,7 @@ export class Edge {
                 visibility: this.pulled.visibility,
                 center,
                 centre: center,
-                pattern: null,
+                pattern: (this.pulled.batch.mesh.metadata as EdgeLineMeta | null)?.pattern?.kind ?? null,
             };
         }
 
@@ -1470,13 +1682,17 @@ export class Edge {
         const batch = this.lineBatch;
 
         const ownColor = this.lineSlots.length > 0 && batch.colorOf(this.lineSlots[0]) !== null;
+        const whole = this.curveRunPoints();
         const center = this.curveMiddle(batch);
         return {
             // A batch keyed by shape draws every color, so the look it draws this edge in is named
             // with the color and opacity the edge wrote into its slots.
             name: ownColor ? `${batch.name}|${this.lineColor}|${String(this.lineOpacity)}` : batch.name,
             // A curve's length is its whole run's.
-            length: this.lineSlots.reduce((sum, slot) => sum + batch.lengthOf(slot), 0),
+            length:
+                whole === null
+                    ? this.lineSlots.reduce((sum, slot) => sum + batch.lengthOf(slot), 0)
+                    : whole.reduce((sum, p, i) => (i === 0 ? 0 : sum + Vector3.Distance(whole[i - 1], p)), 0),
             // The width `createLine` built the batch with, from the same style.
             width: this.drawnStyle?.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH,
             // A batch keyed by shape draws each slot at the opacity this edge wrote into it.
@@ -1494,7 +1710,50 @@ export class Edge {
      * @param batch - The batch the slots are in.
      * @returns The point, as a fresh vector.
      */
+    /**
+     * The points of the lone curve this edge's one slot draws ({@link Edge.placeCurveRun}), as the shader places them,
+     * in the floats the card holds them in, as {@link Edge.drawnCurve} reads a pulled curve's.
+     * @returns The points, or null while the line is drawn another way.
+     */
+    private curveRunPoints(): Vector3[] | null {
+        const run = this.curveRun;
+        if (run === null || this.lineBatch === null) {
+            return null;
+        }
+
+        return Edge.cardPoints(curvePath(run.src, run.dst, run.span));
+    }
+
+    /**
+     * Points in the floats the card holds them in, as fresh vectors.
+     * @param flat - The points, flat x, y, z.
+     * @returns The points.
+     */
+    private static cardPoints(flat: readonly number[]): Vector3[] {
+        return Array.from(
+            { length: flat.length / 3 },
+            (_, j) => new Vector3(Math.fround(flat[3 * j]), Math.fround(flat[3 * j + 1]), Math.fround(flat[3 * j + 2])),
+        );
+    }
+
+    /**
+     * The middle of a run of points as {@link Edge.curveMiddle} reads a run of slots: the middle of the middle piece,
+     * or the joint between the two middle ones.
+     * @param points - The points, at least two.
+     * @returns The point, as a fresh vector.
+     */
+    private static runMiddle(points: readonly Vector3[]): Vector3 {
+        const n = points.length - 1;
+        return n % 2 === 1 ? Vector3.Center(points[(n - 1) / 2], points[(n + 1) / 2]) : points[n / 2].clone();
+    }
+
     private curveMiddle(batch: EdgeLineBatch): Vector3 {
+        // a curve drawn from one slot keeps its points in its span, not in its slots
+        const whole = this.curveRunPoints();
+        if (whole !== null) {
+            return Edge.runMiddle(whole);
+        }
+
         const n = this.lineSlots.length;
 
         return n % 2 === 1 ? batch.centreOf(this.lineSlots[(n - 1) / 2]) : batch.endsOf(this.lineSlots[n / 2])[0];
@@ -1516,15 +1775,17 @@ export class Edge {
             // a pulled curve's points, as its pieces place them (`meshes/pulledCurve.ts`), in the floats the card
             // holds them in, as the object path reads its slots: the camera frames the graph by these points, and a
             // frame placed from doubles sits a last bit off the object path's and moves a sample (ThreeDBends)
-            return Array.from({ length: path.span.pieces + 1 }, (_, j) => {
-                const { x, y, z } = curvePathPoint(path.src, path.dst, path.span, j);
-                return new Vector3(Math.fround(x), Math.fround(y), Math.fround(z));
-            });
+            return Edge.cardPoints(curvePath(path.src, path.dst, path.span));
         }
 
         if (this.mesh instanceof PatternedLineMesh) {
             const route = this.mesh.drawnRoute();
             return route !== null && route.length > 2 ? route : null;
+        }
+
+        const whole = this.curveRunPoints();
+        if (whole !== null) {
+            return whole;
         }
 
         const batch = this.lineBatch;
@@ -1597,6 +1858,20 @@ export class Edge {
     }
 
     /**
+     * Where this edge's arrowhead is drawn: its cap's center, or for a head pulled from the row table on renderPath
+     * "batched" (`ArrowCapBatch.setPulled`) the center its batch placed it at when the rows last rested.
+     * @returns The center, or null for an edge that draws no arrowhead.
+     */
+    get drawnHeadPosition(): Vector3 | null {
+        if (this.arrowCap !== null && !this.arrowCap.isDisposed()) {
+            return this.arrowCap.position;
+        }
+
+        const head = this.pulled?.head ?? null;
+        return head === null ? null : head.batch.positionOf(head.slot);
+    }
+
+    /**
      * What this edge's arrow caps are drawn as.
      *
      * THE ONLY READING OF A CAP THERE IS. A cap drawn as a thin instance has no mesh of its own
@@ -1618,11 +1893,31 @@ export class Edge {
             { end: "arrowMiddleTail", cap: this.arrowMiddleTailCap },
         ];
 
-        return caps.flatMap(({ end, cap }) =>
-            cap === null || cap.isDisposed()
+        const head = this.pulled?.head ?? null;
+        const pulled =
+            head === null
                 ? []
-                : [{ end, name: cap.name, span: cap.span, visibility: cap.visibility }],
-        );
+                : [
+                      {
+                          end: "arrowHead" as const,
+                          name: head.batch.shape,
+                          span: EdgeMesh.drawsFlat(this.context.getScene())
+                              ? head.batch.flatSpanOf(
+                                    head.size * this.capScaleAt("target"),
+                                    this.endPosition("target").subtract(this.endPosition("source")),
+                                )
+                              : head.batch.spanOf(head.slot, head.size * this.capScaleAt("target")),
+                          visibility: head.batch.visibilityOf(head.slot),
+                      },
+                  ];
+        return [
+            ...pulled,
+            ...caps.flatMap(({ end, cap }) =>
+                cap === null || cap.isDisposed()
+                    ? []
+                    : [{ end, name: cap.name, span: cap.span, visibility: cap.visibility }],
+            ),
+        ];
     }
 
     /**
@@ -1779,11 +2074,33 @@ export class Edge {
     /**
      * Where the running layout puts this edge, or nowhere without one. An edge the layout's working
      * graph hides runs straight between its ends.
+     * @param drawn - Where both ends' nodes are drawn, when both are `Node`s drawn from their rows ({@link drawnEnds}).
      * @returns The position, or undefined.
      */
-    private laidOutPosition(): EdgePosition | undefined {
+    private laidOutPosition(drawn?: EdgePosition): EdgePosition | undefined {
         const engine = this.context.getLayoutManager().layoutEngine;
-        return engine === undefined ? undefined : layoutEngineInternals.edgePositionOf(engine, this);
+        return engine === undefined ? undefined : layoutEngineInternals.edgePositionOf(engine, this, drawn);
+    }
+
+    /**
+     * Where the edge's two nodes are drawn, for {@link laidOutPosition} to answer an engine that lays edges at
+     * their nodes' rows: only when both ends are `Node`s drawn from their own rows. A group is drawn set back
+     * behind its row, so an edge to one asks the engine.
+     * @param srcPos - The source node's drawn position.
+     * @param dstPos - The target node's drawn position.
+     * The pair is shared by every edge: `followLayout` copies both ends out of it (`laidEnd`) before anything else
+     * places an edge.
+     * @param rows - Whether some row is drawn with no `Node`, so an end may be read from its row.
+     * @returns The ends, or undefined.
+     */
+    private drawnEnds(srcPos: Vector3, dstPos: Vector3, rows: boolean): EdgePosition | undefined {
+        if (rows || this.srcNode.isDrawnAsGroup || this.dstNode.isDrawnAsGroup) {
+            return undefined;
+        }
+
+        DRAWN_ENDS.src = srcPos;
+        DRAWN_ENDS.dst = dstPos;
+        return DRAWN_ENDS;
     }
 
     /**
@@ -1818,11 +2135,14 @@ export class Edge {
         // render ceiling for edges that are not going to move. It used to sit below a timing call
         // and a lookup into the layout engine, neither of which the early exit needs: the
         // engine's answer is only read further down, for an edge that IS moving.
-        const srcPos = this.endPosition("source");
-        const dstPos = this.endPosition("target");
+        // With no row drawn without a Node (always, on "objects"), both ends are their Nodes': asked once, not per end.
+        const batches = this.context.getNodeBatches?.() ?? null;
+        const rows = batches !== null && (batches.columnRowCount > 0 || batches.hiddenRowCount > 0);
+        const srcPos = rows ? this.endPosition("source") : this.srcNode.drawnPosition;
+        const dstPos = rows ? this.endPosition("target") : this.dstNode.drawnPosition;
 
-        const srcMoved = !(this._lastSrcPos?.equalsWithEpsilon(srcPos, 0.001) ?? false);
-        const dstMoved = !(this._lastDstPos?.equalsWithEpsilon(dstPos, 0.001) ?? false);
+        const srcMoved = !within(this._lastSrcPos, srcPos);
+        const dstMoved = !within(this._lastDstPos, dstPos);
         // An edge added beside this one, or taken away, fans this one out or back in.
         const { edgeVersion } = this.context.getDataManager();
 
@@ -1843,7 +2163,7 @@ export class Edge {
         const stats = this.context.getStatsManager();
         stats.startMeasurement("Edge.update");
         try {
-            this.followLayout(srcPos, dstPos);
+            this.followLayout(srcPos, dstPos, this.drawnEnds(srcPos, dstPos, rows));
         } finally {
             stats.endMeasurement("Edge.update");
         }
@@ -1853,9 +2173,13 @@ export class Edge {
      * Draw the edge where the layout puts it: the measured part of `update`.
      * @param srcPos - The source end's position this frame.
      * @param dstPos - The target end's position this frame.
+     * @param drawn - Both ends where their nodes are drawn, when both are `Node`s drawn from their rows.
      */
-    private followLayout(srcPos: Vector3, dstPos: Vector3): void {
-        const lnk = this.laidOutPosition();
+    private followLayout(srcPos: Vector3, dstPos: Vector3, drawn: EdgePosition | undefined): void {
+        // before the route is read below: a pulled line the layout's map now arcs leaves its batch here, so this
+        // placement lays the arc (and its caps), not the straight line it was
+        this.followRoute();
+        const lnk = this.laidOutPosition(drawn);
         if (!lnk) {
             this.endsMoving = false;
             return;
@@ -1869,6 +2193,7 @@ export class Edge {
         this.bentMiddle = null;
         this.lifted = lift !== 0 && this.laysRoute();
         let bent = this.lifted;
+        this.curveRun = null;
         if (this.lifted) {
             this.bundled = false;
             this.laidCurve = null;
@@ -1920,7 +2245,7 @@ export class Edge {
     ): Vector3 {
         const group =
             gliding &&
-            this.columnEnd(end) === undefined &&
+            this.rowEnd(end) === undefined &&
             this.context.getLayoutManager().groupBox((end === "source" ? this.srcNode : this.dstNode).id) !== undefined;
         const out = end === "source" ? this.laidSrc : this.laidDst;
         return gliding && !group ? out.copyFrom(drawn) : out.set(laid.x, laid.y, laid.z ?? 0);
@@ -1943,7 +2268,6 @@ export class Edge {
         laidEnds?: EdgePosition["lineEnds"],
         laidCurve?: EdgePosition["laidCurve"],
     ): boolean {
-        this.followRoute();
         this.pullCurve(src, dst);
         const lays = this.laysRoute();
         const batch = lays ? this.lineBatch : null;
@@ -1965,8 +2289,7 @@ export class Edge {
                     ? { bends: [...laid], srcPort: null, dstPort: null, loop: true }
                     : Edge.laidRoute(laid, laidEnds),
             );
-        const route = !bent && !followsLayout && lays ? this.bundleRoute(src, dst) : null;
-        this.bundled = followsLayout || (route !== null && this.placeRoute(batch, src, dst, route));
+        this.bundled = followsLayout || (!bent && lays && this.placeAlongRoute(batch, src, dst));
         if (!bent && !this.bundled) {
             // a straight line the layout ends itself runs between its ends, as a laid route does
             const { srcPoint, dstPoint } =
@@ -2327,9 +2650,10 @@ export class Edge {
      * opacity, along this edge's line: the edge's halo.
      *
      * THE SELECTION STYLE'S THREE EDGE SETTINGS (`edgeColor`, `edgeScale`, `edgeOpacity`). The
-     * band is `edgeScale` times twice the line's width and is drawn BEHIND the line, pushed back
-     * in depth, so the line keeps its own paint down the middle and the band shows on both sides
-     * as a casing. It used to read the node halo's settings: a pale gold band at 0.4 opacity
+     * band is `edgeScale` times twice the line's width, never under that many times the pixel
+     * the line is drawn at least, and is drawn IN FRONT of every line at its depth with its
+     * middle left open, so the line keeps its own paint down the middle and the band shows on
+     * both sides as a casing, however dense or far the drawing. It used to read the node halo's settings: a pale gold band at 0.4 opacity
      * beside a one-pixel line, which on a dense drawing could not be told from the gray edges.
      * Before that it recolored the line itself, darkened until it stood 3:1 from the canvas: on
      * a light canvas that turned gold into a dark olive nobody had configured.
@@ -2350,11 +2674,17 @@ export class Edge {
             selection = graph.selection ?? DEFAULT_SELECTION_STYLE;
         }
         const width = (style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) * 2 * (selection?.edgeScale ?? 0);
+        // The band's fewest screen pixels: the same multiple of the line's own. A line under a pixel
+        // wide is still drawn one pixel wide, so without this a far or zoomed-out band shrank to the
+        // same one pixel as its line, behind it, and a selected edge showed no band at all (#10312).
+        const minScreenWidth = Math.max(style.line?.minScreenWidth ?? 0, 1) * 2 * (selection?.edgeScale ?? 0);
+        // The middle the line itself is drawn in, as a share of the band's width: 1 / (2 * edgeScale).
+        const hollow = Math.min(1, 1 / (2 * (selection?.edgeScale ?? 1)));
         const curve = style.line?.bezier === true;
         const key =
             selection === null
                 ? null
-                : `selection-halo|${selection.edgeColor}|${String(selection.edgeOpacity)}|${String(width)}|${String(curve)}`;
+                : `selection-halo|${selection.edgeColor}|${String(selection.edgeOpacity)}|${String(width)}|${String(minScreenWidth)}|${String(hollow)}|${String(curve)}`;
         const gone = this.haloBatch?.mesh.isDisposed() ?? true;
 
         if (key === this.haloKey && (key === null || !gone)) {
@@ -2371,16 +2701,18 @@ export class Edge {
         const { edgeColor: color, edgeOpacity: opacity } = selection;
         this.haloBatch = EdgeMesh.lineBatch(
             this.context.getMeshCache(),
-            { styleId: key, width, color },
-            { line: { type: "solid", color, opacity, width, bezier: curve } },
+            { styleId: key, width, color, hollow },
+            { line: { type: "solid", color, opacity, width, minScreenWidth, bezier: curve } },
             this.context.getScene(),
         );
-        // Behind the line: the batch is the band's alone, so its material can be pushed back.
+        // Before every line: the batch is the band's alone, so its material can be pulled forward.
         if (this.haloBatch?.mesh.material) {
             this.haloBatch.mesh.material.zOffset = HALO_DEPTH_OFFSET;
             this.haloBatch.mesh.material.zOffsetUnits = HALO_DEPTH_OFFSET;
         }
         this.haloSlots = this.haloBatch ? [this.haloBatch.acquire(this)] : [];
+        // whether a pulled line follows its rows alone changed ({@link Edge.followsRows})
+        pulledLines.version += this.pulled === null ? 0 : 1;
         this.haloIsCurve = curve;
         // The band has no place until the next update puts it on the line.
         this.invalidatePositionCache();
@@ -2392,6 +2724,7 @@ export class Edge {
             this.haloBatch?.release(slot);
         }
 
+        pulledLines.version += this.pulled !== null && this.haloBatch !== null ? 1 : 0;
         this.haloBatch = null;
         this.haloSlots = [];
         this.haloKey = null;
@@ -2439,7 +2772,8 @@ export class Edge {
         // a pulled line that becomes a curve, or stops being one, moves between batches (`EdgeMesh.pullsCurve`)
         const pulls = this.wantsPull(style);
         const samePull =
-            pulls === (this.pulled !== null) && (this.pulled === null || this.pulled.curve === this.pullsCurve(style));
+            pulls === (this.pulled !== null) &&
+            (this.pulled === null || (this.pulled.curve === this.pullsCurve(style) && !this.straightOffCurves()));
         const sameRoute = wantsPattern === this.mesh instanceof PatternedLineMesh && samePull;
         // A surface or a taper keys no source mesh either (`content` channels), but it is drawn
         // from a batch of its own, so asking for another one rebuilds the line.
@@ -2453,12 +2787,21 @@ export class Edge {
             return;
         }
 
+        const drawnBefore = this.drawnStyle;
         this.meshKey = meshKey;
         this.drawnStyle = style;
 
         // Invalidate position cache to force edge redraw with new style
         this._lastSrcPos = null;
         this._lastDstPos = null;
+
+        // The same look, its batch gone with the mesh cache (a 2D/3D switch): the line takes a slot
+        // in the batch the cache now hands out, and nothing else is built again. With no text to
+        // place against the new caps and the same look, the content has nothing to change.
+        if (meshDisposed && sameGeometry && this.moveLine(style, drawnBefore)) {
+            return;
+        }
+
         // PHASE 5: Dispose pattern lines or solid lines appropriately
         this.releaseLine();
 
@@ -2502,6 +2845,72 @@ export class Edge {
     }
 
     /**
+     * Move a plain straight line whose batch the mesh cache disposed (a 2D/3D switch clears it) to
+     * the batch the cache builds for the same look now, build its end caps again and show or park it
+     * as the edge is drawn or hidden: what the full
+     * rebuild in {@link Edge.paintFrom} does for such a line, without releasing slots of a batch that
+     * is gone or reading the style's route, outline, gradient and strands again (issue #10226). At
+     * 10,000 nodes the switch rebuilt 20,000 lines in full before its first frame.
+     * @param style - The look, the one the line was drawn in.
+     * @param drawnBefore - The look the edge was drawn in before this paint.
+     * @returns True when the line was moved; false, having changed nothing, when it must be rebuilt.
+     */
+    private moveLine(style: EdgeStyleConfig, drawnBefore: EdgeStyleConfig | null): boolean {
+        const old = this.lineBatch;
+        const width = style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH;
+        if (
+            old?.mesh.isDisposed() !== true ||
+            this.lineSlots.length !== 1 ||
+            this.lineIsCurve ||
+            width <= 0 ||
+            flavorOf(style) !== "plain" ||
+            this.effectRuns.size > 0 ||
+            !this.drawsPlainLine()
+        ) {
+            return false;
+        }
+
+        // The caps first, as the full rebuild makes them: the first cap builds the caps' batch and the
+        // first line the lines' batch, and the order they are built in is the order they are drawn in,
+        // so a line moved before its caps blended over them otherwise. If the line cannot move after
+        // all, the full rebuild makes the caps again.
+        for (const cap of [this.arrowCap, this.arrowTailCap]) {
+            if (cap && !cap.isDisposed()) {
+                cap.dispose();
+            }
+        }
+
+        this.arrowCap = this.createEndCap(style, "arrowHead");
+        this.arrowTailCap = this.createEndCap(style, "arrowTail");
+
+        const next = EdgeMesh.lineBatch(
+            this.context.getMeshCache(),
+            { styleId: this.meshKey, width, color: style.line?.color ?? "#FFFFFF" },
+            style,
+            this.context.getScene(),
+            false,
+            true,
+        );
+        // a curve takes its slot when it is first placed (`createLine`, `takeLineSlot`)
+        if (next === null || (next.drawsCurves && EdgeMesh.pullsCurve(style, this.isLoop, this.route))) {
+            return false;
+        }
+
+        this.lineBatch = next;
+        this.lineSlots = [next.acquire(this)];
+        this.mesh = next.mesh;
+        this.colorLine(style);
+        this.lineStatic = null;
+        // With no text to place against the new caps and the same look, the content has nothing to change.
+        if (this.label !== null || this.xlabelLabel !== null || !sameStyle(style, drawnBefore)) {
+            this.syncContent(style, true);
+        }
+
+        this.applyRenderState();
+        return true;
+    }
+
+    /**
      * Build one end cap a resolved style asks for.
      * @param style - The resolved style.
      * @param end - The head or the tail.
@@ -2514,6 +2923,11 @@ export class Edge {
         end: "arrowHead" | "arrowTail",
         reuse: ArrowCap | null = null,
     ): ArrowCap | null {
+        // a head drawn from the row table with the pulled line ({@link Edge.pullLine}) is no placed cap
+        if (end === "arrowHead" && this.pullsHead(style)) {
+            return null;
+        }
+
         const arrow = style[end];
         return EdgeMesh.createArrowHead(
             {
@@ -2648,6 +3062,12 @@ export class Edge {
                 old.release(slot);
             }
 
+            // a curve that has not taken its slot yet moves its hold (`takeLineSlot`)
+            if (this.lineSlots.length === 0) {
+                next.hold();
+                old.dropHold();
+            }
+
             this.lineBatch = next;
             this.lineSlots = slots;
             this.mesh = next.mesh;
@@ -2687,7 +3107,8 @@ export class Edge {
 
         const options = { styleId: meshKey, width, color: style.line?.color ?? "#FFFFFF" };
         const batch = this.pulledBatchOf(options, style, rows);
-        if (batch !== pulled.batch) {
+        // a head drawn from the row table is built again with its line
+        if (batch !== pulled.batch || pulled.head !== null || this.pullsHead(style)) {
             return false;
         }
 
@@ -2810,6 +3231,25 @@ export class Edge {
         }
 
         shaded(this.lineBatch)?.setSpeed(slot, this.lineSpeed);
+    }
+
+    /**
+     * Take the line's first slot, for a curve made with none (`createLine`): a curve's slot is taken when it is first
+     * placed, as a run of a slot a piece takes the rest of its pieces, so straight lines made in the same write are
+     * under it and one added once it is drawn is over it (#10083). It is the lowest free slot (`EdgeLineBatch.takeHeld`);
+     * a pulled curve's slot is taken the same way (`PulledLineBatch.acquire`).
+     * @param batch - The line's batch.
+     * @returns The slot.
+     */
+    private takeLineSlot(batch: EdgeLineBatch): number {
+        const slot = batch.takeHeld(this);
+        this.lineSlots.push(slot);
+        if (this.drawnStyle !== null) {
+            this.colorLine(this.drawnStyle);
+        }
+
+        this.prepareLineSlot(slot);
+        return slot;
     }
 
     /**
@@ -3163,7 +3603,16 @@ export class Edge {
         if (this.lineBatch) {
             // A curve's run of slots is sized to its length when it is first placed.
             this.readRoute(drawnStyle);
-            this.lineSlots = [this.lineBatch.acquire(this)];
+            // a curve takes its first slot when it is first placed (`takeLineSlot`), whether its batch draws it from one
+            // slot or as a run of a slot a piece (a 2D view, a line that is not plain): a pulled curve takes its one slot
+            // then, so a run whose first slot was taken here drew its first piece in another order among the other
+            // curves, and where translucent curves overlap at their nodes the batched path blended them otherwise (#10621)
+            const later = this.lineRoute === null && EdgeMesh.pullsCurve(drawnStyle, this.isLoop, this.route);
+            if (later) {
+                this.lineBatch.hold();
+            }
+
+            this.lineSlots = later ? [] : [this.lineBatch.acquire(this)];
             this.colorLine(drawnStyle);
             this.lineStatic = null;
             this.createOutline(meshKey, drawnStyle);
@@ -3200,7 +3649,7 @@ export class Edge {
      * Whether this edge's line is pulled from the row table (`PulledLineBatch`): on the `"batched"`
      * render path (or behind the internal switch `pulledEdgesDefault`), a plain solid straight line
      * between two node centers -- no cap, gap, group, bend, label, band or any other line
-     * key -- in 3D, or in 2D when it is not a curve, while lines do not fade by age (a pulled piece carries no age). A curve is pulled
+     * key -- in 3D or 2D, while lines do not fade by age (a pulled piece carries no age). A curve is pulled
      * too, through its support point when it has one (`line.supportModel`), and only a curve may stop short of its nodes by a gap (`line.nodeGap`): its shape is its two centers' and, for one that fans out of a
      * bundle, how far it bows (spread by `fanSpacing` when set), or for one that does not, its circle's
      * radius (`arcRadius`), or for one raised off the map or a globe (`line.route` "arc" or "great-circle", which wins
@@ -3216,20 +3665,112 @@ export class Edge {
         return (
             (pulledEdgesDefault.value || (this.context.getNodeBatches?.() ?? null) !== null) &&
             pulledLook(style) &&
+            // a route the layout lays itself (Graphviz's splines) is followed by a placed line, never a pulled one
+            !laysEdgeRoutes(this.context.getLayoutManager().layoutEngine) &&
             // a group, or a 2D node below z-index 0, ends the line at its outline (`Edge.groupEnd`), not its center
             !this.endBehindEdges("source") &&
             !this.endBehindEdges("target") &&
             // a node drawn at opacity 0 ends the line at its outline too (`Edge.bareEnd`)
             !this.endInvisible("source") &&
             !this.endInvisible("target") &&
-            // in 2D only a straight line, with its width in world units (`EdgeMesh.pulledBatch`)
-            !(EdgeMesh.drawsFlat(this.context.getScene()) && this.pullsCurve(style)) &&
             (this.pullsCurve(style) || !(line.nodeGap || line.sourceNodeGap || line.targetNodeGap)) &&
             (!line.animationSpeed || this.pullsAnimated(style)) &&
+            // a pattern is drawn by a straight line's shader only, never an animated one's
+            (EdgeMesh.pulledPattern(style, line.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) === undefined ||
+                (!this.pullsCurve(style) && !line.animationSpeed)) &&
+            // a head drawn from the row table: straight, on round ends (`meshes/pulledHead.ts`)
+            (EdgeMesh.drawsNoCap(style.arrowHead) || this.headPullable(style)) &&
             // a line through bends is pulled straight, not rounded or round a self-loop's ring
             (parseBends(line.bends) === null || (line.bezier !== true && !this.isLoop)) &&
             !batchUploadFrames.edgeAges(this.context.getScene()).on
         );
+    }
+
+    /**
+     * Whether a pulled line's head can be drawn from the row table: on a straight line, not animated, between two
+     * round ends, which its shader reaches with no ray.
+     * @param style - The resolved style, with a head `pulledHeadOf` draws.
+     * @returns True when it can.
+     */
+    private headPullable(style: EdgeStyleConfig): boolean {
+        const rows = this.context.getRowTable?.() ?? null;
+        return (
+            rows !== null &&
+            // a scene drawn on renderPath "batched", whose cap batches draw pulled caps
+            pulledCapHosts.has(this.context.getScene()) &&
+            // a look a 2D scene does not pull
+            pulledHeadOf(style, EdgeMesh.drawsFlat(this.context.getScene())) !== null &&
+            !this.pullsCurve(style) &&
+            !style.line?.animationSpeed &&
+            this.headEnd("source", rows) &&
+            this.headEnd("target", rows)
+        );
+    }
+
+    /**
+     * Draw this edge again when its line is pulled from the row table but its ends no longer allow it: a head on an
+     * end that stopped being round, or an end its style hid (drawn at w = 0, which a pulled line reads as no end). An
+     * `Edge` with a placed line and cap draws it now, as the object path does (`UpdateManager.repaintPulledOffEnds`).
+     * @returns True when it was drawn again.
+     * @internal
+     */
+    redrawPulledOffEnds(): boolean {
+        const rows = this.context.getRowTable?.() ?? null;
+        // an edge its own style hides draws nothing either way, and is judged again when a paint shows it
+        if (this.pulled === null || rows === null || this.styleHidden) {
+            return false;
+        }
+
+        const headGone = this.pulled.head !== null && !(this.headEnd("source", rows) && this.headEnd("target", rows));
+        if (
+            !headGone &&
+            !this.straightOffCurves() &&
+            !this.endHiddenByStyle("source") &&
+            !this.endHiddenByStyle("target")
+        ) {
+            return false;
+        }
+
+        this.updateStyle();
+        return true;
+    }
+
+    /**
+     * Whether one end's own style hides it (`node.visible` false), not a filter: drawn at w = 0, which a pulled line
+     * reads as no end, while the object path still draws the edge.
+     * @param end - Which end.
+     * @returns True when it does.
+     */
+    private endHiddenByStyle(end: "source" | "target"): boolean {
+        if (this.columnEnd(end) !== undefined) {
+            return false;
+        }
+
+        const unbuilt = this.unbuiltEnd(end);
+        return unbuilt === INVALID_INDEX
+            ? (end === "source" ? this.srcNode : this.dstNode).hiddenByStyle
+            : this.context.getUpdateManager?.()?.rowHiddenByStyle(unbuilt) === true;
+    }
+
+    /**
+     * Whether a pulled head can stand on one end: a row with a round outline, read from the row table, whether a node
+     * batch or its `Node` draws it, so the edges of a graph with a few object rows keep drawing their heads in one
+     * order (`ArrowCapBatch.setPulled`).
+     * @param end - Which end.
+     * @param rows - The row table.
+     * @returns True when it can.
+     */
+    private headEnd(end: "source" | "target", rows: RowTable): boolean {
+        return roundRow(rows, this.endRow(end));
+    }
+
+    /**
+     * Whether this edge's head is drawn from the row table with its pulled line rather than as a placed cap.
+     * @param style - The resolved style.
+     * @returns True when it is.
+     */
+    private pullsHead(style: EdgeStyleConfig): boolean {
+        return !EdgeMesh.drawsNoCap(style.arrowHead) && this.wantsPull(style);
     }
 
     /**
@@ -3260,11 +3801,17 @@ export class Edge {
     /**
      * Move a pulled line between the straight and the curve batch, as it is placed, when the route the layout picks
      * for it has changed ({@link Edge.routeOf}): the layout's map came or went, or changed surface, which keys no
-     * mesh, so no restyle would. The placement then writes the route's shape ({@link Edge.pullCurve}).
+     * mesh, so no restyle would. The placement then writes the route's shape ({@link Edge.pullCurve}). A layout that
+     * now lays the edge's route itself (`laysEdgeRoutes`) takes it out of the batch, to be placed where it says.
      */
     private followRoute(): void {
         const style = this.drawnStyle;
-        if (this.pulled !== null && style !== null && this.pulled.curve !== this.pullsCurve(style)) {
+        if (
+            this.pulled !== null &&
+            style !== null &&
+            (this.pulled.curve !== this.pullsCurve(style) ||
+                laysEdgeRoutes(this.context.getLayoutManager().layoutEngine))
+        ) {
             this.updateStyle();
         }
     }
@@ -3288,6 +3835,80 @@ export class Edge {
             loop: this.isLoop,
             route: this.routeOf(style),
             lean: this.context.leansLines?.() ?? false,
+            straightInCurve: EdgeMesh.drawsNoCap(style.arrowHead) && this.endsOpaque(rows),
+        });
+    }
+
+    /**
+     * Whether this edge's straight line is drawn from a curve batch, which runs it center to center, while an end is
+     * seen through: it is drawn again from the straight batch, which stops it at the outline
+     * (`EdgeMesh.pulledBatch`'s `straightInCurve`).
+     * @returns True when it must move.
+     */
+    private straightOffCurves(): boolean {
+        const { pulled } = this;
+        const rows = this.context.getRowTable?.() ?? null;
+        return pulled !== null && !pulled.curve && pulled.batch.drawsCurves && rows !== null && !this.endsOpaque(rows);
+    }
+
+    /**
+     * Name a scene's pulled edges as holders of straight pieces, once: a curve batch made for their key takes the
+     * straight lines a curve batch can draw (`PulledLineBatch.moveStraightInto`).
+     * @param scene - The scene.
+     */
+    private static holdStraightLines(scene: Scene): void {
+        if (straightHolders.has(scene)) {
+            return;
+        }
+
+        straightHolders.add(scene);
+        holdStraightPieces(scene, {
+            straightPieces: (batch) => [...pulledEdgesOf(scene)].flatMap((edge) => edge.straightPieceIn(batch)),
+        });
+    }
+
+    /**
+     * This edge's straight line in a straight batch, when a curve batch can draw it: no head, and neither end seen
+     * through ({@link Edge.holdStraightLines}).
+     * @param batch - The straight batch.
+     * @returns The piece, with what moves the line to its new batch and piece; empty for none.
+     */
+    private straightPieceIn(
+        batch: PulledLineBatch,
+    ): { piece: number; moved: (to: PulledLineBatch, piece: number) => void }[] {
+        const { pulled } = this;
+        const rows = this.context.getRowTable?.() ?? null;
+        if (
+            pulled?.batch !== batch ||
+            pulled.curve ||
+            pulled.head !== null ||
+            rows === null ||
+            !this.endsOpaque(rows)
+        ) {
+            return [];
+        }
+
+        return [
+            {
+                piece: pulled.piece,
+                moved: (to, piece) => {
+                    pulled.batch = to;
+                    pulled.piece = piece;
+                    this.mesh = to.mesh;
+                },
+            },
+        ];
+    }
+
+    /**
+     * Whether neither end's row is seen through, so a straight line may run center to center in a curve batch.
+     * @param rows - The row table.
+     * @returns True when neither is.
+     */
+    private endsOpaque(rows: RowTable): boolean {
+        return (["source", "target"] as const).every((end) => {
+            const row = this.endRow(end);
+            return row < 0 || !rows.seenThrough(row);
         });
     }
 
@@ -3311,11 +3932,10 @@ export class Edge {
             return { color: movingTexel(color), opacity, width: options.width / 40 };
         }
 
-        return {
-            color,
-            opacity,
-            width: EdgeMesh.drawsFlat(this.context.getScene()) ? options.width / 40 : options.width * 20,
-        };
+        // a pattern's width is in world units too (`EdgeMesh.pulledPattern`)
+        const world =
+            EdgeMesh.drawsFlat(this.context.getScene()) || EdgeMesh.pulledPattern(style, options.width) !== undefined;
+        return { color, opacity, width: world ? options.width / 40 : options.width * 20 };
     }
 
     /**
@@ -3336,13 +3956,33 @@ export class Edge {
             return null;
         }
 
+        const head = EdgeMesh.drawsNoCap(style.arrowHead)
+            ? null
+            : pulledHeadOf(style, EdgeMesh.drawsFlat(this.context.getScene()));
+        if (head !== null) {
+            // made before the line's batch, as an object edge makes its cap before its line: a head and the line
+            // under it are coplanar, and two opaque meshes draw in the order they were made
+            this.headBatchOf(head);
+        }
+
+        // in 2D, the line batch of its width is made first and the pulled batch draws where it does, as a row line's
+        // (`EdgeRowLines`): the objects path draws a width's lines in the order their batches were made (#10083)
+        const scene = this.context.getScene();
+        const objectLine = EdgeMesh.drawsFlat(scene)
+            ? EdgeMesh.lineBatch(this.context.getMeshCache(), options, style, scene, false, true)
+            : null;
         const batch = this.pulledBatchOf(options, style, rows);
+        if (objectLine !== null) {
+            pulledLineSortsWith.set(batch.mesh, objectLine.mesh);
+        }
+
         const look = this.pulledLook(options, style);
         const { opacity } = look;
         const animationSpeed = style.line?.animationSpeed ?? 0;
+        const drawOrder = style.line?.drawOrder;
         let piece: number;
         try {
-            piece = batch.acquire(look.width);
+            piece = batch.acquire(look.width, drawOrder, this.pullsCurve(style));
         } catch (error) {
             // a batch the card cannot hold more of: this line is drawn as the object path draws it
             this.refuseTooLarge(batch, error);
@@ -3350,6 +3990,7 @@ export class Edge {
         }
 
         batch.setLook(piece, look.color, look.opacity, look.width);
+        batch.restFrom(this.restOf(rows));
         if (animationSpeed) {
             batch.setSpeed(piece, animationSpeed);
         }
@@ -3358,9 +3999,13 @@ export class Edge {
         if (curve) {
             // nothing drawn until the first placement writes the span
             batch.setCurve(piece, 0, null);
+        } else if (!animationSpeed) {
+            batch.drawStraight(piece);
         }
 
         pulledLines.version++;
+        pulledEdgesOf(this.context.getScene()).add(this);
+        Edge.holdStraightLines(this.context.getScene());
         this.pulled = {
             batch,
             piece,
@@ -3372,11 +4017,63 @@ export class Edge {
             curve,
             run: [],
             look,
+            head: this.pullHead(batch, piece, style, rows),
+            drawOrder,
         };
         this.pullRows();
         // the walk leaves a straight pulled line alone ({@link Edge.followsRows}), so what it last placed is stale
         this.invalidatePositionCache();
         return batch.mesh;
+    }
+
+    /**
+     * Draw a pulled line's head from the row table, and stop the line at its back.
+     * @param batch - The line's batch.
+     * @param piece - The line's piece.
+     * @param style - The resolved style.
+     * @param rows - The row table.
+     * @returns The head's batch and slot, drawing nothing until {@link Edge.pullRows}; null with no head.
+     */
+    /**
+     * What a pulled head and the line under it are placed from at rest (`restPlacement.ts`).
+     * @param rows - The row table.
+     * @returns The source.
+     */
+    private restOf(rows: RowTable): RestSource {
+        const { context } = this;
+        return {
+            rows,
+            settled: () => !context.isRunning() || context.getLayoutManager().layoutEngine?.isSettled !== false,
+        };
+    }
+
+    /**
+     * The batch a pulled head is drawn in.
+     * @param head - The head.
+     * @returns The batch.
+     */
+    private headBatchOf(head: PulledHead): ArrowCapBatch {
+        return pulledHeadBatch(head, this.context.getScene());
+    }
+
+    private pullHead(
+        batch: PulledLineBatch,
+        piece: number,
+        style: EdgeStyleConfig,
+        rows: RowTable,
+    ): NonNullable<Edge["pulled"]>["head"] {
+        const head = EdgeMesh.drawsNoCap(style.arrowHead)
+            ? null
+            : pulledHeadOf(style, EdgeMesh.drawsFlat(this.context.getScene()));
+        if (head === null) {
+            return null;
+        }
+
+        const caps = this.headBatchOf(head);
+        batch.setCapBack(piece, head.lineStop, head.look, this.restOf(rows));
+        const slot = caps.acquire();
+        caps.setPulled(slot, { from: -1, head: -1 }, head.place, head.look, head.colour, head.opacity);
+        return { batch: caps, slot, size: head.place.size };
     }
 
     /**
@@ -3394,13 +4091,23 @@ export class Edge {
             return;
         }
 
+        this.pullSpan(this.curveSpanAt(src, dst), src, this.isLoop ? src : dst);
+    }
+
+    /**
+     * The span of this edge's curve between two centers, as {@link Edge.pullCurve} draws it (see there): a self-loop's
+     * is cut between its node's center and itself.
+     * @param src - The source node's center.
+     * @param dst - The target node's center.
+     * @returns The span, or null where `curveSpan` draws it another way.
+     */
+    private curveSpanAt(src: Vector3, dst: Vector3): CurveSpan | null {
         if (this.isLoop) {
             // a self-loop's teardrop, whatever else its style asks for, as `bundleRoute` draws it
             const { rank, count } = this.context.getDataManager().drawnBundle(this);
             const around = Edge.outside(this.srcNode, src);
-            const loop = loopShape(rank, count, (dir) => Edge.reachOf(this.srcNode, dir));
-            this.pullSpan(curveSpan(src, src, around, around, { loop }), src, src);
-            return;
+            const loop = loopShape(rank, count, Edge.reachFrom(this.srcNode));
+            return curveSpan(src, src, around, around, { loop });
         }
 
         // a straight line through bends wins over every route, as `placeLine` lays it; where no bend clears both nodes it
@@ -3416,8 +4123,7 @@ export class Edge {
                 this.bareEnd("target", dst, src),
             ]);
             if (route === "straight" || (bent?.bends ?? null) !== null) {
-                this.pullSpan(bent, src, dst);
-                return;
+                return bent;
             }
         }
 
@@ -3435,7 +4141,7 @@ export class Edge {
         }
         // a curve that does not fan is drawn on its circle when it has a radius, as `bundleRoute` draws it
         const radius = fan === null && via === null ? (this.drawnStyle?.line?.arcRadius ?? null) : null;
-        const span = curveSpan(
+        return curveSpan(
             src,
             dst,
             outSrc,
@@ -3451,7 +4157,6 @@ export class Edge {
             },
             () => [this.bareEnd("source", src, dst), this.bareEnd("target", dst, src)],
         );
-        this.pullSpan(span, src, dst);
     }
 
     /**
@@ -3494,31 +4199,28 @@ export class Edge {
         const { batch } = pulled;
         const kept = pulled.route ?? null;
         // a routed path's points themselves (a line through bends' ends and bends, a center arc's cut samples), placed in
-        // doubles as the object path places them, so the card draws the very points the object path does
-        const points =
-            span === null || !routed(span)
-                ? null
-                : Array.from({ length: span.pieces + 1 }, (_, j) => curvePathPoint(src, dst, span, j)).flatMap((p) => [
-                      p.x,
-                      p.y,
-                      p.z,
-                  ]);
+        // doubles as the object path places them, so the card draws the very points the object path does; the span keeps
+        // those it was cut from its samples, so the curve is not worked out again here
+        const points = span === null || !routed(span) ? null : curvePath(src, dst, span);
         if (points === null) {
             batch.releaseRoute(kept?.at ?? -1);
             pulled.route = null;
         } else if (kept?.points.length !== points.length || kept.points.some((v, i) => v !== points[i])) {
             pulled.route = { at: batch.writeRoute(kept?.at ?? -1, points), points };
+        } else {
+            // unchanged: keep the written entry but hold the span's array, so the route and pulled.path share one copy
+            pulled.route = { at: kept.at, points };
         }
         const at = pulled.route?.at ?? 0;
         // an entry a CURVE_STRIDE pieces, taken as the cut grows and kept while the edge is pulled; each entry is
         // written before the next is taken, so its pieces take their draw slots in piece order, as the object path's
         // curve takes its batch slots
-        const { look, run } = pulled;
+        const { look, run, drawOrder } = pulled;
         const parts = Math.ceil((span?.pieces ?? 0) / CURVE_STRIDE);
         batch.setCurve(pulled.piece, 0, span, at);
         for (let part = 1; part < parts || part <= run.length; part++) {
             if (part > run.length) {
-                const piece = batch.acquire(look.width);
+                const piece = batch.acquire(look.width, drawOrder);
                 batch.setLook(piece, look.color, look.opacity, look.width);
                 batch.setRows(piece, pulled.source, pulled.target);
                 run.push(piece);
@@ -3567,6 +4269,7 @@ export class Edge {
                 pulled.batch.setRows(piece, source, target);
             }
 
+            pulled.head?.batch.setPulledRows(pulled.head.slot, source, target);
             pulled.source = source;
             pulled.target = target;
         }
@@ -3584,13 +4287,22 @@ export class Edge {
     /**
      * Whether this edge's line is a straight pulled one, which the shader draws from its nodes' rows wherever they
      * are, so the frame's walk has nothing to place for it: only a renumbering freeze changes it
-     * ({@link Edge.followRenumberedRows}). A pulled curve writes its span at each placement, and a line the
-     * layout's map would arc is moved to the curve batch by its next placement, so neither follows rows alone.
+     * ({@link Edge.followRenumberedRows}). A pulled curve writes its span at each placement, a line the
+     * layout's map would arc is moved to the curve batch by its next placement, and a line under a layout that lays
+     * edge routes itself leaves its batch at its next placement, so none of them follows rows alone.
      * @returns True when the walk may leave this edge alone.
      * @internal
      */
     get followsRows(): boolean {
-        return this.pulled !== null && !this.pulled.curve && this.route === "straight";
+        // a halo (a selected edge's band) is a placed slot, so the walk places it
+        return (
+            this.pulled !== null &&
+            !this.pulled.curve &&
+            this.route === "straight" &&
+            this.haloBatch === null &&
+            // a layout that lays the route itself takes the line out of its batch at the next placement
+            !laysEdgeRoutes(this.context.getLayoutManager().layoutEngine)
+        );
     }
 
     /**
@@ -3669,9 +4381,13 @@ export class Edge {
             }
 
             this.pulled.batch.releaseRoute(this.pulled.route?.at ?? -1);
+            if (this.pulled.head !== null) {
+                this.pulled.head.batch.release(this.pulled.head.slot);
+            }
 
             this.pulled = null;
             pulledLines.version++;
+            pulledEdgesOf(this.context.getScene()).delete(this);
             return;
         }
 
@@ -3695,10 +4411,7 @@ export class Edge {
         this.haloBands = [];
 
         if (this.lineBatch) {
-            for (const slot of this.lineSlots) {
-                this.lineBatch.release(slot);
-            }
-
+            this.releaseLineSlots(this.lineBatch);
             this.lineBatch = null;
             this.lineSlots = [];
             return;
@@ -3707,6 +4420,21 @@ export class Edge {
         // PatternedLineMesh has its own dispose logic, so it is called whatever the state.
         if (this.mesh instanceof PatternedLineMesh || !this.mesh.isDisposed()) {
             this.mesh.dispose();
+        }
+    }
+
+    /**
+     * Hand the line's slots back to its batch, or the hold of a curve that has not taken its slot yet
+     * ({@link Edge.takeLineSlot}).
+     * @param batch - The line's batch.
+     */
+    private releaseLineSlots(batch: EdgeLineBatch): void {
+        for (const slot of this.lineSlots) {
+            batch.release(slot);
+        }
+
+        if (this.lineSlots.length === 0) {
+            batch.dropHold();
         }
     }
 
@@ -4360,6 +5088,10 @@ export class Edge {
         // A batched line is sixteen floats in a shared buffer, and this is the write that moves
         // it. The whole buffer reaches the GPU once a frame, from the batch itself.
         if (this.lineBatch && this.lineIsCurve) {
+            if (this.lineSlots.length === 0) {
+                this.takeLineSlot(this.lineBatch);
+            }
+
             const curve = this.placeCurve(this.lineBatch, this.lineSlots, srcPoint, dstPoint);
             this.placeBands(curve);
         } else if (this.lineBatch) {
@@ -4428,7 +5160,7 @@ export class Edge {
     private bundleRoute(src: Vector3, dst: Vector3): number[] | null {
         if (this.isLoop) {
             const { rank, count } = this.context.getDataManager().drawnBundle(this);
-            return loopTeardrop(src, rank, count, (dir) => Edge.reachOf(this.srcNode, dir));
+            return loopTeardrop(src, rank, count, Edge.reachFrom(this.srcNode));
         }
 
         const { route } = this;
@@ -4607,10 +5339,10 @@ export class Edge {
      * @returns The distance.
      */
     private boxReachAt(end: "source" | "target", direction: Vector3): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
-            return surfaceReach(direction, table.extentOf(row.index).half, null);
+            return surfaceReach(direction, table.exactExtentOf(row).half, null);
         }
 
         return Edge.boxReachOf(end === "source" ? this.srcNode : this.dstNode, direction);
@@ -4624,14 +5356,21 @@ export class Edge {
      * @returns The distance.
      */
     private static reachOf(node: RowMeasure, dir: Xyz): number {
-        return (
-            surfaceReach(
-                dir,
-                node.drawnHalfExtents,
-                node.roundRadius,
-                node.shapeType === "ellipse" || (node.reachOutline ?? false),
-            ) + node.borderReach
-        );
+        return Edge.reachFrom(node)(dir);
+    }
+
+    /**
+     * {@link Edge.reachOf} for many directions: the node's measures, which its getters work out on every read, read
+     * once, so a placement that tests many points against the node (a curve's cut) reads them once.
+     * @param node - The node.
+     * @returns The distance in a unit direction.
+     */
+    private static reachFrom(node: RowMeasure): (dir: Xyz) => number {
+        const half = node.drawnHalfExtents;
+        const radius = node.roundRadius;
+        const flat = node.shapeType === "ellipse" || (node.reachOutline ?? false);
+        const border = node.borderReach;
+        return (dir) => surfaceReach(dir, half, radius, flat) + border;
     }
 
     /**
@@ -4650,14 +5389,32 @@ export class Edge {
      * @param node - The node.
      * @param centre - The node's center.
      * @param gap - How far past the outline a point must be to count as outside (`line.nodeGap`).
+     * @param onOutline - Whether a point on the outline itself, under its border, counts as outside too.
      * @returns True for a point farther from the center than the node's outline in its direction.
      */
-    private static outside(node: RowMeasure, centre: Vector3, gap = 0): (x: number, y: number, z: number) => boolean {
+    private static outside(
+        node: RowMeasure,
+        centre: Xyz,
+        gap = 0,
+        onOutline = false,
+    ): (x: number, y: number, z: number) => boolean {
+        const under = onOutline ? node.borderReach + ON_OUTLINE : 0;
+        const radius = node.roundRadius;
+        if (radius !== null) {
+            // a round node reaches as far in every direction, so no direction is worked out (`surfaceReach`)
+            const reach = radius + node.borderReach;
+            return (x, y, z) => {
+                const d = Math.hypot(x - centre.x, y - centre.y, z - centre.z);
+                return d > 0 && d > gap - under + reach;
+            };
+        }
+
+        const reach = Edge.reachFrom(node);
         return (x, y, z) => {
             const d = Math.hypot(x - centre.x, y - centre.y, z - centre.z);
             return (
                 d > 0 &&
-                d > gap + Edge.reachOf(node, { x: (x - centre.x) / d, y: (y - centre.y) / d, z: (z - centre.z) / d })
+                d > gap - under + reach({ x: (x - centre.x) / d, y: (y - centre.y) / d, z: (z - centre.z) / d })
             );
         };
     }
@@ -4686,6 +5443,75 @@ export class Edge {
      * @param route - The route, flat x, y, z, from `src` to `dst`.
      * @returns False, drawing nothing, when no part of the route is outside both nodes.
      */
+    /**
+     * Lay the line along the element's own route for it: a lone curve from one slot ({@link Edge.placeCurveRun}), else
+     * its bundle's route ({@link Edge.bundleRoute}), cut at its nodes ({@link Edge.placeRoute}).
+     * @param batch - The line's batch, or null for a patterned line's elements.
+     * @param src - The source node's center.
+     * @param dst - The target node's center.
+     * @returns Whether it was laid along a route; false for a straight line.
+     */
+    private placeAlongRoute(batch: EdgeLineBatch | null, src: Vector3, dst: Vector3): boolean {
+        if (this.placeCurveRun(src, dst)) {
+            return true;
+        }
+
+        const route = this.bundleRoute(src, dst);
+        return route !== null && this.placeRoute(batch, src, dst, route);
+    }
+
+    /**
+     * Draw this edge's curve from one slot of its line batch (`EdgeLineBatch.placeCurve`, issue #10046), cut where it
+     * leaves each node as {@link Edge.placeRoute} cuts it, rather than as a run of a slot a piece: any path a pulled
+     * curve batch draws from its span alone (a lone or fanned curve, a raised or great-circle arc, a support point's
+     * quadratic, a self-loop's teardrop), with no cap and no bends, in a batch whose slots draw curves. Its selection
+     * band and what it carries (an outline, a gradient, effects) are still laid along its points.
+     * @param src - The source node's center.
+     * @param dst - The target node's center.
+     * @returns False, drawing nothing, when the curve is drawn another way: then {@link Edge.bundleRoute} lays it.
+     */
+    private placeCurveRun(src: Vector3, dst: Vector3): boolean {
+        const batch = this.lineBatch;
+        const style = this.drawnStyle;
+        const slot = this.lineSlots[0];
+        if (
+            batch?.drawsCurves !== true ||
+            style === null ||
+            !EdgeMesh.pullsCurve(style, this.isLoop, this.route) ||
+            this.lineRoute !== null ||
+            this.arrowCap !== null ||
+            this.arrowTailCap !== null ||
+            this.arrowMiddleHeadCap !== null ||
+            this.arrowMiddleTailCap !== null
+        ) {
+            return false;
+        }
+
+        // the span a pulled curve batch draws (`Edge.pullCurve`), so both render paths draw the same points; a path
+        // the shader reads from a route table (a center arc), or a straight piece, is laid as a run
+        const span = this.curveSpanAt(src, dst);
+        if (span === null || routed(span) || span.pieces < 2) {
+            return false;
+        }
+
+        // a self-loop is cut between its node's center and itself
+        const to = this.isLoop ? src : dst;
+        this.laidCurve = null;
+        Edge.releaseRun(batch, this.lineSlots);
+        batch.placeCurve(slot ?? this.takeLineSlot(batch), src, to, span);
+        this.curveRun = { src: src.clone(), dst: to.clone(), span };
+        if (this.haloBatch !== null || this.hasBands()) {
+            const flat = curvePath(src, to, span);
+            if (this.haloBatch !== null) {
+                this.placeRun(this.haloBatch, this.haloSlots, flat);
+            }
+
+            this.placeBands(flat);
+        }
+
+        return true;
+    }
+
     private placeRoute(batch: EdgeLineBatch | null, src: Vector3, dst: Vector3, route: readonly number[]): boolean {
         const [srcGap, dstGap] = [this.gapAt("source"), this.gapAt("target")];
         const outSrc = Edge.outside(this.endMeasure("source"), src, srcGap);
@@ -4848,13 +5674,21 @@ export class Edge {
         const [srcGap, dstGap] = [this.gapAt("source"), this.gapAt("target")];
         const outSrc = Edge.outside(this.endMeasure("source"), src, srcGap);
         const outDst = Edge.outside(this.endMeasure("target"), dst, dstGap);
-        const span = routeEnds(route, ports, outSrc, outDst);
+        // a bend on a node's outline is drawn from, as a tool clipping the line at the outline draws it from there
+        // (gml-synthetic-coverage 47->48: its bends sit on star8's tip and on the fat arrow's side); a sampled curve's
+        // points are not bends and stay clipped by the border
+        const span = routeEnds(
+            route,
+            ports,
+            Edge.outside(this.endMeasure("source"), src, srcGap, !sampled),
+            Edge.outside(this.endMeasure("target"), dst, dstGap, !sampled),
+        );
         if (span === null) {
             return false;
         }
         // a line drawn through its bends (straight or with its corners rounded) hangs its label on them, not on a curve
         // that uses them as control points
-        const throughBends = line?.bezier !== true || (!sampled && line.bendCurve !== "midpoints");
+        const throughBends = line?.bezier !== true || (!sampled && !isMidpointCurve(line.bendCurve));
         this.bentMiddle = throughBends ? Vector3.FromArray(routeMiddle(through)) : null;
 
         const a = Vector3.FromArray(route, 3 * span.first);
@@ -4912,8 +5746,32 @@ export class Edge {
         const lineStart = this.placeArrowTail(start, afterStart, afterStart.subtract(start).normalize(), path);
         const lineEnd = this.lineEndBefore(beforeEnd, end);
         const flat = Edge.runUnderCaps(mid, start, end, lineStart, lineEnd);
-        this.placeLineRun(batch, sampled ? flat : Edge.curveThroughBends(line, flat));
+        this.placeLineRun(batch, sampled ? flat : Edge.curveThroughBends(line, flat, this.endHeads(start, end)));
         return true;
+    }
+
+    /**
+     * The arrowheads drawn at this edge's two ends, each with its tip and its length, for a curve through midpoints
+     * that keeps its end controls behind them ({@link curveThroughMidpoints}); an end without one, or with one drawn
+     * part-way along, is left out.
+     * @param start - Where the route starts, at the tail's tip.
+     * @param end - Where it ends, at the head's tip.
+     * @returns The heads.
+     */
+    private endHeads(start: Vector3, end: Vector3): MidpointHeads {
+        const style = this.currentStyle;
+        const atEnd = (arrow: typeof style.arrowHead): boolean =>
+            arrow?.type !== undefined && arrow.type !== "none" && (arrow.position ?? 0) <= 0;
+        const length = (arrow: typeof style.arrowHead, node: "source" | "target"): number =>
+            EdgeMesh.calculateArrowLength() * (arrow?.size ?? 1) * this.capScaleAt(node);
+        return {
+            ...(this.arrowTailCap && atEnd(style.arrowTail)
+                ? { start: { tip: start, length: length(style.arrowTail, "source") } }
+                : {}),
+            ...(this.arrowCap && atEnd(style.arrowHead)
+                ? { end: { tip: end, length: length(style.arrowHead, "target") } }
+                : {}),
+        };
     }
 
     /**
@@ -5080,11 +5938,20 @@ export class Edge {
      * its corners rounded or through the segments' midpoints (`line.bendCurve`; a "bezier" curve is sampled before).
      * @param line - The line's style.
      * @param flat - The line's points, flat x, y, z, ends included.
+     * @param heads - The arrowheads at its ends, for a curve through midpoints that keeps room for them.
      * @returns The points it is drawn through.
      */
-    private static curveThroughBends(line: EdgeStyleConfig["line"], flat: number[]): number[] {
+    private static curveThroughBends(
+        line: EdgeStyleConfig["line"],
+        flat: number[],
+        heads: MidpointHeads = {},
+    ): number[] {
         if (line?.bezier !== true) {
             return flat;
+        }
+
+        if (line.bendCurve === "midpoints-headroom") {
+            return curveThroughMidpoints(flat, heads);
         }
 
         return line.bendCurve === "midpoints" ? curveThroughMidpoints(flat) : roundCorners(flat);
@@ -5099,6 +5966,18 @@ export class Edge {
      * @returns The crossing, or the center when the point is the center.
      */
     private leaveNode(node: RowMeasure, centre: Vector3, toward: Vector3, gap = 0): Vector3 {
+        return Edge.leave(node, centre, toward, gap);
+    }
+
+    /**
+     * {@link Edge.leaveNode}, which reads nothing of the edge.
+     * @param node - The node.
+     * @param centre - Its center.
+     * @param toward - The point the segment runs to.
+     * @param gap - How far past the outline the line stops.
+     * @returns The crossing, or the center when the point is the center.
+     */
+    private static leave(node: RowMeasure, centre: Vector3, toward: Vector3, gap = 0): Vector3 {
         const dir = toward.subtract(centre);
         const span = dir.length();
         if (span === 0) {
@@ -5137,6 +6016,10 @@ export class Edge {
      */
     private placeLineRun(batch: EdgeLineBatch | null, flat: readonly number[]): void {
         if (batch !== null) {
+            if (this.lineSlots.length === 0) {
+                this.takeLineSlot(batch);
+            }
+
             this.placeRun(batch, this.lineSlots, flat, (slot) => {
                 this.prepareLineSlot(slot);
             });
@@ -5283,6 +6166,10 @@ export class Edge {
      * @param dstPoint - Where it ends.
      */
     private placeStraight(batch: EdgeLineBatch, srcPoint: Vector3, dstPoint: Vector3): void {
+        if (this.lineSlots.length === 0) {
+            this.takeLineSlot(batch);
+        }
+
         const tapers = tapersBothEnds(this.drawnStyle);
         // a plain line of one slot, nearly every line, is placed with no points list (issue #9420)
         if (!tapers && this.lineSlots.length <= 1 && !this.hasBands()) {
@@ -5614,7 +6501,14 @@ export class Edge {
 
         // A TAIL IS PLACED WITHOUT A HEAD TOO. This used to return here unless the edge had a
         // head, so a tail drawn with no head (type "none", or size 0, #2067) was never placed.
-        if (!arrowCap && !this.arrowTailCap && !this.arrowMiddleHeadCap && !this.arrowMiddleTailCap) {
+        // a head drawn from the row table ends the line as a placed one does, for what follows the line (a halo)
+        if (
+            !arrowCap &&
+            !this.arrowTailCap &&
+            !this.arrowMiddleHeadCap &&
+            !this.arrowMiddleTailCap &&
+            (this.pulled?.head ?? null) === null
+        ) {
             return {
                 srcPoint: null,
                 dstPoint: null,
@@ -6035,7 +6929,7 @@ export class Edge {
         // An end drawn with no `Node` is read from its row, and the other end from its row or its `Node`: asking the
         // edge for a `Node` here would build one, whose own edges would then build their far ends', and so on
         // through the whole connected component (issue #9166).
-        if (this.columnEnd("source") !== undefined || this.columnEnd("target") !== undefined) {
+        if (this.rowEnd("source") !== undefined || this.rowEnd("target") !== undefined) {
             return this.interceptPointsFromRows();
         }
 
@@ -6209,7 +7103,7 @@ export class Edge {
         const scan = rowScanOf(this.context.getScene());
         // where an end is in the world, and where a ray meets it: from its row when no `Node` draws it
         const drawer = (end: "source" | "target"): Node | ColumnRow => {
-            const column = this.columnEnd(end);
+            const column = this.rowEnd(end);
             return column ?? (end === "source" ? this.srcNode : this.dstNode);
         };
         const inBatch = (at: Node | ColumnRow): boolean => !(at instanceof Node) || at.drawnInBatch;
@@ -6282,11 +7176,11 @@ export class Edge {
         };
         const table = this.context.getRowTable?.() ?? null;
         const column = (end: "source" | "target"): ColumnRow | undefined =>
-            table === null ? undefined : this.columnEnd(end);
+            table === null ? undefined : this.rowEnd(end);
         const nodeOf = (end: "source" | "target"): Node => (end === "source" ? this.srcNode : this.dstNode);
         const radiusOf = (end: "source" | "target"): number | null => {
             const row = column(end);
-            return row !== undefined && table !== null ? table.extentOf(row.index).round : nodeOf(end).roundRadius;
+            return row !== undefined && table !== null ? table.exactExtentOf(row).round : nodeOf(end).roundRadius;
         };
         const src = this.endPosition("source");
         const dst = this.endPosition("target");
@@ -6296,7 +7190,7 @@ export class Edge {
             if (row !== undefined && table !== null) {
                 // as `Node` measures a batched node, from the row table: a row drawn with no `Node` has no border,
                 // no glyph and no model (`ColumnRow.drawable`)
-                const { round, half } = table.extentOf(row.index);
+                const { round, half } = table.exactExtentOf(row);
                 const leaves = row.shapeType === "none";
                 const closed =
                     leaves ||
@@ -6450,7 +7344,7 @@ export class Edge {
      * @returns The node's scale; 1 when it has none.
      */
     private capScaleAt(end: "source" | "target"): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         const scale = this.rowOrNodeScale(end, row === undefined || table === null ? null : table.extentOf(row.index));
         return Number.isFinite(scale) && scale > 0 ? scale : 1;

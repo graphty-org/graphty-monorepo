@@ -43,6 +43,7 @@ canvas and `ElementHost.tsx`, which holds `<graphty-element>`), `state/`, `comma
 ```bash
 # Development
 npm run dev              # Start Vite dev server (start it through servherd with PORT={{port}})
+npm run review           # The app built and compressed, rebuilt on change (servherd); the page the owner opens
 npm run storybook        # Start Storybook (servherd, https, PORT/HTTPS_CERT_PATH/HTTPS_KEY_PATH)
 
 # Testing
@@ -165,6 +166,7 @@ workarounds available to them and no way to know they are not alone.
 
 ## UI Components
 
+- Every input surface follows the owner's input rules: `design/ui/input-rules.md`
 - Use the default components. Never write a bespoke control to work around one
 - If a shared component is wrong, fix the shared component, so every caller gets the fix
 - Example (2026-09-13): the app shell's lock button grew a custom contrast ring because

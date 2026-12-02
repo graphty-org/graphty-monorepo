@@ -983,6 +983,29 @@ export interface GraphStatistics {
 }
 
 /**
+ * How far apart the graph's nodes are: what `session.data.distances()` returns. Every figure is
+ * of the LARGEST connected component (weakly connected on a directed graph), so it stays finite on
+ * a graph that comes in pieces; distances count edges (hops) and follow arc direction on a
+ * directed graph. NaN on an empty graph.
+ * @since 3.40.0
+ */
+export interface GraphDistances {
+    /** The longest shortest path: the most hops between two nodes that can reach each other. */
+    readonly diameter: number;
+    /** The smallest eccentricity: the fewest hops from the most central node to its furthest node. */
+    readonly radius: number;
+    /** The mean of the shortest-path lengths over every ordered pair that can reach each other. */
+    readonly averagePathLength: number;
+    /**
+     * True when every node was searched from, so every figure is exact. False on a sampled run:
+     * `diameter` is then a lower bound, `radius` an upper bound and `averagePathLength` an estimate.
+     */
+    readonly exact: boolean;
+    /** How many nodes the searches started from: the node count when exact, else the sample. */
+    readonly sourcesSearched: number;
+}
+
+/**
  * How many elements carry each value of one readable path: what `session.data.valueCounts(path)`
  * returns. Unlike {@link ColumnHistogram} it reads any path `data.readableValues()` lists -- a data
  * column, a run's field, a node value read at an edge's end -- and it never bins or truncates.
@@ -1000,6 +1023,24 @@ export interface ValueCounts {
     readonly missing: number;
     /** How many elements of the kind there are: the values' counts plus `missing`. */
     readonly total: number;
+}
+
+/**
+ * How many elements there are of each kind (person, account, device), read from the column with
+ * the `kind` role: one entry of {@link GraphKinds}. An element whose value is a list (Neo4j's
+ * `labels`) counts once under each kind it lists, so the counts can add up to more than `total`.
+ */
+export interface ElementKinds extends ValueCounts {
+    /** The column the kinds are read from. */
+    readonly column: string;
+}
+
+/** The kinds of node and of edge the graph holds, as {@link SessionDataApi.kinds} reads them. */
+export interface GraphKinds {
+    /** The node kinds, or null when no node column has the `kind` role. */
+    readonly nodes: ElementKinds | null;
+    /** The edge kinds, or null when no edge column has the `kind` role. */
+    readonly edges: ElementKinds | null;
 }
 
 /**
@@ -1579,21 +1620,41 @@ export interface SessionDataApi {
      * await session.data.import({ type: "csv", config: { data: messages }, name: "messages.csv" }, { mode: "merge" });
      * session.data.sources().map((each) => [each.name, each.added.edges]); // [["friends.csv", 41], ["messages.csv", 23]]
      * ```
+     *
+     * While the source-steps experiment is on, a staged source ({@link stage}) is no part of the
+     * graph and is left out; {@link staged} lists it, and `staged: true` lists it here too.
+     * @param options - What to list besides the loads in the graph.
+     * @param options.staged - `true` lists staged sources too, in their place. Experimental (source-steps).
      * @returns the loads, or an empty list when no import loaded the graph
      * @since 3.30.0
      */
-    sources(): readonly LoadedSource[];
+    sources(options?: { readonly staged?: boolean }): readonly LoadedSource[];
+    /**
+     * The staged sources ({@link stage}), oldest first: held, read by no step, and no part of the
+     * graph until a step adds or joins them.
+     *
+     * ```ts
+     * await session.data.stage({ type: "csv", config: { data: visitors }, name: "visitors.csv" });
+     * session.data.staged().map((each) => each.name); // ["visitors.csv"]
+     * session.data.sources().some((each) => each.name === "visitors.csv"); // false
+     * ```
+     * @returns The staged sources; empty while the source-steps experiment is off.
+     * @experimental source-steps
+     */
+    staged(): readonly LoadedSource[];
     /**
      * Hold a source's rows without building anything from them: a staged source, which no step
      * reads, is saved and listed with `state: "staged"`. It is no undo step of its own: it joins the
      * step before it, and with no step before it, it is part of the state history starts from.
      * @param source - What `import` takes.
-     * @param options - Its key, type, space and edge ends.
+     * @param options - Its key, type, space and edge ends, and how to guess the ones left out.
+     * @param options.guess - `"values"` also reads the values when no header names the key or the
+     *   edge ends, as `prepare` does; `"names"` (the default) reads the headers only.
      * @returns The new source's id.
      * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off.
      * @experimental source-steps
      */
-    stage(source: DataSourceInput, options?: ImportOptions): Promise<string>;
+    stage(source: DataSourceInput, options?: StageOptions): Promise<string>;
     /**
      * Every step the graph is built from, in order, with its counts in the committed build.
      * @returns The steps; empty while the source-steps experiment is off.
@@ -1620,6 +1681,26 @@ export interface SessionDataApi {
      * @experimental source-steps
      */
     declareType(entry: SourceTypeEntry): Promise<void>;
+    /**
+     * Split rows of several kinds into node types by the column that says which: one node type per
+     * distinct filled value of the column, named by the value, each given by a type rule
+     * `{ source, column, values: [value] }`, as one undoable step.
+     * @example
+     * ```ts
+     * await session.data.import({ type: "csv", url: "people-and-companies.csv" }, { key: "id" });
+     * await session.data.typeByValue("kind"); // ["person", "company"]
+     * session.data.count({ type: "company" }).nodes;
+     * ```
+     * @param column - The column, by its working name.
+     * @param options - Which source; absent, every source whose node rows hold the column.
+     * @param options.source - The source.
+     * @returns The types named, in the order first read.
+     * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off,
+     *   `E_LOAD_UNKNOWN` for an unknown source, or `E_UNKNOWN_ATTRIBUTE` when no node row holds a
+     *   value in the column.
+     * @experimental source-steps
+     */
+    typeByValue(column: string, options?: { readonly source?: SourceKey }): Promise<readonly SourceTypeName[]>;
     /**
      * The reader's own edits (the direct edits, `addNodes` and the rest), in the order made.
      * @returns The edits; empty while the source-steps experiment is off.
@@ -1672,18 +1753,41 @@ export interface SessionDataApi {
      */
     ref(key: string, options?: { readonly space?: string }): SourceNodeRef | null;
     /**
+     * The type of a node or an edge in the graph, as `types()` names it.
+     * @param kind - Nodes or edges.
+     * @param id - Its id.
+     * @returns The type, or null for one with none or not in the graph.
+     * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off.
+     * @experimental source-steps
+     */
+    typeOf(kind: "node" | "edge", id: NodeId | EdgeId): string | null;
+    /**
+     * The id space and key of a node in the graph, by its id: what a join on the node's type, or a
+     * reader edit naming it, takes. The inverse of {@link SessionDataApi.ref}.
+     *
+     * ```ts
+     * const at = session.data.nodeRef(session.selection.nodes[0]);
+     * // { space: "person", key: "B1" }
+     * ```
+     * @param id - The node's id, as `nodes()` lists it.
+     * @returns The reference, or null for an id no node holds.
+     * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off.
+     * @experimental source-steps
+     */
+    nodeRef(id: NodeId): SourceNodeRef | null;
+    /**
      * Merge: fold each node of a source into the node its field names, as one undoable step. A
-     * staged source is added in its own space first. Its values meet the nodes' under `clash`
-     * (default `"keep"`).
+     * staged source is added in its own space first, unless it is read as edges: then each of its
+     * rows folds into the node it names. Its values meet the nodes' under `clash` (default `"keep"`).
      * @param options - The source and field, the nodes they fold into, and the choices.
      * @returns Settles once the graph is rebuilt.
-     * @throws A `GraphtyError` with `E_STEP_NEEDS_NODES` for a source with no node rows, or
+     * @throws A `GraphtyError` with `E_STEP_NEEDS_NODES` for a source with no rows, or
      * `E_AMBIGUOUS_ID` when the field names no one set of nodes.
      * @experimental source-steps
      */
     merge(options: SourceMergeOptions): Promise<void>;
     /**
-     * Make an edge: each node row of a source becomes an edge between its node and the node its
+     * Make an edge: each row of a source becomes an edge between its node and the node its
      * field names, as one undoable step. A staged source is added first: the source of the rows
      * in its own space, the source named by `into` as `add` adds it.
      * @param options - The source and field, the nodes they name, the direction and edge type.
@@ -1694,11 +1798,15 @@ export interface SessionDataApi {
      */
     connect(options: SourceConnectOptions): Promise<number>;
     /**
-     * Extract: one column of an edge source becomes nodes, joined to one end by new edges (one per
-     * end pair), as one undoable step.
-     * @param source - The edge source.
+     * Extract: one column of a source becomes nodes, joined by new edges (one per end pair) to the
+     * node each row is, or to one end of edge rows, as one undoable step. A staged source of node
+     * rows is added first.
+     * @param source - The source.
      * @param options - The column, its space and types, and columns to move onto the new nodes.
      * @returns The part the new edges are keyed by.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND`: `details.reason` `"no-field"` for no column,
+     *   `"split"` for an empty separator, `"no-nodes"` or `"no-edges"` for a source without the rows
+     *   `from` reads.
      * @experimental source-steps
      */
     extract(source: SourceKey, options: SourceExtractOptions): Promise<number>;
@@ -1816,6 +1924,49 @@ export interface SessionDataApi {
      * @experimental source-steps
      */
     matchValues(pair: SourceMatchPair, options?: SourceMatchValuesOptions): SourceMatchValues;
+    /**
+     * One source's rows as read, staged or built: its tables and one column's profile, building
+     * nothing (design 5.1, 5.2).
+     * @param source - The source, by the key `sources()` lists it with.
+     * @returns The table.
+     * @throws A `GraphtyError` with `E_LOAD_UNKNOWN` for an unknown source, or `E_FEATURE_OFF`
+     *   while the source-steps experiment is off.
+     * @experimental source-steps
+     */
+    sourceTable(source: SourceKey): SourceTable;
+    /**
+     * The profile of the keys of the nodes one id space holds, or of a column they carry: the two
+     * sides a join on that space can match.
+     * @param options - The space, and the column.
+     * @param options.space - The space, as `spaces()` names it.
+     * @param options.field - A column its nodes carry, each value of a list apart; absent, their keys.
+     * @returns The profile; every count 0 for a space no node lives in.
+     * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off.
+     * @experimental source-steps
+     */
+    profile(options: { readonly space: SourceSpaceName; readonly field?: string }): SourceColumnProfile;
+    /**
+     * Change what a staged source's rows are and are for -- nodes, edges or both, its key, space,
+     * type, edge ends and roles --
+     * outside a draft (design 5.1). A type picked writes its whole-source or end rule at once.
+     * Like staging, it is no undo step of its own: it joins the step before it.
+     *
+     * ```ts
+     * const visitors = await session.data.stage(visitorsCsv);
+     * await session.data.setMapping(visitors, { nodes: { key: "badge" }, type: "person" });
+     * ```
+     * @param source - The staged source.
+     * @param patch - The change.
+     * @returns Settles once it is recorded.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND` (`details.reason` `"not-staged"`) for a source a
+     *   step reads, `"no-nodes"` or `"no-edges"` for roles of a table it does not hold, `"no-ends"`
+     *   for edge rows with no column for an end, `"many-tables"` for `rows` on a source that read
+     *   more than one table; `E_UNKNOWN_ATTRIBUTE` (`details` `{ source, column, table }`) for a
+     *   column its rows do not hold; `E_LOAD_UNKNOWN`, `E_SPACE_RESERVED`, `E_DRAFT_OPEN` while a
+     *   draft is open, or `E_FEATURE_OFF` while the source-steps experiment is off.
+     * @experimental source-steps
+     */
+    setMapping(source: SourceKey, patch: SourceMappingPatch): Promise<void>;
     /**
      * Where one node or edge came from.
      * @param ref - The element.
@@ -2152,11 +2303,15 @@ export interface SessionDataApi {
      *     set: { "node.color": "#d62728" },
      * });
      * ```
+     * @param options - Whose values; absent, the graph's.
+     * @param options.source - Under the `source-steps` experiment, a staged source: the values its rows
+     *     carry once it is added, so a filter can be made for it while it waits. A source that is not
+     *     staged reads as the graph. Experimental (`source-steps`).
      * @returns the values, the node id first, then the data columns, then each run's fields in
      *     run order
      * @since 3.26.0
      */
-    readableValues(): readonly ReadableValue[];
+    readableValues(options?: { readonly source?: SourceKey }): readonly ReadableValue[];
     /**
      * The values every node carries from the graph's structure, which a rule reads with no run
      * and no column, each with its catalog name: `graphty.degree` ("Degree"), and on a directed
@@ -2247,7 +2402,8 @@ export interface SessionDataApi {
      * - `weight`, for edges: as a load reads one -- a number column named `confidence`, `score`
      *   or `strength`, else the only number column that does not read as time; null when there
      *   are several. Nodes: null, as a load reads no node weight.
-     * - Any other role (`key`, `source`, `target`, `edgeId`, `kind` and the location kinds, which
+     * - `kind`: the first of `type`, `Type`, `kind`, `Kind`, `category` and `Category` holding text.
+     * - Any other role (`key`, `source`, `target`, `edgeId` and the location kinds, which
      *   `session.layout.locationColumns()` detects): null.
      *
      * ```ts
@@ -2478,6 +2634,20 @@ export interface SessionDataApi {
         options?: { readonly kind?: "node" | "edge"; readonly scope?: "graph" | "visible" } & SourceElementsFilter,
     ): ValueCounts;
     /**
+     * How many nodes and edges there are of each kind, read from the column with the `kind` role
+     * (`data.setRole(column, "kind")`, a load's `TableMapping.kind`, or a file that declares kinds:
+     * Neo4j's `:LABEL` and `:TYPE`, a column graph-io reads as labels or kind). Counts what
+     * `valueCounts` counts by default: the whole graph, or the working graph while `workingGraph`
+     * is on. Walks the elements on every call.
+     *
+     * ```ts
+     * const { nodes } = session.data.kinds();
+     * nodes?.values; // [{ value: "person", count: 40 }, { value: "account", count: 12 }]
+     * ```
+     * @returns The counts of each kind, most elements first; null for nodes or edges with no kind column.
+     */
+    kinds(): GraphKinds;
+    /**
      * Per group, the values of the nodes' categorical and list columns that occur in the group
      * more often than chance: count in the group against the expected count, with the
      * hypergeometric p and that p corrected (Benjamini-Hochberg unless `options.correction` names
@@ -2528,6 +2698,28 @@ export interface SessionDataApi {
      * @returns the statistics
      */
     statistics(options?: { readonly scope?: "all" | "visible" } & SourceElementsFilter): GraphStatistics;
+    /**
+     * How far apart the graph's nodes are: diameter, radius and average path length, by one
+     * breadth-first search per source node. Like `statistics()` it reads the working graph (what
+     * the filters leave shown) naming no scope. Cached per graph, so read it when it is wanted (on
+     * opening a panel), not on every change.
+     *
+     * The work is bounded: a graph small enough is searched from every node and the answer is
+     * exact; a larger one is searched from a fixed, deterministic sample and `exact` is false.
+     * ```ts
+     * const { diameter, averagePathLength, exact } = session.data.distances();
+     * ```
+     * @param options - How much work to spend.
+     * @param options.sources - The most nodes to search from. Default: every node while
+     *     `nodeCount * (nodeCount + edgeCount)` stays under 20,000,000, else enough to stay under
+     *     it, and never fewer than 100.
+     * @param options.scope - `"all"` for the whole graph, `"visible"` for what is visible now.
+     * @returns the distances
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a `sources` that is not a whole number of
+     *     one or more.
+     * @since 3.40.0
+     */
+    distances(options?: { readonly sources?: number; readonly scope?: "all" | "visible" }): GraphDistances;
     /**
      * A stable identity for the graph's topology: equal fingerprints mean the same node ids in
      * the same order with the same arcs between them. Attributes and coordinates are not in it.
@@ -2738,7 +2930,7 @@ export interface SessionDataApi {
      * values, and what it added arrives. A source that has not changed dispatches nothing and
      * reports zeros. Expansions of the load are not fetched again. Experimental.
      *
-     * With the `save-files-v2` experiment, it also takes the id of a source a version 2 open held
+     * It also takes the id of a source a version 2 open held
      * (`W_SOURCE_UNAVAILABLE`: its copy changed, it needed permission, or it was not found): the
      * call is the permission, so it fetches the source from where the open would have, reads its
      * new bytes with its saved roles, and builds it into the graph with the reader's edits on it
@@ -2830,6 +3022,20 @@ export interface SessionDataApi {
         },
     ): Promise<LoadDraft>;
     /**
+     * The draft the last `prepare` handed back, while it is neither loaded nor disposed, with what
+     * it was read from and `onto` as `prepare` was given it. Autosave keeps it with the work: after a restore it is that draft read
+     * again (a file from the bytes autosave kept), so an application can reopen what it showed
+     * for it, such as a join screen.
+     *
+     * ```ts
+     * await element.autosaver.restore(entryId);
+     * const held = session.data.prepared();
+     * if (held?.onto === "graph") showJoinScreen(held.draft, held.source.name);
+     * ```
+     * @returns The draft and its source, or null when none is held.
+     */
+    prepared(): { readonly draft: LoadDraft; readonly source: DataSourceInput; readonly onto?: "graph" } | null;
+    /**
      * Every table joined onto the graph and still loaded, oldest first: the join each was made
      * with. Saved with the project.
      * @returns The joins.
@@ -2874,7 +3080,8 @@ export interface SessionDataApi {
      */
     generate(name: string, params?: GeneratorParams, options?: ImportOptions): Promise<void>;
     /**
-     * Download one of `catalog.datasets()` by name and load it, as one undoable step.
+     * Download one of `catalog.datasets()` by name and load it, as one undoable step. Its source in
+     * `sources()` is named by the dataset's catalog `title` (`"Zachary's karate club"`).
      *
      * The element names no download host of its own: `baseUrl` says where graph-samples' dataset
      * files are published. graph-samples exports the address of its own copy:
@@ -3115,11 +3322,19 @@ export interface DraftColumn extends Pick<
 /**
  * What a column can be to a load. `kind` is the column whose values name each row's kind: a
  * node's, which loads as its `kind` attribute and keeps ids of different kinds apart under
- * `LoadChoices.kindIds` `"scoped"`, or an edge's, which loads as its `kind` attribute. The
- * {@link LocationKind}s (`latitude`, `longitude`, `coordinates`, `country`, `region`, `city`) are
- * where a node's location is read from, one column per kind (`data.setRole` only).
+ * `LoadChoices.kindIds` `"scoped"`, or an edge's, which loads as its `kind` attribute. Given in
+ * place (`data.setRole`), `kind` names the column `data.kinds()` counts, without reading the rows
+ * again. The {@link LocationKind}s (`latitude`, `longitude`, `coordinates`, `country`, `region`, `city`) are
+ * where a node's location is read from, one column per kind (`data.setRole` only). `x`, `y` and
+ * `z` are the columns a node's drawn position is read from (`data.setRole` only): with an `x` and a
+ * `y` column, every node whose two values are finite numbers is placed there, as a record's
+ * `position` places it (`z` is 0 without a `z` column).
  */
-export type ColumnRole = "key" | "label" | "source" | "target" | "weight" | "time" | "edgeId" | "kind" | LocationKind;
+export type ColumnRole =
+    "key" | "label" | "source" | "target" | "weight" | "time" | "edgeId" | "kind" | LocationKind | PositionAxis;
+
+/** A column role naming one coordinate of a node's drawn position. */
+export type PositionAxis = "x" | "y" | "z";
 
 /** One row of a draft table. */
 export interface DraftRow {
@@ -3546,7 +3761,8 @@ export interface LoadedSource extends DataSourceDescriptor {
     /**
      * True when this session holds what the load was read from, so
      * {@link SessionDataApi.reloadSource} can read it again; absent otherwise (a project opened
-     * from a file, a network source, a generated graph).
+     * from a file, a network source, a generated graph). The reader's own work restored by
+     * autosave keeps it: autosave keeps what each such load was read from beside the work.
      * @since 3.30.0
      */
     readonly reloadable?: true;
@@ -3594,7 +3810,17 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly named?: number;
     /**
-     * Its rows the build left out, by reason. Present only under the source-steps experiment.
+     * How many of `counts.nodes` no source's rows hold: nodes it supplied only as an edge end,
+     * such as the node a join adds for a row naming one no file holds (`unmatched: "add"`).
+     * `counts.nodes` minus this is how many it supplied by its rows. Present only under the
+     * source-steps experiment.
+     * @experimental source-steps
+     */
+    readonly endNodes?: number;
+    /**
+     * Its rows the build left out, by reason. `"left-out:repeated-key"` counts node rows whose key
+     * an earlier row of the source gave: the node keeps the first row's values. Present only under
+     * the source-steps experiment.
      * @experimental source-steps
      */
     readonly rowsLeftOut?: Readonly<
@@ -3604,7 +3830,8 @@ export interface LoadedSource extends DataSourceDescriptor {
                 | "left-out:empty-end"
                 | "left-out:unmatched"
                 | "left-out:fan-out"
-                | "left-out:no-step",
+                | "left-out:no-step"
+                | "left-out:repeated-key",
                 number
             >
         >
@@ -3614,6 +3841,13 @@ export interface LoadedSource extends DataSourceDescriptor {
      * @experimental source-steps
      */
     readonly issues?: readonly SourceSpaceOverlap[];
+    /**
+     * For a staged source: the committed source it is named like (the same `name`), which a
+     * replace of that source would read it as. Absent when none is, and for a source that is not
+     * staged. Present only under the source-steps experiment.
+     * @experimental source-steps
+     */
+    readonly sameName?: SourceKey;
 }
 
 /**
@@ -4181,10 +4415,20 @@ export interface ImportOptions {
     /**
      * `"recommended"` also chooses a layout for what was loaded, from its shape and its
      * coordinates, in the same step; `"placed"` (since 3.40.0) draws it where its data placed it
-     * (the `fixed` layout) when every node arrived with a position, and otherwise leaves the
-     * layout as it is; `"keep"` (the default) leaves the layout as it is.
+     * (the `fixed` layout) when every node arrived with a position, else with the layout the data
+     * asks for (a DOT file's Graphviz program, when it can run; with `styles: "file"`, the force
+     * layout keeping the gap the file's program keeps between nodes, as an OGDF file's), and
+     * otherwise leaves the layout as it is; `"keep"` (the default) leaves the layout as it is.
      */
     readonly layout?: "recommended" | "placed" | "keep";
+    /**
+     * `"data"` also pins, in the same step, every node the file marks fixed -- a Graphviz node
+     * written `pos="x,y!"` or `pin=true`, a Cytoscape.js node with `"locked": true`, any column
+     * graph-io gives the `fixed` role, a sample dataset's `fixed` column -- so a layout keeps those
+     * nodes where the file put them and lays out the rest. `"keep"` (the default) pins nothing. Undoing the load undoes the pins.
+     * @since 3.40.0
+     */
+    readonly pins?: "data" | "keep";
     /**
      * `"step"` (the default) records the load as one undoable step. `"start"` makes the loaded
      * graph where the history starts, as opening a new project does: the load is never undone or
@@ -4237,6 +4481,16 @@ export interface ImportOptions {
      * @experimental source-steps
      */
     readonly overlap?: "separate" | "merge";
+}
+
+/**
+ * How `data.stage` and a draft's `stage` read a source: an import's choices, and how to guess the
+ * key and edge ends they leave out.
+ * @experimental source-steps
+ */
+export interface StageOptions extends ImportOptions {
+    /** `"values"` also reads the values when no header names the roles; `"names"` (the default) reads the headers only. */
+    readonly guess?: "names" | "values";
 }
 
 /**
@@ -4296,6 +4550,8 @@ export interface SourceStepCounts {
     readonly newNodes: number;
     /** Edges the step made. */
     readonly newEdges: number;
+    /** For a Connect with `existing: "merge"`: edges earlier steps made that its rows folded into. */
+    readonly mergedEdges: number;
     /** Rows whose key found the element they write to. */
     readonly matched: number;
     /** Rows whose key found no element. */
@@ -4308,27 +4564,41 @@ export interface SourceStepCounts {
     readonly valuesDiffer: Readonly<Record<string, number>>;
     /** Cells a numeric conflict rule (min, max, mean) met that are not numbers, by column. */
     readonly ruleType: Readonly<Record<string, number>>;
-    /** For `join.merge`: nodes folded into the node they matched. */
+    /** For `join.merge`: nodes, or edge rows, folded into the node they matched. */
     readonly merged: number;
     /** Elements this step gave a type other than the one an earlier step gave them. */
     readonly typeDiffers: number;
     /** For `join.merge`: nodes of the space merged into that no row reached. */
     readonly untouched: number;
+    /**
+     * For `join.merge`: source 2's nodes the step leaves in the graph as nodes of their own (the
+     * new nodes the merge brings): those that met no node 1, or more than one, or the nodes its edge
+     * rows naming no node 1 made. 0 under `unmatchedFrom: "drop"`, which leaves the unmatched out.
+     */
+    readonly keptNew: number;
     /** For `join.merge`: how many nodes each merged node was made from, largest first. */
     readonly groups: readonly number[];
     /** Edges whose two ends are one node. */
     readonly selfLoops: number;
+    /** For `draft.link`: pairs of nodes sharing fewer values than `minShared`, so not linked. */
+    readonly pairsBelowMin: number;
     /** Rows left out because their key cell is empty (`W_KEY_EMPTY`). */
     readonly emptyKey: number;
     /** Rows kept apart because their key repeats and nothing settles one row for it. */
     readonly repeatedKept: number;
-    /** Key values many rows share (`W_VALUE_HUB`). */
+    /**
+     * Key values many rows share (`W_VALUE_HUB`); for `draft.link`, the values more nodes hold than
+     * `maxShared`, which link nothing.
+     */
     readonly hub: readonly SourceHubValue[];
     /** Repeated keys within the source whose rows hold different values, by column. */
     readonly rowsDifferIn: Readonly<Record<string, number>>;
     /** End pairs the step joined with an edge when an earlier edge already joined them. */
     readonly parallelPairs: number;
-    /** Edge ends that found a node already built, by the id space they look in. */
+    /**
+     * Edge ends that found a node already built, by the id space they look in. For `join.add`, its
+     * node rows whose key found a node an earlier step built count here too.
+     */
     readonly endsMeet: Readonly<Record<SourceSpaceName, number>>;
     /** Edge ends that found no node, so made one or left the row out, by id space. */
     readonly endsMissing: Readonly<Record<SourceSpaceName, number>>;
@@ -4699,6 +4969,113 @@ export interface SourceDraftPreview {
      * @returns How many cells the filter keeps, and the page.
      */
     cells(query: SourceDraftCellsQuery): SourceDraftCells;
+    /**
+     * How many elements of the side drawn now the draft marks: nodes and edges the commit adds
+     * (`new`), nodes it merges another into (`merged`), and nodes of a space a step joins into that
+     * no row of the step reached (`untouched`, each counted once and never also merged or new).
+     * Experimental: may change or be removed in a minor release.
+     * @beta
+     */
+    readonly marks: SourceDraftMarkCounts;
+    /**
+     * How many elements some steps make, each counted once however many of the steps reach it: the
+     * nodes and edges they add, those they fold rows into, and the nodes they take out. What a join
+     * written as several steps, with the staged sources it adds for itself, makes as a whole. Added
+     * counts only what the commit adds, as `marks` does: an element the graph holds already, a
+     * committed join's own included, is not new.
+     * Experimental: may change or be removed in a minor release.
+     * @param steps - The steps' places, as `draft.steps()` lists them; a place the draft does not
+     *   hold makes nothing.
+     * @returns The counts.
+     * @beta
+     */
+    made(steps: readonly number[]): SourceDraftMadeCounts;
+    /**
+     * The session ids of draft elements, on the side drawn now: what `element.zoomToNodes` frames
+     * and `selection` selects. An element not drawn on that side is left out.
+     * @param query - A step's count, as `elements` takes it, or element references.
+     * @returns The node ids and edge ids.
+     * @beta
+     */
+    ids(query: SourceDraftElementsQuery | { readonly refs: readonly SourceElementRef[] }): SourceDraftIds;
+}
+
+/**
+ * How many elements a draft marks, as `preview.marks` counts them.
+ * @experimental source-steps
+ */
+export interface SourceDraftMarkCounts {
+    /** Nodes the commit merges another node, or an edge row, into. */
+    readonly merged: number;
+    /** Nodes and edges the commit adds. */
+    readonly new: number;
+    /** Nodes of a space a step joins into that no row of the step reached. */
+    readonly untouched: number;
+    /**
+     * The node counts alone: merged, added, and untouched (`untouched` counts merge steps only;
+     * a Connect step leaves the nodes it does not reach as they are, and is not counted here).
+     */
+    readonly nodes: {
+        /** Nodes the commit merges another node, or an edge row, into. */
+        readonly merged: number;
+        /** Nodes the commit adds. */
+        readonly new: number;
+        /** Nodes of a space a merge step joins into that no row of the step reached. */
+        readonly untouched: number;
+        /** Nodes the commit takes out. */
+        readonly removed: number;
+        /** Nodes the commit gives other values, merging none into them; absent for none. */
+        readonly changed?: number;
+    };
+    /** The edge counts alone. */
+    readonly edges: {
+        /** Edges the commit folds a row into. */
+        readonly merged: number;
+        /** Edges the commit adds. */
+        readonly new: number;
+        /** Edges the commit takes out. */
+        readonly removed: number;
+        /** Edges the commit gives other values; absent for none. */
+        readonly changed?: number;
+    };
+}
+
+/**
+ * How many elements some steps of a draft make, as `preview.made` counts them.
+ * @experimental source-steps
+ */
+export interface SourceDraftMadeCounts {
+    /** The nodes. */
+    readonly nodes: {
+        /** Nodes the steps add. */
+        readonly new: number;
+        /** Nodes the steps merge a row or a node into. */
+        readonly merged: number;
+        /**
+         * Nodes the graph holds that the steps take out (a row nothing links under `unlinked: "remove"`,
+         * a node a merge leaves out under `unmatchedFrom: "drop"`), as `marks.nodes.removed` counts them.
+         * @since 3.40.0
+         */
+        readonly removed: number;
+    };
+    /** The edges. */
+    readonly edges: {
+        /** Edges the steps add. */
+        readonly new: number;
+        /** Edges the steps fold a row into. */
+        readonly merged: number;
+    };
+}
+
+/**
+ * The session ids of some draft elements, as `preview.ids` returns them.
+ * @experimental source-steps
+ */
+export interface SourceDraftIds {
+    /** The nodes. */
+    readonly nodes: readonly NodeId[];
+    /** The edges. */
+    readonly edges: readonly EdgeId[];
 }
 
 /**
@@ -4706,7 +5083,7 @@ export interface SourceDraftPreview {
  * or kept by name.
  * @experimental source-steps
  */
-export type SourceDraftBucket = keyof SourceStepCountsChange;
+export type SourceDraftBucket = keyof SourceStepCountsChange | "hub";
 
 /**
  * Which things `preview.elements` lists.
@@ -4752,6 +5129,13 @@ export interface SourceDraftRow {
     readonly name: string | null;
     /** The element it reached in the draft; null when the draft holds none. */
     readonly element: SourceElementRef | null;
+    /** For an edge, or a pair of nodes: its two ends; null for anything else. */
+    readonly ends: {
+        /** The node it starts at. */
+        readonly source: { readonly space: SourceSpaceName; readonly key: string };
+        /** The node it ends at. */
+        readonly target: { readonly space: SourceSpaceName; readonly key: string };
+    } | null;
     /** That element's values in the committed graph; null when the committed graph holds none. */
     readonly held: Readonly<Record<string, SourceValue>> | null;
     /** The row as read; null for a count of elements or keys. */
@@ -4822,8 +5206,14 @@ export interface SourceDraftCells {
 export interface SourcePickAllOptions {
     /** The column. */
     readonly column: string;
-    /** The source whose value to take. */
-    readonly source: SourceKey;
+    /** The source whose value to take. Give this or `otherThan`. */
+    readonly source?: SourceKey;
+    /**
+     * Instead of `source`: in each cell, take the value of the first source other than this one, in
+     * {@link SourceConflict.values} order. Passing a merge's incoming source takes the value held
+     * before it, whichever source holds it in each cell.
+     */
+    readonly otherThan?: SourceKey;
     /** `"open"` (default): cells no reader decision settles; `"decided"`; `"all"`. */
     readonly only?: "all" | "open" | "decided";
     /** Only cells this step counts under its Values differ (see {@link SourceConflict.steps}). */
@@ -4861,6 +5251,11 @@ export interface SourceStepRow {
     readonly op: SourceStepOp;
     /** The source it reads. */
     readonly source: SourceKey;
+    /**
+     * For a `join.add`: a join made it because it needed the source's nodes, so it goes with the last
+     * join that does; absent for a source added on its own.
+     */
+    readonly joined?: true;
     /** The columns it reads its keys, ends and roles from. */
     readonly reads: readonly Path[];
     /** The id spaces it writes nodes in. */
@@ -4877,6 +5272,112 @@ export interface SourceStepRow {
     readonly buckets: SourceStepCounts | null;
     /** One `W_VALUES_DIFFER` per column whose values from different sources differ at this step. */
     readonly valuesDiffer: readonly SourceValuesDiffer[];
+    /**
+     * The rows it leaves out (its excluded list): the column `draft.exclude` reads and the keys
+     * listed, which `draft.include` takes off; null when it leaves none out.
+     */
+    readonly except: SourceRowFilter | null;
+    /**
+     * For a step a join act made (`draft.merge` or `draft.connect`): that act's
+     * fields and choices, read back so an application can show the step as it was made and make it
+     * again with a field or the act changed (`draft.removeStep`, then the new act, in one draft).
+     * Null for any other step. Its Values differ rules are in `valuesDiffer`, its excluded keys in
+     * `except`.
+     */
+    readonly act: SourceStepAct | null;
+    /**
+     * For a step `draft.link` made: its options, read back, so `draft.replaceStep` can make it again
+     * with one changed. Null for any other step.
+     */
+    readonly link: SourceLinkOptions | null;
+    /** For a step `draft.link` made: the space of the nodes it links. Null for any other step. */
+    readonly holders: SourceSpaceName | null;
+    /**
+     * For a step `extract` made: its options, read back, so `draft.replaceStep` can make it again for
+     * its `source` with one changed. Null for any other step.
+     */
+    readonly extract: SourceExtractOptions | null;
+    /**
+     * The join it was written as, when its act was given one ({@link SourceJoinTag}): the steps one
+     * join wrote carry the same. Absent for any other step.
+     */
+    readonly join?: SourceJoinTag;
+}
+
+/**
+ * A join step read back as the act that makes it (see {@link SourceStepRow.act}).
+ * @example
+ * ```ts
+ * const merge = session.data.steps().find((s) => s.act?.act === "merge");
+ * merge?.act?.from; // { source: "hr", field: "badge" }
+ * merge?.act?.into; // { space: "person" }
+ * ```
+ * @experimental source-steps
+ */
+export interface SourceStepAct {
+    /** `"connect"` for Make an edge, `"merge"` for Merge 2 into 1. */
+    readonly act: "connect" | "merge";
+    /** Field 2: the source the step reads and the column it matches on. */
+    readonly from: SourceField;
+    /**
+     * Node 1: the space it lives in, with the source and column a value translates through, or the
+     * column its nodes carry, when the step matches on a column that is not node 1's key. `connect`
+     * and `merge` take it as it is.
+     */
+    readonly into: SourceJoinInto & {
+        /** The id space node 1 lives in. */
+        readonly space: SourceSpaceName;
+    };
+    /** Make an edge: which way the edges run, as `connect` takes it. */
+    readonly direction?: "into-from" | "from-into";
+    /** Make an edge: the type its edges carry, when one was given. */
+    readonly edgeType?: SourceTypeName;
+    /** Values that differ only in case match. */
+    readonly ignoreCase: boolean;
+    /** Values that differ only in spaces match. */
+    readonly ignoreSpaces: boolean;
+    /**
+     * Several rows naming one key, as `merge` and `connect` take it: which row wins (`"first"`,
+     * `"last"`, `"both"` for an edge step) or, for a merge whose `aggregate` has a rule for every
+     * column (`"*"`, other than `"first"` or `"last"`), that rule, whatever columns have their own;
+     * null when neither was set.
+     */
+    readonly repeated: JoinReduce | "both" | null;
+    /** The columns reduced over a repeated key's rows; null for none. */
+    readonly aggregate: Readonly<Record<string, JoinReduce>> | null;
+    /** Merge: what becomes of source 2's rows that meet no node 1. */
+    readonly unmatchedFrom?: "keep" | "drop";
+    /** Make an edge: what becomes of a row whose field names no node, as `connect` takes it. */
+    readonly unmatched?: "skip" | "add";
+    /** Make an edge: one edge per pair of ends, as `connect` takes it. */
+    readonly perPair?: boolean;
+    /** Make an edge with each row an edge between two named nodes: the other end, as `connect` takes it. */
+    readonly to?: {
+        /** The column naming it. */
+        readonly field: string;
+        /** The space its nodes live in, with the column of theirs the rows name them by when not their key. */
+        readonly into: {
+            /** The space. */
+            readonly space: SourceSpaceName;
+            /** The column; absent for their key. */
+            readonly field?: string;
+        };
+        /** True when each row stays a node between the two ends; absent when it makes none. */
+        readonly keepRow?: boolean;
+        /** `"add"` when a value naming no node at this end makes one; absent when `unmatched` decides. */
+        readonly unmatched?: "add";
+        /** The type this end's new nodes are declared with, when one was given. */
+        readonly type?: SourceTypeName;
+    };
+    /** Make an edge: `"merge"` when a row folds into an edge already joining its ends; absent for `"add"`. */
+    readonly existing?: "add" | "merge";
+    /** `"each"` when a row naming several nodes joins every one of them; absent for `"skip"`. */
+    readonly fanOut?: "skip" | "each";
+    /**
+     * Make an edge: `"drop"` when a row no edge reaches makes no node, `"remove"` when the node it
+     * already was goes too; absent for `"keep"`.
+     */
+    readonly unlinked?: SourceConnectOptions["unlinked"];
 }
 
 /**
@@ -4898,6 +5399,12 @@ export interface SourceValuesDiffer {
         readonly rule: SourceClashRule;
         /** How many of those cells a reader decision (a pick or an edit) settles. */
         readonly decided: number;
+        /**
+         * The rules the column takes: every rule but `min`, `max` and `mean` always; `min` and
+         * `max` when every value that meets is a number or every one a date, `mean` when every one
+         * is a number. `draft.editStep` refuses any other with `E_CLASH_RULE_TYPE`.
+         */
+        readonly rules: readonly SourceClashRule[];
     };
 }
 
@@ -4912,6 +5419,38 @@ export interface SourceSpaceRow {
     readonly nodes: number;
     /** The sources whose rows built or named its nodes. */
     readonly sources: readonly SourceKey[];
+    /**
+     * For a source's own space, the one its rows are keyed in when no space is named: that source.
+     * Absent for a space a consumer named.
+     */
+    readonly ownedBy?: SourceKey;
+}
+
+/**
+ * An id space as `SourceDraft.spaces()` lists it.
+ * @experimental source-steps
+ */
+export interface SourceDraftSpaceRow extends SourceSpaceRow {
+    /** The source, staged before the draft opened, that a step of the draft adds into this space; null for none. */
+    readonly staged: SourceKey | null;
+    /**
+     * The sources whose own rows are nodes of the space: those added into it, and those merged into
+     * its nodes. `sources` also lists the ones whose rows only name its nodes.
+     */
+    readonly rowsOf: readonly SourceKey[];
+}
+
+/**
+ * A column the nodes of one id space carry, as `SourceDraft.columns()` lists it.
+ * @experimental source-steps
+ */
+export interface SourceDraftColumn {
+    /** The column's name: what `into.field` takes with the space. */
+    readonly name: string;
+    /** What most of its filled cells read as; `"list"` when any node holds a list of values. */
+    readonly kind: SourceProfileKind | "list";
+    /** How many nodes of the space fill it. */
+    readonly filled: number;
 }
 
 /**
@@ -5059,7 +5598,8 @@ export interface SourceField {
 
 /**
  * The nodes a merge or Make an edge joins onto ("node 1"): a source's nodes by its key, or by
- * another field of it (translated through its rows); or every node of an id space. For a source
+ * another field of it (translated through its rows); or every node of an id space, by its key or by
+ * a column the nodes carry. A list cell matches by each of its values. For a source
  * that holds only edges, `space` names which end's nodes `field` belongs to.
  * @experimental source-steps
  */
@@ -5077,8 +5617,12 @@ export type SourceJoinInto =
           readonly space: SourceSpaceName;
           /** Never set: the space names the nodes. */
           readonly source?: undefined;
-          /** Never set: the space names the nodes. */
-          readonly field?: undefined;
+          /**
+           * A column the space's nodes carry as the steps before this one build them, such as one an
+           * earlier merge brought (`draft.columns` lists them); each value of a list matches. Absent,
+           * the nodes' key.
+           */
+          readonly field?: string;
       };
 
 /**
@@ -5094,6 +5638,19 @@ export interface SourceMatchPair {
 }
 
 /**
+ * One join `draft.suggestMatches` proposes.
+ * @experimental source-steps
+ */
+export interface SourceMatchSuggestion {
+    /** Merge the source's rows into the nodes they match, or connect them by edges. */
+    readonly result: "merge" | "connect";
+    /** The fields to match. */
+    readonly matches: readonly SourceMatchPair[];
+    /** Whether most of the field's values meet. */
+    readonly confident: boolean;
+}
+
+/**
  * How the keys of `data.matchCounts` compare. Both default to false.
  * @experimental source-steps
  */
@@ -5102,6 +5659,11 @@ export interface SourceMatchOptions {
     readonly ignoreCase?: boolean;
     /** Compare keys ignoring spaces. */
     readonly ignoreSpaces?: boolean;
+    /**
+     * Count against the graph as the steps before this place build it, so a step's own match is
+     * counted without its own result (such as the nodes its merge kept); absent counts every step.
+     */
+    readonly before?: number;
 }
 
 /**
@@ -5121,7 +5683,10 @@ export interface SourceMatchCounts {
     readonly repeated1: number;
     /** Keys side 2 holds more than once. */
     readonly repeated2: number;
-    /** Rows of side 2 whose key reaches more than one node 1: they name several nodes, so merge nothing. */
+    /**
+     * Rows of side 2 whose key reaches more than one node 1: they name several nodes, so they join
+     * nothing unless the act says `fanOut: "each"`.
+     */
     readonly fanOut: number;
     /** Rows of side 2 that match nothing as text but would as numbers, such as `"007"` against `7`. */
     readonly textVersusNumber: number;
@@ -5129,6 +5694,280 @@ export interface SourceMatchCounts {
     readonly moreWithIgnoreCase: number | null;
     /** How many more keys would match with `ignoreSpaces` on; null while it is on. */
     readonly moreWithIgnoreSpaces: number | null;
+    /** Rows of side 2, the ones holding no value included. */
+    readonly rows: number;
+    /** Rows of side 2 with a value side 1 holds. */
+    readonly matchedRows: number;
+    /** Rows of side 2 holding no value. */
+    readonly emptyRows: number;
+    /** How many more rows would match with `ignoreCase` on; null while it is on. */
+    readonly moreRowsWithIgnoreCase: number | null;
+    /** How many more rows would match with `ignoreSpaces` on; null while it is on. */
+    readonly moreRowsWithIgnoreSpaces: number | null;
+    /** How many more rows would match with both on; null while either is. */
+    readonly moreRowsWithBoth: number | null;
+    /** Nodes of side 1 a row of side 2 names. */
+    readonly matchedNodes: number;
+    /** How many more of those nodes would match with `ignoreCase` on; null while it is on. */
+    readonly moreNodesWithIgnoreCase: number | null;
+    /** How many more of those nodes would match with `ignoreSpaces` on; null while it is on. */
+    readonly moreNodesWithIgnoreSpaces: number | null;
+    /** How many more of those nodes would match with both on; null while either is. */
+    readonly moreNodesWithBoth: number | null;
+}
+
+/**
+ * One side of a join: a source, or every node of an id space.
+ * @experimental source-steps
+ */
+export type SourceJoinSide =
+    | {
+          /** The source. */
+          readonly source: SourceKey;
+          /** Never set: the source names the side. */
+          readonly space?: undefined;
+      }
+    | {
+          /** The id space. */
+          readonly space: SourceSpaceName;
+          /** Never set: the space names the side. */
+          readonly source?: undefined;
+      };
+
+/**
+ * A field of one side of a join.
+ * @experimental source-steps
+ */
+export type SourceJoinField =
+    | {
+          /** The source. */
+          readonly source: SourceKey;
+          /** Never set: the source names the side. */
+          readonly space?: undefined;
+          /** The field, as `draft.sideFields` lists it; absent, the source's key. */
+          readonly field?: string;
+      }
+    | {
+          /** The id space. */
+          readonly space: SourceSpaceName;
+          /** Never set: the space names the side. */
+          readonly source?: undefined;
+          /** The field, as `draft.sideFields` lists it; absent, the nodes' key. */
+          readonly field?: string;
+      };
+
+/**
+ * One match of a join, its fields in the order picked: two fields of two sides or of one, a field
+ * with itself (nodes sharing a value), or a field whose values become new nodes.
+ * @experimental source-steps
+ */
+export interface SourceJoinMatch {
+    /** One field. */
+    readonly a: SourceJoinField;
+    /** The field it is matched with, or new nodes. */
+    readonly b:
+        | SourceJoinField
+        | {
+              /** Each value of `a` becomes a node. */
+              readonly new: true;
+          };
+}
+
+/**
+ * The join a step was written as, which `draft.steps()` reads back: the steps one join wrote carry
+ * the same `id`, and `matches` are that join's matches in the order they were given, which no step
+ * holds on its own. An application passes it on every act of one join (on `draft.merge`,
+ * `draft.connect`, `draft.link`, `draft.extract` or `draft.replaceStep`); a project file keeps it.
+ *
+ * ```ts
+ * const join = { id: crypto.randomUUID(), matches };
+ * draft.merge({ from: { source: ids, field: "account_id" }, into: { source: accounts }, join });
+ * draft.merge({ from: { source: watch, field: "value" }, into: { source: ids, field: "phone" }, join });
+ * // after a save and reopen, the steps whose `join?.id` is the same are still one join
+ * const steps = draft.steps().filter((step) => step.join?.id === join.id);
+ * ```
+ * @experimental source-steps
+ */
+export interface SourceJoinTag {
+    /** The join's id, chosen by whoever writes it; the steps one join wrote share it. */
+    readonly id: string;
+    /** The join's matches, in the order given. */
+    readonly matches: readonly SourceJoinMatch[];
+    /**
+     * The consumer's name for the join, as `UnionBranch.name` is. It is kept on every step the join
+     * wrote and saved with them (`draft.renameJoin` sets it later); absent, the consumer names the
+     * join itself.
+     */
+    readonly name?: string;
+}
+
+/**
+ * What every join act takes besides its own options.
+ * @experimental source-steps
+ */
+export interface SourceJoinPart {
+    /** The join the step is one of, read back on `SourceStepRow.join`; absent, a join of its own. */
+    readonly join?: SourceJoinTag;
+}
+
+/**
+ * One field of a side of a join, as `draft.sideFields` lists it, with the facts of its values. A
+ * list's values count apart.
+ * @experimental source-steps
+ */
+export interface SourceSideField extends SourceColumnProfile {
+    /** Its name: what `SourceJoinField.field` takes. */
+    readonly name: string;
+    /**
+     * The source an earlier join brought it from; null for a field of the side's own. Such a field is
+     * on the nodes only, so a join can name nodes by it but never read it as rows.
+     */
+    readonly from: SourceKey | null;
+    /** Whether it is the side's key. */
+    readonly key: boolean;
+}
+
+/**
+ * Which rows `draft.joinRows` lists.
+ * @experimental source-steps
+ */
+export interface SourceJoinRowsOptions {
+    /** One side. */
+    readonly a: SourceJoinSide;
+    /** The other; absent, only side `a` is read. */
+    readonly b?: SourceJoinSide;
+    /** The fields that line the rows up, of `a` and of `b`; absent, row n of one is beside row n of the other. */
+    readonly match?: SourceJoinMatch;
+    /** Compare values ignoring case. */
+    readonly ignoreCase?: boolean;
+    /** Compare values ignoring spaces. */
+    readonly ignoreSpaces?: boolean;
+    /** Read the sides as the steps before this place left them, without what its join added for itself. */
+    readonly before?: number;
+    /** With a match: only the lines of values both sides hold, or of rows only one side holds. */
+    readonly only?: "matched" | "a" | "b";
+    /** How many lines to skip; default 0. */
+    readonly offset?: number;
+    /** How many lines to return at most; absent returns the rest. */
+    readonly limit?: number;
+}
+
+/**
+ * One line of `draft.joinRows`: the row of each side.
+ * @experimental source-steps
+ */
+export interface SourceJoinRow {
+    /** Side `a`'s row, by field name; null where it has none. */
+    readonly a: Readonly<Record<string, SourceValue>> | null;
+    /** Side `b`'s row; null where it has none. */
+    readonly b: Readonly<Record<string, SourceValue>> | null;
+    /** The side whose row is a copy of the line above's: the other side has more rows of the value. */
+    readonly repeat?: "a" | "b";
+}
+
+/**
+ * A page of the rows of two sides lined up.
+ * @experimental source-steps
+ */
+export interface SourceJoinRows {
+    /** How many lines there are in all. */
+    readonly total: number;
+    /** The page: matched values in side a's order, then rows only side a holds, then side b's. */
+    readonly rows: readonly SourceJoinRow[];
+    /** The side a join of the match would read as rows, which `counts` is of; null without a match, or when neither can be. */
+    readonly rowsOf: "a" | "b" | null;
+    /** The match's counts, side 2 being `rowsOf`; null when it is. */
+    readonly counts: SourceMatchCounts | null;
+}
+
+/**
+ * What a join makes of its matches. OPEN UNION: codes may be added. `"fields"`: the rows' columns on
+ * the nodes they name; `"fold"`: the rows' own nodes folded into them; `"link"`: each row's node
+ * linked to the node it names; `"edge"`: each row an edge between the two nodes it names;
+ * `"middle"`: each row a node linked to both; `"shared"`: edges between nodes sharing a value;
+ * `"shared-nodes"`: a node per shared value; `"new-nodes"`: a node per value of a column.
+ * @experimental source-steps
+ */
+export type SourceJoinOutcomeCode =
+    "fields" | "fold" | "link" | "edge" | "middle" | "shared" | "shared-nodes" | "new-nodes";
+
+/**
+ * An option an outcome's act takes, by its name in that act's options. OPEN UNION.
+ * @experimental source-steps
+ */
+export type SourceJoinOption =
+    | Exclude<keyof SourceMergeOptions, "from" | "into" | "except" | "ignoreCase" | "ignoreSpaces">
+    | Exclude<keyof SourceConnectOptions, "from" | "into" | "to" | "ignoreCase" | "ignoreSpaces">
+    | Extract<keyof SourceLinkOptions, "maxShared" | "minShared" | "type">
+    | Extract<keyof SourceExtractOptions, "split" | "columns">;
+
+/**
+ * One thing a join's matches can make.
+ * @experimental source-steps
+ */
+export interface SourceJoinOutcome {
+    /** What it makes. */
+    readonly code: SourceJoinOutcomeCode;
+    /**
+     * The acts that make it, in order: one, or two merges where a step matches one way only. Give each
+     * to its draft verb (or the one act to `draft.replaceStep`), with the options the reader chose.
+     */
+    readonly acts: readonly SourceJoinAct[];
+    /** Whose rows the acts read: one side, or two where the fields of two sources join a third. */
+    readonly rows: readonly SourceJoinSide[];
+    /** Where they land: the nodes that take the fields, or the nodes at each end of the edges. */
+    readonly onto: readonly SourceJoinSide[];
+    /**
+     * The fields that tell it from another of its code: the two ends' columns of an edge between one
+     * kind of nodes, the columns sharing a value, the column making nodes, or the fields matched by
+     * one or the other.
+     */
+    readonly fields: readonly string[];
+    /** The places of the matches it uses: every one, or one of a set no one join reads. */
+    readonly uses: readonly number[];
+    /**
+     * For each of `uses`, in its order: how many of the rows match, read the way the acts read them; 0
+     * when none does. Null for a field matched with itself or with new nodes, which have no other side.
+     */
+    readonly matched: readonly (number | null)[];
+    /** Whether the rows are nodes of their own already, before this join. */
+    readonly ownNodes: boolean;
+    /** For `"edge"`: how many edges already join the nodes its rows name, either way round. */
+    readonly edgesBetween: number;
+    /** The options its act takes. */
+    readonly takes: readonly SourceJoinOption[];
+    /** Set on the outcome the step asked about makes now. */
+    readonly current?: true;
+}
+
+/**
+ * The matches `draft.joinOutcomes` reads.
+ * @experimental source-steps
+ */
+export interface SourceJoinOutcomesOptions {
+    /** The matches; absent with `step`, the step's own. */
+    readonly matches?: readonly SourceJoinMatch[];
+    /** Compare values ignoring case; absent with `step`, as the step does. */
+    readonly ignoreCase?: boolean;
+    /** Compare values ignoring spaces; absent with `step`, as the step does. */
+    readonly ignoreSpaces?: boolean;
+    /** The step the matches are of: they are read as it found them, and its outcome is `current`. */
+    readonly step?: number;
+}
+
+/**
+ * What a join's matches can make.
+ * @experimental source-steps
+ */
+export interface SourceJoinOutcomes {
+    /** The matches read: the ones given, or the step's. */
+    readonly matches: readonly SourceJoinMatch[];
+    /**
+     * Every outcome the matches can make, in an order the comparison choices never change, each with
+     * how many rows it matches (`matched`), 0 included. With a step and its own matches, its outcome
+     * is always among them, so a join whose matches an earlier removal took away still reads.
+     */
+    readonly outcomes: readonly SourceJoinOutcome[];
 }
 
 /**
@@ -5177,6 +6016,30 @@ export interface SourceRowFilter {
     readonly column: string;
     /** The values; a row whose cell is one of them is named. */
     readonly values: readonly SourceCellValue[];
+    /** Rows named by two columns' values together; absent for none. */
+    readonly cells?: SourceRowCells;
+}
+
+/**
+ * Rows named by the value of a {@link SourceRowFilter}'s column and of a second column together.
+ * @experimental source-steps
+ */
+export interface SourceRowCells {
+    /** The second column. */
+    readonly column: string;
+    /** The pairs of values; a row holding both of one is named. */
+    readonly pairs: readonly SourceRowCell[];
+}
+
+/**
+ * One pair of values naming a row: see {@link SourceRowCells}.
+ * @experimental source-steps
+ */
+export interface SourceRowCell {
+    /** The value of the filter's own column. */
+    readonly value: SourceCellValue;
+    /** The value of the second column. */
+    readonly with: SourceCellValue;
 }
 
 /**
@@ -5207,34 +6070,55 @@ export interface SourceElementsFilter {
 }
 
 /**
- * `data.merge`: fold each node of a source into the node its field names.
+ * `data.merge`: fold each node of a source into the node its field names. A source read as edges has
+ * no node of its own: each of its rows folds its columns into the node its field names.
  * @experimental source-steps
  */
-export interface SourceMergeOptions {
+export interface SourceMergeOptions extends SourceJoinPart {
     /** The source whose nodes fold in, and the field naming the node each folds into. */
     readonly from: SourceField;
     /** The nodes they fold into. */
     readonly into: SourceJoinInto;
-    /** A node of `from` that names no node: `"keep"` (default) keeps it, `"drop"` leaves it out. */
+    /**
+     * A node of `from` that names no node: `"keep"` (default) keeps it, `"drop"` leaves it out. Of a
+     * source read as edges, the value the row names becomes the kept node.
+     */
     readonly unmatchedFrom?: "keep" | "drop";
     /** How a cell both sides fill is settled, for every column or per column (`"*"` for the rest). */
     readonly clash?: SourceClashRule | Readonly<Record<string, SourceClashRule>>;
-    /** Two rows naming one node: `"first"` (default) or `"last"` wins. */
-    readonly repeated?: "first" | "last";
-    /** Rows that stay their own nodes. */
+    /**
+     * Several rows naming one node: `"first"` (default) or `"last"` row wins; any other reduction
+     * (`"list"`, `"count"`, `"sum"`, ...) reduces every column but the one matched on over those
+     * rows, the same as `aggregate: { "*": rule }`. `steps()` reads it back in this one spelling
+     * ({@link SourceStepAct.repeated}), so an application passes back what it read.
+     */
+    readonly repeated?: JoinReduce;
+    /**
+     * Per column, how the rows naming one node reduce into one value, as `draft.editStep` takes it;
+     * `"*"` sets every column but the one matched on, such as `{ "*": "list" }`. A column it names
+     * wins over a reduction given as `repeated`.
+     */
+    readonly aggregate?: Readonly<Record<string, JoinReduce>>;
+    /** Rows that stay their own nodes; of a source read as edges, rows left out. */
     readonly except?: SourceRowFilter;
     /** Match keys ignoring case. */
     readonly ignoreCase?: boolean;
     /** Match keys ignoring spaces. */
     readonly ignoreSpaces?: boolean;
+    /**
+     * A row whose value names several nodes, such as a phone several accounts hold: `"skip"`
+     * (default) folds it into none of them, `"each"` folds its columns into every one; its edges
+     * and its key go to the first. Under `unmatchedFrom: "drop"` a skipped row makes no node.
+     */
+    readonly fanOut?: "skip" | "each";
 }
 
 /**
- * `data.connect` (Make an edge): each node row of a source becomes an edge between its node and
- * the node its field names.
+ * `data.connect` (Make an edge): each row of a source becomes an edge between its node and the node
+ * its field names. A row of a source read as edges becomes the node itself, keyed by its content.
  * @experimental source-steps
  */
-export interface SourceConnectOptions {
+export interface SourceConnectOptions extends SourceJoinPart {
     /** The source whose rows become edges, and the field naming the node at the other end. */
     readonly from: SourceField;
     /** The nodes the field names. */
@@ -5245,25 +6129,151 @@ export interface SourceConnectOptions {
     readonly edgeType?: SourceTypeName;
     /** Match keys ignoring case. */
     readonly ignoreCase?: boolean;
+    /** Match keys ignoring spaces, so `" B1"` meets `B1`. */
+    readonly ignoreSpaces?: boolean;
+    /** One edge per pair of ends, however many rows name the pair; default false, one per row. */
+    readonly perPair?: boolean;
+    /**
+     * A row whose field names no node: `"skip"` (default) makes no edge, `"add"` makes the node it
+     * names and the edge to it.
+     */
+    readonly unmatched?: "skip" | "add";
+    /**
+     * The other end. Given, each row becomes an edge between the node `from.field` names and the
+     * node `to.field` names, and the row makes no node of its own:
+     *
+     * ```ts
+     * draft.connect({
+     *     from: { source: entries, field: "person_id" },
+     *     into: { space: "person" },
+     *     to: { field: "building_id", into: { source: buildings } },
+     * });
+     * ```
+     *
+     * `to.into` names its nodes by their key or by a column of theirs; a staged source it names is
+     * added first.
+     */
+    readonly to?: {
+        /** The column of each row naming the other end's node. */
+        readonly field: string;
+        /** Where the other end's nodes are: a source or a node kind. */
+        readonly into: SourceJoinInto;
+        /**
+         * Keep each row as a node between the two ends, with an edge to each end it names; default
+         * false, where the row is one edge between them. Every row stays a node, whatever it names.
+         */
+        readonly keepRow?: boolean;
+        /**
+         * `"add"` makes a node of every value naming none at this end only, so a column's values
+         * become new nodes while the other end still skips; absent, the act's own `unmatched`
+         * decides. The space may be one no node lives in yet.
+         */
+        readonly unmatched?: "add";
+        /** The type this end's nodes are declared with. */
+        readonly type?: SourceTypeName;
+    };
+    /**
+     * A row whose two ends an edge an earlier step made already joins, the same way round:
+     * `"add"` (default) adds another edge, `"merge"` folds the row into that edge. With an
+     * `edgeType`, only an edge of that type is folded into. A row with both ends named and not kept
+     * as a node brings its columns to the edge it makes or (by the step's `clash` rules) folds into;
+     * under `perPair` the edge keeps its first row's.
+     */
+    readonly existing?: "add" | "merge";
+    /**
+     * A row whose value names several nodes: `"skip"` (default) makes no edge of it, `"each"` makes
+     * one to every node it names.
+     */
+    readonly fanOut?: "skip" | "each";
+    /**
+     * Rows that are nodes (no `to`, or `to.keepRow`): a row no edge reaches, because nothing it
+     * names is there, is `"keep"` (default) kept as a node; `"drop"` leaves it out when this join made
+     * its node, so a node the graph already held stays; `"remove"` takes that one out too. Either
+     * way a node that is another source's row as well stays.
+     */
+    readonly unlinked?: "keep" | "drop" | "remove";
 }
 
 /**
- * `data.extract`: one column of an edge source becomes nodes, joined to one end by new edges.
+ * `data.extract`: one column of a source becomes nodes, joined by new edges to the node each of its
+ * rows is, or, for edge rows, to one end. Moving columns with it splits one file into several node types:
+ *
+ * ```ts
+ * // person,team_id,team_name: people stay nodes, each team becomes a node carrying team_name
+ * draft.extract(people, { column: "team_id", type: "team", columns: ["team_name"] });
+ * ```
  * @experimental source-steps
  */
-export interface SourceExtractOptions {
+export interface SourceExtractOptions extends SourceJoinPart {
     /** The column whose values become nodes. */
     readonly column: string;
-    /** The id space the new nodes live in; default `type`, else the source's own space. */
+    /** The id space the new nodes live in; default `type`, else a space named after the column. */
     readonly space?: SourceSpaceName;
     /** The type the new nodes are declared with. */
     readonly type?: SourceTypeName;
     /** The type the new edges are declared with. */
     readonly edgeType?: SourceTypeName;
-    /** Columns moved onto the new nodes. */
+    /** Columns moved onto the new nodes, off the row's own node or edge. */
     readonly columns?: readonly string[];
-    /** The end the new edges start from; default `"source"`. */
-    readonly from?: "source" | "target";
+    /**
+     * Where the new edges start: `"source"` or `"target"`, an end of an edge row, or `"row"`, the node
+     * a node row is. Default `"source"` for a source with edge rows, else `"row"`.
+     */
+    readonly from?: "source" | "target" | "row";
+    /**
+     * The separator a cell holds several values by, such as `";"`: each value, with the spaces around
+     * it taken off, is a node of its own. Absent, a cell is one value, or each value of a list.
+     */
+    readonly split?: string;
+}
+
+/**
+ * `draft.link`: nodes whose rows share a value are linked, such as accounts with one phone.
+ *
+ * ```ts
+ * draft.link({ source: accounts, columns: ["phone", "device"], maxShared: 5 });
+ * ```
+ * @experimental source-steps
+ */
+export interface SourceLinkOptions extends SourceJoinPart {
+    /** The source whose rows hold the values. */
+    readonly source: SourceKey;
+    /** The columns whose values link nodes; a value links only within its column. */
+    readonly columns: readonly string[];
+    /**
+     * The column naming the node that holds each row's values, for a source whose rows are not the
+     * nodes to link, such as one row per account and phone; a row naming none is left out. Absent,
+     * each row's own node holds them.
+     */
+    readonly field?: string;
+    /** The nodes `field` names; absent, the source's own nodes by that column. */
+    readonly into?: SourceJoinInto;
+    /**
+     * Link the nodes of this space by the columns they carry as the steps before this one build
+     * them, such as a list an earlier merge brought, instead of by the source's rows. The new edges
+     * are the source's. `field` and `into` are left out.
+     */
+    readonly nodes?: SourceSpaceName;
+    /**
+     * `"edges"` (default): one edge per pair of nodes, its `shared` attribute the number of values they
+     * share, undirected (`directed: false`). `"nodes"`: one node per shared value, keyed `<column>:<value>` and carrying the value
+     * under the column's name, with an edge to it from each node holding it.
+     */
+    readonly as?: "edges" | "nodes";
+    /** A value more nodes than this hold links none of them. Default 10; at least 2. */
+    readonly maxShared?: number;
+    /** For `"edges"`: how many values a pair must share. Default 1. */
+    readonly minShared?: number;
+    /** The type the new edges are declared with. */
+    readonly edgeType?: SourceTypeName;
+    /** For `"nodes"`: the type the new nodes are declared with. */
+    readonly type?: SourceTypeName;
+    /** For `"nodes"`: the id space the new nodes live in; default `type`, else the source's own space. */
+    readonly space?: SourceSpaceName;
+    /** Values, and the keys `field` names, that differ only in case are one. */
+    readonly ignoreCase?: boolean;
+    /** Values, and the keys `field` names, that differ only in spaces are one. */
+    readonly ignoreSpaces?: boolean;
 }
 
 /**
@@ -5287,6 +6297,38 @@ export interface SourceMoveColumnsOptions {
 }
 
 /**
+ * A join act as `draft.replaceStep` takes it.
+ * @experimental source-steps
+ */
+export type SourceJoinAct =
+    | {
+          /** A merge, as `draft.merge` makes. */
+          readonly act: "merge";
+          /** What `draft.merge` takes. */
+          readonly options: SourceMergeOptions;
+      }
+    | {
+          /** An edge step, as `draft.connect` makes. */
+          readonly act: "connect";
+          /** What `draft.connect` takes. */
+          readonly options: SourceConnectOptions;
+      }
+    | {
+          /** A link of nodes whose rows share a value, as `draft.link` makes. */
+          readonly act: "link";
+          /** What `draft.link` takes. */
+          readonly options: SourceLinkOptions;
+      }
+    | {
+          /** An extract, as `draft.extract` makes. */
+          readonly act: "extract";
+          /** The source, as `draft.extract` takes it. */
+          readonly source: SourceKey;
+          /** What `draft.extract` takes after the source. */
+          readonly options: SourceExtractOptions;
+      };
+
+/**
  * `draft.editStep`: the choices of one step a draft may change. `null` or `false` takes a choice off.
  * @experimental source-steps
  */
@@ -5302,10 +6344,37 @@ export interface SourceStepPatch {
     readonly ignoreCase?: boolean;
     /** Match keys ignoring spaces. */
     readonly ignoreSpaces?: boolean;
-    /** Two rows naming one key: `"first"`, `"last"`, or `"both"` (an edge step only); `null` for the default. */
-    readonly repeated?: "first" | "last" | "both" | null;
+    /**
+     * Two rows naming one key: `"first"`, `"last"`, or `"both"` (an edge step only); `null` for the
+     * default. A merge step also takes any other reduction (`"list"`, `"count"`, ...) for every
+     * column, as `merge` does, and on a merge `repeated` replaces the step's `aggregate` unless the
+     * patch gives one, so a value read back from `steps()` is passed back as it is.
+     */
+    readonly repeated?: JoinReduce | "both" | null;
     /** Keep the step but build nothing from it. */
     readonly off?: boolean;
+    /**
+     * A merge's node 2 that names no node 1: `"keep"` keeps it as its own node, `"drop"` leaves it
+     * out. Only a merge step takes it.
+     */
+    readonly unmatchedFrom?: "keep" | "drop";
+    /**
+     * Per column, how the rows of one repeated key are reduced into one value (`"first"`, `"last"`,
+     * `"count"`, `"sum"`, `"min"`, `"max"`, `"mean"` or `"list"`); other columns follow `repeated`.
+     * `null` takes it off. A merge, node-values or edge step takes it.
+     */
+    readonly aggregate?: Readonly<Record<string, JoinReduce>> | null;
+    /** What a Connect's row does when an edge already joins its ends. Only a Connect's step takes it. */
+    readonly existing?: "add" | "merge";
+    /** How many nodes may hold a value that links them. Only a step `draft.link` made takes it. */
+    readonly maxShared?: number;
+    /** How many values a pair must share. Only a step `draft.link` made takes it. */
+    readonly minShared?: number;
+    /**
+     * The separator an Extract's cells hold several values by; `null` takes it off. An Extract from an
+     * end of edge rows with no separator takes one by `draft.replaceStep` instead.
+     */
+    readonly split?: string | null;
 }
 
 /**
@@ -5339,6 +6408,11 @@ export interface SourceRolePatch {
  * @experimental source-steps
  */
 export interface SourceMappingPatch {
+    /**
+     * What its rows are: `"nodes"`, `"edges"` or `"both"`. Only for a source that read one table,
+     * such as a CSV file. Edge rows need a column for each end, named in `edges` or already held.
+     */
+    readonly rows?: "nodes" | "edges" | "both";
     /** The id space its node keys live in; naming one means Add never asks the key-overlap question. */
     readonly space?: SourceSpaceName;
     /** Its node type, written as its whole-source rule; `null` for none. */
@@ -5365,6 +6439,175 @@ export interface SourceMappingPatch {
         /** What a larger weight means, such as `"strength"` or `"distance"`. */
         readonly weightMeaning?: string;
     };
+    /**
+     * The node types of its edge ends, each written as its end rule `{ source, end }`; `null` takes
+     * an end's type off.
+     */
+    readonly endTypes?: {
+        /** The type of the nodes its source ends name. */
+        readonly source?: SourceTypeName | null;
+        /** The type of the nodes its target ends name. */
+        readonly target?: SourceTypeName | null;
+    };
+}
+
+/**
+ * What most of a column's filled cells read as, in a {@link SourceColumnProfile}.
+ * @experimental source-steps
+ */
+export type SourceProfileKind = "text" | "number" | "date" | "boolean";
+
+/**
+ * One column's profile, counted over every row as read, building nothing (design 5.1, 5.2).
+ * @experimental source-steps
+ */
+export interface SourceColumnProfile {
+    /** What most of its filled cells read as; a tie reads as `"text"`. */
+    readonly kind: SourceProfileKind;
+    /** How many rows the table holds. */
+    readonly rows: number;
+    /** Filled cells that read as `kind`. */
+    readonly valid: number;
+    /** Empty cells. */
+    readonly empty: number;
+    /** Distinct filled values, compared as text after Unicode normalization. */
+    readonly distinct: number;
+    /** Values held by more than one row. */
+    readonly repeated: {
+        /** How many such values. */
+        readonly keys: number;
+        /** How many rows hold them. */
+        readonly rows: number;
+    };
+    /** The first five distinct values, in the order first read. */
+    readonly samples: readonly SourceCellValue[];
+}
+
+/**
+ * One table of a source as read.
+ * @experimental source-steps
+ */
+export interface SourceTablePart {
+    /** Node rows or edge rows. */
+    readonly table: "nodes" | "edges";
+    /** How many rows. */
+    readonly rows: number;
+    /** Its columns, under their working names, in the order its rows hold them. */
+    readonly columns: readonly string[];
+}
+
+/**
+ * What a source's rows are and what reading them recorded, from `sourceTable(id).summary()`.
+ * @experimental source-steps
+ */
+export interface SourceTableFacts {
+    /** Each table it holds, node rows first. */
+    readonly tables: readonly SourceTablePart[];
+    /** Its copy id: `sha256:` and the digest of the bytes as read, or a minted id. */
+    readonly origin: string;
+    /** The data source that read it (`"csv"`, `"json"`, ...). */
+    readonly format?: string;
+    /** The size of what was read, in bytes; absent for a URL not fetched by the element. */
+    readonly size?: number;
+    /** When it was read, as RFC 3339; absent after a reopen for a source no load recorded. */
+    readonly loadedAt?: string;
+    /** A CSV file's separator, as `DraftTable.delimiter` says it; absent after a reopen. */
+    readonly delimiter?: DraftTable["delimiter"];
+    /** What its rows are for now: what a staged section shows and `setMapping` changes. */
+    readonly mapping: SourceTableMapping;
+}
+
+/**
+ * What a source's rows are for, from `sourceTable(id).summary().mapping`: the values a staged
+ * section's Rows are, Key, Space, Type and edge end pickers show. A space reads only once one was
+ * named (at staging or with `setMapping`); unset, Add proposes the source's type, else its own space.
+ * @experimental source-steps
+ */
+export interface SourceTableMapping {
+    /** Whether its rows are nodes, edges, or both. */
+    readonly rows: "nodes" | "edges" | "both";
+    /** The node key column; absent keys each row by its place. */
+    readonly key?: string;
+    /** The node id space, once one was named. */
+    readonly space?: SourceSpaceName;
+    /** The node type it was staged or set with. */
+    readonly type?: SourceTypeName;
+    /** Its edge rows' ends and their spaces, each space only once one was named. */
+    readonly edges?: {
+        /** The column naming each edge's source node. */
+        readonly source: string;
+        /** The column naming each edge's target node. */
+        readonly target: string;
+        /** The id space its source ends live in, once one was named. */
+        readonly sourceSpace?: SourceSpaceName;
+        /** The id space its target ends live in, once one was named. */
+        readonly targetSpace?: SourceSpaceName;
+        /** The edge id column; absent ids each edge by its place. */
+        readonly edgeId?: string;
+    };
+    /** The node types of its edge ends. */
+    readonly endTypes?: {
+        /** The node type of its source ends. */
+        readonly source?: SourceTypeName;
+        /** The node type of its target ends. */
+        readonly target?: SourceTypeName;
+    };
+}
+
+/**
+ * One source's rows as read, from `session.data.sourceTable(id)`: what a staged section and a join
+ * card show before anything is built. Each call reads the rows as they are then.
+ *
+ * ```ts
+ * const table = session.data.sourceTable(entries);
+ * table.summary().tables; // [{ table: "nodes", rows: 6, columns: ["badge", "door", "entry"] }]
+ * table.profile("badge"); // { kind: "text", distinct: 4, repeated: { keys: 2, rows: 4 }, ... }
+ * ```
+ * @experimental source-steps
+ */
+export interface SourceTable {
+    /** The source. */
+    readonly source: SourceKey;
+    /**
+     * Rows and columns per table, and what reading it recorded.
+     * @returns The facts.
+     * @throws A `GraphtyError` with `E_LOAD_UNKNOWN` once the source is gone.
+     */
+    summary(): SourceTableFacts;
+    /**
+     * One column's profile.
+     * @param column - The column, by its working name.
+     * @param options - Which table; absent, the table its node rows live in, else its edge rows.
+     * @param options.table - The table.
+     * @returns The profile.
+     * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` `{ source, column, table }` for a column the
+     *   table does not hold, or `E_LOAD_UNKNOWN` once the source is gone.
+     */
+    profile(column: string, options?: { readonly table?: "nodes" | "edges" }): SourceColumnProfile;
+    /**
+     * A page of its rows as read, under their working column names.
+     * @param options - Which rows.
+     * @param options.table - Node or edge rows; by default the ones its rows are.
+     * @param options.offset - How many to skip; default 0.
+     * @param options.limit - How many to return at most; absent returns the rest.
+     * @returns How many the table holds, and the page.
+     */
+    rows(options?: {
+        readonly table?: "nodes" | "edges";
+        readonly offset?: number;
+        readonly limit?: number;
+    }): SourceTableRows;
+}
+
+/**
+ * A page of a source's rows, from `sourceTable(id).rows()`.
+ * @experimental source-steps
+ */
+export interface SourceTableRows {
+    /** How many rows the table holds. */
+    readonly total: number;
+    /** The page's rows; a column a row leaves out is unset there. */
+    readonly rows: readonly Readonly<Record<string, SourceCellValue | undefined>>[];
 }
 
 /**
@@ -5423,7 +6666,7 @@ export interface SourceOverlapQuestion {
  * as one undoable step. One draft is open at a time; while it is open every data write and
  * `session.undo()` / `redo()` are refused with `E_DRAFT_OPEN { draft }`, and view, style, filter,
  * selection, set and note writes go ahead, as do value labels and hiding or showing columns. A project saved while a draft is open saves the committed
- * project and leaves the draft open; opening a project or `data.clear()` discards it.
+ * project and leaves the draft open; opening a project file or `data.clear()` discards it (opening a data file does not).
  *
  * ```ts
  * await session.data.import(entriesCsv, { key: "entry", type: "entry" });
@@ -5435,9 +6678,12 @@ export interface SourceOverlapQuestion {
  * ```
  *
  * The acts throw what the data door of the same name throws, and leave the draft as it was.
+ * `matchCounts`, `matchValues`, `sourceTable` and `profile` read as the data doors of the same
+ * name do, over the draft's sources and its build: a source the draft staged can be side 2 or be
+ * read.
  * @experimental source-steps
  */
-export interface SourceDraft {
+export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "matchValues" | "sourceTable" | "profile"> {
     /** The draft's id, as `E_DRAFT_OPEN` and `data:draft-changed` name it. */
     readonly id: string;
     /** Whether the draft is still open: false once committed or discarded. */
@@ -5445,10 +6691,10 @@ export interface SourceDraft {
     /**
      * Read a source and hold it staged in the draft (as `data.stage` does).
      * @param source - What `import` takes.
-     * @param options - Its key, type, space and edge ends.
+     * @param options - Its key, type, space and edge ends, and how to guess the ones left out.
      * @returns The new source's id.
      */
-    stage(source: DataSourceInput, options?: ImportOptions): Promise<string>;
+    stage(source: DataSourceInput, options?: StageOptions): Promise<string>;
     /**
      * Read a source and add it with its own `join.add`, as one act of the draft.
      * @param source - What `import` takes.
@@ -5489,11 +6735,21 @@ export interface SourceDraft {
     connect(options: SourceConnectOptions): number;
     /**
      * Extract (as `data.extract` does).
-     * @param source - The edge source.
+     * @param source - The source.
      * @param options - The column, its space and types, and columns to move.
      * @returns The part the new edges are keyed by.
      */
     extract(source: SourceKey, options: SourceExtractOptions): number;
+    /**
+     * Link nodes whose rows share a value, as edges between them or as one node per value. A staged
+     * source whose rows are the nodes is added first, as is a staged source `into` names.
+     * @param options - The source, the columns whose values link, the hub cap and the rest.
+     * @returns The part the new edges are keyed by.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND` (`details.reason` `"no-columns"`, `"no-field"`,
+     *   `"max-shared"` or `"min-shared"`), `E_STEP_NEEDS_NODES` for a source with no rows, or
+     *   `E_AMBIGUOUS_ID` when the field names no one set of nodes.
+     */
+    link(options: SourceLinkOptions): number;
     /**
      * Move columns (as `data.moveColumns` does).
      * @param source - The edge source.
@@ -5543,10 +6799,11 @@ export interface SourceDraft {
      */
     clearPicks(options: SourceClearPicksOptions): number;
     /**
-     * Leave rows out of a step by their keys (design 5.4): the keys `preview.rows` gives. They join
-     * the step's excluded list (its `except`); an excluded row of a merge stays its own node.
+     * Leave rows out of a step (design 5.4): the rows `preview.rows` gives, each by itself, or every
+     * row of some keys. They join the step's excluded list (its `except`); an excluded row of a merge
+     * stays its own node. A row no second column tells apart goes with every row of its key.
      * @param step - The step's place.
-     * @param keys - The keys.
+     * @param keys - The keys, or the rows.
      * @param options - The column the keys are in; absent, the column the step's excluded list
      *   already reads, else the one it matches rows by.
      * @param options.column - The column.
@@ -5554,13 +6811,18 @@ export interface SourceDraft {
      *   `join.add` step (reason `no-except`) or a column other than the one its list reads (reason
      *   `except-column`).
      */
-    exclude(step: number, keys: readonly SourceCellValue[], options?: { readonly column?: string }): void;
+    exclude(
+        step: number,
+        keys: readonly (SourceCellValue | SourceDraftRow)[],
+        options?: { readonly column?: string },
+    ): void;
     /**
-     * Take keys off a step's excluded list; an empty list is taken off the step.
+     * Take keys, or rows named by two values, off a step's excluded list; an empty list is taken off
+     * the step.
      * @param step - The step's place.
-     * @param keys - The keys.
+     * @param keys - The keys, or the pairs of its `except.cells`.
      */
-    include(step: number, keys: readonly SourceCellValue[]): void;
+    include(step: number, keys: readonly (SourceCellValue | SourceRowCell)[]): void;
     /**
      * Change one step's choices: clash rules per column, rows left out, matching, repeated rows, off.
      * @param index - The step's place, as {@link SourceDraft.steps} lists it.
@@ -5570,25 +6832,78 @@ export interface SourceDraft {
      */
     editStep(index: number, patch: SourceStepPatch): void;
     /**
+     * Name, or take the name off, one join: every step whose `join.id` is `id` gets the name, as one
+     * undo step.
+     * @param id - The join's id (`SourceJoinTag.id`).
+     * @param name - The name, trimmed, or `null` (or a blank name) to take it off. A name the join
+     *   already has changes nothing and adds no undo step.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND`: reason `no-join` when no step carries that join
+     *   id, `bad-name` when `name` is neither text nor `null`.
+     * @experimental source-steps
+     */
+    renameJoin(id: string, name: string | null): void;
+    /**
      * Delete one step (as `data.removeStep` does).
      * @param index - The step's place.
+     * @param options - What becomes of the sources the step's act added for itself.
+     * @param options.adds - `"keep"` (default) leaves them added; `"remove"` takes them along once no
+     *   step needs their nodes, so they are staged again and the whole join is taken back. Of a source's
+     *   own add, it also takes the joins of other sources that name its nodes.
      */
-    removeStep(index: number): void;
+    removeStep(index: number, options?: { readonly adds?: "keep" | "remove" }): void;
+    /**
+     * Move one step to another place in the build order; the steps between shift by one. Editing a
+     * step's field or act removes it and makes the new act, which lands last: moving it back keeps
+     * the step's place.
+     *
+     * ```ts
+     * draft.removeStep(2);
+     * draft.connect({ from: { source: entries, field: "badge" }, into: { space: "person" } });
+     * draft.moveStep(draft.steps().length - 1, 2);
+     * ```
+     * @param index - The step's place, as {@link SourceDraft.steps} lists it.
+     * @param to - Its new place.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND`: `details.reason` `"no-step"` for no such place,
+     *   `"order"` when a step would read a source before the step that adds it.
+     */
+    moveStep(index: number, to: number): void;
+    /**
+     * Make a join act again in one step's place, as one act: a changed field, result or option
+     * keeps the step's place, its rows left out and its clash rules (unless the act names its own). A
+     * source the old act added for itself, whose nodes the new one does not need, goes back to staged.
+     *
+     * ```ts
+     * draft.replaceStep(2, { act: "connect", options: { from: { source: entries, field: "badge" }, into: { space: "person" } } });
+     * ```
+     * @param index - The step's place, as {@link SourceDraft.steps} lists it.
+     * @param act - The act, as `merge`, `connect`, `link` or `extract` takes its options.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND` (`details.reason` `"no-step"`) for no such place,
+     *   or whatever the act itself refuses.
+     */
+    replaceStep(index: number, act: SourceJoinAct): void;
     /**
      * Take out one source and every step that reads it.
      * @param source - The source.
+     * @param options - What becomes of the rows its joins left out.
+     * @param options.adds - Where a merge into its nodes left rows out (`unmatchedFrom: "drop"`): `"keep"`
+     *   (default) leaves the merged source added, so with nothing left to match each of its rows is a
+     *   node; `"remove"` takes that join's add along, so the source is staged again.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND`, `details.reason` `"not-in-steps"`, for a
+     *   source no step reads, such as one a file saved without the source-steps experiment brought
+     *   in: `data.removeSource` takes that one out.
      */
-    removeSource(source: SourceKey): void;
+    removeSource(source: SourceKey, options?: { readonly adds?: "keep" | "remove" }): void;
     /**
      * Take back one of the reader's edits (as `data.removeEdit` does).
      * @param id - The edit's id.
      */
     removeEdit(id: string): void;
     /**
-     * Change the mapping, space or type of a source this draft staged, added or acted on.
+     * Change the mapping, space or type of a source this draft staged, added or acted on, or of
+     * any source still staged; the change commits with the draft.
      * @param source - The source.
      * @param patch - The change.
-     * @throws A `GraphtyError` with `E_DRAFT_OPEN` for any other source.
+     * @throws A `GraphtyError` with `E_DRAFT_OPEN` for a source the committed graph builds.
      */
     setMapping(source: SourceKey, patch: SourceMappingPatch): void;
     /**
@@ -5597,10 +6912,116 @@ export interface SourceDraft {
      */
     undo(): boolean;
     /**
+     * Make again the act `undo()` last took back; a new act leaves nothing to make again.
+     * @returns False when there was none.
+     */
+    redo(): boolean;
+    /** Whether `undo()` has an act to take back. */
+    readonly canUndo: boolean;
+    /** Whether `redo()` has an act to make again. */
+    readonly canRedo: boolean;
+    /**
+     * Make several acts as one: `undo()` takes them all back at once. A refusal inside takes back
+     * the acts made before it and is thrown again, so the draft is as it was.
+     * @param acts - Makes the acts on this draft.
+     * @returns What `acts` returns.
+     * @beta
+     */
+    batch<T>(acts: () => T): T;
+    /**
+     * The joins a source most likely makes onto the draft's graph, best first: each of its node
+     * columns against the keys of each id space other than its own, and of each other staged source
+     * (named by its `source`, after the graph's), ranked by how many of its values meet. A column that is the source's key proposes `"merge"`, any other `"connect"`.
+     * What an app shows as a guess; nothing is applied.
+     * @param source - The source.
+     * @param options - What to match it with.
+     * @param options.with - Only the fields of this source or id space, matched either way round.
+     * @returns The suggestions; empty when no value meets.
+     * @beta
+     */
+    suggestMatches(source: SourceKey, options?: { readonly with?: SourceJoinSide }): readonly SourceMatchSuggestion[];
+    /**
+     * The fields of one side of a join: a source's own columns, then the columns earlier joins brought
+     * the nodes its rows are; of an id space, its nodes' key and columns. Each with the facts of its values.
+     * @example
+     * ```ts
+     * draft.sideFields({ source: accounts }); // [{ name: "account_id", key: true, from: null, repeated: {...}, ... }, ...]
+     * ```
+     * @param side - The side.
+     * @param options - Which steps built it.
+     * @param options.before - Read it as the steps before this place left it, without what that step's join added.
+     * @returns The fields.
+     * @throws A `GraphtyError` with `E_LOAD_UNKNOWN` for an unknown source.
+     * @experimental source-steps
+     */
+    sideFields(side: SourceJoinSide, options?: { readonly before?: number }): readonly SourceSideField[];
+    /**
+     * The rows of two sides beside each other: as each is read, or lined up by a match, with its counts.
+     * @example
+     * ```ts
+     * const match = { a: { source: entries, field: "badge" }, b: { source: people, field: "badge" } };
+     * const page = draft.joinRows({ a: { source: entries }, b: { source: people }, match, limit: 200 });
+     * page.counts?.matchedRows; // of page.counts.rows rows of side page.rowsOf
+     * ```
+     * @param options - The sides, the match and the page.
+     * @returns The page.
+     * @throws A `GraphtyError` with `E_LOAD_UNKNOWN` for an unknown source, or `E_BAD_COMMAND`
+     *   (`details.reason` `"no-column"` for a field its side does not hold, `"new"` for a match with new nodes).
+     * @experimental source-steps
+     */
+    joinRows(options: SourceJoinRowsOptions): SourceJoinRows;
+    /**
+     * What a set of matches can make: each outcome as a code, the facts that word it and the acts that
+     * make it. Nothing is applied. A set no one join reads lists what each match makes by itself.
+     * @example
+     * ```ts
+     * const matches = [{ a: { source: entries, field: "badge" }, b: { source: people, field: "badge" } }];
+     * const [fields] = draft.joinOutcomes({ matches }).outcomes;
+     * if (fields?.acts[0]?.act === "merge") draft.merge({ ...fields.acts[0].options, unmatchedFrom: "drop" });
+     * draft.joinOutcomes({ step: draft.steps().length - 1 }).outcomes.find((each) => each.current); // "fields"
+     * ```
+     * @param options - The matches, or the step they are read back from.
+     * @returns The matches and outcomes.
+     * @throws A `GraphtyError` with `E_LOAD_UNKNOWN` for an unknown source, or `E_BAD_COMMAND`
+     *   (`details.reason` `"no-column"`) for a field its side does not hold.
+     * @experimental source-steps
+     */
+    joinOutcomes(options: SourceJoinOutcomesOptions): SourceJoinOutcomes;
+    /**
      * Every step of the draft, with its counts in the draft's build.
      * @returns The steps.
      */
     steps(): readonly SourceStepRow[];
+    /**
+     * The id spaces as the draft builds them, as `data.spaces()` lists the committed graph's, each
+     * naming the staged source a step of this draft adds into it, so an application can name a
+     * space the draft made by its source.
+     * @example
+     * ```ts
+     * const draft = session.data.draft();
+     * draft.add(staged);
+     * draft.spaces().find((row) => row.staged === staged)?.space; // the space its rows went into
+     * ```
+     * @returns The spaces.
+     */
+    spaces(): readonly SourceDraftSpaceRow[];
+    /**
+     * The columns the nodes of one id space carry as the draft builds them, the ones its merges
+     * brought included, in the order first met: what `into.field` can match on.
+     * @example
+     * ```ts
+     * draft.merge({ from: { source: ids, field: "account" }, into: { space: "account" }, aggregate: { "*": "list" } });
+     * draft.columns("account"); // [..., { name: "device", kind: "list", filled: 63 }]
+     * draft.merge({ from: { source: watchlist, field: "value" }, into: { space: "account", field: "device" } });
+     * ```
+     * @param space - The id space, from `spaces()`.
+     * @param options - Which steps build the nodes.
+     * @param options.before - Only the steps before this place; absent, every step.
+     * @returns The columns; none for a space no node lives in. A column a `"both"` clash rule made for
+     *   one source is left out.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND` once the draft is closed.
+     */
+    columns(space: SourceSpaceName, options?: { readonly before?: number }): readonly SourceDraftColumn[];
     /**
      * The draft's type registry.
      * @returns The declared types.
@@ -5611,21 +7032,6 @@ export interface SourceDraft {
      * @returns The edits.
      */
     edits(): readonly ReaderEditRow[];
-    /**
-     * Live match counts of two fields in the draft, as `data.matchCounts` counts them: a source
-     * the draft staged can be side 2.
-     * @param pair - The two fields.
-     * @param options - Whether case and spaces count.
-     * @returns The counts.
-     */
-    matchCounts(pair: SourceMatchPair, options?: SourceMatchOptions): SourceMatchCounts;
-    /**
-     * The value-overlap list of two fields in the draft, as `data.matchValues` lists it.
-     * @param pair - The two fields.
-     * @param options - Which values, which page, and whether case and spaces count.
-     * @returns The page and the total.
-     */
-    matchValues(pair: SourceMatchPair, options?: SourceMatchValuesOptions): SourceMatchValues;
     /**
      * What committing the draft would do: totals before and after, each step's buckets counted
      * over every row and their change from the committed counts, each source's counts, reader
@@ -5656,7 +7062,7 @@ export interface SourceDraft {
     /**
      * Draw the draft on the graph, or stop. While it is drawn, every element reads the path
      * `graphty.draft` as what the commit would do to it -- `"merged"` (a node the commit folds
-     * more keys into), `"new"`, `"changed"` (other values), `"removed"` or `"unchanged"` -- so a
+     * more keys or rows into, or an edge it folds a row into), `"new"`, `"changed"` (other values), `"removed"` or `"unchanged"` -- so a
      * style layer or a rule can show it; while it is not, the path reads nothing. It draws the
      * side {@link SourceDraft.show} picks, `"after"` at first. Nothing is recorded or saved.
      * @example
@@ -5673,10 +7079,19 @@ export interface SourceDraft {
      * await draft.show("before"); // the graph as it is now
      * ```
      * @param on - True to draw it.
+     * @param options - How After is laid out.
+     * @param options.hold - True keeps every node of the committed graph where it is while After is
+     *     drawn, under whatever layout: only what the draft adds is laid out, round them. A node the
+     *     draft adds keeps its place through `show` and later acts, and the commit draws it from
+     *     there. The hold ends with After; the reader's own layout scope is untouched. Default false:
+     *     the layout runs over the whole of After, as over any graph.
+     * @param options.keepCamera - True leaves the camera where it is while the draft is drawn, so what
+     *     the draft adds appears in the view the reader already has. Default false: the element frames
+     *     the graph again when After adds nodes, as it does for any add.
      * @returns Settles once the graph draws it.
      * @throws A `GraphtyError` with `E_BAD_COMMAND` (reason `draft-closed`) once the draft is closed.
      */
-    display(on: boolean): Promise<void>;
+    display(on: boolean, options?: { readonly hold?: boolean; readonly keepCamera?: boolean }): Promise<void>;
     /**
      * Choose which side of the commit a displayed draft draws. `"before"` draws the graph as it is,
      * where `graphty.draft` reads `"removed"` on what the commit would remove. `"after"` draws the
@@ -6092,10 +7507,24 @@ export interface ProjectConfig {
      */
     readonly pinnedStyle?: GraphSelectionStyleConfig;
     /**
+     * What a hovered node's halo looks like, in the shape of {@link ProjectConfig.selectionStyle}
+     * (only `color`, `scale` and `opacity` are read). Absent by default. Set when
+     * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or before), the default
+     * Hovered row (nodes in the state `"hovered"`) draws this halo; unset, it writes nothing. The
+     * row is ordinary data from then on: changing or clearing this setting later leaves it as it
+     * is. The look is the consumer's choice, so nothing is drawn for a hovered node until it is set.
+     *
+     * ```ts
+     * await session.config.set({ startingRows: true, hoveredStyle: { color: "#fab005", scale: 1.15, opacity: 0.8 } });
+     * ```
+     * @since 3.40.0
+     */
+    readonly hoveredStyle?: GraphSelectionStyleConfig;
+    /**
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as
@@ -6135,8 +7564,10 @@ export interface ProjectConfig {
     /**
      * Whether the project has had its Timeline Hidden starting row written: false until the first
      * time a project with {@link ProjectConfig.startingRows} on has a time field, when the row is
-     * written and this turns true in the same step. Saved with the project, so the row is written
-     * once: turning the timeline off and on, or deleting the row, never adds it again. Setting it
+     * written and this turns true in the same step. Kept with the project: a version 1 file saves it;
+     * a version 2 file does not, and opening one sets it from whether the file carries a style
+     * section. So the row is written once: turning the timeline off and on, or deleting the row,
+     * never adds it again. Setting it
      * true before the timeline turns on means the row is never written. Setting it false asks for
      * the row again: it is written the next time a project with the starting rows has a time field
      * (at once when it already has one), beside any copy already there, since a row is the reader's
@@ -6146,9 +7577,11 @@ export interface ProjectConfig {
     readonly timelineHiddenAdded: boolean;
     /**
      * Whether this project has had the session's starting cameras
-     * (`session.views.setStartingCameras`) written into it. False by default and saved with the
-     * project; the element sets it when it writes them. Setting it true stops them being written
-     * into this project; setting it false lets the next writing point write them again.
+     * (`session.views.setStartingCameras`) written into it. False by default. Kept with the project:
+     * a version 1 file saves it; a version 2 file does not, and opening one sets it from whether the
+     * file carries a view section. The element sets it when it writes them. Setting it true stops
+     * them being written into this project; setting it false lets the next writing point write them
+     * again.
      * @since 3.58.0
      */
     readonly startingCamerasWritten: boolean;
@@ -6281,6 +7714,8 @@ export interface ProjectConfigPatch {
     readonly selectionStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.pinnedStyle}; `undefined` clears it. */
     readonly pinnedStyle?: GraphSelectionStyleInput;
+    /** See {@link ProjectConfig.hoveredStyle}; `undefined` clears it. */
+    readonly hoveredStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.startingRows}. */
     readonly startingRows?: boolean;
     /** See {@link ProjectConfig.editableBase}. */
@@ -6417,9 +7852,29 @@ export interface HoverDrawn {
      * The radius hover picks the node within: the radius it is drawn at, but never under 0.71
      * device pixels (half a pixel's diagonal), so a node drawn smaller than a pixel can still be
      * pointed at. Where nothing else is drawn near it, hover also finds such a node a little
-     * farther out, up to 1.5 device pixels from its center.
+     * farther out, up to 1.5 device pixels from its center, and a hover found there reports 1.5.
      */
     readonly radius: number;
+}
+
+/**
+ * How a listener hears a session event; see {@link ElementSession.on}.
+ * @since 3.62.0
+ */
+export interface SessionListenOptions {
+    /**
+     * Hear the event once a frame has drawn the repaint queued, rather than as it fires. A listener
+     * that re-reads the picture -- `styles.legend()`, `styles.counts()` -- on `style:batch-changed`
+     * or `project:derived` runs in the same task as the repaint it announces, so its work holds
+     * back the frame that shows that repaint. With this set, the frames that apply it are drawn
+     * first (a long repaint is applied over several) and the listener runs right after. Any event
+     * may be heard this way: one that fires before its repaint has run (`history:changed` at an
+     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
+     * delivered in the next task.
+     * @defaultValue false
+     */
+    readonly afterFrame?: boolean;
 }
 
 /**
@@ -6549,6 +8004,18 @@ export interface SessionEventMap {
         readonly notDrawn: readonly HiddenNotDrawn[];
     };
     /**
+     * A filter draft opened, changed, was committed or canceled (`visibility.draft()`), or autosave
+     * opened again the drafts it kept after a restore: a view of the open drafts
+     * (`visibility.openDrafts()`, `visibility.draftOf()`) reads them again.
+     * Experimental: may change or be removed in a minor release.
+     * @since 3.60.0
+     * @beta
+     */
+    "visibility:draft-changed": {
+        /** The ids of the conditions the open drafts hold. */
+        readonly open: readonly string[];
+    };
+    /**
      * The time window moved through `session.time`: where it is now and what entered and left.
      * @beta
      */
@@ -6596,7 +8063,8 @@ export interface SessionEventMap {
     };
     /**
      * A run the `results: "rerun"` setting re-ran after a window move failed: which run, and the
-     * error's code and details.
+     * error's code and details. A re-run canceled while it runs (`run.cancel()`) is not a failure
+     * and publishes no event: the run's status reads "canceled".
      * @beta
      */
     "time:rerun-failed": {
@@ -6795,10 +8263,9 @@ export interface SessionEventMap {
      * what the gesture did: `"orbit"` turned the view, `"pan"` moved it sideways, `"zoom"` moved
      * it nearer or farther (a wheel, a pinch, the zoom keys).
      *
-     * A gesture's end is defined by the input, never by a timer: a drag or a pinch ends at the
-     * pointer up that ends it; a run of wheel events ends at the first frame in which the camera
-     * comes to rest with no new wheel event since the frame before (wheel events dispatched in one
-     * task are always one gesture); a key gesture ends once the last camera key held is released
+     * A gesture's end is defined by the input: a drag or a pinch ends at the pointer up that ends
+     * it; a run of wheel events ends once the wheel has rested for half a second (a burst of wheel
+     * events is one gesture however the browser spreads it over frames); a key gesture ends once the last camera key held is released
      * and the camera's own inertia has come to rest, and a key pressed before then continues it.
      * Moves the element makes itself (a fit, a glide, `camera.autoRotate`) and calls such as
      * `setCameraState` publish nothing.
@@ -7044,7 +8511,7 @@ export type PendingId = string & {
  * | `groups.collapse`, `groups.expand` | `groupBy`: the path grouped by; `group`: the group's value; `size`: how many members (experimental) |
  * | `data.import` | `name`: the source's name (given, file or URL), or null; `type`: the data source, or null |
  * | `data.import-source` | `source`: the network source's id; `name`: what the reader called the data, or null |
- * | `data.steps-set` | `kind`: the edit (`set`, `add`, `reader`, `remove-edit`, `remove-source`, `declare-type`) or the act (`merge`, `connect`, `extract`, `move-columns`, `rename`, `pick`, `remove-step`, `add-staged`); `source`: the source it names, else null; `name`: the name of the source an `add` adds, else null (experimental) |
+ * | `data.steps-set` | `kind`: the edit (`set`, `add`, `reader`, `remove-edit`, `remove-source`, `declare-type`) or the act (`merge`, `connect`, `extract`, `move-columns`, `rename`, `pick`, `remove-step`, `add-staged`); `source`: the source it names, else null; `name`: the name of the source an `add` adds, else null; `joinsAdded`, `joinsRemoved`, `sourcesAdded`, `sourcesRemoved`: for a draft's commit (`set`), how many joins (steps other than `join.add`) and sources it adds and takes out, a changed join counting as one of each, else null (experimental) |
  * | `data.expand` | `node`: the id expanded |
  * | `data.source-expand` | `seeds`: the ids expanded; `nodes`, `edges`: how many rows came (experimental) |
  * | `data.collapse` | `node`: the id collapsed; `nodes`: how many nodes went (experimental) |
@@ -7079,6 +8546,7 @@ export type PendingId = string & {
  * | `style.lock-row` | `row`: its name, or its id; `rowId`: its id; `locked` |
  * | `style.hide-row` | `row`: its name, or its id; `rowId`: its id; `hidden` |
  * | `style.add-default-rows` | none |
+ * | `style.save-palette`, `style.remove-palette` | `palette`: its name |
  * | `visibility.filter` | `kind`: the filter's kind |
  * | `visibility.clear-filter`, `visibility.window`, `visibility.clear-window` | none |
  * | `visibility.show-context`, `visibility.hide-context` | none |
@@ -7182,6 +8650,8 @@ export type HistoryCode =
     | "style.delete-row"
     | "style.duplicate-row"
     | "style.add-default-rows"
+    | "style.save-palette"
+    | "style.remove-palette"
     | "shader.add"
     | "shader.replace"
     | "shader.remove"
@@ -7287,9 +8757,9 @@ export type HistoryOutcome =
           readonly steps: readonly HistoryStep[];
       }
     | {
-          /** Pending work was cancelled. */
-          readonly kind: "cancelled";
-          /** The pending work cancelled. */
+          /** Pending work was canceled. */
+          readonly kind: "canceled";
+          /** The pending work canceled. */
           readonly pending: readonly PendingStep[];
       }
     | {
@@ -7760,13 +9230,21 @@ export interface SessionLayout {
      */
     readonly arrangedDimension: "2d" | "3d";
     /**
+     * The code that draws the layout in force: the packages, at the versions that run, the
+     * hardware (`accelerator`), and `method` when the code that consumes the seed is not
+     * {@link SessionLayout.engine} (a session with no renderer steps ForceAtlas2 for `ngraph` and
+     * `d3`). A save records it beside the positions (spec/README.md 4.5 rule 6).
+     */
+    readonly provenance: EngineVersions;
+    /**
      * Choose the layout. One step.
      * @param id - The catalog id; a registered engine name is read as the id it serves.
      * @param options - The engine, when not the catalog's default for `id`, and its options.
      * @param options.engine - The engine that draws it, such as `"d3"`.
      * @param options.options - The engine's options.
      * @returns Settles once the step is recorded and the layout has taken its pre-steps.
-     * @throws A `GraphtyError` (as a rejection) with `E_UNKNOWN_LAYOUT`, `E_UNKNOWN_OPTION` or
+     * @throws A `GraphtyError` (as a rejection) with `E_UNKNOWN_LAYOUT` when no layout or engine
+     *     answers to the name, with or without a renderer, and `E_UNKNOWN_OPTION` or
      *     `E_OPTION_RANGE` when the renderer cannot build it; nothing is changed then.
      */
     set(
@@ -8459,7 +9937,7 @@ export interface GraphSession {
     setAccelerator(accelerator: GraphAccelerator | null): void;
     /**
      * Measure how fast this machine runs the element's work, once per page, so that later
-     * estimates report `confidence: "calibrated"` instead of `"modelled"`.
+     * estimates report `confidence: "calibrated"` instead of `"modeled"`.
      *
      * The probe takes about a quarter of a second and hands the thread back between its pieces.
      * Every session on the page shares one measurement: a second call, from this session or
@@ -8549,11 +10027,8 @@ export interface GraphSession {
     /** Saving the whole session to one project file and opening one again. */
     readonly project: ProjectApi;
     /**
-     * A session's analysis and style layers as one recipe file, applied to other data. Needs the
-     * `save-files-v2` experiment.
+     * A session's analysis and style layers as one recipe file, applied to other data.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly recipes: RecipesApi;
     /**
@@ -8615,9 +10090,31 @@ export interface GraphSession {
      * Watch the session.
      * @param event - Which event.
      * @param handler - Called with the event's detail.
+     * @param options - How the handler hears it: `{ afterFrame: true }` holds each detail until a
+     *     frame has drawn the repaint, so the handler's work never delays the frame showing what it announces.
      * @returns A function that stops the subscription. There is no `off` to learn.
      */
-    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void): () => void;
+    on<K extends keyof SessionEventMap>(
+        event: K,
+        handler: (detail: SessionEventMap[K]) => void,
+        options?: SessionListenOptions,
+    ): () => void;
+    /**
+     * Wait until every style change made so far is on the screen: settles in a task of its own,
+     * right after the frame that draws the last of it. Work that follows a write -- reading
+     * `styles.counts()` for a receipt, re-rendering a panel -- awaits this so it never holds back
+     * the frame that shows the change. With no frame coming (a hidden page, a stopped render loop,
+     * a session that draws nothing) it settles in the next task. Every `{ afterFrame: true }`
+     * listener has heard the events told before the call by the time it settles. Never rejects.
+     * @example
+     * ```ts
+     * await session.styles.update(id, { set: { "node.color": "red" } });
+     * await session.afterFrame();
+     * status.textContent = "Node color now red";
+     * ```
+     * @returns Settles as above.
+     */
+    afterFrame(): Promise<void>;
     /**
      * Release what this session owns: the accelerator it attached, the store it built, and every
      * run still in flight.
@@ -8801,6 +10298,11 @@ export interface AccelerationControllerLike {
     readonly policy: AccelerationPolicy;
     /** The node count at or above which accelerated work uses the accelerator. */
     readonly minNodes: number;
+    /**
+     * The attached accelerator, or null when none is. A run records its package beside the
+     * element's own (spec/README.md 4.5 rule 6). Absent, no accelerator package is recorded.
+     */
+    readonly accelerator?: GraphAccelerator | null;
     /**
      * Changes what the consumer asks of the hardware.
      * @param policy - The new policy.

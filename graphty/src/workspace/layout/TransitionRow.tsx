@@ -1,11 +1,15 @@
-import { PanelField } from "@graphty/compact-mantine";
+import { FieldRow, PanelField, PanelLabelsProvider } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Select, Stack } from "@mantine/core";
+import { Checkbox, Select, Stack } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
-import { OptionRow, OptionsForm } from "../options/OptionsForm";
+import { OptionsForm, RangeField } from "../options/OptionsForm";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { enumWords } from "../style/words";
-import { TRANSITION_WORDS as WORDS } from "./words";
+import { SHOWN_ONLY_WORDS, TRANSITION_WORDS as WORDS } from "./words";
+
+/** The longest transition the Seconds slider reaches. */
+const MOST_SECONDS = 30;
 
 /** The Select's value for no transition: positions jump in one frame. */
 const NONE = "none";
@@ -19,7 +23,7 @@ const NONE = "none";
  * @param props.session - The element's session
  * @returns The row
  */
-export function TransitionRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
+function TransitionRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     // Read again after each write: the setting is the element's.
     const [now, setNow] = useState(() => session.config.layoutTransition);
     const transitions = session.catalog.transitions();
@@ -38,23 +42,46 @@ export function TransitionRow({ session }: Readonly<{ session: GraphSession }>):
             added.current?.scrollIntoView({ block: "nearest" });
         }
     }, [chosen]);
-    const seconds =
-        now === undefined ? null : (
-            <PanelField
+    const setSeconds = (next: number): void => {
+        if (now !== undefined) {
+            write({ ...now, seconds: next });
+        }
+    };
+    // Set, Seconds is a slider over its range. Left unset it is a box saying the element's default
+    // applies: graphty-element does not say what that default is, so no slider can show it.
+    let seconds: React.ReactNode = null;
+    if (now?.seconds !== undefined) {
+        seconds = (
+            <RangeField
                 label={WORDS.seconds}
-                kind="number"
-                width="fill"
-                value={now.seconds ?? null}
-                placeholder={WORDS.defaultSeconds}
+                value={now.seconds}
                 min={0}
-                max={30}
+                max={MOST_SECONDS}
                 step={0.1}
                 decimalScale={1}
-                onChange={(next) => {
-                    write({ ...now, seconds: Number(next) });
-                }}
+                onChange={setSeconds}
             />
         );
+    } else if (now !== undefined) {
+        seconds = (
+            <FieldRow>
+                <PanelField
+                    label={WORDS.seconds}
+                    kind="number"
+                    width="fill"
+                    value={null}
+                    placeholder={WORDS.defaultSeconds}
+                    min={0}
+                    max={MOST_SECONDS}
+                    step={0.1}
+                    decimalScale={1}
+                    onChange={(next) => {
+                        setSeconds(Number(next));
+                    }}
+                />
+            </FieldRow>
+        );
+    }
     return (
         <Stack gap={4}>
             <Select
@@ -79,12 +106,13 @@ export function TransitionRow({ session }: Readonly<{ session: GraphSession }>):
             />
             {seconds !== null && (
                 <div ref={added} className="ws-transition-added">
-                    <OptionRow label={WORDS.seconds}>{seconds}</OptionRow>
+                    {seconds}
                 </div>
             )}
             {now === undefined || descriptor === undefined || descriptor.params.length === 0 ? null : (
                 <OptionsForm
                     session={session}
+                    flat
                     options={descriptor.params}
                     values={now.params ?? {}}
                     words={(option) => ({ label: option.plainName, choice: enumWords })}
@@ -96,5 +124,44 @@ export function TransitionRow({ session }: Readonly<{ session: GraphSession }>):
                 />
             )}
         </Stack>
+    );
+}
+
+/**
+ * "Shown nodes only": a layout over only the nodes the filter shows, laid out again when the filter
+ * changes. A view preference, written on the element by the host.
+ * @returns The check box
+ */
+function ShownOnlyBox(): React.JSX.Element {
+    const { store } = useWorkspace();
+    const checked = useWorkspaceState((state) => state.layoutShownOnly);
+    return (
+        <Checkbox
+            size="xs"
+            label={SHOWN_ONLY_WORDS.shownOnly}
+            checked={checked}
+            onChange={(event) => {
+                store.set({ layoutShownOnly: event.currentTarget.checked });
+            }}
+        />
+    );
+}
+
+/**
+ * Layout settings, in the pop-over the Layout list's "..." opens: the settings that hold for every
+ * layout rather than the one picked (the transition to the next layout, Shown nodes only), so each
+ * has one place.
+ * @param props - Component props
+ * @param props.session - The element's session
+ * @returns The settings
+ */
+export function LayoutSettings({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
+    return (
+        <PanelLabelsProvider showLabels>
+            <Stack gap={8} data-testid="layout-settings">
+                <TransitionRow session={session} />
+                <ShownOnlyBox />
+            </Stack>
+        </PanelLabelsProvider>
     );
 }

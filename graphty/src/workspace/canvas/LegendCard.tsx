@@ -1,24 +1,23 @@
 import { DataRow, RampRow } from "@graphty/compact-mantine";
-import type { GraphSession, LegendBlock } from "@graphty/graphty-element/session";
+import type { GraphSession, LegendBlock, LegendSwatch } from "@graphty/graphty-element/session";
 import { ColorSwatch, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { RenderCount } from "../renderCount";
 import { useNumberFormats } from "../settings/numberFormat";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { CatalogGlyph } from "../style/ValueField";
 import { colorName } from "../style/words";
+import { legendSections } from "./legendSections";
 import {
     belowLine,
     isSizeBlock,
-    keyNames,
-    keySections,
     NOTHING_KEYED,
     overflowLine,
     swatchName,
     swatchText,
     swatchValue,
 } from "./legendWords";
-import { modelName, pictureName } from "./models";
 
 /** Props for LegendCard. */
 interface LegendCardProps {
@@ -72,6 +71,7 @@ function ShapePicture({
     value,
 }: Readonly<{ channel: LegendBlock["channel"]; value: unknown }>): React.JSX.Element {
     const { element } = useWorkspace();
+    // on reload: fresh: read: the shape's picture, drawn again by graphty-element at start
     const [src, setSrc] = useState<string | null>(null);
     const shape = channel === "node.shape" && typeof value === "string" ? value : null;
     useEffect(() => {
@@ -112,6 +112,47 @@ function ShapePicture({
 }
 
 /**
+ * One color chip, read with its color word, so the entry is not a name alone; a pointer hovering it
+ * sees the same word.
+ * @param props - Component props
+ * @param props.color - the color, `#rrggbb` or `#rrggbbaa`
+ * @returns the chip
+ */
+function Chit({ color }: Readonly<{ color: string }>): React.JSX.Element {
+    const word = colorName(color.slice(0, 7));
+    return (
+        <Tooltip label={word}>
+            <ColorSwatch className="ws-legend-chit" color={color} size={12} role="img" aria-label={word} />
+        </Tooltip>
+    );
+}
+
+/**
+ * What a list row draws for what it paints: a chip per color of a list of colors (a node's
+ * stripes), a color chip, or a shape, line pattern or arrow as the picture the Style tab's picker
+ * draws.
+ * @param block - the block the row belongs to.
+ * @param swatch - the row.
+ * @returns the picture.
+ */
+function rowIcon(block: LegendBlock, swatch: LegendSwatch): React.JSX.Element {
+    if (swatch.colors !== undefined) {
+        return (
+            <span data-legend-colors="" style={{ display: "inline-flex", gap: 2 }}>
+                {swatch.colors.map((color, at) => (
+                    <Chit key={`${String(at)}-${color}`} color={color} />
+                ))}
+            </span>
+        );
+    }
+    return swatch.color === undefined ? (
+        <ShapePicture channel={block.channel} value={swatch.paints} />
+    ) : (
+        <Chit color={swatch.color} />
+    );
+}
+
+/**
  * One block as a list: a row per value with what it paints -- a color chip; a shape, line pattern
  * or arrow as its picture and its name; or a size in words -- the Other row last. A color row's value is how many elements carry
  * it, when the element can say.
@@ -128,25 +169,7 @@ function List({ block, entry }: Readonly<{ block: LegendBlock; entry: string }>)
                     key={`${String(index)}-${swatchText(block, swatch, entry)}`}
                     name={swatchName(block, swatch, entry)}
                     value={swatchValue(block, swatch, entry)}
-                    icon={
-                        swatch.color === undefined ? (
-                            // A node shape as the canvas draws it; a line pattern or arrow as the
-                            // picture the Style tab's picker draws.
-                            <ShapePicture channel={block.channel} value={swatch.paints} />
-                        ) : (
-                            // The chip is read with its color word, so the entry is not a name alone;
-                            // a pointer hovering it sees the same word.
-                            <Tooltip label={colorName(swatch.color.slice(0, 7))}>
-                                <ColorSwatch
-                                    className="ws-legend-chit"
-                                    color={swatch.color}
-                                    size={12}
-                                    role="img"
-                                    aria-label={colorName(swatch.color.slice(0, 7))}
-                                />
-                            </Tooltip>
-                        )
-                    }
+                    icon={rowIcon(block, swatch)}
                 />
             ))}
             {block.overflow === undefined ? null : (
@@ -216,17 +239,26 @@ function entriesBelow(card: HTMLElement): number {
  * Watches the card's overflow as it resizes; lets a card that runs only a little over its cap
  * grow to fit, and stops a card that scrolls at a line's edge, so no line shows cut in half.
  * @param ref - the card.
+ * @param blocks - the blocks the card draws.
+ * @param formats - the Number formats it spells them with.
  * @returns whether it scrolls, and how many entries lie below what it shows.
  */
-function useScrolls(ref: React.RefObject<HTMLElement | null>): { scrolls: boolean; below: number } {
+function useScrolls(
+    ref: React.RefObject<HTMLElement | null>,
+    blocks: readonly LegendBlock[],
+    formats: unknown,
+): { scrolls: boolean; below: number } {
+    // on reload: fresh: read: whether the card scrolls, measured again from the page
     const [scrolls, setScrolls] = useState(false);
+    // on reload: fresh: read: how far the card is scrolled from its foot, measured again from the page
     const [below, setBelow] = useState(0);
     const remeasure = useRef<(() => void) | null>(null);
-    // After every render: the line at the foot comes and goes with what it counts, and the card's
-    // own size does not change when it does.
+    // When what it draws changes, and when the line at the foot comes or goes with what it counts:
+    // the card's own size does not change then. Measuring forces a layout, so never on a render
+    // that changed neither (#9423).
     useLayoutEffect(() => {
         remeasure.current?.();
-    });
+    }, [blocks, formats, below]);
     useLayoutEffect(() => {
         const card = ref.current;
         if (!card) {
@@ -273,30 +305,6 @@ function useScrolls(ref: React.RefObject<HTMLElement | null>): { scrolls: boolea
 }
 
 /**
- * A model's or a picture's rows named as the Style panel names
- * them ("police"), never by the element's asset id or the address a layer names, whose query may
- * hold a signed token.
- * @param session - the session.
- * @param block - one legend block.
- * @returns the block, its model and picture rows named.
- */
-function withAssetNames(session: GraphSession, block: LegendBlock): LegendBlock {
-    if (block.channel !== "node.model" && block.channel !== "node.texture") {
-        return block;
-    }
-    const nameOf = block.channel === "node.model" ? modelName : pictureName;
-    return {
-        ...block,
-        swatches: block.swatches.map((swatch) => {
-            // What it paints is the ref itself, so it is not printed beside the name either.
-            const { paints, ...rest } = swatch;
-            const ref = typeof paints === "string" ? paints : swatch.value;
-            return typeof ref === "string" ? { ...rest, name: swatch.name ?? nameOf(session, ref) } : swatch;
-        }),
-    };
-}
-
-/**
  * The legend card (tier1-design.md section 2.4): read-only, one section per channel a row paints
  * from the data, the row that wins on top. Each section is titled "<Property>: <row>"; a run's
  * node and edge highlight in one color share one section titled by the run.
@@ -310,76 +318,74 @@ function withAssetNames(session: GraphSession, block: LegendBlock): LegendBlock 
  */
 export function LegendCard({ blocks, session }: Readonly<LegendCardProps>): React.JSX.Element {
     const ref = useRef<HTMLElement>(null);
-    const { scrolls, below } = useScrolls(ref);
     // The reader's Number format respells the key's values.
-    useNumberFormats();
+    const formats = useNumberFormats();
+    const { scrolls, below } = useScrolls(ref, blocks, formats);
     // The element lists the stack bottom first; the card reads top first, the winner first.
-    const names = keyNames(session);
-    const sections = keySections(
-        blocks.map((block) => withAssetNames(session, block)),
-        names,
-    );
+    const sections = legendSections(session, blocks);
     return (
-        <Paper
-            ref={ref}
-            component="section"
-            aria-label="Legend"
-            className="ws-legend-card cm-focus-inside"
-            // A key that scrolls takes focus, so the keyboard can scroll it too; its scrollbar says
-            // that more lies below. Its ring is the app's shared inset one, on the card's own edge.
-            tabIndex={scrolls ? 0 : undefined}
-            withBorder
-            shadow="xs"
-            p="xs"
-        >
-            <Stack gap="xs">
-                {sections.length === 0 ? (
-                    <Text size="xs" c="dimmed">
-                        {NOTHING_KEYED}
+        <RenderCount id="legend-card">
+            <Paper
+                ref={ref}
+                component="section"
+                aria-label="Legend"
+                className="ws-legend-card cm-focus-inside"
+                // A key that scrolls takes focus, so the keyboard can scroll it too; its scrollbar says
+                // that more lies below. Its ring is the app's shared inset one, on the card's own edge.
+                tabIndex={scrolls ? 0 : undefined}
+                withBorder
+                shadow="xs"
+                p="xs"
+            >
+                <Stack gap="xs">
+                    {sections.length === 0 ? (
+                        <Text size="xs" c="dimmed">
+                            {NOTHING_KEYED}
+                        </Text>
+                    ) : null}
+                    {sections.map(({ title, block, entry, merged, scope, covered }) => {
+                        const continuous = block.kind === "sequential" || block.kind === "diverging";
+                        return (
+                            <fieldset
+                                key={`${block.layerId}-${block.channel}`}
+                                // Named once: a merged section's one row already says its title, and a
+                                // titled section's heading line is hidden from a screen reader, which
+                                // hears the title as the section's name.
+                                aria-label={merged ? undefined : title}
+                                className="ws-legend-section"
+                            >
+                                {/* A run's one highlight is one line: its chip beside the run's name. */}
+                                {!merged && (
+                                    <Text size="xs" fw={500} aria-hidden="true">
+                                        {title}
+                                    </Text>
+                                )}
+                                {continuous ? (
+                                    <Ramp block={block} title={title} />
+                                ) : (
+                                    <List block={block} entry={merged ? title : entry} />
+                                )}
+                                {scope === null ? null : (
+                                    <Text size="xs" c="dimmed">
+                                        {scope}
+                                    </Text>
+                                )}
+                                {covered === null ? null : (
+                                    <Text size="xs" c="dimmed">
+                                        {covered}
+                                    </Text>
+                                )}
+                            </fieldset>
+                        );
+                    })}
+                </Stack>
+                {/* A key that scrolls says how much lies below; a scrollbar alone is easy to miss. */}
+                {below > 0 ? (
+                    <Text size="xs" c="dimmed" className="ws-legend-more">
+                        {belowLine(below)}
                     </Text>
                 ) : null}
-                {sections.map(({ title, block, entry, merged, scope, covered }) => {
-                    const continuous = block.kind === "sequential" || block.kind === "diverging";
-                    return (
-                        <fieldset
-                            key={`${block.layerId}-${block.channel}`}
-                            // Named once: a merged section's one row already says its title, and a
-                            // titled section's heading line is hidden from a screen reader, which
-                            // hears the title as the section's name.
-                            aria-label={merged ? undefined : title}
-                            className="ws-legend-section"
-                        >
-                            {/* A run's one highlight is one line: its chip beside the run's name. */}
-                            {!merged && (
-                                <Text size="xs" fw={500} aria-hidden="true">
-                                    {title}
-                                </Text>
-                            )}
-                            {continuous ? (
-                                <Ramp block={block} title={title} />
-                            ) : (
-                                <List block={block} entry={merged ? title : entry} />
-                            )}
-                            {scope === null ? null : (
-                                <Text size="xs" c="dimmed">
-                                    {scope}
-                                </Text>
-                            )}
-                            {covered === null ? null : (
-                                <Text size="xs" c="dimmed">
-                                    {covered}
-                                </Text>
-                            )}
-                        </fieldset>
-                    );
-                })}
-            </Stack>
-            {/* A key that scrolls says how much lies below; a scrollbar alone is easy to miss. */}
-            {below > 0 ? (
-                <Text size="xs" c="dimmed" className="ws-legend-more">
-                    {belowLine(below)}
-                </Text>
-            ) : null}
-        </Paper>
+            </Paper>
+        </RenderCount>
     );
 }

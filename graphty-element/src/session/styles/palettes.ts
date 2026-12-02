@@ -85,7 +85,8 @@ export interface RampSpec extends Omit<ScaleContext, "palette" | "range"> {
     /**
      * What to do with more groups than the palette has colors. Set, a palette the element picks
      * is the preferred categorical one rather than a bigger one, and a named palette is not
-     * refused: "shape" wraps its colors and "extend" continues past them. "other" expects the
+     * refused: "shape" wraps its colors, "wrap" keys them on each group's own number and "extend"
+     * continues past them. "other" expects the
      * caller to have folded the column down to {@link overflowCapacity} groups already, because
      * which groups fold is decided by their sizes and a ramp never sees a size.
      */
@@ -104,6 +105,22 @@ export interface RampSpec extends Omit<ScaleContext, "palette" | "range"> {
  */
 export function overflowCapacity(named: PaletteId | undefined, registry: ScaleRegistry): number | null {
     return resolvePalette(registry.carried, named ?? DEFAULT_CATEGORICAL_PALETTE)?.capacity ?? null;
+}
+
+/** A group value written as a whole number, which `overflow: "wrap"` keys its color on. */
+const WHOLE = /^\d+$/;
+
+/**
+ * The number `overflow: "wrap"` keys a group's color on: the group's own value when that is a
+ * whole number, so a group's color does not move with its size, else its place in size order.
+ * @param value - The group's value.
+ * @param index - Its place, largest group first.
+ * @returns The key.
+ */
+function wrapKey(value: unknown, index: number): number {
+    const own = typeof value === "string" && WHOLE.test(value) ? Number(value) : value;
+
+    return typeof own === "number" && Number.isInteger(own) && own >= 0 ? own : index;
 }
 
 /** The id a binding's own stops are reported under, in a legend and a prepared binding. */
@@ -149,6 +166,53 @@ export function colorsProblem(stops: unknown): string | null {
     return bad === undefined
         ? null
         : `"${typeof bad === "string" ? bad : JSON.stringify(bad)}" is not a colour, so it cannot be one of a binding's own colors.`;
+}
+
+/** The most colors a gradient shaped by moved stops is sampled into. */
+const MOST_SAMPLES = 65;
+
+/** How far, as a share of the ramp, a sample may sit from a stop it stands for. */
+const SAMPLE_SLACK = 0.005;
+
+/**
+ * A gradient whose colors sit at given positions, as evenly spread colors that paint the same
+ * gradient: sampled at the fewest even steps that land on every stop (up to {@link MOST_SAMPLES}).
+ * A ramp always spreads its colors evenly, so this is how a gradient shaped by moving its stops
+ * keeps its shape.
+ * @param colors - The colors, `#rrggbb`, in position order.
+ * @param positions - Where each sits, 0 to 1, ascending.
+ * @returns The evenly spread colors; the given colors when they are spread evenly already.
+ */
+export function evenlySpread(colors: readonly string[], positions: readonly number[]): string[] {
+    const fits = (n: number): boolean =>
+        positions.every((at) => Math.abs(at - Math.round(at * (n - 1)) / (n - 1)) <= SAMPLE_SLACK);
+    const even = positions.every((at, index) => Math.abs(at - index / (colors.length - 1)) <= SAMPLE_SLACK);
+    if (even) {
+        return [...colors];
+    }
+
+    let count = MOST_SAMPLES;
+    for (let n = colors.length; n < MOST_SAMPLES; n++) {
+        if (fits(n)) {
+            count = n;
+            break;
+        }
+    }
+
+    const last = colors.length - 1;
+    return Array.from({ length: count }, (_, step) => {
+        const t = step / (count - 1);
+        if (t <= positions[0]) {
+            return colors[0];
+        }
+        if (t >= positions[last]) {
+            return colors[last];
+        }
+        const upper = positions.findIndex((at) => at > t);
+        const from = positions[upper - 1];
+        const span = positions[upper] - from;
+        return interpolatePalette(span === 0 ? 1 : (t - from) / span, [colors[upper - 1], colors[upper]]);
+    });
 }
 
 /** A color binding with everything knowable worked out, ready to be asked once per element. */
@@ -406,7 +470,7 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
     const declared = groupCount(scale, counting);
     // A binding that says what to do with too many groups is painted through the preferred palette
     // and handles the rest itself -- except "extend", whose whole point is the larger palette.
-    const folds = overflow === "other" || overflow === "shape" || overflow === "pattern";
+    const folds = overflow === "other" || overflow === "shape" || overflow === "pattern" || overflow === "wrap";
     const wanted = folds ? 0 : declared;
     const palette =
         stops === undefined
@@ -470,6 +534,10 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
 
             if (categorical) {
                 const index = Math.max(0, slots > 1 ? Math.round(placed * (slots - 1)) : 0);
+
+                if (overflow === "wrap") {
+                    return swatches[wrapKey(value, index) % swatches.length];
+                }
 
                 if (index > last && (overflow === "shape" || overflow === "pattern")) {
                     return swatches[index % swatches.length];

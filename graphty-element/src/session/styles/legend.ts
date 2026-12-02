@@ -34,9 +34,11 @@
  */
 
 import type { AlgorithmKey, Binding, Channel, LayerId, PaletteId, Path, RunId } from "../../catalog/types";
+import { cssWords } from "../../meshes/nodeDecoration";
 import { RESULT_ROOT } from "../results/types";
 import type { CodedFact } from "../shared";
-import { asColorValue } from "./channels";
+import { DRAFT_MARKS, DRAFT_PATH } from "../sources/steps/paths";
+import { asColorValue, channelDescriptor, toColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
@@ -110,6 +112,14 @@ export interface LegendSwatch {
      * communities and not the shapes, which is half a legend.
      */
     readonly paints?: unknown;
+    /**
+     * The colors a channel that holds a list of colors paints (`node.stripeColors`,
+     * `node.pieColors`, a gradient's colors), one per entry in order, each as `#rrggbb` or
+     * `#rrggbbaa`: a legend draws a chip for each rather than printing the list. `paints` still
+     * holds the list as the style spells it. Absent on any other channel.
+     * @since 3.63.0
+     */
+    readonly colors?: readonly string[];
     /**
      * What the row stands for. `"other"` marks the one bucket the paint folded the smaller groups
      * into: its `value` lists the values it holds and its `count` how many elements carry them,
@@ -477,6 +487,16 @@ export interface LegendSources {
      * @returns The categories, or undefined to keep every row.
      */
     readonly shown?: (layerId: LayerId, channel: Channel) => ReadonlySet<string> | undefined;
+    /**
+     * How many of the elements one layer selects carry each value of a path, keyed as the legend
+     * spells a category.
+     *
+     * Absent, a layer that reads what a shown source draft does keys no rows.
+     * @param layerId - The layer.
+     * @param path - The path.
+     * @returns The counts by value.
+     */
+    readonly carried?: (layerId: LayerId, path: Path) => ReadonlyMap<string, number>;
 }
 
 /** What one category of a layer's binding reaches; see {@link LegendSources.reach}. */
@@ -596,6 +616,30 @@ function swatchPaint(painted: EncodedValue | undefined): Pick<LegendSwatch, "col
     }
 
     return { paints: painted };
+}
+
+/**
+ * Give each row of a channel that holds a list of colors those colors one by one
+ * ({@link LegendSwatch.colors}), so a consumer draws them as chips and never prints the list.
+ * @param swatches - The rows.
+ * @param channel - The channel they paint.
+ * @returns The rows, each with its colors when the channel holds a list of them.
+ */
+function withListColors(swatches: readonly LegendSwatch[], channel: Channel): readonly LegendSwatch[] {
+    if (channelDescriptor(channel)?.listOf !== "color") {
+        return swatches;
+    }
+
+    return swatches.map((swatch) => {
+        if (typeof swatch.paints !== "string") {
+            return swatch;
+        }
+        const colors = cssWords(swatch.paints).flatMap((word) => {
+            const color = toColorValue(word);
+            return color === null ? [] : [color.hex];
+        });
+        return colors.length === 0 ? swatch : { ...swatch, colors };
+    });
 }
 
 /**
@@ -1072,7 +1116,9 @@ function buildBlock(
     const { channel } = prepared;
     const rule = authoredRule(layer, channel);
     const kind = kindOf(prepared, layer);
-    const all = markPaintedOver(allSwatches(prepared, layer, sources), kind, () => sources.reach?.(layer.id, channel));
+    const all = markPaintedOver(withListColors(allSwatches(prepared, layer, sources), channel), kind, () =>
+        sources.reach?.(layer.id, channel),
+    );
     const capped = capSwatches(all);
     const { path, scale } = prepared;
     const domain = domainOf(prepared, rule);
@@ -1191,12 +1237,48 @@ export function buildLegend(sources: LegendSources): readonly LegendBlock[] {
         // ponytail: one count per layer per read, a walk over that layer's elements; memoize by
         // the counts' revision if legend reads ever show up in a profile.
         const painted = prepared.length === 0 ? undefined : sources.painted?.(layer.id);
-        for (const binding of prepared) {
-            blocks.push(buildBlock(layer, binding, layers, at, sources, painted));
-        }
+        const own = prepared.map((binding) => buildBlock(layer, binding, layers, at, sources, painted));
+        blocks.push(...(own.some((block) => block.field?.path === DRAFT_PATH) ? draftKey(own, sources) : own));
     }
 
     return blocks.length === 0 ? NO_BLOCKS : Object.freeze(foldCopies(blocks, layers, sources.reached));
+}
+
+/**
+ * A layer that reads what a shown source draft does ({@link DRAFT_PATH}) keys that, not the sizes
+ * and opacities it draws it with: one categorical block of the values its elements carry, each
+ * counted and drawn in the layer's own color, or none while no element carries one.
+ * @param own - The layer's blocks.
+ * @param sources - Where the counts come from.
+ * @returns The layer's one block, or none.
+ */
+function draftKey(own: readonly LegendBlock[], sources: LegendSources): LegendBlock[] {
+    const keyed = own.find((block) => block.field?.path === DRAFT_PATH);
+    if (keyed === undefined) {
+        return [];
+    }
+    const colored = own.find((block) => block.kind === "literal" && block.swatches[0]?.color !== undefined);
+    const color = colored?.swatches[0]?.color;
+    const held = sources.carried?.(keyed.layerId, DRAFT_PATH);
+    const swatches = DRAFT_MARKS.flatMap((mark) => {
+        const count = held?.get(mark) ?? 0;
+        return count === 0 ? [] : [{ value: mark, count, ...(color === undefined ? {} : { color }) }];
+    });
+    if (swatches.length === 0) {
+        return [];
+    }
+    const base = colored ?? keyed;
+    const block: LegendBlock = {
+        channel: base.channel,
+        layerId: base.layerId,
+        ...(base.runId === undefined ? {} : { runId: base.runId }),
+        kind: "categorical",
+        ...(keyed.field === undefined ? {} : { field: keyed.field }),
+        swatches: Object.freeze(swatches),
+        ...(base.painted === undefined ? {} : { painted: base.painted }),
+        facts: Object.freeze([]),
+    };
+    return [Object.freeze(block)];
 }
 
 /**

@@ -8,8 +8,8 @@
  * node is never laid out and keeps its position. A live engine with a
  * processor simulation in `@graphty/layout` (`forceatlas2`, `spring`) is stepped; the `force`
  * layout's two engines that have none there (`ngraph`, `d3`) are stepped as ForceAtlas2 with the
- * choice's `seed`; a one-shot engine is computed once. The `geographic` engine reads each node's
- * latitude and longitude attributes (its options, else the designated fields, else `latitude` and
+ * choice's `seed` and Barnes-Hut repulsion, as those engines repel; a one-shot engine is computed
+ * once. The `geographic` engine reads each node's latitude and longitude attributes (its options, else the designated fields, else `latitude` and
  * `longitude`), as it does on a renderer; a node without them goes to the origin. Nothing runs until
  * a verb asks: choosing a layout only records it, as it always has in a session with no renderer.
  *
@@ -41,6 +41,8 @@ import { forceAtlas2MaxIterFor } from "../layout/forceAtlas2Iterations";
 import type { LocationDesignation } from "../layout/locationMap/source";
 import type { ArrangementEngine } from "./project/arrangement";
 import type { LayoutChoice } from "./project/state";
+import { LAYOUT_ENGINE } from "./runs/engine";
+import type { EngineVersions } from "./runs/types";
 import type { LayoutMotion } from "./types";
 import type { WorkingSnapshot } from "./working/graphs";
 import type { WorkingView } from "./working/view";
@@ -159,6 +161,20 @@ export class LayoutRunner implements ArrangementEngine {
      * @param host - The session's graph, lane, choice and motion.
      */
     constructor(private readonly host: LayoutRunnerHost) {}
+
+    /**
+     * The code that draws the choice in force (spec/README.md 4.5 rule 6): the element and the
+     * layout package on the CPU, and ForceAtlas2 as the method when it stands in for the chosen
+     * engine, so a seed is never taken to reproduce a drawing another engine made.
+     * @returns The engine.
+     */
+    get provenance(): EngineVersions {
+        return {
+            ...LAYOUT_ENGINE,
+            accelerator: "cpu",
+            ...(STAND_INS.has(this.host.choice().engine) ? { method: "forceatlas2" } : {}),
+        };
+    }
 
     /** Start stepping the layout until it comes to rest; a one-shot arrangement is written at once. */
     play(): void {
@@ -357,10 +373,19 @@ export class LayoutRunner implements ArrangementEngine {
         if (type !== undefined) {
             // A null ForceAtlas2 cap is scaled to the graph, as the drawn layout's bridge scales it.
             const capped =
-                type === "forceatlas2" ? { ...options, maxIter: options.maxIter ?? forceAtlas2MaxIterFor(n) } : options;
+                type === "forceatlas2"
+                    ? {
+                          ...options,
+                          maxIter: options.maxIter ?? forceAtlas2MaxIterFor(n),
+                          barnesHutOptimize: options.barnesHut,
+                      }
+                    : options;
             const simulation = createSimulation(
                 type,
-                STAND_INS.has(choice.engine) ? { seed: options.seed as number | undefined, dim } : { ...capped, dim },
+                STAND_INS.has(choice.engine)
+                    ? // Barnes-Hut, as the engines it stands in for are: exact repulsion is every pair per step (#10413).
+                      { seed: options.seed as number | undefined, dim, barnesHutOptimize: true }
+                    : { ...capped, dim },
             );
             simulation.load(graph, view);
             const fixed = makeMask(n);

@@ -315,7 +315,7 @@ export async function inBrowserZone(zone: string, run: () => Promise<void>): Pro
  * @param element - Where the finger goes down.
  * @param distance - How far the finger moves down before the cancel, in CSS pixels.
  */
-export async function touchDragCancelled(element: Element, distance: number): Promise<void> {
+export async function touchDragCanceled(element: Element, distance: number): Promise<void> {
     const session = cdp() as unknown as { send: Send };
     const { x, y } = middleOf(element);
     const steps = 10;
@@ -328,7 +328,41 @@ export async function touchDragCancelled(element: Element, distance: number): Pr
         });
     }
     await session.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await endTouchMode(session);
     await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+}
+
+/**
+ * Taps once on a shield laid over the frame's corner, which takes the tap so nothing on the page
+ * is touched, clicked or focused. A `touchCancel` sent through the protocol leaves Chromium's
+ * renderer in its touch mode, where it never runs idle work again while frames are drawn
+ * (`requestIdleCallback` only on its timeout), for this page and every test file after it in the
+ * run: graphty-element's autosave, which writes when the page is idle, then waited its whole 10 s
+ * on every write, and a file of reloads ran 232 s instead of 89 s (issue #10834). A touch that
+ * ends with `touchEnd` leaves that mode.
+ * @param session - The protocol session, with touch emulation on.
+ */
+async function endTouchMode(session: { send: Send }): Promise<void> {
+    const shield = document.createElement("div");
+    shield.style.cssText = "position:fixed;left:0;top:0;width:8px;height:8px;z-index:2147483647;touch-action:none";
+    // Not passive: preventing the touch's default keeps the browser from making a click of it, and
+    // the page's own listeners (an outside press closing a menu) never hear of it.
+    shield.addEventListener("touchstart", (event) => {
+        event.preventDefault();
+    });
+    for (const type of ["touchstart", "touchend", "pointerdown", "pointerup"]) {
+        shield.addEventListener(type, (event) => {
+            event.stopPropagation();
+        });
+    }
+    document.body.append(shield);
+    try {
+        const at = middleOf(shield);
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+        shield.remove();
+    }
 }
 
 /**
@@ -343,6 +377,18 @@ export async function dragFileOver(element: Element, file: string): Promise<void
     const data = { items: [], files: [file], dragOperationsMask: 1 };
     await session.send("Input.dispatchDragEvent", { type: "dragEnter", ...at, data });
     await session.send("Input.dispatchDragEvent", { type: "dragOver", ...at, data });
+}
+
+/**
+ * Moves a file held over the page (`dragFileOver`) to the middle of an element where it is drawn
+ * now, as a reader follows a target that moved under the pointer.
+ * @param element - What the drag moves over.
+ * @param file - The file's path on disk.
+ */
+export async function moveFileOver(element: Element, file: string): Promise<void> {
+    const session = cdp() as unknown as { send: Send };
+    const data = { items: [], files: [file], dragOperationsMask: 1 };
+    await session.send("Input.dispatchDragEvent", { type: "dragOver", ...middleOf(element), data });
 }
 
 /**

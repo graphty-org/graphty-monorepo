@@ -10,10 +10,10 @@
  */
 
 import type { NodeId } from "../../catalog/types";
-import { elementIdsOf, isBuiltResult, renumberResult } from "../results/RunResult";
+import { elementIdsOf, isBuiltResult, renumberResult, resultFieldOf } from "../results/RunResult";
 import type { RunResult } from "../results/types";
 import type { CodedFact } from "../shared";
-import { matchGroups } from "../styles/values";
+import { type GroupMatch, matchGroups } from "../styles/values";
 import { caveat, type CaveatCode } from "./caveatFacts";
 import type { Caveats } from "./types";
 
@@ -60,6 +60,35 @@ function mostlyFrom(ids: readonly NodeId[], read: (id: NodeId) => unknown): unkn
 }
 
 /**
+ * How one field's groups in a new result match its groups in the old one, over the elements
+ * either result holds.
+ * @param before - The result being replaced.
+ * @param after - The new result.
+ * @param half - Whether the field is on nodes or edges.
+ * @param field - The field.
+ * @param byOverlap - Whether to match by shared members rather than by name.
+ * @returns The match.
+ */
+export function groupMatchOf(
+    before: RunResult,
+    after: RunResult,
+    half: "node" | "edge",
+    field: string,
+    byOverlap: boolean,
+): GroupMatch {
+    const read =
+        (result: RunResult) =>
+        (id: NodeId): unknown =>
+            resultFieldOf(result, half, half === "edge" ? String(id) : id, field);
+    return matchGroups<NodeId>(
+        new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
+        read(before),
+        read(after),
+        byOverlap,
+    );
+}
+
+/**
  * Renumber one field of a new result after the old one.
  * @param field - The field.
  * @param before - The result being replaced.
@@ -67,8 +96,8 @@ function mostlyFrom(ids: readonly NodeId[], read: (id: NodeId) => unknown): unkn
  * @returns The renaming and its facts, or null when the field's values are not all numbers.
  */
 function renumberField(field: string, before: RunResult, after: RunResult): FieldRenumbering | null {
-    const was = (id: NodeId): unknown => before.node(id)?.[field];
-    const now = (id: NodeId): unknown => after.node(id)?.[field];
+    const was = (id: NodeId): unknown => resultFieldOf(before, "node", id, field);
+    const now = (id: NodeId): unknown => resultFieldOf(after, "node", id, field);
     const oldIds = elementIdsOf(before, "node");
     const newIds = elementIdsOf(after, "node");
     const oldValues = new Map<string, unknown>();

@@ -69,11 +69,11 @@ import type { VisibilityState } from "../project/state";
 import {
     type Caveats,
     deriveRunId,
-    ENGINE_VERSIONS,
     type EngineVersions,
     ManagedRun,
     type ResolvedScope,
     type Run,
+    RUN_ENGINE,
     type RunBody,
     type RunDefinition,
     type RunExecutionContext,
@@ -110,6 +110,7 @@ import {
     stepsOf,
     wellFormed,
 } from "./conditions";
+import { type SavedFilterDraft, setFilterDraftHooks } from "./draftHooks";
 import {
     assertEvaluable,
     assertVisibility,
@@ -122,6 +123,7 @@ import {
     type ScopeLeaf,
     type TimePlayback,
     type TimeWindow,
+    waitingSources,
     windowBounds,
     windowInstants,
     windowReadsRecords,
@@ -319,7 +321,12 @@ export interface FilterDraft {
      * @throws A `GraphtyError` (`E_BAD_COMMAND`) once the draft is no longer open, or when the
      *     condition is malformed.
      */
-    commit(options?: RunOptions): Run<FilterResult & { readonly id: string }>;
+    commit(options?: RunOptions): Run<
+        FilterResult & {
+            /** The id of the condition written. */
+            readonly id: string;
+        }
+    >;
     /** Close the draft and write nothing. Does nothing once it is closed. */
     cancel(): void;
 }
@@ -351,7 +358,10 @@ export interface HiddenNotDrawn {
     /** What kind of fact this is. */
     readonly code: "W_HIDDEN_NOT_DRAWN";
     /** What was asked for. */
-    readonly params: { readonly asked: "showContext" | "hold" | "full" };
+    readonly params: {
+        /** What was asked for: `"showContext"`, a view's `"hold"`, or a view's `"full"` base. */
+        readonly asked: "showContext" | "hold" | "full";
+    };
 }
 
 /** No {@link HiddenNotDrawn} fact. */
@@ -422,6 +432,7 @@ export interface VisibilityApi {
      * How much of what one load supplied is showing, on the same terms as
      * {@link VisibilityApi.summary}: the totals are the elements the graph holds that the load
      * supplied (what `session.data.sourcesOf` lists), the visible counts those of them visible now.
+     * A staged source's are the elements its rows would be, and what its own filters leave of them.
      * @param source - A `session.data.sources()` key.
      * @returns The counts; all zero for a key that supplied nothing, or when this session records
      *     no provenance.
@@ -575,7 +586,15 @@ export interface VisibilityApi {
      * @since 3.32.0
      * @beta
      */
-    addCondition(condition: FilterConditionInput, options?: RunOptions): Run<FilterResult & { readonly id: string }>;
+    addCondition(
+        condition: FilterConditionInput,
+        options?: RunOptions,
+    ): Run<
+        FilterResult & {
+            /** The id of the condition added: the one passed, or the one made for it. */
+            readonly id: string;
+        }
+    >;
     /**
      * Change one filter condition's effect, rule or `on`: one undoable step.
      * @param id - The condition's id.
@@ -624,6 +643,33 @@ export interface VisibilityApi {
      * @beta
      */
     draft(target: FilterConditionInput | string): FilterDraft;
+    /**
+     * The open draft of one filter condition, or null: the draft {@link draft} opened on an
+     * existing condition, or the draft of a new condition by the id it was given. Autosave keeps
+     * open drafts with the work and reopens them after a restore, so a consumer that edits a
+     * condition in a draft picks its draft up again here after a reload instead of opening a new
+     * one.
+     * @example
+     * ```ts
+     * const draft = element.session.visibility.draftOf("c1") ?? element.session.visibility.draft("c1");
+     * ```
+     * @param conditionId - The condition's id.
+     * @returns The draft, or null when none is open.
+     * Experimental: may change or be removed in a minor release.
+     * @since 3.60.0
+     * @beta
+     */
+    draftOf(conditionId: string): FilterDraft | null;
+    /**
+     * The conditions the filter drafts still open hold, as they hold them now, the drafts autosave
+     * reopened after a restore included. A draft of a new condition holds an id no condition in
+     * `conditions` has yet.
+     * @returns The conditions.
+     * Experimental: may change or be removed in a minor release.
+     * @since 3.60.0
+     * @beta
+     */
+    openDrafts(): readonly FilterCondition[];
     /**
      * Whether hidden nodes should still be drawn faintly instead of vanishing.
      *
@@ -685,12 +731,6 @@ export interface SessionVisibilityApi extends VisibilityApi {
     readonly keptMasks: ScopeVisibilitySource;
     /** The one rule the masks evaluate: the filter AND every step that is on, or null. */
     readonly rule: RuleTree | null;
-    /**
-     * The conditions the filter drafts still open hold, as they hold them now: what a selection
-     * editor's Done keeps the runs of, since its draft is written after the visit ends.
-     * @returns The conditions.
-     */
-    openDrafts(): readonly FilterCondition[];
     /**
      * What a steps list would leave visible, without recording it: the counts before the first
      * step (the filter and the window alone), then after each step that is on, in order.
@@ -848,8 +888,13 @@ interface Counts {
 
 /** What a steps list would leave: before any step, and after each step that is on. */
 export interface StepCounts {
+    /** What the filter and the time window alone leave visible, before the first step. */
     readonly start: Counts;
-    readonly steps: readonly (Counts & { readonly id: string })[];
+    /** What is left visible after each step that is on, in order. */
+    readonly steps: readonly (Counts & {
+        /** The step's id. */
+        readonly id: string;
+    })[];
 }
 
 /** Everything the visibility model is built from. */
@@ -933,10 +978,24 @@ export interface VisibilitySources extends FilterSources {
      */
     readonly workingGraph?: () => boolean;
     /**
+     * Whether a style layer speaks about what the filters leave out (it selects the state
+     * `"filteredOut"`): then everything is drawn, and that layer hides it, ghosts it, or draws it as
+     * any other, as the time window's layers do, the working graph on or off; every reader still
+     * reads what the filters keep. Absent or false, what the filters leave out is not drawn.
+     * @returns True when a layer selects it.
+     */
+    readonly stylesFilteredOut?: () => boolean;
+    /**
      * Told when `notDrawn` changes, with the new list.
      * @param notDrawn - What is not drawn now.
      */
     readonly onNotDrawn?: (notDrawn: readonly HiddenNotDrawn[]) => void;
+    /**
+     * Told when a filter draft opens, changes, is committed or canceled, with the ids of the
+     * conditions the open drafts hold.
+     * @param open - The ids.
+     */
+    readonly onDraftsChanged?: (open: readonly string[]) => void;
 }
 
 /** The selection as select conditions reach it. */
@@ -1227,7 +1286,7 @@ function kindOf(
  * @returns The visibility model, including the masks the scope resolver reads.
  */
 export function createVisibilityApi(sources: VisibilitySources): SessionVisibilityApi {
-    const engine = sources.engine ?? ENGINE_VERSIONS;
+    const engine = sources.engine ?? RUN_ENGINE;
     const dispatcher = sources.dispatcher ?? new Dispatcher({ definitions: VISIBILITY_DEFINITIONS });
     const { history } = dispatcher;
 
@@ -1318,6 +1377,9 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     // What the filter alone keeps, for drawing ghosts: evaluated only while ghosting.
     const drawnNodes = new ElementMask<NodeId>(() => currentFrame().nodeSpace, 1);
     const drawnEdges = new ElementMask<EdgeId>(() => currentFrame().edgeSpace, 1);
+    // What a hold leaves drawn, while a style layer draws everything (`ghostBytes`).
+    const heldNodes = new ElementMask<NodeId>(() => currentFrame().nodeSpace, 1);
+    const heldEdges = new ElementMask<EdgeId>(() => currentFrame().edgeSpace, 1);
     let drawnTag: {
         readonly graph: GraphSnapshot;
         readonly filter: RuleTree | null;
@@ -1421,19 +1483,22 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
      */
     const evaluate = (graph: GraphSnapshot, filter: RuleTree | null, window: TimeWindow | null): void => {
         slideCounters.full++;
-        nodeMaskValue.grow(graph.nodeCount);
-        edgeMaskValue.grow(graph.edgeCount);
-        nodeMaskValue.clear();
-        edgeMaskValue.clear();
-
         if (filter === null && window === null) {
-            nodeMaskValue.fill();
-            edgeMaskValue.fill();
+            // Every row shown, saying which rows entered: clearing and filling moves the version with
+            // no row to say, and the renderer then reads every element of a million-edge graph
+            // again after each edit and undo (issue #9164).
+            nodeMaskValue.fillAll(graph.nodeCount);
+            edgeMaskValue.fillAll(graph.edgeCount);
             unresolvedValue = NO_PATHS;
             lastCompiled = null;
 
             return;
         }
+
+        nodeMaskValue.grow(graph.nodeCount);
+        edgeMaskValue.grow(graph.edgeCount);
+        nodeMaskValue.clear();
+        edgeMaskValue.clear();
 
         const compiled = compileVisibility(graph, filter, window, passSources(graph));
         runPass({ compiled, edges: edgeMaskValue, graph, nodes: nodeMaskValue });
@@ -1632,7 +1697,10 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
             return active;
         }
 
-        const step = ownerStep();
+        // Inside a transaction the masks about to be written belong to a step not recorded yet:
+        // owned by none until it is (the `derived` listener below), and the step they replace
+        // keeps its copy.
+        const step = dispatcher.transacting ? null : ownerStep();
         if (shown !== null && shown.step !== null && shown.step !== step) {
             keepCopy({ ...shown, step: shown.step });
         }
@@ -1715,11 +1783,19 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     } | null = null;
 
     /**
-     * What is drawn by: the rule in force, or while a condition that removes anything is held,
-     * the rule without it. The same object until its inputs move.
+     * What is drawn by: everything while a style layer decides how what the filters leave out
+     * looks, as the time window's do (the working graph on or off; readers still read the view),
+     * else {@link heldRuleNow}.
      * @returns The rule.
      */
-    const drawnRuleNow = (): RuleTree | null => {
+    const drawnRuleNow = (): RuleTree | null => (sources.stylesFilteredOut?.() === true ? null : heldRuleNow());
+
+    /**
+     * What a hold leaves drawn: the rule in force, or while a condition that removes anything is
+     * held, the rule without it. The same object until its inputs move.
+     * @returns The rule.
+     */
+    const heldRuleNow = (): RuleTree | null => {
         const { filter, conditions } = dispatcher.state.visibility;
         const holding = conditions.find((each) => each.id === held);
         const lifts = heldAll ? held !== null : holding !== undefined && holding.on && holding.effect !== "select";
@@ -1869,6 +1945,7 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
             return false;
         }
 
+        slideCounters.windowChecks++;
         const active = upToDate();
         const rule = ruleNow();
         const window = slid && slidTo !== null ? slidTo.window : dispatcher.state.visibility.window;
@@ -1925,7 +2002,8 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
      */
     const ghostBytes = (): ElementBytes | null => {
         slideCounters.ghostChecks++;
-        if (drawnRuleNow() === ruleNow()) {
+        const heldBy = heldRuleNow();
+        if (heldBy === ruleNow()) {
             return null;
         }
 
@@ -1933,6 +2011,7 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const key = [
             state.graph.token,
             ruleNow(),
+            heldBy,
             drawnRuleNow(),
             windowInForce() ? null : state.visibility.window,
             state.runs,
@@ -1942,15 +2021,38 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
             return ghostCache.bytes;
         }
 
-        // Drawn but not kept by every filter: the window aside, as what lies outside it is not a ghost.
-        const active = drawnUpToDate();
+        // Kept by the hold but not by every filter: the window aside, as what lies outside it is
+        // not a ghost. The drawn masks hold that, unless a style layer draws everything.
+        let active: VisibilityFrame;
+        let nodes: ElementMask<NodeId> = drawnNodes;
+        let edges: ElementMask<EdgeId> = drawnEdges;
+        if (drawnRuleNow() === heldBy) {
+            active = drawnUpToDate();
+        } else {
+            active = upToDate();
+            nodes = heldNodes;
+            edges = heldEdges;
+            nodes.grow(active.graph.nodeCount);
+            edges.grow(active.graph.edgeCount);
+            nodes.clear();
+            edges.clear();
+            const window = windowInForce() ? null : state.visibility.window;
+            if (heldBy === null && window === null) {
+                nodes.fill();
+                edges.fill();
+            } else {
+                const compiled = compileVisibility(active.graph, heldBy, window, passSources(active.graph));
+                runPass({ compiled, edges, graph: active.graph, nodes });
+            }
+        }
+
         const passing = passingOf(active.graph);
         const node = new Uint8Array(active.graph.nodeCount);
         const edge = new Uint8Array(active.graph.edgeCount);
-        drawnNodes.forEachMember((index) => {
+        nodes.forEachMember((index) => {
             node[index] = passing.nodes === null || passing.nodes[index] === 1 ? 0 : 1;
         });
-        drawnEdges.forEachMember((index) => {
+        edges.forEachMember((index) => {
             edge[index] = passing.edges === null || passing.edges[index] === 1 ? 0 : 1;
         });
         ghostCache = { key, bytes: { node, edge } };
@@ -1999,7 +2101,12 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const nodeRows = inNodes.changedSince(outsideCache.key[0] as number);
         const edgeRows = inEdges.changedSince(outsideCache.key[1] as number);
         const { node, edge } = outsideCache.bytes;
-        if (nodeRows === null || edgeRows === null || node.length !== graph.nodeCount) {
+        if (
+            nodeRows === null ||
+            edgeRows === null ||
+            node.length !== graph.nodeCount ||
+            edge.length !== graph.edgeCount
+        ) {
             return null;
         }
 
@@ -2021,12 +2128,10 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
      * @returns The bytes, or null.
      */
     const outsideNow = (): ElementBytes | null => {
-        if (!insideUpToDate()) {
-            return null;
-        }
-
-        // A repaint asks once per element: within one turn, with the state, the masks and the
-        // graph unmoved, the bytes are the ones just answered.
+        // A repaint, a count or a recount asks once per element: within one turn, with the state,
+        // the slide, the masks and the graph unmoved, the bytes are the ones just answered. Checked
+        // before `insideUpToDate`, whose comparison of the window's inputs per element cost most
+        // of a timeline step, a layout apply or an undo at 10,000 nodes (#10291).
         // ponytail: per turn, since a set a filter names can move with no command; stamp the set
         // signatures too if a pass spanning turns ever costs.
         const stamp = (): readonly unknown[] => [
@@ -2034,9 +2139,15 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
             inEdges.version,
             dispatcher.state,
             sources.snapshot(),
+            slid,
+            slidTo,
         ];
         if (outsideCache !== null && outsideStamp !== null && sameInputs(outsideStamp, stamp())) {
             return outsideCache.bytes;
+        }
+
+        if (!insideUpToDate()) {
+            return null;
         }
 
         const active = upToDate();
@@ -2159,6 +2270,11 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     const previousDerived = dispatcher.events.derived;
     dispatcher.events.derived = (change) => {
         previousDerived?.(change);
+        // Masks written inside a transaction belong to its step once it is recorded.
+        if (shown?.step === null && !dispatcher.transacting && sameTag(shown, wantedTag())) {
+            shown = { ...shown, step: ownerStep() };
+        }
+
         if (change.slices.includes("visibility") && quiet !== true) {
             sources.onChange?.({ ...resultOf(), filterKind: lastKind, cause: change.cause });
         }
@@ -2336,8 +2452,15 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         readonly FilterCondition[],
         { readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] }
     >();
-    /** The filter drafts still open, for {@link SessionVisibilityApi.openDrafts}. */
-    const drafts = new Set<FilterDraft>();
+    /** The filter drafts still open, for {@link VisibilityApi.openDrafts}, with what autosave keeps of each. */
+    const drafts = new Map<FilterDraft, () => SavedFilterDraft>();
+    const draftsChanged = new Set<() => void>();
+    const tellDrafts = (): void => {
+        draftsChanged.forEach((listener) => {
+            listener();
+        });
+        sources.onDraftsChanged?.([...drafts.keys()].map((each) => each.condition.id));
+    };
     /** The selection before a filter change dropped what it hides, by the visibility it reached. */
     const droppedFrom = new WeakMap<
         VisibilityState,
@@ -2517,6 +2640,38 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     } | null = null;
 
     /**
+     * What a rule matches of a staged source's rows, none of them shown yet.
+     * @param waiting - The rows as a graph.
+     * @param rule - The rule.
+     * @returns The counts.
+     */
+    const countWaiting = (
+        waiting: NonNullable<ReturnType<NonNullable<FilterSources["waiting"]>>>,
+        rule: RuleTree,
+    ): Omit<FilterConditionCount, "id"> => {
+        const { graph } = waiting;
+        const compiled = compileVisibility(graph, rule, null, waitingSources(passSources(graph), waiting));
+        const tally = (test: ((index: number) => boolean) | null, total: number): FilterConditionMatches | null => {
+            if (test === null) {
+                return null;
+            }
+
+            let matched = 0;
+            for (let at = 0; at < total; at++) {
+                matched += test(at) ? 1 : 0;
+            }
+
+            return Object.freeze({ matched, total, shown: 0 });
+        };
+
+        return Object.freeze({
+            nodes: tally(compiled.node, graph.nodeCount),
+            edges: tally(compiled.edge, graph.edgeCount),
+            unresolved: compiled.unresolvedPaths(),
+        });
+    };
+
+    /**
      * What one rule matches, as written, over the whole graph or only among what is drawn.
      * @param active - The frame.
      * @param rule - The rule.
@@ -2530,6 +2685,11 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         drawn: Drawn | null,
         source?: SourceKey,
     ): Omit<FilterConditionCount, "id"> => {
+        const waiting = source === undefined ? undefined : sources.waiting?.(source);
+        if (waiting !== undefined) {
+            return countWaiting(waiting, rule);
+        }
+
         const compiled = compiledOver(active, rule);
         // A condition of one load is counted over that load's elements.
         const mine = source === undefined ? null : compiledOver(active, { kind: "source", sources: [source] });
@@ -2599,8 +2759,9 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const pictureSignature = `${nodeMaskValue.version}:${edgeMaskValue.version}`;
         const each = conditions.map((condition) => {
             const own = signatureOf(condition.rule);
-            if (own === null) {
-                return own;
+            // A staged source's rows are read anew: changing what they are moves no graph.
+            if (own === null || (condition.source !== undefined && sources.waiting?.(condition.source) !== undefined)) {
+                return null;
             }
 
             const where = inPicture(condition) ? "picture" : "graph";
@@ -2924,7 +3085,7 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     const insideNodeCopy = copies(inNodes);
     const insideEdgeCopy = copies(inEdges);
 
-    return {
+    const api: SessionVisibilityApi = {
         nodeMask(): Uint8Array {
             upToDate();
 
@@ -2981,6 +3142,22 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
 
         summaryOf(source: SourceKey): VisibilitySummary {
             upToDate();
+            const waiting = sources.waiting?.(source);
+            if (waiting !== undefined) {
+                const own = conditionsNow()
+                    .filter((each) => each.source === source)
+                    .map(({ source: _source, ...each }) => each);
+                const rule = combinedRule(null, own);
+                const { nodeCount: totalNodes, edgeCount: totalEdges } = waiting.graph;
+                const left = rule === null ? null : countWaiting(waiting, rule);
+                return Object.freeze({
+                    totalEdges,
+                    totalNodes,
+                    visibleEdges: left?.edges?.matched ?? totalEdges,
+                    visibleNodes: left?.nodes?.matched ?? totalNodes,
+                });
+            }
+
             const supplied = sources.supplied?.([source]);
             const count = <TId>(ids: Iterable<TId>, mask: ElementMask<TId>): [number, number] => {
                 let total = 0;
@@ -3114,7 +3291,11 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         },
 
         openDrafts(): readonly FilterCondition[] {
-            return [...drafts].map((each) => each.condition);
+            return [...drafts.keys()].map((each) => each.condition);
+        },
+
+        draftOf(conditionId: string): FilterDraft | null {
+            return [...drafts.keys()].find((each) => each.condition.id === conditionId) ?? null;
         },
 
         draft(target: FilterConditionInput | string): FilterDraft {
@@ -3151,6 +3332,7 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
                 update(change: Partial<Omit<FilterCondition, "id">>): void {
                     requireOpen();
                     edits = { ...edits, ...change };
+                    tellDrafts();
                 },
                 counts(): FilterConditionCount {
                     const now = held();
@@ -3160,6 +3342,7 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
                     requireOpen();
                     open = false;
                     drafts.delete(made);
+                    tellDrafts();
                     // One step, as `updateCondition` or `addCondition` writes it, against the
                     // conditions as they stand now.
                     const now = conditionsNow();
@@ -3176,11 +3359,17 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
                     return editConditions(admitConditions([...now, added]), options, { id: added.id });
                 },
                 cancel(): void {
+                    if (!open) {
+                        return;
+                    }
+
                     open = false;
                     drafts.delete(made);
+                    tellDrafts();
                 },
             };
-            drafts.add(made);
+            drafts.set(made, () => (editing ? { id, edits } : { condition: held() }));
+            tellDrafts();
             return made;
         },
 
@@ -3437,4 +3626,9 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
             tellNotDrawn();
         },
     };
+    setFilterDraftHooks(api, {
+        saved: () => [...drafts.values()].map((save) => save()),
+        changed: draftsChanged,
+    });
+    return api;
 }

@@ -9,7 +9,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { INSPECTOR_TITLE_ID } from "../../frame/focus";
@@ -70,6 +70,25 @@ function analyzeTool(): HTMLElement {
 }
 
 /**
+ * Presses P with the Analyze list shut: Escape in the path pop-over leaves the list open beside it,
+ * with focus in its filter, where a P would be typed.
+ */
+async function pressP(): Promise<void> {
+    const open = (): number =>
+        (screen.queryByRole("form", { name: "Shortest path" }) === null ? 0 : 1) +
+        (screen.queryByRole("dialog", { name: "Analyze" }) === null ? 0 : 1);
+    // Each Escape shuts the topmost of the two: the path's pop-over, then the list.
+    while (open() > 0) {
+        const before = open();
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isBelow(open(), before);
+        });
+    }
+    await userEvent.keyboard("p");
+}
+
+/**
  * The Path form.
  * @returns the form.
  */
@@ -96,7 +115,7 @@ describe("the Path popover, on the real element", () => {
     it("P with nothing selected: type From and To, Find path adds a row, selects it and says so", async () => {
         const { store, session, element } = await openFriends();
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
 
         const form = await pathForm();
         const from = within(form).getByRole("combobox", { name: "From node" });
@@ -105,16 +124,16 @@ describe("the Path popover, on the real element", () => {
         });
         // A partial name lists the nodes it matches, the first marked as the one Enter picks;
         // clicking one fills the field and moves on to To, as Enter does.
-        await userEvent.type(from, "Av");
+        await userEvent.type(page.elementLocator(form).getByRole("combobox", { name: "From node", exact: true }), "Av");
         const ava = await within(form).findByRole("option", { name: "Ava" });
         assert.equal(from.getAttribute("aria-activedescendant"), ava.id);
-        await userEvent.click(ava);
+        await userEvent.click(page.elementLocator(form).getByRole("option", { name: "Ava", exact: true }));
         assert.equal((from as HTMLInputElement).value, "Ava");
         assert.isNull(within(form).queryByRole("listbox", { name: "From nodes" }));
         const to = within(form).getByRole("combobox", { name: "To node" });
         assert.equal(document.activeElement, to);
-        await userEvent.type(to, "lee");
-        await userEvent.click(within(form).getByRole("button", { name: "Find path" }));
+        await userEvent.type(page.elementLocator(form).getByRole("combobox", { name: "To node", exact: true }), "lee");
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
 
         let runId = "";
         await waitFor(() => {
@@ -137,25 +156,28 @@ describe("the Path popover, on the real element", () => {
     it("a path from a node to itself marks that node, and a re-run says it kept the layer's style", async () => {
         const { session, element } = await openFriends();
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
         let form = await pathForm();
-        await userEvent.type(within(form).getByRole("combobox", { name: "From node" }), "Ava");
-        await userEvent.click(await within(form).findByRole("option", { name: "Ava" }));
-        await userEvent.type(within(form).getByRole("combobox", { name: "To node" }), "Lee");
-        await userEvent.click(await within(form).findByRole("option", { name: "Lee" }));
-        await userEvent.click(within(form).getByRole("button", { name: "Find path" }));
+        await userEvent.type(
+            page.elementLocator(form).getByRole("combobox", { name: "From node", exact: true }),
+            "Ava",
+        );
+        await userEvent.click(page.elementLocator(form).getByRole("option", { name: "Ava", exact: true }));
+        await userEvent.type(page.elementLocator(form).getByRole("combobox", { name: "To node", exact: true }), "Lee");
+        await userEvent.click(page.elementLocator(form).getByRole("option", { name: "Lee", exact: true }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
         await screen.findByText("Shortest path added: Ava to Lee, 2 hops");
 
-        await userEvent.keyboard("p");
+        await pressP();
         form = await pathForm();
         // The form opens empty again: both ends are picked for the re-run.
         for (const end of ["From node", "To node"]) {
-            const field = within(form).getByRole("combobox", { name: end });
-            await userEvent.clear(field);
-            await userEvent.type(field, "Ava");
-            await userEvent.click(await within(form).findByRole("option", { name: "Ava" }));
+            const field = (): Locator => page.elementLocator(form).getByRole("combobox", { name: end, exact: true });
+            await userEvent.clear(field());
+            await userEvent.type(field(), "Ava");
+            await userEvent.click(page.elementLocator(form).getByRole("option", { name: "Ava", exact: true }));
         }
-        await userEvent.click(within(form).getByRole("button", { name: "Find path" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
         await screen.findByText("Shortest path updated, layer style kept: Ava to Ava, 0 hops");
         const run = session.runs.list().find((r) => r.algorithm === "shortest-path");
         assert.equal(run?.params.target, "Ava");
@@ -166,7 +188,7 @@ describe("the Path popover, on the real element", () => {
     it("Enter on a typed name picks it and moves on: From to To, To to Find path", async () => {
         const { element } = await openFriends();
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         const from = within(form).getByRole<HTMLInputElement>("combobox", { name: "From node" });
         const to = within(form).getByRole<HTMLInputElement>("combobox", { name: "To node" });
@@ -183,7 +205,7 @@ describe("the Path popover, on the real element", () => {
         const { session, element } = await openFriends();
         await session.visibility.set({ kind: "member", of: { nodes: ["Ava", "Ben", "Lee", "Dev"] } });
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         const from = within(form).getByRole<HTMLInputElement>("combobox", { name: "From node" });
         await waitFor(() => {
@@ -191,7 +213,7 @@ describe("the Path popover, on the real element", () => {
         });
 
         // "e" is in Ben, Lee, Dev, Zed and Zoe: the shown three are offered, the hidden two are not.
-        await userEvent.type(from, "e");
+        await userEvent.type(page.elementLocator(form).getByRole("combobox", { name: "From node", exact: true }), "e");
         const list = await within(form).findByRole("listbox", { name: "From nodes" });
         await waitFor(() => {
             assert.sameMembers(
@@ -206,9 +228,9 @@ describe("the Path popover, on the real element", () => {
     it("says when no path joins the two nodes", async () => {
         const { session } = await openFriends();
         await session.selection.apply({ nodes: ["Ava", "Zoe"] });
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
-        await userEvent.click(within(form).getByRole("button", { name: "Find path" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
         await screen.findByText("No path from Ava to Zoe.", undefined);
     });
 
@@ -219,7 +241,7 @@ describe("the Path popover, on the real element", () => {
             await session.config.set({ data: { directed: false } });
         });
         await session.selection.apply({ nodes: ["Lee", "Dev"] });
-        await userEvent.keyboard("p");
+        await pressP();
         let form = await pathForm();
         assert.isNull(within(form).queryByRole("radiogroup", { name: "Follow" }));
         await userEvent.keyboard("{Escape}");
@@ -230,21 +252,21 @@ describe("the Path popover, on the real element", () => {
         await act(async () => {
             await session.config.set({ data: { directed: true } });
         });
-        await userEvent.keyboard("p");
+        await pressP();
         form = await pathForm();
         const follow = within(form).getByRole("radiogroup", { name: "Follow" });
         assert.isTrue(within(follow).getByRole<HTMLInputElement>("radio", { name: "All" }).checked);
         assert.isNull(within(follow).queryByRole("radio", { name: "In" }));
         // Lee to Dev runs against two arrows (Ava -> Ben -> Lee, Ava -> Dev).
-        await userEvent.click(within(follow).getByText("Out"));
-        await userEvent.click(within(form).getByRole("button", { name: "Find path" }));
+        await userEvent.click(page.elementLocator(follow).getByText("Out", { exact: true }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
         await screen.findByText("No path from Lee to Dev.", undefined);
         assert.equal(session.runs.list().at(-1)?.params.direction, "out");
 
-        await userEvent.keyboard("p");
+        await pressP();
         form = await pathForm();
         assert.isTrue(within(form).getByRole<HTMLInputElement>("radio", { name: "All" }).checked);
-        await userEvent.click(within(form).getByRole("button", { name: "Find path" }));
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
         await screen.findByText("Shortest path updated, layer style kept: Lee to Dev, 3 hops", undefined);
         const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
         const madeWith = within(await inspector.findByRole("group", { name: "Made with" }));
@@ -255,21 +277,22 @@ describe("the Path popover, on the real element", () => {
     });
 
     it("fills From from one selected node and focuses To; two fill both and focus Find path", async () => {
-        const { session, store } = await openFriends();
+        const { session } = await openFriends();
         await session.selection.apply({ nodes: ["Ben"] });
-        await userEvent.keyboard("p");
+        await pressP();
         let form = await pathForm();
         assert.equal(within(form).getByRole<HTMLInputElement>("combobox", { name: "From node" }).value, "Ben");
         await waitFor(() => {
             assert.equal(document.activeElement, within(form).getByRole("combobox", { name: "To node" }));
         });
+        // Escape closes the path's pop-over; the Analyze list beside it stays, and pressP shuts it.
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
-            assert.isNull(store.get().dialog);
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
         });
 
         await session.selection.apply({ nodes: ["Ben", "Dev"] });
-        await userEvent.keyboard("p");
+        await pressP();
         form = await pathForm();
         assert.equal(within(form).getByRole<HTMLInputElement>("combobox", { name: "To node" }).value, "Dev");
         await waitFor(() => {
@@ -280,15 +303,21 @@ describe("the Path popover, on the real element", () => {
     it("keeps Tab inside the popover, and Esc closes it and returns focus to the opener", async () => {
         const { store, element } = await openFriends();
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         const dropdown = form.closest<HTMLElement>("[role=dialog]") ?? form;
         for (let i = 0; i < 12; i++) {
             await userEvent.tab();
             assert.isTrue(dropdown.contains(document.activeElement), `Tab ${String(i + 1)} left the popover`);
         }
-        // Esc in an empty field closes the popover (a filled one clears first).
+        // Esc in an empty field closes the path's pop-over (a filled one clears first), back to the
+        // Analyze list's filter; a second Esc there closes the list.
         within(form).getByRole("combobox", { name: "From node" }).focus();
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
+            assert.equal(document.activeElement, screen.getByRole("combobox", { name: "Filter analyses" }));
+        });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(store.get().dialog);
@@ -301,33 +330,46 @@ describe("the Path popover, on the real element", () => {
     it("a pick button takes the next node clicked on the canvas, without changing the selection", async () => {
         const { session, element } = await openFriends();
         await session.selection.apply({ nodes: ["Ava"] });
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         const pickTo = within(form).getByRole("button", { name: "Pick To on the canvas" });
         // Esc stops a pick before it closes the popover. The click hid the button's tooltip,
         // and a hidden tooltip does not take the Escape (#3380).
-        await userEvent.click(pickTo);
+        await userEvent.click(
+            page.elementLocator(form).getByRole("button", { name: "Pick To on the canvas", exact: true }),
+        );
         assert.equal(pickTo.getAttribute("aria-pressed"), "true");
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.equal(pickTo.getAttribute("aria-pressed"), "false");
         });
         assert.isNotNull(screen.queryByRole("form", { name: "Shortest path" }));
-        await userEvent.click(pickTo);
+        await userEvent.click(
+            page.elementLocator(form).getByRole("button", { name: "Pick To on the canvas", exact: true }),
+        );
 
-        // Aim at Lee only once the picture is final: until the layout converges and the camera
-        // has framed it, Lee moves tens of pixels a frame, and a click aimed where Lee was a
-        // frame ago lands on nothing (#4423).
+        // Aim at a node only once the picture is final: until the layout converges and the camera
+        // has framed it, a node moves tens of pixels a frame, and a click aimed where it was a
+        // frame ago lands on nothing (#4423). The Analyze list and the path's pop-over beside it
+        // cover part of the canvas, so the click goes to a node the reader can see uncovered.
         await element.waitForStableFrame();
+        const box = element.getBoundingClientRect();
+        let target = "";
         let at = element.nodeScreenPosition("Lee");
         await waitFor(() => {
-            at = element.nodeScreenPosition("Lee");
-            assert.isTrue(at?.visible);
+            for (const node of ["Lee", "Ben", "Dev", "Zed", "Zoe"]) {
+                at = element.nodeScreenPosition(node);
+                if (at?.visible && document.elementFromPoint(box.left + at.x, box.top + at.y) === element) {
+                    target = node;
+                    return;
+                }
+            }
+            assert.fail("no node shows uncovered on the canvas");
         });
         await userEvent.click(element, { position: { x: at?.x ?? 0, y: at?.y ?? 0 } });
 
         await waitFor(() => {
-            assert.equal(within(form).getByRole<HTMLInputElement>("combobox", { name: "To node" }).value, "Lee");
+            assert.equal(within(form).getByRole<HTMLInputElement>("combobox", { name: "To node" }).value, target);
         });
         // The click was the pick's alone: the popover is open and the selection unchanged.
         assert.isNotNull(screen.queryByRole("form", { name: "Shortest path" }));
@@ -338,7 +380,7 @@ describe("the Path popover, on the real element", () => {
         const { store, session, element } = await openFriends(null);
         const why = 'Each edge counts as 1; "weight" has no meaning set.';
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         const weight = within(form).getByRole<HTMLInputElement>("combobox", { name: "Weight" });
         // One control in the form is called Weight: the box; the word is drawn once, as its label.
@@ -350,7 +392,7 @@ describe("the Path popover, on the real element", () => {
             assert.equal(weight.value, "None");
             assert.isNotNull(within(form).getByText(why));
         });
-        await userEvent.click(weight);
+        await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: "Weight", exact: true }));
         const unread = await screen.findByRole("option", { name: "weight (loaded, not read)" });
         assert.isTrue(unread.hasAttribute("data-combobox-disabled"), "listed, but not a choice that differs from None");
         // Esc closes only the open list: the form stays, with what was typed in it.
@@ -359,7 +401,7 @@ describe("the Path popover, on the real element", () => {
             assert.isNull(screen.queryByRole("option", { name: "weight (loaded, not read)" }));
         });
         assert.isNotNull(screen.queryByRole("form", { name: "Shortest path" }));
-        await userEvent.click(within(form).getByRole("combobox", { name: "From node" }));
+        await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: "From node", exact: true }));
 
         await userEvent.keyboard("Ava{Enter}Lee{Enter}{Enter}");
         let runId = "";
@@ -419,7 +461,7 @@ describe("the Path popover, on the real element", () => {
             store.set({ inspected: { kind: "measure-row", id: run.id }, tabs: { "measure-row": "values" } });
         });
         await screen.findByRole("group", { name: "Made with" });
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         assert.isNull(within(form).queryByRole("button", { name: /^Advanced/ }), "nothing opens from the form");
         // A button names its settings, plus "has configured values" once one is set.
@@ -429,7 +471,7 @@ describe("the Path popover, on the real element", () => {
     it("the Weight box reads a loaded distance as used", async () => {
         const { element } = await openFriends("distance");
         element.focus();
-        await userEvent.keyboard("p");
+        await pressP();
         const form = await pathForm();
         const weight = within(form).getByRole<HTMLInputElement>("combobox", { name: "Weight" });
         // The element's plan has answered once the form's pending effects settle.
@@ -442,8 +484,8 @@ describe("the Path popover, on the real element", () => {
 
     it("P does nothing while focus is in a text field", async () => {
         const { store } = await openFriends();
-        await userEvent.click(screen.getByRole("combobox", { name: "Find" }));
-        await userEvent.keyboard("p");
+        await userEvent.click(page.getByRole("combobox", { name: "Find", exact: true }));
+        await pressP();
         assert.isNull(store.get().dialog);
         assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
     });
@@ -452,7 +494,7 @@ describe("the Path popover, on the real element", () => {
         await openFriends();
         await userEvent.click(analyzeTool());
         const box = await screen.findByRole("combobox", { name: "Filter analyses" });
-        await userEvent.type(box, "shortest path");
+        await userEvent.type(page.getByRole("combobox", { name: "Filter analyses", exact: true }), "shortest path");
         const target = await screen.findByRole("option", { name: /^Shortest path/ });
         // The keys walk the list to Shortest path, as a keyboard user does.
         for (let i = 0; i < 10 && box.getAttribute("aria-activedescendant") !== target.id; i++) {
@@ -484,14 +526,23 @@ describe("the Path popover, on the real element", () => {
         });
     });
 
-    it("opens from Analyze > Shortest path with a way back to the list", async () => {
+    it("opens from Analyze > Shortest path beside the list, which stays, and Escape closes only the path", async () => {
         await openFriends();
         await userEvent.click(analyzeTool());
-        const box = await screen.findByRole("combobox", { name: "Filter analyses" });
+        const box = page.getByRole("combobox", { name: "Filter analyses", exact: true });
         await userEvent.type(box, "Shortest");
-        await userEvent.click(await screen.findByRole("option", { name: /^Shortest path/ }));
+        await userEvent.click(page.getByRole("option", { name: /^Shortest path/ }));
         const form = await pathForm();
-        await userEvent.click(within(form).getByRole("button", { name: "Back to analyses" }));
-        assert.isNotNull(await screen.findByRole("combobox", { name: "Filter analyses" }));
+        // The list stays open beside the path's own pop-over; there is no Back.
+        assert.isNotNull(screen.queryByRole("combobox", { name: "Filter analyses" }), "the list stays");
+        assert.isNull(within(form).queryByRole("button", { name: "Back to analyses" }));
+        await waitFor(() => {
+            assert.isTrue(form.contains(document.activeElement), "focus is in the path's pop-over");
+        });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }), "the path closes");
+        });
+        assert.isNotNull(await screen.findByRole("combobox", { name: "Filter analyses" }), "the list is still open");
     });
 });

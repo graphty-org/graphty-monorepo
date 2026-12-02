@@ -18,6 +18,7 @@
 
 import type {
     AlgorithmKey,
+    BindingOverflow,
     EdgeReading,
     FieldDescriptor,
     FilterCondition,
@@ -203,7 +204,9 @@ export type StaleReason = "data-changed" | "scope-changed" | "window-moved";
 export interface RunWindow {
     /** The attribute the window read. */
     readonly attribute: string;
+    /** Where the window starts, inclusive, in the attribute's units (epoch milliseconds for a date). */
     readonly from: number;
+    /** Where the window ends, exclusive, in the same units as `from`. */
     readonly to: number;
     /** How many nodes were visible when the run resolved its scope. */
     readonly nodes: number;
@@ -330,6 +333,11 @@ export interface Caveats {
     /** The arithmetic that produced these numbers. */
     readonly precision: Precision;
     /**
+     * `"cpu"`, or the backend of the accelerator that computed these numbers (`"webgpu"`). Absent
+     * when unknown, as for a result restored from a file that does not say.
+     */
+    readonly accelerator?: ComputeBackend;
+    /**
      * Which method computed them, as an identifier: the algorithm's key unless the algorithm names
      * a method of its own, such as "dijkstra" or "stoer-wagner". Never reader-facing text; an
      * application names it.
@@ -422,24 +430,33 @@ export type RunLiveScope = NonNullable<RunScopeRecord["live"]>;
 /** What a run records about the set its scope named, beside the resolution. */
 export type RunScopeFacts = Pick<RunScopeRecord, "set" | "reading" | "dataDigest" | "window" | "live">;
 
-/** Which versions of which packages produced a result. */
+/**
+ * The hardware that computed a result or drew a layout: `"cpu"`, `"webgpu"`, or the backend a
+ * third party's accelerator names. An identifier, never reader-facing text.
+ */
+export type ComputeBackend = "cpu" | "webgpu" | (string & {});
+
+/**
+ * The code that produced a result or drew a layout: the packages whose code could have changed the
+ * numbers, at the versions that ran, and the hardware it ran on. A seed reproduces a result only
+ * under the same engine (spec/README.md 4.5 rule 6).
+ */
 export interface EngineVersions {
-    /** The graphty-element version. */
-    readonly element: string;
-    /** The algorithms package version. */
-    readonly algorithms: string;
-    /** The layout package version. */
-    readonly layout: string;
     /**
-     * The versions of any registered extensions that produced these numbers, by catalog key.
-     *
-     * WHY IT IS HERE. The three fixed fields above name the element and its two sibling packages,
-     * which is everything when the element's own algorithm did the work. A run of a THIRD PARTY's
-     * algorithm used to record those same three and nothing at all identifying the code that
-     * actually computed the result -- which is the field's whole purpose. Filled from an optional
-     * `static version` on the registered class, and absent when the class declares none.
+     * Package name to the version that ran, each read from the package itself:
+     * `"@graphty/graphty-element"`, `"@graphty/algorithms"` or `"@graphty/layout"`, the attached
+     * accelerator's package, and a registered extension that declares a `static version`, under
+     * its catalog key.
      */
-    readonly plugins?: Readonly<Record<string, string>>;
+    readonly packages: Readonly<Record<string, string>>;
+    /** `"cpu"`, or the backend that computed it (`"webgpu"`); absent when unknown. */
+    readonly accelerator?: ComputeBackend;
+    /**
+     * The code that consumed the seed, present only when it is not the one the record names (a
+     * layout's engine, a run's `caveats.method`), as when a session with no renderer steps a
+     * force layout recorded as drawn by another engine.
+     */
+    readonly method?: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -567,7 +584,13 @@ export interface RunLayers {
 export type RunStyle =
     | boolean
     | {
+          /**
+           * Also encode the run's value as node size (a node measurement) or edge width (an edge
+           * measurement): `true` for the default range, `[min, max]` for a range in the channel's own
+           * units. Left off or `false`, no size is added.
+           */
           readonly size?: boolean | readonly [min: number, max: number];
+          /** What to call the layers the run adds, in place of the run's label. Left off, the label. */
           readonly name?: string;
           /**
            * `"layers"`: a run that partitions the nodes (shape `"community"`: Louvain, Leiden, label
@@ -600,6 +623,29 @@ export type RunStyle =
            * @since 3.32.0
            */
           readonly groupPalettes?: readonly PaletteId[];
+          /**
+           * The palette the run's color suggestion paints from, in place of the default: a ramp such
+           * as `"viridis"` or `"blues"` for a measurement, a categorical palette for a partition, which is refused when the run finds more groups than it
+           * has colors, as any named categorical palette is. Ignored
+           * for a run that marks a chosen subset (a route, a set), which paints one color, and when
+           * `color` is `false`.
+           * @since 3.64.0
+           */
+          readonly palette?: PaletteId;
+          /**
+           * What a partition's color suggestion does with more groups than the palette has colors.
+           * See {@link BindingOverflow}; `"wrap"` paints group v in color v mod N, as 1.x did.
+           * Ignored for a measurement and for a run that marks a chosen subset.
+           * @since 3.64.0
+           */
+          readonly overflow?: BindingOverflow;
+          /**
+           * `false` drops the color suggestion, so a run started with `{ size, color: false }` sizes
+           * its nodes and leaves their color alone. Ignored for a run that marks a chosen subset,
+           * whose mark is its only suggestion. Left off or `true`, the color is suggested.
+           * @since 3.64.0
+           */
+          readonly color?: boolean;
       };
 
 /**
@@ -897,7 +943,7 @@ export interface Run<T = RunResult> extends PromiseLike<T> {
     /** Whether the total is knowable, so a consumer can choose a bar or a spinner. */
     readonly determinate: boolean;
     /** Whether it can be stopped. Distinct from whether it HAS been stopped. */
-    readonly cancellable: boolean;
+    readonly cancelable: boolean;
     /** Its place in the queue, counting from 0, or null when it is not waiting. */
     readonly queuePosition: number | null;
     /** When it started, as an ISO 8601 timestamp, or null while it is still queued. */
@@ -1018,11 +1064,13 @@ export type RunReader =
     | {
           /** A style layer whose selector reads the run. */
           readonly kind: "layer";
+          /** The layer's id, for `styles.get`. */
           readonly id: LayerId;
       }
     | {
           /** A visibility filter condition whose rule reads the run. */
           readonly kind: "filter";
+          /** The condition's id in the visibility filter. */
           readonly id: string;
       };
 
@@ -1037,6 +1085,7 @@ export type SuggestionOutcome =
     | {
           /** The suggestion was added to the style stack. */
           readonly outcome: "added";
+          /** The suggestion this outcome is about, as the run made it. */
           readonly suggestion: StyleSuggestion;
           /** The layers it added: one for an encoding, one per half for a mark or a highlight. */
           readonly layerIds: readonly LayerId[];
@@ -1049,6 +1098,7 @@ export type SuggestionOutcome =
     | {
           /** Not added: a hand-written layer already drives this channel on every element. */
           readonly outcome: "suppressed";
+          /** The suggestion this outcome is about, as the run made it. */
           readonly suggestion: StyleSuggestion;
           /** That layer. */
           readonly byLayerId: LayerId;
@@ -1056,6 +1106,7 @@ export type SuggestionOutcome =
     | {
           /** Not added: a later member of the same batch suggested the same channel. */
           readonly outcome: "superseded";
+          /** The suggestion this outcome is about, as the run made it. */
           readonly suggestion: StyleSuggestion;
           /** The batch member whose suggestion for this channel was used instead. */
           readonly byRunId: RunId;
@@ -1063,6 +1114,7 @@ export type SuggestionOutcome =
     | {
           /** Not added: the style stack refused it. The same error went to `style:problem`. */
           readonly outcome: "refused";
+          /** The suggestion this outcome is about, as the run made it. */
           readonly suggestion: StyleSuggestion;
           /** The code of that error. */
           readonly code: GraphtyErrorCode;
@@ -1263,7 +1315,8 @@ export interface RunsApi {
      * suggestion the run made.
      *
      * Readable as soon as `await run` returns. A re-run keeps the first decision, because a
-     * re-run does not repaint. `"added"` means the layers went on the stack, not that they show:
+     * re-run does not repaint, unless every layer the run added was removed: then it puts them
+     * back. `"added"` means the layers went on the stack, not that they show:
      * a layer added later may cover it, which `styles.legend()` shows.
      * @param id - The run id.
      * @returns The decision, or undefined when this session holds no run with that id.

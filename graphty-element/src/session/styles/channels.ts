@@ -27,10 +27,9 @@
  *   and zigzag and sinewave ignore it because they always tile the whole edge.
  * - The four arrow caption channels draw words at ONE END of an edge, hanging from the cap
  *   there. An end with no cap carries no caption, and the words are what switch one on.
- * - The two node tooltip channels draw on HOVER and only on hover, so a graph at rest carries
- *   none however many layers write one -- and only a node has a tooltip. `edge.tooltip` was
- *   published through 1.x, drawn by nothing, and withdrawn in 2.0 because an edge cannot be
- *   hovered at all.
+ * - The node and edge tooltip channels draw on HOVER and only on hover, so a graph at rest
+ *   carries none however many layers write one. An edge's tooltip is drawn where the pointer
+ *   met the line.
  *
  * WHAT A CAVEAT IS NOT. It is not a place to record that a capability has no channel at all. A
  * caveat says what the renderer can and cannot draw; a style field that IS declared and that no
@@ -319,6 +318,9 @@ type NodeImageAutoSizeValue = NonNullable<NonNullable<NodeStyleConfig["image"]>[
 type NodeImageClipValue = NonNullable<NonNullable<NodeStyleConfig["image"]>["clip"]>;
 /** Which way a node's stripes follow one another. */
 type NodeStripeDirectionValue = NonNullable<NonNullable<NodeStyleConfig["stripes"]>["direction"]>;
+/** Whether a node's chart is drawn over its shape or in place of it (`node.chartPlace`). */
+type NodeChartPlaceValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["place"]>;
+
 /** What a node's chart draws (`node.chartKind`). */
 type NodeChartKindValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["kind"]>;
 /** How a curved edge is drawn through its bends (`edge.bendCurve`): corners rounded, or through the midpoints. */
@@ -385,11 +387,13 @@ export interface ChannelValues {
     "node.labelFont": string;
     "node.labelWeight": LabelWeightValue;
     "node.labelItalic": boolean;
+    "node.labelUnderline": boolean;
     "node.labelTextAlign": LabelTextAlign;
     "node.labelLocation": LabelLocation;
     "node.labelWrapWidth": number;
     "node.labelWrapTrailingSpace": boolean;
     "node.labelWrapSkipEndSpace": boolean;
+    "node.labelWrapUnkerned": boolean;
     "node.labelWrapEllipsis": boolean;
     "node.labelWrapAnywhere": boolean;
     "node.labelWrapSpaceCount": number;
@@ -452,6 +456,7 @@ export interface ChannelValues {
     "node.planar": boolean;
     "node.zIndex": number;
     "node.drawOrder": number;
+    "node.onTop": boolean;
     "node.borderColor": ColorValue;
     "node.borderWidth": number;
     "node.borderScreenWidth": number;
@@ -549,6 +554,7 @@ export interface ChannelValues {
     "node.stripeSize": number;
     "node.stripeFrame": string;
     "node.chartKind": NodeChartKindValue;
+    "node.chartPlace": NodeChartPlaceValue;
     "node.chartValues": string;
     "node.chartColors": string;
     "node.chartMin": number;
@@ -569,7 +575,7 @@ export interface ChannelValues {
     "node.model": string;
     "node.modelSourceUp": NodeModelUpValue;
     "node.modelTurn": number;
-    "node.modelTint": boolean | "replace" | "untextured";
+    "node.modelTint": boolean | "replace" | "untextured" | "auto";
     "node.modelDoubleSided": boolean | "file";
     "node.modelAnimation": string;
     "node.modelAnimationSpeed": number;
@@ -589,6 +595,7 @@ export interface ChannelValues {
     "edge.colorFrom": EdgeColorFromValue;
     "edge.width": number;
     "edge.minScreenWidth": number;
+    "edge.drawOrder": number;
     "edge.fadeStart": number;
     "edge.fadeEnd": number;
     "edge.fadeOpacity": number;
@@ -710,6 +717,8 @@ export interface ChannelValues {
     "edge.animationSpeed": number;
     "edge.label": string;
     "edge.labelStyle": LabelStyle;
+    "edge.tooltip": string;
+    "edge.tooltipStyle": LabelStyle;
     "node.visible": boolean;
     "node.tooltipSize": number;
     "node.tooltipColor": ColorValue;
@@ -718,12 +727,16 @@ export interface ChannelValues {
     "edge.labelSize": number;
     "edge.labelColor": ColorValue;
     "edge.labelBackground": ColorValue;
+    "edge.tooltipSize": number;
+    "edge.tooltipColor": ColorValue;
+    "edge.tooltipBackground": ColorValue;
     "edge.arrowHeadTextBackground": ColorValue;
     "edge.arrowTailTextBackground": ColorValue;
     "edge.labelLetterSize": number;
     "edge.labelFont": string;
     "edge.labelWeight": LabelWeightValue;
     "edge.labelItalic": boolean;
+    "edge.labelUnderline": boolean;
     "node.shaders": readonly ShaderUse[];
     "edge.shaders": readonly ShaderUse[];
     "edge.taper": number;
@@ -734,6 +747,7 @@ export interface ChannelValues {
     "edge.labelWrapWidth": number;
     "edge.labelWrapTrailingSpace": boolean;
     "edge.labelWrapSkipEndSpace": boolean;
+    "edge.labelWrapUnkerned": boolean;
     "edge.labelWrapEllipsis": boolean;
     "edge.labelWrapAnywhere": boolean;
     "edge.labelWrapSpaceCount": number;
@@ -776,6 +790,10 @@ export interface ChannelValues {
     "node.xlabelOffsetX": number;
     "node.xlabelOffsetY": number;
     "node.xlabelTextAlign": LabelTextAlign;
+    "node.xlabelColor": ColorValue;
+    "node.xlabelFont": string;
+    "node.xlabelWeight": LabelWeightValue;
+    "node.xlabelItalic": boolean;
     "edge.labelTable": string;
     "edge.xlabel": string;
     "edge.xlabelStyle": LabelStyle;
@@ -814,12 +832,15 @@ export type ColorChannel =
     | "node.shapeLineHaloColor"
     | "node.labelOutline"
     | "node.labelBorder"
+    | "node.xlabelColor"
     | "edge.color"
     | "edge.bandColor"
     | "edge.arrowHeadColor"
     | "edge.arrowTailColor"
     | "edge.labelColor"
     | "edge.labelBackground"
+    | "edge.tooltipColor"
+    | "edge.tooltipBackground"
     | "edge.arrowHeadTextColor"
     | "edge.arrowHeadTextBackground"
     | "edge.arrowTailTextColor"
@@ -1134,7 +1155,13 @@ const NODE_GRADIENT_CIRCLE_CAVEAT =
 
 /** How a node's gradient fill runs. */
 const NODE_GRADIENT_KIND_VALUES: readonly NodeGradientKindValue[] = ["linear", "radial"];
-const EDGE_BEND_CURVE_VALUES: readonly EdgeBendCurveValue[] = ["corners", "midpoints", "bezier", "arc"];
+const EDGE_BEND_CURVE_VALUES: readonly EdgeBendCurveValue[] = [
+    "corners",
+    "midpoints",
+    "midpoints-headroom",
+    "bezier",
+    "arc",
+];
 const EDGE_SUPPORT_MODEL_VALUES: readonly EdgeSupportModelValue[] = ["barnesHut", "forceAtlas2"];
 const EDGE_SUPPORT_SCALE_VALUES: readonly EdgeSupportScaleValue[] = ["unit", "drawing"];
 const SUPPORT_CAVEAT = " Only an edge with an `edge.supportModel` has a support point; any other ignores it.";
@@ -1177,6 +1204,9 @@ const NODE_STRIPE_DIRECTION_VALUES: readonly NodeStripeDirectionValue[] = ["down
 /** What a node's chart draws. */
 const NODE_CHART_KIND_VALUES: readonly NodeChartKindValue[] = ["bar", "stacked-bar", "line", "box", "cells"];
 
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_VALUES: readonly NodeChartPlaceValue[] = ["over", "replace"];
+
 const NODE_GROUP_CAVEAT =
     "How a group drawn round its members (a node other nodes name as their parent, with no box of its own) is " +
     "sized, as a Cytoscape.js compound parent is: its members' box, their labels counted with " +
@@ -1200,6 +1230,13 @@ const NODE_CHART_CAVEAT =
     "`node.chartGap` between them, both shares of that side. `node.chartLineWidth` is a line's and a " +
     "whisker's width, `node.chartBorderWidth` and `node.chartBorderColor` a bar's and a box's outline, and " +
     "`node.chartBackgroundColor` at `node.chartBackgroundOpacity` fills the plot box under the chart (unset, none).";
+
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_CAVEAT =
+    '`node.chartPlace` "over" (the default) draws the chart over the node\'s shape; "replace" draws it in place ' +
+    "of the shape: the node becomes a rectangle the size of the chart's box (`node.chartSize`, `node.chartWidth`, " +
+    "`node.chartHeight` times the node's size), filled in the node's color under the chart, and its border, halo " +
+    "and edge ends follow that rectangle. `node.chartOffsetX` / `-Y` are not used, since the chart is the node.";
 
 const NODE_PIE_CAVEAT =
     "A pie chart over the node's face: `node.pieColors` are CSS colors separated by spaces, one slice " +
@@ -1249,17 +1286,18 @@ const ARROW_CAPTION_CAVEAT =
  * The words are what switch a tooltip on, on the same terms as a label: `node.tooltipStyle`
  * written with no `node.tooltip` beneath it says how a tooltip should look without asking for
  * one, and nothing is drawn.
- *
- * AN EDGE HAS NO TOOLTIP. `edge.tooltip` was published through 1.x, drawn by nothing in any
- * released version, and withdrawn in 2.0 -- an edge cannot be hovered at all, which is the same
- * fact that leaves the element with no `edge-click` event. The record is `WITHDRAWN_CAPABILITIES`
- * in `src/catalog/unreachable.ts`.
  */
 const NODE_TOOLTIP_CAVEAT =
     "A tooltip is drawn on hover and only on hover, so a graph at rest shows none: a layer that " +
     "writes one changes nothing until a reader points at the node. The words are what switch it " +
-    "on, so a layer that writes only the tooltip's appearance and no words draws nothing. " +
-    "Only a NODE has a tooltip; `edge.tooltip` was withdrawn in 2.0 because an edge cannot be hovered.";
+    "on, so a layer that writes only the tooltip's appearance and no words draws nothing.";
+
+/** What an edge tooltip narrows: the node tooltip's terms, drawn where the pointer met the line. */
+const EDGE_TOOLTIP_CAVEAT =
+    "A tooltip is drawn on hover and only on hover, so a graph at rest shows none: a layer that " +
+    "writes one changes nothing until a reader points at the edge, and it is drawn where the " +
+    "pointer met the line. The words are what switch it on, so a layer that writes only the " +
+    "tooltip's appearance and no words draws nothing.";
 
 /**
  * The color an edge's line is drawn in by default, which is also the color of both arrow caps:
@@ -1607,7 +1645,7 @@ function arrowMidChannels<End extends "MiddleHead" | "MiddleTail">(
 
 /** The label channels that write one field of a label style. */
 type LabelFieldChannel<Target extends "node" | "edge"> =
-    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
+    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
 
 /** The field of a label style each label field channel writes, by the channel's suffix. */
 const LABEL_FIELD_OF_SUFFIX = {
@@ -1617,9 +1655,11 @@ const LABEL_FIELD_OF_SUFFIX = {
     Font: "font",
     Weight: "weight",
     Italic: "italic",
+    Underline: "underline",
     WrapWidth: "wrapWidth",
     WrapTrailingSpace: "wrapTrailingSpace",
     WrapSkipEndSpace: "wrapSkipEndSpace",
+    WrapUnkerned: "wrapUnkerned",
     WrapEllipsis: "wrapEllipsis",
     WrapAnywhere: "wrapAnywhere",
     WrapSpaceCount: "wrapSpaceCount",
@@ -1808,9 +1848,14 @@ function labelFieldChannels<Target extends "node" | "edge">(
         row("Font", "Font", { accepts: "text" }),
         row("Weight", "Weight", { accepts: "enum", values: LABEL_WEIGHT_VALUES }),
         row("Italic", "Italic", { accepts: "boolean" }),
+        row("Underline", "Underline", {
+            accepts: "boolean",
+            caveat: "A line drawn under the words, in their color, as long as each line of them.",
+        }),
         row("WrapWidth", "Wrap Width", { accepts: "number", min: 0 }),
         row("WrapTrailingSpace", "Wrap Trailing Space", { accepts: "boolean" }),
         row("WrapSkipEndSpace", "Wrap Skip End Space", { accepts: "boolean" }),
+        row("WrapUnkerned", "Wrap Unkerned", { accepts: "boolean" }),
         row("WrapEllipsis", "Wrap Ellipsis", {
             accepts: "boolean",
             caveat: "A line wider than the wrap width is cut to fit, with an ellipsis after it, in place of wrapping.",
@@ -2098,6 +2143,37 @@ const NODE_LABEL_MIN_NODE_SCREEN_SIZE: ChannelDescriptor = {
         "never hides its label.",
 };
 
+/** The external label's own look channels, each one field of `node.xlabelStyle`. */
+const XLABEL_LOOK = /^node\.xlabel(Color|Font|Weight|Italic)$/;
+type XlabelLookSuffix = "Color" | "Font" | "Weight" | "Italic";
+
+/**
+ * One of the external label's own look channels: a field of its style, unset the label's.
+ * @param suffix - The field's suffix.
+ * @param accepts - What it takes.
+ * @param path - Where it lands in the parsed style's external label block.
+ * @param what - What it sets, for the caveat.
+ * @returns The descriptor.
+ */
+function xlabelLook(
+    suffix: XlabelLookSuffix,
+    accepts: ChannelDescriptor["accepts"],
+    path: string,
+    what: string,
+): ChannelDescriptor {
+    return {
+        channel: `node.xlabel${suffix}` as Channel,
+        target: "node",
+        plainName: `Node External Label ${suffix}`,
+        shortName: `External label ${suffix.toLowerCase()}`,
+        group: "text",
+        accepts,
+        stylePath: `xlabel.${path}`,
+        renderable: true,
+        caveat: `The external label's own ${what}, one field of its style (\`node.xlabelStyle\`). Unset, the label's.`,
+    };
+}
+
 /**
  * Where a label field channel writes: the label style channel it lands in and the field.
  * @param channel - Any channel.
@@ -2116,12 +2192,17 @@ export function labelFieldOf(channel: Channel): { readonly into: Channel; readon
         return { into: channel === "node.labelLocation" ? "node.labelStyle" : "edge.labelStyle", field: "location" };
     }
 
+    const own = XLABEL_LOOK.exec(channel);
+    if (own !== null) {
+        return { into: "node.xlabelStyle", field: LABEL_FIELD_OF_SUFFIX[own[1] as XlabelLookSuffix] };
+    }
+
     if (channel === "node.labelTextAlign" || channel === "edge.labelTextAlign") {
         return { into: channel === "node.labelTextAlign" ? "node.labelStyle" : "edge.labelStyle", field: "textAlign" };
     }
 
     const match =
-        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|Box)$/.exec(
+        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|Underline|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|Box)$/.exec(
             channel,
         );
 
@@ -2337,6 +2418,7 @@ const LOOK_AND_VISIBILITY = {
         caveat: VISIBLE_CAVEAT,
     } satisfies ChannelDescriptor,
     ...textLookChannels("edge.label", "edge", "label", "Edge Label", "Label"),
+    ...textLookChannels("edge.tooltip", "edge", "tooltip", "Edge Tooltip", "Tooltip", EDGE_TOOLTIP_CAVEAT, "#FFFFFF"),
     ...textLookChannels(
         "edge.arrowHeadText",
         "edge",
@@ -2851,6 +2933,21 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "node with none; a node with none is drawn as it always was. Only nodes at z-index 0 " +
             "are ordered, and 3D views draw by real depth and ignore it. Each distinct value is its " +
             "own source mesh, so a few levels keep instancing cheap.",
+    },
+    "node.onTop": {
+        channel: "node.onTop",
+        target: "node",
+        plainName: "Node On Top",
+        shortName: "On top",
+        group: "shape",
+        default: false,
+        accepts: "boolean",
+        stylePath: "shape.onTop",
+        renderable: true,
+        caveat:
+            "Draws the node after the rest of the graph, in front of every edge and every node " +
+            "without it, in 2D and 3D views alike, so edges meeting at it never cover it. Nodes " +
+            "with it are drawn among themselves by depth. Each value is its own source mesh.",
     },
     "node.borderColor": {
         channel: "node.borderColor",
@@ -3585,6 +3682,19 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         renderable: true,
         caveat: NODE_CHART_CAVEAT,
     },
+    "node.chartPlace": {
+        channel: "node.chartPlace",
+        target: "node",
+        plainName: "Node Chart Place",
+        shortName: "Chart place",
+        group: "shape",
+        default: "over",
+        accepts: "enum",
+        values: NODE_CHART_PLACE_VALUES,
+        stylePath: "chart.place",
+        renderable: true,
+        caveat: NODE_CHART_PLACE_CAVEAT,
+    },
     "node.chartValues": {
         channel: "node.chartValues",
         target: "node",
@@ -4053,17 +4163,21 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "The label laid out as a table of cells, as an HTML-like table is: JSON " +
             '`{ "rows": [{ "cells": [{ "lines": [{ "text": "a" }] }, { "lines": [{ "text": "b" }] }] }] }` is two ' +
             "cells side by side. The table may give `border`, `cellBorder`, `cellSpacing`, `cellPadding`, " +
-            "`width`, `height`, `fixedSize`, `align`, `valign`, `lineHeight` (a text line's height as a multiple " +
+            "`width`, `height`, `fixedSize`, `align`, `valign`, `radius` (how round its outline's and its " +
+            "background's corners are, at most a third of its shorter side), `lineHeight` (a text line's height as a multiple " +
             "of the label's size, or `\"font\"`: its font's ascent plus descent, each rounded up to whole " +
             "`textPixel`s when that is given) and `baseline` (how far a line's baseline sits below its top, as a " +
             "multiple of the label's size; unset, its words are centered in it); a row `rule` (a line above it); a cell `colspan`, `rowspan`, `width`, " +
             "`height`, `fixedSize`, `align` (`left`, `right`, `center`, `text`), `valign`, `balign`, `border`, " +
             "`padding`, `rule` (a line on its left), `hidden` (keeps its room, draws nothing) and a `table` of its own in place " +
-            "of `lines`; a line `align`. " +
+            "of `lines`; a line `align`. A table or a cell may give `fill` (its background color), and with it " +
+            "`fillGradient` (the color its background blends to) and `fillGradientAngle` (which way, in degrees " +
+            "clockwise from left to right, as a node's gradient fill runs). " +
             "Lengths are in the units of `node.size`, a line's `text` in label markup. Drawn in place of the " +
             "label's words, in the label's font: each cell's outline a line in the border's color " +
             "(`node.shapeLineWidth` wide, else the cell's border), each text line in its place. With " +
-            "`node.labelFit` the table is the label's box the node grows round.",
+            "`node.labelFit` the table is the label's box the node grows round; without it the table is drawn at its own " +
+            "size, and a table giving `shrinkToNode: true` is drawn smaller, words and all, to fit inside the node.",
     },
     "node.shapeLineWidth": {
         channel: "node.shapeLineWidth",
@@ -4357,18 +4471,20 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         plainName: "Node Model Tint",
         shortName: "Model tint",
         group: "color",
-        default: "false",
+        default: "auto",
         accepts: "enum",
-        values: ["false", "true", "untextured", "replace"],
+        values: ["false", "true", "untextured", "replace", "auto"],
         stylePath: "shape.modelTint",
         renderable: true,
         caveat:
-            "A model keeps its own colors unless this is set: true multiplies the model's base " +
+            '"auto" (the default) keeps the model\'s own colors, except that a model with no look of its ' +
+            "own -- only plain opaque matte grays, or every picture that colored it gone -- draws in " +
+            "`node.color`; false keeps the model's own colors always. true multiplies the model's base " +
             'color by `node.color`, "untextured" paints the parts with no picture and no vertex ' +
             'colors in `node.color` and leaves the rest, and "replace" paints every material in ' +
             "`node.color`. A part the file gives no material (or one left at its defaults: white, with " +
             "no picture, map or glow), no picture and no vertex colors takes " +
-            '`node.color` whatever this says. Takes true, false, "untextured" or "replace".',
+            '`node.color` whatever this says. Takes "auto", true, false, "untextured" or "replace".',
     },
     "node.modelAnimation": {
         channel: "node.modelAnimation",
@@ -4525,6 +4641,24 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "The fewest screen pixels wide the line is drawn, at any zoom: a line whose `edge.width` comes to " +
             "less on screen, a width of 0 included, is drawn this wide, as sigma.js draws every edge at least " +
             "its `minEdgeThickness`. Unset or 0, the line is drawn at its width alone.",
+    },
+    "edge.drawOrder": {
+        channel: "edge.drawOrder",
+        target: "edge",
+        plainName: "Edge Draw Order",
+        shortName: "Draw order",
+        group: "line",
+        accepts: "number",
+        min: 0,
+        max: 100,
+        stylePath: "line.drawOrder",
+        renderable: true,
+        caveat:
+            "Which of two crossing lines is drawn on top, from 0 to 100: the higher one. A line with none is " +
+            "drawn over every line with one, and lines with none keep the order they always had, so give one " +
+            "to every line that may cross (a file's Cytoscape.js z-index sets it on every edge). A line drawn " +
+            "as a row of shapes (dots, stars, boxes) keeps its own order, and no order moves a line in front of " +
+            "a node.",
     },
     "edge.opacity": {
         channel: "edge.opacity",
@@ -4875,7 +5009,9 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "The points the edge's route passes through, as `along,across` pairs separated by spaces: " +
             "`along` is the fraction of the way from the source node's center to the target's, " +
             "`across` the distance to the left of that line as a fraction of its length. The edge is " +
-            "drawn as straight segments through them, with rounded corners when it is also curved.",
+            "drawn as straight segments through them, with rounded corners when it is also curved. " +
+            "In 3D the route bends in the x-y plane: `across` is measured in x and y, and each bend's " +
+            "depth is `along` of the way from the source node's depth to the target's.",
     },
     "edge.fanSpacing": {
         channel: "edge.fanSpacing",
@@ -4920,7 +5056,9 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             'How a curved edge is drawn through its bends: "corners" runs straight through each bend ' +
             'and rounds its corner; "midpoints" draws one smooth curve that uses the bends as control ' +
-            'points, from the middle of each segment to the next; "bezier" draws one Bezier curve whose ' +
+            'points, from the middle of each segment to the next; "midpoints-headroom" draws that curve ' +
+            "with the control next to an arrowhead kept at least the head's length behind the line's end; " +
+            '"bezier" draws one Bezier curve whose ' +
             'control points are the bends (one: quadratic, two: cubic); "arc" draws the arc of the circle ' +
             "through both ends and the one bend. A straight edge or one without bends ignores it.",
     },
@@ -5124,7 +5262,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its source node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     "edge.targetPort": {
         channel: "edge.targetPort",
@@ -5138,7 +5277,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its target node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     ...arrowEndChannels("Head"),
     ...arrowEndChannels("Tail"),
@@ -5176,6 +5316,28 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         accepts: "labelStyle",
         stylePath: "label",
         renderable: true,
+    },
+    "edge.tooltip": {
+        channel: "edge.tooltip",
+        target: "edge",
+        plainName: "Edge Tooltip",
+        shortName: "Tooltip",
+        group: "text",
+        accepts: "text",
+        stylePath: "tooltip.text",
+        renderable: true,
+        caveat: EDGE_TOOLTIP_CAVEAT,
+    },
+    "edge.tooltipStyle": {
+        channel: "edge.tooltipStyle",
+        target: "edge",
+        plainName: "Edge Tooltip Style",
+        shortName: "Tooltip style",
+        group: "text",
+        accepts: "labelStyle",
+        stylePath: "tooltip",
+        renderable: true,
+        caveat: EDGE_TOOLTIP_CAVEAT,
     },
     "edge.labelTextAlign": labelTextAlignChannel("edge"),
     "edge.labelLocation": labelLocationChannel("edge"),
@@ -5326,6 +5488,13 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "Lines up the lines of an external label of more than one line with one another: their left edges, " +
             "their middles or their right edges. Unset, as the label's.",
     },
+    "node.xlabelColor": xlabelLook("Color", "color", "textColor", "the color its words are drawn in"),
+    "node.xlabelFont": xlabelLook("Font", "text", "font", "the font family its words are drawn in"),
+    "node.xlabelWeight": {
+        ...xlabelLook("Weight", "enum", "fontWeight", "how heavy its words are drawn"),
+        values: LABEL_WEIGHT_VALUES,
+    },
+    "node.xlabelItalic": xlabelLook("Italic", "boolean", "fontStyle", "whether its words are drawn slanted"),
     "edge.labelTable": {
         channel: "edge.labelTable",
         target: "edge",
@@ -5468,7 +5637,7 @@ const MODIFIES: ReadonlyMap<string, Channel> = new Map<string, Channel>([
             `edge.arrow${end}Text` as Channel,
         ]),
     ]),
-    ...(["node.label", "node.tooltip", "edge.label"] as const).flatMap((base) =>
+    ...(["node.label", "node.tooltip", "edge.label", "edge.tooltip"] as const).flatMap((base) =>
         ["Style", "Size", "Color", "Background"].map((suffix): [string, Channel] => [`${base}${suffix}`, base]),
     ),
 ]);

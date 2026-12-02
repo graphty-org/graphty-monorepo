@@ -12,11 +12,13 @@
  * same inputs give a byte-identical report. Pure: no DOM.
  */
 import { apply, deltaE, fitSimilarity, frechet, iou, resample } from "../../../../graph-io/test/fidelity/compare";
+import { toHiddenTips, withoutHiddenInBoth } from "./hidden-heads";
 import {
     boxOfPoints,
     compareIds,
     type DashClass,
     dashClassOf,
+    figureOutlineDistance,
     insideFigure,
     isPattern,
     type PArrow,
@@ -34,6 +36,29 @@ import {
     type PText,
     shapeId,
 } from "./primitives";
+
+/**
+ * Whether a program drew two nodes on one another, so an edge between them runs wholly under the two: every point of
+ * the line between their centers lies in one of their boxes.
+ * @param a - one node, where drawn
+ * @param b - the other
+ * @returns whether the two cover the line between them
+ */
+function onOneAnother(a: PNode | undefined, b: PNode | undefined): boolean {
+    if (a === undefined || b === undefined || a === b) {
+        return false;
+    }
+    const holds = (n: PNode, [x, y]: Pt): boolean => Math.abs(x - n.cx) <= n.w / 2 && Math.abs(y - n.cy) <= n.h / 2;
+    const STEPS = 32;
+    for (let i = 0; i <= STEPS; i++) {
+        const t = i / STEPS;
+        const q: Pt = [a.cx + (b.cx - a.cx) * t, a.cy + (b.cy - a.cy) * t];
+        if (!holds(a, q) && !holds(b, q)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /** Every property the oracle comparison judges, in report order. */
 export const ORACLE_PROPERTIES = [
@@ -935,6 +960,34 @@ function headParts(heads: readonly PArrow[]): number {
     return placed.length;
 }
 
+/**
+ * A head read with no color of its own takes the color of its twin painted last over it: a hollow head a program paints
+ * as a fill in the canvas's color and then its outline over it, arrows at one spot, is one head in that outline's color
+ * (yEd's white_delta, graphml-libcitygml-mapping n27 -> n25: its white fill, then its black outline; Cytoscape.js's
+ * hollow heads, json-cyjs-synth-edges arrow-hollow: no fill, a white stroke, then the head's own color).
+ * @param head - the head first read at an end
+ * @param heads - every head read on that side, in drawing order
+ * @returns the head, with its last twin's color where it has none
+ */
+export function withTwinColor(head: PArrow | undefined, heads: readonly PArrow[]): PArrow | undefined {
+    if (head?.color !== null || head.at === undefined) {
+        return head;
+    }
+    const { at } = head;
+    const twin = [...heads]
+        .reverse()
+        .find(
+            (a) =>
+                a !== head &&
+                a.end === head.end &&
+                a.color !== null &&
+                a.filled === head.filled &&
+                a.at !== undefined &&
+                Math.hypot(a.at[0] - at[0], a.at[1] - at[1]) <= Math.max(a.length, head.length) / 3,
+        );
+    return twin === undefined ? head : { ...head, color: twin.color };
+}
+
 /** A line's usual advance, in its font box's heights (CSS's `line-height: normal`, Graphviz's LINESPACING). */
 const LINE_ADVANCE = 1.2;
 
@@ -1093,6 +1146,10 @@ export function clipToNodes(pts: readonly Pt[], start: PNode | undefined, end: P
  * @returns the part, or null
  */
 export function shownPart(pts: readonly Pt[], start: PNode | undefined, end: PNode | undefined): Pt[] | null {
+    const ON_OUTLINE_PX = 0.1 * ORACLE_TOLERANCES.pixel;
+    // as far as a line crossing the outline at ten degrees runs within ON_OUTLINE_PX of it: one that runs farther
+    // runs along the outline
+    const HUG_PX = ON_OUTLINE_PX / Math.sin((10 * Math.PI) / 180);
     const crossing = (a: Pt, b: Pt, n: PNode): Pt => {
         // a is inside, b outside: bisect for the border
         let lo = 0;
@@ -1121,6 +1178,10 @@ export function shownPart(pts: readonly Pt[], start: PNode | undefined, end: PNo
         // point before it runs in lies within a pixel of the node (dot-specimen-edges-lines headport-n). And it leaves
         // the node where it goes on out past that pixel: a hair's step out past a corner and back in is the same corner.
         const near = { ...n, w: n.w + 2 * ORACLE_TOLERANCES.pixel, h: n.h + 2 * ORACLE_TOLERANCES.pixel };
+        const along = hugged(dense, of, path, n);
+        if (along !== null) {
+            return along;
+        }
         const into = dense.findIndex((q) => insideNode(n, q));
         if (into < 0 || (into > 1 && !dense.slice(0, into).every((q) => insideNode(near, q)))) {
             return path;
@@ -1131,6 +1192,39 @@ export function shownPart(pts: readonly Pt[], start: PNode | undefined, end: PNo
         };
         const i = dense.findIndex((q, k) => k > into && !insideNode(n, q) && leaves(k));
         return i < 1 ? path : [crossing(dense[i - 1], dense[i], n), ...path.slice(of[i])];
+    };
+    /**
+     * A line that starts on its node and leaves it along its outline, within ON_OUTLINE_PX of it for more than HUG_PX
+     * (gml-synthetic-coverage 27 -> 28: from the middle of v26's bottom along it), cut where it leaves the outline:
+     * each side rounds the points of that stretch a hair inside or outside the node, and cut at the first point
+     * rounded outside the two were cut 25 px apart. A line crossing the outline at more than ten degrees leaves it
+     * within HUG_PX, and is cut where it crosses.
+     * @param dense - the line, finely
+     * @param of - each fine point's point of the line
+     * @param path - the line
+     * @param n - the node
+     * @returns the line from where it leaves the outline, or null for a line that does not run along it
+     */
+    const hugged = (dense: readonly Pt[], of: readonly number[], path: readonly Pt[], n: PNode): Pt[] | null => {
+        const on = { ...n, w: n.w + 2 * ON_OUTLINE_PX, h: n.h + 2 * ON_OUTLINE_PX };
+        if (dense.length < 2 || !insideNode(on, dense[0])) {
+            return null;
+        }
+        const i = dense.findIndex((q) => !insideNode(n, q));
+        const j = dense.findIndex((q, k) => k >= Math.max(i, 1) && !insideNode(on, q));
+        if (i < 0 || j < 1) {
+            return null;
+        }
+        // on the outline all the way, never back across the node
+        const inner = { ...n, w: n.w - 2 * ON_OUTLINE_PX, h: n.h - 2 * ON_OUTLINE_PX };
+        if (dense.slice(Math.max(i, 1), j).some((q) => insideNode(inner, q))) {
+            return null;
+        }
+        const from = i === 0 ? dense[0] : crossing(dense[i - 1], dense[i], n);
+        const exit = crossing(dense[j - 1], dense[j], on);
+        const run = [from, ...dense.slice(Math.max(i, 1), j), exit];
+        const length = run.slice(1).reduce((sum, q, k) => sum + Math.hypot(q[0] - run[k][0], q[1] - run[k][1]), 0);
+        return length > HUG_PX ? [exit, ...path.slice(of[j])] : null;
     };
     // a ring drawn round a loop's node (vis-network's loop, behind its node) shows only the arc outside the node: it is
     // read from inside the node, wherever the program started stroking it (json-vis-synth 55 -> 55)
@@ -1590,7 +1684,7 @@ const TOLERANCE_TEXT: Record<OracleProperty, string> = {
     "label.text": "same words (whitespace folded)",
     "label.size": `font size ratio in [${ORACLE_TOLERANCES.fontSizeRatio.join(", ")}]`,
     "label.weight": `CSS weight within ${String(ORACLE_TOLERANCES.fontWeight)}`,
-    "label.style": "same style (normal / italic)",
+    "label.style": "same style (normal / italic), underlined or not",
     "label.color": `deltaE ${String(ORACLE_TOLERANCES.colorDeltaE)}`,
     "label.rotation": `within ${String(ORACLE_TOLERANCES.rotationDeg)} degrees (an edge label's against its own line where the layouts are unrelated)`,
     "label.offset": `label center relative to its node (its group's box) within ${String(ORACLE_TOLERANCES.labelOffsetOfSize)} of its font size (at least ${String(ORACLE_TOLERANCES.pixel)} render px)`,
@@ -2340,14 +2434,9 @@ export function compareOracle(
                     gWidth,
                 );
             }
-            j.add(
-                "node.strokeDash",
-                "node",
-                id,
-                sameLine(os.dashClass, gs.dashClass) ? 0 : 1,
-                os.dashClass,
-                gs.dashClass,
-            );
+            // a ring cut into pieces is read by the pieces it drew, at the oracle's scale (`lineClassAt`)
+            const gDash = lineClassAt(gs, strokeScale);
+            j.add("node.strokeDash", "node", id, sameLine(os.dashClass, gDash) ? 0 : 1, os.dashClass, gDash);
         }
         judgeRing(j, id, o.ring ?? null, g.ring ?? null, lengthScale);
         const outerBox = (n: PNode, w: number, h: number): PBox => ({
@@ -2452,7 +2541,7 @@ export function compareOracle(
         (n.fill !== null || n.stroke !== null || (n.pictures?.length ?? 0) > 0);
     /**
      * An end's outline on each side, or none on either where one side draws none there. A figure (`PNode.figure`) cuts
-     * a line both sides draw it on and the oracle runs under it to its middle. Elsewhere both are cut at the ellipse
+     * a line both sides draw it on and the oracle runs under it to its middle or stops on its outline. Elsewhere both are cut at the ellipse
      * their boxes hold: where only one side draws a figure (Pajek draws its cross as an ellipse, graphty as a plus, a
      * shape judged apart as node.shape) the route is not judged on its node's shape, and a line the program stops at
      * the figure itself is not cut again (draw.io stops at a star's box, where graphty reaches its notch).
@@ -2489,7 +2578,12 @@ export function compareOracle(
                 { ...at, shape: "rect" },
             ];
         }
-        return at.figure !== undefined && runsToMiddle(on, end)
+        // a line the program stops on the figure's own outline is cut at the figures on both sides: graphty's, run to
+        // its middle, cut at the ellipse instead ended 5 px short of the corner both drawings stop at
+        // (xgmml-networkportal-nsoxphos -236 -> -348, at a vee's corner)
+        const stopsOnFigure =
+            on.figure !== undefined && end !== undefined && figureOutlineDistance(on.figure, on, end) <= pixel;
+        return at.figure !== undefined && (runsToMiddle(on, end) || stopsOnFigure)
             ? [on, at]
             : [
                   { ...on, figure: undefined },
@@ -2804,8 +2898,12 @@ export function compareOracle(
         j.add("edge.present", "edge", o.id, g === undefined ? 1 : 0, `${o.source} - ${o.target}`, g?.id ?? null);
     }
     const unmatchedGraphtyEdges = [...gRemaining].map((e) => e.id).sort(cmp);
-    // what graphty draws that the oracle does not: an extra, hidden or duplicate edge is an import defect
-    const extraEdges = new Set(unmatchedGraphtyEdges);
+    // what graphty draws that the oracle does not: an extra, hidden or duplicate edge is an import defect -- except one
+    // between two nodes the program drew on one another, whose line and heads lie under them with nowhere to be seen
+    // (cx-radiation-bibliography 588 -> 90: the program's own layout overlapped the two nodes)
+    const extraEdges = new Set(
+        [...gRemaining].filter((e) => !onOneAnother(oById.get(e.source), oById.get(e.target))).map((e) => e.id),
+    );
     for (const e of oracle.nodesOnly === true ? [] : [...graphty.edges].sort((a, b) => cmp(a.id, b.id))) {
         j.add(
             "edge.extra",
@@ -2817,9 +2915,13 @@ export function compareOracle(
             `${e.source}->${e.target}`,
         );
     }
-    for (const [o, g] of edgePairs) {
+    for (const [drawn, g] of edgePairs) {
+        const flipped = flips(drawn, g);
+        const swap = { source: "target", target: "source", middle: "middle" } as const;
+        const flip = (a: PArrow): PArrow => (flipped ? { ...a, end: swap[a.end] } : a);
+        // a head both drawings hide: the oracle's route judged to its tip, as graphty's is (`toHiddenTips`)
+        const o = toHiddenTips(drawn, g.arrows.map(flip));
         const { id } = o;
-        const flipped = flips(o, g);
         const framed = fit !== null && !(transform?.unrelatedLayout ?? false);
         const [vo, vg] = visible(o, g);
         // a route of no length is no route: a raster oracle records a self-loop by its one node, not the loop it drew
@@ -2921,16 +3023,18 @@ export function compareOracle(
         // a band under the line and one over it, each judged wherever either side draws one
         judgeBand(j, "edge.outline", id, [o.outline, g.outline], lengthScale);
         judgeBand(j, "edge.overlay", id, [o.overlay, g.overlay], lengthScale);
-        const swap = { source: "target", target: "source", middle: "middle" } as const;
-        const flip = (a: PArrow): PArrow => (flipped ? { ...a, end: swap[a.end] } : a);
-        const ga = g.arrows.map(flip);
+        // a head a third node hides in both drawings is seen in neither, and left out of both together
+        const [oArrows, ga] = withoutHiddenInBoth(o, g.arrows.map(flip));
         // a line wholly under its two nodes on both sides (two nodes drawn over one another) shows no head a reader
         // sees either: graphty draws none there (#7759), and the program's, drawn before the nodes, lies under them
         // (pajek-iliad 125 -> 123)
         const unseen = shownParts(o, g).every((pts) => pts === null || pathLength(pts) < pixel);
         for (const end of ["source", "target", "middle"] as const) {
             const gg = ga.find((a) => a.end === end);
-            const oa = unseen && gg === undefined ? undefined : o.arrows.find((a) => a.end === end);
+            const oa = withTwinColor(
+                unseen && gg === undefined ? undefined : oArrows.find((a) => a.end === end),
+                oArrows,
+            );
             const at = `${id}@${end}`;
             j.add(
                 "edge.arrow",
@@ -2945,7 +3049,7 @@ export function compareOracle(
             }
             // a head of several parts in a row (Graphviz's boxdotnormal, crowtee) is read one arrow a part
             const parts = (list: readonly PArrow[]): number => headParts(list.filter((a) => a.end === end));
-            j.add("edge.arrowParts", "edge", at, parts(o.arrows) === parts(ga) ? 0 : 1, parts(o.arrows), parts(ga));
+            j.add("edge.arrowParts", "edge", at, parts(oArrows) === parts(ga) ? 0 : 1, parts(oArrows), parts(ga));
             j.add(
                 "edge.arrowShape",
                 "edge",
@@ -3228,14 +3332,8 @@ export function compareOracle(
                 [os.color, os.opacity],
                 [gs.color, R(gs.opacity)],
             );
-            j.add(
-                "group.strokeDash",
-                "group",
-                o.id,
-                sameLine(os.dashClass, gs.dashClass) ? 0 : 1,
-                os.dashClass,
-                gs.dashClass,
-            );
+            const gDash = lineClassAt(gs, lengthScale);
+            j.add("group.strokeDash", "group", o.id, sameLine(os.dashClass, gDash) ? 0 : 1, os.dashClass, gDash);
             if (Number.isFinite(os.width)) {
                 j.add(
                     "group.strokeWidth",
@@ -3964,6 +4062,11 @@ function judgeLabel(
         j.add("label.text", kind, id, norm(o.content) === norm(g.content) ? 0 : 1, o.content, g.content);
     }
     if (!geometry) {
+        // a raster oracle places no label, but where its record says how tall it drew one (sigma's labelSize), that
+        // size is judged: graphty's sigma labels drawn too large went unseen on json-sigma-lesmis (#10932)
+        if (o.sizePx > 0 && o.glyphs !== true) {
+            judgeLabelSize(j, kind, id, o, g, scale);
+        }
         return;
     }
     if (o.glyphs !== true) {
@@ -4034,6 +4137,26 @@ function judgeLabel(
 }
 
 /**
+ * Judges a label's font size.
+ * @param j - the judge
+ * @param kind - what the label belongs to
+ * @param id - its element
+ * @param o - the oracle's label
+ * @param g - graphty's
+ * @param scale - graphty's pixels to the oracle's
+ */
+function judgeLabelSize(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
+    j.add(
+        "label.size",
+        kind,
+        id,
+        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), ORACLE_TOLERANCES.fontSizeRatio),
+        o.sizePx,
+        g.sizePx * scale,
+    );
+}
+
+/**
  * Judges a label's font: its size, weight, style and family.
  * @param j - the judge
  * @param kind - what the label belongs to
@@ -4042,22 +4165,59 @@ function judgeLabel(
  * @param g - graphty's
  * @param scale - graphty's pixels to the oracle's
  */
+/**
+ * The faces the oracles' Java could draw by name: its logical fonts, the generics yEd writes, and the pinned faces the
+ * machine had installed. Java resolves no fontconfig alias, so a file asking for Times New Roman or Courier New, which
+ * that machine lacked, was drawn in Dialog (yEd's SVG then names only the root's `'Dialog'`): gml-specimen-labels-p2's
+ * `fontName "Times New Roman"` and `"Courier New"` labels are drawn in `'Dialog'` beside DejaVu Serif's and DejaVu Sans
+ * Mono's own specimens, which are drawn in their faces.
+ */
+const JAVA_DRAWABLE: ReadonlySet<string> = new Set([
+    ...PINNED_FACES,
+    "dialog",
+    "dialoginput",
+    "sansserif",
+    "serif",
+    "monospaced",
+    "sans-serif",
+    "monospace",
+]);
+
+/**
+ * Whether the program drew Java's Dialog in place of the face graphty's label asks for, one the oracles' Java did not
+ * have, in another class than Dialog's (a serif or monospace face): the drawing then tells nothing of the family the
+ * file named, which graphty draws, so `label.family` does not judge it. Keyed on graphty's family, as the comparator
+ * never sees the file: graph-io's own tests hold its reading of the file's font name.
+ * @param o - the oracle's label
+ * @param g - graphty's label
+ * @returns true when the oracle's face is Java's stand-in
+ */
+function javaStandInFace(o: PText, g: PText): boolean {
+    const drawn = programFamilyNames(o.family)[0]?.replace(/\.(plain|bold|italic|bolditalic)$/, "");
+    const asked = familyNames(g.family)[0];
+    // a face of Dialog's own class (Arial) is still judged by its class, which Java's stand-in tells
+    return (
+        drawn === "dialog" &&
+        asked !== undefined &&
+        !JAVA_DRAWABLE.has(asked) &&
+        browserFontClass(g.family) !== "sans-serif"
+    );
+}
+
 function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
     const T = ORACLE_TOLERANCES;
-    j.add(
-        "label.size",
-        kind,
-        id,
-        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), T.fontSizeRatio),
-        o.sizePx,
-        g.sizePx * scale,
-    );
+    judgeLabelSize(j, kind, id, o, g, scale);
     j.add("label.weight", kind, id, Math.max(0, Math.abs(o.weight - g.weight) - T.fontWeight), o.weight, g.weight);
-    j.add("label.style", kind, id, o.style === g.style ? 0 : 1, o.style, g.style);
+    // an underline is part of the lettering's style: yEd's underlinedText, drawn or left out
+    const styleOf = (t: PText): string => (t.underline === true ? `${t.style} underline` : t.style);
+    j.add("label.style", kind, id, styleOf(o) === styleOf(g) ? 0 : 1, styleOf(o), styleOf(g));
     // a pinned face the program names is judged as that face (DejaVu Sans against Liberation Sans is two faces of
     // one class); any other family by its class
     const oFace = programFace(o.family);
     const oFamily = programFontClass(o.family);
+    if (javaStandInFace(o, g)) {
+        return;
+    }
     if (oFace !== null) {
         const gFace = browserFace(g.family);
         j.add("label.family", kind, id, oFace === gFace ? 0 : 1, `${o.family} (${oFace})`, `${g.family} (${gFace})`);

@@ -16,7 +16,7 @@ import "@graphty/graphty-element";
 
 import type { ModelSummary } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { CUSTOM_MODEL } from "../words";
@@ -213,7 +213,9 @@ describe("every model format and variant, through the Load custom model dialog",
             // Neither a click nor Enter or Space on the blocked Add adds the model. A browser clicks an
             // aria-disabled button; Playwright only does with `force`, which skips its own enabled check.
             const before = written(session, "node.model");
-            await userEvent.click(addButton, { force: true });
+            await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Add model", exact: true }), {
+                force: true,
+            });
             await userEvent.keyboard("{Enter}");
             await userEvent.keyboard(" ");
             assert.equal(written(session, "node.model"), before, "a blocked Add adds nothing");
@@ -224,7 +226,9 @@ describe("every model format and variant, through the Load custom model dialog",
             const row = await within(await within(dialog).findByTestId("model-files")).findByRole("group", {
                 name: variant.needs,
             });
-            await userEvent.click(within(row).getByRole("button", { name: `Load without ${variant.needs}` }));
+            await userEvent.click(
+                page.elementLocator(row).getByRole("button", { name: `Load without ${variant.needs}`, exact: true }),
+            );
             // Load without is asynchronous, and the waiting model already has a preview (its part stood
             // in): wait for its row to go, then for the caption that marks the model drawn without it.
             await waitFor(() => {
@@ -304,7 +308,10 @@ describe("every model format and variant, through the Load custom model dialog",
         });
         const { session, tab } = await openShapes();
         const dialog = await openCustom(tab);
-        await userEvent.type(within(dialog).getByRole("textbox", { name: "Model address" }), `${base}cube.gltf{Enter}`);
+        await userEvent.type(
+            page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }),
+            `${base}cube.gltf{Enter}`,
+        );
         const variant = TABLE.find((v) => v.id === "gltf-bin");
         assert.isDefined(variant);
         await assertPreview(dialog, variant);
@@ -328,7 +335,7 @@ describe("every model format and variant, through the Load custom model dialog",
         const { session, tab } = await openShapes();
         const dialog = await openCustom(tab);
         await userEvent.type(
-            within(dialog).getByRole("textbox", { name: "Model address" }),
+            page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }),
             "https://assets.example.com/meshes/cube.babylon{Enter}",
         );
         const variant = TABLE.find((v) => v.id === "babylon-absolute-textures");
@@ -341,7 +348,7 @@ describe("every model format and variant, through the Load custom model dialog",
         await reaches(session, ref, "drawn");
     });
 
-    it("offers a texture on another site in the Files row with its address filled in, loaded in one click", async () => {
+    it("asks once before fetching a texture on another site, then loads it with the model (#10936)", async () => {
         const texture = "https://assets.example.com/textures/cube.png";
         const asked = serveAddresses(
             new Map([
@@ -355,32 +362,49 @@ describe("every model format and variant, through the Load custom model dialog",
         const { session, tab } = await openShapes();
         const dialog = await openCustom(tab);
         await userEvent.type(
-            within(dialog).getByRole("textbox", { name: "Model address" }),
+            page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }),
             "https://models.example.com/meshes/cube.babylon{Enter}",
         );
+        // The reader is asked about the other site; nothing is fetched from it before the answer.
+        const question = await screen.findByRole("dialog", { name: "Open a web address?" });
+        assert.include(question.textContent, "Load a part of this model from assets.example.com?");
+        assert.deepEqual(asked, ["https://models.example.com/meshes/cube.babylon"], "not fetched before Continue");
+        await userEvent.click(page.elementLocator(question).getByRole("button", { name: "Continue", exact: true }));
+        const variant = TABLE.find((v) => v.id === "babylon-absolute-textures");
+        assert.isDefined(variant);
+        await assertPreview(dialog, variant);
+        assert.include(asked, texture);
+        assert.isNull(within(dialog).queryByRole("textbox", { name: "cube.png address" }), "no part row to fill in");
+        await addModel(dialog);
+        const ref = String(written(session, "node.model"));
+        await reaches(session, ref, "drawn");
+    });
+
+    it("keeps a texture on another site in the Files row with its address filled in when the reader cancels", async () => {
+        const texture = "https://assets.example.com/textures/cube.png";
+        const asked = serveAddresses(
+            new Map([
+                [
+                    "https://models.example.com/meshes/cube.babylon",
+                    await bytesOf("babylon-absolute-textures/cube.babylon"),
+                ],
+                [texture, await bytesOf("babylon-absolute-textures/assets.example.com/textures/cube.png")],
+            ]),
+        );
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        await userEvent.type(
+            page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }),
+            "https://models.example.com/meshes/cube.babylon{Enter}",
+        );
+        const question = await screen.findByRole("dialog", { name: "Open a web address?" });
+        await userEvent.click(page.elementLocator(question).getByRole("button", { name: "Cancel", exact: true }));
         const row = await within(await within(dialog).findByTestId("model-files")).findByRole("group", {
             name: "cube.png",
         });
         const field = within(row).getByRole<HTMLInputElement>("textbox", { name: "cube.png address" });
         assert.equal(field.value, texture, "the row holds the address the model names");
-        assert.deepEqual(
-            asked,
-            ["https://models.example.com/meshes/cube.babylon"],
-            "another site is not fetched by itself",
-        );
-
-        await userEvent.click(field);
-        await userEvent.keyboard("{Enter}");
-        const question = await screen.findByRole("dialog", { name: "Open a web address?" });
-        assert.include(question.textContent, "Load a part of this model from assets.example.com?");
-        await userEvent.click(within(question).getByRole("button", { name: "Continue" }));
-        const variant = TABLE.find((v) => v.id === "babylon-absolute-textures");
-        assert.isDefined(variant);
-        await assertPreview(dialog, variant);
-        assert.include(asked, texture);
-        await addModel(dialog);
-        const ref = String(written(session, "node.model"));
-        await reaches(session, ref, "drawn");
+        assert.notInclude(asked, texture, "a cancelled site is not fetched");
     });
 
     it("lists a missing texture, takes it from its row's Choose, and draws the model with it", async () => {

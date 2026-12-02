@@ -7,16 +7,12 @@ import type { Scene } from "@babylonjs/core/scene.js";
 
 import { GraphtyError } from "../errors/GraphtyError";
 import { DirtyRuns } from "./DirtyRuns";
-import {
-    JOIN_TEMPLATE_INDICES,
-    JOIN_TEMPLATE_VERTICES,
-    LEAN_TEMPLATE_INDICES,
-    LEAN_TEMPLATE_OF,
-} from "./edgeJoinShader";
-import { markEdgeLineBatchMesh } from "./EdgeLineBatch";
+import { LEAN_TEMPLATE_INDICES, LEAN_TEMPLATE_OF } from "./edgeJoinShader";
+import { type EdgeLineMeta, markEdgeLineBatchMesh, patternSpacing } from "./EdgeLineBatch";
 import { batchUploadFrames } from "./FrameRoster";
 import { takePoolReserve } from "./poolReserve";
-import { CURVE_STRIDE, curveShape, type CurveSpan } from "./pulledCurve";
+import { CURVE_STRIDE, curveShape, type CurveSpan, STRAIGHT_SPAN } from "./pulledCurve";
+import { placedEnds, type PulledCapLook, type RestSource, RestWatch, roundRowsEnds } from "./restPlacement";
 
 /**
  * @file Straight edges drawn from the row table: a piece is two row numbers, not twenty floats.
@@ -36,11 +32,12 @@ import { CURVE_STRIDE, curveShape, type CurveSpan } from "./pulledCurve";
  * A CURVE batch (stage 21, `EDGE_PULLED_CURVE`) draws curves (`line.bezier`), lone or fanned out of a
  * bundle: an edge takes a run of entries, each its rows, its look, its part of the run and its span, two texels more
  * than a straight piece's: (samples, first, pieces, startAt), then (endAt and the shape, `curveShape`). An entry
- * holds `CURVE_STRIDE` (16) pieces of its edge's path. Each piece the edge's longest cut has needed takes a draw SLOT
- * of its own, handed out and freed exactly as the object path's line batch hands out its slots, so the pieces draw
- * in the object path's order; the SLOT TABLE (`edgeSlots`, a name a slot) says which entry and which of its 16
- * pieces a slot draws. The shader works out piece j's place along the cut path from the two rows' places and the span
- * (`meshes/pulledCurve.ts`); a piece past its own curve's draws nothing. An entry per 16 pieces and four bytes a
+ * holds `CURVE_STRIDE` (64, `MAX_PIECES`) pieces of its edge's path, all drawn from ONE draw SLOT, an instance of the
+ * batch's template of 64 pieces (#10046): handed out and freed exactly as the object path's line batch hands out the
+ * one slot its curve takes (`EdgeLineBatch.placeCurve`), so the curves draw in the object path's order; the SLOT TABLE
+ * (`edgeSlots`, a name a slot) says which entry a slot draws. The shader works out piece j's place along the cut path from the two rows' places and the span
+ * (`meshes/pulledCurve.ts`); a piece past its own curve's draws nothing. A curve batch draws the join template indexed,
+ * an instance a slot, as the object path's batch draws it: 14 vertex shader runs a piece, not 30 (#9486). An entry per 16 pieces and four bytes a
  * piece, not four texels, keep a million long curves (64 pieces each) to 4096 x 4096 tables (#9160).
  *
  * A curve batch also keeps a ROUTE TABLE (`edgeRoutes`) for lines through bends (`line.bends`): an edge's
@@ -156,14 +153,49 @@ export function tableShape(texels: number, most: number, entries = texels): { wi
 const TEXELS_PER_PIECE = 2;
 const TEXELS_PER_CURVE_PIECE = 4;
 
-/** The join template, drawn once per piece: its corners (which the shader turns into vertices) and its vertices. */
-const JOIN_TEMPLATE = { indices: JOIN_TEMPLATE_INDICES, vertices: JOIN_TEMPLATE_VERTICES };
-
-/** The lean program's rectangle, drawn once per piece of a mesh made with `pulledLean: true`. */
+/**
+ * The join template's rectangle, drawn once per straight piece by either program: its corners (which the shader turns
+ * into vertices) and its vertices. A straight pulled piece has no neighbor, so the join's eight triangles have no area
+ * and the rectangle is all it draws: 6 vertex shader runs a piece, not the join template's 30 (#10057).
+ */
 export const LEAN_TEMPLATE = { indices: LEAN_TEMPLATE_INDICES, vertices: LEAN_TEMPLATE_OF.length };
 
 /** The lean program's define, which a batch that switches program adds to and takes from its material. */
 const LEAN_DEFINE = "#define EDGE_PULLED_LEAN";
+
+/**
+ * What holds pieces of a scene's straight batches (`Edge`s, `EdgeRowLines`): asked for the pieces of a straight
+ * batch that a curve batch can draw (no head, no seen-through end), and told where each moved
+ * ({@link PulledLineBatch.moveStraightInto}).
+ */
+export interface StraightPieceHolder {
+    /**
+     * The pieces of a batch this holds that a curve batch can draw.
+     * @param batch - The straight batch.
+     * @returns Each piece, with what to call once it has moved.
+     */
+    straightPieces(
+        batch: PulledLineBatch,
+    ): Iterable<{ piece: number; moved: (to: PulledLineBatch, piece: number) => void }>;
+}
+
+/** Each scene's {@link StraightPieceHolder}s. */
+const HOLDERS = new WeakMap<Scene, Set<StraightPieceHolder>>();
+
+/**
+ * Name a holder of a scene's straight pieces ({@link PulledLineBatch.moveStraightInto}).
+ * @param scene - The scene.
+ * @param holder - The holder.
+ */
+export function holdStraightPieces(scene: Scene, holder: StraightPieceHolder): void {
+    let holders = HOLDERS.get(scene);
+    if (holders === undefined) {
+        holders = new Set();
+        HOLDERS.set(scene, holders);
+    }
+
+    holders.add(holder);
+}
 
 /** Each scene's batches that can draw their pieces with either program; see {@link drawLinesLean}. */
 const SWITCHING = new WeakMap<Scene, Set<PulledLineBatch>>();
@@ -205,6 +237,9 @@ interface WidthGroup {
 
 /** Draw slots (in the draw order table, a float each) or hidden flags (in the hidden table, a byte each) a texel holds. */
 const FLAGS_PER_TEXEL = 4;
+
+/** The draw order a piece with none sorts at: above every `edge.drawOrder`, which is at most 100. */
+const UNORDERED = 101;
 
 /** A row number no row has: the piece draws nothing. */
 export const NO_ROW = -1;
@@ -282,6 +317,13 @@ export class PulledLineBatch {
     private readonly groups = new Map<number, WidthGroup>();
     private readonly ranked: WidthGroup[] = [];
 
+    /**
+     * Each piece's `edge.drawOrder`, which draws it after every piece of a lower one and before every piece with none
+     * ({@link UNORDERED}), ahead of its key; null until a piece is given one, so a graph that sets none keeps the
+     * draw order it always had.
+     */
+    private orders: number[] | null = null;
+
     /** Whether a piece took a key out of draw order since the draw order was last built. */
     private reorder = false;
 
@@ -310,6 +352,12 @@ export class PulledLineBatch {
 
     private routeTable: RawTexture | null = null;
 
+    /**
+     * Whether the route table's CPU copy has grown since its texture was made: the next frame sends it whole, once,
+     * however many times it doubled as a repaint's curves arrived.
+     */
+    private routesGrown = false;
+
     /** Route texels handed out so far, the size of each block handed out by its first texel, and free blocks by size. */
     private routeHighWater = 0;
     private readonly routeSizes = new Map<number, number>();
@@ -321,6 +369,30 @@ export class PulledLineBatch {
 
     /** Floats a piece takes in the table. */
     private readonly pieceFloats: number;
+
+    /**
+     * A straight batch's placed ends (`edgeEnds`): two texels a piece, the source end and 1, then the line's end,
+     * written at rest for a piece under a pulled head ({@link PulledLineBatch.setCapBack}); empty until one is.
+     */
+    private ends = new Float32Array(TABLE_WIDTH * TEXEL_FLOATS);
+
+    private endsTable: RawTexture | null = null;
+
+    private endsWidth = TABLE_WIDTH;
+
+    /** Whether {@link PulledLineBatch.ends} was written since its last upload. */
+    private endsDirty = false;
+
+    /** Each piece's head, for a piece under a pulled head: what its line end is placed by at rest. */
+    private readonly endLooks = new Map<number, PulledCapLook>();
+
+    /** What the pieces' ends are placed from at rest; null until a piece has a head or the batch a pattern. */
+    private rest: RestSource | null = null;
+
+    /** A patterned straight batch's pattern (`EdgeMesh.pulledPattern`), whose every piece is placed at rest. */
+    private readonly pattern: EdgeLineMeta["pattern"];
+
+    private watch = new RestWatch();
 
     /**
      * A curve batch's slot table ({@link PulledLineBatch.setCurve}): each draw slot's entry times `CURVE_STRIDE` plus
@@ -341,6 +413,7 @@ export class PulledLineBatch {
     private entryHighWater = 0;
     private readonly freeEntries: number[] = [];
     private readonly entryWidths: number[] = [];
+    private readonly entryOrders: (number | undefined)[] = [];
 
     /** Each entry's slots, `CURVE_STRIDE` an entry, -1 for none yet: taken as its pieces are first needed. */
     private entrySlots: Int32Array<ArrayBuffer> = new Int32Array(0);
@@ -359,24 +432,24 @@ export class PulledLineBatch {
      * @param rowPositions - The `rowPosition` texture, asked each frame: the row table replaces it
      *     when it grows.
      * @param curve - Whether its pieces are curves' (a mesh made with `pulledCurve: true`).
-     * @param template - What a piece draws: the join template, the lean program's rectangle
-     *     (`LEAN_TEMPLATE`, for a mesh made with `pulledLean: true`: 6 corners, not the join
-     *     template's 30), or another mesh's own (`pulledAnimatedLine.ts`). Its shader names a
+     * @param template - What a piece draws: the join template's rectangle (`LEAN_TEMPLATE`, 6
+     *     corners, which both straight programs draw), or another mesh's own
+     *     (`pulledAnimatedLine.ts`). Its shader names a
      *     corner's vertex itself: the batch draws `indices.length` vertices a piece, unindexed.
      * @param template.indices - Its corners: the vertex each draws, which its shader holds too.
      * @param template.vertices - Its vertices.
      * @param switches - Whether {@link drawLinesLean} may switch it to the lean program: a straight
      *     batch drawing the join template, 2D or 3D.
      * @param rowShapes - The row table's `rowExtent` and `rowOutline` textures, asked each frame, for a straight
-     *     piece's shader to stop at a translucent row's outline (`PULLED_TRIM_GLSL`); null for a shader that reads
-     *     neither (a curve's, whose ends are cut on the CPU).
+     *     piece's shader to stop at a translucent row's outline (`PULLED_TRIM_GLSL`), and for every shader to tell a
+     *     hidden row with a place from one with none (`ROW_END_GLSL`); null for a shader that reads neither.
      */
     constructor(
         mesh: Mesh,
         private readonly scene: Scene,
         private readonly rowPositions: () => BaseTexture,
-        curve = false,
-        private readonly template: { readonly indices: readonly number[]; readonly vertices: number } = JOIN_TEMPLATE,
+        private readonly curve = false,
+        private readonly template: { readonly indices: readonly number[]; readonly vertices: number } = LEAN_TEMPLATE,
         switches = false,
         private readonly rowShapes: PulledRowShapes | null = null,
     ) {
@@ -387,7 +460,8 @@ export class PulledLineBatch {
         mesh.isPickable = false;
         mesh.doNotSyncBoundingInfo = true;
         mesh.alwaysSelectAsActiveMesh = true;
-        mesh.isUnIndexed = true;
+        // a curve batch draws the template indexed, an instance a slot (`setCount`)
+        mesh.isUnIndexed = !curve;
         const first = this.shape(TABLE_WIDTH);
         this.tableWidth = first.width;
         this.rows = this.emptyTable(first.texels / texels);
@@ -401,13 +475,18 @@ export class PulledLineBatch {
         this.orderTable = this.buildOrder(new Float32Array(order.flags));
         this.sort();
         if (curve) {
-            this.entrySlots = new Int32Array((first.texels / texels) * CURVE_STRIDE).fill(-1);
+            this.entrySlots = new Int32Array(first.texels / texels).fill(-1);
             this.growSlots(first.texels / texels);
             const routes = this.shape(TABLE_WIDTH);
             this.routeWidth = routes.width;
             this.routes = new Float32Array(routes.texels * TEXEL_FLOATS);
             this.routeTable = this.buildRoutes(this.routes);
         }
+        this.pattern = curve ? undefined : (mesh.metadata as EdgeLineMeta | null)?.pattern;
+        if (!curve) {
+            this.endsTable = this.buildEnds();
+        }
+
         if (switches) {
             let switching = SWITCHING.get(scene);
             if (switching === undefined) {
@@ -458,6 +537,15 @@ export class PulledLineBatch {
     }
 
     /**
+     * Whether this is a curve batch (`EDGE_PULLED_CURVE`), whose straight pieces run center to center
+     * ({@link PulledLineBatch.drawStraight}).
+     * @returns True for a curve batch.
+     */
+    get drawsCurves(): boolean {
+        return this.curve;
+    }
+
+    /**
      * Pieces an entry holds: `CURVE_STRIDE` in a curve batch, 1 in a straight batch.
      * @returns The count.
      */
@@ -470,11 +558,17 @@ export class PulledLineBatch {
      * {@link PulledLineBatch.setRows}.
      * @param width - The width {@link PulledLineBatch.setLook} will give it, which places it in draw order as the
      *     object path's batch of that width would draw it.
+     * @param drawOrder - Its `edge.drawOrder`: a piece of a higher one is drawn after, so over, every piece of a
+     *     lower one, and a piece with none after every piece with one, as the object path's batches are drawn
+     *     (`stackByDrawOrder`). Undefined for none.
+     * @param curve - A curve batch's entry for a curve: its draw slot is taken when the curve is first placed
+     *     ({@link PulledLineBatch.setCurve}), as the object path's curve takes its slot (`Edge.takeLineSlot`), so
+     *     straight lines made in the same write are under it and one added once it is drawn is over it (#10083).
      * @returns The piece.
      */
-    acquire(width = 0): number {
+    acquire(width = 0, drawOrder?: number, curve = false): number {
         if (this.slots === null) {
-            return this.takeSlot(width);
+            return this.takeSlot(width, drawOrder);
         }
 
         let entry = this.freeEntries.pop();
@@ -487,15 +581,21 @@ export class PulledLineBatch {
         }
 
         this.entryWidths[entry] = width;
-        this.slotsFor(entry, 1);
+        this.entryOrders[entry] = drawOrder;
+        if (curve) {
+            this.groupOf(width);
+        } else {
+            this.slotsFor(entry, 1);
+        }
+
         return entry;
     }
 
     /**
-     * Give an entry's first `count` pieces a draw slot each, in piece order, those it has kept: a curve keeps the
-     * slots its longest cut took, as the object path's curve keeps its batch slots.
+     * Give an entry its one draw slot, which draws all its pieces, unless it has one: kept while the entry is, as the
+     * object path's curve keeps its one batch slot.
      * @param entry - The entry.
-     * @param count - Pieces, at most `CURVE_STRIDE`.
+     * @param count - Pieces it draws: none takes no slot.
      */
     private slotsFor(entry: number, count: number): void {
         const { slotNames } = this;
@@ -503,14 +603,10 @@ export class PulledLineBatch {
             return;
         }
 
-        for (let j = 0; j < count; j++) {
-            if ((this.entrySlots[entry * CURVE_STRIDE + j] ?? -1) >= 0) {
-                continue;
-            }
-
-            const slot = this.takeSlot(this.entryWidths[entry] ?? 0);
-            this.entrySlots[entry * CURVE_STRIDE + j] = slot;
-            this.nameSlot(slot, NAME_BASE + entry * CURVE_STRIDE + j);
+        if (count > 0 && (this.entrySlots[entry] ?? -1) < 0) {
+            const slot = this.takeSlot(this.entryWidths[entry] ?? 0, this.entryOrders[entry]);
+            this.entrySlots[entry] = slot;
+            this.nameSlot(slot, NAME_BASE + entry);
         }
     }
 
@@ -549,9 +645,10 @@ export class PulledLineBatch {
     /**
      * Hand out a draw slot, keyed into draw order by its width.
      * @param width - Its width.
+     * @param drawOrder - Its draw order ({@link PulledLineBatch.acquire}).
      * @returns The slot.
      */
-    private takeSlot(width: number): number {
+    private takeSlot(width: number, drawOrder: number | undefined): number {
         let piece = this.free.pop();
         if (piece === undefined) {
             if (this.highWater === this.slotCapacity) {
@@ -566,13 +663,7 @@ export class PulledLineBatch {
             this.setCount();
         }
 
-        let group = this.groups.get(width);
-        if (group === undefined) {
-            group = { rank: this.ranked.length, highWater: 0, free: [] };
-            this.groups.set(width, group);
-            this.ranked.push(group);
-        }
-
+        const group = this.groupOf(width);
         const key = group.rank * SLOTS_PER_RANK + (group.free.pop() ?? group.highWater++);
         // With one width a piece's key is its own number, as the free pieces are taken in the same order, so the keys
         // are kept only from the second width on, starting from that identity.
@@ -586,7 +677,32 @@ export class PulledLineBatch {
             keys[piece] = key;
         }
 
+        if (drawOrder !== undefined || this.orders !== null) {
+            this.orders ??= [];
+            this.orders[piece] = drawOrder ?? UNORDERED;
+            // ponytail: any piece taken re-sorts while orders are on (at most once a frame); a new piece at the high
+            // water mark would otherwise draw last whatever its order
+            this.reorder = true;
+        }
+
         return piece;
+    }
+
+    /**
+     * The draw order group of a width, made the first time the width is seen: a width ranks where its first piece was
+     * handed out, as the object path's batch of that width is made with its first line.
+     * @param width - The width.
+     * @returns The group.
+     */
+    private groupOf(width: number): WidthGroup {
+        let group = this.groups.get(width);
+        if (group === undefined) {
+            group = { rank: this.ranked.length, highWater: 0, free: [] };
+            this.groups.set(width, group);
+            this.ranked.push(group);
+        }
+
+        return group;
     }
 
     /**
@@ -597,18 +713,20 @@ export class PulledLineBatch {
         this.setRows(piece, NO_ROW, NO_ROW);
         this.setHidden(piece, false);
         if (this.slots === null) {
+            // a straight piece's spare float is its cap's stand-back (`setCapBack`): the next taker starts with none
+            this.rows[piece * this.pieceFloats + 7] = 0;
+            this.endLooks.delete(piece);
+            this.restUnlessUnused();
             this.freeSlot(piece);
             return;
         }
 
-        // its slots go back in piece order, as the object path's curve gives its batch slots back
-        for (let j = 0; j < CURVE_STRIDE; j++) {
-            const slot = this.entrySlots[piece * CURVE_STRIDE + j] ?? -1;
-            if (slot >= 0) {
-                this.nameSlot(slot, 0);
-                this.freeSlot(slot);
-                this.entrySlots[piece * CURVE_STRIDE + j] = -1;
-            }
+        // its slot goes back, as the object path's curve gives its batch slot back
+        const slot = this.entrySlots[piece] ?? -1;
+        if (slot >= 0) {
+            this.nameSlot(slot, 0);
+            this.freeSlot(slot);
+            this.entrySlots[piece] = -1;
         }
 
         this.freeEntries.push(piece);
@@ -635,6 +753,24 @@ export class PulledLineBatch {
         this.rows[piece * this.pieceFloats] = source;
         this.rows[piece * this.pieceFloats + 1] = target;
         this.touch(piece);
+        this.unplace(piece);
+    }
+
+    /**
+     * Hand a piece's ends back to the shader until the next rest places them again.
+     * @param piece - The piece.
+     */
+    private unplace(piece: number): void {
+        if (this.rest === null) {
+            return;
+        }
+
+        if ((this.ends[piece * 2 * TEXEL_FLOATS + 3] ?? 0) !== 0) {
+            this.ends[piece * 2 * TEXEL_FLOATS + 3] = 0;
+            this.endsDirty = true;
+        }
+
+        this.watch.touch();
     }
 
     /**
@@ -687,6 +823,67 @@ export class PulledLineBatch {
     }
 
     /**
+     * Stop a straight piece short of its target's outline for an arrowhead drawn from the row table
+     * (`ArrowCapBatch.setPulled`), in the slot a plain piece leaves unused: the piece then runs from its source's outline to
+     * the head's back, as `Edge.transformArrowCap` ends an object edge's line (`PULLED_TRIM_GLSL`'s `pulledCapTrim`).
+     * @param piece - The piece.
+     * @param back - How far before the target's outline the line stops, at node scale 1 (`EdgeMesh.lineStopOf`);
+     *     0 for no head, the line running between the rows as a plain piece does.
+     * @param look - The head, which places the line's end at rest (`restPlacement.ts`); none leaves it to the shader.
+     * @param rest - What the ends are placed from at rest.
+     */
+    setCapBack(piece: number, back: number, look?: PulledCapLook, rest?: RestSource): void {
+        this.rows[piece * this.pieceFloats + 7] = back;
+        if (look === undefined) {
+            this.endLooks.delete(piece);
+        } else {
+            this.endLooks.set(piece, look);
+            this.rest = rest ?? this.rest;
+        }
+
+        if (this.rest !== null) {
+            this.watch.start(this.rest.rows);
+        }
+
+        this.touch(piece);
+        this.unplace(piece);
+        this.restUnlessUnused();
+    }
+
+    /**
+     * Stop placing ends at rest once no piece has a head and the batch no pattern, and give the placed-ends table back
+     * at its first size: a restyle that takes every arrowhead off keeps nothing per piece for them.
+     */
+    private restUnlessUnused(): void {
+        if (this.rest === null || this.pattern !== undefined || this.endLooks.size > 0) {
+            return;
+        }
+
+        this.rest = null;
+        this.watch = new RestWatch();
+        this.endsDirty = false;
+        if (this.ends.length > TABLE_WIDTH * TEXEL_FLOATS) {
+            this.ends = new Float32Array(TABLE_WIDTH * TEXEL_FLOATS);
+            this.endsWidth = TABLE_WIDTH;
+            this.endsTable?.dispose();
+            this.endsTable = this.buildEnds();
+        }
+    }
+
+    /**
+     * Say what a patterned batch's pieces are placed from at rest (`restPlacement.ts`), so a still dashed line's ends
+     * and spacing are the object path's; nothing for a solid batch, whose pieces are placed only under a head.
+     * @param rest - The rows, and whether a layout moves them.
+     */
+    restFrom(rest: RestSource): void {
+        if (this.pattern !== undefined && this.rest === null) {
+            this.rest = rest;
+            this.watch.start(rest.rows);
+            this.watch.touch();
+        }
+    }
+
+    /**
      * Give a curve batch's entry its edge's span: written when the edge is placed, which its nodes moving does. An
      * entry holds {@link PulledLineBatch.stride} pieces of the path, so a curve of more takes a run of entries; each
      * piece the span needs is given a draw slot the first time it is needed.
@@ -705,7 +902,43 @@ export class PulledLineBatch {
         this.rows[at + 12] = span?.endAt ?? 0;
         [this.rows[at + 13], this.rows[at + 14], this.rows[at + 15]] = curveShape(span, route);
         this.touch(piece);
-        this.slotsFor(piece, Math.min(CURVE_STRIDE, (span?.pieces ?? 0) - part * CURVE_STRIDE));
+        this.slotsFor(piece, (span?.pieces ?? 0) > part * CURVE_STRIDE ? 1 : 0);
+    }
+
+    /**
+     * Draw a straight piece between its rows' centers: in a curve batch, an entry with the one-piece straight span
+     * ({@link STRAIGHT_SPAN}); nothing to do in a straight batch, which draws every piece so.
+     * @param piece - The piece.
+     */
+    drawStraight(piece: number): void {
+        if (this.curve) {
+            this.setCurve(piece, 0, STRAIGHT_SPAN);
+        }
+    }
+
+    /**
+     * Hand out a curve batch's entry for the next part of another entry's run: the same width and draw order, look and
+     * rows, drawing nothing until {@link PulledLineBatch.setCurve}.
+     * @param piece - The entry it continues.
+     * @returns The new entry.
+     */
+    acquireLike(piece: number): number {
+        const next = this.acquire(this.entryWidths[piece] ?? 0, this.entryOrders[piece]);
+        const from = piece * this.pieceFloats;
+        this.rows.copyWithin(next * this.pieceFloats, from, from + 7);
+        this.touch(next);
+        this.unplace(next);
+        return next;
+    }
+
+    /**
+     * A route block's points as the card holds them, four floats a point (x, y, z, then 0).
+     * @param at - Its first texel ({@link PulledLineBatch.writeRoute}).
+     * @param count - Its points.
+     * @returns A view of them; empty in a batch with no route table.
+     */
+    routePoints(at: number, count: number): Float32Array {
+        return this.routes?.subarray(at * TEXEL_FLOATS, (at + count) * TEXEL_FLOATS) ?? new Float32Array(0);
     }
 
     /**
@@ -728,10 +961,14 @@ export class PulledLineBatch {
             return block;
         }
 
-        routes.fill(0, block * TEXEL_FLOATS, (block + size) * TEXEL_FLOATS);
         for (let k = 0; k < count; k++) {
-            routes.set(points.slice(3 * k, 3 * k + 3), (block + k) * TEXEL_FLOATS);
+            const texel = (block + k) * TEXEL_FLOATS;
+            routes[texel] = points[3 * k];
+            routes[texel + 1] = points[3 * k + 1];
+            routes[texel + 2] = points[3 * k + 2];
+            routes[texel + 3] = 0;
         }
+        routes.fill(0, (block + count) * TEXEL_FLOATS, (block + size) * TEXEL_FLOATS);
         const first = Math.floor(block / this.routeWidth);
         const last = Math.floor((block + size - 1) / this.routeWidth);
         this.routesFirst = this.routesFirst < 0 ? first : Math.min(this.routesFirst, first);
@@ -774,10 +1011,7 @@ export class PulledLineBatch {
                 const grown = new Float32Array(texels * TEXEL_FLOATS);
                 grown.set(this.routes);
                 this.routes = grown;
-                this.routeTable?.dispose();
-                this.routeTable = this.buildRoutes(grown);
-                this.routesFirst = -1;
-                this.routesLast = -1;
+                this.routesGrown = true;
             }
 
             this.routeHighWater = highWater;
@@ -823,8 +1057,12 @@ export class PulledLineBatch {
         if (this.rowShapes !== null) {
             const { extentTexture, outlineTexture } = this.rowShapes();
             material?.setTexture("rowExtent", extentTexture);
-            material?.setTexture("rowOutline", outlineTexture);
+            // a curve's shader reads only whether a hidden end has a place, not the outlines
+            if (!this.curve) {
+                material?.setTexture("rowOutline", outlineTexture);
+            }
         }
+        this.followRest(material);
         this.flushRoutes();
         this.flushHidden();
         this.flushSlots();
@@ -841,6 +1079,101 @@ export class PulledLineBatch {
         for (let i = 0; i < runs.length; i += 2) {
             this.sendTexels(runs[i] * texels, runs[i + 1] * texels);
         }
+    }
+
+    /**
+     * Place the ends of the pieces under a pulled head on the CPU once the rows are at rest (`restPlacement.ts`), by
+     * `Edge.placeArrowCaps`'s arithmetic over the row table (`Edge.interceptPointsFromColumns`): the source's outline
+     * and the line's end before its head, so a still graph draws the objects picture.
+     * @param material - The batch's material, given whether the placed ends are current.
+     */
+    private followRest(material: ShaderMaterial | null): void {
+        const { rest } = this;
+        if (rest !== null && this.endsTable !== null && this.watch.due(rest)) {
+            this.placeEnds(rest.rows);
+            this.watch.done(rest.rows);
+        }
+
+        material?.setFloat("endsPlaced", this.watch.placed ? 1 : 0);
+        if (this.endsDirty && this.endsTable !== null) {
+            this.endsTable.update(this.ends);
+            this.uploadedBytes += this.ends.byteLength;
+            this.endsDirty = false;
+        }
+    }
+
+    /**
+     * Place every piece with a head and two rows, as {@link PulledLineBatch.followRest} says.
+     * @param rows - The row table.
+     */
+    private placeEnds(rows: RestSource["rows"]): void {
+        const pieces = this.rows.length / this.pieceFloats;
+        if (this.ends.length < pieces * 2 * TEXEL_FLOATS) {
+            const { width, texels } = this.shape(pieces * 2, pieces);
+            this.endsWidth = width;
+            this.ends = new Float32Array(texels * TEXEL_FLOATS);
+            this.endsTable?.dispose();
+            this.endsTable = this.buildEnds();
+        }
+
+        const { ends } = this;
+        const positions = rows.restingPositions;
+        const at = placedEnds;
+        ends.fill(0);
+        for (let piece = 0; piece < this.highWater; piece++) {
+            const look = this.endLooks.get(piece);
+            const base = piece * this.pieceFloats;
+            const from = this.rows[base] ?? NO_ROW;
+            const head = this.rows[base + 1] ?? NO_ROW;
+            if (
+                (look === undefined && this.pattern === undefined) ||
+                from < 0 ||
+                head < 0 ||
+                this.hidden[piece] !== 0 ||
+                // a hidden row draws no line: the shader trims it, and draws nothing
+                positions[from * 4 + 3] * positions[head * 4 + 3] === 0 ||
+                !(look === undefined ? bareEnds(rows, from, head, at) : roundRowsEnds(rows, from, head, look, at) > 0)
+            ) {
+                continue;
+            }
+
+            // EdgeLineBatch.place: a straight line's spacing for its length (Vector3.Distance)
+            const dx = at[6] - at[0];
+            const dy = at[7] - at[1];
+            const dz = at[8] - at[2];
+            const spacing = patternSpacing(this.pattern, Math.sqrt(dx * dx + dy * dy + dz * dz)); // eslint-disable-line unicorn/prefer-modern-math-apis -- Vector3.Distance's own arithmetic, which the object path's spacing reads
+            const to = piece * 2 * TEXEL_FLOATS;
+            ends[to] = at[0];
+            ends[to + 1] = at[1];
+            ends[to + 2] = at[2];
+            ends[to + 3] = 1;
+            ends[to + 4] = at[6];
+            ends[to + 5] = at[7];
+            ends[to + 6] = at[8];
+            ends[to + 7] = spacing;
+        }
+
+        this.endsDirty = true;
+    }
+
+    /**
+     * Send the placed ends table whole and bind it.
+     * @returns The texture.
+     */
+    private buildEnds(): RawTexture {
+        const texture = RawTexture.CreateRGBATexture(
+            this.ends,
+            this.endsWidth,
+            this.ends.length / (this.endsWidth * TEXEL_FLOATS),
+            this.scene,
+            false,
+            false,
+            Constants.TEXTURE_NEAREST_SAMPLINGMODE,
+            Constants.TEXTURETYPE_FLOAT,
+        );
+        (this.mesh.material as ShaderMaterial | null)?.setTexture("edgeEnds", texture);
+        this.uploadedBytes += this.ends.byteLength;
+        return texture;
     }
 
     /**
@@ -870,6 +1203,15 @@ export class PulledLineBatch {
 
     /** Send the route table lines written since the last frame. */
     private flushRoutes(): void {
+        if (this.routesGrown && this.routes !== null) {
+            this.routesGrown = false;
+            this.routeTable?.dispose();
+            this.routeTable = this.buildRoutes(this.routes);
+            this.routesFirst = -1;
+            this.routesLast = -1;
+            return;
+        }
+
         const internal = this.routeTable?.getInternalTexture();
         if (this.routesFirst < 0 || this.routes === null || !internal) {
             return;
@@ -928,7 +1270,7 @@ export class PulledLineBatch {
         const corners = Math.max(this.template.indices.length, LEAN_TEMPLATE.indices.length);
         const most = Math.min(
             this.mostTexture() ** 2 * FLAGS_PER_TEXEL,
-            MOST_ENTRIES * CURVE_STRIDE,
+            MOST_ENTRIES,
             Math.floor(MOST_VERTICES / corners),
         );
         if (this.highWater >= most) {
@@ -977,6 +1319,7 @@ export class PulledLineBatch {
         this.orderTable.dispose();
         this.slotTable?.dispose();
         this.routeTable?.dispose();
+        this.endsTable?.dispose();
         // Not its textures: `rowPosition` is the row table's, which outlives this batch.
         this.mesh.material?.dispose(true, false);
         this.mesh.dispose();
@@ -1125,13 +1468,49 @@ export class PulledLineBatch {
         }
 
         if (this.slots !== null) {
-            const entrySlots = new Int32Array(pieces * CURVE_STRIDE).fill(-1);
+            const entrySlots = new Int32Array(pieces).fill(-1);
             entrySlots.set(this.entrySlots);
             this.entrySlots = entrySlots;
             return;
         }
 
         this.sort();
+    }
+
+    /**
+     * Compare two pieces' draw places: `edge.drawOrder` first, then the width group's rank and slot, then the piece.
+     * @param a - A piece.
+     * @param b - Another.
+     * @returns Below 0 when `a` draws first.
+     */
+    private drawsBefore(a: number, b: number): number {
+        const { keys, orders } = this;
+        return (orders?.[a] ?? UNORDERED) - (orders?.[b] ?? UNORDERED) || (keys?.[a] ?? a) - (keys?.[b] ?? b) || a - b;
+    }
+
+    /**
+     * Move this straight batch's pieces that a curve batch can draw into a curve batch of the same key that was just
+     * made, in this batch's draw order, before the curve that made it takes a piece: straight lines and curves of one
+     * key then draw from one batch, in the order their pieces were taken, as the object path's one line batch draws
+     * them, with widths and `edge.drawOrder` ranked among all of them (#9201). A piece under a pulled head stays.
+     * @param to - The curve batch.
+     */
+    moveStraightInto(to: PulledLineBatch): void {
+        const moving = [...(HOLDERS.get(this.scene) ?? [])]
+            .flatMap((holder) => [...holder.straightPieces(this)])
+            .filter(({ piece }) => this.rows[piece * this.pieceFloats + 7] === 0 && !this.endLooks.has(piece))
+            .sort((a, b) => this.drawsBefore(a.piece, b.piece));
+        for (const { piece, moved } of moving) {
+            const at = piece * this.pieceFloats;
+            const order = this.orders?.[piece];
+            const taken = to.acquire(this.rows[at + 2], order === UNORDERED ? undefined : order);
+            to.rows.set(this.rows.subarray(at, at + 7), taken * to.pieceFloats);
+            to.touch(taken);
+            to.setHidden(taken, this.hidden[piece] === 255);
+            to.drawStraight(taken);
+            this.release(piece);
+            moved(to, taken);
+        }
     }
 
     /**
@@ -1147,12 +1526,13 @@ export class PulledLineBatch {
         }
 
         const { keys, highWater } = this;
-        const ordered = keys !== null && this.ranked.length > 1;
+        const { orders } = this;
+        const ordered = (keys !== null && this.ranked.length > 1) || orders !== null;
         if (ordered) {
             // ponytail: sorts every handed-out piece, at most once a frame and only while widths interleave; give
             // each group its own slot range if a large mixed-width load shows it
-            const drawn = Uint32Array.from({ length: highWater }, (_, piece) => piece).sort(
-                (a, b) => (keys[a] ?? 0) - (keys[b] ?? 0) || a - b,
+            const drawn = Uint32Array.from({ length: highWater }, (_, piece) => piece).sort((a, b) =>
+                this.drawsBefore(a, b),
             );
             const shape = this.flagShape(capacity);
             this.orderWidth = shape.width;
@@ -1216,12 +1596,40 @@ export class PulledLineBatch {
         this.setCount();
     }
 
-    /** Draw only the pieces handed out, a vertex a corner. */
+    /**
+     * Draw only the pieces handed out: a straight batch a vertex a corner, unindexed; a curve batch an instance a slot,
+     * the join template indexed, so the vertex stage runs each of its vertices once, not each of its corners (#9486).
+     * With no slot handed out it draws one instance, slot 0, which names nothing and draws nothing.
+     */
     private setCount(): void {
+        if (this.curve) {
+            this.mesh.forcedInstanceCount = this.highWater;
+            return;
+        }
+
         const [subMesh] = this.mesh.subMeshes;
         subMesh.verticesStart = 0;
         const corners = this.lean ? LEAN_TEMPLATE.indices.length : this.template.indices.length;
         subMesh.verticesCount = this.highWater * corners;
         subMesh.setBoundingInfo(this.mesh.getBoundingInfo());
     }
+}
+
+/**
+ * A headless piece's ends, as `Edge.bareEnd` ends an object edge's line with no cap: its nodes' centers, which an
+ * opaque node hides; a translucent end is left to the shader (`pulledTrim`).
+ * @param rows - The row table.
+ * @param from - The source row.
+ * @param to - The target row.
+ * @param out - Written with the ends, as `roundEnds` writes them.
+ * @returns False for ends the CPU does not place.
+ */
+function bareEnds(rows: RestSource["rows"], from: number, to: number, out: Float64Array): boolean {
+    if (rows.seenThrough(from) || rows.seenThrough(to)) {
+        return false;
+    }
+
+    rows.restingPlaceOf(from, out, 0);
+    rows.restingPlaceOf(to, out, 6);
+    return true;
 }

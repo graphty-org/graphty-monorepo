@@ -136,6 +136,8 @@ export type StyleArrowShape =
     | "kite"
     | "deltoid"
     | "open-vee"
+    /** The vee's outline, its inside empty. */
+    | "hollow-vee"
     /** A short piece of line, the end cap of an arrow drawn in several pieces. */
     | "stem"
     /** A slanted bar across the line. */
@@ -294,6 +296,11 @@ export interface NodeStyleValues {
      * word's space counts too, as Cytoscape desktop's does.
      */
     readonly labelWrapSkipEndSpace: boolean;
+    /**
+     * Whether a line is measured against `labelWrapWidth` without kerning between its letters, as Java measures text
+     * (Cytoscape desktop). Unset or false, kerned, as a browser draws text.
+     */
+    readonly labelWrapUnkerned: boolean;
     /**
      * Whether a line wider than `labelWrapWidth` is cut to fit with an ellipsis after it, in place of wrapping
      * (Cytoscape.js `text-wrap: ellipsis`). Unset or false, it wraps.
@@ -485,21 +492,25 @@ export interface NodeStyleValues {
     readonly labelRuns: string;
     /**
      * The label laid out as a table of cells (Graphviz's HTML-like `<TABLE>`), as JSON: `{ "border", "cellBorder",
-     * "cellSpacing", "cellPadding", "width"?, "height"?, "fixedSize"?, "align"?, "valign"?, "fill"?, "lineHeight"?,
+     * "cellSpacing", "cellPadding", "width"?, "height"?, "fixedSize"?, "align"?, "valign"?, "fill"?, "fillGradient"?,
+     * "fillGradientAngle"?, "radius"?, "lineHeight"?,
      * "textPixel"?, "baseline"?, "imagePixel"?, "rows" }`,
      * lengths in the unit of `width`. `border` is the table's outline width, `cellBorder` and `cellPadding` every
      * cell's own unless the cell gives one, `cellSpacing` the room between cells and round them, `width` and
      * `height` a least size (exact with `fixedSize`), `align` (`left`, `right`) and `valign` (`top`, `bottom`) where
-     * the table sits in a cell larger than it, `fill` its background color, `lineHeight` how tall a text line is (a multiple of its font size, or
+     * the table sits in a cell larger than it, `fill` its background color (of a gradient, its first color),
+     * `fillGradient` the color a gradient background runs to and `fillGradientAngle` which way (degrees clockwise on
+     * screen from left to right, as `fillGradientAngle` of a node), `radius` how round its corners are
+     * (`STYLE="rounded"`, capped by whoever draws it at a third of its shorter side), `lineHeight` how tall a text line is (a multiple of its font size, or
      * `"font"`: its font's ascent plus descent, each rounded up to whole `textPixel`s when that is given), `baseline`
      * how far a line's baseline sits below its top as a multiple of its font size (unset, its words centered in it),
      * `imagePixel` how long each of a picture's own pixels is when its cell is sized by it (unset, as it is drawn).
      * Each row is `{ "cells", "rule"? }` (`rule`: a line between it and the row above); each cell
      * `{ "lines"?, "table"?, "image"?, "colspan"?, "rowspan"?, "width"?, "height"?, "fixedSize"?, "align"?, "valign"?,
-     * "balign"?, "border"?, "padding"?, "fill"?, "rule"?, "hidden"? }`: its text as lines `{ "runs", "align"? }` (runs as in
+     * "balign"?, "border"?, "padding"?, "fill"?, "fillGradient"?, "fillGradientAngle"?, "rule"?, "hidden"? }`: its text as lines `{ "runs", "align"? }` (runs as in
      * `labelRuns`), a table of its own, or a picture `{ "src", "scale"? }` (its file as written; `scale` unset draws it
      * at its own size, `true` keeps its proportions inside the cell's padding, `both` stretches it there, `width` or
-     * `height` stretches that side only); `fill` is its background color; `align` is also `text` (the lines line up across the whole cell),
+     * `height` stretches that side only); `fill`, `fillGradient` and `fillGradientAngle` are its background, as the table's are; `align` is also `text` (the lines line up across the whole cell),
      * `balign` lines up the lines that give no `align`, `rule` is a line between it and the cell on its left, `hidden`
      * keeps the cell's room and draws nothing in it (Graphviz's `STYLE="invis"`). The
      * table's size, with `labelPaddingX` and `labelPaddingY` round it, is the label's box when the node grows to
@@ -509,7 +520,8 @@ export interface NodeStyleValues {
     /** The tooltip text. */
     readonly tooltip: string;
     /**
-     * A second label drawn outside the node, beside it, in the label's font, size and color (Graphviz's `xlabel`).
+     * A second label drawn outside the node, beside it, in the label's font, size and color unless the `xlabel` ones
+     * below say otherwise (Graphviz's `xlabel`).
      * Unset `xlabelOffsetX` and `xlabelOffsetY`, it sits against the node's top left corner, outside it.
      */
     readonly xlabel: string;
@@ -519,12 +531,22 @@ export interface NodeStyleValues {
     readonly xlabelOffsetY: number;
     /** How the lines of `xlabel` line up with one another; unset, as the label's (`labelTextAlign`). */
     readonly xlabelTextAlign: StyleLabelTextAlign;
+    /** The text color of `xlabel`; unset, the label's (`labelColor`). */
+    readonly xlabelColor: StyleColor;
+    /** The font family of `xlabel`, as the file names it; unset, the label's (`labelFont`). */
+    readonly xlabelFont: string;
+    /** The font weight of `xlabel`; unset, the label's (`labelWeight`). */
+    readonly xlabelWeight: StyleLabelWeight;
+    /** Whether `xlabel` is italic; unset, as the label is (`labelItalic`). */
+    readonly xlabelItalic: boolean;
     /** The label's font family, as the file names it. */
     readonly labelFont: string;
     /** The label's font weight. */
     readonly labelWeight: StyleLabelWeight;
     /** Whether the label is italic. */
     readonly labelItalic: boolean;
+    /** Whether a line is drawn under the label's words (yEd's `underlinedText`). */
+    readonly labelUnderline: boolean;
     /** Where the label sits relative to the node. */
     readonly labelPosition: StyleLabelPosition;
     /** How the label's lines line up with one another: `left`, `center` (the default) or `right`. */
@@ -934,6 +956,10 @@ export interface EdgeStyleValues {
      * line is drawn at its width alone.
      */
     readonly minScreenWidth: number;
+    /**
+     * Where the line is drawn among crossing lines, 0 to 100: a higher one is drawn over a lower one. Unset, no order.
+     */
+    readonly drawOrder: number;
     /** The label's font size. */
     readonly labelSize: number;
     /** The arrow size as a factor: 1 is the writing tool's normal size. With `sourceArrowSize`, the target's alone. */
@@ -1065,7 +1091,9 @@ export interface EdgeStyleValues {
     /**
      * How a curved edge is drawn through its bends: `"corners"`, straight through each bend with its corner rounded,
      * or `"midpoints"`, one smooth curve using the bends as control points, from the middle of each segment to the
-     * next and leaving each end along its first and last segments (Cytoscape desktop), or `"bezier"`, one Bezier curve
+     * next and leaving each end along its first and last segments, or `"midpoints-headroom"`, that curve with the
+     * control next to an arrowhead kept at least the head's length behind the line's end (Cytoscape desktop), or
+     * `"bezier"`, one Bezier curve
      * whose control points are the bends (one: quadratic, two: cubic; vis-network's smooth edges), or `"arc"`, the arc
      * of the circle through both ends and the one bend, which lies on it (yEd's arc edge).
      */
@@ -1138,6 +1166,8 @@ export interface EdgeStyleValues {
     readonly labelTextAlign: StyleLabelTextAlign;
     /** Whether the label is italic. */
     readonly labelItalic: boolean;
+    /** Whether a line is drawn under the label's words; see the node's. */
+    readonly labelUnderline: boolean;
     /** The width the label's lines wrap at (a length); see the node's. */
     readonly labelWrapWidth: number;
     /** Whether a line wider than `labelWrapWidth` is cut with an ellipsis; see the node's. */
@@ -1786,6 +1816,12 @@ export interface StyleLengths {
     readonly units: "scene" | "file";
     /** How far apart the nodes of a file that stores no positions are laid out, in the file's lengths. */
     readonly spacing?: number;
+    /**
+     * The clear gap, in the file's lengths, the program's own layout keeps between the circles round any two nodes of
+     * a file that stores no positions (OGDF's energy layout: 20), so no two nodes are drawn over each other. Absent for
+     * a program whose layout lets nodes overlap.
+     */
+    readonly gap?: number;
 }
 
 /**

@@ -58,7 +58,7 @@ interface Founding {
 async function founding(): Promise<Founding> {
     const session = createGraphSession({ features: ["source-steps"] });
     await session.data.import(PEOPLE, { key: "badge", type: "person" });
-    const people = session.data.sources()[0]?.key ?? "";
+    const people = session.data.sources({ staged: true })[0]?.key ?? "";
     const buildings = await session.data.stage(BUILDINGS, { key: "door", type: "building" });
     await session.data.add(buildings);
     const entries = await session.data.stage(ENTRIES, { key: "entry", type: "entry" });
@@ -73,7 +73,7 @@ async function founding(): Promise<Founding> {
  * @returns Each source's state.
  */
 function states(session: GraphSession): Record<string, string | undefined> {
-    return Object.fromEntries(session.data.sources().map((s) => [s.key, s.state]));
+    return Object.fromEntries(session.data.sources({ staged: true }).map((s) => [s.key, s.state]));
 }
 
 /**
@@ -113,6 +113,16 @@ describe("source-steps drafts: the founding example", () => {
             textVersusNumber: 0,
             moreWithIgnoreCase: 1,
             moreWithIgnoreSpaces: 0,
+            rows: 6,
+            matchedRows: 4,
+            emptyRows: 0,
+            moreRowsWithIgnoreCase: 1,
+            moreRowsWithIgnoreSpaces: 0,
+            moreRowsWithBoth: 1,
+            matchedNodes: 2,
+            moreNodesWithIgnoreCase: 1,
+            moreNodesWithIgnoreSpaces: 0,
+            moreNodesWithBoth: 1,
         });
         assert.deepStrictEqual(
             session.data.matchValues(badge, { only: "only2" }).values.map((v) => v.value),

@@ -7,6 +7,8 @@ import {
     defineRegistration,
     type SourceRowCommand,
 } from "../commands/registry";
+import { sourceStepsOn } from "../features";
+import { openJoinWorkspace } from "../source-steps/join";
 import type { WorkspaceStore } from "../state/store";
 import { panelsInView } from "../time/timeActions";
 import { openFilterDraft, selectRule } from "./filterCards";
@@ -103,6 +105,30 @@ function nodesOf(session: GraphSession, key: LoadedSource["key"]): number {
     return session.data.sources().find((each) => each.key === key)?.counts.nodes ?? 0;
 }
 
+/**
+ * Remove with no step card: takes the source out at once, one undo step, and names the sources
+ * joined to it that went with it.
+ * @param ctx - the command context.
+ * @param source - the source.
+ * @returns settles once removed or refused.
+ */
+function removeNow(ctx: CommandContext, source: LoadedSource): Promise<void> {
+    return attempt(
+        ctx,
+        async (session) => {
+            const sources = session.data.sources();
+            const { alsoRemoved } = await session.data.removeSource(source.key);
+            const names = sources.filter((each) => alsoRemoved.includes(each.key)).map(sourceName);
+            if (names.length > 0) {
+                ctx.workspace.set({
+                    notice: { message: `Also removed what was joined to it: ${names.join(", ")}` },
+                });
+            }
+        },
+        "Not removed",
+    );
+}
+
 /** The Data place's own Sources row commands; other packages add theirs by registering more. */
 const SOURCE_ROW_COMMANDS: readonly SourceRowCommand[] = [
     {
@@ -128,11 +154,25 @@ const SOURCE_ROW_COMMANDS: readonly SourceRowCommand[] = [
         label: "Refresh",
         order: 20,
         icon: "refresh",
-        shown: (ctx, source) => loadOf(ctx.session, source) !== undefined,
+        // A file at an address is read from it again, as a network load is fetched again.
+        shown: (ctx, source) =>
+            loadOf(ctx.session, source) !== undefined ||
+            (source.kind === "url" && source.reloadable === true && source.state === "built"),
         run: (ctx, source) => {
             const load = source.loadKey;
             if (load === undefined) {
-                return undefined;
+                return attempt(
+                    ctx,
+                    async (session) => {
+                        const { nodes, edges } = await session.data.reloadSource(source.key, {});
+                        ctx.workspace.set({
+                            notice: {
+                                message: `+${String(nodes.added)} -${String(nodes.removed)} nodes, ${String(nodes.changed + edges.changed)} changed`,
+                            },
+                        });
+                    },
+                    "Not refreshed",
+                );
             }
             return attempt(
                 ctx,
@@ -163,21 +203,20 @@ const SOURCE_ROW_COMMANDS: readonly SourceRowCommand[] = [
         id: "source.remove",
         label: "Remove",
         order: 90,
-        run: (ctx, source) =>
-            attempt(
-                ctx,
-                async (session) => {
-                    const sources = session.data.sources();
-                    const { alsoRemoved } = await session.data.removeSource(source.key);
-                    const names = sources.filter((each) => alsoRemoved.includes(each.key)).map(sourceName);
-                    if (names.length > 0) {
-                        ctx.workspace.set({
-                            notice: { message: `Also removed what was joined to it: ${names.join(", ")}` },
-                        });
-                    }
-                },
-                "Not removed",
-            ),
+        run: async (ctx, source) => {
+            // Under the source-steps experiment Remove opens the join workspace on a draft holding
+            // it, which shows what goes with it before Done; a source no step reads (one a file saved
+            // without the experiment brought in) is removed as before.
+            if (
+                ctx.session !== null &&
+                sourceStepsOn(ctx.session) &&
+                ctx.session.data.steps().some((step) => step.source === source.key)
+            ) {
+                openJoinWorkspace(ctx.workspace, { remove: source.key });
+                return;
+            }
+            await removeNow(ctx, source);
+        },
     },
 ];
 

@@ -1,5 +1,5 @@
 import { DataRow, RampRow } from "@graphty/compact-mantine";
-import type { GraphSession, LegendBlock } from "@graphty/graphty-element/session";
+import type { GraphSession, LegendBlock, LegendSwatch } from "@graphty/graphty-element/session";
 import { ColorSwatch, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -111,6 +111,47 @@ function ShapePicture({
 }
 
 /**
+ * One color chip, read with its color word, so the entry is not a name alone; a pointer hovering it
+ * sees the same word.
+ * @param props - Component props
+ * @param props.color - the color, `#rrggbb` or `#rrggbbaa`
+ * @returns the chip
+ */
+function Chit({ color }: Readonly<{ color: string }>): React.JSX.Element {
+    const word = colorName(color.slice(0, 7));
+    return (
+        <Tooltip label={word}>
+            <ColorSwatch className="ws-legend-chit" color={color} size={12} role="img" aria-label={word} />
+        </Tooltip>
+    );
+}
+
+/**
+ * What a list row draws for what it paints: a chip per color of a list of colors (a node's
+ * stripes), a color chip, or a shape, line pattern or arrow as the picture the Style tab's picker
+ * draws.
+ * @param block - the block the row belongs to.
+ * @param swatch - the row.
+ * @returns the picture.
+ */
+function rowIcon(block: LegendBlock, swatch: LegendSwatch): React.JSX.Element {
+    if (swatch.colors !== undefined) {
+        return (
+            <span data-legend-colors="" style={{ display: "inline-flex", gap: 2 }}>
+                {swatch.colors.map((color, at) => (
+                    <Chit key={`${String(at)}-${color}`} color={color} />
+                ))}
+            </span>
+        );
+    }
+    return swatch.color === undefined ? (
+        <ShapePicture channel={block.channel} value={swatch.paints} />
+    ) : (
+        <Chit color={swatch.color} />
+    );
+}
+
+/**
  * One block as a list: a row per value with what it paints -- a color chip; a shape, line pattern
  * or arrow as its picture and its name; or a size in words -- the Other row last. A color row's value is how many elements carry
  * it, when the element can say.
@@ -127,25 +168,7 @@ function List({ block, entry }: Readonly<{ block: LegendBlock; entry: string }>)
                     key={`${String(index)}-${swatchText(block, swatch, entry)}`}
                     name={swatchName(block, swatch, entry)}
                     value={swatchValue(block, swatch, entry)}
-                    icon={
-                        swatch.color === undefined ? (
-                            // A node shape as the canvas draws it; a line pattern or arrow as the
-                            // picture the Style tab's picker draws.
-                            <ShapePicture channel={block.channel} value={swatch.paints} />
-                        ) : (
-                            // The chip is read with its color word, so the entry is not a name alone;
-                            // a pointer hovering it sees the same word.
-                            <Tooltip label={colorName(swatch.color.slice(0, 7))}>
-                                <ColorSwatch
-                                    className="ws-legend-chit"
-                                    color={swatch.color}
-                                    size={12}
-                                    role="img"
-                                    aria-label={colorName(swatch.color.slice(0, 7))}
-                                />
-                            </Tooltip>
-                        )
-                    }
+                    icon={rowIcon(block, swatch)}
                 />
             ))}
             {block.overflow === undefined ? null : (

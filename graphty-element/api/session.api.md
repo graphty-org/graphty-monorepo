@@ -3989,6 +3989,7 @@ export interface LegendReading {
 export interface LegendSwatch {
     readonly arbitrary?: true;
     readonly color?: string;
+    readonly colors?: readonly string[];
     readonly count?: number;
     readonly extent?: {
         readonly min: number;

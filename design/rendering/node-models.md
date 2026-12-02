@@ -151,7 +151,7 @@ model loads.
 | A loading screen covers the graph                        | Babylon's default for every load                                    | Turned off                                                                                                                                      |
 | Thousands of nodes load the same file thousands of times | One load per node                                                   | One load per model, every node an instance (3.10)                                                                                               |
 | The frame rate collapses at scale                        | Heavy models times many nodes                                       | Instancing, merged templates, `W_MODEL_HEAVY` and `W_MODEL_BUDGET` (8.2)                                                                        |
-| Edges stop inside or far from the model                  | Edge ends are trimmed for spheres                                   | Model nodes report the radius of their fitted bounding sphere (3.8)                                                                             |
+| Edges stop inside or far from the model                  | Edge ends are trimmed for spheres                                   | Model nodes are met by a ray against every part, through a per-part triangle tree (3.8)                                                         |
 | A compressed model fails in Safari or offline            | Decoders are fetched from Babylon's CDN                             | Never fetched from a CDN: Draco and meshopt decoders and the KTX2 transcoders are files of the element's package (3.3)                          |
 | `color` does nothing on a textured model                 | The texture is the color                                            | `node.color` applies only with `node.modelTint`, and the element reports `W_MODEL_COLOR_IGNORED` when a color is set and not applied (3.5)      |
 | A user's file is hostile                                 | Size, allocation and decompression bombs, external fetches          | Structural checks before decoding, an allowlist of references, and a guard on every request during a load (8.1)                                 |
@@ -744,9 +744,10 @@ instance again.
 - **Picking** of a model instance is by its bounding box only, never by triangles: `scene.pick`
   would otherwise test every triangle of every candidate on each pointer move. A click on empty
   space inside the box of a hollow model still picks the node.
-- **Edges** stop at the fitted bounding sphere (`measureRoundRadius` returns its radius). A long
-  thin model shows a gap at its ends; exact trimming against the model's triangles is a later
-  option.
+- **Edges** stop where a ray from the other node first meets any of the model's parts (one per
+  material group), found through a triangle tree built once per part's geometry
+  (`convexRayHit`), so no edge searches every triangle. A part bent by bones or morphs is left
+  to the model's box.
 - **Labels** are placed against the fitted bounds. **Halos and selection rings** use the fitted
   bounding sphere.
 - Sizes compare reliably within one model; the guide says so for encodings that span models.

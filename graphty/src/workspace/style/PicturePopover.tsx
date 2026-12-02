@@ -322,6 +322,7 @@ export function PicturePopover({
                             </>
                         )}
                         <FileSource
+                            chooseGlyph="fileUpload"
                             submitOnBlur
                             barUnderField
                             variant="drop"

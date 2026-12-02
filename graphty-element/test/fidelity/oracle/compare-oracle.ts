@@ -4062,6 +4062,11 @@ function judgeLabel(
         j.add("label.text", kind, id, norm(o.content) === norm(g.content) ? 0 : 1, o.content, g.content);
     }
     if (!geometry) {
+        // a raster oracle places no label, but where its record says how tall it drew one (sigma's labelSize), that
+        // size is judged: graphty's sigma labels drawn too large went unseen on json-sigma-lesmis (#10932)
+        if (o.sizePx > 0 && o.glyphs !== true) {
+            judgeLabelSize(j, kind, id, o, g, scale);
+        }
         return;
     }
     if (o.glyphs !== true) {
@@ -4132,6 +4137,26 @@ function judgeLabel(
 }
 
 /**
+ * Judges a label's font size.
+ * @param j - the judge
+ * @param kind - what the label belongs to
+ * @param id - its element
+ * @param o - the oracle's label
+ * @param g - graphty's
+ * @param scale - graphty's pixels to the oracle's
+ */
+function judgeLabelSize(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
+    j.add(
+        "label.size",
+        kind,
+        id,
+        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), ORACLE_TOLERANCES.fontSizeRatio),
+        o.sizePx,
+        g.sizePx * scale,
+    );
+}
+
+/**
  * Judges a label's font: its size, weight, style and family.
  * @param j - the judge
  * @param kind - what the label belongs to
@@ -4142,14 +4167,7 @@ function judgeLabel(
  */
 function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
     const T = ORACLE_TOLERANCES;
-    j.add(
-        "label.size",
-        kind,
-        id,
-        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), T.fontSizeRatio),
-        o.sizePx,
-        g.sizePx * scale,
-    );
+    judgeLabelSize(j, kind, id, o, g, scale);
     j.add("label.weight", kind, id, Math.max(0, Math.abs(o.weight - g.weight) - T.fontWeight), o.weight, g.weight);
     // an underline is part of the lettering's style: yEd's underlinedText, drawn or left out
     const styleOf = (t: PText): string => (t.underline === true ? `${t.style} underline` : t.style);

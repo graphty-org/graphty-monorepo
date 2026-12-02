@@ -8,6 +8,7 @@
 import { sha256HexSync } from "@graphty/graph-io";
 
 import { GraphtyError } from "../../errors/GraphtyError";
+import { ANNOTATIONS_VALUE, drawnAnnotationsOf } from "../annotations";
 import { withAddedDefaults } from "../project/addedSettings";
 import { isLoadedSource, withHeldChoices } from "../sources/listedLoads";
 import { type LoadFacts, readSourcesMember, type SourcesRead } from "../sources/member";
@@ -856,7 +857,8 @@ function knownFieldsOf(session: JsonObject | undefined): JsonObject {
  * What a version 1 open restores beside the loads (spec 4.1.12): the graph's source, whether it
  * listed every load and said what each supplied, its sources member and what of it was skipped,
  * whether it named the edges' direction, and its column settings and declarations as the open
- * restores them (the rows already hold the converted values and the new names).
+ * restores them (the rows already hold the converted values and the new names), and the annotations
+ * drawn beside the graph.
  * @param inputs - The version 1 members.
  * @param loadsRead - The loads as read.
  * @returns The `version1Sources` member.
@@ -867,6 +869,7 @@ function version1SourcesOf(inputs: DataInputs, loadsRead: LoadsRead): JsonObject
     const columns = memberOf(session, "columns", []) ? session.columns : undefined;
     const declared = memberOf(session, "declarations", []) ? objectsOf(session.declarations.columns) : undefined;
     const { skipped } = loadsRead.read;
+    const annotations = drawnAnnotationsOf(session?.[ANNOTATIONS_VALUE]);
     return {
         ...(loadsRead.source === undefined ? {} : { source: loadsRead.source }),
         ...(loadsRead.loads === undefined ? {} : { loads: true }),
@@ -885,6 +888,9 @@ function version1SourcesOf(inputs: DataInputs, loadsRead: LoadsRead): JsonObject
                   },
               }),
         ...(declared === undefined ? {} : { declarations: declared }),
+        ...(annotations === null || annotations.annotations.length === 0
+            ? {}
+            : { annotations: { scale: annotations.scale, annotations: annotations.annotations } }),
     };
 }
 

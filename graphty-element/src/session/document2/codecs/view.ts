@@ -913,6 +913,7 @@ async function readPinned(r: Reader, body: Readonly<JsonObject>): Promise<void> 
             await tx.positions.set(entries);
             await tx.positions.pin(entries.map((entry) => entry.id));
             r.context.restored.add("pins");
+            r.context.restored.add("arrangement");
         });
     }
 }
@@ -1145,7 +1146,10 @@ async function readCameraAndSettings(r: Reader, body: Readonly<JsonObject>): Pro
             return [{ name, tour: tour as never }];
         });
         if (tours.length > 0) {
-            await attempt(r, "tours", () => tx.tours.save(tours));
+            await attempt(r, "tours", async () => {
+                await tx.tours.save(tours);
+                r.context.restored.add("tours");
+            });
         }
     }
 
@@ -1217,6 +1221,8 @@ async function readLayout(r: Reader, layout: JsonObject): Promise<void> {
         if (now.dimension !== dimension) {
             await tx.layout.setDimension(dimension);
         }
+
+        r.context.restored.add("layout");
     } catch (error) {
         // A session that draws nothing has no layout to set; the record is kept for the next save.
         if (!isGraphtyError(error) || error.code !== "E_UNSUPPORTED") {

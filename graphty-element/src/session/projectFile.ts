@@ -4045,16 +4045,35 @@ export function projectOf(
                 throw badDocument();
             }
 
-            problems.push(...found);
+            // The embedded models of a file with no style member, which no section carries, come
+            // back as its version 1 open brings them back.
+            const bare = !doc.members.has("graphty-style") && doc.members.has(ASSETS_MEMBER);
+            if (bare) {
+                await restoreAssetsOf(session, doc, problems);
+            }
+
+            const carried = (problem: DocumentProblem): boolean =>
+                bare && problem.params.kind === ASSETS_MEMBER && problem.params.pointer === "";
+            problems.push(...found.filter((problem) => !carried(problem)));
             // A file cannot approve its own fetches, and a migrated one embeds every row it holds.
-            const report = await openVersion2(migrated, { ...options, fetchSources: false }, fileName, problems, true);
+            // Its positions are put back, never drawn again, as its version 1 open puts them back.
+            const report = await openVersion2(
+                migrated,
+                { ...options, fetchSources: false, runs: { ...options.runs, layout: false } },
+                fileName,
+                problems,
+                true,
+            );
             // The network loads wait, fetching nothing, until the application runs them.
             networkSources?.restore(version1SourcesRead(migrated), options.ownWork === true);
             // A reference read again from a URL can be read again, as the load it was.
             (session.data as Partial<Pick<SessionData, "keepOpenedInputs">>).keepOpenedInputs?.(filled.inputs);
             // Its restored source loads on the hosts remembered for it run now.
             projectChanged?.();
-            return report;
+            // With no style member the open still replaced the layers, with none of the file's.
+            return report.restored.includes("styles")
+                ? report
+                : Object.freeze({ ...report, restored: Object.freeze([...report.restored, "styles" as const]) });
         } catch (error) {
             id = before;
             projectChanged?.();

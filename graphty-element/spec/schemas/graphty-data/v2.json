@@ -1161,6 +1161,10 @@
                         "type": "object"
                     },
                     "description": "The session member's column declarations, each { kind, name, ...declaration }."
+                },
+                "annotations": {
+                    "type": "object",
+                    "description": "The annotations drawn beside the graph, as the session member kept them: { scale, annotations }."
                 }
             },
             "unevaluatedProperties": false

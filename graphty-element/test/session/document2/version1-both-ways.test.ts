@@ -25,7 +25,8 @@ import { createGraphSession, defineSource, type GraphSession, registerSource } f
 import type { RunId } from "../../../src/catalog/types";
 import { dispatcherOf } from "../../../src/session/GraphSession";
 import { stateDigest } from "../../../src/session/project/digest";
-import type { ProjectState, RunEntry } from "../../../src/session/project/state";
+import { createProjectState, type ProjectState, type RunEntry } from "../../../src/session/project/state";
+import { binaryStl } from "../../fixtures/models/fixtures";
 import { baseSession, sessionWithRuns } from "../../helpers/project-session";
 import { FIXTURE_EDGES, FIXTURE_NODES, SELF_CONTAINED_KINDS } from "../../saved-format/kinds";
 
@@ -108,6 +109,8 @@ async function corpus(): Promise<[string, string][]> {
     files.push(["groups", await groupsFile()]);
     files.push(["reference", await referenceFile()]);
     files.push(["network", await networkFile()]);
+    files.push(["reader rows first", await readerFirstFile()]);
+    files.push(["assets, no style", await assetsNoStyleFile()]);
     return files;
 }
 
@@ -198,6 +201,27 @@ async function sessionFiles(): Promise<[string, string][]> {
             }),
         ],
         [
+            "annotations",
+            await savedAfter(async (session) => {
+                await session.annotations.add({
+                    id: "note-1",
+                    kind: "text",
+                    layer: "foreground",
+                    z: 0,
+                    rotation: 0,
+                    text: "the hub",
+                    at: { x: 1, y: 2 },
+                    anchor: "center",
+                    fontSize: 12,
+                    fontFamily: "sans-serif",
+                    bold: false,
+                    italic: false,
+                    color: "#000000",
+                    opacity: 1,
+                });
+            }),
+        ],
+        [
             "declarations",
             await savedAfter(async (session) => {
                 // A column no type carries: the file's loads used no kinds.
@@ -248,6 +272,34 @@ async function networkFile(): Promise<string> {
     await session.data.import({ source: NETWORK_SOURCE, config: {} }, { mode: "merge" });
     await session.data.addNodes([{ id: "Z" }]);
     const { text } = await session.project.save();
+    session.dispose();
+    return text;
+}
+
+/**
+ * A version 1 file whose reader-added rows come before a load's rows.
+ * @returns Its text.
+ */
+async function readerFirstFile(): Promise<string> {
+    const session = createGraphSession();
+    await session.data.addNodes([{ id: "Z" }, { id: "Y" }]);
+    await session.data.import(
+        { type: "csv", config: { data: "source,target\nA,B\n" }, name: "e.csv" },
+        { mode: "merge" },
+    );
+    const { text } = await session.project.save();
+    session.dispose();
+    return text;
+}
+
+/**
+ * A version 1 file holding an embedded asset and no style member.
+ * @returns Its text.
+ */
+async function assetsNoStyleFile(): Promise<string> {
+    const session = await baseSession();
+    await session.assets.add(binaryStl(1), { name: "asset:rack" });
+    const { text } = await session.project.save({ leaveOut: ["graphty-style"] });
     session.dispose();
     return text;
 }
@@ -311,42 +363,15 @@ function corpusOnce(): Promise<[string, string][]> {
 }
 
 /**
- * The slices still opened differently by the migration, per file; see the file comment. Why, today:
- * - `restored`, every file: the open's report names the slices a version 2 open restored, which
- *   are not the ones a version 1 open names (no `arrangement`, `layout` or `pins`, for one).
- * - `rows`, the notes file: a node placed but not pinned gets no position. The migration writes
- *   only pinned nodes to view's `pinned`; the others go to the results layout record, which a
- *   version 2 open does not place nodes from.
- * - `valueLabels`, the value labels file: version 1 saves a label's value as text and its open
- *   reads it back as the column's type (`1`); the migration keeps the text (`"1"`).
- * - `styles`, the run file: the layer the run's encoding made keeps `kind: "encoding"` in a
- *   version 1 open, and comes back `custom` from the migration. A version 2 layer has no `kind`
- *   (spec 4.2 rule 1, "there are no special layers"), so carrying it needs a decision on the
- *   format, not a migration fix.
+ * The one intended difference, per file: a layer's `kind`. The layer the run file's encoding made
+ * keeps `kind: "encoding"` in a version 1 open and comes back `custom` from the migration. Version 2
+ * has no layer kind on purpose (spec 4.2 rule 1; CLAUDE.md, "there are no special layers": code
+ * never branches on a layer's kind), so a migrated layer opens without one. `differing` reports
+ * `layer kind` only when the style layers match once their kinds are left out; any other style
+ * difference still reads `styles`.
  */
-const STILL_DIFFERENT: Readonly<Record<string, string>> = {
-    declarations: "restored",
-    "default-settings 0": "restored",
-    "defaultPalettes 0": "restored",
-    derived: "restored",
-    filter: "restored",
-    "fixed column issue": "restored",
-    "fixed issue": "restored",
-    groups: "restored",
-    "labelLooks 0": "restored",
-    "master-steps": "restored",
-    "master-steps-malformed": "restored",
-    network: "restored",
-    notes: "restored,rows",
-    "palettes 0": "restored",
-    reference: "restored",
-    run: "restored,styles",
-    "shaders 0": "restored",
-    "shaders 1": "restored",
-    steps: "restored",
-    timed: "restored",
-    tours: "restored",
-    "value labels": "restored,valueLabels",
+const INTENDED: Readonly<Record<string, string>> = {
+    run: "layer kind",
 };
 
 /** What one open left. */
@@ -369,6 +394,8 @@ interface Opened {
      * (its key among it), the network loads' records and which of them wait to be run.
      */
     readonly loads: string;
+    /** The embedded models and pictures, each id, state and digest. */
+    readonly assets: string;
 }
 
 /**
@@ -407,6 +434,7 @@ function openedOf(session: GraphSession): Omit<Opened, "restored"> {
         issues: JSON.stringify(issues),
         issuesHeld: JSON.stringify(issues.map(({ source: _source, ...rest }) => rest)),
         derived: session.data.derivedColumns().map((column) => column.name),
+        assets: JSON.stringify(session.assets.list().map((asset) => [asset.id, asset.state, asset.digest])),
         loads: JSON.stringify({
             sources: session.data.sources(),
             records: session.data.loads(),
@@ -424,9 +452,15 @@ function openedOf(session: GraphSession): Omit<Opened, "restored"> {
 function differing(a: Opened, b: Opened): string {
     const [left, right] = [comparable(a.state), comparable(b.state)];
     const base = stateDigest(left);
-    const slices = (Object.keys(left) as (keyof ProjectState)[]).filter(
-        (key) => stateDigest({ ...left, [key]: right[key] }) !== base,
-    );
+    const slices = (Object.keys(left) as (keyof ProjectState)[])
+        .filter((key) => stateDigest({ ...left, [key]: right[key] }) !== base)
+        .map((key) =>
+            key === "styles" &&
+            stateDigest({ ...left, styles: kindless(right.styles) }) ===
+                stateDigest({ ...left, styles: kindless(left.styles) })
+                ? "layer kind"
+                : key,
+        );
     // The rows alone, the positions and pins among them: one state, each open's snapshot.
     const rows =
         stateDigest(left, { snapshot: a.snapshot, arrangement: true }) ===
@@ -434,6 +468,63 @@ function differing(a: Opened, b: Opened): string {
     // The report's list of what came back, which a caller reads.
     const report = a.restored === b.restored ? [] : ["restored"];
     return [...slices, ...(rows ? [] : ["rows"]), ...report].sort().join(",");
+}
+
+/** What a version 1 open left, kept as text and digests so it can be recorded in a fixture. */
+interface Summary {
+    /** Each slice's digest, the rest of the state empty. */
+    readonly slices: Readonly<Record<string, string>>;
+    /** The style layers' digest with their kinds left out. */
+    readonly kindless: string;
+    /** The rows' digest, positions and pins among them. */
+    readonly rows: string;
+    readonly restored: string;
+    readonly steps: string;
+    readonly conditions: string;
+    readonly issues: string;
+    readonly loads: string;
+    readonly assets: string;
+    readonly derived: string;
+}
+
+/**
+ * An open, summarized.
+ * @param opened - The open.
+ * @returns Its summary.
+ */
+function summaryOf(opened: Opened): Summary {
+    const base = createProjectState();
+    const state = comparable(opened.state);
+    const keys = Object.keys(base) as (keyof ProjectState)[];
+    return {
+        slices: Object.fromEntries(keys.map((key) => [key, stateDigest({ ...base, [key]: state[key] })])),
+        kindless: stateDigest({ ...base, styles: kindless(state.styles) }),
+        rows: stateDigest(base, { snapshot: opened.snapshot, arrangement: true }),
+        restored: opened.restored,
+        steps: opened.steps,
+        conditions: opened.conditions,
+        issues: opened.issues,
+        loads: opened.loads,
+        assets: opened.assets,
+        derived: opened.derived.join(","),
+    };
+}
+
+/**
+ * What differs between two summaries: each slice, `layer kind` when the style layers differ only
+ * in their kinds, `rows`, and each other part by its name.
+ * @param a - The version 1 open's.
+ * @param b - The open compared with it.
+ * @returns The names, sorted and joined.
+ */
+function summaryDiff(a: Summary, b: Summary): string {
+    const slices = Object.keys(a.slices)
+        .filter((key) => a.slices[key] !== b.slices[key])
+        .map((key) => (key === "styles" && a.kindless === b.kindless ? "layer kind" : key));
+    const parts = (["rows", "restored", "steps", "conditions", "issues", "loads", "assets", "derived"] as const).filter(
+        (key) => a[key] !== b[key],
+    );
+    return [...slices, ...parts].sort().join(",");
 }
 
 /**
@@ -451,6 +542,21 @@ function comparable(state: ProjectState): ProjectState {
         ]),
     );
     return { ...state, runs };
+}
+
+/**
+ * Style layers with their kinds left out, the style tree kept.
+ * @param styles - The layers.
+ * @returns The same layers, each with no `kind`.
+ */
+function kindless(styles: ProjectState["styles"]): ProjectState["styles"] {
+    const layers = styles.map((entry) => ({ ...entry, layer: { ...entry.layer, kind: undefined } }));
+    // The style tree rides on the array itself, under a symbol (styles/tree.ts `ownRows`).
+    for (const key of Object.getOwnPropertySymbols(styles)) {
+        Object.defineProperty(layers, key, { value: (styles as unknown as Record<symbol, unknown>)[key] });
+    }
+
+    return layers as unknown as ProjectState["styles"];
 }
 
 /** How many times the reference file's load has been read. */
@@ -508,6 +614,7 @@ describe("a version 1 file opened through the migration", () => {
             assert.strictEqual(b.conditions, a.conditions, `${name}: conditions`);
             assert.strictEqual(b.issues, a.issues, `${name}: issues`);
             assert.strictEqual(b.loads, a.loads, `${name}: loads`);
+            assert.strictEqual(b.assets, a.assets, `${name}: assets`);
         }
     });
 
@@ -539,7 +646,19 @@ describe("a version 1 file opened through the migration", () => {
             }
         }
 
-        assert.deepEqual(found, STILL_DIFFERENT);
+        assert.deepEqual(found, INTENDED);
+    });
+
+    it("differs in the same way summarized", async () => {
+        const found: Record<string, string> = {};
+        for (const [name, text] of await corpusOnce()) {
+            const slices = summaryDiff(summaryOf(await open(text, false)), summaryOf(await open(text, true)));
+            if (slices !== "") {
+                found[name] = slices;
+            }
+        }
+
+        assert.deepEqual(found, INTENDED);
     });
 
     it("holds a fixed issue the corpus file fixed and a steps list the corpus file set", async () => {

@@ -24,7 +24,7 @@ import type { ProjectSaveOptions } from "../../projectFile";
 import { channelDescriptor, isEnumCount } from "../../styles/channels";
 import { quotePath, renamePaths, renameRunInPath } from "../../styles/predicate";
 import type { GraphSession } from "../../types";
-import { valueLabelOf } from "../../valueLabels";
+import { valueFromText, valueLabelOf } from "../../valueLabels";
 import { projectMemory } from "../memory";
 import type {
     ColumnRenames,
@@ -51,6 +51,7 @@ import {
     splitRunId,
     unansweredPath,
 } from "./recipeCommands";
+import { VERSION_1_SOURCES } from "./settings";
 import { fileIdsOf, fileSetId } from "./viewParts";
 
 /** One opened layer: as the file held it, and the session's form of it right after the open. */
@@ -1232,12 +1233,19 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         ),
     );
 
+    // A migrated version 1 file kept each value as text, which its version 1 open reads back as the
+    // column's type. ponytail: a results column has no type yet here (results read after style), so
+    // its value stays text; read value labels after the results if that ever matters.
+    const fromVersion1 = isObject(context.other("data")?.body[VERSION_1_SOURCES]);
+    const attributes = fromVersion1 ? context.tx.data.attributes() : [];
     for (const entry of Array.isArray(body.valueLabels) ? body.valueLabels : []) {
         if (isObject(entry) && typeof entry.path === "string" && typeof entry.label === "string") {
-            const { value } = entry;
             const path = renameRunInPath(entry.path, (run) => reading.rename(run) ?? run);
+            const { value } = entry;
             if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-                await context.tx.data.setValueLabel(path, value, entry.label);
+                const type = attributes.find((each) => each.path === path)?.type;
+                await context.tx.data.setValueLabel(path, valueFromText(value, type), entry.label);
+                context.restored.add("valueLabels");
             }
         }
     }

@@ -1462,6 +1462,8 @@ function migrateView(
                 ([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0),
             ),
         ),
+        // A file with an arrangement restores its pins, none among them, as its version 1 open does.
+        ...(context.members.has("graphty-arrangement") ? { pinned } : {}),
     };
 }
 

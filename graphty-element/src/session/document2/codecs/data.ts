@@ -51,6 +51,7 @@ import type { DuplicatePolicy } from "@graphty/graph-format";
 import type { EdgeId, NodeId } from "../../../catalog/types";
 import { EDGE_ID_CEILING, edgeCounterOf } from "../../../data/edgeIdentity";
 import { GraphtyError, isGraphtyError } from "../../../errors/GraphtyError";
+import { drawnAnnotationsOf } from "../../annotations";
 import type { ColumnSettings } from "../../commands/data";
 import type { SessionData } from "../../data";
 import type { IssueState } from "../../issues";
@@ -60,7 +61,7 @@ import { recordOfLedger } from "../../sources/member";
 import { causeParams, type ReadCause } from "../../sources/references";
 import { keylessEdgeKeys, keylessNodeKeys } from "../../sources/rowKeys";
 import type { SourceLoadRecord, SourceRefreshReport } from "../../sources/types";
-import type { GraphSession, LoadedSource, TransactionScope } from "../../types";
+import type { GraphSession, LoadedSource, ProjectSlice, TransactionScope } from "../../types";
 import { ignorableOf, isExtensions, token } from "../framing";
 import type {
     DocumentProblem,
@@ -2552,8 +2553,14 @@ function assignIds(nodes: readonly BuiltNode[]): void {
  * @param built - The build.
  * @param tx - The open's transaction.
  * @param problems - Collects what the session refuses.
+ * @param restored - Collects `attributes` once a migrated version 1 file's column settings are back.
  */
-async function restoreSettings(built: Built, tx: TransactionScope, problems: DocumentProblem[]): Promise<void> {
+async function restoreSettings(
+    built: Built,
+    tx: TransactionScope,
+    problems: DocumentProblem[],
+    restored: Set<ProjectSlice>,
+): Promise<void> {
     const byRef = new Map(built.nodes.map((node) => [recordKey(node.ref.space, node.ref.key), node.id]));
     const idOf = (ref: unknown): NodeId | undefined => {
         const checked = nodeRefOf(ref);
@@ -2599,6 +2606,7 @@ async function restoreSettings(built: Built, tx: TransactionScope, problems: Doc
         // session refuses are reported, and the open goes on.
         try {
             await tx.execute({ op: "data.columns", settings: v1Columns as unknown as ColumnSettings });
+            restored.add("attributes");
         } catch (error) {
             if (!isGraphtyError(error)) {
                 throw error;
@@ -2629,12 +2637,16 @@ async function restoreSettings(built: Built, tx: TransactionScope, problems: Doc
  * @param built - The build.
  * @param context - The open's context.
  */
-async function declareVersion1(built: Built, context: Pick<ReadContext, "tx" | "problems">): Promise<void> {
+async function declareVersion1(
+    built: Built,
+    context: Pick<ReadContext, "tx" | "problems" | "restored">,
+): Promise<void> {
     const declarations = built.version1?.sources.declarations;
     for (const [at, column] of (Array.isArray(declarations) ? declarations : []).entries()) {
         const { kind, name, ...declaration } = isPlainObject(column) ? column : {};
         try {
             await context.tx.data.declare({ kind, name } as never, declaration as never);
+            context.restored.add("attributes");
         } catch (error) {
             if (!isGraphtyError(error)) {
                 throw error;
@@ -2645,6 +2657,71 @@ async function declareVersion1(built: Built, context: Pick<ReadContext, "tx" | "
                 params: { section: "data", pointer: `/${VERSION_1_SOURCES}/declarations/${String(at)}` },
             });
         }
+    }
+}
+
+/**
+ * Put a migrated version 1 file's rows in its version 1 order, which the section's node-link graph
+ * keeps (the migration writes it in that order): rows the reader added before a load stay first.
+ * @param built - The build, its rows reordered in place.
+ * @param graph - The section's `graph`.
+ */
+function inVersion1Order(built: Built, graph: unknown): void {
+    if (built.version1 === undefined || !isPlainObject(graph)) {
+        return;
+    }
+
+    const reorder = <T>(
+        list: T[],
+        rows: unknown,
+        keyOf: (row: JsonObject) => unknown,
+        own: (item: T) => string,
+    ): void => {
+        const place = new Map(
+            (Array.isArray(rows) ? rows : []).flatMap((row: unknown, at) =>
+                isPlainObject(row) ? [[String(keyOf(row)), at] as const] : [],
+            ),
+        );
+        const last = Number.MAX_SAFE_INTEGER;
+        list.sort((a, b) => (place.get(own(a)) ?? last) - (place.get(own(b)) ?? last));
+    };
+    reorder(
+        built.nodes,
+        graph.nodes,
+        (row) => recordKey(String(row["graphty.space"]), String(row["graphty.key"])),
+        (node) => recordKey(node.ref.space, node.ref.key),
+    );
+    reorder(
+        built.edges,
+        graph.links,
+        (row) => edgeKey({ load: String(row["graphty.load"]), key: String(row["graphty.key"]) }),
+        (edge) => edgeKey(edge.ref),
+    );
+}
+
+/**
+ * Draw the annotations a migrated version 1 file kept, as its version 1 open draws them; ones the
+ * session refuses are reported and the open goes on.
+ * @param built - The build.
+ * @param context - The open's context.
+ */
+async function drawVersion1Annotations(built: Built, context: Pick<ReadContext, "tx" | "problems">): Promise<void> {
+    const drawn = drawnAnnotationsOf(built.version1?.sources.annotations);
+    if (drawn === null || drawn.annotations.length === 0) {
+        return;
+    }
+
+    try {
+        await context.tx.execute({ op: "annotations.set", annotations: drawn.annotations, scale: drawn.scale });
+    } catch (error) {
+        if (!isGraphtyError(error)) {
+            throw error;
+        }
+
+        context.problems.push({
+            code: "W_MEMBER_LEFT_OUT",
+            params: { section: "data", pointer: `/${VERSION_1_SOURCES}/annotations` },
+        });
     }
 }
 
@@ -2971,8 +3048,9 @@ async function apply(
         });
     }
 
+    await drawVersion1Annotations(built, context);
     await declareVersion1(built, context);
-    await restoreSettings(built, tx, context.problems);
+    await restoreSettings(built, tx, context.problems, context.restored);
     keepSourceChoices(context.session, built, ledgers);
     rememberRead(context.session, {
         build: built.build,
@@ -3118,6 +3196,7 @@ export const dataCodec: SectionCodec = {
             CHANGED.add(section.body);
         }
 
+        inVersion1Order(built, section.body.graph);
         await apply(built, context, section.body[DATA_SETTINGS]);
     },
     standsAsRead(section: ReadSection) {

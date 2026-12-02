@@ -739,8 +739,10 @@ source, set only when the file names one), `loads: true` and `provenance: true` 
 every load, and said what each supplied), `member: true` (the file held a sources member) and
 `skipped` (that member, when it was skipped), `directed: null` (the file named no direction: the
 session's own setting stands), `columns` (its column settings: `hidden`, `types`, `renamed`) and
-`declarations` (its column declarations, each `{ kind, name, ...declaration }`). Rows a migrated
-file holds are its version 1 rows: no conversion applies to them again.
+`declarations` (its column declarations, each `{ kind, name, ...declaration }`) and `annotations`
+(the shapes and text drawn beside the graph, `{ scale, annotations }`). Rows a migrated
+file holds are its version 1 rows: no conversion applies to them again, and they open in the
+order of the section's `graph`, which is their version 1 order.
 
 ### 4.2 style
 

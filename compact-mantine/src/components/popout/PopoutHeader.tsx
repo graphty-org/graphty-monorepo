@@ -82,7 +82,7 @@ function moreMenuOffset(state: { placement: string; elements: { reference: unkno
  */
 function MoreButton({ more }: Readonly<{ more: PopoutHeaderMore }>): JSX.Element {
     const direction = useDirection();
-    const glyph = <UiGlyph name="more" size={12} />;
+    const glyph = <UiGlyph name={more.glyph ?? "more"} size={12} />;
     const look = {
         variant: "subtle",
         className: "cm-popout-more",

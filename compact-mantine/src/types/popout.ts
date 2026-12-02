@@ -82,6 +82,12 @@ export interface PopoutHeaderMore {
      * @default false
      */
     expanded?: boolean;
+    /**
+     * The button's drawing: `"more"` (the "..." of a thing's settings) or `"plus"` (a "+" that adds
+     * something, as Figma's color picker header has).
+     * @default "more"
+     */
+    glyph?: "more" | "plus";
 }
 
 /**

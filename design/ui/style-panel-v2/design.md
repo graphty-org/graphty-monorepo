@@ -607,10 +607,14 @@ Added 2026-11-28:
   padding, gap, stroke weight; W, H and gap reach it through the field's chevron menu), and a bound field's or
   style's detach icon at its right edge. It puts none over a color's hex field (a fill's variable comes from the
   section's apply-styles button or the swatch), and its eye and "-" sit beside the field. A focused field is a text
-  editor ("=" or Shift-click applies a variable, Backspace detaches a number's). The panel keeps its link and
-  settings buttons in their own slot right after the control, on the same line, as the owner's rule of 2026-11-23
-  says: no value is covered and the input never changes width. Open: whether to overlay the link inside the right
-  edge of a drop-down or text field on hover, as Figma does, waits for the owner. They show on hover, and also
+  editor ("=" or Shift-click applies a variable, Backspace detaches a number's). The panel follows Figma (owner,
+  2026-11-28: "when figma does on-hover for drop-downs or text-entry fields, it shows the buttons over the
+  drop-down"): a line whose control is one drop-down or one text or number field draws its link or settings button
+  over the field's right edge, on the same line; the field runs 24px under it, so its text keeps its width and the
+  button covers no value, and a drop-down's chevron gives way to the button while it shows. Every other line (a
+  color's hex, a slider and its number, two fields on a line) keeps the button in its own slot right after the
+  control, as the owner's rule of 2026-11-23 says, and so does a screen without hover, where the buttons always
+  show. A selected row shows no buttons it would not show at rest. They show on hover, and also
   while focus is within the line, while their pop-out is open, on (hover: none) screens, and at rest when the line
   is calculated, since Figma has no route for touch. A long value or field name ends in an ellipsis before the
   link; the link is never pushed out of view (a reported Figma bug). Sources: help.figma.com/hc/en-us/articles/

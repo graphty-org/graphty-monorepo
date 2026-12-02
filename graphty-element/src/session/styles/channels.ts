@@ -6459,6 +6459,9 @@ const ENUM_DEFAULTS: ReadonlyMap<string, string> = new Map<Channel, string>([
 /** A label line three node sizes tall, which reads at the default camera on a fitted graph. */
 const READABLE_LABEL_SIZE = 3 * LABEL_SIZE_PER_WORLD_UNIT;
 
+/** An arrowhead one and a half node sizes long, which reads at the default camera on a fitted graph. */
+const READABLE_ARROW_SIZE = 3;
+
 /** Each channel's first value where its default draws nothing: see {@link ChannelDescriptor.start}. */
 const START: ReadonlyMap<string, ChannelScalar> = new Map<Channel, ChannelScalar>([
     // The count's floor (2) draws only a mark at each end, so the line seems to vanish.
@@ -6467,6 +6470,12 @@ const START: ReadonlyMap<string, ChannelScalar> = new Map<Channel, ChannelScalar
     ["edge.animationSpeed", 1],
     ["node.labelSize", READABLE_LABEL_SIZE],
     ["edge.labelSize", READABLE_LABEL_SIZE],
+    // A tooltip is a label shown on hover, read at the same size.
+    ["node.tooltipSize", READABLE_LABEL_SIZE],
+    ["edge.tooltipSize", READABLE_LABEL_SIZE],
+    // An end caption is a label at an end of the line, read at the same size.
+    ["edge.arrowHeadTextSize", READABLE_LABEL_SIZE],
+    ["edge.arrowTailTextSize", READABLE_LABEL_SIZE],
     // 0 draws no raised edge; a tenth of the node shows it.
     ["node.raisedBorderWidth", 0.1],
     // An end with no arrowhead draws nothing: an editor adding an end starts with the plain arrow.
@@ -6474,6 +6483,13 @@ const START: ReadonlyMap<string, ChannelScalar> = new Map<Channel, ChannelScalar
     ["edge.arrowTail", "normal"],
     ["edge.arrowMiddleHead", "normal"],
     ["edge.arrowMiddleTail", "normal"],
+    // An arrowhead of size 1 is half a node long: a few pixels on a fitted graph, the same as the arrow a directed
+    // graph already draws, and too small to tell its direction part-way along the line. Three reads at the default
+    // camera, as a label three node sizes tall does.
+    ...(["Head", "Tail", "MiddleHead", "MiddleTail"] as const).map((end): [Channel, number] => [
+        `edge.arrow${end}Size` as Channel,
+        READABLE_ARROW_SIZE,
+    ]),
 ]);
 
 /** What a style editor writes beside each channel when it adds it, beyond its needs: see {@link ChannelDescriptor.startsWith}. */

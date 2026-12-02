@@ -59,7 +59,7 @@ export type {
 } from "./popout";
 
 // Panel components: the controls a property panel is assembled from.
-export type { CompactColorInputLabels, CompactColorInputProps } from "../components/CompactColorInput";
+export type { ColorInputAdd, CompactColorInputLabels, CompactColorInputProps } from "../components/CompactColorInput";
 export type { ControlGroupProps } from "../components/ControlGroup";
 export type { ControlSectionProps } from "../components/ControlSection";
 export type { GradientEditorProps } from "../components/GradientEditor";

@@ -103,6 +103,7 @@ import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } fr
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
 import { nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
+import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
 import {
@@ -1828,12 +1829,9 @@ export class Node implements ModelUser {
      * @returns The radius, or null.
      */
     private measureRoundRadius(): number | null {
-        // A model's edges stop at its fitted bounding sphere (design section 3.8).
+        // A model (a user's car or statue) is not round: its edges end where a ray meets its parts (drawnRayHit).
         if (this.drawnModel !== null) {
-            const { scaling } = this.#anchor;
-            // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
-            const deep = this.context.is2D() ? 0 : Math.abs(scaling.z);
-            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), deep);
+            return null;
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
@@ -2304,6 +2302,11 @@ export class Node implements ModelUser {
             this.followRow();
         }
 
+        // Drawn from its row, or from its mesh again: `drawnPosition` reads the other one now.
+        if ((source === null) !== (this.batchSource === null)) {
+            nodeMeshMoves.count++;
+        }
+
         this.batchSource = source;
         this.followedMoves = -1;
         if (
@@ -2460,9 +2463,40 @@ export class Node implements ModelUser {
             return null;
         }
 
-        // a closed convex shape (box, cylinder, cone, polyhedron) is met from its face planes, not by a triangle search
-        const convex = convexRayHit(mesh, ray);
-        return convex === undefined ? (ray.intersectsMeshes([mesh])[0]?.pickedPoint ?? null) : convex;
+        // A model (a user's car or statue) is drawn as one instance per material group: the ray meets the nearest of
+        // them all, not the first group alone. Each part is met from its face planes, outline or triangle tree
+        // (convexRayHit), never by a search of every triangle.
+        const parts = NodeMesh.modelParts(mesh) ?? [mesh];
+        let nearest: Vector3 | null = null;
+        let nearestDistance = Infinity;
+        for (const part of parts) {
+            if (part !== mesh) {
+                part.computeWorldMatrix(true);
+            }
+            const hit = Node.partRayHit(part, ray, part === mesh);
+            const distance = hit === null ? Infinity : Vector3.DistanceSquared(hit, ray.origin);
+            if (distance < nearestDistance) {
+                [nearest, nearestDistance] = [hit, distance];
+            }
+        }
+        return nearest;
+    }
+
+    /**
+     * Where a world ray meets one drawn mesh: from its face planes, outline or triangle tree. A mesh bent by bones or
+     * morphs is not where its positions say: the node's own mesh is then met by Babylon's search (a model's own
+     * instance answers that from the model's box alone), and a model's other part is left to it.
+     * @param part - The mesh, its world matrix computed.
+     * @param ray - The ray.
+     * @param own - Whether it is the node's own mesh.
+     * @returns The point, or null for a miss.
+     */
+    private static partRayHit(part: AbstractMesh, ray: Ray, own: boolean): Vector3 | null {
+        const convex = convexRayHit(part, ray);
+        if (convex !== undefined) {
+            return convex;
+        }
+        return own ? (ray.intersectsMeshes([part])[0]?.pickedPoint ?? null) : null;
     }
 
     /**
@@ -4369,6 +4403,7 @@ export class Node implements ModelUser {
         }
 
         this.selected = selected;
+        sceneWrites.count++;
         this.applyRenderState();
         this.shaderStateChanged("selected", selected);
         if (!this.selectionShowsOnlyHalo) {
@@ -4665,9 +4700,10 @@ export class Node implements ModelUser {
         const grow = haloAxisScale(
             halo.getBoundingInfo().boundingBox.extendSize,
             this.haloScale,
-            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it
-            // was counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
-            this.borderReach,
+            // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it (#10435);
+            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it was
+            // counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
+            this.borderReach - this.fillInset(),
         );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);
@@ -5093,9 +5129,15 @@ export class Node implements ModelUser {
         const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
         const shape = kind === "halo" ? this.nodeSourceMesh() : null;
         const flat = kind === "halo" && this.context.is2D();
-        const overlay = this.context
-            .getMeshCache()
-            .get(name, () => Node.createOverlaySource(name, color, alpha, scene, shape, flat));
+        const overlay = this.context.getMeshCache().get(name, () => {
+            // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
+            // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
+            // to the halo's size was thrown far off the node (#10435).
+            const plain = shape === null ? null : this.plainShapeMesh();
+            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat);
+            plain?.dispose();
+            return source;
+        });
 
         if (kind === "halo") {
             this.haloKey = name;
@@ -5207,6 +5249,22 @@ export class Node implements ModelUser {
         source.material = material;
 
         return source;
+    }
+
+    /**
+     * This node's shape at its plain outline, as it is drawn with no border, when a border drew its fill in from it.
+     * @returns A new mesh the caller disposes, or null when the fill is drawn at the outline.
+     */
+    private plainShapeMesh(): Mesh | null {
+        const shape = this.drawnStyle?.shape;
+        if (shape?.type === undefined || this.drawnModel !== null || this.fillInset() <= 0) {
+            return null;
+        }
+        return NodeMesh.createPlain(
+            { styleId: `${this.#anchor.name}|plain`, is2D: this.context.is2D(), size: this.size },
+            shape,
+            this.context.getScene(),
+        );
     }
 
     /**

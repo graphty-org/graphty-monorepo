@@ -235,13 +235,20 @@ function measured(run: Judgement, property: string, ids: readonly string[]): str
  * @returns those whose element is gone, by property
  */
 function goneFromBoth(run: Judgement, notMeasurable: Record<string, string[]>): Record<string, string[]> {
-    const lists = [...Object.values(run.judged ?? {}), ...Object.values(run.failures)];
-    const present = new Set(lists.flatMap((ids) => ids ?? []));
     if (Object.values(run.judged ?? {}).every((ids) => (ids ?? []).length === 0)) {
         return {};
     }
+    // an edge's properties name graphty's edges by index (edge.extra's graphty:60), which a node's id can equal, so an
+    // edge property's ids are looked up among the edges' alone and every other property's among the rest
+    const isEdge = (property: string): boolean => property.startsWith("edge.");
+    const present = (edges: boolean): Set<string> =>
+        new Set(
+            [...Object.entries(run.judged ?? {}), ...Object.entries(run.failures)]
+                .filter(([property]) => isEdge(property) === edges)
+                .flatMap(([, ids]) => ids ?? []),
+        );
+    const among = { edges: present(true), others: present(false) };
     const bare = (id: string): string => (id.startsWith("graphty:") ? id.slice("graphty:".length) : id);
-    const exists = (id: string): boolean => present.has(bare(id)) || present.has(`graphty:${bare(id)}`);
     const gone: Record<string, string[]> = {};
     const whole = new Set(run.wholeDrawing ?? []);
     const wholeOnly = (p: string): boolean => {
@@ -249,6 +256,8 @@ function goneFromBoth(run: Judgement, notMeasurable: Record<string, string[]>): 
         return ids.length > 0 && ids.every((id) => whole.has(id));
     };
     for (const [p, ids] of Object.entries(notMeasurable)) {
+        const seen = isEdge(p) ? among.edges : among.others;
+        const exists = (id: string): boolean => seen.has(bare(id)) || seen.has(`graphty:${bare(id)}`);
         const left = wholeOnly(p) ? ids : ids.filter((id) => !exists(id));
         if (left.length > 0) {
             gone[p] = left;

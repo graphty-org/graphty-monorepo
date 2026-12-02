@@ -1,7 +1,7 @@
 /**
- * What yEd 3.25 draws of a yEd GraphML file where its drawing is not the file's values one for one: a folder whose
+ * What yEd 3.25 draws of a yEd GraphML or GML file where its drawing is not the file's values one for one: a folder whose
  * active realizer is closed (graphml-synthetic-nodes' `grp-closed`, whose three members and the edge between two of
- * them yEd never draws), a group inside another group, and a line with no color.
+ *  them yEd never draws), a group inside another group (in GraphML and in GML), and a line with no color.
  */
 
 import { describe, expect, it } from "vitest";
@@ -84,6 +84,27 @@ describe("yEd GraphML closed folders", () => {
         const { nodes, edges } = await visible(doc(false));
         expect(Object.values(nodes).every((v) => v === null)).toBe(true);
         expect(edges).toEqual([null, null]);
+    });
+});
+
+describe("yEd GML groups", () => {
+    it("paints an open group inside another group 20 darker in each channel than its file's color", async () => {
+        // yEd 3.25: gml-specimen-groups' inner group #E0E0FF is drawn #CCCCEB, gml-synthetic-coverage's nested #F5F5F5
+        // group #E1E1E1; a top-level group keeps its color
+        const group = (id: number, x: number, fill: string, gid?: number): string =>
+            `node [ id ${id} isGroup 1 graphics [ x ${x} y 0 w 100 h 60 type "roundrectangle" fill "${fill}" ]${gid === undefined ? "" : ` gid ${gid}`} ]`;
+        const text = `Creator "yFiles" graph [ directed 1
+${group(0, 0, "#F5F5F5")}
+${group(1, 10, "#E0E0FF", 0)}
+node [ id 2 graphics [ x 10 y 0 w 20 h 20 type "ellipse" fill "#C8C8C8" ] gid 1 ]
+]`;
+        const r = await registry.importGraph(text, { format: "gml", styles: true });
+        if (!r.styles) {
+            throw new Error("no styles");
+        }
+        const fill = [...resolveStyles(r.styles, "node", "fill", r.snapshot)];
+        const byId = Object.fromEntries(fill.map((v, i) => [String(r.snapshot.ids.idOf(i)), v]));
+        expect(byId).toMatchObject({ "0": "#f5f5f5", "1": "#cccceb", "2": "#c8c8c8" });
     });
 });
 

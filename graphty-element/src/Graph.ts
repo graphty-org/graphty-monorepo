@@ -415,7 +415,7 @@ import {
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
-import { RichTextLabel } from "./meshes/RichTextLabel";
+import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
@@ -1429,7 +1429,7 @@ export class Graph implements GraphContext {
      * `"at-rest"`. Asked each frame, so a change takes effect on the next one.
      * @returns True under `"at-rest"`.
      */
-    readonly #antialiasAtRest = (): boolean => this.#antialias === "at-rest";
+    readonly #antialiasAtRest = (): boolean => this.antialias === "at-rest";
     /**
      * Whether the picture the model describes is on screen and final, and no headset is showing
      * it -- a VR or AR view moves with the reader's head, which the loop cannot see. Asked only
@@ -1511,18 +1511,47 @@ export class Graph implements GraphContext {
      * @experimental cosmograph
      */
     get antialias(): Antialias {
-        return this.#antialias;
+        const above = this.#atRestAboveEdges;
+        return this.#antialias === true && above !== undefined && this.dataManager.edges.size > above
+            ? "at-rest"
+            : this.#antialias;
+    }
+
+    /** See {@link Graph.atRestAboveEdges}. */
+    #atRestAboveEdges: number | undefined;
+
+    /**
+     * The edge count above which an `antialias` of `true` draws as `"at-rest"`, or undefined for never.
+     * @returns The threshold.
+     */
+    get atRestAboveEdges(): number | undefined {
+        return this.#atRestAboveEdges;
+    }
+
+    /**
+     * Set the edge count above which an `antialias` of `true` draws as `"at-rest"`. Read each frame,
+     * so it follows the edge count however the edges arrive.
+     * @param value - The threshold, or undefined for never.
+     * @throws An Error when it is not a number of at least 0.
+     */
+    setAtRestAboveEdges(value: number | undefined): void {
+        this.#atRestAboveEdges = sizeThreshold(value);
+        this.renderManager.requestFrame();
     }
 
     /**
      * Change how the canvas multisamples, once the engine is built: between `true` and `"at-rest"`,
-     * on an engine built with either. Anything else needs a new engine.
+     * on an engine built with either. Anything else needs a new engine. Writing back the value
+     * {@link Graph.antialias} reads changes nothing.
      * @param value - The setting.
      * @returns Whether it was changed (or already was the setting).
      * @experimental cosmograph
      */
     setAntialias(value: Antialias): boolean {
-        if (value === this.#antialias) {
+        // Writing back what `antialias` reads changes nothing: past `atRestAboveEdges` it reads "at-rest" while the
+        // setting stays true, so a settings round-trip keeps following the edge count.
+        const reads = this.antialias;
+        if (value === this.#antialias || value === reads) {
             return true;
         }
 
@@ -1619,6 +1648,7 @@ export class Graph implements GraphContext {
             flushesFrameFence: this.#batchedFrames,
             antialias: this.#multisampled,
             antialiasAtRest: this.#antialiasAtRest,
+            smoothsAfterDrawing: this.#antialias === "shader",
             preserveDrawingBuffer: this.preserveDrawingBuffer,
         });
         // A shader WebGL refuses is reported as WebGPU's are; WebGPU's own engine is watched once it opens.
@@ -1655,6 +1685,9 @@ export class Graph implements GraphContext {
         // Initialize DataManager
         this.dataManager = new DataManager(this.eventManager, this.styles);
         this.dataManager.renderLimits = {
+            nodesComing: (total) => {
+                this.#batchIfAbove(total);
+            },
             ceilings: () => this.#limits.overrides,
             batched: this.#batchesDraw,
             objectRows: () => this.#limits.effective.objectRows,
@@ -3107,6 +3140,7 @@ export class Graph implements GraphContext {
             restsBetweenLandings: this.#batchedFrames,
             flushesFrameFence: this.#batchedFrames,
             antialiasAtRest: this.#antialiasAtRest,
+            smoothsAfterDrawing: this.#antialias === "shader",
         });
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
@@ -5907,6 +5941,44 @@ export class Graph implements GraphContext {
         }
     }
 
+    /** See {@link Graph.batchedAboveNodes}. */
+    #batchedAboveNodes: number | undefined;
+    /** Whether {@link Graph.batchedAboveNodes} has switched the path: it does so once, never again. */
+    #batchedBySize = false;
+
+    /**
+     * The node count above which the graph moves itself to `"batched"`, or undefined for never.
+     * @returns The threshold.
+     */
+    get batchedAboveNodes(): number | undefined {
+        return this.#batchedAboveNodes;
+    }
+
+    /**
+     * Set the node count above which the graph moves itself to `"batched"`, once and one way. It is
+     * checked before each write that adds nodes stores any of them, against the total it brings,
+     * so nodes arriving over many writes switch on the write that crosses it.
+     * @param value - The threshold, or undefined for never.
+     * @throws An Error when it is not a number of at least 0.
+     */
+    setBatchedAboveNodes(value: number | undefined): void {
+        this.#batchedAboveNodes = sizeThreshold(value);
+        this.#batchIfAbove(this.dataManager.nodes.size);
+    }
+
+    /**
+     * Move to `"batched"` when `nodes` is past {@link Graph.batchedAboveNodes}.
+     * @param nodes - The node count the graph holds, or is about to.
+     */
+    #batchIfAbove(nodes: number): void {
+        const above = this.#batchedAboveNodes;
+        if (!this.#batchedBySize && above !== undefined && nodes > above && this.#renderPath === "objects") {
+            // Latched: a renderPath the consumer sets afterwards is theirs, and later writes leave it.
+            this.#batchedBySize = true;
+            this.setRenderPath("batched");
+        }
+    }
+
     /**
      * The ceilings asked for: honored under `"batched"`, set aside under `"objects"`.
      * @returns The ceilings as given.
@@ -6976,6 +7048,7 @@ export class Graph implements GraphContext {
         const metadata = this.scene.metadata as GraphSceneMetadata;
         const was = metadata.viewMode;
         metadata.twoD = twoD;
+        keepLabelDepth(this.scene, twoD);
         metadata.viewMode = this.viewSettings.graph.immersive ?? (twoD ? "2d" : "3d");
         if (was !== undefined && was !== metadata.viewMode) {
             // The drawing mode switched: a tour playing ends, and every view is judged again.
@@ -13202,4 +13275,18 @@ function transparentOrder(scene: Scene): (a: SubMesh, b: SubMesh) => number {
         return distance;
     };
     return (a, b) => a._alphaIndex - b._alphaIndex || distanceOf(b) - distanceOf(a);
+}
+
+/**
+ * A size threshold as given, checked.
+ * @param value - A count, or undefined for none.
+ * @returns The value.
+ * @throws An Error when it is not a number of at least 0.
+ */
+function sizeThreshold(value: number | undefined): number | undefined {
+    if (value !== undefined && (typeof value !== "number" || Number.isNaN(value) || value < 0)) {
+        throw new Error(`a size threshold is a number of at least 0, not ${String(value)}`);
+    }
+
+    return value;
 }

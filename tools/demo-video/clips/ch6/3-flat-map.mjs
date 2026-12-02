@@ -4,7 +4,7 @@ import { FLIGHTS, onMap, still } from "./map.js";
 export default {
     id: "flat-map",
     chapter: 6,
-    caption: "Prefer it flat? One key turns the globe into a map.",
+    caption: "One key flattens the globe",
     dataset: FLIGHTS,
     async setup(h) {
         await onMap(h); // the globe, as the last clip left it

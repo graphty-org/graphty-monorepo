@@ -897,12 +897,15 @@ const PALETTE_WORDS: Readonly<Record<(typeof KNOWN_PALETTE_IDS)[number], string>
 };
 
 /**
- * A palette's name. A palette a document brings that the app has no word for is named from its id.
+ * A palette's name: the app's word for one graphty-element ships, else the name its catalog entry
+ * carries (a palette the project saved, or a registered one), else its id in words.
  * @param id - the palette's id.
- * @returns the words.
+ * @param plainName - its catalog entry's name, when the caller has it.
+ * @returns the name.
  */
-export function paletteWord(id: string): string {
-    return (PALETTE_WORDS as Readonly<Record<string, string>>)[id] ?? enumWords(id);
+export function paletteWord(id: string, plainName?: string): string {
+    const word = (PALETTE_WORDS as Readonly<Record<string, string | undefined>>)[id];
+    return word ?? plainName ?? enumWords(id);
 }
 
 /**
@@ -2498,6 +2501,7 @@ export const MODEL_SETTING_ROWS: readonly {
         channel: "node.modelTint",
         word: "Color",
         choices: [
+            ["auto", "Model's own, gray in node color"],
             ["false", "Model's own"],
             ["true", "Node color on top"],
             ["untextured", "Node color on plain parts"],

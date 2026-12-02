@@ -160,6 +160,14 @@ export interface RepaintSources {
      * @returns The indices, or undefined when this session cannot enumerate that column.
      */
     readonly measured?: (path: Path, target: SelectorTarget) => ArrayLike<number> | undefined;
+    /**
+     * The elements a binding's automatic scale reads: what the filters show while the session reads
+     * the working graph (design/working-graph 2), so a hidden element moves no domain, category or
+     * rank. Absent, or null, reads every element.
+     * @param target - Nodes or edges.
+     * @returns One byte per element, 1 for shown, or null for every element.
+     */
+    readonly shown?: (target: "node" | "edge") => Uint8Array | null;
     /** The scales a binding may name. Absent builds a registry holding the built-ins. */
     readonly scales?: ScaleRegistry;
     /** Whether the file styles experiment is on, which decides the values a binding spreads over; absent reads on. */
@@ -1629,23 +1637,30 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
 
     const readWholeColumn = (store: TargetStore, path: Path): { values: unknown[]; unmeasured: number } => {
         const measured = sources.measured?.(path, store.target);
+        const shown = sources.shown?.(store.target) ?? null;
+        const counted = (index: number): boolean => shown === null || shown[index] === 1;
 
         if (measured !== undefined) {
-            const values = new Array<unknown>(measured.length);
+            const rows = Array.from(measured).filter((index) => counted(index));
+            const of =
+                shown === null ? store.count : shown.subarray(0, store.count).filter((byte) => byte === 1).length;
 
-            for (let at = 0; at < measured.length; at++) {
-                values[at] = store.elements.value(measured[at], path);
-            }
-
-            return { values, unmeasured: Math.max(0, store.count - measured.length) };
+            return {
+                values: rows.map((index) => store.elements.value(index, path)),
+                unmeasured: Math.max(0, of - rows.length),
+            };
         }
 
-        const values = new Array<unknown>(store.count);
+        const values: unknown[] = [];
         let unmeasured = 0;
 
         for (let index = 0; index < store.count; index++) {
+            if (!counted(index)) {
+                continue;
+            }
+
             const value = store.elements.value(index, path);
-            values[index] = value;
+            values.push(value);
 
             if (value === undefined || value === null) {
                 unmeasured++;

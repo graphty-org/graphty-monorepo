@@ -210,6 +210,18 @@ describe("the text matcher", () => {
         assert.strictEqual(normalizeText("\ufb01le"), "file", "compatibility forms fold too");
     });
 
+    it("normalizes plain ASCII as it does any text", () => {
+        assert.deepEqual([" Ab", "Ab ", "A  b", "A\tb", "Person 12", "", "x"].map(normalizeText), [
+            "ab",
+            "ab",
+            "a b",
+            "a b",
+            "person 12",
+            "",
+            "x",
+        ]);
+    });
+
     it("ranks a whole value first, then the start of a word, then anywhere", () => {
         const query = normalizeText("brokers");
 

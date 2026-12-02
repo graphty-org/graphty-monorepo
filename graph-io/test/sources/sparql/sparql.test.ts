@@ -294,6 +294,35 @@ describe("the sparql source against a local endpoint", () => {
         expect(typed.snapshot.edgeCount).toBe(0);
     });
 
+    it("narrows the query by relationship types, so the limit counts only those edges", async () => {
+        const ex = "http://example.org/";
+        const around = (p: string, n: number): string[] =>
+            Array.from({ length: n }, (_, i) => `<${ex}Ada> <${ex}${p}> <${ex}${p}${String(i)}> .`);
+        const ada = [
+            `<${ex}Ada> <${ex}name> "Ada" .`,
+            ...around("influenced", 12),
+            ...around("knows", 25),
+            ...around("wrote", 15),
+        ];
+        const endpoint = await startFixture(ada);
+        try {
+            for (const type of ["wrote", `${ex}wrote`]) {
+                const { snapshot } = await expandFromSource(
+                    sparqlSource,
+                    { params: {}, ids: [`${ex}Ada`], relationshipTypes: [type], limit: 20 },
+                    { endpoint: endpoint.endpoint },
+                );
+                expect(snapshot.edgeCount).toBe(15);
+                expect(snapshot.ids.has(`${ex}wrote14`)).toBe(true);
+                expect(attr({ snapshot } as ImportGraphResult, `${ex}Ada`, "name")).toBe("Ada");
+            }
+        } finally {
+            await new Promise((resolve) => {
+                endpoint.server.close(resolve);
+            });
+        }
+    });
+
     it("validates by the first page's hash", async () => {
         const params = { query: ADVISORS, pageSize: 4 };
         const { report } = await loadFromSource(sparqlSource, params, { endpoint: fixture.endpoint });

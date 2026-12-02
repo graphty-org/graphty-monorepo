@@ -6,6 +6,10 @@
  * `dropLabel` says what the drop does. So each one names a drop in its placeholder and gives a
  * `dropLabel`. The drop variant draws a dashed target and the button variant takes no drop, so they
  * are left out. Tests and stories are fixtures and are not searched.
+ *
+ * This is the sweep that catches a new row; what a reader sees is measured by real drags in
+ * `src/test/file-row.ts` (`dropOnFileRow`), used by the Data page, Graph settings and location map
+ * tests, which drag a file from the desktop over each row and drop it there.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

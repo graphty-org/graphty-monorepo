@@ -3502,8 +3502,9 @@ export interface LoadChoices extends ImportOptions {
      */
     readonly existing?: "keep" | "update";
     /**
-     * Join the rows onto the graph instead of loading them as they are: needs a draft prepared
-     * with `{ onto: "graph" }`. Every other choice is then ignored. One undoable step; the table
+     * Join the rows onto the graph instead of loading them as they are: `import` reads them as a
+     * table onto the graph itself; a draft's `load` needs it prepared with `{ onto: "graph" }`.
+     * Every other choice is then ignored. One undoable step; the table
      * stays a source and the join is listed by `data.joins()`.
      * @since 3.30.0
      */

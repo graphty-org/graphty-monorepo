@@ -1783,6 +1783,13 @@ export class SessionData implements SessionDataApi {
         // dispatcher reverts what it wrote, so the graph and the history are as they were.
         const { signal } = options;
         signal?.throwIfAborted();
+        // A join reads the rows as a table onto the graph, as `prepare(source, { onto: "graph" })`
+        // then `load({ join })` would; a plain load would keep only the rows matching no node (#11091).
+        if (options.join !== undefined) {
+            const draft = await this.readDraft(source, { onto: "graph", ...(signal === undefined ? {} : { signal }) });
+            await draft.load(options);
+            return;
+        }
         const turn = this.loadLine.join(signal);
         try {
             if (source.source !== undefined) {

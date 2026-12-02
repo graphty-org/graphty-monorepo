@@ -1228,14 +1228,26 @@ const pipeJobs = (ledger, q, now, options, live) => {
     return out.sort((a, b) => prank(a.priority) - prank(b.priority));
 };
 
+// An agent pull request, not a draft, revert or held one, red or conflicting, its head idle and no live claim on it.
+const idleRed = (p, now, live) => {
+    if (p.author !== "graphty-agent" || p.draft || p.branch.startsWith("revert/") || p.labels.includes("hold"))
+        return false;
+    const red = ["FAILURE", "ERROR"].includes(p.checks) || p.mergeable === "CONFLICTING";
+    return red && now - Date.parse(p.headAt) >= RED_PR_IDLE_MS && !live.branches.has(p.branch);
+};
+
 const redJobs = (ledger, prs, q, now, live) => {
     const byNumber = new Map(q.map((i) => [i.number, i]));
     const out = [];
     for (const p of prs) {
-        if (p.author !== "graphty-agent" || p.draft || p.branch.startsWith("revert/") || p.labels.includes("hold"))
+        if (!idleRed(p, now, live)) continue;
+        // red only from a registry timeout in the pnpm setup (fetchAgentPrs sets it only on an unconflicted one): an
+        // outside cause, re-run once and never a fix attempt (#11219: #10904 and #10715 were closed after two
+        // "attempts" at reds none of their tests caused)
+        if (p.outside) {
+            out.push(rerunJob(p, now));
             continue;
-        const red = ["FAILURE", "ERROR"].includes(p.checks) || p.mergeable === "CONFLICTING";
-        if (!red || now - Date.parse(p.headAt) < RED_PR_IDLE_MS || live.branches.has(p.branch)) continue;
+        }
         const attempts = p.markers.filter((m) => m.kind === "fix attempt");
         if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS) || p.markers.at(-1)?.kind === "inherited") continue;
         // only the owner's code-owner review clears PR Integrity; an owner-review marker says the rest waits on him
@@ -1264,6 +1276,21 @@ const redJobs = (ledger, prs, q, now, live) => {
         });
     }
     return out;
+};
+
+// One re-run per head commit: a `rerun` marker after the head was committed holds the pull request instead.
+const rerunJob = (p, now) => {
+    const done = p.markers.some((m) => m.kind === "rerun" && m.at >= Date.parse(p.headAt));
+    return {
+        kind: "rerun",
+        pr: p.number,
+        branch: p.branch,
+        priority: p.priority ?? "none",
+        issues: p.issues,
+        runs: p.outside.runs,
+        why: `setup network error in ${p.outside.checks.join(", ")}, head ${Math.round((now - Date.parse(p.headAt)) / HOUR)} h old`,
+        held: done ? "setup network error again after its one re-run" : null,
+    };
 };
 
 const openJobs = (ledger, prs, now, options, live) => {
@@ -1345,7 +1372,8 @@ export function jobLines(result) {
     const grouped = work.filter((j) => j.issues.length > 1).length;
     const red = result.jobs.filter((j) => j.kind === "fix-red").length;
     const open = result.jobs.filter((j) => j.kind === "open").length;
-    const pipe = red || open ? `; ${red} fix-red, ${open} open` : "";
+    const rerun = result.jobs.filter((j) => j.kind === "rerun").length;
+    const pipe = (red || open ? `; ${red} fix-red, ${open} open` : "") + (rerun ? `; ${rerun} rerun` : "");
     const heldNote = held.length ? `; ${held.length} held` : "";
     lines.push(`${work.length} jobs, ${issues} issues, ${grouped} grouped${pipe}${heldNote}`);
     if (result.unjustified?.length) {
@@ -1372,6 +1400,12 @@ const jobLine = (j) => {
         const blocks = j.blocks.length ? `; blocks ${hashes(j.blocks)}` : "";
         return ascii(
             `fix-red #${j.pr} ${j.priority} ${j.branch} -- ${j.why}${blocks}; issues ${hashes(j.issues) || "none"}${close}`,
+        );
+    }
+    if (j.kind === "rerun") {
+        const cmds = j.runs.map((r) => `gh run rerun ${r} --failed`).join("; ");
+        return ascii(
+            `rerun #${j.pr} ${j.priority} ${j.branch} -- ${j.why}; issues ${hashes(j.issues) || "none"}; ${cmds}; then write pipeline-round: rerun ${j.branch} -- <reason> on the pull request; not a fix attempt`,
         );
     }
     if (j.kind === "open")
@@ -2234,6 +2268,58 @@ export function fetchClosedPrs(now, run = graphql) {
     return out;
 }
 
+// The steps that only fetch pnpm and the dependencies, and the network errors that make their failure an outside
+// cause; a check that fails because those did (All Checks Pass) adds nothing (#11219).
+const SETUP_STEP = /pnpm\/action-setup|setup-pnpm|^Install dependencies$/;
+const NETWORK_ERROR = /\b(EIDLETIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/;
+const DERIVED_CHECKS = new Set(["All Checks Pass"]);
+const SETUP_STEPS = (numbers) => `query { repository(owner: "${OWNER}", name: "${NAME}") {
+  ${numbers
+      .map(
+          (n) => `p${n}: pullRequest(number: ${n}) { commits(last: 1) { nodes { commit { statusCheckRollup {
+    contexts(first: 100) { nodes { ... on CheckRun { name conclusion databaseId checkSuite { workflowRun { databaseId } }
+      steps(first: 80) { nodes { name conclusion } } } ... on StatusContext { context state } } } } } } } }`,
+      )
+      .join("\n  ")} } }`;
+
+/**
+ * Whether a red pull request's head failed only because the pnpm setup hit a network error: every failing check is
+ * either derived (All Checks Pass) or a job whose failed steps are all setup steps, with a network error code in its
+ * log, and at least one is such a job.
+ * @param node the pull request node of SETUP_STEPS
+ * @param jobLog `(jobId) => log text`
+ * @returns `{ checks, runs }` (the setup jobs' names and workflow run ids), or null
+ */
+export function setupNetworkRed(node, jobLog) {
+    const last = new Map();
+    for (const c of node?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [])
+        last.set(c.name ?? c.context, c);
+    const failing = [...last.values()].filter((c) => FAILED.has(c.conclusion ?? c.state));
+    const jobs = failing.filter((c) => !DERIVED_CHECKS.has(c.name));
+    if (!jobs.length) return null;
+    for (const c of jobs) {
+        const failed = (c.steps?.nodes ?? []).filter((st) => st.conclusion === "FAILURE");
+        if (!c.databaseId || !failed.length || !failed.every((st) => SETUP_STEP.test(st.name))) return null;
+        if (!NETWORK_ERROR.test(jobLog(c.databaseId) ?? "")) return null;
+    }
+    const runs = [...new Set(jobs.map((c) => c.checkSuite?.workflowRun?.databaseId).filter(Boolean))];
+    return runs.length ? { checks: jobs.map((c) => c.name), runs } : null;
+}
+
+// A job's log; empty when GitHub has none (expired, or not readable).
+function ghJobLog(id) {
+    ghAllowed();
+    try {
+        return execFileSync("gh", ["api", `repos/${REPO}/actions/jobs/${id}/logs`], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            maxBuffer: 1 << 28,
+        });
+    } catch {
+        return "";
+    }
+}
+
 /**
  * The open pull request of each branch, batched 40 per GraphQL query.
  * @param branches branch names
@@ -2257,7 +2343,7 @@ export function fetchOpenPrs(branches, run = graphql) {
     return out;
 }
 
-const MARKER_KINDS = /^pipeline-round: (fix attempt|inherited|taken|released|owner-review)\b/;
+const MARKER_KINDS = /^pipeline-round: (fix attempt|inherited|taken|released|owner-review|rerun)\b/;
 const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 // The head commit's failing check names; a name run more than once counts by its newest result.
 const failingChecks = (rollup) => {
@@ -2280,10 +2366,13 @@ const AGENT_PRS = (after) => `query { repository(owner: "${OWNER}", name: "${NAM
  * branch, author, draft and labels, checks and mergeability, head commit time, the issues it closes and their best
  * priority, and the trusted `fix attempt`, `inherited`, `taken` and `released` markers on it and on those issues,
  * oldest first.
+ * A red pull request whose only red is a network error in the pnpm setup carries `outside` (setupNetworkRed), from
+ * one more query for the red ones' steps and the logs of their failed setup jobs.
  * @param run `(query) => data`
+ * @param jobLog `(jobId) => log text`
  * @returns the records, or null when GitHub gave no pull request list
  */
-export function fetchAgentPrs(run = graphql) {
+export function fetchAgentPrs(run = graphql, jobLog = ghJobLog) {
     const out = [];
     let after;
     do {
@@ -2317,6 +2406,11 @@ export function fetchAgentPrs(run = graphql) {
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
     } while (after);
+    const red = out.filter((p) => ["FAILURE", "ERROR"].includes(p.checks) && p.mergeable !== "CONFLICTING");
+    if (red.length) {
+        const facts = run(SETUP_STEPS(red.map((p) => p.number)))?.repository ?? {};
+        for (const p of red) p.outside = setupNetworkRed(facts[`p${p.number}`], jobLog);
+    }
     return out;
 }
 

@@ -1273,10 +1273,15 @@ export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
  *   categorical palette that fits, else the sequential default sampled once per group; with a
  *   palette named, its colors and then samples of the sequential default. Distinctness is NOT
  *   guaranteed past the palette's capacity.
+ * - `"wrap"`: each group is painted by its own number: a group whose value is a whole number v
+ *   is color v mod N, so a group keeps its color whatever its size, and groups N apart share
+ *   one. A group whose value is not a whole number is numbered by its place, largest group
+ *   first. This is how graphty-element 1.x colored communities and components. Nothing tells
+ *   two groups that share a color apart. @since 3.64.0
  *
  * Ignored by a scale that reads numbers, which has no groups to overflow.
  */
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 /**
  * How a binding writes a number as text: a label, a tooltip or a caption bound to a number value.
@@ -1577,7 +1582,9 @@ export type Selector =
     /**
      * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
      * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-     * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+     * condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+     * layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+     * outside the time window (`"outsideWindow"`:
      * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
      * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
      * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -3044,11 +3051,12 @@ export type RuleTree =
 
 /**
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
- * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`), or pinned
- * in place.
+ * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
+ * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
+ * the time window (`"outsideWindow"`), or pinned in place.
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,

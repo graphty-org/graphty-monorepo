@@ -118,6 +118,7 @@ describe("a new project's default look", () => {
             session.styles.tree().map((row) => [row.name, row.pin]),
             [
                 ["Everything", "bottom"],
+                ["Filtered Out", "top"],
                 ["Selected", "top"],
                 ["Hovered", "top"],
             ],

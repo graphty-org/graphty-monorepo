@@ -197,8 +197,10 @@ describe("focus and Tab order in the workspace, on the real element", () => {
 
     it("About Degree opens on Enter, not when Tab reaches it", async () => {
         await openRings();
-        const direction = await inspector().findByRole("button", { name: "About Direction" });
-        direction.focus();
+        // The All statistics section sits between the Overview and Degree: its More statistics
+        // button is the Tab stop before About Degree.
+        const more = await inspector().findByRole("button", { name: "More statistics" });
+        more.focus();
         await userEvent.keyboard("{Tab}");
         const degree = inspector().getByRole("button", { name: "About Degree" });
         assert.strictEqual(document.activeElement, degree);

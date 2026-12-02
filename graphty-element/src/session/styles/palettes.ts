@@ -85,7 +85,8 @@ export interface RampSpec extends Omit<ScaleContext, "palette" | "range"> {
     /**
      * What to do with more groups than the palette has colors. Set, a palette the element picks
      * is the preferred categorical one rather than a bigger one, and a named palette is not
-     * refused: "shape" wraps its colors and "extend" continues past them. "other" expects the
+     * refused: "shape" wraps its colors, "wrap" keys them on each group's own number and "extend"
+     * continues past them. "other" expects the
      * caller to have folded the column down to {@link overflowCapacity} groups already, because
      * which groups fold is decided by their sizes and a ramp never sees a size.
      */
@@ -104,6 +105,22 @@ export interface RampSpec extends Omit<ScaleContext, "palette" | "range"> {
  */
 export function overflowCapacity(named: PaletteId | undefined, registry: ScaleRegistry): number | null {
     return resolvePalette(registry.carried, named ?? DEFAULT_CATEGORICAL_PALETTE)?.capacity ?? null;
+}
+
+/** A group value written as a whole number, which `overflow: "wrap"` keys its color on. */
+const WHOLE = /^\d+$/;
+
+/**
+ * The number `overflow: "wrap"` keys a group's color on: the group's own value when that is a
+ * whole number, so a group's color does not move with its size, else its place in size order.
+ * @param value - The group's value.
+ * @param index - Its place, largest group first.
+ * @returns The key.
+ */
+function wrapKey(value: unknown, index: number): number {
+    const own = typeof value === "string" && WHOLE.test(value) ? Number(value) : value;
+
+    return typeof own === "number" && Number.isInteger(own) && own >= 0 ? own : index;
 }
 
 /** The id a binding's own stops are reported under, in a legend and a prepared binding. */
@@ -453,7 +470,7 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
     const declared = groupCount(scale, counting);
     // A binding that says what to do with too many groups is painted through the preferred palette
     // and handles the rest itself -- except "extend", whose whole point is the larger palette.
-    const folds = overflow === "other" || overflow === "shape" || overflow === "pattern";
+    const folds = overflow === "other" || overflow === "shape" || overflow === "pattern" || overflow === "wrap";
     const wanted = folds ? 0 : declared;
     const palette =
         stops === undefined
@@ -517,6 +534,10 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
 
             if (categorical) {
                 const index = Math.max(0, slots > 1 ? Math.round(placed * (slots - 1)) : 0);
+
+                if (overflow === "wrap") {
+                    return swatches[wrapKey(value, index) % swatches.length];
+                }
 
                 if (index > last && (overflow === "shape" || overflow === "pattern")) {
                     return swatches[index % swatches.length];

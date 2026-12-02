@@ -32,12 +32,12 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
-import { FPS, mkdirp, OUT } from "./lib/env.mjs";
+import { DIST, FPS, mkdirp, OUT } from "./lib/env.mjs";
 import { bigNameFade, fasterThanFilmed, nameHoldSeconds, numberNames, readingSeconds } from "./lib/chapters.mjs";
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
 import { cutProblems, shownRuns } from "./lib/cut-rules.mjs";
-import { closeLook, png, STAGE } from "./lib/look.mjs";
+import { closeLook, missingFonts, png, STAGE } from "./lib/look.mjs";
 import { allClips } from "./lib/clips.mjs";
 import { cutTextProblems } from "./lib/text.mjs";
 
@@ -68,6 +68,11 @@ const wordProblems = cutTextProblems(cut);
 if (wordProblems.length && !DRAFT)
     throw new Error(
         `the cut's words break the text rules (lib/text.mjs); fix them, or build with --draft:\n${wordProblems.join("\n")}`,
+    );
+const noFonts = missingFonts();
+if (noFonts.length)
+    throw new Error(
+        `no ${noFonts.join(" or ")} font in ${DIST}/assets: the titles would be drawn in a fallback font; build the app (tools/low-priority.sh pnpm exec nx run graphty:build) or set DEMO_DIST to a built graphty/dist`,
     );
 gated(); // cards and captions are drawn by a (gated) browser
 cut.sections = numberNames(cut.sections);

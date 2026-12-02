@@ -47,11 +47,20 @@ async function mount(): Promise<GraphSession> {
 }
 
 /**
- * Opens the dock on a time field and sets a window in the middle of the data.
+ * Opens the dock on a time field and sets a window in the middle of the data. The side panels stay
+ * open beside the dock until the reader hides them, so by default this taps Hide panels first, as a
+ * reader does on a phone to give the drawing and the dock the screen.
+ * @param hidePanels - whether to tap Hide panels.
  * @returns the session and the dock.
  */
-async function openDock(): Promise<{ session: GraphSession; dock: HTMLElement }> {
+async function openDock(hidePanels = true): Promise<{ session: GraphSession; dock: HTMLElement }> {
     const session = await mount();
+    if (hidePanels) {
+        await tap(screen.getByRole("button", { name: "Hide panels" }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        });
+    }
     await session.time.setField({ edges: { start: "sent" } });
     await session.time.ready;
     const dock = await screen.findByRole("region", { name: "Timeline" });
@@ -145,7 +154,7 @@ describe("the timeline dock on a phone", () => {
     });
 
     it("keeps the side panels open beside the dock, which keeps a phone's width", async () => {
-        const { dock } = await openDock();
+        const { dock } = await openDock(false);
         assert.isAbove(dock.getBoundingClientRect().width, 300);
         assert.isAbove(screen.getByTestId("canvas").getBoundingClientRect().width, 300);
         assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));

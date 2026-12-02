@@ -111,6 +111,7 @@ function valueScope(target: Layer["target"], path: Path, value: unknown): ScopeI
  * @returns the rows
  */
 function FirstRows({ rows }: Readonly<{ rows: readonly React.ReactNode[] }>): React.JSX.Element {
+    // on reload: fresh: pointer: the rest of the rows opened for a look
     const [all, setAll] = useState(false);
     const shown = all ? rows : rows.slice(0, FIRST);
     return (

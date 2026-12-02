@@ -429,3 +429,12 @@ describe("the examples write registry names (README 10.1)", () => {
         }
     });
 });
+
+describe("the README's status says what this release does (owner, 2026-11-14)", () => {
+    it("never tells a reader the implementation does not read or write the files it specifies", () => {
+        const readme = readFileSync(new URL("README.md", SPEC), "utf8");
+        const status = readme.slice(0, readme.indexOf("This is the normative specification"));
+        assert.include(status, "graphty-element reads version 2 files and writes one");
+        assert.notMatch(status, /does not (yet )?(do|write|read)|not do yet/i);
+    });
+});

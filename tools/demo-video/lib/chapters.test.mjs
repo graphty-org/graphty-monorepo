@@ -64,3 +64,17 @@ test("the openings sell understanding, not the shape of a network", () => {
     for (const text of [caption, titles]) assert.doesNotMatch(text, /shape/i, text);
     assert.match(titles, /hiding/);
 });
+
+test("the main demo is shortened by cutting footage, never by speeding a shot up (owner, 2026-11-26)", () => {
+    const main = cuts.find((c) => c.file === "main-chapters.json");
+    const items = (main.sections ?? []).flatMap((s) => s.items ?? []);
+    for (const item of items.filter((i) => i.clip)) {
+        assert.ok(!item.speed || item.speed === 1, `${item.clip}: "speed: ${item.speed}" speeds the shot up; cut it`);
+        // a ramp may race through a wait, but it lands on the moment at normal speed
+        if (item.ramp)
+            assert.ok(
+                item.ramp.some(([, s]) => s <= 1),
+                `${item.clip}: its ramp never plays at 1x`,
+            );
+    }
+});

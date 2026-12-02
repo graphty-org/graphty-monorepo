@@ -171,8 +171,7 @@
                 {
                     "clip": "data-algorithms-menu",
                     "at": ["centrality", -0.4],
-                    "seconds": 3,
-                    "speed": 2
+                    "seconds": 3
                 },
                 {
                     "clip": "size-by-importance",
@@ -367,11 +366,9 @@
                 },
                 {
                     "clip": "advanced-say-and-point",
+                    "drop": [4.6, 7.8],
                     "dropMarks": ["heard", 0.8, "path", -0.8],
-                    "ramp": [
-                        [0.6, 2.5],
-                        [6.4, 2]
-                    ],
+                    "from": 3.4,
                     "to": ["path", 1]
                 }
             ]
@@ -430,8 +427,7 @@
                 {
                     "clip": "hotkeys-fly",
                     "from": 0.6,
-                    "seconds": 3,
-                    "speed": 2
+                    "seconds": 3
                 },
                 {
                     "clip": "hotkeys-fit-frame",

@@ -405,7 +405,7 @@ describe("the sources member: reading", () => {
     it("src-17: an entry of a source this release lacks is kept, not offered, and written back exactly", async () => {
         const { text } = await save(await csvThenNetwork());
         const changed = edited(text, (loads) => {
-            (loads[1].source as Record<string, unknown>).id = "gremlin";
+            (loads[1].source as Record<string, unknown>).id = "no-such-source";
         });
         const { session, problems } = await open(changed.text);
         assert.isAbove(session.data.nodes().length, 0, "the embedded elements show");
@@ -416,7 +416,7 @@ describe("the sources member: reading", () => {
                 kind: "graphty-sources",
                 pointer: `/members/${String(changed.at)}/loads/1`,
                 id: "s2",
-                source: "gremlin",
+                source: "no-such-source",
             },
         });
         const { doc } = await save(session);

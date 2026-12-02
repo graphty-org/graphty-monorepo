@@ -44,6 +44,7 @@ export const START_WORDS: Readonly<Record<string, string>> = {
 const STARTER_QUERY: Readonly<Record<string, string>> = {
     cypher: "MATCH (n)-[r]->(m) RETURN n, r, m",
     sparql: "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+    gremlin: "g.V().limit(100)",
 };
 
 /**
@@ -507,6 +508,7 @@ export const registration = defineRegistration({
                 "neo4j",
                 "cypher",
                 "sparql",
+                "gremlin",
                 "ndex",
                 "openalex",
                 "rest",

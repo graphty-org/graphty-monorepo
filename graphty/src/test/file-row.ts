@@ -6,7 +6,7 @@
  */
 import { assert } from "vitest";
 
-import { dragFileOver, dropFileOn } from "./real-pointer";
+import { dragFileOver, dropFileOn, moveFileOver } from "./real-pointer";
 import { waitFor } from "./test-utils";
 
 /**
@@ -30,8 +30,14 @@ export async function dropOnFileRow(field: HTMLInputElement, file: string): Prom
         assert.strictEqual(hit, field, "the field is what is drawn at its middle");
     });
     await dragFileOver(field, file);
-    const cue = await waitFor(() => {
+    // The popover around a row that just appeared can still be placed again after that (it grew),
+    // moving the field out from under the file (#11086: 18 px up, so the drag left the field for
+    // the row below). A reader follows the field; so does the drag, to where it is drawn now.
+    const cue = await waitFor(async () => {
         const found = row?.querySelector<HTMLElement>(".cm-file-drop-cue");
+        if (found === null || found === undefined) {
+            await moveFileOver(field, file);
+        }
         assert.isNotNull(found, "a file held over the row shows what a drop does");
         return found;
     });

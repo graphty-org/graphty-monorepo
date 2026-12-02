@@ -19,7 +19,8 @@
  *   leaves its pop-over open and uncovered (owner, 2026-11-24; and at 768 x 1024, an iPad held upright);
  * - the link dialog is at most 6 components tall, with no Advanced of its own;
  * - on every line, the minus is the right-most button;
- * - the link or settings button sits on its control's line, right after the control;
+ * - the link or settings button sits on its control's line, right after the control; over the right edge of a line
+ *   whose control is one drop-down or one text or number field, as Figma draws it (owner, 2026-11-28);
  * - the link and settings buttons are hidden at rest, shown on hover;
  * - no input is empty: no blank number or text field, no segment line with nothing picked, and a default shows in the
  *   normal text, never in a placeholder's italics;
@@ -135,7 +136,10 @@ const COMPONENT_OWN: readonly string[] = ["Color format"];
 /** Rows and pop-overs with a line whose minus is not its right-most button. */
 const KNOWN_MINUS_NOT_LAST: readonly string[] = [];
 
-/** Rows and pop-overs with a link or settings button not on its control's line, right after it. */
+/**
+ * Rows and pop-overs with a link or settings button not on its control's line, right after it (over the right edge
+ * of a lone drop-down or text or number field).
+ */
 const KNOWN_SLOT_NOT_AFTER_CONTROL: readonly string[] = [];
 
 /** Rows and pop-overs with a link or settings button shown with the pointer elsewhere and no focus in its line. */
@@ -446,8 +450,14 @@ function minusNotLast(lines: readonly HTMLElement[]): string[] {
     });
 }
 
+/** A control Figma draws its buttons over on hover: one drop-down, or one text or number field (design.md). */
+const OVERLAID =
+    ":scope > :only-child:is(.mantine-Select-root, .ws-value-listbox, .mantine-TextInput-root, .mantine-NumberInput-root)";
+
 /**
- * Lines whose link or settings button is not on its control's line, right after the control.
+ * Lines whose link or settings button is not on its control's line, right after the control; over the control's right
+ * edge for a lone drop-down or text or number field (owner, 2026-11-28: "when figma does on-hover for drop-downs or
+ * text-entry fields, it shows the buttons over the drop-down").
  * @param lines - the lines.
  * @returns their names.
  */
@@ -466,6 +476,10 @@ function slotNotAfterControl(lines: readonly HTMLElement[]): string[] {
             const b = each.getBoundingClientRect();
             return !slot.contains(each) && b.left >= c.right - 1 && b.right <= s.left + 1;
         });
+        if (control.querySelector(OVERLAID) !== null) {
+            const over = sameLine && s.left >= c.left && s.right <= c.right + 1;
+            return over ? [] : [`${nameOf(line)} (not over its field)`];
+        }
         return sameLine && s.left >= c.right - 1 && between.length === 0 ? [] : [nameOf(line)];
     });
 }

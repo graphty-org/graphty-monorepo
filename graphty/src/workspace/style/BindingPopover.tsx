@@ -1191,8 +1191,11 @@ function Ramp({
     // v2: Scale and Clamp outliers are on lines of their own (RampScale, ClampLine).
     const v2 = stylePanelV2On(session);
     const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
-    const shownPalette = session.styles.legendOf(layerId).find((block) => block.channel === descriptor.channel)
-        ?.palette?.name;
+    const block = session.styles.legendOf(layerId).find((each) => each.channel === descriptor.channel);
+    const shownPalette = block?.palette?.name;
+    // A size's ramp is drawn as a wedge between the two sizes it paints.
+    const sizes: [number, number] | undefined =
+        isColor || block?.range === undefined ? undefined : [block.range.min, block.range.max];
     const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
     const stepped = preview.steps.length > 0;
     // v2: One color per value is a choice of the Scale (RampScale), not a line of its own.
@@ -1212,67 +1215,74 @@ function Ramp({
         return to === undefined ? `${valueWords(from)} and above` : `${valueWords(from)} to ${valueWords(to)}`;
     };
 
+    const editor = (
+        <RampEditor
+            label={`${channelWord(descriptor.channel)} by ${source}`}
+            bins={preview.bins.map((bin) => ({
+                from: bin.from ?? 0,
+                to: bin.to ?? 0,
+                count: bin.count,
+                paint: isColor ? cssOf(bin.paints) : undefined,
+                label: `${valueWords(bin.from)} to ${valueWords(bin.to)}: ${String(bin.count)}`,
+            }))}
+            domain={[domain[0], domain[1]]}
+            onDomainChange={(next) => {
+                // A domain and a clamp both set the extent; the element takes one.
+                patch({ domain: next, clamp: undefined });
+            }}
+            midpoint={diverging ? (binding.midpoint ?? (domain[0] + domain[1]) / 2) : undefined}
+            onMidpointChange={(midpoint) => {
+                patch({ midpoint });
+            }}
+            clamp={
+                binding.clamp === undefined
+                    ? undefined
+                    : { low: domain[0], high: domain[1], below: preview.below, above: preview.above }
+            }
+            steps={[...preview.steps]}
+            step={wholeNumbers(session, binding.by) ? 1 : undefined}
+            // The handle's name is the editor's own ("Ramp start"); its value is said in the data's terms.
+            describe={(_handle: RampEditorHandle, value) => `${source} ${valueWords(value)}`}
+            labels={{ from: "Values from", to: "Values to" }}
+            // v2: the range's boxes (and a diverging ramp's midpoint) on one line under the handles, no captions.
+            compactRange={v2}
+            sizes={sizes}
+            scale={binding.scale}
+            defaultScale={preview.scale}
+            // Inside a binding every field shows what it paints now, a default included.
+            scales={v2 ? undefined : scales}
+            onScaleChange={(next) => {
+                patch({ scale: next, palette: binding.palette });
+            }}
+            {...(isColor
+                ? {
+                      palette: binding.palette,
+                      defaultPalette: preview.palette ?? shownPalette ?? palettes[0]?.id,
+                      palettes: palettes.map((p) => ({
+                          value: p.id,
+                          label: paletteWord(p.id),
+                          stops: [...p.colors],
+                      })),
+                      onPaletteChange: (palette: string | undefined) => {
+                          patch({ palette });
+                      },
+                      reverse: binding.reverse === true,
+                      onReverseChange: (reverse: boolean) => {
+                          patch({ reverse: reverse || undefined });
+                      },
+                      noValue: { count: preview.noValue, paint: cssOf(preview.noValuePaints) ?? null },
+                      onNoValueChange: (paint: boolean) => {
+                          const start = cssOf(startingValue(descriptor, session)) ?? "#999999";
+                          patch({ missing: paint ? { value: start } : "skip" });
+                      },
+                  }
+                : {})}
+        />
+    );
+
     return (
         <Stack gap={8}>
-            <RampEditor
-                label={`${channelWord(descriptor.channel)} by ${source}`}
-                bins={preview.bins.map((bin) => ({
-                    from: bin.from ?? 0,
-                    to: bin.to ?? 0,
-                    count: bin.count,
-                    paint: isColor ? cssOf(bin.paints) : undefined,
-                    label: `${valueWords(bin.from)} to ${valueWords(bin.to)}: ${String(bin.count)}`,
-                }))}
-                domain={[domain[0], domain[1]]}
-                onDomainChange={(next) => {
-                    // A domain and a clamp both set the extent; the element takes one.
-                    patch({ domain: next, clamp: undefined });
-                }}
-                midpoint={diverging ? (binding.midpoint ?? (domain[0] + domain[1]) / 2) : undefined}
-                onMidpointChange={(midpoint) => {
-                    patch({ midpoint });
-                }}
-                clamp={
-                    binding.clamp === undefined
-                        ? undefined
-                        : { low: domain[0], high: domain[1], below: preview.below, above: preview.above }
-                }
-                steps={[...preview.steps]}
-                step={wholeNumbers(session, binding.by) ? 1 : undefined}
-                // The handle's name is the editor's own ("Ramp start"); its value is said in the data's terms.
-                describe={(_handle: RampEditorHandle, value) => `${source} ${valueWords(value)}`}
-                labels={{ from: "Values from", to: "Values to" }}
-                scale={binding.scale}
-                defaultScale={preview.scale}
-                // Inside a binding every field shows what it paints now, a default included.
-                scales={v2 ? undefined : scales}
-                onScaleChange={(next) => {
-                    patch({ scale: next, palette: binding.palette });
-                }}
-                {...(isColor
-                    ? {
-                          palette: binding.palette,
-                          defaultPalette: preview.palette ?? shownPalette ?? palettes[0]?.id,
-                          palettes: palettes.map((p) => ({
-                              value: p.id,
-                              label: paletteWord(p.id),
-                              stops: [...p.colors],
-                          })),
-                          onPaletteChange: (palette: string | undefined) => {
-                              patch({ palette });
-                          },
-                          reverse: binding.reverse === true,
-                          onReverseChange: (reverse: boolean) => {
-                              patch({ reverse: reverse || undefined });
-                          },
-                          noValue: { count: preview.noValue, paint: cssOf(preview.noValuePaints) ?? null },
-                          onNoValueChange: (paint: boolean) => {
-                              const start = cssOf(startingValue(descriptor, session)) ?? "#999999";
-                              patch({ missing: paint ? { value: start } : "skip" });
-                          },
-                      }
-                    : {})}
-            />
+            {editor}
             {/* v2: Fit to the data and Steps are on the Clamp outliers and Scale lines (ClampLine, RampScale). */}
             {!v2 && binding.domain !== undefined && binding.domain !== "auto" ? <FitToData patch={patch} /> : null}
             {v2 ? null : <Clamp binding={binding} patch={patch} />}

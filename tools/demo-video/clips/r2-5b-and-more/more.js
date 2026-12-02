@@ -16,7 +16,7 @@ export const REST = { x: 1460, y: 900, width: 100, height: 60 };
  * @param page - the Playwright page
  * @returns its locator
  */
-export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout" });
+export const layoutPanel = (page) => page.getByRole("dialog", { name: "Layout", exact: true });
 
 /**
  * Esc until the Layout popover is gone (a form steps back to the list first).
@@ -49,15 +49,19 @@ export async function openLayoutForm(page, row) {
  * @param seconds - how long it takes
  */
 export async function setTransition(page, row, name, seconds) {
-    await openLayoutForm(page, row);
-    const panel = layoutPanel(page);
+    // Transition is a graph setting in the Layout list's "..." (Layout settings), not in each form
+    // (the recording build since 2026-12-01); `row` is kept for the callers but no longer needed.
+    await page.getByRole("button", { name: "Layout", exact: true }).click();
+    await layoutPanel(page).waitFor();
+    await page.getByRole("button", { name: "Layout settings", exact: true }).click();
+    const panel = page.getByTestId("layout-settings");
     await panel.getByRole("combobox", { name: "Transition" }).click();
     await page.getByRole("option", { name, exact: true }).click();
     const field = panel
         .getByRole("textbox", { name: "Seconds" })
         .or(panel.getByRole("spinbutton", { name: "Seconds" }));
-    await field.fill(String(seconds));
-    await field.press("Tab");
+    await field.first().fill(String(seconds));
+    await field.first().press("Tab");
     await closeLayout(page);
 }
 

@@ -10,7 +10,7 @@ export const FILES_CLIP = { chapter: 6 };
 /** The folder window the Gephi file is dragged out of (only the dragged file has to exist). */
 export const EXPORTS = {
     folder: "Exports",
-    files: ["alzheimer-network.gexf", "alzheimer-network.graphml", "alzheimer-network.dot", "transfers.csv"],
+    files: ["alzheimer-network.gexf", "alzheimer-network.graphml", "alzheimer-network.dot", "alzheimer-network.json"],
 };
 
 /** The bank's spreadsheets, in the folder the drawn Open dialog shows. */

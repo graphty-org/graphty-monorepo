@@ -19,7 +19,8 @@
                     "clip": "growth-world",
                     "bleed": true,
                     "zoom": false,
-                    "caption": "",
+                    "caption": "Explore, analyze and present network data",
+                    "labelSpan": [2, 6],
                     "at": ["open", 7],
                     "to": ["seam", 0],
                     "ramp": [
@@ -70,6 +71,8 @@
                     },
                     "zoom": false,
                     "lines": ["See what your connected data is hiding"],
+                    "laterLines": ["Free, open-source graph visualization"],
+                    "laterSec": 0.6,
                     "hold": 2.133,
                     "veil": 0.3,
                     "logoY": 460,

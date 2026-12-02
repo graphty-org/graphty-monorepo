@@ -1,29 +1,84 @@
-// Chapter 9, clip 2: a video tour of saved cameras. Play first, so the camera glides between the
-// views on the open canvas (the Export dialog's backdrop hides the canvas while it records), then
-// More > Export video..., Record, and "Exported les-miserables_fly-through.webm" shows. Marks: "play"
-// (the click), "glided" (the tour ends), "exported"; a cut shows play..glided and ramps to exported.
+// Present and share: a video tour of saved cameras on College football in 3D, colored by community.
+// Setup saves three views that differ a lot (the whole graph, close on one community, round to the
+// far side) and builds a tour of them. On camera: Play, so the camera flies the tour on the open
+// canvas; then More > Export video..., Record: the dialog's bar and "Stop n of 3" show the video
+// being made while the camera flies again behind it, and the file is saved (a cut shows it playing
+// after this clip, from ~/ch9/). Marks: "play" (the click), "glided" (the tour ends), "record" (the
+// Record click), "exported" (the notice).
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { OUT } from "../../lib/env.mjs";
-import { saveCamera, styled } from "./styled.js";
+import { FOOTBALL, football } from "../r6-5-hotkeys/hot.js";
+
+const insp = (page) => page.getByRole("complementary", { name: "Inspector" });
 
 // the tour's stops: [camera, fly in s, stay s]
 const STOPS = [
-    ["My view", 0, 0],
-    ["Side", 1.6, 0.2],
-    ["Isometric", 1.6, 0.3],
+    ["Whole graph", 0, 0.4],
+    ["One community", 2.4, 0.6],
+    ["Far side", 2.6, 0.6],
 ];
+
+/**
+ * Views, Save camera, renamed, its card folded (setup only).
+ * @param page - the Playwright page
+ * @param name - the camera's name
+ */
+async function saveCamera(page, name) {
+    await page.getByRole("button", { name: "Save camera" }).click();
+    const rename = page.getByRole("textbox", { name: /^Rename Camera \d+$/ });
+    await rename.fill(name);
+    await rename.press("Enter");
+    await page.getByRole("button", { name: `Collapse ${name}` }).click();
+    await page.getByRole("button", { name: `More for ${name}` }).waitFor();
+}
+
+/**
+ * The Views place open (setup only); its button toggles, so it is clicked only when closed.
+ * @param page - the Playwright page
+ */
+async function openViews(page) {
+    const save = page.getByRole("button", { name: "Save camera" });
+    if (!(await save.isVisible())) await page.getByRole("button", { name: "Views", exact: true }).click();
+    await save.waitFor();
+}
 
 export default {
     id: "fly-through",
     chapter: 9,
-    caption: "Record a fly-through video",
-    dataset: "Les Miserables",
+    caption: "Fly camera tours, export video",
+    dataset: FOOTBALL,
     async setup(h) {
         const { page } = h;
-        await styled(h);
-        await saveCamera(page, "My view");
+        await h.app.mode("3D");
+        await football(h); // Louvain colors, legend off, Fit
+        await openViews(page);
+        await saveCamera(page, STOPS[0][0]);
+        // close on one community: its Values row selects it, Frame selection (F), selection cleared
+        await page.getByRole("button", { name: "Graph", exact: true }).click(); // the Style layers again
+        await page.getByRole("treeitem", { name: /^Louvain/ }).first().click();
+        await insp(page).getByRole("tab", { name: "Values" }).click();
+        await insp(page).getByText(/^Group \d+$/).first().click();
+        await page.getByRole("heading", { name: /nodes?, \d+ edges? selected$/ }).waitFor();
+        await page.mouse.click(700, 20); // keys to the app
+        await page.keyboard.press("f");
+        await h.app.settled();
+        await page.keyboard.press("Escape");
+        await page.getByRole("treeitem", { name: /^Selected, .*\b0 nodes, 0 edges/ }).waitFor();
+        await h.app.settled();
+        await openViews(page);
+        await saveCamera(page, STOPS[1][0]);
+        // round to the far side: back to the whole graph, then a long drag on the empty canvas turns it
+        await page.getByRole("button", { name: `Go to ${STOPS[0][0]}` }).click();
+        await h.app.settled();
+        await page.mouse.move(380, 260);
+        await page.mouse.down();
+        await page.mouse.move(1180, 330, { steps: 40 });
+        await page.mouse.up();
+        await h.app.settled();
+        await saveCamera(page, STOPS[2][0]);
+        // the tour
         await page.getByRole("button", { name: "New tour" }).click();
         await page.getByRole("textbox", { name: "Rename Tour 1" }).fill("Fly-through");
         await page.keyboard.press("Enter");
@@ -36,7 +91,7 @@ export default {
             await stop.getByRole("spinbutton", { name: "Stay" }).press("Tab");
         }
         await page.getByRole("button", { name: "Collapse Fly-through" }).click();
-        await page.getByRole("button", { name: "Go to My view" }).click();
+        await page.getByRole("button", { name: `Go to ${STOPS[0][0]}` }).click();
         await h.app.settled();
         // keep the video the app makes, so a cut can show it after this clip
         mkdirSync(join(OUT, "ch9"), { recursive: true });
@@ -45,7 +100,7 @@ export default {
     },
     async run(h) {
         const { page } = h;
-        // the tour plays on screen: the camera glides My view > Side > Isometric
+        // the tour plays on screen: the camera flies whole graph > one community > far side
         await h.click(page.getByRole("button", { name: "Play Fly-through" }));
         h.mark("play");
         await h.move({ x: 1460, y: 900, width: 120, height: 60 }); // hand off the canvas's middle
@@ -56,7 +111,8 @@ export default {
         await h.click(page.getByRole("menuitem", { name: "Export video..." }));
         const dialog = page.getByRole("dialog", { name: "Export video" });
         await h.click(dialog.getByRole("button", { name: "Record", exact: true }));
-        // the hand waits by the bar while the camera flies; the toast says the file is made
+        h.mark("record");
+        // the hand waits by the bar while the camera flies; the notice says the file is made
         await h.waitFor(
             page
                 .getByRole("status")

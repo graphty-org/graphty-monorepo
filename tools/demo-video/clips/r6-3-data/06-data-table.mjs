@@ -1,11 +1,11 @@
-// Chapter 8, Data management: the Les Miserables network; the hand opens the Table (every node a row),
-// switches to Edges (every edge a row) and clicks shared_chapters, which sorts the edges by it.
+// Chapter 8, Data management: the Les Miserables network; the hand opens the Table (every node a row)
+// and clicks Myriel's row: the node is selected and lit on the canvas above the table.
 import { flat, REST } from "./data.js";
 
 export default {
     id: "data-table",
     chapter: 8,
-    caption: "Check the numbers behind every edge",
+    caption: "Browse every node and edge",
     dataset: "Les Miserables",
     async setup(h) {
         await flat(h);
@@ -15,15 +15,15 @@ export default {
     async run(h) {
         const { page } = h;
         await h.click("Table");
-        await h.waitFor(page.getByRole("grid", { name: "Nodes" }));
-        await h.pause(500);
-        await h.click(page.getByRole("tab", { name: /^Edges/ }).first());
-        const grid = page.getByRole("grid", { name: "Edges" });
+        const grid = page.getByRole("grid", { name: "Nodes" });
         await h.waitFor(grid);
-        await h.click(grid.getByRole("button", { name: "number shared_chapters", exact: true }));
-        await h.waitFor(grid.getByRole("button", { name: /^shared_chapters, sorted/ }));
-        await h.move(REST); // off the header, so its tooltip does not cover the top row
-        h.mark("sorted");
+        h.mark("table");
+        await h.pause(500);
+        await h.click(grid.getByText("Myriel", { exact: true }).last());
+        await h.waitFor(page.getByRole("treeitem", { name: /^Selected, .*\b1 node\b/ }));
+        h.mark("selected");
+        await h.move(REST);
+        await h.app.settled();
     },
-    holdMs: 2000,
+    holdMs: 2200,
 };

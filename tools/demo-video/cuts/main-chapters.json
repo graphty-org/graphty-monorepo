@@ -1,399 +1,382 @@
 {
     "name": "main-chapters",
     "title": "Main video: chapters (no intro)",
-    "note": "The 11 chapters of the main demo video, silent; the intro is joined in front separately.",
+    "note": "The 11 chapters of the main demo video under a music bed; the intro is joined in front separately.",
     "crossfadeMs": 400,
-    "music": null,
+    "music": { "file": "~/r9/music/bed.wav" },
     "sections": [
         {
             "marker": "The basics",
             "name": {
                 "number": 1,
                 "title": "The basics",
-                "subtitle": "Open a network, explore it, save it"
+                "subtitle": "Load, explore, analyze, save"
             },
             "items": [
                 {
                     "clip": "basics-open-sample",
-                    "at": ["opened", 0.1],
-                    "seconds": 4
-                },
-                {
-                    "clip": "basics-circle",
-                    "at": ["applied", -0.3],
-                    "seconds": 3.3
+                    "caption": "Open your network",
+                    "drop": [2.0, 2.36],
+                    "from": 0.9,
+                    "seconds": 4.2
                 },
                 {
                     "clip": "basics-neighbors",
-                    "at": ["clicked", -0.4],
-                    "seconds": 3.3,
-                    "dropMarks": ["clicked", 0.6, "neighbors lit", -1]
+                    "caption": "Explore connections",
+                    "ramp": [
+                        [["clicked", -0.7], 1],
+                        [["clicked", 0.4], 2.5],
+                        [["clicked", 1.9], 1]
+                    ],
+                    "to": ["neighbors lit", 0.8]
                 },
                 {
                     "clip": "basics-communities",
-                    "at": ["communities colored", -3],
-                    "seconds": 3.6
+                    "caption": "Run algorithms",
+                    "ramp": [
+                        [["picked", -0.3], 1.5],
+                        [["picked", 1.6], 1]
+                    ],
+                    "to": ["communities colored", 0.6]
                 },
                 {
-                    "clip": "basics-bigger",
-                    "at": ["bigger", -2],
-                    "seconds": 3.2
+                    "clip": "basics-circle",
+                    "caption": "Set layouts",
+                    "at": ["applied", -0.6],
+                    "seconds": 3.5
                 },
                 {
                     "clip": "basics-lift-3d",
-                    "at": ["3D", -0.5],
-                    "seconds": 3.5,
-                    "dropMarks": ["3D", 0.6, "lifted", 0.6]
+                    "caption": "Switch between 2D and 3D",
+                    "ramp": [
+                        [["3D", -1], 1],
+                        [["3D", 0.6], 2.5]
+                    ],
+                    "to": ["turned", 0.6]
                 },
                 {
                     "clip": "basics-save",
+                    "caption": "Save and reopen projects",
                     "at": ["saved", -1.9],
-                    "seconds": 3
-                },
-                {
-                    "clip": "basics-reopen",
-                    "at": ["opened", -0.8],
-                    "seconds": 3.2
-                }
-            ]
-        },
-        {
-            "marker": "Style by your data",
-            "name": {
-                "number": 2,
-                "title": "Style by your data",
-                "subtitle": "Let color, size and shape show meaning"
-            },
-            "items": [
-                {
-                    "clip": "styles-labels",
-                    "at": ["labels", -1.4],
-                    "seconds": 3
-                },
-                {
-                    "clip": "styles-color",
-                    "at": ["gradient", -1.2],
-                    "seconds": 3.8,
-                    "dropMarks": ["gradient", 0.9, "palette", -1.2]
-                },
-                {
-                    "clip": "styles-shapes-2d",
-                    "at": ["hexagons", -1.3],
-                    "seconds": 4.2,
-                    "dropMarks": ["hexagons", 0.8, "stars", -1.4]
-                },
-                {
-                    "clip": "styles-shapes-3d",
-                    "at": ["spheres", -1.2],
-                    "seconds": 4,
-                    "dropMarks": ["spheres", 0.8, "knots", -1.4]
-                },
-                {
-                    "clip": "labels",
-                    "at": ["widths", -1.8],
-                    "seconds": 3
-                },
-                {
-                    "clip": "styles-edge-labels",
-                    "at": ["values", -1.6],
-                    "seconds": 3
-                },
-                {
-                    "clip": "shape-around-groups",
-                    "at": ["communities outlined", -1.2],
-                    "seconds": 2.5
-                },
-                {
-                    "clip": "legend-and-why",
-                    "at": ["why shown", -1.5],
-                    "seconds": 3
-                },
-                {
-                    "clip": "rule-under-10k",
-                    "at": ["transfers highlighted", -1.6],
-                    "seconds": 3
-                },
-                {
-                    "clip": "bulk-style",
-                    "at": ["16 restyled", -1.6],
-                    "seconds": 3
-                }
-            ]
-        },
-        {
-            "marker": "Arrange your network",
-            "name": {
-                "number": 3,
-                "title": "Arrange your network",
-                "subtitle": "Layouts that reveal groups and structure"
-            },
-            "items": [
-                {
-                    "clip": "data-tree",
-                    "at": ["applied", -0.4],
-                    "seconds": 3.2
-                },
-                {
-                    "clip": "data-two-columns",
-                    "at": ["applied", -0.4],
-                    "seconds": 3
-                },
-                {
-                    "clip": "steps-from-one",
-                    "at": ["applied", -0.5],
-                    "seconds": 3
-                },
-                {
-                    "clip": "intro-morph",
-                    "at": ["circle", -0.5],
-                    "seconds": 3
-                },
-                {
-                    "clip": "drag-to-pin",
-                    "at": ["dropped", -1.6],
-                    "seconds": 2.5
-                },
-                {
-                    "clip": "fly-to-group",
-                    "seconds": 3,
-                    "from": 2.1
-                }
-            ]
-        },
-        {
-            "marker": "Analyze",
-            "name": {
-                "number": 4,
-                "title": "Analyze",
-                "subtitle": "Find key nodes, groups and paths"
-            },
-            "items": [
-                {
-                    "clip": "data-algorithms-menu",
-                    "at": ["centrality", -0.4],
-                    "seconds": 3,
-                    "speed": 2
-                },
-                {
-                    "clip": "size-by-importance",
-                    "at": ["sized", -1.5],
-                    "seconds": 3
-                },
-                {
-                    "clip": "shortest-path",
-                    "at": ["path drawn", -1.6],
-                    "seconds": 3.5
-                }
-            ]
-        },
-        {
-            "marker": "Present and share",
-            "name": {
-                "number": 5,
-                "title": "Present and share",
-                "subtitle": "Show others what you found"
-            },
-            "items": [
-                {
-                    "clip": "picture",
-                    "at": ["copied", -1.5],
-                    "seconds": 2.5,
-                    "zoomAfter": "dialog"
-                },
-                {
-                    "clip": "fly-through",
-                    "ramp": [
-                        [["play", -0.3], 1.5],
-                        [["glided", -0.4], 8],
-                        [["exported", -0.2], 1]
-                    ],
-                    "to": ["exported", 1.2]
-                },
-                {
-                    "clip": "path-moves",
-                    "at": ["comets", -1],
-                    "seconds": 2.5
-                },
-                {
-                    "clip": "advanced-notes",
-                    "at": ["pinned", -1.8],
-                    "seconds": 3
-                },
-                {
-                    "clip": "send-project",
-                    "at": ["case open", -1.8],
-                    "seconds": 3
-                }
-            ]
-        },
-        {
-            "marker": "Big graphs",
-            "name": {
-                "number": 6,
-                "title": "Big graphs",
-                "subtitle": "Thousands of nodes, still readable"
-            },
-            "items": [
-                {
-                    "clip": "bioplex-open",
-                    "at": ["counts shown", -1.8],
                     "seconds": 3.5
                 },
                 {
-                    "clip": "fifty-thousand",
-                    "caption": "No big network? Generate 50,000 nodes",
-                    "seconds": 3
-                },
-                {
-                    "clip": "fade-long-edges",
-                    "at": ["faded", -1.5],
-                    "seconds": 3
+                    "clip": "hotkeys-shortcuts",
+                    "caption": "Keyboard shortcuts for everything",
+                    "at": ["dialog", -0.9],
+                    "seconds": 3.5,
+                    "zoomTo": [{ "t": 0 }, { "t": 1.2, "x": 480, "y": 205, "w": 1150 }]
                 }
             ]
         },
         {
             "marker": "Your data",
             "name": {
-                "number": 7,
+                "number": 2,
                 "title": "Your data",
-                "subtitle": "Open, clean, filter and export"
+                "subtitle": "Load, filter, explore and export"
             },
             "items": [
                 {
                     "clip": "spreadsheet",
-                    "at": ["drawn", -1.5],
-                    "seconds": 3.5
+                    "caption": "Load spreadsheets as networks",
+                    "dropMarks": ["drawn", -0.62, "full", 0.04],
+                    "ramp": [
+                        [1.6, 1],
+                        [3.5, 1.5],
+                        [["settled", -2.6], 1]
+                    ],
+                    "to": ["settled", 0.3]
                 },
                 {
                     "clip": "drop-gephi",
-                    "at": ["saved positions", -2.5],
-                    "seconds": 3.5,
-                    "dropMarks": ["opened", -0.3, "saved positions", -0.8]
+                    "caption": "Open GraphML, GEXF, CSV and more",
+                    "at": ["opened", 0.05],
+                    "dropMarks": ["opened", 0.9, "saved positions", -2.6],
+                    "to": ["saved positions", 1.5]
                 },
                 {
                     "clip": "data-graph-query",
-                    "at": ["load", -1],
-                    "seconds": 3.5,
-                    "dropMarks": ["load", 0.4, "drawn", -0.6]
+                    "caption": "Load data from graph databases",
+                    "at": ["load", -2.2],
+                    "dropMarks": ["load", 0.4, "drawn", -2.7],
+                    "seconds": 6,
+                    "zoomTo": [
+                        { "t": 0, "x": 240, "y": 150, "w": 960 },
+                        { "t": 1.6, "x": 240, "y": 150, "w": 960 },
+                        { "t": 2.4 }
+                    ]
                 },
                 {
                     "clip": "data-expand-node",
-                    "at": ["expanded", -3],
-                    "seconds": 3.5
+                    "caption": "Pull in a node's neighbors on demand",
+                    "zoom": false,
+                    "ramp": [
+                        [1.0, 1.8],
+                        [["expand", -0.1], 1],
+                        [["expanded", 0.2], 1.8],
+                        [["expand 2", -0.1], 1]
+                    ],
+                    "to": ["arrived 2", 2.5]
                 },
                 {
                     "clip": "data-table",
-                    "at": ["sorted", -1.6],
-                    "seconds": 3
-                },
-                {
-                    "clip": "data-inspector",
-                    "at": ["node", -1.5],
-                    "seconds": 2.6
-                },
-                {
-                    "clip": "data-clean-up",
-                    "at": ["fixed", -3],
-                    "seconds": 3.2
+                    "caption": "Browse every node and edge",
+                    "at": ["table", -1.4],
+                    "to": ["selected", 2.0],
+                    "zoomTo": [{ "t": 0 }, { "t": 1.6 }, { "t": 2.4, "x": 296, "y": 40, "w": 1384 }]
                 },
                 {
                     "clip": "data-filter",
-                    "at": ["filtered", -2],
-                    "seconds": 3.2
-                },
-                {
-                    "clip": "combine-data",
-                    "caption": "Join a second file to your nodes",
-                    "seconds": 3.5
+                    "caption": "Filter nodes and edges by value",
+                    "dropMarks": ["filtered", 0.1, "settled", -0.4],
+                    "ramp": [
+                        [1.2, 1],
+                        [["editor", -0.3], 1.8],
+                        [["matches", -0.6], 1]
+                    ],
+                    "to": ["settled", 1.8]
                 },
                 {
                     "clip": "back-to-gephi",
-                    "at": ["exported", -1.5],
-                    "seconds": 2.5,
+                    "caption": "Export to other tools",
+                    "at": ["dialog", -1.6],
+                    "ramp": [
+                        [["dialog", -1.6], 1.4],
+                        [["exported", -1.0], 1]
+                    ],
+                    "to": ["exported", 1.6],
                     "zoomAfter": "dialog"
+                }
+            ]
+        },
+        {
+            "marker": "Analyze",
+            "name": {
+                "number": 3,
+                "title": "Analyze",
+                "subtitle": "Rank, group and trace paths"
+            },
+            "items": [
+                {
+                    "clip": "data-algorithms-menu",
+                    "caption": "Rank nodes, find groups, trace paths",
+                    "ramp": [
+                        [0.5, 1],
+                        [["centrality", 0.8], 1.6],
+                        [["paths", -0.6], 1]
+                    ],
+                    "to": ["paths", 1.4],
+                    "zoomTo": [{ "t": 0 }, { "t": 1.8 }, { "t": 2.8, "x": 380, "y": 480, "w": 960 }]
+                },
+                {
+                    "clip": "shortest-path",
+                    "at": ["path drawn", -3],
+                    "seconds": 7
+                },
+                {
+                    "clip": "fly-to-group",
+                    "caption": "Focus on one community",
+                    "from": 2.1,
+                    "seconds": 3.5
+                }
+            ]
+        },
+        {
+            "marker": "Set layouts",
+            "name": {
+                "number": 4,
+                "title": "Set layouts",
+                "subtitle": "Trees, rings, columns and more",
+                "bigSeconds": 1.3
+            },
+            "items": [
+                {
+                    "clip": "data-tree",
+                    "caption": "Draw hierarchies as trees",
+                    "at": ["applied", -1.3],
+                    "seconds": 4.8
+                },
+                {
+                    "clip": "data-two-columns",
+                    "caption": "Split two kinds of nodes into columns",
+                    "at": ["applied", -0.4],
+                    "seconds": 3
+                },
+                {
+                    "clip": "steps-from-one",
+                    "caption": "Rings around any node",
+                    "at": ["applied", -0.5],
+                    "seconds": 3
+                },
+                {
+                    "clip": "drag-to-pin",
+                    "caption": "Drag nodes to arrange by hand",
+                    "at": ["dropped", -1.6],
+                    "seconds": 2.5
+                }
+            ]
+        },
+        {
+            "marker": "Style by your data",
+            "name": {
+                "number": 5,
+                "title": "Style by your data",
+                "subtitle": "Color, size, labels and shapes",
+                "bigSeconds": 1.5
+            },
+            "items": [
+                {
+                    "clip": "styles-color",
+                    "caption": "Color nodes",
+                    "at": ["gradient", -2.0],
+                    "seconds": 4.6,
+                    "dropMarks": ["gradient", 0.9, "palette", -1.2]
+                },
+                {
+                    "clip": "size-by-importance",
+                    "caption": "Set size based on algorithm results",
+                    "ramp": [
+                        [4.9, 2],
+                        [["ranked", -0.2], 1.5],
+                        [["sized", -0.4], 1]
+                    ],
+                    "to": ["sized", 2.0]
+                },
+                {
+                    "clip": "styles-labels",
+                    "caption": "Add labels to nodes and edges",
+                    "at": ["labels", -1.4],
+                    "seconds": 3
+                },
+                {
+                    "clip": "styles-edge-labels",
+                    "caption": "Add labels to nodes and edges",
+                    "at": ["values", -2.2],
+                    "seconds": 4.5,
+                    "zoomTo": [{ "t": 0 }, { "t": 1.5 }, { "t": 2.6, "x": 800, "y": 400, "w": 1100 }]
+                },
+                {
+                    "clip": "styles-shapes-2d",
+                    "caption": "Change node shapes",
+                    "at": ["hexagons", -1.3],
+                    "seconds": 4.2,
+                    "dropMarks": ["hexagons", 0.8, "stars", -1.4]
+                },
+                {
+                    "clip": "styles-edge-width",
+                    "caption": "Set edge width by value",
+                    "at": ["widths", -1.6],
+                    "seconds": 4.1
+                },
+                {
+                    "clip": "shape-around-groups",
+                    "caption": "Outline groups of nodes",
+                    "at": ["communities outlined", -1.2],
+                    "seconds": 3
                 }
             ]
         },
         {
             "marker": "Advanced styling",
             "name": {
-                "number": 8,
+                "number": 6,
                 "title": "Advanced styling",
-                "subtitle": "Make it stand out for a talk"
+                "subtitle": "Shaders, 3D models, lighting",
+                "bigSeconds": 1.6
             },
             "items": [
                 {
-                    "clip": "models-and-pictures",
-                    "at": ["figures", -0.8],
-                    "seconds": 2.5
-                },
-                {
-                    "clip": "advanced-own-model",
-                    "at": ["ducks", -2],
-                    "seconds": 3.5
-                },
-                {
                     "clip": "advanced-shader-gallery",
+                    "caption": "Use custom shaders for nodes and edges",
                     "at": ["holograms", -2.4],
                     "seconds": 3.2
                 },
                 {
                     "clip": "advanced-shader-layer",
-                    "at": ["comets", -2.2],
-                    "seconds": 3
+                    "caption": "Use custom shaders for nodes and edges",
+                    "at": ["comets", -2.4],
+                    "seconds": 4.5
+                },
+                {
+                    "clip": "advanced-own-model",
+                    "caption": "Use 3D models as nodes",
+                    "ramp": [
+                        [["ducks", -0.6], 1],
+                        [["ducks", 1.2], 1.5]
+                    ],
+                    "to": ["close", 0.8]
                 },
                 {
                     "clip": "advanced-background-light",
+                    "caption": "Add backgrounds and lighting",
                     "at": ["studio", -2],
                     "seconds": 3
                 }
             ]
         },
         {
-            "marker": "Ask AI",
+            "marker": "Present and share",
             "name": {
-                "number": 9,
-                "title": "Ask AI",
-                "subtitle": "Change the graph by asking in words"
+                "number": 7,
+                "title": "Present and share",
+                "subtitle": "Show others what you found"
             },
             "items": [
                 {
-                    "clip": "advanced-ask",
-                    "at": ["sent", -0.8],
-                    "seconds": 5,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5],
-                    "zoomTo": [
-                        { "t": 0, "x": 0, "y": 40, "w": 960 },
-                        { "t": 3, "x": 0, "y": 40, "w": 960 },
-                        { "t": 3.8 }
-                    ]
+                    "clip": "path-moves",
+                    "at": ["comets", -2.4],
+                    "seconds": 4.9
                 },
                 {
-                    "clip": "advanced-ask-selected",
-                    "at": ["sent", -0.8],
-                    "seconds": 5.4,
-                    "dropMarks": ["sent", 0.5, "answered", -0.5],
-                    "zoomTo": [
-                        { "t": 0, "x": 0, "y": 40, "w": 960 },
-                        { "t": 2.6, "x": 0, "y": 40, "w": 960 },
-                        { "t": 3.6 }
-                    ]
-                },
-                {
-                    "clip": "advanced-say-and-point",
-                    "dropMarks": ["heard", 0.8, "path", -0.8],
+                    "clip": "fly-through",
                     "ramp": [
-                        [0.6, 2.5],
-                        [6.4, 2],
-                        [["path", -0.8], 1]
+                        [["play", 0], 1],
+                        [["glided", -0.3], 2.5],
+                        [["record", -0.5], 1],
+                        [["record", 1.8], 3]
                     ],
-                    "to": ["path", 3],
+                    "to": ["exported", -0.3],
                     "zoomTo": [
                         { "t": 0 },
-                        { "t": 2.5 },
-                        { "t": 3.3, "x": 0, "y": 40, "w": 960 },
-                        { "t": 5.3, "x": 0, "y": 40, "w": 960 },
-                        { "t": 6.1 }
+                        { "t": 8.4 },
+                        { "t": 9.2, "x": 410, "y": 250, "w": 1100 },
+                        { "t": 11.6, "x": 410, "y": 250, "w": 1100 },
+                        { "t": 12.4 }
+                    ]
+                },
+                {
+                    "video": "~/ch9/fly-through-export.mp4",
+                    "caption": "Fly camera tours, export video",
+                    "tag": "The exported video",
+                    "from": 3.3,
+                    "seconds": 2.6
+                },
+                {
+                    "clip": "picture",
+                    "at": ["copied", -3.2],
+                    "seconds": 4.5,
+                    "zoomAfter": "dialog"
+                }
+            ]
+        },
+        {
+            "marker": "Big graphs",
+            "name": {
+                "number": 8,
+                "title": "Big graphs",
+                "subtitle": "Thousands of nodes, still readable"
+            },
+            "items": [
+                {
+                    "clip": "bioplex-open",
+                    "caption": "Explore networks with thousands of nodes",
+                    "at": ["counts shown", -0.6],
+                    "to": ["zoomed", 1.8],
+                    "zoomTo": [
+                        { "t": 0, "x": 1100, "y": 40, "w": 820 },
+                        { "t": 1.8, "x": 1100, "y": 40, "w": 820 },
+                        { "t": 2.8 }
                     ]
                 }
             ]
@@ -401,20 +384,16 @@
         {
             "marker": "Maps and globes",
             "name": {
-                "number": 10,
+                "number": 9,
                 "title": "Maps and globes",
                 "subtitle": "Put nodes where they are in the world"
             },
             "items": [
                 {
-                    "clip": "assign-location",
-                    "at": ["location set", -1.5],
-                    "seconds": 2.5
-                },
-                {
                     "clip": "data-place-names",
+                    "caption": "Place nodes on maps and globes",
                     "at": ["applied", -1],
-                    "seconds": 3.5
+                    "seconds": 4.2
                 },
                 {
                     "clip": "fewest-flights",
@@ -424,12 +403,14 @@
                 },
                 {
                     "clip": "flat-map",
-                    "at": ["flat", -1],
-                    "seconds": 2.6,
-                    "caption": "One key flattens the globe"
+                    "caption": "Switch between globe and flat map",
+                    "at": ["pressed", -0.6],
+                    "to": ["tiles in", 0.2],
+                    "dropMarks": ["pressed", 1.05, "flat", -0.45]
                 },
                 {
                     "clip": "map-styles",
+                    "caption": "Switch to satellite or terrain maps",
                     "at": ["NASA Blue Marble", -1],
                     "seconds": 4,
                     "dropMarks": ["NASA Blue Marble", 1, "OpenTopoMap", -1.2]
@@ -439,69 +420,57 @@
         {
             "marker": "Over time",
             "name": {
-                "number": 11,
+                "number": 10,
                 "title": "Over time",
                 "subtitle": "See when each connection appears"
             },
             "items": [
-                { "clip": "over-time-set", "at": ["set", -1.2], "seconds": 4.2 },
                 {
                     "clip": "over-time-play",
+                    "caption": "Animate networks over time",
                     "ramp": [
-                        [["play", -0.5], 1],
-                        [["play", 0.4], 6]
+                        [["play", -1.8], 1],
+                        [["play", 0.4], 4]
                     ],
                     "to": ["end", 0.5]
-                },
-                {
-                    "clip": "over-time-grow",
-                    "ramp": [
-                        [["stepped", -7.6], 2.5],
-                        [["stepped", 0], 1]
-                    ],
-                    "to": ["stepped", 1.2]
                 }
             ]
         },
         {
-            "marker": "Keyboard and camera",
+            "marker": "Ask AI",
             "name": {
-                "number": 12,
-                "title": "Keyboard and camera",
-                "subtitle": "Move faster with keys and saved views"
+                "number": 11,
+                "title": "Ask AI",
+                "subtitle": "Change the graph by asking in words"
             },
             "items": [
                 {
-                    "clip": "hotkeys-shortcuts",
-                    "at": ["dialog", -0.9],
-                    "seconds": 2.6
+                    "clip": "advanced-ask",
+                    "caption": "Ask for changes in plain words",
+                    "at": ["sent", -1.5],
+                    "to": ["colored", 3.4],
+                    "dropMarks": ["sent", 0.5, "answered", -0.6],
+                    "zoomTo": [
+                        { "t": 0, "x": 0, "y": 520, "w": 960 },
+                        { "t": 1.8, "x": 0, "y": 520, "w": 960 },
+                        { "t": 2.6, "x": 0, "y": 40, "w": 1280 },
+                        { "t": 6.0, "x": 0, "y": 40, "w": 1280 },
+                        { "t": 7.0 }
+                    ]
                 },
                 {
-                    "clip": "hotkeys-fly",
-                    "from": 0.6,
-                    "seconds": 3,
-                    "speed": 2
-                },
-                {
-                    "clip": "hotkeys-fit-frame",
-                    "at": ["fit", -1.4],
-                    "seconds": 4
-                },
-                {
-                    "clip": "hotkeys-save-camera",
-                    "at": ["saved", -1],
-                    "seconds": 5,
-                    "dropMarks": ["saved", 0.3, "keyed", 0]
-                },
-                {
-                    "clip": "hotkeys-neighbors",
-                    "at": ["neighbors", -2],
-                    "seconds": 3
-                },
-                {
-                    "clip": "hotkeys-auto-rotate",
-                    "at": ["turning", -1.7],
-                    "seconds": 2.6
+                    "clip": "advanced-ask-selected",
+                    "caption": "Ask it to run algorithms for you",
+                    "at": ["sent", -1.5],
+                    "to": ["colored", 2.5],
+                    "dropMarks": ["sent", 0.5, "answered", -0.5],
+                    "zoomTo": [
+                        { "t": 0, "x": 0, "y": 520, "w": 960 },
+                        { "t": 1.6, "x": 0, "y": 520, "w": 960 },
+                        { "t": 2.4, "x": 0, "y": 40, "w": 1280 },
+                        { "t": 5.0, "x": 0, "y": 40, "w": 1280 },
+                        { "t": 6.0 }
+                    ]
                 }
             ]
         },
@@ -510,28 +479,20 @@
             "items": [
                 {
                     "montage": [
-                        {
-                            "clip": "basics-lift-3d"
-                        },
-                        {
-                            "clip": "intro-globe"
-                        },
-                        {
-                            "clip": "fewest-flights"
-                        },
-                        {
-                            "clip": "fade-long-edges"
-                        }
+                        { "clip": "advanced-shader-gallery" },
+                        { "clip": "shortest-path" },
+                        { "clip": "data-place-names" },
+                        { "clip": "bioplex-open" }
                     ],
                     "caption": "Your data. Your questions. Your answers.",
                     "zoom": false,
-                    "each": 1.5
+                    "each": 2.5
                 },
                 {
                     "card": "end",
                     "zoom": false,
                     "big": "graphty.app",
-                    "lines": ["Free and open source"]
+                    "lines": ["Free and open source", "Open it and drop in your data"]
                 }
             ]
         }

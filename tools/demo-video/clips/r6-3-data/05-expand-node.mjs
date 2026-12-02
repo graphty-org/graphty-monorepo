@@ -1,25 +1,52 @@
-// Chapter 8, Data management: Tom Hanks and his 12 films, read from Neo4j's public movies demo
-// database with a Cypher query in setup; the hand right-clicks The Green Mile, Expand..., Expand, and
-// its cast and director stream in from the server (13 nodes to 21). Needs the internet
+// Chapter 8, Data management: Tom Hanks and three of his films, read from Neo4j's public movies demo
+// database with a Cypher query in setup. Films are labeled by title; people (a live "born > 0" layer
+// made from the find box) are orange and labeled by name, so whoever an expansion brings in arrives
+// orange and named. On camera the hand right-clicks The Green Mile, Expand..., Expand: its cast and
+// director come in from the server; then it expands Tom Hanks the same way and the rest of his films
+// come in. (A double-click on a node, the source's Expand on double-click, zoomed the camera to the
+// node in a dry run and fetched nothing, so both expansions use the menu.) Needs the internet
 // (demo.neo4jlabs.com). The demo's read-only login is Neo4j's published one (movies / movies), typed
-// in setup into the masked Password field; no secret from .env.
+// in setup into the Connection popout; no secret from .env.
 //
-// Not Wikidata: a SPARQL Expand asks for every triple of the node, ordered, which Wikidata does not
-// answer for a country in under 20 s, and the Expand dialog's Edge types are not used in that query
-// (reported as app defects).
-//
-// After the expand the hand clicks empty canvas: the inspector's overview counts the 21 nodes, and the
-// click clears the dark focus outline the closing dialog leaves on the canvas. The left panel shows the
-// Graph place, not Data: the Data place's source still counts 13 nodes after an expand (an app
-// defect). The expand frames the grown graph to the whole canvas, under the toolbar, so the hand
-// zooms out one notch.
-import { inspector } from "../r2-5b-and-more/more.js";
-import { counted, networkForm, nodeWhere } from "./data.js";
-
-/** Empty canvas at the lower right, off the grown graph, in page coordinates. */
-const EMPTY = { x: 1480, y: 860, width: 80, height: 50 };
+// New nodes appear at their places at once (no glide from the seed: the Force row has no Transition
+// to slow), and the canvas reframes to the grown graph.
+import { labelPixels } from "../r2-2-alzheimer/alz.js";
+import { hideLegend, inspector, networkForm, nodeWhere, REST } from "./data.js";
 
 const DEMO = "movies"; // Neo4j's public demo: database, user and password are all "movies"
+const QUERY =
+    "MATCH (p:Person {name: 'Tom Hanks'})-[r:ACTED_IN]->(m:Movie) " +
+    "WHERE m.title IN ['The Green Mile', 'Apollo 13', 'Cast Away'] RETURN p, r, m";
+const PEOPLE = "born > 0";
+
+/**
+ * Everything's row once it counts n or more nodes.
+ * @param page - the Playwright page
+ * @param n - the fewest nodes
+ * @returns the row's locator
+ */
+const atLeast = (page, n) =>
+    page.getByRole("treeitem", {
+        name: new RegExp(String.raw`^Everything, .*\b(${Array.from({ length: 60 - n }, (_, i) => n + i).join("|")}) nodes\b`),
+    });
+
+/**
+ * A node label from a column on the layer the inspector shows, in sans screen pixels (setup only).
+ * @param page - the Playwright page
+ * @param column - the column ("title")
+ */
+async function labelFrom(page, column) {
+    await inspector(page).getByRole("tab", { name: "Style" }).click();
+    await inspector(page).getByRole("button", { name: "Add to node text" }).click();
+    await page.getByRole("menuitem", { name: "Label", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Label" })
+        .getByRole("option", { name: new RegExp(String.raw`^${column}\b`) })
+        .first()
+        .click();
+    await page.keyboard.press("Escape");
+    await labelPixels(page, 16, { sans: true });
+}
 
 export default {
     id: "data-expand-node",
@@ -29,35 +56,75 @@ export default {
         const { page } = h;
         const form = await networkForm(h, "Neo4j");
         await form.getByRole("textbox", { name: "Endpoint" }).fill("https://demo.neo4jlabs.com:7473/");
-        await form.getByRole("textbox", { name: "User" }).fill(DEMO);
-        await form.getByRole("textbox", { name: "Password" }).fill(DEMO);
-        await form.getByRole("textbox", { name: "Database" }).fill(DEMO);
-        await form
-            .getByRole("textbox", { name: "Query" })
-            .fill("MATCH (p:Person {name: 'Tom Hanks'})-[r]->(m) RETURN p, r, m LIMIT 25");
+        await form.getByRole("button", { name: "More settings" }).click();
+        await page.getByRole("menu").getByText("Connection", { exact: true }).click();
+        const conn = page.getByRole("dialog", { name: "Connection" });
+        for (const k of ["User", "Password", "Database"]) await conn.getByLabel(k, { exact: true }).fill(DEMO);
+        await form.getByRole("textbox", { name: "Query" }).fill(QUERY);
         await form.getByRole("button", { name: "Load" }).click();
-        await counted(h);
+        await page.getByText(/\b4 nodes, 3 edges\b/).first().waitFor();
         await h.app.closeToast();
-        await h.app.ready2D();
         await page.getByRole("button", { name: "Graph", exact: true }).click();
+        await page.getByRole("treeitem", { name: /^Everything, / }).click();
+        await labelFrom(page, "title");
+        // people: the find box's rule, kept as a layer (it stays live, so people an expansion brings join it)
+        const find = page.getByRole("combobox", { name: "Find" });
+        await find.fill(PEOPLE);
+        await page.getByRole("option", { name: /^born > 0/ }).waitFor();
+        await find.press("Enter");
+        await inspector(page).getByRole("button", { name: "Node actions" }).click();
+        await page.getByRole("menuitem", { name: "New layer from selection" }).click();
+        const people = page.getByRole("treeitem", { name: /^born above 0, / });
+        await people.waitFor();
+        await page.getByRole("button", { name: "Clear search" }).click();
+        await people.click();
+        await labelFrom(page, "name");
+        await inspector(page).getByRole("button", { name: "Add to node fill" }).click();
+        await page.getByRole("menuitem", { name: "Solid", exact: true }).click();
+        const color = inspector(page).getByRole("textbox", { name: /^Node color/ }).first();
+        await color.fill("F97316");
+        await color.press("Enter");
+        await page.getByRole("treeitem", { name: /^Everything, / }).click();
+        await hideLegend(page);
+        // the project named, not Untitled
+        await page.getByRole("button", { name: "Main menu" }).click();
+        await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+        const title = page.locator("input:focus");
+        await title.fill("Movies");
+        await title.press("Enter");
+        await page.getByText("Movies", { exact: true }).first().waitFor();
+        await page.keyboard.press("Escape"); // nothing selected
+        await h.app.ready2D();
         await h.park({ x: 1180, y: 900 });
     },
-    leadMs: 500,
+    leadMs: 600,
     async run(h) {
         const { page } = h;
         await h.rightClick(await nodeWhere(h, "title", "The Green Mile"));
-        await h.click(page.getByRole("menuitem", { name: "Expand..." }));
+        await h.click(page.getByRole("menuitem", { name: /^Expand\.\.\./ }));
         const dialog = page.getByRole("dialog", { name: "Expand" });
         await h.click(dialog.getByRole("button", { name: "Expand", exact: true }));
         h.mark("expand");
-        await h.waitFor(page.getByText(/\b21 nodes, \d+ edges\b/).first());
+        await h.waitFor(atLeast(page, 6));
+        h.mark("arrived");
         await dialog.waitFor({ state: "hidden" }); // it closes itself once the nodes are in
-        await h.app.settled();
-        await h.click(EMPTY);
-        await h.waitFor(inspector(page).getByText("Overview", { exact: true }));
-        await h.scroll(EMPTY, 100, { ms: 500 });
+        await h.move(REST);
         await h.app.settled();
         h.mark("expanded");
+        await h.pause(900);
+        // how many nodes there are now (a read through graphty-element's public getNodes)
+        const n = await page.evaluate(() => globalThis.document.querySelector("graphty-element").getNodes().length);
+        await h.rightClick(await nodeWhere(h, "name", "Tom Hanks"));
+        await h.click(page.getByRole("menuitem", { name: /^Expand\.\.\./ }));
+        await h.click(dialog.getByRole("button", { name: "Expand", exact: true }));
+        h.mark("expand 2");
+        await h.waitFor(atLeast(page, n + 1));
+        h.mark("arrived 2");
+        await h.move(REST);
+        await h.app.settled();
+        // a click on empty canvas clears the selection ring and the canvas's focus outline
+        await h.click(REST);
+        h.mark("expanded 2");
     },
-    holdMs: 2000,
+    holdMs: 2200,
 };

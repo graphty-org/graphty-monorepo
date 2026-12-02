@@ -856,9 +856,7 @@ export default {
             "edge.arrowHead": "none",
             "edge.width": width,
             "edge.opacity": opacity,
-            "edge.shaders": [
-                { shader: "fiber-packets", params: { packets: 3, speed: 1.2 / K, tail: 40, glint: 1.4, bloom: 1.6 } },
-            ],
+            // a steady line: no packets or pulse run along the route (owner, 2026-12-02)
         });
         const route = {
             edges: await addLayer(h, {

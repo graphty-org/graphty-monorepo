@@ -261,7 +261,7 @@ default 2.8, no reading floor), fading to black over its last `fadeOut` (0.8) s;
 the tagline large and white.
 `bleed: true` shows the app's canvas alone, full-bleed (a 16:9 crop of the canvas, x 300, y 112,
 1378 wide, scaled to fill the frame), with no stage and no caption band; its caption becomes a short
-label at the top left. `bleed: { x, y, w }` picks another 16:9 box; `fadeIn: s` fades a full-bleed
+label at the top left (`labelSpan: [from, to]`, s of the item, shows it only then). `bleed: { x, y, w }` picks another 16:9 box; `fadeIn: s` fades a full-bleed
 item up from black (the opening shot). The video always fades up from black over its first crossfade, unless the cut sets
 `"openOnPicture": true` (a cold open already moving on its first frame). The intro uses it; its takes
 (clips/r3-intro) are made for the crop: dark canvas, larger nodes, the hand resting on the layer

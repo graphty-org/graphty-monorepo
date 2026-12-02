@@ -3,7 +3,7 @@
 // README.md, "Known app defects"). The app opens it into a fresh Force layout (it reads the file's
 // positions but does not start from them; reported); the hand rests until that layout is still, so
 // the cut can drop the settle (marks "opened" and "settled"), then applies Layout > Keep positions,
-// 2D: the network snaps to the drawing saved in the file, held 2 s.
+// (the form has no 2D choice since the 2026-12 build): the network snaps to the drawing saved in the file, held 2 s.
 //
 // The file-styles experiment is off: on this file it adds stray "Draw order", "Drawing", "Values" and
 // "Defaults" layers, curves every edge and opens a notice over the drawing (an element defect).
@@ -32,7 +32,6 @@ export default {
         await h.scroll(list, Math.round(ob.y + ob.height / 2 - (lb.y + lb.height / 2)), { ms: 600 });
         await h.click(keep);
         const form = page.getByRole("form", { name: "Keep positions" });
-        await h.click(form.getByText("2D", { exact: true }));
         await h.click(form.getByRole("button", { name: "Apply" }));
         await h.move(REST, { slow: 1.3 });
         await h.app.settled();

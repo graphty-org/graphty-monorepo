@@ -106,12 +106,11 @@ export async function yourName(h, name) {
  * @param envName - the environment variable holding its key
  */
 export async function aiProvider(h, provider, envName) {
-    const { page } = h;
     const key = process.env[envName];
     if (!key) throw new Error(`${envName} is not set: start the recorder with node --env-file=<main>/.env`);
     const dialog = await settings(h, "AI provider");
-    await dialog.getByRole("combobox", { name: "Provider" }).click();
-    await page.getByRole("option", { name: provider, exact: true }).click();
+    // the providers are tabs (they were a Provider dropdown before 2026-12)
+    await dialog.getByRole("tablist", { name: "Provider" }).getByRole("tab", { name: provider, exact: true }).click();
     await dialog.getByRole("textbox", { name: "API key" }).fill(key);
     await dialog.getByRole("button", { name: "Save" }).click();
     await dialog.waitFor({ state: "hidden" });
@@ -132,3 +131,25 @@ export const composer = (page) =>
  */
 export const answered = (page) =>
     page.getByRole("region", { name: "Chat" }).getByRole("button", { name: "Undo" }).last();
+
+/**
+ * Wait for the assistant's answer. When it asks a question first (gpt-4o asked "best guess, or only
+ * the schools you name?" for "Make east coast schools red", since the data has no locations), the
+ * hand picks the first choice (or one reading "best guess") and presses Answer, then waits again.
+ * @param h - the hand
+ */
+export async function awaitAnswer(h) {
+    const { page } = h;
+    const waiting = page.getByRole("region", { name: "Waiting for you" });
+    const answer = waiting.getByRole("button", { name: "Answer", exact: true });
+    await h.waitFor(answered(page).or(answer));
+    if (await answer.isVisible()) {
+        h.mark("asked");
+        const guess = waiting.getByText(/best guess/i);
+        const choice = (await guess.count()) > 0 ? guess.first() : waiting.locator(".mantine-SegmentedControl-label").first();
+        await h.click(choice);
+        await h.click(answer);
+        h.mark("chose");
+        await h.waitFor(answered(page));
+    }
+}

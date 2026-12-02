@@ -149,8 +149,7 @@ async function cardSegment(item) {
             seconds,
             null,
             true,
-            0,
-            item.over.vf,
+            { vf: item.over.vf },
         );
         const card = await png(item.card, { ...item, over }, next("png"));
         const later = item.laterLines?.length
@@ -236,20 +235,23 @@ function bleedFilter(bleed) {
  * @param want - how long, s
  * @param label - the label, or none
  * @param bleed - as for bleedFilter
- * @param [fadeIn] - seconds to fade up from black at its start (an item's `fadeIn`; 0 for none)
- * @param [vf] - an ffmpeg filter chain laid on the footage (an item's `vf`: a grade; its `t` is
+ * @param [opts] - optional extras
+ * @param [opts.fadeIn] - seconds to fade up from black at its start (an item's `fadeIn`; 0 for none)
+ * @param [opts.vf] - an ffmpeg filter chain laid on the footage (an item's `vf`: a grade; its `t` is
  *     seconds from the item's start)
+ * @param [opts.span] - [from, to]: show the label only then, s of the item (an item's `labelSpan`; whole item if none)
  * @returns the mp4
  */
-async function bleedFramed(src, start, want, label, bleed, fadeIn = 0, vf = "") {
+async function bleedFramed(src, start, want, label, bleed, { fadeIn = 0, vf = "", span = null } = {}) {
     const mp4 = next("mp4");
     const lab = label ? await png("label", { text: label }, next("png")) : null;
-    const out = Math.max(0.5, want - 0.4);
+    const inAt = span ? span[0] : 0.1;
+    const out = span ? Math.min(span[1], want) - 0.3 : Math.max(0.5, want - 0.4);
     const fade = fadeIn ? ",fade=in:st=0:d=" + fadeIn : "";
     const graph =
         `[0]fps=${FPS},${bleedFilter(bleed)},setpts=PTS-STARTPTS${vf ? "," + vf : ""}${fade}[v]` +
         (lab
-            ? `;[1]format=rgba,fade=in:st=0.1:d=0.3:alpha=1,fade=out:st=${out.toFixed(3)}:d=0.3:alpha=1[l];[v][l]overlay=format=auto,format=yuv420p`
+            ? `;[1]format=rgba,fade=in:st=${inAt.toFixed(3)}:d=0.3:alpha=1,fade=out:st=${out.toFixed(3)}:d=0.3:alpha=1[l];[v][l]overlay=format=auto,format=yuv420p`
             : ";[v]format=yuv420p");
     await run([
         ...seek(src, start),
@@ -643,7 +645,11 @@ async function clipSegment(item, extra = 0) {
     }
     if (item.bleed) {
         const label = "caption" in item ? item.caption : meta.caption;
-        const file = await bleedFramed(src, start, want, label, item.bleed, item.fadeIn, item.vf);
+        const file = await bleedFramed(src, start, want, label, item.bleed, {
+            fadeIn: item.fadeIn,
+            vf: item.vf,
+            span: item.labelSpan,
+        });
         return { file, seconds: want, clip: item.clip, start };
     }
     const z = itemZoom(item, meta, start, want);

@@ -49,7 +49,27 @@ export async function mapOnCamera(h) {
  * @param value - the entry to pick
  */
 export async function pick(page, field, value) {
-    await layoutPanel(page).getByRole("combobox", { name: field }).click();
+    const list = page.getByRole("combobox", { name: field, exact: true });
+    const buttons = page.getByRole("radiogroup", { name: field, exact: true });
+    // the form keeps six lines; the rest (Fit among them) sit behind its "More settings", in groups
+    if (!(await list.isVisible()) && !(await buttons.isVisible())) {
+        const more = page.getByRole("dialog", { name: "Map" }).getByRole("button", { name: "More settings", exact: true });
+        await more.click();
+        const items = page.getByRole("menuitem");
+        await items.first().or(list).or(buttons).waitFor();
+        const names = await items.allTextContents();
+        for (const name of names) {
+            if ((await list.isVisible()) || (await buttons.isVisible())) break;
+            if (!(await page.getByRole("menuitem", { name, exact: true }).isVisible())) await more.click();
+            await page.getByRole("menuitem", { name, exact: true }).click();
+            await page.getByRole("dialog", { name }).waitFor();
+        }
+    }
+    if (await buttons.isVisible()) {
+        await buttons.getByText(value, { exact: true }).click();
+        return;
+    }
+    await list.click();
     const option = page.getByRole("option", { name: value, exact: true });
     await option.scrollIntoViewIfNeeded();
     await option.click();

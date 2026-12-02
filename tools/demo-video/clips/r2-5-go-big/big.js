@@ -56,7 +56,6 @@ export const lineSheet = (page) => page.getByRole("dialog", { name: "Edge line" 
 export async function bioplex(h, { blending = "On", fadeEnd, layout = FA2, zoomIn = ZOOM_IN } = {}) {
     const { page } = h;
     await page.getByRole("button", { name: "Samples", exact: true }).click();
-    await page.getByRole("button", { name: "Biology", exact: true }).click();
     await page
         .getByRole("button", { name: /^Open the BioPlex/ })
         .last()
@@ -78,7 +77,15 @@ export async function bioplex(h, { blending = "On", fadeEnd, layout = FA2, zoomI
         await f.fill(String(v));
         await f.press("Tab"); // Enter would apply the form before the rest is set
     }
-    for (const name of layout.checks) await form.getByRole("checkbox", { name, exact: true }).check();
+    // a check such as LinLog mode sits in one of the form's "Advanced N" groups (More settings)
+    for (const name of layout.checks) {
+        const box = page.getByRole("checkbox", { name, exact: true });
+        for (let i = 1; !(await box.isVisible()) && i <= 3; i++) {
+            await page.getByRole("dialog", { name: "ForceAtlas2" }).getByRole("button", { name: "More settings" }).click();
+            await page.getByRole("menu").getByText(`Advanced ${i}`, { exact: true }).click();
+        }
+        await box.check();
+    }
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await h.app.settled();
     await page.getByRole("button", { name: "Graph settings" }).click();

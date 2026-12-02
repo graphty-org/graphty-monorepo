@@ -1,25 +1,27 @@
-// Round 2, clip 7.1: the case's top camera, Export image..., a look at the preview, Copy: "Copied the
-// image". The background stays "Canvas color": on Transparent the pale case all but vanishes from
-// the preview's checkerboard, so the viewer would not see what is copied.
-import { bankCase, CASE_CLIP } from "./case.js";
+// Present and share: Les Miserables colored by community and sized by Betweenness, its saved camera,
+// Export image..., a look at the preview, Copy: "Copied the image". The background stays "Canvas
+// color": on Transparent the drawing all but vanishes from the preview's checkerboard.
+import { saveCamera, styled } from "../ch9/styled.js";
+
+const CAMERA = "Overview";
 
 export default {
     id: "picture",
-    ...CASE_CLIP,
+    chapter: 9,
+    dataset: "Les Miserables",
     caption: "Copy a picture for your slides",
     async setup(h) {
         const { page } = h;
         // clipboard writes need the permission a person grants once in a real browser
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-        await bankCase(h);
-        await page.getByRole("button", { name: "Views", exact: true }).click();
-        await page.getByRole("button", { name: "More for Top" }).waitFor();
+        await styled(h);
+        await saveCamera(page, CAMERA); // leaves Views open, the camera's card folded
         await h.park({ x: 420, y: 300 });
     },
     leadMs: 500,
     async run(h) {
         const { page } = h;
-        await h.click(page.getByRole("button", { name: "More for Top" }));
+        await h.click(page.getByRole("button", { name: `More for ${CAMERA}` }));
         await h.click(page.getByRole("menuitem", { name: "Export image..." }));
         const dialog = page.getByRole("dialog", { name: "Export image" });
         // the preview draws before the picture is copied; the hand stops on the camera it is taken

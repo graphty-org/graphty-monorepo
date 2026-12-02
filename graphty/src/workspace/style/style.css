@@ -103,6 +103,62 @@
            lands on it (which hovers the line and shows it anyway). */
         opacity: 0;
     }
+
+    /* Figma's rule (design "Buttons beside inputs"): a line whose control is one drop-down or one text or number
+       field draws its link or settings button over the field's right edge, shown on hover, not in a column after
+       it. The field runs 24px under the slot, so its text keeps the width it had and the button covers no value;
+       a drop-down's chevron gives way to the button while it shows. A color's hex, a slider, two fields on a line
+       and touch screens keep the slot after the control. */
+    :is([data-style-panel-v2], [data-thing-popover], [data-graph-settings-v2])
+        .ws-field-control:has(
+            > :only-child:is(
+                    .mantine-Select-root,
+                    .ws-value-listbox,
+                    .mantine-TextInput-root,
+                    .mantine-NumberInput-root
+                )
+        ):has(+ .ws-vary button) {
+        margin-inline-end: -24px;
+    }
+
+    :is([data-style-panel-v2], [data-thing-popover], [data-graph-settings-v2])
+        .ws-field-control:has(
+            > :only-child:is(
+                    .mantine-Select-root,
+                    .ws-value-listbox,
+                    .mantine-TextInput-root,
+                    .mantine-NumberInput-root
+                )
+        ):has(+ .ws-vary button)
+        input:not(.mantine-Select-input) {
+        padding-inline-end: 24px;
+    }
+
+    :is([data-style-panel-v2], [data-thing-popover], [data-graph-settings-v2])
+        .ws-field-control:has(
+            > :only-child:is(
+                    .mantine-Select-root,
+                    .ws-value-listbox,
+                    .mantine-TextInput-root,
+                    .mantine-NumberInput-root
+                )
+        ):has(+ .ws-vary button)
+        + .ws-vary {
+        position: relative;
+        z-index: 1;
+    }
+
+    :is([data-style-panel-v2], [data-thing-popover], [data-graph-settings-v2])
+        :is(.ws-row, .ws-member, .ws-varies):is(:hover, :focus-within)
+        .ws-field-control:has(> :only-child:is(.mantine-Select-root, .ws-value-listbox)):has(+ .ws-vary button)
+        [data-position="right"],
+    :is([data-style-panel-v2], [data-thing-popover], [data-graph-settings-v2])
+        .ws-field-control:has(> :only-child:is(.mantine-Select-root, .ws-value-listbox)):has(
+            + .ws-vary [aria-expanded="true"]
+        )
+        [data-position="right"] {
+        visibility: hidden;
+    }
 }
 
 /* A locked row: its controls stay focusable and say why they do nothing; drawn dimmed. */

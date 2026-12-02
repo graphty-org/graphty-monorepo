@@ -228,7 +228,7 @@ describe("a model missing parts, on the real element", () => {
         // colormap.png brought in from the desktop over the row's address field: the row says it
         // takes a drop, and what the drop does while the file is held over it.
         const address = within(row).getByRole<HTMLInputElement>("textbox", { name: `${PART_NAME} address` });
-        assert.match(await dropOnFileRow(address, COLORMAP_FILE), /drop/i);
+        assert.strictEqual(await dropOnFileRow(address, COLORMAP_FILE), `Drop to use as ${PART_NAME}`);
         await finished(session, tab);
     });
 

@@ -80,6 +80,8 @@ interface InputHandler extends GestureEndHooks {
     zoomToPointer?: boolean;
     /** Whether the reader is moving the camera, or the input is switched off for a node drag. */
     readonly busy?: boolean;
+    /** Whether the camera keys are still moving the camera: held, owing a tap's frames, or coasting. */
+    readonly moving?: boolean;
     /** Told at each press of the reader's, the moment it happens, however soon it is let go. */
     onPress?: (() => void) | null;
 }
@@ -292,6 +294,14 @@ export class CameraManager {
         for (const controller of this.controllers.values()) {
             controller.fitBounds = bounds;
         }
+    }
+
+    /**
+     * Whether the active camera's keys are still moving it, so the frames they owe are still to be drawn.
+     * @returns True while they are.
+     */
+    public get inputMoving(): boolean {
+        return this.activeInputHandler?.moving === true;
     }
 
     /**

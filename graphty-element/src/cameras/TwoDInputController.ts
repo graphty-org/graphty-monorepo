@@ -5,7 +5,7 @@ import Hammer from "hammerjs";
 
 import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
 import { firstSight } from "../input/first-sight";
-import { type CameraGestureKind, type GestureEndHooks, WheelRun } from "./gestureEnd";
+import { type CameraGestureKind, type GestureEndHooks, owePress, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
 import { nominalFrames, TwoDCameraController, TwoDCameraControlsConfigType } from "./TwoDCameraController";
 
@@ -39,8 +39,11 @@ export class InputController implements GestureEndHooks {
     private readonly wheelRun = new WheelRun();
     /** The camera actions whose keys are held down now. */
     private readonly held = new Set<CanvasKeyAction>();
-    /** The actions whose key went down since the last frame, so a tap between two frames acts. */
-    private readonly tapped = new Set<CanvasKeyAction>();
+    /**
+     * Nominal frames of push each action still owes from its last press (TAP_FRAMES), so a quick
+     * tap, let go before the next frame, still moves the camera by a whole step.
+     */
+    private readonly owed = new Map<CanvasKeyAction, number>();
     /** Whether the wheel zooms toward the point under the pointer; see `Graph.setZoomToPointer`. */
     public zoomToPointer = false;
     private gestureSession: GestureSession | null = null;
@@ -58,16 +61,21 @@ export class InputController implements GestureEndHooks {
     private readonly keyDownHandler = (e: KeyboardEvent): void => {
         // A modified key is a shortcut, not a pan; see OrbitInputController
         const action = canvasKeyAction("2d", e);
-        if (action !== null) {
-            this.held.add(action);
-            this.tapped.add(action);
+        if (action === null) {
+            return;
+        }
+
+        this.held.add(action);
+        // As in OrbitInputController: a press owes a whole step (TAP_FRAMES), and the auto-repeats add nothing.
+        if (!e.repeat) {
+            owePress(this.owed, action);
         }
     };
 
     // The canvas never sees the keyup of a key released after it lost focus
     private readonly releaseKeys = (): void => {
         this.held.clear();
-        this.tapped.clear();
+        this.owed.clear();
     };
 
     /**
@@ -310,6 +318,23 @@ export class InputController implements GestureEndHooks {
     }
 
     /**
+     * Whether the camera keys are still moving the camera: a key held, a press's frames of push
+     * still owed, or the inertia they gave not yet damped to rest.
+     * @returns True while they are.
+     */
+    public get moving(): boolean {
+        const v = this.cam.velocity;
+        return (
+            this.held.size > 0 ||
+            [...this.owed.values()].some((frames) => frames > 0) ||
+            v.x !== 0 ||
+            v.y !== 0 ||
+            v.zoom !== 0 ||
+            v.rotate !== 0
+        );
+    }
+
+    /**
      * Enables input handling by attaching event listeners.
      * Idempotent - can be called multiple times safely.
      */
@@ -385,50 +410,29 @@ export class InputController implements GestureEndHooks {
         const v = this.cam.velocity;
         const c = this.config;
         const before = v.x + v.y + v.zoom + v.rotate;
-        const on = (action: CanvasKeyAction): boolean => this.held.has(action) || this.tapped.has(action);
+        // The share of this pass an action pushes for: all of it while held, else what its press still owes,
+        // so a tap pushes for TAP_FRAMES nominal frames whatever the frame rate.
+        const share = (action: CanvasKeyAction): number =>
+            this.held.has(action) ? frames : Math.min(frames, this.owed.get(action) ?? 0);
+        const on = (action: CanvasKeyAction): boolean => share(action) > 0;
         // The velocity is damped every frame, so a held key settles at push / (1 - damping).
         // Scaling the push by (1 - damping) makes a held key zoom and turn by the configured
         // amount per frame, rather than many times it.
         // The pan push is a share of the view, so a held key crosses the view in the same time at any
         // zoom: in world units it would crawl across a large graph's wide view.
-        const panPush = c.panAcceleration * this.cam.halfWidth * frames;
-        const zoomPush = c.zoomFactorPerFrame * (1 - c.zoomDamping) * frames;
-        const rotatePush = c.rotateSpeedPerFrame * (1 - c.rotateDamping) * frames;
+        const panPush = c.panAcceleration * this.cam.halfWidth;
+        const zoomPush = c.zoomFactorPerFrame * (1 - c.zoomDamping);
+        const rotatePush = c.rotateSpeedPerFrame * (1 - c.rotateDamping);
 
-        if (on("pan-up")) {
-            v.y += panPush;
-        }
-
-        if (on("pan-down")) {
-            v.y -= panPush;
-        }
-
-        if (on("pan-left")) {
-            v.x -= panPush;
-        }
-
-        if (on("pan-right")) {
-            v.x += panPush;
-        }
-
-        if (on("zoom-in")) {
-            v.zoom -= zoomPush;
-        }
-
-        if (on("zoom-out")) {
-            v.zoom += zoomPush;
-        }
-
-        if (on("roll-left")) {
-            v.rotate += rotatePush;
-        }
-
-        if (on("roll-right")) {
-            v.rotate -= rotatePush;
-        }
+        v.y += panPush * (share("pan-up") - share("pan-down"));
+        v.x += panPush * (share("pan-right") - share("pan-left"));
+        v.zoom += zoomPush * (share("zoom-out") - share("zoom-in"));
+        v.rotate += rotatePush * (share("roll-left") - share("roll-right"));
 
         this.noteKeyGesture(on);
-        this.tapped.clear();
+        for (const [action, owed] of this.owed) {
+            this.owed.set(action, Math.max(0, owed - frames));
+        }
 
         if (v.x + v.y + v.zoom + v.rotate !== before) {
             this.cam.onReaderMove?.();
@@ -467,8 +471,7 @@ export class InputController implements GestureEndHooks {
 
         // A key gesture ends once no camera key is held and the inertia it gave has damped to
         // rest; a key pressed before then continues it.
-        const v = this.cam.velocity;
-        if (this.keyKind !== null && this.held.size === 0 && v.x === 0 && v.y === 0 && v.zoom === 0 && v.rotate === 0) {
+        if (this.keyKind !== null && !this.moving) {
             const kind = this.keyKind;
             this.keyKind = null;
             this.onGestureEnd?.(kind);

@@ -205,6 +205,21 @@ else `1 - (2 - 2u)^3 / 2`. `win(t, s, l)` is `clamp((t - s) / l, 0, 1)`.
 | `collapse-bloom`  | The old layout shrinks toward the origin to 4% of its size, holds for `hold` of the duration (default 0.1) while turning into the new layout at 4%, then blooms out (cubic ease out).                                               |                           |
 | `particle-morph`  | Each node bursts into `particles` (default 24) particles that stream through curl noise (`curl`, default 1) while the node glides during `win(t, seed * 0.35, 0.65)`, eased.                                                        |                           |
 
+## Overflow policies
+
+Source: `src/catalog/types.ts` (`BindingOverflow`). What a categorical color binding, or a run's
+`style.overflow` in `data.algorithms`, does with more groups than its palette has colors.
+
+<!-- registry: overflowPolicies -->
+
+| Name      | Definition                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `other`   | The largest groups keep the palette's colors, largest first, and every remaining group is painted one gray (the default).             |
+| `shape`   | Node bindings only. Group i is color i mod N and takes the next overflow shape each full cycle of the palette.                        |
+| `pattern` | Edge bindings only. Group i is color i mod N and takes the next overflow line pattern each full cycle of the palette.                 |
+| `extend`  | Every group gets a color of its own: a larger categorical palette when one fits, else the sequential default sampled once per group.  |
+| `wrap`    | Each group is color k mod N, k its own value when that is a whole number, else its place in size order; groups N apart share a color. |
+
 ## Overflow sequences
 
 Source: `src/session/styles/encoding.ts`. When a categorical binding has more groups than its

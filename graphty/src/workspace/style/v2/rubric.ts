@@ -438,7 +438,8 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
             },
         ],
     },
-    fill: { main: [] },
+    // Opacity inherits apart from the color, so it is a line of its own with its own "-" (owner, 2026-11-28).
+    fill: { main: [{ channel: "node.opacity", name: "Opacity" }] },
     // Shading only, no settings (ia-design 2): a value list like the Shape, Pattern and Visible rows'.
     finish: { row: { channel: "node.flat", name: "Shading", rule: "R8", choices: SHADING }, main: [] },
     "fill:node.gradientColors": {
@@ -694,12 +695,11 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
 };
 
 /**
- * An edge line's groups (design 7.2): its shape, and its blending and fade. `edge.opacity` draws only while Blending is
- * on, so a gradient's or strands' opacity sits with it; a solid line's is its color's "%".
- * @param opacity - whether the line's own opacity is a line here.
+ * An edge line's groups (design 7.2): its shape, and its blending, opacity and fade. Opacity is a line of its own,
+ * never its color's "%": it inherits apart from the color (owner, 2026-11-28).
  * @returns the groups.
  */
-function lineGroups(opacity: boolean): readonly SubGroup[] {
+function lineGroups(): readonly SubGroup[] {
     return [
         {
             name: "Shape",
@@ -715,7 +715,7 @@ function lineGroups(opacity: boolean): readonly SubGroup[] {
             name: "Blend and fade",
             lines: [
                 { channel: "edge.blending" },
-                ...(opacity ? [{ channel: "edge.opacity", name: "Opacity" } as const] : []),
+                { channel: "edge.opacity", name: "Opacity" },
                 { channel: "edge.fadeStart", name: "Fade", pair: "edge.fadeEnd" },
                 { channel: "edge.fadeOpacity", name: "Fade opacity" },
             ],
@@ -789,20 +789,20 @@ export const EDGE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
         common: [{ channel: "edge.width", name: "Width" }],
         // A solid line's color may come from an end node's, in place of its own (graphty-element's `edge.colorFrom`).
         main: [{ channel: "edge.colorFrom", name: "Color from", rule: "R8f" }],
-        groups: lineGroups(false),
+        groups: lineGroups(),
     },
     "line:edge.gradientColors": {
         common: [{ channel: "edge.width", name: "Width" }],
         rowOwns: ["edge.gradientStops"],
         main: [{ channel: "edge.gradientKind", name: "Kind", rule: "R8" }],
-        groups: lineGroups(true),
+        groups: lineGroups(),
     },
     // Strands: the row is their colors (`lists.ts`), the pop-over their spacing.
     "line:edge.strandColors": {
         common: [{ channel: "edge.width", name: "Width" }],
         rowOwns: ["edge.strandColors"],
         main: [{ channel: "edge.strandSpacing", name: "Spacing" }],
-        groups: lineGroups(true),
+        groups: lineGroups(),
     },
     // The row is the sectioned pattern list; its settings the count, and dashes and waves (ia-design 2).
     pattern: {

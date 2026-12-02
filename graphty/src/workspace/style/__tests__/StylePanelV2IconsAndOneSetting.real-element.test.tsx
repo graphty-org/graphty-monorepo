@@ -21,7 +21,8 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { clickOption, openGraph, openGroup, openProject, openStyle, sectionOf } from "./v2Harness";
+import { showKind } from "./kindTab";
+import { clickOption, openGraph, openGroup, openProject, openStyle, popoverLine, sectionOf } from "./v2Harness";
 
 /**
  * The words a grouped button shows: its text without what is visually hidden (its name for a screen reader).
@@ -148,6 +149,55 @@ describe("Style panel v2: buttons are icons, and one inheritance a line (owner, 
         });
     });
 
+    it("a shader's own choices that have no icons are a drop-down, never word buttons, and picking one writes it", async () => {
+        const { session, nodes } = await openGraph();
+        const header = {
+            id: "user/weave",
+            name: "Weave",
+            place: "paint",
+            params: [
+                {
+                    name: "thread",
+                    type: "enum",
+                    default: "warp",
+                    values: [
+                        { value: "warp", label: "Warp" },
+                        { value: "weft", label: "Weft" },
+                    ],
+                },
+            ],
+        };
+        const added = await session.shaders.add(
+            `/* graphty-shader 1\n${JSON.stringify(header)}\n*/\nvec4 shade(NodeInput n) { return n.color; }\n`,
+        );
+        assert.isTrue(added.ok, JSON.stringify(added));
+        await session.styles.update(nodes, {
+            set: { ...session.styles.get(nodes)?.set, "node.shaders": [{ shader: "user/weave" }] },
+        });
+        await session.styles.settled();
+        const tab = await openStyle("Key people");
+        const row = await waitFor(() => {
+            const found = sectionOf(tab, "node-effects").querySelector<HTMLElement>('[data-shader="user/weave"]');
+            assert.isNotNull(found, "the shader's row");
+            return found;
+        });
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: / settings/ }));
+        const pop = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+            assert.isNotNull(found?.querySelector('.ws-row[data-option="thread"]'), "the Thread line");
+            return found as HTMLElement;
+        });
+        const line = pop.querySelector<HTMLElement>('.ws-row[data-option="thread"]') as HTMLElement;
+        assert.isNull(within(line).queryByRole("radiogroup"), "no grouped buttons showing words");
+        await userEvent.click(page.elementLocator(line).getByRole("combobox").first());
+        await userEvent.click(await screen.findByRole("option", { name: "Weft" }));
+        await waitFor(() => {
+            const uses = session.styles.get(nodes)?.set?.["node.shaders"] as
+                readonly { readonly shader: string; readonly params?: Readonly<Record<string, unknown>> }[] | undefined;
+            assert.equal(uses?.[0]?.params?.thread, "weft", "the choice picked is written");
+        });
+    });
+
     it("a shadow's Offset X | Y is one setting: typing X writes X and Y, and its one minus removes both", async () => {
         const { session, nodes } = await openGraph();
         await session.styles.update(nodes, {
@@ -196,5 +246,57 @@ describe("Style panel v2: buttons are icons, and one inheritance a line (owner, 
         assert.lengthOf(height.querySelectorAll(NUMBERS), 1, "the height line holds the height alone");
         assert.isNotNull(width.querySelector('button[aria-label^="Remove "]'), "the width has its own minus");
         assert.isNull(height.querySelector('button[aria-label^="Remove "]'), "the height, not set here, has none");
+    });
+
+    it("a node's Fill color carries no opacity: Opacity is a line of its own in the Fill pop-over, with its own minus", async () => {
+        const { session, nodes } = await openGraph();
+        const tab = await openStyle("Key people");
+        const fill = await waitFor(() => {
+            const found = sectionOf(tab, "node-fill").querySelector<HTMLElement>('[data-thing="fill"]');
+            assert.isNotNull(found, "the Fill row");
+            return found;
+        });
+        assert.isNull(fill.querySelector(".cm-paint-opacity"), "the color has no opacity box");
+        const pop = await openSettings("node-fill", "fill", /^Node fill settings/);
+        const line = await popoverLine(pop, '.ws-row[data-line="node.opacity"]');
+        assert.isNull(line.querySelector(".cm-paint-opacity"), "the Opacity line is not a color");
+        await userEvent.click(
+            page.elementLocator(pop).getByCss(`.ws-row[data-line="node.opacity"] :is(${NUMBERS})`).first(),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}50{Enter}");
+        await waitFor(() => {
+            const set = session.styles.get(nodes)?.set ?? {};
+            assert.strictEqual(set["node.opacity"], 0.5, "the opacity as typed");
+        });
+        const opacity = page.elementLocator(pop).getByCss('.ws-row[data-line="node.opacity"]');
+        await userEvent.hover(opacity);
+        await userEvent.click(opacity.getByCss('button[aria-label^="Remove "]'));
+        await waitFor(() => {
+            const set = session.styles.get(nodes)?.set ?? {};
+            assert.isUndefined(set["node.opacity"], "the opacity removed");
+            assert.isDefined(set["node.color"], "the color kept");
+        });
+    });
+
+    it("an edge's solid Line color carries no opacity: Opacity is a line of its own in the Line pop-over", async () => {
+        await openGraph();
+        const tab = await openStyle("Links");
+        await showKind("edge");
+        const row = await waitFor(() => {
+            const found = sectionOf(tab, "edge-line").querySelector<HTMLElement>('[data-thing="line"]');
+            assert.isNotNull(found, "the Line row");
+            return found;
+        });
+        assert.isNull(row.querySelector(".cm-paint-opacity"), "the color has no opacity box");
+        const located = page.elementLocator(sectionOf(tab, "edge-line")).getByCss('[data-thing="line"]');
+        await userEvent.hover(located);
+        await userEvent.click(located.getByRole("button", { name: /^Edge line settings/ }));
+        const pop = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+            assert.isNotNull(found, "the Line pop-over");
+            return found;
+        });
+        const line = await popoverLine(pop, '.ws-row[data-line="edge.opacity"]');
+        assert.isNull(line.querySelector(".cm-paint-opacity"), "the Opacity line is not a color");
     });
 });

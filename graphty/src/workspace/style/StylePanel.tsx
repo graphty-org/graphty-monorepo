@@ -765,16 +765,33 @@ export function SelectionStyle(): React.JSX.Element | null {
                         <CompactColorInput
                             color={hex(current[part.color])}
                             defaultColor={hex(DEFAULT_SELECTION_STYLE[part.color])}
-                            opacity={Math.round(current[part.opacity] * 100)}
-                            defaultOpacity={Math.round(DEFAULT_SELECTION_STYLE[part.opacity] * 100)}
-                            onChangeEnd={(color, opacity) => {
-                                write({
-                                    [part.color]: color ?? DEFAULT_SELECTION_STYLE[part.color],
-                                    [part.opacity]: (opacity ?? DEFAULT_SELECTION_STYLE[part.opacity] * 100) / 100,
-                                });
+                            // Opacity is a line of its own, never the color's box (owner, 2026-11-28).
+                            showOpacity={false}
+                            onChangeEnd={(color) => {
+                                write({ [part.color]: color ?? DEFAULT_SELECTION_STYLE[part.color] });
                             }}
                         />
                     </div>
+                    <FieldRow>
+                        <ControlLabel size="xs" truncate>
+                            Opacity
+                        </ControlLabel>
+                        <ComboInput
+                            label="Opacity"
+                            width="100%"
+                            numeric
+                            options={[]}
+                            value={Math.round(current[part.opacity] * 100)}
+                            min={0}
+                            max={100}
+                            step={1}
+                            onChange={(percent) => {
+                                if (typeof percent === "number" && percent >= 0 && percent <= 100) {
+                                    write({ [part.opacity]: percent / 100 });
+                                }
+                            }}
+                        />
+                    </FieldRow>
                     <FieldRow>
                         <ControlLabel size="xs" truncate>
                             Size

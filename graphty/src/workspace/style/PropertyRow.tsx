@@ -27,7 +27,6 @@ import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
 import type { ValueSection } from "./parts/ValueListbox";
 import {
-    carriedOpacity,
     type DataBinding,
     type DataChoice,
     layersBinding,
@@ -941,14 +940,8 @@ function ColorValue({
     writeValue: (value: ChannelValue) => void;
     waiting?: boolean;
 }>): React.JSX.Element {
-    const { store } = useWorkspace();
     const shown = waiting ? (ctx.beneath(descriptor.channel).value ?? startForOrNone(ctx, descriptor)) : value;
     const hex = hexOf(shown) ?? "#000000";
-    const channel = carriedOpacity(ctx, descriptor.channel);
-    const percent = (read: unknown): number | undefined =>
-        typeof read === "number" ? Math.round(read * 10_000) / 100 : undefined;
-    const own = channel === undefined ? undefined : percent(lineIn(ctx, channel)?.value);
-    const beneath = channel === undefined ? undefined : percent(ctx.beneath(channel).value);
     return (
         <CompactColorInput
             palettes={colorPalettes(ctx.session)}
@@ -962,21 +955,13 @@ function ColorValue({
             // nobody chose (Enter on it would write it).
             emptySwatch={waiting}
             emptyText={waiting ? COLOR_CUE : undefined}
-            opacity={own}
-            defaultOpacity={beneath ?? 100}
-            showOpacity={channel !== undefined}
+            // Opacity inherits apart from the color, so it is a line of its own with its own "-" (owner, 2026-11-28).
+            showOpacity={false}
             showReset={false}
             swatches={ctx.documentColors}
-            onChangeEnd={(next, opacity) => {
+            onChangeEnd={(next) => {
                 if (next !== undefined && (waiting || next.slice(0, 7).toUpperCase() !== hex)) {
                     writeValue(next.slice(0, 7).toUpperCase());
-                }
-                if (channel !== undefined && opacity !== undefined && opacity !== (own ?? beneath ?? 100)) {
-                    fieldWrite(
-                        ctx,
-                        channel,
-                        store,
-                    )({ value: opacity / 100 }, `${fieldName(channel)} now ${String(opacity)}%`);
                 }
             }}
         />

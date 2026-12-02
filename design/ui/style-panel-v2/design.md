@@ -586,17 +586,20 @@ Added 2026-11-28:
   icons, and so is every other grouped-buttons line (Lighting, a size's Mode, a model's Tint, a line's Style and
   the rest). Still words: a pop-over's tab strip, which keeps the tab rule (all icons when each tab has its own
   glyph, else all words), a dialog's commit buttons (Done, OK, Cancel), and the entries of a drop-down or a menu,
-  which are not buttons. A shader's own choices, which only the shader names, show words where no word has an icon.
+  which are not buttons. A line whose options are not all icons (a shader's own choices, which only the shader names)
+  is a drop-down, never word buttons: `segmentLabels` in `segmentTips.tsx` returns no labels for it, and the line
+  draws a select.
   The input rules test reports any button on a line that shows words ("Buttons showing words, not icons").
 - **One inheritance a line.** A line holds one setting: what it sets, links and removes, a layer inherits as one.
   Two numbers on one line (an Offset's X | Y, a Fade's start | end) are one setting: typing either writes both,
   the other as it is drawn, emptying either unsets both, and the line's one "-" removes both. Two values a layer
   holds apart are two lines, each with its own link and its own "-": one varies by data, the layer sets one and not
   the other (as a file may), or one has no value while unset (a node's W and H, each of which keeps the shape's
-  proportions until set). A color and its opacity are two lines: a line's color has its opacity box off, and
-  Opacity is a line of its own. Parts of one item are set and removed with it, so they share its line: a list item's
-  color, share and opacity, a data category's color, and the pairs inside one data entry, Format or Calculate
-  pop-over. The
+  proportions until set). A color and its opacity are two lines everywhere: no color field draws an opacity box, and
+  Opacity is a line of its own (a node's Fill, an edge's solid Line, a data category, a data entry). The pairs inside one
+  data entry, Format or Calculate pop-over are one value of the spec and share its line. Open: a list item's color,
+  share and opacity still share the item's line, whose "-" removes the item; splitting them waits for the owner.
+  The
   input rules test types the first number of every unset two-number line and reports a line that wrote only one
   value ("Two settings inherited apart on one line").
 - **Buttons beside inputs (Figma research, 2026-11-28).** Figma (UI3) shows a field's buttons on hover only, never
@@ -606,7 +609,8 @@ Added 2026-11-28:
   section's apply-styles button or the swatch), and its eye and "-" sit beside the field. A focused field is a text
   editor ("=" or Shift-click applies a variable, Backspace detaches a number's). The panel keeps its link and
   settings buttons in their own slot right after the control, on the same line, as the owner's rule of 2026-11-23
-  says, never over the input: no value is covered and the input never changes width. They show on hover, and also
+  says: no value is covered and the input never changes width. Open: whether to overlay the link inside the right
+  edge of a drop-down or text field on hover, as Figma does, waits for the owner. They show on hover, and also
   while focus is within the line, while their pop-out is open, on (hover: none) screens, and at rest when the line
   is calculated, since Figma has no route for touch. A long value or field name ends in an ellipsis before the
   link; the link is never pushed out of view (a reported Figma bug). Sources: help.figma.com/hc/en-us/articles/

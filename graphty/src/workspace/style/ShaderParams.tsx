@@ -586,14 +586,14 @@ export function ParamControl({
         const pick = (picked: string): void => {
             write(option.type === "boolean" ? picked === "on" : picked);
         };
-        // v2: fewer than six choices are grouped buttons, six or more a drop-down (design "Input rules"); the buttons are
-        // icons where every choice has one (owner, 2026-11-28: buttons use icons).
+        // v2: fewer than six choices are grouped buttons, six or more a drop-down (design "Input rules"); buttons are
+        // icons (owner, 2026-11-28), so choices that are not all icons are a drop-down too.
         const labels = segmentLabels(
             data.map((each) => ({ name: each.label })),
             false,
         );
         control =
-            segments && data.length < 6 ? (
+            segments && data.length < 6 && labels !== undefined ? (
                 <SegmentedControl
                     label={label}
                     fullWidth

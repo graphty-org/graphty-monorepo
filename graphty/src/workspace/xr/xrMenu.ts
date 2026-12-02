@@ -76,11 +76,16 @@ export function attachXrMenu(element: GraphtyElement, session: GraphSession): ()
         show(TOP);
     };
     const onSelect = (event: CustomEvent<{ id: string }>): void => {
-        const [kind, key = "", from] = event.detail.id.split(":");
+        // Only the first ":" ends the kind, so an algorithm key or heading id may hold one.
+        const { id } = event.detail;
+        const cut = id.indexOf(":");
+        const kind = cut < 0 ? id : id.slice(0, cut);
+        const key = cut < 0 ? "" : id.slice(cut + 1);
         if (kind === "heading") {
             show({ heading: key, from: 0 });
         } else if (kind === "more") {
-            show({ heading: key, from: Number(from) });
+            const last = key.lastIndexOf(":");
+            show({ heading: key.slice(0, last), from: Number(key.slice(last + 1)) });
         } else if (kind === "run") {
             const descriptor = session.catalog.algorithms().find((d) => d.key === key);
             if (descriptor !== undefined) {

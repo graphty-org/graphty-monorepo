@@ -37,7 +37,7 @@
                 {
                     "clip": "open-fraud",
                     "from": 0.4,
-                    "seconds": 6.4
+                    "to": ["file chosen", -0.1]
                 },
                 {
                     "clip": "settle-2d",

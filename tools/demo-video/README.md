@@ -202,7 +202,13 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
   runs (a saved drawing, a model, a picture). Every other clip starts on a drawing settled in `setup`
   (`h.app.ready2D()`: table closed, 2D, settled, Fit, one notch out); the app seeds every new
   project, so the drawing is the same on every take. record.mjs lists a take whose drawing is still
-  moving when filming starts under `problems`, and assemble.mjs refuses it.
+  moving when filming starts under `problems`, and assemble.mjs refuses it. The check that decides is
+  measured: record.mjs logs graphty-element's layout motion and the data's fingerprint through every
+  take (`layout` entries in its json), and assemble.mjs refuses a cut whose parts show the same data
+  running through the same layout twice -- opened, switched between 2D and 3D, or re-run -- naming
+  both clips. Trim the earlier part to end before the run (`to: ["file chosen", -0.1]`) or start the
+  later one after it settles. A take recorded before the log existed is refused outside `--draft`:
+  record it again.
 - Files open on camera only through `h.openFile`, a helper built on it, `h.dropFile` or a sample card
   the hand clicks; never `h.app.openFile`, `h.app.openSample` or the file chooser directly.
   assemble.mjs refuses a cut that breaks either rule (lib/cut-rules.mjs; lib/cut-rules.test.mjs checks

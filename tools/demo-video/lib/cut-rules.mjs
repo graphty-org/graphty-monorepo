@@ -10,7 +10,10 @@
  *   camera says what its viewer watches settle (`forceOnCamera: "<data>"`, or false when no force
  *   layout runs: a saved drawing, a model, a picture), and no two clips in a cut settle the same data.
  *   Every other clip starts on a drawing settled off camera (h.app.ready2D); record.mjs refuses a take
- *   whose drawing is still moving when filming starts.
+ *   whose drawing is still moving when filming starts. That is the early check, from the clips'
+ *   source; the one that decides is measured: record.mjs logs graphty-element's layout motion through
+ *   each take (watchLayout) and assemble.mjs refuses a part that shows a layout run on data the video
+ *   already showed going through that layout (shownRuns), however the clip started it.
  */
 
 const HIDDEN = [
@@ -67,4 +70,59 @@ export function cutProblems(cut, clips) {
         else settles.set(data, id);
     }
     return out;
+}
+
+/**
+ * Runs in the page being filmed (record.mjs): from now on, every animation frame reads the graph's
+ * layout through graphty-element's public API and logs each change of `session.layout.motion` in
+ * `globalThis.__layoutLog`, with the data's topology fingerprint and the layout's id, so assemble.mjs
+ * knows which part of a take shows a layout running and on what data -- measured, not declared.
+ */
+export function watchLayout() {
+    const log = (globalThis.__layoutLog = []);
+    let last;
+    const step = () => {
+        let now = { motion: "settled", data: null, layout: null };
+        try {
+            const s = globalThis.document.querySelector("graphty-element")?.session;
+            if (s) now = { motion: s.layout.motion, data: s.fingerprint(), layout: s.layout.id };
+        } catch {
+            // no graph open yet: nothing is moving
+        }
+        const key = `${now.motion} ${now.data} ${now.layout}`;
+        if (key !== last) log.push({ t: Date.now(), ...now });
+        last = key;
+        globalThis.requestAnimationFrame(step);
+    };
+    step();
+}
+
+// a run on screen for less than this is not watched (the start page's empty graph "runs" for a frame
+// or two as filming starts); a fixed cutoff, to lower if a real settle that short ever shows
+const SEEN_MS = 250;
+
+/**
+ * The layout runs a part of a take shows on screen, each named by its data and layout.
+ * @param events - the take's events (ms, after its drops, speed and ramp): its `layout` entries
+ * @param start - where the part starts, s
+ * @param seconds - how long it plays
+ * @returns "<data fingerprint> <layout id>" for each run the part shows (a run that is still going at
+ * the end of the take counts)
+ */
+export function shownRuns(events, start, seconds) {
+    const a = start * 1000;
+    const b = (start + seconds) * 1000;
+    const log = events.filter((e) => e.type === "layout");
+    const out = [];
+    for (const [i, e] of log.entries()) {
+        if (e.motion !== "running" || log[i - 1]?.motion === "running") continue; // a run, from its first entry
+        // a run lasts until the motion next changes; data arriving over a few frames changes the
+        // fingerprint mid-run, so a run is named by the data it settles
+        let j = i + 1;
+        while (log[j]?.motion === "running") j++;
+        const end = log[j]?.t ?? Infinity;
+        const named = log[j - 1];
+        if (Math.min(end, b) - Math.max(e.t, a) >= SEEN_MS) out.push(`${named.data} ${named.layout}`);
+    }
+    return [...new Set(out)];
 }

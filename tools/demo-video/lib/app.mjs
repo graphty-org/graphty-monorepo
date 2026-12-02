@@ -122,8 +122,9 @@ export async function layerEdges(page, layer, { color, width } = {}) {
  */
 export async function mode(page, which) {
     await page.getByRole("button", { name: /^Mode, / }).click();
-    await page.getByRole("menuitemradio", { name: which, exact: true }).click();
-    await page.getByRole("menu").waitFor({ state: "hidden" });
+    const popup = page.getByRole("dialog", { name: /^Mode, / });
+    await popup.getByText(which, { exact: true }).click();
+    await popup.waitFor({ state: "hidden" });
 }
 
 /**

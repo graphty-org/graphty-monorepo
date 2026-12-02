@@ -1,5 +1,5 @@
 import { ActionIcon, Tooltip, VisuallyHidden } from "@mantine/core";
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { SWATCH_COLORS_HEXA } from "../constants/colors";
 import { PANEL_GRID } from "../constants/panel";
@@ -51,6 +51,35 @@ export interface CompactColorInputLabels extends PaletteBrowserLabels {
 }
 
 const TAB_LABELS = { customTab: "Custom", palettesTab: "Palettes" };
+
+/**
+ * The "+" in the color picker's header (design/figma-spec.md 7.3), as Figma's has: a menu of what
+ * can be added from a color -- a saved style, a library, a gradient, a shader -- whose entries the
+ * caller supplies.
+ */
+export interface ColorInputAdd {
+    /** The button's accessible name and tooltip, such as `"Add"`. */
+    label: string;
+    /** The menu's entries (`Menu.Item`, `Menu.Label`, `Menu.Divider`). */
+    children: React.ReactNode;
+}
+
+const ColorInputAddContext = createContext<ColorInputAdd | undefined>(undefined);
+
+/**
+ * Gives every `CompactColorInput` inside it the same "+" menu in its picker's header, unless one
+ * passes its own `add`.
+ * @param props - Component props
+ * @param props.value - The "+" menu, or `undefined` for none
+ * @param props.children - The tree whose color inputs get it
+ * @returns The provider
+ */
+export function ColorInputAddProvider({
+    value,
+    children,
+}: Readonly<{ value: ColorInputAdd | undefined; children: React.ReactNode }>): React.JSX.Element {
+    return <ColorInputAddContext.Provider value={value}>{children}</ColorInputAddContext.Provider>;
+}
 
 /**
  * The swatch set as one string, to tell a new set from the same colors passed again.
@@ -290,6 +319,11 @@ export interface CompactColorInputProps {
      * @default false
      */
     hideLabel?: boolean;
+    /**
+     * A "+" in the picker's header that opens a menu of what can be added from the color (Figma's
+     * color picker header). Defaults to the nearest `ColorInputAddProvider`'s; no "+" without either.
+     */
+    add?: ColorInputAdd;
 }
 
 /** What the hex box shows and says. */
@@ -621,6 +655,7 @@ function ResetButton({
  * @param props.variant - The whole paint field, or the swatch alone as a chip
  * @param props.valueText - The color's spoken words: in the chip form in place of its state and hex, in the field form beside them
  * @param props.hideLabel - Whether the label only names the controls and is not drawn
+ * @param props.add - A "+" menu in the picker's header, in place of the provider's
  * @returns The paint field, and its reset button when something has been set
  * @example
  * ```tsx
@@ -660,8 +695,12 @@ export function CompactColorInput({
     variant = "field",
     valueText,
     hideLabel = false,
+    add: ownAdd,
 }: Readonly<CompactColorInputProps>): React.JSX.Element {
     const labels = useLabels();
+    const providedAdd = useContext(ColorInputAddContext);
+    const add = ownAdd ?? providedAdd;
+    const plus = add === undefined ? undefined : { ...add, glyph: "plus" as const };
     // What names the controls: the drawn label, else the undrawn name.
     const name = label ?? ariaLabel;
     const labelId = useId();
@@ -852,12 +891,14 @@ export function CompactColorInput({
             <Popout.Panel
                 width={PANEL_GRID.POPOVER_WIDTH}
                 header={{ variant: "title", title: label ?? labels.colorPanelTitle }}
+                more={plus}
             >
                 {picker}
             </Popout.Panel>
         ) : (
             <Popout.Panel
                 width={PANEL_GRID.POPOVER_WIDTH}
+                more={plus}
                 header={{
                     variant: "tabs",
                     title: label ?? labels.colorPanelTitle,

@@ -20,7 +20,7 @@ export {
 
 // Component exports
 export { CardList } from "./components/cards";
-export { CompactColorInput } from "./components/CompactColorInput";
+export { ColorInputAddProvider, CompactColorInput } from "./components/CompactColorInput";
 export { ControlGroup } from "./components/ControlGroup";
 export { ControlSection } from "./components/ControlSection";
 export { DataTable } from "./components/DataTable";
@@ -216,6 +216,7 @@ export type {
     ActivationMeta,
     AdvancedButtonProps,
     ChangeHandler,
+    ColorInputAdd,
     ColorStop,
     CompactAccent,
     CompactColorInputProps,

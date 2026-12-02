@@ -5,10 +5,14 @@ import test from "node:test";
 import {
     arcRoute,
     carry,
+    COOL,
+    edgeWatchProblems,
     flatPlaces,
     flightPoses,
     flightRoute,
+    GLOBE_ROUTES,
     groupsApart,
+    muted,
     nearLens,
     principalAxes,
     pullIn,
@@ -17,6 +21,8 @@ import {
     spreadOut,
     stretch,
     treeFraming,
+    VIBRANT,
+    watchEdges,
 } from "./growth.js";
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -389,4 +395,133 @@ test("nearLens hides what a close-up sees behind its subject only when asked", (
     ];
     assert.deepEqual(nearLens(poses, others, 0, Infinity), ["before"]);
     assert.deepEqual(nearLens(poses, others, 0, Infinity, { cone: 0.9, behind: true }), ["before", "behind"]);
+});
+
+/**
+ * A color's hue, saturation and lightness.
+ * @param hex - "#rrggbb"
+ * @returns [hue in degrees, HSL saturation, HSL lightness]
+ */
+const hsl = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+    const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+    const l = (max + min) / 2;
+    const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+    let h = 0;
+    if (max !== min) {
+        if (max === r) h = 60 * (((g - b) / (max - min) + 6) % 6);
+        else if (max === g) h = 60 * ((b - r) / (max - min) + 2);
+        else h = 60 * ((r - g) / (max - min) + 4);
+    }
+    return [h, s, l];
+};
+
+test("every route on the end globe is a cool color or a gray, whatever its community's color", () => {
+    // the take's community colors, and a sweep of every hue, so a warm route color fails wherever it comes from
+    const sweepHues = Array.from({ length: 36 }, (_, i) => {
+        const h = i * 10;
+        const f = (n) => {
+            const k = (n + h / 30) % 12;
+            return Math.round(255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+                .toString(16)
+                .padStart(2, "0");
+        };
+        return `#${f(0)}${f(8)}${f(4)}`;
+    });
+    for (const c of [...VIBRANT, ...sweepHues]) {
+        const route = muted(c, COOL);
+        assert.ok(COOL.includes(route), `${c} -> ${route}: not one of the globe's route colors`);
+        const [h, s, l] = hsl(route);
+        assert.ok(s < 0.2 || (h >= 170 && h <= 260), `${c} -> ${route}: hue ${h.toFixed(0)} is not cool`);
+        assert.ok(
+            s < 0.6 && l < 0.5,
+            `${c} -> ${route}: too colorful for the globe (s ${s.toFixed(2)}, l ${l.toFixed(2)})`,
+        );
+    }
+});
+
+test("the end globe's routes draw at one screen width with no glow while the camera pulls back", () => {
+    // no shader (comets, packets, glow) on the globe's routes: their glow adds up to a flare
+    assert.ok(!Object.keys(GLOBE_ROUTES).some((k) => k.startsWith("edge.shaders")));
+    // the width is set on screen only (minScreenWidth over a world width of 0), so a route is the
+    // same number of pixels wide at every camera distance, and every value is one fixed number
+    assert.ok(GLOBE_ROUTES["edge.minScreenWidth"] > 0);
+    assert.equal(GLOBE_ROUTES["edge.width"], 0);
+    for (const v of Object.values(GLOBE_ROUTES))
+        assert.ok(typeof v !== "object", "a style value that changes over time");
+    assert.ok(Object.isFrozen(GLOBE_ROUTES));
+    // the arcs lie on the map, so none rises past the globe's edge as the camera swings round
+    assert.ok(GLOBE_ROUTES["edge.arcHeight"] <= 0.02);
+});
+
+/**
+ * A stand-in for the element as watchEdges reads it (its edges, the camera's view matrix, the
+ * styles' explain and list), whose frames the test advances by hand.
+ * @param edges - [id, { shown, visibility, width, z, color, shaders }] per edge
+ * @returns the stand-in, with `frame()` to run the next animation frame
+ */
+function standIn(edges) {
+    const state = new Map(edges);
+    const queue = [];
+    globalThis.requestAnimationFrame = (f) => queue.push(f);
+    const el = {
+        getScene: () => ({
+            // a camera looking down z: an edge's view depth is its z
+            activeCamera: { getViewMatrix: () => ({ m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }) },
+        }),
+        getEdges: () =>
+            [...state.entries()].map(([id, s]) => ({
+                id,
+                isRenderVisible: () => s.shown,
+                drawnLine: { visibility: s.visibility, width: s.width, center: { x: 0, y: 0, z: s.z } },
+            })),
+        session: {
+            styles: {
+                explain: ({ edge }) => ({
+                    merged: { "edge.color": state.get(edge).color, "edge.shaders": state.get(edge).shaders },
+                }),
+                list: () => [],
+            },
+        },
+    };
+    return { el, state, frame: () => queue.shift()?.() };
+}
+
+test("watchEdges reports an edge that changes width on screen, color, glow or visibility as the camera moves", () => {
+    const edge = { shown: true, visibility: 1, width: 0, z: 2, color: "#24506e", shaders: [] };
+    const run = (change) => {
+        const s = standIn([
+            ["a", { ...edge }],
+            ["b", { ...edge }],
+        ]);
+        watchEdges(s.el, { minPx: 3 });
+        s.frame();
+        change(s.state.get("a"));
+        s.frame();
+        return edgeWatchProblems(globalThis.__edgeWatch.stop());
+    };
+    // held still, with a world width of 0, the camera coming close or pulling far changes nothing
+    assert.deepEqual(
+        run((a) => (a.z = 0.01)),
+        [],
+    );
+    assert.deepEqual(
+        run((a) => (a.z = 500)),
+        [],
+    );
+    // a world width projects wider than minScreenWidth when the camera comes close: a size change
+    assert.match(
+        run((a) => {
+            a.width = 0.1;
+            a.z = 0.1;
+        })[0],
+        /a drawn at frame/,
+    );
+    assert.match(run((a) => (a.shown = false))[0], /a drawn/);
+    assert.match(run((a) => (a.visibility = 0.5))[0], /a drawn/);
+    assert.match(run((a) => (a.color = "#ff0000"))[0], /a paint/);
+    // a glowing shader on an edge is reported from the first frame
+    const s = standIn([["a", { ...edge, shaders: [{ shader: "comet-tracers" }] }]]);
+    watchEdges(s.el, { minPx: 3 });
+    assert.match(edgeWatchProblems(globalThis.__edgeWatch.stop())[0], /a shader/);
 });

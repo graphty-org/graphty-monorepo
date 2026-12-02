@@ -512,6 +512,18 @@ function delimiterOf(read: ReadSource): { delimiter?: DraftTable["delimiter"] } 
 }
 
 /**
+ * Whether a format's reader reads a graph file, whose format sets every column's role, rather
+ * than a table (a CSV file, a JSON collection) whose roles a draft decides.
+ * @param type - The format.
+ * @param config - The source's options.
+ * @returns False for a table, or a format no reader reads.
+ */
+export function readsGraph(type: string, config: Readonly<Record<string, unknown>>): boolean {
+    const reader = DataSource.get(type, config);
+    return reader !== null && !(reader instanceof CSVDataSource || reader instanceof JsonDataSource);
+}
+
+/**
  * Read a source once, holding its rows.
  * @param source - The source, its format settled.
  * @param signal - Abandons the read.

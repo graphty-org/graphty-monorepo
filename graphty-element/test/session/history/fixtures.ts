@@ -1373,6 +1373,12 @@ export const FIXTURES: readonly RoundTripFixture[] = [
         command: { op: "config.set", values: { pinnedStyle: { color: "#868e96", scale: 1.12, opacity: 1 } } },
     },
     {
+        name: "config.set hoveredStyle",
+        variant: "hoveredStyle",
+        tags: BOTH,
+        command: { op: "config.set", values: { hoveredStyle: { color: "#0077bb", scale: 1.3, opacity: 0.5 } } },
+    },
+    {
         name: "config.set startingRows",
         variant: "startingRows",
         tags: BOTH,

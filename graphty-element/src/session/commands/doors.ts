@@ -4298,6 +4298,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             backgroundColor: READ,
             selectionStyle: READ,
             pinnedStyle: READ,
+            hoveredStyle: READ,
             startingRows: READ,
             editableBase: READ,
             timelineHiddenLook: READ,

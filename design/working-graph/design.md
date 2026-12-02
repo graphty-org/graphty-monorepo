@@ -42,10 +42,12 @@ existing whole-graph word: `"graph"` (`data.nodePage`, `find`, `neighbors`, unio
 `catalog.optionsFor`) read only the view while the option is on and take no scope yet (decision
 78); `data.issues` reads the whole graph (decision 74).
 
-**`within?: "graph" | "visible"`, default `"graph"` (decisions C, 50)** on the
-threshold leaf (Top-N, percentile). The graphty app sets `"visible"` on the leaves its style
-cards make. A color binding's automatic domain and the legend's painted count read the whole
-graph and take no `within` yet (decision 18).
+**`within?: "graph" | "visible"` (decisions C, 50)** on the threshold leaf (Top-N, percentile).
+Unset, a style layer's rule ranks what is shown while the option is on (the owner's 2026-11-15
+"make the view the default", #10965) and the whole graph while it is off; a filter's rule and a
+saved set's rule rank the whole graph, since a filter cannot rank within what it shows. A color
+binding's automatic domain and the legend's painted count read the whole graph and take no
+`within` yet (decision 18).
 
 **The time dock.** Its track and extent span all time (the window's own control). With the
 option on, `time.bins` with no scope reads the visibility filter over all time, without the
@@ -128,7 +130,7 @@ original and is one of the agreement's named cases: a filter's own conditions, "
 - **Styling, View:** the Which head "N of M"; `styles.categories`, `styles.groups` counts and
   "Select these N"; legend category rows; the property row "on N" and "Matched nodes";
   `styles.agreement`; `styles.preview` bins; label declutter and its counts.
-- **Styling, Whole by default, `within` sets the view:** Top-N and percentile ranking.
+- **Styling, View by default, `within: "graph"` sets the whole graph:** Top-N and percentile ranking.
 - **Styling, Whole:** the automatic color domain and the legend's painted count (decision 18).
 - **Data views, View:** matches strip Degree; find box rows and counts; node inspector Degree and
   neighbors; decision 55's items; layer Values histogram; a selection card's Top-N bound and

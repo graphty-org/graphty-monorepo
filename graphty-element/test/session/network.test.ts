@@ -418,6 +418,56 @@ describe("a model fetched by URL brings the files beside it", () => {
         }
     });
 
+    it("asks about a part on another origin as by: part, and fetches it once allowed (#10936)", async () => {
+        const url = "https://elsewhere.example.org/tri.bin";
+        const spy = serveBufferAt(url, url);
+        let heard: (request: NetworkRequest) => void = () => undefined;
+        const question = new Promise<NetworkRequest>((resolve) => {
+            heard = resolve;
+        });
+        const network = createNetworkApi((request) => {
+            heard(request);
+        });
+        const adding = createAssetsApi(network).add("https://models.example.com/kit/tri.gltf");
+        const asked = await question;
+        assert.deepInclude(asked.params, { url, host: "elsewhere.example.org", kind: "model", by: "part" });
+        assert.lengthOf(spy.mock.calls, 1, "nothing fetched from the other site before the answer");
+        await network.allow(asked.params.id);
+        const record = await adding;
+        assert.equal(record.state, "accepted", JSON.stringify(record.problems));
+        assert.equal(spy.mock.calls[1][0], url);
+        assert.equal(spy.mock.calls[1][1].credentials, "omit");
+
+        // A host the page already allowed is fetched with no question.
+        const quiet = serveBufferAt(url, url);
+        const published: NetworkRequest[] = [];
+        const allowing = createNetworkApi((request) => published.push(request));
+        const assets = createAssetsApi(allowing);
+        assets.allowHosts(["elsewhere.example.org"]);
+        const allowed = await assets.add("https://models.example.com/kit/tri.gltf");
+        assert.equal(allowed.state, "accepted", JSON.stringify(allowed.problems));
+        assert.lengthOf(published, 0);
+        assert.lengthOf(quiet.mock.calls, 2);
+    });
+
+    it("leaves a part on another origin missing when the reader denies its host", async () => {
+        const url = "https://elsewhere.example.org/tri.bin";
+        const spy = serveBufferAt(url, url);
+        let heard: (request: NetworkRequest) => void = () => undefined;
+        const question = new Promise<NetworkRequest>((resolve) => {
+            heard = resolve;
+        });
+        const network = createNetworkApi((request) => {
+            heard(request);
+        });
+        const adding = createAssetsApi(network).add("https://models.example.com/kit/tri.gltf");
+        network.deny((await question).params.id);
+        const record = await adding;
+        assert.equal(record.problems[0]?.code, "E_MODEL_MISSING_FILE");
+        assert.deepInclude(record.problems[0].params, { name: "elsewhere.example.org/tri.bin", url });
+        assert.lengthOf(spy.mock.calls, 1);
+    });
+
     it("refuses a reference by another scheme, and fetches only the main file", async () => {
         for (const uri of ["blob:https://models.example.com/x", "javascript:alert(1)"]) {
             const spy = serveBufferAt(uri, "https://models.example.com/kit/x");

@@ -38,7 +38,7 @@
     },
     "dependencies": {
         "@octokit/core": "^7.0.8",
-        "tar": "^7.5.22"
+        "tar": "^8.0.4"
     },
     "repository": {
         "type": "git",

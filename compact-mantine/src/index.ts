@@ -59,6 +59,7 @@ export {
     ImagePicker,
     pickFiles,
     SearchInput,
+    TileButton,
     useFileDrop,
     VariablePill,
 } from "./components/inputs";
@@ -321,6 +322,8 @@ export type {
     ImagePickerProps,
     PickFilesOptions,
     SearchInputProps,
+    TileButtonProps,
+    TileButtonSize,
     UseFileDropOptions,
     VariablePillProps,
 } from "./types";

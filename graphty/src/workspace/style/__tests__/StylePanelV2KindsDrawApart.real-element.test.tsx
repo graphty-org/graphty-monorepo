@@ -13,6 +13,7 @@ import "@graphty/graphty-element";
 
 import { channelDescriptor } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { waitFor } from "../../../test/test-utils";
@@ -36,26 +37,34 @@ import {
 const VISIBLE = 30;
 
 /**
- * Kinds known to draw too little to see, each with why: `<group>: <kind> vs <kind or "nothing">`. The test fails when
- * one of these starts drawing apart too, so a fix removes its line here.
+ * Where a reader rests the pointer to see a node's or an edge's hover-only text: on node a, or mid-way along the line
+ * from a to b.
+ * @param element - the element.
+ * @param side - nodes or edges.
+ * @returns the point, in the element's CSS pixels.
  */
-const KNOWN_TOO_CLOSE: readonly string[] = [
-    // Arrowheads are sized from the line's width, under a pixel in this graph: an arrow draws a few pixels at most,
-    // and a target arrow, which ends at its node, none at all in the 2D view (graphty-element's edge rendering,
-    // EdgeMesh.calculateArrowLength; issue 10927).
-    "edge.arrow: Target vs nothing",
-    "edge.arrow: Middle to target vs nothing",
-    "edge.arrow: Middle to target vs Target",
-    "edge.arrow: Middle to source vs nothing",
-    "edge.arrow: Middle to source vs Target",
-    "edge.arrow: Middle to source vs Middle to target",
-    // An end caption draws at the arrow-text size, a few pixels tall here: the Source caption 18 pixels apart from no
-    // caption (issue 10927).
-    "edge.endCaption: Source vs nothing",
-    // A tooltip draws when the pointer is over its node or edge, never at rest: by design, not a defect.
-    "node.label: Tooltip vs nothing",
-    "edge.label: Tooltip vs nothing",
-];
+function pointOn(element: HTMLElementTagNameMap["graphty-element"], side: "node" | "edge"): { x: number; y: number } {
+    const [a, b] = ["a", "b"].map((id) => element.nodeScreenPosition(id));
+    assert.isDefined(a);
+    assert.isDefined(b);
+    return side === "node" ? a : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+/**
+ * The graph's picture with the pointer resting at a point, then the pointer moved off to a corner.
+ * @param element - the element.
+ * @param at - where the pointer rests.
+ * @returns the picture.
+ */
+async function pictureHovered(
+    element: HTMLElementTagNameMap["graphty-element"],
+    at: { x: number; y: number },
+): Promise<ImageData> {
+    await userEvent.hover(element, { position: at });
+    const pixels = await picture(element);
+    await userEvent.hover(element, { position: { x: 4, y: 4 } });
+    return pixels;
+}
 
 /** A row's one "..." settings button, whatever its kind. */
 const ROW_SETTINGS = /^.+ settings( |$)/;
@@ -91,9 +100,24 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
         it(`${group.side} ${group.plainName} (${group.id}): ${group.members.map((each) => each.plainName).join(", ")}`, async () => {
             const { session, element, nodes, edges } = await openGraph();
             const layer = group.side === "node" ? nodes : edges;
+            // Nodes drawn at a size a reader looks at (the circle's default spans 160 world units, which frames a
+            // one-unit node, and the arrowhead sized from it, at a few pixels).
+            await session.layout.set("circular", { options: { scale: 0.2 } });
+            if (group.id === "edge.arrow") {
+                // A directed edge draws a target arrowhead when no style picks one: "nothing" is no arrow at all.
+                await session.styles.update(layer, {
+                    set: { ...session.styles.get(layer)?.set, "edge.arrowHead": "none" },
+                });
+            }
+            await session.styles.settled();
             // The 2D view draws every kind (a plate and an Over line are 2D only, and hidden in 3D).
             await switchView("2D");
             const bare = await picture(element);
+            // A kind drawn only on hover (a Tooltip) is told from nothing with the pointer resting on its node or edge.
+            const hoverOnly = (member: KindMember): boolean => member.head === `${group.side}.tooltip`;
+            const bareHovered = group.members.some(hoverOnly)
+                ? await pictureHovered(element, pointOn(element, group.side))
+                : undefined;
             const tooClose: string[] = [];
             const compare = (kind: string, pixels: ImageData, other: string, otherPixels: ImageData): void => {
                 if (pixelsApart(otherPixels, pixels) < VISIBLE) {
@@ -150,17 +174,18 @@ describe("Style panel v2: every Kind choice draws apart from its siblings", () =
                 await closeSettings();
                 await session.styles.settled();
                 const pixels = await picture(element);
-                compare(member.plainName, pixels, "nothing", bare);
+                if (hoverOnly(member) && bareHovered !== undefined) {
+                    const at = pointOn(element, group.side);
+                    compare(member.plainName, await pictureHovered(element, at), "nothing", bareHovered);
+                } else {
+                    compare(member.plainName, pixels, "nothing", bare);
+                }
                 for (const before of pictures) {
                     compare(member.plainName, pixels, before.kind, before.pixels);
                 }
                 pictures.push({ kind: member.plainName, pixels });
             }
-            assert.sameMembers(
-                tooClose,
-                KNOWN_TOO_CLOSE.filter((each) => each.startsWith(`${group.id}: `)),
-                `kinds that draw too little to see, or too little apart: ${JSON.stringify(tooClose)}`,
-            );
+            assert.deepEqual(tooClose, [], "kinds that draw too little to see, or too little apart");
         });
     }
 });

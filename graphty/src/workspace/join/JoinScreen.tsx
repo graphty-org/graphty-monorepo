@@ -2,7 +2,7 @@ import "./join.css";
 
 import { DataTable, type DataTableColumn, EntityChip } from "@graphty/compact-mantine";
 import type { GraphSession, JoinChoices, JoinReport, JoinRowFate } from "@graphty/graphty-element/session";
-import { Badge, Button, Checkbox, Menu, Select, Tabs, Tooltip } from "@mantine/core";
+import { Button, Checkbox, Menu, Select, Tabs, Tooltip } from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -656,14 +656,16 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
         >
             <header className="jn-bar">
                 <span className="jn-title">Join</span>
-                <Badge variant="default" leftSection={<GLYPHS.file size={12} aria-hidden />}>
+                <span className="jn-name">
+                    <GLYPHS.file size={12} aria-hidden />
                     {subject.name}
-                </Badge>
+                </span>
                 <GLYPHS.go size={14} aria-hidden className="jn-onto" />
                 {targets.map((each) => (
-                    <Badge key={each.key} variant="default" leftSection={<GLYPHS.data size={12} aria-hidden />}>
+                    <span key={each.key} className="jn-name">
+                        <GLYPHS.data size={12} aria-hidden />
                         {each.name}
-                    </Badge>
+                    </span>
                 ))}
                 <span className="jn-spacer" />
                 <JoinActs
@@ -747,9 +749,7 @@ function JoinBody({ subject, session }: Readonly<{ subject: JoinSubject; session
                 <div className="jn-pane" aria-label="Graph">
                     <div className="jn-pane-head">
                         <EntityChip kind={kind}>
-                            {kind === "node"
-                                ? `${formatNumber(session.data.count().nodes)} nodes`
-                                : `${formatNumber(session.data.count().edges)} edges`}
+                            {formatNumber(kind === "node" ? session.data.count().nodes : session.data.count().edges)}
                         </EntityChip>
                     </div>
                     <div className="jn-pane-body" ref={graph.ref}>

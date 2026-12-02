@@ -385,6 +385,7 @@ export function NoteList({
                         {note.tags !== undefined && (
                             <Group gap={4} aria-label="Tags">
                                 {note.tags.map((tag) => (
+                                    // eslint-disable-next-line no-restricted-syntax -- a note's tag: the tag itself
                                     <Pill key={tag} size="xs">
                                         {tag}
                                     </Pill>

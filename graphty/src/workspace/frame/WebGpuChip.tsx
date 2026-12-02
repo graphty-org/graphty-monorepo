@@ -15,6 +15,7 @@ export function WebGpuChip(): React.JSX.Element | null {
     }
     const on = status.state === "active" || status.state === "idle";
     return (
+        // eslint-disable-next-line no-restricted-syntax -- a status dot: whether WebGPU runs
         <Badge variant="dot" color={on ? "green.8" : "gray.6"} data-testid="webgpu-chip">
             {on ? "WebGPU: enabled" : "WebGPU: disabled"}
         </Badge>

@@ -1,6 +1,6 @@
 import { EntityChip, ScrollArea } from "@graphty/compact-mantine";
 import type { CodedFact, SourcePreview } from "@graphty/graphty-element/session";
-import { Badge, Divider, Group, Stack, Text } from "@mantine/core";
+import { Divider, Group, Stack, Text } from "@mantine/core";
 import React from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -12,8 +12,8 @@ import { codeWords } from "./words";
 const NAMES = 25;
 
 /**
- * One coded fact: a failure in the danger ink, as the app's other inline errors are; a warning as
- * an outlined badge.
+ * One coded fact: a failure in the danger ink, as the app's other inline errors are; a warning in
+ * plain words after a warning mark, never in a pill (owner, 2026-11-07).
  * @param props - Component props
  * @param props.fact - the code and its params.
  * @returns the fact.
@@ -27,9 +27,12 @@ export function CodeChip({ fact }: Readonly<{ fact: CodedFact }>): React.JSX.Ele
         );
     }
     return (
-        <Badge size="sm" variant="outline" data-code={fact.code} maw="100%">
-            {codeWords(fact)}
-        </Badge>
+        <Group gap={4} wrap="nowrap" maw="100%" data-code={fact.code}>
+            <GLYPHS.warning size={12} aria-hidden style={{ flex: "none" }} />
+            <Text span size="xs" truncate>
+                {codeWords(fact)}
+            </Text>
+        </Group>
     );
 }
 
@@ -71,34 +74,36 @@ export function PreviewRows({ preview }: Readonly<{ preview: SourcePreview }>): 
                         <EntityChip kind="node">{`${formatNumber(preview.nodes.length)}${more}`}</EntityChip>
                         <EntityChip kind="edge">{formatNumber(preview.edges.length)}</EntityChip>
                         {preview.serverFacts.map(({ code, params }) => (
-                            <Badge
+                            <Text
                                 key={code}
-                                size="sm"
-                                variant="outline"
+                                span
+                                size="xs"
                                 title={`${code.replace(/^source\./, "")}: ${String(params.value)}`}
                             >
                                 {String(params.value)}
-                            </Badge>
+                            </Text>
                         ))}
                         {preview.issues.map((issue, i) => (
                             <CodeChip key={`${issue.code}-${String(i)}`} fact={issue} />
                         ))}
                     </Group>
                     {preview.columns.length === 0 ? null : (
-                        <Group gap={4} role="list" aria-label="Columns">
+                        <Group gap={8} role="list" aria-label="Columns">
                             {preview.columns.map((column) => {
                                 const Icon = TYPE_ICONS[column.type] ?? GLYPHS.mixed;
                                 return (
-                                    <Badge
+                                    <Group
                                         key={`${column.kind}:${column.name}`}
                                         role="listitem"
-                                        size="sm"
-                                        variant="outline"
+                                        gap={2}
+                                        wrap="nowrap"
                                         data-kind={column.kind}
-                                        leftSection={<Icon size={12} aria-label={column.type} />}
                                     >
-                                        {column.plainName}
-                                    </Badge>
+                                        <Icon size={12} aria-label={column.type} />
+                                        <Text span size="xs">
+                                            {column.plainName}
+                                        </Text>
+                                    </Group>
                                 );
                             })}
                         </Group>

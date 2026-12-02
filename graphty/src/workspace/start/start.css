@@ -910,16 +910,14 @@ html.ws-land-page #root {
     background: var(--ws-land-raised);
 }
 
-.ws-land-sample-tag {
+/* The sample's field, in plain words: no pill around it (owner, 2026-11-07). */
+.ws-land-sample-field {
     margin-bottom: 4px;
-    padding: 1px 8px;
-    border: 1px solid var(--ws-land-line);
-    border-radius: 999px;
     color: var(--ws-land-muted);
     font-size: 11.5px;
 }
 
-.ws-land-samples[data-view="list"] .ws-land-sample-tag {
+.ws-land-samples[data-view="list"] .ws-land-sample-field {
     order: 3;
     margin: 0 0 0 auto;
 }
@@ -960,7 +958,7 @@ html.ws-land-page #root {
     font-weight: 500;
 }
 
-.ws-land-sample-tag svg {
+.ws-land-sample-field svg {
     margin-right: 4px;
     vertical-align: -1px;
 }
@@ -1114,7 +1112,7 @@ html.ws-land-page #root {
     background: var(--ws-land-tint);
 }
 
-.ws-land-net-badge {
+.ws-land-net-mark {
     grid-row: span 2;
     display: grid;
     place-items: center;

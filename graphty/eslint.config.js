@@ -107,11 +107,29 @@ const NO_ERROR_MESSAGE = {
 };
 // The owner (2026-11-07): "text in pills like \"assistant result\" is not minimalistic or polished. it should
 // also be included only if absolutely necessary." A fact gets a glyph with a tooltip (src/workspace/GlyphMark.tsx)
-// or plain words; the few pills that are the thing itself (a note's tags, a status dot) are listed below.
+// or plain words. Each pill that stays, because it is the thing itself (a note's tag, a status dot, a removable
+// value), carries an eslint-disable comment with its reason at the one place it is drawn, so a new pill anywhere,
+// even in the same file, is reported.
 const NO_TEXT_PILL = {
-    selector: "ImportDeclaration[source.value='@mantine/core'] > ImportSpecifier[imported.name=/^(Badge|Pill)$/]",
+    selector:
+        "JSXOpeningElement > JSXIdentifier[name=/^(Badge|Pill)$/], JSXOpeningElement > JSXMemberExpression[object.name=/^(Badge|Pill)$/]",
     message:
-        "No text pills (owner, 2026-11-07): show a fact as a glyph with a tooltip (GlyphMark) or as plain words. A pill that is the thing itself goes in eslint.config.js's list with its reason.",
+        "No text pills (owner, 2026-11-07): show a fact as a glyph with a tooltip (GlyphMark) or as plain words. A pill that is the thing itself says why in an eslint-disable comment here.",
+};
+// The same pill built by hand: an element whose class names it a chip, badge, pill or tag. A button styled as a
+// chip is a control, not a pill, so it is left alone.
+const NO_PILL_CLASS = {
+    selector: String.raw`JSXOpeningElement:not([name.name=/Button$/]) > JSXAttribute[name.name='className'] > Literal[value=/(^|[\s-])(chip|badge|pill|tag)(\s|$)/]`,
+    message:
+        "No text pills (owner, 2026-11-07): an element classed as a chip, badge, pill or tag is a pill. Show the fact as a glyph with a tooltip (GlyphMark) or as plain words; a pill that is the thing itself says why in an eslint-disable comment here.",
+};
+// The owner (2026-09-05): "the UX is becoming intimidatingly text-heavy. consider moving some of the newbie text to
+// information circles". An explanation of six words or more under a field goes behind a circled "i" beside it
+// (src/workspace/Explained.tsx); a field's description keeps only a short fact about its state.
+const NO_HELP_SENTENCE = {
+    selector: String.raw`JSXAttribute[name.name='description'] > Literal[value=/^\s*(\S+\s+){5,}\S/]`,
+    message:
+        "An explanation goes behind an info circle (owner, 2026-09-05): wrap the field in Explained (src/workspace/Explained.tsx) with this text as its help; a description says only a short fact.",
 };
 const NO_LUCIDE = { name: "lucide-react", message: "Use GLYPHS from src/workspace/glyphs.ts: one icon per concept." };
 
@@ -371,31 +389,20 @@ export default tseslint.config(
     {
         files: ["src/**/*.{ts,tsx}"],
         ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.stories.{ts,tsx}", "src/**/__tests__/**", "src/test/**"],
-        rules: { "no-restricted-syntax": ["error", NO_MODULE_MOCK, NO_ERROR_MESSAGE, NO_TEXT_PILL] },
+        rules: {
+            "no-restricted-syntax": [
+                "error",
+                NO_MODULE_MOCK,
+                NO_ERROR_MESSAGE,
+                NO_TEXT_PILL,
+                NO_PILL_CLASS,
+                NO_HELP_SENTENCE,
+            ],
+        },
     },
-    // The pills that stay, each the thing itself rather than words about it (owner, 2026-11-07: "only if
-    // absolutely necessary"). A new pill is a glyph or plain words instead.
+    // The component gallery (?demo) and a design mock show the components themselves.
     {
-        files: [
-            // Status dots: the save state, the site and WebGPU, each a colored dot with its word.
-            "src/workspace/autosave/AutosaveChip.tsx",
-            "src/workspace/frame/SiteChip.tsx",
-            "src/workspace/frame/WebGpuChip.tsx",
-            // Removable values: an attachment, a note's tags, a table filter, each with its own remove button.
-            "src/components/FeedbackModal.tsx",
-            "src/workspace/notes/NotesPlace.tsx",
-            "src/workspace/table/TableDock.tsx",
-            // Data the reader is reading: a run's scope, a join's files and key matches, a server's sample values.
-            "src/workspace/data-place/Runs.tsx",
-            "src/workspace/join/JoinScreen.tsx",
-            "src/workspace/join/MatchChips.tsx",
-            "src/workspace/server/PreviewRows.tsx",
-            // A held section's mark inside a drop-down's option, where a glyph's tooltip cannot open.
-            "src/workspace/project/SaveFilesV2Dialogs.tsx",
-            // The component gallery (?demo) and a design mock show the components themselves.
-            "src/components/demo/**",
-            "src/workspace/project/save-v2-mock/**",
-        ],
+        files: ["src/components/demo/**", "src/workspace/project/save-v2-mock/**"],
         rules: { "no-restricted-syntax": ["error", NO_MODULE_MOCK, NO_ERROR_MESSAGE] },
     },
 

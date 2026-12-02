@@ -20,6 +20,7 @@ import { siteFileStyles } from "../../siteConfig";
 import { AiProviderPage, type PageCommit } from "../assistant-door/AssistantPlace";
 import { AI_PROVIDER_SECTION } from "../assistant-door/commands";
 import { providerDisclosure } from "../assistant-door/provider";
+import { Explained } from "../Explained";
 import { fileStylesOn } from "../features";
 import { useAccelerationStatus } from "../frame/useAccelerationStatus";
 import { ANONYMOUS_COUNTS, answerUsageData, useAnalyticsSends, useUsageAnswer } from "../privacy/usageData";
@@ -68,21 +69,22 @@ function YourName(): React.JSX.Element {
         }
     };
     return (
-        <TextInput
-            label="Your name"
-            description="Signed on the notes you write."
-            value={name}
-            maxLength={256}
-            onChange={(event) => {
-                setName(event.currentTarget.value);
-            }}
-            onBlur={take}
-            onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                    take();
-                }
-            }}
-        />
+        <Explained name="Your name" help="Signed on the notes you write.">
+            <TextInput
+                label="Your name"
+                value={name}
+                maxLength={256}
+                onChange={(event) => {
+                    setName(event.currentTarget.value);
+                }}
+                onBlur={take}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                        take();
+                    }
+                }}
+            />
+        </Explained>
     );
 }
 
@@ -106,39 +108,42 @@ function DefaultStyleField(): React.JSX.Element {
         setRefused(!ok);
         setKept(ok ? projectName : (readDefaultStyle()?.name ?? null));
     };
-    let description = "Added to every new graph you open.";
+    // The state, as a fact: which project's style is kept, or none. What it does is behind the "i".
+    let description = "None";
     if (refused) {
         description = "This browser would not keep it.";
     } else if (kept !== null) {
-        description = `From ${kept}. Added to every new graph you open.`;
+        description = `From ${kept}.`;
     }
     return (
-        <Input.Wrapper label="Default style" description={description}>
-            <Group gap="xs" mt={4}>
-                <Button
-                    size="compact-xs"
-                    variant="default"
-                    disabled={session === null || projectName === null}
-                    onClick={() => {
-                        void keepThis();
-                    }}
-                >
-                    Use this project's style
-                </Button>
-                <Button
-                    size="compact-xs"
-                    variant="default"
-                    disabled={kept === null}
-                    onClick={() => {
-                        writeDefaultStyle(null);
-                        setKept(null);
-                        setRefused(false);
-                    }}
-                >
-                    Clear
-                </Button>
-            </Group>
-        </Input.Wrapper>
+        <Explained name="Default style" help="Added to every new graph you open.">
+            <Input.Wrapper label="Default style" description={description}>
+                <Group gap="xs" mt={4}>
+                    <Button
+                        size="compact-xs"
+                        variant="default"
+                        disabled={session === null || projectName === null}
+                        onClick={() => {
+                            void keepThis();
+                        }}
+                    >
+                        Use this project's style
+                    </Button>
+                    <Button
+                        size="compact-xs"
+                        variant="default"
+                        disabled={kept === null}
+                        onClick={() => {
+                            writeDefaultStyle(null);
+                            setKept(null);
+                            setRefused(false);
+                        }}
+                    >
+                        Clear
+                    </Button>
+                </Group>
+            </Input.Wrapper>
+        </Explained>
     );
 }
 
@@ -160,82 +165,96 @@ function General(): React.JSX.Element {
     return (
         <Stack gap="md">
             <YourName />
-            <Input.Wrapper label="Theme" description="The app's panels and menus.">
-                <SegmentedControl
-                    value={colorScheme}
-                    onChange={(value) => {
-                        setColorScheme(value as MantineColorScheme);
-                    }}
-                    data={[
-                        { value: "auto", label: "System" },
-                        { value: "light", label: "Light" },
-                        { value: "dark", label: "Dark" },
-                    ]}
-                />
-            </Input.Wrapper>
-            <Input.Wrapper
-                label="Number format"
-                description="Used in the table, the inspector and legends. Exports keep plain numbers."
+            <Explained name="Theme" help="The app's panels and menus.">
+                <Input.Wrapper label="Theme">
+                    <SegmentedControl
+                        value={colorScheme}
+                        onChange={(value) => {
+                            setColorScheme(value as MantineColorScheme);
+                        }}
+                        data={[
+                            { value: "auto", label: "System" },
+                            { value: "light", label: "Light" },
+                            { value: "dark", label: "Dark" },
+                        ]}
+                    />
+                </Input.Wrapper>
+            </Explained>
+            <Explained
+                name="Number format"
+                help="Used in the table, the inspector and legends. Exports keep plain numbers."
             >
-                <SegmentedControl
-                    value={numberFormat}
-                    onChange={(value) => {
-                        const next = NUMBER_FORMAT.values.find((v) => v === value) ?? NUMBER_FORMAT.fallback;
-                        setNumberFormat(next);
-                    }}
-                    data={[
-                        { value: "system", label: "System" },
-                        { value: "period", label: "1,234.5" },
-                        { value: "comma", label: "1.234,5" },
-                        { value: "space", label: "1 234,5" },
-                    ]}
-                />
-            </Input.Wrapper>
-            <Input.Wrapper
-                label="Default timeline style"
-                description="How a new project draws what lies outside the time window. Hidden leaves it out; Ghost draws it nearly transparent."
+                <Input.Wrapper label="Number format">
+                    <SegmentedControl
+                        value={numberFormat}
+                        onChange={(value) => {
+                            const next = NUMBER_FORMAT.values.find((v) => v === value) ?? NUMBER_FORMAT.fallback;
+                            setNumberFormat(next);
+                        }}
+                        data={[
+                            { value: "system", label: "System" },
+                            { value: "period", label: "1,234.5" },
+                            { value: "comma", label: "1.234,5" },
+                            { value: "space", label: "1 234,5" },
+                        ]}
+                    />
+                </Input.Wrapper>
+            </Explained>
+            <Explained
+                name="Default timeline style"
+                help="How a new project draws what lies outside the time window. Hidden leaves it out; Ghost draws it nearly transparent."
             >
-                <SegmentedControl
-                    value={timelineStyle}
-                    onChange={(value) => {
-                        const next = TIMELINE_STYLE.values.find((v) => v === value) ?? TIMELINE_STYLE.fallback;
-                        setTimelineStyle(next);
-                        writePreference(TIMELINE_STYLE, next);
-                        // The open project's row comes when its timeline first turns on, so the
-                        // choice applies to it too; a row already there is never rewritten.
-                        if (session !== null && session.config.timelineHiddenLook !== next) {
-                            void session.config.set({ timelineHiddenLook: next });
-                        }
-                    }}
-                    data={[
-                        { value: "hidden", label: "Hidden" },
-                        { value: "ghost", label: "Ghost" },
-                    ]}
-                />
-            </Input.Wrapper>
+                <Input.Wrapper label="Default timeline style">
+                    <SegmentedControl
+                        value={timelineStyle}
+                        onChange={(value) => {
+                            const next = TIMELINE_STYLE.values.find((v) => v === value) ?? TIMELINE_STYLE.fallback;
+                            setTimelineStyle(next);
+                            writePreference(TIMELINE_STYLE, next);
+                            // The open project's row comes when its timeline first turns on, so the
+                            // choice applies to it too; a row already there is never rewritten.
+                            if (session !== null && session.config.timelineHiddenLook !== next) {
+                                void session.config.set({ timelineHiddenLook: next });
+                            }
+                        }}
+                        data={[
+                            { value: "hidden", label: "Hidden" },
+                            { value: "ghost", label: "Ghost" },
+                        ]}
+                    />
+                </Input.Wrapper>
+            </Explained>
             <DefaultStyleField />
             {styled ? (
+                <Explained
+                    name="Import styles from files"
+                    help="When a file gives its nodes and edges colors, sizes or shapes, draw them as style layers."
+                >
+                    <Switch
+                        label="Import styles from files"
+                        checked={importStyles}
+                        onChange={(event) => {
+                            const next = event.currentTarget.checked;
+                            setImportStyles(next);
+                            writeFileStylesChoice(next);
+                        }}
+                    />
+                </Explained>
+            ) : null}
+            <Explained
+                name="Map layout automatically enables depth-independent size"
+                help="While the map layout is drawn, nodes keep their size on screen at any depth and zoom."
+            >
                 <Switch
-                    label="Import styles from files"
-                    description="When a file gives its nodes and edges colors, sizes or shapes, draw them as style layers."
-                    checked={importStyles}
+                    label="Map layout automatically enables depth-independent size"
+                    checked={mapAuto}
                     onChange={(event) => {
                         const next = event.currentTarget.checked;
-                        setImportStyles(next);
-                        writeFileStylesChoice(next);
+                        store.set({ mapDepthIndependentSize: next });
+                        writePreference(MAP_DEPTH_INDEPENDENT_SIZE, next ? "on" : "off");
                     }}
                 />
-            ) : null}
-            <Switch
-                label="Map layout automatically enables depth-independent size"
-                description="While the map layout is drawn, nodes keep their size on screen at any depth and zoom."
-                checked={mapAuto}
-                onChange={(event) => {
-                    const next = event.currentTarget.checked;
-                    store.set({ mapDepthIndependentSize: next });
-                    writePreference(MAP_DEPTH_INDEPENDENT_SIZE, next ? "on" : "off");
-                }}
-            />
+            </Explained>
         </Stack>
     );
 }
@@ -306,16 +325,20 @@ function Accessibility(): React.JSX.Element {
     const { store } = useWorkspace();
     const singleKey = useWorkspaceState((state) => state.singleKeyShortcuts);
     return (
-        <Switch
-            label="Single-key shortcuts"
-            description="Off, a shortcut that is one key with no Ctrl or Cmd does nothing, so speech input cannot set one off by accident."
-            checked={singleKey}
-            onChange={(event) => {
-                const next = event.currentTarget.checked;
-                store.set({ singleKeyShortcuts: next });
-                writePreference(SINGLE_KEY_SHORTCUTS, next ? "on" : "off");
-            }}
-        />
+        <Explained
+            name="Single-key shortcuts"
+            help="Off, a shortcut that is one key with no Ctrl or Cmd does nothing, so speech input cannot set one off by accident."
+        >
+            <Switch
+                label="Single-key shortcuts"
+                checked={singleKey}
+                onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    store.set({ singleKeyShortcuts: next });
+                    writePreference(SINGLE_KEY_SHORTCUTS, next ? "on" : "off");
+                }}
+            />
+        </Explained>
     );
 }
 
@@ -348,30 +371,32 @@ function Performance(): React.JSX.Element {
     const [policy, setPolicy] = useState(() => readPreference(ACCELERATION));
     const status = useAccelerationStatus();
     return (
-        <Input.Wrapper
-            label="GPU acceleration"
-            description="Automatic uses the GPU when this browser has one and the CPU otherwise. Required refuses to run without one."
+        <Explained
+            name="GPU acceleration"
+            help="Automatic uses the GPU when this browser has one and the CPU otherwise. Required refuses to run without one."
         >
-            <SegmentedControl
-                value={policy}
-                onChange={(value) => {
-                    const next = ACCELERATION.values.find((v) => v === value) ?? ACCELERATION.fallback;
-                    setPolicy(next);
-                    writePreference(ACCELERATION, next);
-                    if (element !== null) {
-                        element.acceleration = next;
-                    }
-                }}
-                data={[
-                    { value: "auto", label: "Automatic" },
-                    { value: "off", label: "Off" },
-                    { value: "required", label: "Required" },
-                ]}
-            />
-            <Text size="xs" mt={6}>
-                {accelerationLine(status)}
-            </Text>
-        </Input.Wrapper>
+            <Input.Wrapper label="GPU acceleration">
+                <SegmentedControl
+                    value={policy}
+                    onChange={(value) => {
+                        const next = ACCELERATION.values.find((v) => v === value) ?? ACCELERATION.fallback;
+                        setPolicy(next);
+                        writePreference(ACCELERATION, next);
+                        if (element !== null) {
+                            element.acceleration = next;
+                        }
+                    }}
+                    data={[
+                        { value: "auto", label: "Automatic" },
+                        { value: "off", label: "Off" },
+                        { value: "required", label: "Required" },
+                    ]}
+                />
+                <Text size="xs" mt={6}>
+                    {accelerationLine(status)}
+                </Text>
+            </Input.Wrapper>
+        </Explained>
     );
 }
 

@@ -212,6 +212,7 @@ export function FeedbackModal({
                             {files.length === 0 ? null : (
                                 <Group gap={4}>
                                     {files.map((file, index) => (
+                                        // eslint-disable-next-line no-restricted-syntax -- an attachment, a removable value with its own remove button
                                         <Pill
                                             key={`${String(index)}:${file.name}`}
                                             withRemoveButton

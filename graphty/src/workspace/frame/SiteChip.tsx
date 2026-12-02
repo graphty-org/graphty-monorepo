@@ -16,6 +16,7 @@ export function SiteChip(): React.JSX.Element | null {
         return null;
     }
     return (
+        // eslint-disable-next-line no-restricted-syntax -- a status dot: which site this is
         <Badge variant="dot" color={site === "canary" ? "orange" : "grape"} aria-label={`Site: ${site}`}>
             {site}
         </Badge>

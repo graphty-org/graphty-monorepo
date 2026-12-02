@@ -81,6 +81,7 @@ export function AutosaveChip(): React.JSX.Element {
     }
     return (
         <Group gap={2} wrap="nowrap">
+            {/* eslint-disable-next-line no-restricted-syntax -- a status dot: the save state's color with its word */}
             <Badge variant="dot" color={TONE_COLOR[chip.tone]} title={chip.title} data-testid="autosave-chip">
                 {chip.label}
             </Badge>

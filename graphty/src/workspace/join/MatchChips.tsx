@@ -1,8 +1,8 @@
 import { EntityChip } from "@graphty/compact-mantine";
 import type { JoinChoices, JoinReport } from "@graphty/graphty-element/session";
-import { Badge } from "@mantine/core";
 import React from "react";
 
+import { GLYPHS } from "../glyphs";
 import { formatNumber } from "../inspector/words";
 import { LabeledChoice } from "../LabeledChoice";
 import { type JoinShow, shownChips } from "./shownChips";
@@ -45,7 +45,7 @@ function counted(count: number, one: string, many: string): string {
  */
 function ChoiceItem(props: Readonly<React.ComponentProps<typeof LabeledChoice>>): React.JSX.Element {
     return (
-        <li className="jn-chip">
+        <li className="jn-choice">
             <LabeledChoice size="xs" {...props} />
         </li>
     );
@@ -61,7 +61,8 @@ const SHOW_WORDS: Readonly<Record<Exclude<JoinShow, null>, (report: JoinReport) 
 };
 
 /**
- * The counts no Show narrows to: facts, not choices.
+ * The counts no Show narrows to: facts, not choices. Each is a count in its node or edge chip, then
+ * plain words, never words in a pill (owner, 2026-11-07).
  * @param props - Component props
  * @param props.report - the element's counts
  * @param props.choices - the join as chosen
@@ -80,24 +81,24 @@ function CountFacts({
         <>
             {!edges && !toggles.includes("matched") ? (
                 <li>
-                    <EntityChip kind={kind}>{formatNumber(report.matched)} matched</EntityChip>
+                    <EntityChip kind={kind}>{formatNumber(report.matched)}</EntityChip> matched
                 </li>
             ) : null}
             {!edges && report.withoutValue > 0 && !toggles.includes("without-value") ? (
                 <li>
-                    <EntityChip kind={kind}>{formatNumber(report.withoutValue)} no value</EntityChip>
+                    <EntityChip kind={kind}>{formatNumber(report.withoutValue)}</EntityChip> no value
                 </li>
             ) : null}
             {edges && report.updatedNodes > 0 ? (
                 <li>
-                    <EntityChip kind="node">{counted(report.updatedNodes, "node updated", "nodes updated")}</EntityChip>
+                    <EntityChip kind="node">{formatNumber(report.updatedNodes)}</EntityChip>{" "}
+                    {report.updatedNodes === 1 ? "node updated" : "nodes updated"}
                 </li>
             ) : null}
             {report.unreadRows > 0 ? (
                 <li>
-                    <Badge size="sm" variant="light" color="yellow" tt="none">
-                        {counted(report.unreadRows, "line not read", "lines not read")}
-                    </Badge>
+                    <GLYPHS.warning size={12} aria-hidden />{" "}
+                    {counted(report.unreadRows, "line not read", "lines not read")}
                 </li>
             ) : null}
         </>

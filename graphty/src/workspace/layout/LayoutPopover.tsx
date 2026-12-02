@@ -1,6 +1,6 @@
 import { PopoutManager } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Group, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Group, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { GlyphMark } from "../GlyphMark";
@@ -197,63 +197,68 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
                                 {title}
                             </Text>
                             {rows.map((choice) => (
-                                <UnstyledButton // eslint-disable-line jsx-a11y/role-supports-aria-props -- aria-description is the ARIA 1.3 attribute that gives an option its one-line gloss
-                                    component="div"
-                                    role="option"
-                                    key={choice.key}
-                                    tabIndex={choice.key === stop?.key ? 0 : -1}
-                                    // The popover's focus trap starts on this row, not on the "..." above the list.
-                                    data-autofocus={choice.key === stop?.key ? true : undefined}
-                                    className="ws-analyze-entry"
-                                    aria-selected={choice.current}
-                                    aria-disabled={choice.reason !== null}
-                                    aria-description={choice.reason ?? choice.description}
-                                    onFocus={() => {
-                                        setFocusKey(choice.key);
-                                    }}
-                                    onClick={() => {
-                                        if (choice.reason === null) {
-                                            setPicked(choice.key);
-                                        }
-                                    }}
-                                    onKeyDown={(event: React.KeyboardEvent) => {
-                                        if ((event.key === "Enter" || event.key === " ") && choice.reason === null) {
-                                            event.preventDefault();
-                                            setPicked(choice.key);
-                                        }
-                                    }}
-                                >
-                                    <Group gap={8} wrap="nowrap" align="flex-start">
-                                        <span className="ws-analyze-icon" aria-hidden="true" style={{ width: 16 }}>
-                                            {choice.current ? <GLYPHS.check size={16} /> : null}
-                                        </span>
-                                        <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
-                                            <Group gap={6} wrap="nowrap">
-                                                <Text size="sm" c={choice.reason === null ? undefined : "dimmed"}>
-                                                    {choice.name}
-                                                </Text>
-                                                {choice.graphviz ? (
-                                                    <Text size="xs" c="dimmed">
-                                                        Graphviz
+                                // What the layout does is a hover away, never a line under every row (owner,
+                                // 2026-09-05: newbie text goes behind a hover or a click).
+                                <Tooltip key={choice.key} label={choice.description} position="right" multiline w={240}>
+                                    <UnstyledButton // eslint-disable-line jsx-a11y/role-supports-aria-props -- aria-description is the ARIA 1.3 attribute that gives an option its one-line gloss
+                                        component="div"
+                                        role="option"
+                                        tabIndex={choice.key === stop?.key ? 0 : -1}
+                                        // The popover's focus trap starts on this row, not on the "..." above the list.
+                                        data-autofocus={choice.key === stop?.key ? true : undefined}
+                                        className="ws-analyze-entry"
+                                        aria-selected={choice.current}
+                                        aria-disabled={choice.reason !== null}
+                                        aria-description={choice.reason ?? choice.description}
+                                        onFocus={() => {
+                                            setFocusKey(choice.key);
+                                        }}
+                                        onClick={() => {
+                                            if (choice.reason === null) {
+                                                setPicked(choice.key);
+                                            }
+                                        }}
+                                        onKeyDown={(event: React.KeyboardEvent) => {
+                                            if (
+                                                (event.key === "Enter" || event.key === " ") &&
+                                                choice.reason === null
+                                            ) {
+                                                event.preventDefault();
+                                                setPicked(choice.key);
+                                            }
+                                        }}
+                                    >
+                                        <Group gap={8} wrap="nowrap" align="flex-start">
+                                            <span className="ws-analyze-icon" aria-hidden="true" style={{ width: 16 }}>
+                                                {choice.current ? <GLYPHS.check size={16} /> : null}
+                                            </span>
+                                            <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+                                                <Group gap={6} wrap="nowrap">
+                                                    <Text size="sm" c={choice.reason === null ? undefined : "dimmed"}>
+                                                        {choice.name}
                                                     </Text>
-                                                ) : null}
-                                                {/* Marks, not text pills (owner, 2026-11-07): a glyph named by its tooltip. */}
-                                                {choice.recommended ? (
-                                                    <GlyphMark name="Recommended" glyph={GLYPHS.suggested} />
-                                                ) : null}
-                                                {choice.slow ? <GlyphMark name="Slow" glyph={GLYPHS.waiting} /> : null}
-                                            </Group>
-                                            <Text size="xs" c="dimmed" data-testid="layout-description">
-                                                {choice.description}
-                                            </Text>
-                                            {choice.reason === null ? null : (
-                                                <Text size="xs" c="dimmed">
-                                                    {choice.reason}
-                                                </Text>
-                                            )}
-                                        </Stack>
-                                    </Group>
-                                </UnstyledButton>
+                                                    {choice.graphviz ? (
+                                                        <Text size="xs" c="dimmed">
+                                                            Graphviz
+                                                        </Text>
+                                                    ) : null}
+                                                    {/* Marks, not text pills (owner, 2026-11-07): a glyph named by its tooltip. */}
+                                                    {choice.recommended ? (
+                                                        <GlyphMark name="Recommended" glyph={GLYPHS.suggested} />
+                                                    ) : null}
+                                                    {choice.slow ? (
+                                                        <GlyphMark name="Slow" glyph={GLYPHS.waiting} />
+                                                    ) : null}
+                                                </Group>
+                                                {choice.reason === null ? null : (
+                                                    <Text size="xs" c="dimmed">
+                                                        {choice.reason}
+                                                    </Text>
+                                                )}
+                                            </Stack>
+                                        </Group>
+                                    </UnstyledButton>
+                                </Tooltip>
                             ))}
                         </div>
                     ))}

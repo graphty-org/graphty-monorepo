@@ -286,7 +286,7 @@ describe("group outlines, Around the group in the gallery", () => {
         const gallery = await openGallery();
         const tiles = within(within(gallery).getByRole("group", { name: "Shaders" })).getAllByRole("button");
         const outlines = tiles.filter(
-            (tile) => tile.querySelector(".ws-place-badge")?.textContent === "Around the group",
+            (tile) => tile.querySelector(".ws-place-mark")?.textContent === "Around the group",
         );
         assert.sameMembers(
             outlines.map((tile) => tile.getAttribute("aria-label")),

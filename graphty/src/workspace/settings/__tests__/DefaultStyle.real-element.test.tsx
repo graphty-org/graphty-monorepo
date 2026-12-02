@@ -155,7 +155,7 @@ describe("Default style", () => {
 
     it("adds nothing once Clear is clicked", async () => {
         await keepRedStyle();
-        await clickInSettings("Clear", /^Added to every new graph/);
+        await clickInSettings("Clear", /^None$/);
         assert.isNull(readDefaultStyle());
 
         const session = await openBy(mount(), () => pickSample("Marvel films"));

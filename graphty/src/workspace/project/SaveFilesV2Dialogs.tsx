@@ -111,6 +111,7 @@ function SectionsField({
                         <Group gap={6}>
                             {option.label}
                             {facts.held === undefined ? null : (
+                                // eslint-disable-next-line no-restricted-syntax -- a held section's mark inside a drop-down option, where a glyph's tooltip cannot open
                                 <Badge size="xs" color="yellow" variant="light">
                                     Held
                                 </Badge>

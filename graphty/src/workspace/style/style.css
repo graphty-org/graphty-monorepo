@@ -220,14 +220,14 @@
 }
 
 .ws-shader-name,
-.ws-place-badge {
+.ws-place-mark {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
 }
 
-.ws-place-badge {
+.ws-place-mark {
     color: var(--cm-text-secondary, var(--mantine-color-dimmed));
     font-size: var(--mantine-font-size-xs);
 }

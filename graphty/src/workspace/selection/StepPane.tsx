@@ -1197,6 +1197,7 @@ function SettingChips({
                 const value = params[option.name];
                 const said = `${option.plainName} ${typeof value === "number" ? formatNumber(value) : String(value)}`;
                 return (
+                    // eslint-disable-next-line no-restricted-syntax -- a changed setting with its own reset button, a removable value
                     <Group key={option.name} gap={0} wrap="nowrap" className="ws-chip sel-setting-chip">
                         <UnstyledButton aria-label={`${said}, settings`} onClick={onOpen}>
                             <Text size="sm" span>

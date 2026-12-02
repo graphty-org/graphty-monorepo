@@ -387,7 +387,7 @@ describe("a selection step's date and category cards", () => {
         };
         const { session, layer, modal } = await openStep(where, TEAMS_GML, joinedAsDates);
         // Two people have no date: the step says they are left out.
-        await within(pane(modal)).findByText("Not measured: 2");
+        await within(pane(modal)).findByRole("img", { name: "2 nodes have no value and are left out" });
         const box = within(pane(modal)).getByRole<HTMLInputElement>("combobox", {
             name: "joined before, a date or a year",
         });
@@ -749,8 +749,9 @@ describe("a selection step's less traveled controls", () => {
 
     it("one node with no value is said in the singular", async () => {
         const { modal } = await openStep(oneStep("nodes", { kind: "range", attribute: "data.age", min: 0 }), AGES_GML);
-        const chip = await within(pane(modal)).findByText("Not measured: 1");
-        assert.strictEqual(await tooltipOf(chip), "1 node has no value and is left out");
+        const mark = await within(pane(modal)).findByRole("img", { name: "1 node has no value and is left out" });
+        assert.strictEqual(await tooltipOf(mark), "1 node has no value and is left out");
+        assert.notInclude(pane(modal).textContent, "Not measured", "no text pill says it");
     });
 
     it("a category list says the checked values it cannot draw, and a search with more matches than rows how many more", async () => {

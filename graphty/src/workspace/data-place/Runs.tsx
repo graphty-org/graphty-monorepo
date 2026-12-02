@@ -48,6 +48,7 @@ function readerName(session: GraphSession, reader: RunReader): string {
  */
 function SelectionChip({ name }: Readonly<{ name: string }>): React.JSX.Element {
     return (
+        // eslint-disable-next-line no-restricted-syntax -- names the selection a run uses, a reference that opens it, not words about it
         <Badge size="sm" variant="light" color="gray" leftSection={<GLYPHS.selection size={10} aria-hidden />}>
             {name}
         </Badge>
@@ -266,6 +267,7 @@ function ResultRow({
                     <Stack gap={6}>
                         {layers.map((id) => (
                             <Group key={id} gap={6} wrap="nowrap" data-goes="">
+                                {/* eslint-disable-next-line no-restricted-syntax -- names a layer the run's result goes to, a reference, not words about it */}
                                 <Badge
                                     size="sm"
                                     variant="light"

@@ -1477,6 +1477,13 @@ export const muted = (hex, to = MUTED) => {
     return to[VIBRANT.indexOf(VIBRANT.reduce((a, b) => (d(b) < d(a) ? b : a)))];
 };
 export const GLOBE = { latitude: "latitude", longitude: "longitude", mapDimension: "3d", extent: "world", size: 25 };
+/**
+ * How the globe looks (element.globeLook): only its dark background, no atmosphere. The air's blue
+ * glow round the rim was the brightest thing at the globe's edge on the zoomed-out globe, and the
+ * owner found the glow on the globe's edges distracting (2026-11-25). No sun either: every side lit
+ * alike, so no night side crosses the pull back.
+ */
+export const GLOBE_LOOK = Object.freeze({ atmosphere: false, background: "#05070d" });
 
 /**
  * The growth itself, run in the page in the background: each step's airport and routes added at

@@ -155,7 +155,10 @@ describe("a truncated or wrong file", () => {
 
         it(`answers ${name} dropped on the Data page, and a good file dropped next is read`, async () => {
             const store = await emptyDataPage();
-            await dropFile(screen.getByRole("region", { name: "Data page" }), `${server.config.root}/${FIXTURES}/${name}`);
+            await dropFile(
+                screen.getByRole("region", { name: "Data page" }),
+                `${server.config.root}/${FIXTURES}/${name}`,
+            );
             await assertPageAnswered(store);
             if (store.get().page !== "data-page") {
                 // Taken as something other than a table (a project), and answered there.

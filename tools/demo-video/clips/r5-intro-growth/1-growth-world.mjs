@@ -48,6 +48,7 @@ import {
     edgeWatchProblems,
     GLOBE,
     GLOBE_EDGE,
+    GLOBE_LOOK,
     GLOBE_ROUTES,
     GRAY,
     grown,
@@ -269,7 +270,7 @@ function meanwhile(p) {
  * The reveal's camera: the close-up on San Francisco's place on the globe, straight down on it
  * and creeping in into the dissolve, then the long pull back, turning toward the North Atlantic,
  * to the whole globe, about 760 px of the output's 1,080 and its middle 80 px above the frame's
- * (`drop`), behind the title's logo, with the title's line under it (cuts/intro-growth.json's
+ * (`drop`), behind the title's logo, with the title's line just under the logo (cuts/intro-growth.json's
  * `logoY` and `linesY`),
  * and on, turning (also flown once in setup, so the map's tiles are cached for the take).
  * @param spot - where the globe puts San Francisco
@@ -296,6 +297,17 @@ const reveal = (spot, europe, o = {}) =>
         // the camera ends level with the equator, over the longitude halfway to Europe
         lat: 0,
     });
+
+/**
+ * The pull back the take plays on the globe: the reveal from the close-up as the flight leaves it
+ * (flightPoses arrives at `vEnd`, CREEP of CLOSE a second, and creeps on at it through HOLD). The
+ * globe's route test flies the same move (graphty-element/test/browser/globe-routes-steady-on-pull-back.test.ts).
+ * @param spot - where the globe puts San Francisco
+ * @param europe - where it puts Europe
+ * @returns the poses and their rate (revealPoses)
+ */
+export const pullBack = (spot, europe) =>
+    reveal(spot, europe, { close: CLOSE - (CREEP * CLOSE * HOLD) / 1000, creepV: CREEP * CLOSE });
 
 /**
  * The style of the routes as they cool: their color and width, no arrows.
@@ -325,9 +337,13 @@ export default {
         );
         // no sun: every side of the globe lit alike, so no night side ever crosses the pull back,
         // which sweeps from America to Europe (a fixed sun leaves one end or the other in the dark)
-        await onElement(h, (el) => {
-            el.globeLook = { atmosphere: true, background: "#05070d" };
-        });
+        await onElement(
+            h,
+            (el, look) => {
+                el.globeLook = look;
+            },
+            GLOBE_LOOK,
+        );
         await h.app.ready2D();
         await onElement(
             h,
@@ -930,9 +946,11 @@ export default {
                 // the dark lifted and the flight's line gone, here in the cut-away: the whole network is
                 // on the globe in its end look as the earth dissolves in, and nothing restyles a route
                 // as the camera pulls back
-                // the comets' layer too: emptied by the hush, it would still be the one place a shader
-                // could reach a globe route
-                for (const id of [o.dimNodes, o.dimEdges, o.sfRoutes, o.routeEdges, o.comets]) await styles.remove(id);
+                // the comets' layer too, if it is still there (the hush's reverse sweep removes it as it
+                // empties it): left, it would be the one place a shader could reach a globe route
+                const there = new Set(styles.list().map((l) => l.id));
+                for (const id of [o.dimNodes, o.dimEdges, o.sfRoutes, o.routeEdges, o.comets])
+                    if (there.has(id)) await styles.remove(id);
                 // the airports the globe draws on or under San Francisco stay hidden: they would
                 // crowd it in the close-up
                 await styles.add({
@@ -1023,7 +1041,7 @@ export default {
         // from here to the end every edge is watched, frame by frame, through the element: one that
         // changes width on screen, color, see-through or glow, or appears or disappears, fails the take
         await onElement(h, watchEdges, { minPx: GLOBE_EDGE });
-        const pull = reveal(landed, h.steps.europe, atRest);
+        const pull = pullBack(landed, h.steps.europe);
         await playPoses(h, { poses: pull.poses.slice(0, 1), hz: pull.hz });
         await h.app.frames(30);
         // the stretch the light comes back over is played PULL_SLOW times slower (the cut plays it

@@ -21,6 +21,50 @@ function communitiesConnected(s: GraphSnapshot, groups: readonly Uint32Array[]):
     return true;
 }
 
+/** graphty-element's cat network (test/helpers/cat-social-network-2.json): source, target, weight. */
+const CAT_EDGES: readonly (readonly [string, string, number])[] = [
+    ["Mr_Whiskers", "Mittens_The_Destroyer", 8],
+    ["Princess_Fluffington", "Sir_Naps_A_Lot", 6],
+    ["Garbage_Bandit", "Shadow_Ninja", 9],
+    ["Chonky_Boy", "Mrs_Henderson", 10],
+    ["Chonky_Boy", "The_Vet", 1],
+    ["Mrs_Henderson", "Garbage_Bandit", 7],
+    ["Zoom_Zoom", "Sir_Naps_A_Lot", 3],
+    ["Princess_Fluffington", "Mr_Whiskers", 2],
+    ["Shadow_Ninja", "Chonky_Boy", 5],
+    ["Mittens_The_Destroyer", "The_Vet", 4],
+    ["Professor_Pawsington", "Princess_Fluffington", 8],
+    ["Tiny_Terror", "Old_Tom", 3],
+    ["Bella_Ballerina", "Professor_Pawsington", 7],
+    ["Midnight_Howler", "Mr_Whiskers", 6],
+    ["Butterscotch", "Mrs_Henderson", 10],
+    ["Ghost_Cat", "Old_Tom", 5],
+    ["Therapy_Cat_Whisper", "The_Vet", 9],
+    ["Neighbor_Dog_Rex", "Mr_Whiskers", 4],
+    ["Window_Watcher_Wendy", "Zoom_Zoom", 6],
+    ["Zoom_Zoom", "Tiny_Terror", 8],
+    ["Garbage_Bandit", "Butterscotch", 3],
+    ["Shadow_Ninja", "Ghost_Cat", 7],
+    ["Sir_Naps_A_Lot", "Window_Watcher_Wendy", 5],
+    ["Mittens_The_Destroyer", "Neighbor_Dog_Rex", 9],
+    ["Old_Tom", "Mrs_Henderson", 4],
+    ["Tiny_Terror", "Butterscotch", 6],
+    ["Professor_Pawsington", "The_Vet", 2],
+    ["Midnight_Howler", "Window_Watcher_Wendy", 5],
+    ["Bella_Ballerina", "Therapy_Cat_Whisper", 4],
+];
+
+/**
+ * The partition the reference Leiden, leidenalg 0.12.0 by the algorithm's authors, finds on the
+ * weighted cat network with ModularityVertexPartition for every seed from 0 to 49 (modularity 0.5602).
+ */
+const CAT_REFERENCE_GROUPS = [
+    ["Bella_Ballerina", "Princess_Fluffington", "Professor_Pawsington", "The_Vet", "Therapy_Cat_Whisper"],
+    ["Butterscotch", "Chonky_Boy", "Garbage_Bandit", "Ghost_Cat", "Mrs_Henderson", "Old_Tom", "Shadow_Ninja"],
+    ["Midnight_Howler", "Mittens_The_Destroyer", "Mr_Whiskers", "Neighbor_Dog_Rex"],
+    ["Sir_Naps_A_Lot", "Tiny_Terror", "Window_Watcher_Wendy", "Zoom_Zoom"],
+];
+
 const SEEDS = [1, 7, 42, 99, 12345];
 const MANY_SEEDS = Array.from({ length: 40 }, (_, i) => 7 * i + 1);
 
@@ -54,6 +98,22 @@ describe("indexed.leiden", () => {
         const s = checksummedSnapshot(graph);
         const best = Math.max(...SEEDS.map((randomSeed) => leiden(s, { randomSeed }).modularity));
         expect(best).toBeCloseTo(0.4197896120973044, 9);
+        s.validate({ checksum: true });
+    });
+
+    it("finds the reference leidenalg partition of the weighted cat network at every seed", () => {
+        const b = new GraphBuilder({ directed: false });
+        for (const [src, dst, w] of CAT_EDGES) {
+            b.addEdge(src, dst, w);
+        }
+        const s = b.freeze({ checksum: true });
+        for (const seed of [...SEEDS, ...MANY_SEEDS]) {
+            const groups = leiden(s, { seed })
+                .groups()
+                .map((g) => [...g].map((i) => String(s.ids.idOf(i))).sort())
+                .sort((x, y) => x[0].localeCompare(y[0]));
+            expect(groups, `seed ${seed}`).toEqual(CAT_REFERENCE_GROUPS);
+        }
         s.validate({ checksum: true });
     });
 

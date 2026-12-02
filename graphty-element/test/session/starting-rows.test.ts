@@ -150,7 +150,7 @@ describe("the starting rows", () => {
         assert.strictEqual(session.styles.counts(node).matched, 1);
         assert.strictEqual(session.styles.counts(node).painted["node.haloColor"], 1);
         assert.deepStrictEqual(session.styles.get(node)?.set, {
-            "node.haloColor": "#0077BB",
+            "node.haloColor": "#A67C00",
             "node.haloScale": 1.45,
             "node.haloOpacity": 1,
         });

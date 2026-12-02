@@ -43,6 +43,18 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 main=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
 dir=${BROWSER_SLOT_DIR:-$main/tmp/browser-slots}
 [ $# -gt 0 ] || { echo "usage: tools/with-browser.sh <command...>" >&2; exit 2; }
+# A command that takes the machine's one GPU slot (tools/test-slots.mjs --gpu, with whatever runs it: node,
+# tools/low-priority.sh) takes it BEFORE the browser slot: it runs as test-slots.mjs --gpu <this script> <the rest>.
+# Waiting for the GPU slot inside a browser slot held that slot for hours doing nothing, and four such waits held
+# all four while 78 browser runs queued behind them (#10979). So the order is the same however the two are nested:
+# GPU slot, then browser slot. Nothing that holds a browser slot waits for the GPU slot, so the two never wait on
+# each other.
+args=("$@")
+for ((k = 0; k + 1 < $#; k++)); do
+    if [[ "${args[k]##*/}" == test-slots.mjs && "${args[k + 1]}" == --gpu ]]; then
+        exec "${args[@]:0:k+2}" "$here/with-browser.sh" "${args[@]:k+2}"
+    fi
+done
 n=${BROWSER_SLOTS:-4}
 if ! [[ "$n" =~ ^([1-9]|1[0-6])$ ]]; then
     echo "with-browser.sh: BROWSER_SLOTS must be 1 to 16, not \"$n\"" >&2

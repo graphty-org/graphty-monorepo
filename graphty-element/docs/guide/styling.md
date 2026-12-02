@@ -314,7 +314,7 @@ A channel is one visual property with one name. These are all of them:
 | `node.glow`                   | a color                                                                                                                                          |
 | `node.glowStrength`           | 0 or more, scaling `node.glow`; 0 or on its own it draws no glow                                                                                 |
 | `node.halo`                   | true or false: the selection highlight around the node, in its own shape                                                                         |
-| `node.haloColor`              | a color; the selection highlight's when unset (blue, `#0077BB`)                                                                                  |
+| `node.haloColor`              | a color; the selection highlight's when unset (gold, `#A67C00`)                                                                                  |
 | `node.haloScale`              | above 0: how many times the node's size the halo is drawn at (1.45)                                                                              |
 | `node.haloOpacity`            | 0 to 1 (1)                                                                                                                                       |
 | `node.wireframe`              | true or false                                                                                                                                    |

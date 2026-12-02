@@ -33,7 +33,7 @@ console.log(session.styles.counts(hovered.id).matched); // 1
 | Hovered      | the node under the pointer   | top    | nothing                                     |
 
 The Selected ring is a solid halo and the band a solid band, both in the `selectionStyle` colors
-and sizes (blue, `#0077BB`, by default). That blue stands at least 3:1 off the light default
+and sizes (by default a dark gold ring, `#A67C00`, and a blue band, `#0077BB`). Both stand at least 3:1 off the light default
 background and off dark ones such as `#202020`, the contrast WCAG 1.4.11 asks of a state
 indicator. On a mid-gray background, or for a ring that also stands off the node it surrounds, set
 `selectionStyle` (or edit the Selected row) to a color of your own, or add a glow or border to the

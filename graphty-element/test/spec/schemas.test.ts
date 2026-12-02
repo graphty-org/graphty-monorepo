@@ -611,7 +611,7 @@ describe("readable paths, map bindings and several graphs", () => {
                 (doc: JsonObject) => (doc.graphs = [{ ...graphs[0], id: "people" }, graphs[1]]),
             ],
             [
-                "a malformed style section in a later graph",
+                "a style section in a later graph",
                 (doc: JsonObject) =>
                     (doc.graphs = [
                         graphs[0],
@@ -623,14 +623,6 @@ describe("readable paths, map bindings and several graphs", () => {
             change(copy);
             assert.notStrictEqual(errorsOf(copy), "", what);
         }
-    });
-
-    it("take a later graph's own style, recipe and settings", () => {
-        const two = readJson(new URL("examples/minimal/minimal-graphs.graphty.json", SPEC));
-        const graphs = two.graphs as JsonObject[];
-        const { style, recipe, settings } = sectionsOf(cardFraud());
-        graphs[1] = { ...graphs[1], sections: { ...(graphs[1].sections as JsonObject), style, recipe, settings } };
-        assert.strictEqual(errorsOf(two), "");
     });
 
     it("take a graph entry's unknown member and a later graph's unknown section key", () => {

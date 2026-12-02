@@ -1017,28 +1017,6 @@
                 "controllers": {
                     "type": "object",
                     "description": "State a controller keeps beyond the pose, by controller name. Kept on re-save; the pose wins where the two disagree.",
-                    "properties": {
-                        "xr": {
-                            "type": "object",
-                            "description": "Where the graph stands in the viewer's room during an immersive (WebXR) session (builtins.md, Camera controllers): the camera's target placed at position, in meters in the local-floor reference space, turned by rotation radians about +y, at scale meters per world unit. Open: a member a later version adds is kept.",
-                            "required": ["mode", "position"],
-                            "properties": {
-                                "mode": {
-                                    "enum": ["vr", "ar"]
-                                },
-                                "position": {
-                                    "$ref": "https://graphty.app/schema/documents/common/v2.json#/$defs/position"
-                                },
-                                "rotation": {
-                                    "type": "number"
-                                },
-                                "scale": {
-                                    "type": "number",
-                                    "exclusiveMinimum": 0
-                                }
-                            }
-                        }
-                    },
                     "additionalProperties": {
                         "type": "object"
                     }

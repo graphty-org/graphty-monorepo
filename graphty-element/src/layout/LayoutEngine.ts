@@ -484,13 +484,14 @@ function classLaysEdgeRoutes(engine: LayoutEngine): boolean {
 const edgesFollowingNodes = new WeakSet();
 
 /**
- * The prototype that defines the `getEdgePosition` an engine uses.
+ * The prototype that defines the `getEdgePosition` (or another method) an engine uses.
  * @param engine - The engine.
- * @returns The nearest prototype on its chain with its own `getEdgePosition`.
+ * @param method - The method; `getEdgePosition` when not given.
+ * @returns The nearest prototype on its chain with its own `method`.
  */
-function edgePositionOwner(engine: LayoutEngine): object | null {
+function edgePositionOwner(engine: LayoutEngine, method = "getEdgePosition"): object | null {
     let proto = Object.getPrototypeOf(engine) as object | null;
-    while (proto !== null && !Object.hasOwn(proto, "getEdgePosition")) {
+    while (proto !== null && !Object.hasOwn(proto, method)) {
         proto = Object.getPrototypeOf(proto) as object | null;
     }
 
@@ -521,13 +522,14 @@ const endsAtNodeRowsOf = new WeakMap<LayoutEngine, boolean>();
 /**
  * Whether an engine's answer for an edge is where its two nodes are drawn ({@link edgeEndsAreNodeRows}).
  * @param engine - The engine.
- * @returns True when the `getEdgePosition` it uses is one of those classes' own.
+ * @returns True when the `getEdgePosition` it uses is one of those classes' own, and so is its `getNodePosition`.
  */
 function endsAreNodeRows(engine: LayoutEngine): boolean {
     let known = endsAtNodeRowsOf.get(engine);
     if (known === undefined) {
+        // A subclass with a `getNodePosition` of its own draws its nodes elsewhere than its edge answer's rows.
         const owner = edgePositionOwner(engine);
-        known = owner !== null && endsAtNodeRows.has(owner);
+        known = owner !== null && endsAtNodeRows.has(owner) && edgePositionOwner(engine, "getNodePosition") === owner;
         endsAtNodeRowsOf.set(engine, known);
     }
 
@@ -538,6 +540,9 @@ function endsAreNodeRows(engine: LayoutEngine): boolean {
  * Marks engine classes whose own `getEdgePosition` reads each end's row as their `getNodePosition` reads the node
  * (the origin for a row nothing placed), so an edge between two nodes drawn from their rows is laid where they are
  * drawn, with no second read of the rows. A subclass with a `getEdgePosition` of its own is not marked by its parent.
+ * Such edges never call `getEdgePosition`, so any per-frame refresh it would run (`StaticLayoutEngine.refresh`,
+ * `SnapshotLayoutEngine.refreshForFrame`) must also run from `getNodePosition`, which every node's update calls before
+ * the edge pass.
  * @internal
  * @param classes - The element's own engine classes.
  */
@@ -3414,6 +3419,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
 export abstract class SimpleLayoutEngine extends StaticLayoutEngine {}
 
 edgeEndsFollowNodes(StaticLayoutEngine);
+edgeEndsAreNodeRows(StaticLayoutEngine);
 
 /**
  * A dimension option as the index-based layouts take it.

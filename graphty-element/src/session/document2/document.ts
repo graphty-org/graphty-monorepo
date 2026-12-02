@@ -10,7 +10,6 @@ import type { RunId } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
 import { startingCamerasOf } from "../commands/view";
 import { dispatcherOf } from "../dispatchers";
-import { graphsFileOf } from "../graphs/GraphsApi";
 import type { TransactionOptions } from "../project/Dispatcher";
 import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import { ELEMENT_VERSION } from "../runs";
@@ -26,7 +25,6 @@ import {
     canonicalText,
     type DocumentState,
     documentStateOf,
-    graphFile,
     type HeldSection,
     isJsonObject,
     type ParsedDocument,
@@ -413,12 +411,6 @@ export async function saveDocument2(
         sections,
         now,
     );
-    // Every graph of the session, the one shown first (spec 2.2 rule 4).
-    const graphs = graphsFileOf(session)?.entries();
-    if (graphs !== undefined) {
-        document.graphs = graphs;
-    }
-
     if (Array.isArray(document.graphs)) {
         const where = whereOf(session, choices.location);
         document.graphs = document.graphs.map((graph: unknown) => rebasedGraph(graph, where, problems));
@@ -485,7 +477,7 @@ function rebasedData(data: unknown, where: SaveWhere, problems: DocumentProblem[
 
 /**
  * A later graph of the file, written back as read but for its file sources' paths (spec 2.2 rule
- * 4).
+ * 4): this release never builds it.
  * @param graph - The `graphs` entry as read.
  * @param where - The URLs of the file being saved and of the file it was opened from.
  * @param problems - Collects `W_SOURCE_NO_PATH`.
@@ -805,16 +797,5 @@ async function applyDocument(
     }
 
     await rememberOpened(state, parsed, loaded, replaced ? new Map([...parsed.held, ...heldBound]) : undefined);
-    // A project opened: `session.graphs` holds the file's later graphs, and writes them on save.
-    const { graphs: _listed, ...wrapper } = parsed.wrapper;
-    const shared = parsed.graphs?.shared ?? {};
-    if (
-        replaced &&
-        graphsFileOf(session)?.opened(parsed.graphs, (graph) => graphFile(wrapper, graph, shared)) === true
-    ) {
-        const { graphs: _taken, ...kept } = state.wrapper.kept;
-        state.wrapper = { ...state.wrapper, kept };
-    }
-
     return { replaced, restored: [...restored], problems };
 }

@@ -830,6 +830,8 @@ export const READ_ONLY: readonly string[] = [
     "Graph.setRenderSettings",
     "Graph.setRenderer",
     "Graph.setAntialias",
+    "Graph.setAtRestAboveEdges",
+    "Graph.setBatchedAboveNodes",
     "Graph.setRenderPath",
     "Graph.setRunning",
     "Graph.setStartingCameraDistance",

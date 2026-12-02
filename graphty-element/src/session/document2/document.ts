@@ -89,6 +89,8 @@ export interface OpenChoices {
     readonly applyRecipe?: boolean;
     /** Whether a data section replaces the open data or is added; default `"replace"`. */
     readonly dataMode?: "replace" | "add";
+    /** Whether a style section opened onto the open project replaces its style rows or is added; default `"add"`. */
+    readonly styleMode?: "replace" | "add";
     /** Load a bound section written on other data (spec 6.4, "No match"); default false. */
     readonly bindOtherData?: boolean;
     /** The open data's column for each column a style section names, by table. */
@@ -704,6 +706,14 @@ async function applyDocument(
                     timelineHiddenAdded: carries("style"),
                     startingCamerasWritten: carries("view"),
                 });
+            }
+
+            if (!replaced && choices.styleMode === "replace" && chosen.has("style")) {
+                // The style section takes the place of every row of the open project's style tree;
+                // the element's own layers stay, as a project open leaves them.
+                for (const row of tx.styles.tree()) {
+                    await tx.styles.deleteRow(row.id);
+                }
             }
 
             for (const name of APPLY_ORDER) {

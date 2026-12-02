@@ -57,6 +57,7 @@ import type { SessionData } from "./data";
 // document2/onDemand.ts where a version 2 file is saved or opened, so it stays out of the main entry.
 import { DTYPES, newDocumentId } from "./document2/basics";
 import type { ProjectFileHandle } from "./document2/codecs/fileHandles";
+import type { OpenChoices } from "./document2/document";
 import type { ProjectFileFacts, ProjectSaveFacts } from "./document2/facts";
 import type { DocumentCode, DocumentProblem, DocumentSection, SourceStorage } from "./document2/types";
 import { expandedGraph, type SavedCollapse } from "./groups";
@@ -437,6 +438,14 @@ export interface ProjectOpenOptions {
      * @since 3.40.0
      */
     readonly dataMode?: "replace" | "add";
+    /**
+     * Version 2 only: whether a style section opened onto the open project replaces the rows of its
+     * style tree (`"replace"`), as one undoable step with the section's layers, or is added beside
+     * them (`"add"`, the default). The element's own layers stay either way. A file that opens as
+     * a project replaces everything regardless. EXPERIMENTAL.
+     * @since 3.40.0
+     */
+    readonly styleMode?: "replace" | "add";
     /**
      * Version 2 only: load a results, notes or view section written on other data, binding its
      * references by key. Default false: it is reported as `W_DATA_MISMATCH` and not loaded.
@@ -1958,6 +1967,20 @@ async function restoreAssetsOf(session: GraphSession, doc: ReadDocument, problem
  * carry `trigger: "project"`, as a project open's do: the file's commands, not the reader's.
  */
 const OPEN_DOCUMENT: TransactionOptions = { fact: { code: "document.open", params: {} }, trigger: "project" };
+
+/**
+ * The choices a version 2 open passes on, those the caller set.
+ * @param options - The open's options.
+ * @returns The choices.
+ */
+function openChoicesOf(options: ProjectOpenOptions): OpenChoices {
+    const { sections, rerun, runs, dataMode, styleMode, bindOtherData, applyRecipe, columns } = options;
+    return Object.fromEntries(
+        Object.entries({ sections, rerun, runs, dataMode, styleMode, bindOtherData, applyRecipe, columns }).filter(
+            ([, value]) => value !== undefined,
+        ),
+    );
+}
 
 /**
  * Delete every row of the style tree, folders with their layers; the element's own layers stay.
@@ -4014,39 +4037,25 @@ export function projectOf(
         const parsed = parseDocument(value, SECTION_CODECS);
         const wrapperId = projectIdOf(parsed.wrapper.id);
         const wrapperName = typeof parsed.wrapper.name === "string" ? parsed.wrapper.name : null;
-        const outcome = await openDocument2(
-            session,
-            SECTION_CODECS,
-            parsed,
-            {
-                ...(options.sections === undefined ? {} : { sections: options.sections }),
-                ...(options.rerun === undefined ? {} : { rerun: options.rerun }),
-                ...(options.runs === undefined ? {} : { runs: options.runs }),
-                ...(options.dataMode === undefined ? {} : { dataMode: options.dataMode }),
-                ...(options.bindOtherData === undefined ? {} : { bindOtherData: options.bindOtherData }),
-                ...(options.applyRecipe === undefined ? {} : { applyRecipe: options.applyRecipe }),
-                ...(options.columns === undefined ? {} : { columns: options.columns }),
+        const outcome = await openDocument2(session, SECTION_CODECS, parsed, openChoicesOf(options), {
+            canned,
+            restoreDerived,
+            isDerived,
+            beforeReplace: () => {
+                refuseUnsaved(isDirty(), options.discard);
+                (session.assets as AssetsApiInternal).forgetProjectStorage();
+                projectBoundary(session, "open");
+                id = wrapperId ?? newDocumentId();
+                projectChanged?.();
             },
-            {
-                canned,
-                restoreDerived,
-                isDerived,
-                beforeReplace: () => {
-                    refuseUnsaved(isDirty(), options.discard);
-                    (session.assets as AssetsApiInternal).forgetProjectStorage();
-                    projectBoundary(session, "open");
-                    id = wrapperId ?? newDocumentId();
-                    projectChanged?.();
-                },
-                name: wrapperName ?? nameOfFile(typeof fileName === "string" ? fileName : undefined),
-                clear: (tx) => clearInto(tx, dispatcher.state.visibility.playback),
-                // `data.refresh` reads a held source again from where this open read it, and a
-                // save writes every path read relative to it.
-                opened: () => {
-                    rememberRefetch(session, openedHow(options, limit));
-                },
+            name: wrapperName ?? nameOfFile(typeof fileName === "string" ? fileName : undefined),
+            clear: (tx) => clearInto(tx, dispatcher.state.visibility.playback),
+            // `data.refresh` reads a held source again from where this open read it, and a
+            // save writes every path read relative to it.
+            opened: () => {
+                rememberRefetch(session, openedHow(options, limit));
             },
-        );
+        });
         fresh = false;
         settled = true;
         if (outcome.replaced) {

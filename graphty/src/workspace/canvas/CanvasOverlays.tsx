@@ -54,6 +54,7 @@ const NOTHING: CanvasReading = { blocks: [], nodeCount: 0, edgeCount: 0, totalNo
  */
 function useCanvasReading(session: GraphSession | null, paused: boolean): CanvasReading {
     const { store } = useWorkspace();
+    // on reload: fresh: read: what the graph holds, read again from graphty-element
     const [reading, setReading] = useState<CanvasReading>(NOTHING);
     // Whether the graph was read with nodes and a key in it: the pause below skips only the
     // re-reads after such a reading. A workspace a reload brought back open (issue #9655) opens

@@ -72,6 +72,7 @@ import {
     ROW_EXTENT_ELLIPSE,
     ROW_EXTENT_ROUND,
     ROW_EXTENT_SEEN_THROUGH,
+    rowTexelGlsl,
 } from "./edgeTrim";
 import { CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
 
@@ -315,15 +316,8 @@ uniform highp sampler2D rowOutline;
 ${EDGE_TRIM_GLSL}
 ${ROW_END_GLSL}
 
-// one function a table: WebGPU's GLSL takes no sampler as an argument
-vec4 pulledExtent(int i) {
-    return texelFetch(rowExtent, ivec2(i & 1023, i >> 10), 0);
-}
-
-vec4 pulledSide(int i) {
-    return texelFetch(rowOutline, ivec2(i & 1023, i >> 10), 0);
-}
-
+${rowTexelGlsl("rowExtent", "pulledExtent")}
+${rowTexelGlsl("rowOutline", "pulledSide")}
 // shapeOutlines.rayReach: the farthest crossing of the outline's sides by a ray from its center
 float pulledOutlineReach(float code, vec2 u) {
     int named = int(code + 0.5);

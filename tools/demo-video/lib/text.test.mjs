@@ -24,8 +24,8 @@ test("the rules catch a wrong term, a double hyphen and a long line", () => {
 
 // The owner (2026-11-29): "'toolbar names every tool' isn't what a user needs to know ... the chapters are subtitled
 // with what the user needs to know about the graphty app -- how to use it, what it does, how it helps them understand
-// their data". Every line says what the viewer does or gets, never which part of the screen; a chapter's title and
-// subtitle never sell keys or speed; no two chapters say the same thing.
+// their data". Every line says what the viewer does or gets, never which part of the screen; a chapter's
+// subtitle never sells keys or speed; no two chapters say the same thing.
 test("the rules catch a part of the screen, a chapter sold by its keys, and two chapters saying the same", () => {
     assert.match(textProblems("The toolbar names every tool").join(), /part of the screen/);
     assert.match(textProblems("Table, inspector, clean-up and export").join(), /"inspector"/);
@@ -41,7 +41,11 @@ test("the rules catch a part of the screen, a chapter sold by its keys, and two 
         repeatedSubtitles(["Open a network, explore it, save it", "Find key nodes, groups and paths"]),
         [],
     );
-    const cut = { sections: [{ marker: "Keys", items: [{ clip: "c" }, { clip: "d", caption: "Own words" }] }] };
+    const cut = {
+        sections: [
+            { marker: "Keys", name: { subtitle: "Keys" }, items: [{ clip: "c" }, { clip: "d", caption: "Own words" }] },
+        ],
+    };
     const lines = cutText(cut, [
         { id: "c", caption: "Hover the toolbar" },
         { id: "d", caption: "Hidden by the cut" },

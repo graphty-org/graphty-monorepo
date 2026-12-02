@@ -2355,6 +2355,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             followRenumberedRows: RENDER,
             togglesOwnMeshes: READ,
             columnEnd: READ,
+            rowEnd: READ,
+            hiddenEnd: READ,
             endRow: READ,
             batchEndRow: READ,
             endDrawnAsGroup: READ,
@@ -3495,6 +3497,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             valueLabels: READ,
             statistics: READ,
             fingerprint: READ,
+            distances: READ,
             addNodes: calls([[{ id: "door-a" }]], [addNodes({ id: "door-a" })]),
             addEdges: calls([[{ src: "door-a", dst: "door-b" }]], [addEdges({ src: "door-a", dst: "door-b" })]),
             importColumns: calls(

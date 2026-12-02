@@ -15,7 +15,7 @@ const SCREEN_PARTS = /\b(toolbar|menus?|panels?|buttons?|sidebar|dialogs?|inspec
 
 /**
  * Words that tell a chapter by its keys or its speed instead of what the viewer gets from their data. A
- * chapter's title and subtitle say how graphty helps; a caption under a shot may still name a key.
+ * chapter's subtitle says how graphty helps; a caption under a shot may still name a key.
  */
 const HOW_NOT_WHAT = /\b(keys|keyboard|shortcuts?|hotkeys?|press|faster|quicker|for a talk)\b|\bkey\b(?!\s+nodes?)/i;
 
@@ -29,7 +29,7 @@ const MAX_CHARS = 42;
  * @param [o] - options
  * @param [o.what] - what it is, for the message ("CAPTION", "card line")
  * @param [o.long] - a credit line (data sources, a package name): the length limits do not apply
- * @param [o.chapter] - a chapter's title, subtitle or marker: it also names no key and no speed
+ * @param [o.chapter] - a chapter's subtitle: it also names no key and no speed
  * @returns the problems, in words (none for a good line)
  */
 export function textProblems(text, { what = "CAPTION", long = false, chapter = false } = {}) {
@@ -81,9 +81,11 @@ export function cutText(cut, clips = []) {
     add("title", cut.title);
     for (const [s, sec] of (cut.sections ?? []).entries()) {
         const at = `sections[${s}]`;
-        add(`${at}.marker`, sec.marker, false, true);
-        for (const k of ["title", "sub"]) add(`${at}.chapter.${k}`, sec.chapter?.[k], false, true);
-        for (const k of ["title", "subtitle"]) add(`${at}.name.${k}`, sec.name?.[k], false, true);
+        // a chapter's marker and title are the owner's outline (2026-11-26, "Keyboard and camera"); its subtitle
+        // says what the viewer gets
+        add(`${at}.marker`, sec.marker);
+        for (const k of ["title", "sub"]) add(`${at}.chapter.${k}`, sec.chapter?.[k], false, k === "sub");
+        for (const k of ["title", "subtitle"]) add(`${at}.name.${k}`, sec.name?.[k], false, k === "subtitle");
         for (const [i, item] of (sec.items ?? []).entries()) if (!item.skip) addItem(`${at}.items[${i}]`, item);
     }
     return out;

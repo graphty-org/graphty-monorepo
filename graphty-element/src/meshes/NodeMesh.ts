@@ -537,6 +537,27 @@ interface GradientColor {
 }
 
 /**
+ * Whether a mesh is one of a model template's groups.
+ * @param mesh - The mesh.
+ * @returns True for a group.
+ */
+function isModelGroup(mesh: AbstractMesh): boolean {
+    return (
+        mesh instanceof Mesh &&
+        (mesh.metadata as { graphtyModelGroup?: string } | null)?.graphtyModelGroup !== undefined
+    );
+}
+
+/**
+ * The mesh an instance draws, or the mesh itself.
+ * @param mesh - The mesh.
+ * @returns Its source.
+ */
+function sourceOf(mesh: AbstractMesh): AbstractMesh {
+    return (mesh as { sourceMesh?: Mesh }).sourceMesh ?? mesh;
+}
+
+/**
  * Factory class for creating node meshes with various shapes
  *
  * Supports multiple 3D shapes including primitives (box, sphere, cylinder),
@@ -871,22 +892,22 @@ export class NodeMesh {
      * @returns The groups, or null.
      */
     private static modelGroups(fill: AbstractMesh): Mesh[] | null {
-        const isGroup = (mesh: AbstractMesh): mesh is Mesh =>
-            mesh instanceof Mesh &&
-            (mesh.metadata as { graphtyModelGroup?: string } | null)?.graphtyModelGroup !== undefined;
-        const sourceOf = (mesh: AbstractMesh): AbstractMesh => (mesh as { sourceMesh?: Mesh }).sourceMesh ?? mesh;
-        const own = sourceOf(fill);
-        if (!isGroup(own)) {
+        return this.modelParts(fill)?.map((part) => sourceOf(part) as Mesh) ?? null;
+    }
+
+    /**
+     * A model node's drawn parts: its own instance and the instance of every other group under it, which together
+     * draw the model (a car's body, wheels and glass). Null for any other node.
+     * @param fill - The node's own mesh.
+     * @returns The parts, the node's own mesh first, or null.
+     * @internal
+     */
+    static modelParts(fill: AbstractMesh): AbstractMesh[] | null {
+        if (!isModelGroup(sourceOf(fill))) {
             return null;
         }
 
-        return [
-            own,
-            ...fill
-                .getChildMeshes(true)
-                .map((child) => sourceOf(child))
-                .filter((mesh): mesh is Mesh => isGroup(mesh)),
-        ];
+        return [fill, ...fill.getChildMeshes(true).filter((child) => isModelGroup(sourceOf(child)))];
     }
 
     /**

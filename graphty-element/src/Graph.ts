@@ -415,7 +415,7 @@ import {
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
-import { RichTextLabel } from "./meshes/RichTextLabel";
+import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
@@ -7048,6 +7048,7 @@ export class Graph implements GraphContext {
         const metadata = this.scene.metadata as GraphSceneMetadata;
         const was = metadata.viewMode;
         metadata.twoD = twoD;
+        keepLabelDepth(this.scene, twoD);
         metadata.viewMode = this.viewSettings.graph.immersive ?? (twoD ? "2d" : "3d");
         if (was !== undefined && was !== metadata.viewMode) {
             // The drawing mode switched: a tour playing ends, and every view is judged again.
@@ -11291,13 +11292,17 @@ export class Graph implements GraphContext {
      * @returns The `Node`s and the rows.
      */
     #measuredNodes(nodeIds?: Iterable<string | number>): { nodes: Node[]; columns: ColumnFraming | undefined } {
-        const columns = this.updateManager.columnFraming();
         if (nodeIds === undefined) {
+            // First: a row shown again is drawn by a batch then, and framed by row. Every `Node` it builds is among
+            // the built ones read after it, so they are not added again: each was measured twice.
+            this.#unpaintedNodes();
             return {
-                nodes: [...dataManagerInternals.builtNodes(this.dataManager), ...this.#unpaintedNodes()],
-                columns,
+                nodes: [...dataManagerInternals.builtNodes(this.dataManager)],
+                columns: this.updateManager.columnFraming(),
             };
         }
+
+        const columns = this.updateManager.columnFraming();
 
         const nodes: Node[] = [];
         const rows: number[] = [];
@@ -11352,10 +11357,20 @@ export class Graph implements GraphContext {
 
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             for (const row of unbuilt) {
+                // A row shown again is drawn now, as its frame will draw it, and gets a `Node` only if a batch cannot.
+                const shown = batches?.columnRowOf(row) === undefined ? this.updateManager.paintShownAgain(row) : false;
+                if (shown !== false) {
+                    if (shown !== undefined) {
+                        nodes.push(shown);
+                    }
+
+                    continue;
+                }
+
                 // A row its style hides is unpainted, not unpainted yet: it has no extent to measure, and building
                 // its `Node` turned the whole batched graph into objects on the first fit after hiding a layer (#10639).
                 // The note of it is written only when a frame paints the row, so it is checked against the paint now:
-                // a row shown again, or a new row at a hidden row's number, is measured until its frame comes.
+                // a new row at a hidden row's number is measured until its frame comes.
                 const id =
                     batches?.columnRowOf(row) === undefined && !this.#hiddenByStyleNow(row)
                         ? dataManagerInternals.unbuiltAt(this.dataManager, row)

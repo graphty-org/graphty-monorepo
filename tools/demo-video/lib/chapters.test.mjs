@@ -99,6 +99,46 @@ test("the video shows notes, voice input and a graph database", () => {
         assert.ok(all.includes(clip), `the cut lacks ${clip}`);
 });
 
+test("the main video follows the owner's chapter outline (2026-11-26), with no developer, privacy or accessibility chapter", () => {
+    const main = cuts.find((c) => c.file === "main-chapters.json");
+    const chapters = main.sections.filter((s) => s.name);
+    assert.deepEqual(
+        chapters.map((s) => s.name.title),
+        [
+            "The basics",
+            "Style by your data",
+            "Arrange your network",
+            "Analyze",
+            "Present and share",
+            "Big graphs",
+            "Data sources",
+            "Data management",
+            "Ask AI",
+            "Keyboard and camera",
+            "Styles and recipes",
+            "Advanced styling",
+            "Maps and globes",
+            "VR and AR",
+        ],
+    );
+    const clips = (title) => chapters.find((s) => s.name.title === title).items.map((i) => i.clip);
+    const has = (title, ids) => {
+        for (const id of ids) assert.ok(clips(title).includes(id), `"${title}" lacks ${id}`);
+    };
+    has("The basics", ["basics-toolbar", "basics-save"]);
+    has("Data sources", ["spreadsheet", "data-filter", "combine-data"]);
+    has("Data management", ["data-table", "data-inspector", "data-clean-up"]);
+    has("Keyboard and camera", ["hotkeys-fly", "hotkeys-save-camera"]);
+    has("Styles and recipes", ["styles-save", "styles-recipes"]);
+    has("Advanced styling", ["advanced-own-model", "advanced-shader-gallery"]);
+    has("VR and AR", ["ar-vr"]);
+    for (const s of main.sections)
+        assert.doesNotMatch(`${s.marker} ${s.name?.title ?? ""}`, /develop|privacy|accessib/i);
+    // the takes the outline added are real clips
+    for (const id of ["basics-toolbar", "styles-save", "styles-drop", "styles-recipes", "ar-vr"])
+        assert.ok(clipOf(id), `no clip ${id}`);
+});
+
 test("the main demo is shortened by cutting footage, never by speeding a shot up (owner, 2026-11-26)", () => {
     const main = cuts.find((c) => c.file === "main-chapters.json");
     assert.equal(main.realTime, true, "the main cut must be realTime, so assemble.mjs refuses a sped-up shot");

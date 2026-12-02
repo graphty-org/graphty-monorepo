@@ -163,7 +163,9 @@ describe("the K2 degree tiers inside the layout (P4-T6, PD-7)", () => {
         let afterRound = -1;
         const warm = ctx.pipelines.warm.bind(ctx.pipelines);
         ctx.pipelines.warm = async (specs) => {
-            rounds.push(specs.map((spec) => `${spec.id}:${String(spec.overrides.TIER ?? "")}`));
+            rounds.push(
+                specs.map((spec) => `${spec.id}:${"TIER" in spec.overrides ? String(spec.overrides.TIER) : ""}`),
+            );
             await warm(specs);
             afterRound = ctx.pipelines.size;
         };

@@ -41,10 +41,12 @@ const MEMBER_RUBRICS: Readonly<Record<string, Readonly<Record<string, ThingRubri
  */
 function carried(family: string, member: string): readonly Channel[] {
     // A node's size settings are the Size row's, its shading Effects' Finish row's and its wireframe Effects' Wireframe
-    // row's, beside every Shape member's row (ia-design 2, E189).
+    // row's, beside every Shape member's row (ia-design 2, E189). Its unit is Graph settings' Same size at any depth
+    // alone: one setting in one panel (#10950).
     if (family === "node.shape") {
         return [
             "node.size",
+            "node.sizeSpace",
             ...rubricChannels(NODE_RUBRIC.size),
             ...rubricChannels(NODE_RUBRIC.finish),
             ...rubricChannels(NODE_RUBRIC.wireframe),

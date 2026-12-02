@@ -470,8 +470,10 @@ export interface LabelStyle {
     /**
      * Whether a number too large to show is shortened rather than drawn in full.
      *
-     * With this on, a label reading a count above {@link LabelStyle.maxNumber} is drawn as that
-     * maximum followed by {@link LabelStyle.overflowSuffix} -- `99+` rather than `1500`.
+     * With this on, a label reading a count above {@link LabelStyle.maxNumber} is shortened as
+     * {@link LabelStyle.overflowMode} says: by default a count of 1000 or more is abbreviated (`1k`
+     * rather than `1500`), and a smaller one is drawn as that maximum followed by
+     * {@link LabelStyle.overflowSuffix} (`99+` rather than `150`).
      */
     smartOverflow?: boolean;
     /** The largest number drawn in full before the suffix takes over. */
@@ -479,8 +481,8 @@ export interface LabelStyle {
     /** What is drawn after a shortened number. */
     overflowSuffix?: string;
     /**
-     * How a number above {@link LabelStyle.maxNumber} is shortened: `"cap"` (the default) draws
-     * `999+`, `"abbreviate"` draws `1500` as `1k`. See {@link LabelOverflowMode}.
+     * How a number above {@link LabelStyle.maxNumber} is shortened: `"abbreviate"` (the default)
+     * draws `1500` as `1k`, `"cap"` draws `999+`. See {@link LabelOverflowMode}.
      */
     overflowMode?: LabelOverflowMode;
 

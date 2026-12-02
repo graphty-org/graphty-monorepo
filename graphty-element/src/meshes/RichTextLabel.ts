@@ -828,7 +828,7 @@ export class RichTextLabel {
             smartOverflow: false,
             maxNumber: 999,
             overflowSuffix: "+",
-            overflowMode: "cap",
+            overflowMode: "abbreviate",
             closeButton: false,
             _badgeType: undefined,
             _smartSizing: undefined,

@@ -192,8 +192,8 @@ const LABEL_SETTINGS: readonly FieldGroup[] = [
             [
                 toggle("smartOverflow", "Shorten large numbers"),
                 choice("overflowMode", "Shorten as", [
-                    ["cap", "999+"],
                     ["abbreviate", "1k"],
+                    ["cap", "999+"],
                 ]),
             ],
             [number("maxNumber", "Largest number shown"), words("overflowSuffix", "After a shortened number")],

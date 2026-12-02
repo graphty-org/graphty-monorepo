@@ -368,8 +368,8 @@ export const RichTextStyle = z.strictObject({
     maxNumber: z.number().default(999).optional(),
     /** What `smartOverflow` draws after a capped number. Default "+". */
     overflowSuffix: z.string().default("+").optional(),
-    /** How `smartOverflow` shortens a number: "cap" draws `maxNumber` and the suffix, "abbreviate" draws 1500 as `1k`. Default "cap". */
-    overflowMode: z.enum(["cap", "abbreviate"]).default("cap").optional(),
+    /** How `smartOverflow` shortens a number: "cap" draws `maxNumber` and the suffix, "abbreviate" draws 1500 as `1k`. Default "abbreviate". */
+    overflowMode: z.enum(["cap", "abbreviate"]).default("abbreviate").optional(),
 
     /** Whether an x is drawn in the panel's top-right corner that clears the selection when clicked. Default false. */
     closeButton: z.boolean().default(false).optional(),

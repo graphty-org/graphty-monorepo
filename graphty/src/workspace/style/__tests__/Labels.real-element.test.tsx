@@ -590,12 +590,12 @@ describe("a label entry's size, keys, lists and widths", () => {
         const settings = await openSettings();
         await choose("Shorten large numbers", "On", settings);
         await waitFor(() => {
-            assert.equal(element.labelOf("1")?.text, "999+", "the default shortening caps the count");
+            assert.equal(element.labelOf("1")?.text, "1k", "turning shortening on draws 1500 as 1k");
         });
-        await choose("Shorten as", "1k", settings);
+        await choose("Shorten as", "999+", settings);
         await waitFor(() => {
-            assert.equal(labelStyle(session).overflowMode, "abbreviate");
-            assert.equal(element.labelOf("1")?.text, "1k", "the canvas label reads 1k");
+            assert.equal(labelStyle(session).overflowMode, "cap");
+            assert.equal(element.labelOf("1")?.text, "999+", "the cap draws 999+");
         });
     });
 

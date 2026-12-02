@@ -278,7 +278,7 @@
         "Styles/Label::Pointer",
         "Styles/Label::ScreenSizedLabels",
         "Styles/Label::SmartOverflow",
-        "Styles/Label::SmartOverflowAbbreviate",
+        "Styles/Label::SmartOverflowCap",
         "Styles/Label::StaticText",
         "Styles/Label::TextAlign",
         "Styles/Label::TextTemplate",

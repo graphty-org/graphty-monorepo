@@ -177,17 +177,17 @@ export const BadgeStyleManager = {
     },
 
     /**
-     * The text a smart-overflow label draws: a whole number above `maxNumber` becomes `maxNumber`
-     * followed by `overflowSuffix`, or with `overflowMode` "abbreviate" and a count of 1000 or more,
-     * that count in thousands, millions, billions or trillions rounded down (`1k`, `2M`); any other
-     * text is returned unchanged.
+     * The text a smart-overflow label draws: a whole number above `maxNumber` is
+     * written in thousands, millions, billions or trillions rounded down (`1k`, `2M`) when it is 1000 or
+     * more and `overflowMode` is "abbreviate" (the default), otherwise `maxNumber` followed by
+     * `overflowSuffix`; any other text is returned unchanged.
      * @param text - The label's text.
      * @param maxNumber - The largest number drawn in full.
      * @param overflowSuffix - What is drawn after a capped number.
-     * @param overflowMode - "cap" or "abbreviate".
+     * @param overflowMode - "abbreviate" (the default) or "cap".
      * @returns The text to draw.
      */
-    overflowText(text: string, maxNumber = 999, overflowSuffix = "+", overflowMode = "cap"): string {
+    overflowText(text: string, maxNumber = 999, overflowSuffix = "+", overflowMode = "abbreviate"): string {
         const num = text.trim() === "" ? Number.NaN : Number(text);
         if (!Number.isInteger(num) || num <= maxNumber) {
             return text;

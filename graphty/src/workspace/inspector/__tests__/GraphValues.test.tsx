@@ -4,7 +4,7 @@
  * attribute's yes-or-no and text columns. Every figure asserted is the session's own.
  */
 import { createGraphSession, type GraphSession } from "@graphty/graphty-element/session";
-import { afterEach, assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, type MockInstance, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
@@ -116,6 +116,7 @@ describe("the graph's Overview", () => {
     });
 
     it("All statistics opens onto density, diameter and average path length, the long tail in its pop-over", async () => {
+        let searches: MockInstance<GraphSession["data"]["distances"]> | undefined;
         const { session: on } = await renderInspector(async (made) => {
             await made.config.set({ data: { directed: false } });
             await made.data.addNodes(["a", "b", "c", "d", "lone"].map((id) => ({ id })));
@@ -124,6 +125,8 @@ describe("the graph's Overview", () => {
                 { source: "b", target: "c" },
                 { source: "c", target: "d" },
             ]);
+            // Counted from before the inspector draws: a closed section must run no search.
+            searches = vi.spyOn(made.data, "distances");
         });
         const overview = screen.getByRole("group", { name: "Overview" });
         for (const name of ["Nodes", "Edges", "Direction", "Components"]) {
@@ -132,7 +135,11 @@ describe("the graph's Overview", () => {
         const all = screen.getByRole("group", { name: "All statistics" });
         assert.isNull(within(all).queryByRole("group", { name: "Diameter" }), "closed until the reader opens it");
 
+        assert.equal(searches?.mock.calls.length, 0, "no distance search runs while the section is closed");
+
         await userEvent.click(page.getByRole("button", { name: "Expand All statistics" }));
+        await within(all).findByRole("group", { name: "Diameter" });
+        assert.isAtLeast(searches?.mock.calls.length ?? 0, 1, "opening the section runs the search");
         const distances = on.data.distances();
         assert.equal(distances.diameter, 3);
         await within(all).findByRole("group", { name: "Diameter" });

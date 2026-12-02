@@ -159,6 +159,10 @@ const DISTANCE_NOTE =
  */
 function AllStatistics({ statistics }: Readonly<{ statistics: GraphStatistics }>): React.JSX.Element {
     const { components } = statistics;
+    // ControlSection keeps a closed section's children mounted, so the distance rows are gated on
+    // this state: a closed section runs no breadth-first search.
+    // on reload: fresh: pointer: a section opened for a look
+    const [opened, setOpened] = useState(false);
     const advanced = (
         <>
             {components.count > 1 && (
@@ -187,7 +191,8 @@ function AllStatistics({ statistics }: Readonly<{ statistics: GraphStatistics }>
     return (
         <ControlSection
             label="All statistics"
-            defaultOpened={false}
+            opened={opened}
+            onOpenChange={setOpened}
             headingLevel={3}
             info={DISTANCE_NOTE}
             actions={
@@ -197,7 +202,7 @@ function AllStatistics({ statistics }: Readonly<{ statistics: GraphStatistics }>
             }
         >
             <DataRow stat name="Density" value={formatNumber(statistics.density)} />
-            <DistanceRows />
+            {opened && <DistanceRows />}
         </ControlSection>
     );
 }

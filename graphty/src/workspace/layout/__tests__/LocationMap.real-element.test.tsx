@@ -10,13 +10,17 @@
 import "@graphty/graphty-element";
 
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 
+import { dropOnFileRow } from "../../../test/file-row";
 import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { MAP_DEPTH_INDEPENDENT_SIZE } from "../../settings/preferences";
 import { datasetBase } from "../../start/open";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+
+/** An image on disk, dropped in as a reader's file. */
+const FAVICON = `${server.config.root}/public/favicon.svg`;
 
 /** Three airports with a place each, and one node with none. */
 const NODES = [
@@ -433,6 +437,18 @@ describe("the location map", () => {
             assert.deepStrictEqual(element.session.layout.options.map, {
                 image: `data:image/svg+xml;base64,${btoa(svg)}`,
             });
+        });
+    });
+
+    it("an image dropped on the Address row draws as the map, and the row says it takes a drop", async () => {
+        const element = await openAirports();
+        await layOutOnMap(element, "2D");
+        const popover = await openMapForm();
+        await pickByKeys(popover, "Map", "Image");
+        const address = within(popover).getByRole<HTMLInputElement>("textbox", { name: "Address" });
+        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as map");
+        await waitFor(() => {
+            assert.match(JSON.stringify(element.session.layout.options.map), /^\{"image":"data:image\/svg/);
         });
     });
 

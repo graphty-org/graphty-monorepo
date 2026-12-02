@@ -4674,9 +4674,11 @@ export class Node implements ModelUser {
             : haloAxisScale(
                   halo.getBoundingInfo().boundingBox.extendSize,
                   this.haloScale,
-                  // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it
-                  // was counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
-                  this.borderReach,
+                  // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it
+                  // (#10435); in the mesh's own units, as the border is built under the anchor: divided by the anchor's
+                  // scale it was counted twice, and a node drawn at its screen size got a halo far past its border
+                  // (#10496)
+                  this.borderReach - this.fillInset(),
               );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);
@@ -5102,10 +5104,17 @@ export class Node implements ModelUser {
         const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
         const shape = kind === "halo" ? this.nodeSourceMesh() : null;
         const flat = kind === "halo" && this.context.is2D();
-        const band = Node.haloBand(shape, selection.scale, this.borderReach, flat);
-        const overlay = this.context
-            .getMeshCache()
-            .get(name, () => Node.createOverlaySource(name, color, alpha, scene, shape, flat, band));
+        const inset = this.fillInset();
+        const band = Node.haloBand(shape, selection.scale, this.borderReach - inset, flat, inset);
+        const overlay = this.context.getMeshCache().get(name, () => {
+            // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
+            // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
+            // to the halo's size was thrown far off the node (#10435).
+            const plain = shape === null ? null : this.plainShapeMesh();
+            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat, band);
+            plain?.dispose();
+            return source;
+        });
 
         if (kind === "halo") {
             this.haloKey = name;
@@ -5222,6 +5231,22 @@ export class Node implements ModelUser {
     }
 
     /**
+     * This node's shape at its plain outline, as it is drawn with no border, when a border drew its fill in from it.
+     * @returns A new mesh the caller disposes, or null when the fill is drawn at the outline.
+     */
+    private plainShapeMesh(): Mesh | null {
+        const shape = this.drawnStyle?.shape;
+        if (shape?.type === undefined || this.drawnModel !== null || this.fillInset() <= 0) {
+            return null;
+        }
+        return NodeMesh.createPlain(
+            { styleId: `${this.#anchor.name}|plain`, is2D: this.context.is2D(), size: this.size },
+            shape,
+            this.context.getScene(),
+        );
+    }
+
+    /**
      * The source mesh this node is drawn from, whether its own mesh or a batch draws it.
      * @returns The mesh whose geometry the node is drawn with.
      */
@@ -5240,7 +5265,8 @@ export class Node implements ModelUser {
      */
     private haloSourceKey(look: GraphSelectionStyleConfig): string {
         const is2D = this.context.is2D();
-        const band = Node.haloBand(this.nodeSourceMesh(), look.scale, this.borderReach, is2D);
+        const inset = this.fillInset();
+        const band = Node.haloBand(this.nodeSourceMesh(), look.scale, this.borderReach - inset, is2D, inset);
         return Node.haloSourceName(this.#anchor.name, look, this.selectionStyle(), is2D, band);
     }
 
@@ -5254,16 +5280,17 @@ export class Node implements ModelUser {
      * tracks moving it, and a 3D flat shape's, onto growOutline too.
      * @param shape - The node source mesh.
      * @param scale - The look's scale.
-     * @param border - How far the node's border reaches past its outline, in the mesh's units.
+     * @param border - How far the node's border reaches past its plain outline, in the mesh's units.
      * @param is2D - Whether the view is 2D.
+     * @param inset - How far in from its plain outline a border draws the node's fill, which `shape` is drawn at.
      * @returns The band.
      */
-    private static haloBand(shape: Mesh | null, scale: number, border: number, is2D: boolean): number {
+    private static haloBand(shape: Mesh | null, scale: number, border: number, is2D: boolean, inset = 0): number {
         if (!is2D || shape === null) {
             return 0;
         }
         const { extendSize } = shape.getBoundingInfo().boundingBox;
-        const face = Math.min(extendSize.x, extendSize.y);
+        const face = Math.min(extendSize.x, extendSize.y) + inset;
         const band = (face > 0 ? (scale - 1) * face : 0) + border;
         return Number(band.toPrecision(3));
     }

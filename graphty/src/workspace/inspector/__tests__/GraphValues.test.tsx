@@ -115,21 +115,36 @@ describe("the graph's Overview", () => {
         assert.isNull(screen.queryByRole("radio", { name: "In" }));
     });
 
-    it("shows the basic statistics in the Overview and the advanced ones in its More statistics pop-over", async () => {
+    it("All statistics opens onto density, diameter and average path length, the long tail in its pop-over", async () => {
         const { session: on } = await renderInspector(async (made) => {
-            await made.data.addNodes(["a", "b", "c"].map((id) => ({ id })));
-            await made.data.addEdges([{ source: "a", target: "b" }]);
+            await made.config.set({ data: { directed: false } });
+            await made.data.addNodes(["a", "b", "c", "d", "lone"].map((id) => ({ id })));
+            await made.data.addEdges([
+                { source: "a", target: "b" },
+                { source: "b", target: "c" },
+                { source: "c", target: "d" },
+            ]);
         });
         const overview = screen.getByRole("group", { name: "Overview" });
         for (const name of ["Nodes", "Edges", "Direction", "Components"]) {
             within(overview).getByRole("group", { name });
         }
-        assert.isNull(within(overview).queryByRole("group", { name: "Density" }), "Density is advanced");
+        const all = screen.getByRole("group", { name: "All statistics" });
+        assert.isNull(within(all).queryByRole("group", { name: "Diameter" }), "closed until the reader opens it");
+
+        await userEvent.click(page.getByRole("button", { name: "Expand All statistics" }));
+        const distances = on.data.distances();
+        assert.equal(distances.diameter, 3);
+        await within(all).findByRole("group", { name: "Diameter" });
+        assert.equal(statValue(all, "Density"), formatNumber(on.data.statistics().density));
+        assert.equal(statValue(all, "Diameter"), "3");
+        assert.equal(statValue(all, "Average path length"), formatNumber(distances.averagePathLength));
+        assert.isNull(within(all).queryByText("1 node joined to no other node"), "the long tail is not inline");
 
         await userEvent.click(page.getByRole("button", { name: "More statistics" }));
         const panel = await screen.findByRole("dialog", { name: "More statistics" });
-        assert.equal(statValue(panel, "Density"), formatNumber(on.data.statistics().density));
         assert.isNotNull(within(panel).getByText("1 node joined to no other node"));
+        assert.isNull(within(panel).queryByRole("group", { name: "Density" }), "Density is basic, not in the pop-over");
     });
 
     it("selects the largest component from its row, and counts the nodes joined to nothing", async () => {

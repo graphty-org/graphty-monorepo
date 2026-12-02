@@ -115,6 +115,94 @@ function ofWords(part: number, whole: number): string {
 }
 
 /**
+ * The basic distance figures, read from the element when the section opens: its searches cost one
+ * breadth-first search per node searched from, so they run on demand, never while it is closed.
+ * @returns Density's companions: diameter and average path length
+ */
+function DistanceRows(): React.JSX.Element | null {
+    const { session } = useWorkspace();
+    if (session === null) {
+        return null;
+    }
+    const { diameter, averagePathLength, exact } = session.data.distances();
+    return (
+        <>
+            {!Number.isNaN(diameter) && (
+                <DataRow
+                    stat
+                    name="Diameter"
+                    value={exact ? formatNumber(diameter) : `at least ${formatNumber(diameter)}`}
+                />
+            )}
+            {!Number.isNaN(averagePathLength) && (
+                <DataRow
+                    stat
+                    name="Average path length"
+                    value={exact ? formatNumber(averagePathLength) : `about ${formatNumber(averagePathLength)}`}
+                />
+            )}
+        </>
+    );
+}
+
+const DISTANCE_NOTE =
+    "Diameter is the most steps between two nodes that can reach each other, and average path length the typical number, both over the largest component. On a large graph they are measured from a sample of nodes.";
+
+/**
+ * The whole graph's All statistics section (app-shell-progressive-disclosure-design.md, "All
+ * statistics"; the owner, 2026-09-07: basic options inline, advanced statistics in the pop-over).
+ * It opens onto the three figures a reader opens it for -- density, diameter and average path
+ * length -- and its More statistics pop-over holds the long tail.
+ * @param props - Component props
+ * @param props.statistics - the whole graph's statistics
+ * @returns The section
+ */
+function AllStatistics({ statistics }: Readonly<{ statistics: GraphStatistics }>): React.JSX.Element {
+    const { components } = statistics;
+    const advanced = (
+        <>
+            {components.count > 1 && (
+                <DataRow
+                    stat
+                    name="Largest component share"
+                    value={`${formatNumber((components.largestSize / statistics.nodeCount) * 100)}%`}
+                />
+            )}
+            {/* Text, not links, until graphty-element can select the isolated nodes it counts
+                (#931) and the self-loops and repeated edges (#899). */}
+            {components.isolatedCount > 0 && (
+                <DataRow name={`${count(components.isolatedCount, "node")} joined to no other node`} />
+            )}
+            {statistics.selfLoopCount > 0 && (
+                <DataRow name={`${count(statistics.selfLoopCount, "edge")} from a node to itself`} />
+            )}
+            {statistics.repeatedEdgeCount > 0 && (
+                <DataRow name={count(statistics.repeatedEdgeCount, "repeated edge")} />
+            )}
+            {statistics.transitivity !== undefined && (
+                <DataRow stat name="Clustering" value={formatNumber(statistics.transitivity)} />
+            )}
+        </>
+    );
+    return (
+        <ControlSection
+            label="All statistics"
+            defaultOpened={false}
+            headingLevel={3}
+            info={DISTANCE_NOTE}
+            actions={
+                <SettingsPopout label="More statistics" icon={<GLYPHS.measure size={14} aria-hidden />}>
+                    {advanced}
+                </SettingsPopout>
+            }
+        >
+            <DataRow stat name="Density" value={formatNumber(statistics.density)} />
+            <DistanceRows />
+        </ControlSection>
+    );
+}
+
+/**
  * The graph's Values tab, the Overview (tier1-design.md section 2.7, task T6): every count the
  * element publishes about the graph's shape, each that can be selected a link that selects it.
  * While a filter step is on, the Overview holds only the element's visible counts, and the rest go
@@ -173,8 +261,7 @@ export function Overview(): React.JSX.Element | null {
     const filtered = session.visibility.conditions.some((c) => c.on && c.effect !== "select");
     const showing = session.visibility.summary;
 
-    // The basic statistics are the section's rows; the advanced ones are in its pop-over (the
-    // owner, 2026-09-07: basic inline, advanced statistics in the pop-over).
+    // The graph's counts: the Overview's rows (or the Full graph section's, while filtered).
     const whole = (
         <>
             <DataRow stat name="Nodes" value={statistics.nodeCount} />
@@ -199,27 +286,6 @@ export function Overview(): React.JSX.Element | null {
             )}
         </>
     );
-    const advanced = (
-        <>
-            <DataRow stat name="Density" value={formatNumber(statistics.density)} />
-            {/* Text, not links, until graphty-element can select the isolated nodes it counts
-                (#931) and the self-loops and repeated edges (#899). */}
-            {statistics.components.isolatedCount > 0 && (
-                <DataRow name={`${count(statistics.components.isolatedCount, "node")} joined to no other node`} />
-            )}
-            {statistics.selfLoopCount > 0 && (
-                <DataRow name={`${count(statistics.selfLoopCount, "edge")} from a node to itself`} />
-            )}
-            {statistics.repeatedEdgeCount > 0 && (
-                <DataRow name={count(statistics.repeatedEdgeCount, "repeated edge")} />
-            )}
-        </>
-    );
-    const more = (
-        <SettingsPopout label="More statistics" icon={<GLYPHS.measure size={14} aria-hidden />}>
-            {advanced}
-        </SettingsPopout>
-    );
 
     const otherView = settingsNotInEffect(session).length;
     const tail = (
@@ -236,10 +302,11 @@ export function Overview(): React.JSX.Element | null {
     if (!filtered) {
         return (
             <>
-                <ControlSection label="Overview" collapsible={false} headingLevel={3} actions={more}>
+                <ControlSection label="Overview" collapsible={false} headingLevel={3}>
                     {timeFound}
                     {whole}
                 </ControlSection>
+                <AllStatistics statistics={statistics} />
                 {tail}
             </>
         );
@@ -251,9 +318,10 @@ export function Overview(): React.JSX.Element | null {
                 <DataRow stat name="Nodes showing" value={ofWords(showing.visibleNodes, showing.totalNodes)} />
                 <DataRow stat name="Edges showing" value={ofWords(showing.visibleEdges, showing.totalEdges)} />
             </ControlSection>
-            <ControlSection label="Full graph" collapsible={false} headingLevel={3} actions={more}>
+            <ControlSection label="Full graph" collapsible={false} headingLevel={3}>
                 {whole}
             </ControlSection>
+            <AllStatistics statistics={statistics} />
             {tail}
         </>
     );

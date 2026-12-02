@@ -311,7 +311,7 @@ import type {
     SourceRefreshReport,
     SourceSettings,
 } from "./sources/types";
-import { computeFingerprint, computeStatistics } from "./statistics";
+import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths } from "./styles/predicate";
@@ -334,6 +334,7 @@ import type {
     FindKind,
     FindOptions,
     FindResult,
+    GraphDistances,
     GraphKinds,
     GraphStatistics,
     GroupSummary,
@@ -1118,6 +1119,8 @@ interface Derived {
     statistics: GraphStatistics | null;
     /** The topology fingerprint, once something asked for it. */
     fingerprint: string | null;
+    /** The distances, by how many sources they searched from, once something asked for them. */
+    distances?: Map<number, GraphDistances>;
     /** The visible graph's shape, with the masks it was measured under. */
     visible?: { readonly masks: VisibleMasks; readonly statistics: GraphStatistics };
 }
@@ -9316,6 +9319,33 @@ export class SessionData implements SessionDataApi {
         // ponytail: computed on every call; cache by the masks if a panel reads it per frame.
         const sub = graph.filterEdges(edges).snapshot.inducedSubgraph({ mask: nodes }).snapshot;
         return computeStatistics(sub, this.readConfig().directed, this.graphStore.directionSettledBy);
+    }
+
+    /**
+     * How far apart the whole graph's nodes are, searched from at most `sources` nodes.
+     * @param options - How much work to spend.
+     * @param options.sources - The most nodes to search from.
+     * @returns the distances
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a bad `sources`, `E_DISPOSED` once disposed.
+     */
+    distances(options: { readonly sources?: number } = {}): GraphDistances {
+        const derived = this.derivedFor(this.current());
+        const sources = options.sources ?? defaultDistanceSources(derived.snapshot);
+        if (!Number.isInteger(sources) || sources < 1) {
+            throw new GraphtyError({
+                code: "E_OPTION_RANGE",
+                message: `distances() takes a sources that is a whole number of one or more, not ${String(sources)}`,
+                source: "data",
+                details: { option: "sources", value: sources, min: 1 },
+            });
+        }
+        derived.distances ??= new Map();
+        let held = derived.distances.get(sources);
+        if (held === undefined) {
+            held = computeDistances(derived.snapshot, sources);
+            derived.distances.set(sources, held);
+        }
+        return held;
     }
 
     /**

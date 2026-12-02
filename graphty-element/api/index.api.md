@@ -1564,6 +1564,7 @@ export const EdgeStyle: z.ZodObject<{
                 box: "box";
                 words: "words";
             }>>;
+            turnFirst: z.ZodOptional<z.ZodBoolean>;
             box: z.ZodOptional<z.ZodEnum<{
                 words: "words";
                 "words-at-side": "words-at-side";
@@ -1873,6 +1874,7 @@ export const EdgeStyle: z.ZodObject<{
                 box: "box";
                 words: "words";
             }>>;
+            turnFirst: z.ZodOptional<z.ZodBoolean>;
             box: z.ZodOptional<z.ZodEnum<{
                 words: "words";
                 "words-at-side": "words-at-side";
@@ -2348,6 +2350,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -2602,6 +2605,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -2856,6 +2860,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7327,6 +7332,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7581,6 +7587,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7835,6 +7842,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -8869,6 +8877,7 @@ export const RichTextStyle: z.ZodObject<{
         box: "box";
         words: "words";
     }>>;
+    turnFirst: z.ZodOptional<z.ZodBoolean>;
     box: z.ZodOptional<z.ZodEnum<{
         words: "words";
         "words-at-side": "words-at-side";

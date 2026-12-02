@@ -1251,6 +1251,10 @@ function readLabelLook(label: unknown, node: boolean, put: PutValue, at: SiteOf,
     }
     readRotation(label, put, at);
     if (node) {
+        // yEd turns a label first and places the box it is drawn in (graphml-synthetic-nodes label-corners-ne)
+        if (Number(treeAttr(label, "rotationAngle") ?? 0) % 360 !== 0) {
+            put("labelTurnFirst", true);
+        }
         const position = sizedLabelPosition(label, nodeLabelPosition(label, geometry, at));
         put("labelPosition", position);
         readInsideInset(label, geometry, position, put);

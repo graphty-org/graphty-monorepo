@@ -435,19 +435,22 @@ describe("the members of a version 1 file", () => {
         file.members = file.members.filter((each) => each.kind !== "graphty-style");
         file.members.push(
             { kind: "acme-extra", version: 1 },
-            { kind: "graphty-notes", version: 1, notes: [] },
+            { kind: "graphty-session", version: 1 },
             { kind: "graphty-assets", version: 1, assets: [] },
             "not a member" as unknown as JsonObject,
+            // A second notes member is read, as the version 1 open applied each in turn.
+            { kind: "graphty-notes", version: 1, notes: [] },
         );
         file.extensions = { acme: { keep: true } };
         file.name = "Saved";
         const count = file.members.length;
         const { v2, problems } = migrated(file);
         assert.includeMembers(leftOut(problems), [
-            `acme-extra /members/${String(count - 4)}`,
-            `graphty-notes /members/${String(count - 3)}`,
+            `acme-extra /members/${String(count - 5)}`,
+            `graphty-session /members/${String(count - 4)}`,
             "graphty-assets ",
         ]);
+        assert.notInclude(leftOut(problems), `graphty-notes /members/${String(count - 1)}`);
         assert.deepStrictEqual(v2.extensions, { acme: { keep: true } });
         assert.strictEqual(v2.name, "Saved");
     });

@@ -651,7 +651,28 @@
                                     }
                                 ]
                             },
-                            "after": false
+                            "after": false,
+                            "place": {
+                                "type": "object",
+                                "description": "Optional, written only by the version 1 migration (spec 4.7 rule 6): the row's place in the version 1 style tree.",
+                                "properties": {
+                                    "folder": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "index": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                    },
+                                    "pin": {
+                                        "enum": ["top", "bottom"]
+                                    },
+                                    "locked": {
+                                        "const": true
+                                    }
+                                },
+                                "additionalProperties": false
+                            }
                         }
                     }
                 ]
@@ -917,7 +938,9 @@
                         "type": "object",
                         "description": "Optional, written only by the version 1 migration: what the run's live keywords stood for when it ran, as a version 1 file records it. visible holds the filter, window and conditions in force (as the view's visibility holds them), selection the selected nodes. A reader computes the run again under them, then restores the view's own (spec 4.7 rule 5).",
                         "properties": {
-                            "visible": { "type": "object" },
+                            "visible": {
+                                "type": "object"
+                            },
                             "selection": {
                                 "type": "array",
                                 "items": {
@@ -935,8 +958,14 @@
                         "type": "object",
                         "description": "Optional, written only by the version 1 migration: how many elements the run's scope held when it ran, for a version 1 run saved with no live. When its scope holds as many with no filter, a reader computes it before the view's filter is in force (spec 4.7 rule 5).",
                         "properties": {
-                            "nodes": { "type": "integer", "minimum": 0 },
-                            "edges": { "type": "integer", "minimum": 0 }
+                            "nodes": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "edges": {
+                                "type": "integer",
+                                "minimum": 0
+                            }
                         },
                         "required": ["nodes", "edges"],
                         "additionalProperties": false

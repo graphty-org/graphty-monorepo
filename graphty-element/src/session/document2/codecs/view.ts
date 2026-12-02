@@ -20,6 +20,7 @@ import { dispatcherOf, sessionRunsOf } from "../../dispatchers";
 import { expandedGraph, type GroupValue, type SavedCollapse } from "../../groups";
 import type { Run } from "../../runs/types";
 import type { Layer } from "../../styles/Layer";
+import type { StyleRow } from "../../styles/tree";
 import type { GraphSession, SavedView, SavedViewInput, ScoreTerm, TransactionScope } from "../../types";
 import type { TimeWindow } from "../../visibility/filter";
 import type { SessionVisibilityApi } from "../../visibility/VisibilityApi";
@@ -1716,7 +1717,7 @@ function readLayer(r: Reader, layers: readonly unknown[], n: number): ReadLayer[
         return [];
     }
 
-    const { id, source, hidden, row, ...rest } = entry;
+    const { id, source, hidden, row, place: _place, ...rest } = entry;
     const spec = mapRefs(rest, r.mapper, pointer) as LayerSpec;
     const upgraded =
         isObject(source) && source.by === "run" && typeof source.algorithm === "string"
@@ -1795,6 +1796,54 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
     }
 
     return ids;
+}
+
+/**
+ * Put each view layer a migrated version 1 file placed in its style tree back in its row's place
+ * (`place`, spec 4.7): into the folder the style section restored, at its place there, then its
+ * pin and its lock, as the version 1 open restored the whole tree. Rows go in by their place, lowest
+ * first, so each lands where the file had it.
+ * @param r - The reader.
+ * @param layers - The layers as the file holds them.
+ */
+async function readPlaces(r: Reader, layers: readonly unknown[]): Promise<void> {
+    const { tx, session } = r.context;
+    const folders = new Set<string>();
+    const walk = (rows: readonly StyleRow[]): void => {
+        for (const row of rows) {
+            if (row.kind === "folder") {
+                folders.add(row.id);
+                walk(row.children);
+            }
+        }
+    };
+    walk(tx.styles.tree());
+    const placed = layers
+        .flatMap((entry, n) => (isObject(entry) && isObject(entry.place) ? [{ entry, place: entry.place, n }] : []))
+        .sort((a, b) => Number(a.place.index ?? 0) - Number(b.place.index ?? 0));
+    for (const { entry, place, n } of placed) {
+        const layer = tx.styles.list().find((each) => fileLayerId(session, each.id) === entry.id);
+        if (layer === undefined) {
+            continue;
+        }
+
+        const row = layer.row ?? layer.id;
+        await attempt(r, `layers/${String(n)}/place`, async () => {
+            // In a folder the style section restored, or at the top level, at its place there.
+            const parent = typeof place.folder === "string" ? place.folder : null;
+            if (typeof place.index === "number" && (parent === null || folders.has(parent))) {
+                await tx.styles.moveRow(row, { parent, index: place.index });
+            }
+
+            if (place.pin === "top" || place.pin === "bottom") {
+                await tx.styles.pinRow(row, place.pin);
+            }
+
+            if (place.locked === true) {
+                await tx.styles.lockRow(row, true);
+            }
+        });
+    }
 }
 
 /**
@@ -2097,6 +2146,10 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
     const own = Array.isArray(body.layers) ? await readLayers(r, body.layers) : [];
     if (Array.isArray(body.order)) {
         await readOrder(r, body.order, own);
+    }
+
+    if (Array.isArray(body.layers)) {
+        await readPlaces(r, body.layers);
     }
 
     rememberRead(r, body);

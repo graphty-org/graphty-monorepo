@@ -884,10 +884,13 @@ A settings section holds `settings`, `playback` and, from a migrated version 1 f
 4. Loading a settings section onto an open project sets only the keys it holds. An absent key
    means the reader's own default, and only when a file is opened as a new session. A writer
    writes every key this section holds that has a value in force (9 rule 10).
-5. `writtenOnce` (optional, closed: `timelineHiddenAdded` and `startingCamerasWritten`, each a
-   boolean) says whether the version 1 file it was migrated from had already written the two
+5. `writtenOnce` (optional, closed: `timelineHiddenAdded`, `startingCamerasWritten` and `noStyle`,
+   each a boolean) says whether the version 1 file it was migrated from had already written the two
    things a project gets once (8.2 rule 2). Only the version 1 migration writes it; a writer never
    does. An open of a new project reads each flag it holds in place of working that flag out.
+   `noStyle: true` says the version 1 file held no style member, so the style section beside it
+   is the migration's own (the layers an older timed file gains) and the Timeline Hidden record
+   stays unset, as that file's version 1 open left it.
 
 ### 4.5 results
 
@@ -1057,7 +1060,12 @@ View is the record a file is opened to. It holds `bindsTo` (REQUIRED) and any of
    `edges` as element references), whose `member` may list nodes, whose rule leaves may name
    elements, and whose run source `params` hold element references. A layer reading a run no
    recipe step makes, or a run or set whose name several open ones share, names it by run id or
-   full set id.
+   full set id. A view layer the version 1 migration writes may also hold `place`, its row's place
+   in the version 1 style tree: `folder` (the id of the style section's folder holding it; absent
+   at the top level), `index` (its place among that folder's rows, bottom first), `pin` (`"top"`
+   or `"bottom"`) and `locked: true`. A reader moves each such row there, lowest `index` first,
+   after the stack is ordered; a file whose layers all carry `index` writes no `order`. No save
+   writes it.
 7. **Layout.** The layout record names the arrangement in `id` and its engine only in `drawnBy`,
    as `layout.set` and results' `layout` do (5 rule 9); `engine` (4.5 rule 6), written when the
    positions in force were drawn, is the engine that drew them, and when those are the positions a results `layout` restored, it

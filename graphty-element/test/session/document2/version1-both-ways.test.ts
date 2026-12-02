@@ -14,8 +14,10 @@
  * before a load, an embedded model with no style member, a file of the source-steps experiment, a
  * style tree, a label look and a palette, edges named by id in a layer, shaders named by id and
  * not carried, saved views to keep and to skip, session fields of a newer version and members not
- * read, a model's own settings, runs made under a filter and a selection changed since, and an
- * older timed file saved before the outside-window state. Each run's execution token and duration
+ * read, a model's own settings, runs made under a filter and a selection changed since, older
+ * timed files saved before the outside-window state (with a style member and without), layers the
+ * view section carries placed in the style tree (in a folder, locked, pinned), and two style and
+ * two notes members. Each run's execution token and duration
  * are left out: every session mints its own token and the clock decides the duration; so are the
  * ids of the reader source's operations, which every source-steps open mints afresh.
  *
@@ -94,8 +96,9 @@ const REFERENCED_GRAPH = JSON.stringify({
 });
 
 /**
- * The one intended difference, per file: a layer's `kind`. The layer the run file's encoding made
- * keeps `kind: "encoding"` in a version 1 open and comes back `custom` from the migration. Version 2
+ * The one intended difference, per file: a layer's `kind`. The layer an encoding made (in the run
+ * file, and in the file whose view layers sit in the style tree) keeps `kind: "encoding"` in a
+ * version 1 open and comes back `custom` from the migration. Version 2
  * has no layer kind on purpose (spec 4.2 rule 1; CLAUDE.md, "there are no special layers": code
  * never branches on a layer's kind), so a migrated layer opens without one. `summaryDiff`
  * reports `layer kind` only when the style layers match once their kinds are left out; any other
@@ -103,6 +106,7 @@ const REFERENCED_GRAPH = JSON.stringify({
  */
 const INTENDED: Readonly<Record<string, string>> = {
     run: "layer kind",
+    "view layers in the tree": "layer kind",
 };
 
 /** What one open left. */

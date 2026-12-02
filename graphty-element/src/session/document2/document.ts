@@ -784,7 +784,7 @@ async function applyDocument(
             }
 
             if (replaced) {
-                await writeOnceRows(session, tx, once, !carriesStyle);
+                await writeOnceRows(session, tx, once, !carriesStyle || once.noStyle === true);
             }
         },
         options,

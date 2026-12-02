@@ -191,6 +191,10 @@
                 },
                 "startingCamerasWritten": {
                     "type": "boolean"
+                },
+                "noStyle": {
+                    "type": "boolean",
+                    "description": "The version 1 file had no style member: the style section beside it is the migration's own, so the Timeline Hidden record stays unset."
                 }
             }
         }

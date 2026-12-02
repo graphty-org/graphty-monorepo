@@ -524,6 +524,8 @@ export const DERIVED_COLUMNS = "derivedColumns";
 export function writtenOnceOf(body: Readonly<JsonObject> | undefined): {
     readonly timelineHiddenAdded?: boolean;
     readonly startingCamerasWritten?: boolean;
+    /** The version 1 file had no style member: the migration made the style section it opens. */
+    readonly noStyle?: boolean;
 } {
     const member = body?.[WRITTEN_ONCE];
     if (!isObject(member)) {
@@ -532,7 +534,7 @@ export function writtenOnceOf(body: Readonly<JsonObject> | undefined): {
 
     const flag = (name: string): { [name: string]: boolean } =>
         typeof member[name] === "boolean" ? { [name]: member[name] } : {};
-    return { ...flag("timelineHiddenAdded"), ...flag("startingCamerasWritten") };
+    return { ...flag("timelineHiddenAdded"), ...flag("startingCamerasWritten"), ...flag("noStyle") };
 }
 
 /** The `graphty-settings` section, version 1. */

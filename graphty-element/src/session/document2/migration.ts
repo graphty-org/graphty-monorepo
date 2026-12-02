@@ -599,9 +599,15 @@ function migrateStyle(
     const palettes = objectsOf(style.palettes).map((palette) => pick(palette, PALETTE_MEMBERS));
     const labelLooks = objectsOf(style.labelLooks).filter((look) => typeof look.id === "string");
     const tree = Array.isArray(style.tree) ? treeOf(style.tree, ids, new Set(layers.map((layer) => layer.id))) : [];
-    // A view layer's eye rides on the layer itself (the tree names only the style section's layers);
-    // a folder, pin or lock it had in the tree is reported.
-    viewRowsOf(Array.isArray(style.tree) ? style.tree : [], ids, "/tree").forEach(({ id, row, pointer, nested }) => {
+    // A view layer's eye rides on the layer itself (the tree names only the style section's layers),
+    // and so does its row's place: the folder holding it, its place there, its pin and its lock. A
+    // folder the file gave no id cannot be named, and is reported.
+    // When the tree holds every view layer, each takes its place from it, and the tree alone orders
+    // the stack (no `order`, which would move the style section's rows out of their folders).
+    const viewRows = viewRowsOf(Array.isArray(style.tree) ? style.tree : [], ids, "/tree");
+    const whole = viewRows.length > 0 && viewLayers.every((layer) => viewRows.some((each) => each.id === layer.id));
+    viewRows.forEach((placed) => {
+        const { id, row, pointer, folder, index } = placed;
         const layer = viewLayers.find((each) => each.id === id);
         if (layer === undefined) {
             return;
@@ -611,8 +617,18 @@ function migrateStyle(
             layer.hidden = true;
         }
 
-        if (nested || row.pin !== undefined || row.locked !== undefined) {
+        if (folder === null) {
             problems.push(leftOut("graphty-style", pointer));
+        }
+
+        const pin = row.pin === "top" || row.pin === "bottom" ? row.pin : undefined;
+        if (whole || typeof folder === "string" || pin !== undefined || row.locked === true) {
+            layer.place = {
+                ...(typeof folder === "string" ? { folder } : {}),
+                ...(whole || typeof folder === "string" ? { index } : {}),
+                ...(pin === undefined ? {} : { pin }),
+                ...(row.locked === true ? { locked: true } : {}),
+            };
         }
     });
     const shaders = objectsOf(style.shaders).flatMap((shader) =>
@@ -635,7 +651,7 @@ function migrateStyle(
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(assets.length === 0 ? {} : { assets }),
     };
-    return { section, viewLayers, order };
+    return { section, viewLayers, order: whole ? [] : order };
 }
 
 /**
@@ -669,31 +685,33 @@ function treeOf(rows: readonly unknown[], ids: readonly string[], styleIds: Read
 }
 
 /**
- * Every layer row of a version 1 style tree, with its layer's id, its pointer and whether a
- * folder holds it.
+ * Every layer row of a version 1 style tree, with its layer's id, its pointer, the id of the folder
+ * holding it (null for a folder with no id, undefined at the top level) and its place among its
+ * siblings, bottom first.
  * @param rows - The rows.
  * @param ids - Each version 1 layer's id, by place.
  * @param pointer - Where the rows are.
- * @param nested - Whether a folder holds them.
+ * @param folder - The folder holding them.
  * @returns The layer rows.
  */
 function viewRowsOf(
     rows: readonly unknown[],
     ids: readonly string[],
     pointer: string,
-    nested = false,
-): { id: string | undefined; row: JsonObject; pointer: string; nested: boolean }[] {
-    return rows.flatMap((row, at) => {
+    folder?: string | null,
+): { id: string | undefined; row: JsonObject; pointer: string; folder: string | null | undefined; index: number }[] {
+    return rows.flatMap((row, index) => {
         if (!isObject(row)) {
             return [];
         }
 
-        const here = `${pointer}/${String(at)}`;
+        const here = `${pointer}/${String(index)}`;
         if (typeof row.layer === "number") {
-            return [{ id: ids[row.layer], row, pointer: here, nested }];
+            return [{ id: ids[row.layer], row, pointer: here, folder, index }];
         }
 
-        return Array.isArray(row.children) ? viewRowsOf(row.children, ids, `${here}/children`, true) : [];
+        const own = typeof row.id === "string" ? row.id : null;
+        return Array.isArray(row.children) ? viewRowsOf(row.children, ids, `${here}/children`, own) : [];
     });
 }
 
@@ -1163,6 +1181,29 @@ function savedBeforeOutsideWindow(session: JsonObject): boolean {
     return visibility.outsideByLayers !== true && played && timed;
 }
 
+/** A style member the migration made for a file that had none. */
+const ADDED_STYLES = new WeakSet<JsonObject>();
+
+/**
+ * Mark a style member as one the migration made.
+ * @param style - The member.
+ * @returns It.
+ */
+function addedStyle(style: JsonObject): JsonObject {
+    ADDED_STYLES.add(style);
+    return style;
+}
+
+/**
+ * Whether the file itself held a style member.
+ * @param members - The members by kind.
+ * @returns True when it did.
+ */
+function ownStyle(members: ReadonlyMap<string, JsonObject>): boolean {
+    const style = members.get("graphty-style");
+    return style !== undefined && !ADDED_STYLES.has(style);
+}
+
 /**
  * The members of a timed file saved before what lies outside the time window had a state of its
  * own ({@link savedBeforeOutsideWindow}), brought up to date as the version 1 reader did before it
@@ -1175,10 +1216,12 @@ function savedBeforeOutsideWindow(session: JsonObject): boolean {
  */
 function outsideWindowMembers(members: ReadonlyMap<string, JsonObject>): ReadonlyMap<string, JsonObject> {
     const session = members.get("graphty-session");
-    const style = members.get("graphty-style");
-    if (session === undefined || style === undefined || !savedBeforeOutsideWindow(session)) {
+    if (session === undefined || !savedBeforeOutsideWindow(session)) {
         return members;
     }
+
+    // A file with no style member opened with no layers, then gained the new ones.
+    const style = members.get("graphty-style") ?? { version: 1, layers: [] };
 
     const { playback } = session.visibility as JsonObject;
     const drawn = isObject(playback) && playback.outside === "ghost";
@@ -1187,6 +1230,7 @@ function outsideWindowMembers(members: ReadonlyMap<string, JsonObject>): Readonl
             ? layer
             : { ...layer, selector: ghostedOutside(layer.selector) },
     );
+    let added = 0;
     for (const target of ["node", "edge"] as const) {
         const visible = `${target}.visible`;
         const own = layers.filter(
@@ -1198,8 +1242,10 @@ function outsideWindowMembers(members: ReadonlyMap<string, JsonObject>): Readonl
                 layer.selector.state === "outsideWindow",
         );
         if (own.length === 0) {
+            added += 1;
             layers.push({
-                id: `outside-window-${target}`,
+                // As the session names a new layer of that name.
+                id: `outside-the-time-window_${String(added)}`,
                 name: "Outside the time window",
                 target,
                 selector: { match: "state", state: "outsideWindow" },
@@ -1213,7 +1259,8 @@ function outsideWindowMembers(members: ReadonlyMap<string, JsonObject>): Readonl
     }
 
     const sets = objectsOf(session.sets).map((set) => ({ ...set, definition: ghostedOutside(set.definition) }));
-    return new Map([...members, ["graphty-style", { ...style, layers }], ["graphty-session", { ...session, sets }]]);
+    const updated = members.has("graphty-style") ? { ...style, layers } : addedStyle({ ...style, layers });
+    return new Map([...members, ["graphty-style", updated], ["graphty-session", { ...session, sets }]]);
 }
 
 /**
@@ -1269,7 +1316,7 @@ function migrateSettings(session: JsonObject, context: Context): JsonObject {
     const visibility = isObject(session.visibility) ? session.visibility : {};
     // A timed file saved before the outside-window state is brought up to date as `time.setSettings`
     // does on its version 1 open, which writes the playback (empty when none was saved) too.
-    const older = context.members.has("graphty-style") && savedBeforeOutsideWindow(session);
+    const older = savedBeforeOutsideWindow(session);
     let playback = isObject(visibility.playback) ? pick(visibility.playback, PLAYBACK_MEMBERS) : undefined;
     if (playback === undefined && older) {
         playback = {};
@@ -1279,10 +1326,9 @@ function migrateSettings(session: JsonObject, context: Context): JsonObject {
     // says so.
     const writtenOnce = {
         timelineHiddenAdded:
-            typeof session.timelineHiddenAdded === "boolean"
-                ? session.timelineHiddenAdded
-                : context.members.has("graphty-style"),
+            typeof session.timelineHiddenAdded === "boolean" ? session.timelineHiddenAdded : ownStyle(context.members),
         startingCamerasWritten: session.startingCamerasWritten === true,
+        ...(context.members.has("graphty-style") && !ownStyle(context.members) ? { noStyle: true } : {}),
     };
     return {
         ...header("settings", context),
@@ -1852,16 +1898,7 @@ function migrateRecipe1(recipe: JsonObject, context: Context): JsonObject | unde
  */
 function membersOf(value: JsonObject): Map<string, JsonObject> | undefined {
     if (value.kind === "graphty-document" && value.version === 1 && Array.isArray(value.members)) {
-        // The first member of each kind of a version it reads, as the version 1 reader takes it.
-        const members = new Map<string, JsonObject>();
-        for (const member of objectsOf(value.members)) {
-            const read = member.version === 1 || (member.kind === "graphty-sources" && member.version === 2);
-            if (typeof member.kind === "string" && read && !members.has(member.kind)) {
-                members.set(member.kind, member);
-            }
-        }
-
-        return members;
+        return readMembers(objectsOf(value.members));
     }
 
     if (
@@ -1877,6 +1914,59 @@ function membersOf(value: JsonObject): Map<string, JsonObject> | undefined {
         : undefined;
 }
 
+/** The member kinds a version 1 document may repeat, each applied in turn by its version 1 open. */
+const REPEATED_KINDS: ReadonlySet<string> = new Set(["graphty-style", "graphty-notes"]);
+
+/** The repeated members each merged member stands for, in file order. */
+const MERGED = new WeakMap<JsonObject, readonly JsonObject[]>();
+
+/**
+ * Two members of a kind a version 1 open applied one after the other, as one: each list the
+ * second holds (layers, rows, shaders, palettes, label looks, notes) after the first's, every other
+ * member the first's.
+ * @param first - The member read so far.
+ * @param next - The later member.
+ * @returns The two as one.
+ */
+function mergedMember(first: JsonObject, next: JsonObject): JsonObject {
+    const merged: JsonObject = { ...next, ...first };
+    for (const [name, list] of Object.entries(next)) {
+        if (Array.isArray(list)) {
+            merged[name] = [...(Array.isArray(first[name]) ? (first[name] as unknown[]) : []), ...(list as unknown[])];
+        }
+    }
+
+    return merged;
+}
+
+/**
+ * The members a version 1 document's open reads, by kind: the first member of each kind of a
+ * version it reads, as the version 1 reader takes it; every style and notes member, which that
+ * reader applied in turn, as one.
+ * @param list - The document's members.
+ * @returns The members by kind.
+ */
+function readMembers(list: readonly JsonObject[]): Map<string, JsonObject> {
+    const members = new Map<string, JsonObject>();
+    for (const member of list) {
+        const read = member.version === 1 || (member.kind === "graphty-sources" && member.version === 2);
+        if (typeof member.kind !== "string" || !read) {
+            continue;
+        }
+
+        const first = members.get(member.kind);
+        if (first === undefined) {
+            members.set(member.kind, member);
+        } else if (REPEATED_KINDS.has(member.kind)) {
+            const merged = mergedMember(first, member);
+            MERGED.set(merged, [...(MERGED.get(first) ?? [first]), member]);
+            members.set(member.kind, merged);
+        }
+    }
+
+    return members;
+}
+
 /**
  * The members of a version 1 document no section carries: one of a kind this migration does not
  * read (an extension's), a second member of a kind, and an assets member with no style beside it.
@@ -1889,7 +1979,10 @@ function membersLeftOut(value: JsonObject, members: ReadonlyMap<string, JsonObje
     if (Array.isArray(value.members)) {
         (value.members as unknown[]).forEach((member, at) => {
             const kind = isObject(member) && typeof member.kind === "string" ? member.kind : "";
-            if (!MEMBER_KINDS.has(kind) || members.get(kind) !== member) {
+            const taken = members.get(kind);
+            const read =
+                taken === member || (taken !== undefined && (MERGED.get(taken) ?? []).includes(member as JsonObject));
+            if (!MEMBER_KINDS.has(kind) || !read) {
                 out.push(leftOut(kind, `/members/${String(at)}`));
             }
         });

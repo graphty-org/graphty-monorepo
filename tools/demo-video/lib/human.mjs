@@ -9,6 +9,7 @@
  */
 import { basename } from "node:path";
 
+import { drawnOpen } from "./app.mjs";
 import { installOverlay } from "./overlay.mjs";
 import { aimPoint, minJerk, planMove, rng, TYPE, typingDelays } from "./path.mjs";
 
@@ -374,6 +375,7 @@ export async function createHuman(page, seed) {
             const name = basename(file);
             const list = files.includes(name) ? files : [name, ...files];
             const chooser = page.waitForEvent("filechooser");
+            drawnOpen(page, true); // the chooser this click opens is answered in the drawn dialog below
             await h.click(target);
             const fc = await chooser;
             const boxes = await page.evaluate((o) => globalThis.__demoOverlay.window(o), {
@@ -390,20 +392,8 @@ export async function createHuman(page, seed) {
             await h.click(boxes.open);
             await page.evaluate(() => globalThis.__demoOverlay.closeWindow());
             await fc.setFiles(file);
+            drawnOpen(page, false);
             log({ type: "choose-file", file: name });
-        },
-
-        /**
-         * Click a control that opens the browser's file chooser, and choose the file in it, with no
-         * dialog drawn (prefer h.openFile: a file appearing from nowhere is hard to follow).
-         * @param target - the control
-         * @param file - the file's path
-         */
-        async chooseFile(target, file) {
-            const chooser = page.waitForEvent("filechooser");
-            await h.click(target);
-            await (await chooser).setFiles(file);
-            log({ type: "choose-file", file: basename(file) });
         },
 
         /**

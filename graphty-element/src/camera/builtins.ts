@@ -75,35 +75,32 @@ const ISOMETRIC_BETA = Math.acos(1 / Math.sqrt(3));
  * its time (#10801). Each drawn box is weighed as the cube about its middle that faces the camera,
  * as wide as the box's widest half: from a turned view the box's own corners stand outside a round
  * node by up to three quarters of its radius, and framed it short of the canvas. Seen along one
- * axis and in depth the cube's eight corners stand in four places, so each is listed once.
+ * axis and in depth the cube is a square, listed once as its middle and its half width, which
+ * {@link outline} takes apart only when it is on the rim.
  * @param bounds - The box to frame.
  * @param toViewer - The direction to the viewer, a unit vector.
  * @param axis - The screen axis, a unit vector.
- * @returns The places along the axis and the depths, one entry per point.
+ * @returns The places along the axis, the depths and the half widths (0 for a point), one entry per point or box.
  */
 function screenPlaces(
     bounds: CameraViewInput["bounds"],
     toViewer: Vector3,
     axis: Vector3,
-): { xs: Float64Array; depths: Float64Array } {
+): { xs: Float64Array; depths: Float64Array; halves: Float64Array } {
     const { center } = bounds;
     const measured = measuredOf(bounds);
     const plain = measured === undefined ? (bounds.points ?? boxCorners(bounds)) : measured.points;
     const boxes = measured?.boxes ?? [];
-    const xs = new Float64Array(plain.length + boxes.length * 4);
+    const xs = new Float64Array(plain.length + boxes.length);
     const depths = new Float64Array(xs.length);
+    const halves = new Float64Array(xs.length);
     let written = 0;
     const put = (x: number, y: number, z: number, half: number): void => {
         const [cx, cy, cz] = [x - center.x, y - center.y, z - center.z];
-        const depth = cx * toViewer.x + cy * toViewer.y + cz * toViewer.z;
-        const across = cx * axis.x + cy * axis.y + cz * axis.z;
-        for (const sa of half === 0 ? [0] : [-1, 1]) {
-            for (const sx of half === 0 ? [0] : [-1, 1]) {
-                depths[written] = depth + sa * half;
-                xs[written] = across + sx * half;
-                written++;
-            }
-        }
+        depths[written] = cx * toViewer.x + cy * toViewer.y + cz * toViewer.z;
+        xs[written] = cx * axis.x + cy * axis.y + cz * axis.z;
+        halves[written] = half;
+        written++;
     };
     for (const point of plain) {
         put(point.x, point.y, point.z, 0);
@@ -112,7 +109,7 @@ function screenPlaces(
         const half = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
         put((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2, half);
     }
-    return { xs: xs.subarray(0, written), depths: depths.subarray(0, written) };
+    return { xs, depths, halves };
 }
 
 /**

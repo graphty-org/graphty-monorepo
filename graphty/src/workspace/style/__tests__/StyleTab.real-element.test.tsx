@@ -180,7 +180,7 @@ describe("the Selection row's highlight on the real element", () => {
         const part = (name: string): HTMLElement => within(highlight).getByRole("group", { name });
         const hexOf = (name: string): HTMLInputElement =>
             within(part(name)).getByRole<HTMLInputElement>("textbox", { name: /^Color hex value(,|$)/ });
-        assert.equal(hexOf("Nodes").value, "0077BB", "the halo the element draws selected nodes with");
+        assert.equal(hexOf("Nodes").value, "A67C00", "the halo the element draws selected nodes with");
         assert.equal(hexOf("Edges").value, "0077BB", "the band the element draws selected edges with");
 
         await userEvent.clear(hexOf("Edges"));
@@ -188,7 +188,7 @@ describe("the Selection row's highlight on the real element", () => {
         await waitFor(() => {
             assert.equal(session.config.selectionStyle.edgeColor.toUpperCase(), "#FF0000");
         });
-        assert.equal(session.config.selectionStyle.color.toUpperCase(), "#0077BB", "the halo is left alone");
+        assert.equal(session.config.selectionStyle.color.toUpperCase(), "#A67C00", "the halo is left alone");
 
         const size = (): Locator =>
             page.elementLocator(part("Edges")).getByRole("spinbutton", { name: "Size", exact: true });

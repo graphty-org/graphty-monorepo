@@ -21,7 +21,7 @@
             "marker": "Catch a fraud ring",
             "chapter": { "number": 1, "title": "Catch a fraud ring", "sub": "Sample bank data \u2014 synthetic" },
             "items": [
-                { "clip": "open-fraud" },
+                { "clip": "open-fraud", "from": 0, "to": ["file chosen", -0.1] },
                 { "clip": "settle-2d" },
                 { "clip": "find-groups" },
                 { "clip": "rule-under-10k" },

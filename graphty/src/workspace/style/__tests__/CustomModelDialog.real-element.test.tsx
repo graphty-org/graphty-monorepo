@@ -16,10 +16,11 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it, vi } from "vitest";
-import { commands, type Locator, page, userEvent } from "vitest/browser";
+import { commands, type Locator, page, server, userEvent } from "vitest/browser";
 
 import animatedCubeUrl from "../../../../../babylonjs-models/test/fixtures/variants/gltf-animated/cube.glb?url";
 import { withoutFeatures } from "../../../test/features";
+import { dropOnFileRow } from "../../../test/file-row";
 import { assertNoPills as assertNoDrawnPills } from "../../../test/pills";
 import { dragAcross, dragTo, wheelOver } from "../../../test/real-pointer";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -49,6 +50,9 @@ withoutFeatures(["file-styles"]);
 
 /** The car kit's folder, as the file chooser reads it (relative to the graphty project). */
 const KIT_FOLDER = "src/workspace/style/__fixtures__/car-kit";
+
+/** police.glb on disk, for a file dragged in from the desktop. */
+const POLICE_FILE = `${server.config.root}/${KIT_FOLDER}/police.glb`;
 
 /** A folder of two models, points.ply and damaged.ply (which graphty-element accepts but cannot draw). */
 const VARIANTS_FOLDER = "src/workspace/style/__fixtures__/variants";
@@ -725,7 +729,7 @@ describe("the Load custom model dialog, on the real element", () => {
         assert.equal(chooser.querySelector("svg")?.getAttribute("data-glyph"), "fileUpload");
         const folder = within(dialog).getByRole("button", { name: "Choose folder" });
         assert.equal(folder.querySelector("svg")?.getAttribute("data-glyph"), "folderUpload");
-        const address = within(dialog).getByRole("textbox", { name: "Model address" });
+        const address = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Model address" });
         assert.equal(address.getAttribute("placeholder"), "Model address, or drop a file");
         // Before a model loads the preview is blank: no drop area drawn in it, no words.
         const empty = within(dialog).getByTestId("model-preview");
@@ -733,18 +737,16 @@ describe("the Load custom model dialog, on the real element", () => {
         assert.equal(empty.textContent, "", "and says nothing");
         assert.isNull(empty.querySelector("svg, canvas"), "and draws nothing");
 
+        // A model file brought in from the desktop over the address row: the row says what a drop
+        // does, the whole dialog is lit as the drop target, and letting go there loads it.
         const body = within(dialog).getByTestId("custom-model");
-        const dataTransfer = new DataTransfer();
-        dataTransfer.items.add(quadFile());
-        for (const type of ["dragenter", "dragover"]) {
-            body.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
-        }
-        await waitFor(() => {
-            assert.equal(dialog.querySelector(".cm-file-drop-cue")?.textContent, "Drop to load model");
+        const words = await dropOnFileRow(address, POLICE_FILE, () => {
+            assert.equal(body.dataset.over, "true", "the whole dialog is lit as the drop target");
         });
-        assert.equal(body.dataset.over, "true", "the whole dialog is lit as the drop target");
-        body.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
-        await previewOf(dialog, "quad");
+        assert.strictEqual(words, "Drop to load model");
+        // police.glb is loaded: it asks for its picture.
+        await within(dialog).findByRole("group", { name: "colormap.png" });
+        assert.isUndefined(body.dataset.over, "the dialog is no longer lit");
         assert.isNull(dialog.querySelector(".cm-file-drop-cue"), "the cue goes with the drag");
     });
 
@@ -1756,6 +1758,22 @@ describe("the Load custom model dialog, on the real element", () => {
         });
     });
 
+    it("takes a typed address back on Escape and stays open; the next Escape closes it", async () => {
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Model address" });
+        await userEvent.click(page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }));
+        await userEvent.keyboard("https://models.example.com/x.glb{Escape}");
+        await waitFor(() => {
+            assert.equal(field.value, "", "the typing went back");
+        });
+        assert.isTrue(dialog.isConnected, "the dialog is still open");
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isFalse(dialog.isConnected, "the empty field leaves Escape to the dialog");
+        });
+    });
+
     it("takes one part handed over back out with the x on its line, set up before Add", async () => {
         const { tab } = await openShapes();
         const dialog = await openCustom(tab);
@@ -2109,6 +2127,20 @@ describe("the Load custom model dialog, on the real element", () => {
             assert.isUndefined(written(session, "node.model"), "one step takes the model back");
         });
         assert.isUndefined(session.assets.find(ref)?.defaults?.style["node.modelTint"], "and its settings");
+    });
+
+    it("names an unset Color by what it draws, and offers Model's own to keep a gray model gray", async () => {
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        await choose(dialog, "Choose folder", [KIT_FOLDER]);
+        await previewOf(dialog, "police");
+        const rows = await openSettings(dialog);
+        assert.isNotNull(
+            within(rows).queryByRole("combobox", { name: "Color, default Model's own, gray in node color" }),
+            "the unset Color names what it draws",
+        );
+        await userEvent.click(page.elementLocator(rows).getByRole("combobox", { name: /^Color, / }));
+        assert.isNotNull(await screen.findByRole("option", { name: "Model's own" }), "and offers Model's own");
     });
 
     it("says a lone picture is not a model from the Main menu, offering no layer's picture", async () => {

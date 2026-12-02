@@ -3989,6 +3989,7 @@ export interface LegendReading {
 export interface LegendSwatch {
     readonly arbitrary?: true;
     readonly color?: string;
+    readonly colors?: readonly string[];
     readonly count?: number;
     readonly extent?: {
         readonly min: number;
@@ -7035,6 +7036,9 @@ export interface SessionDataApi {
     }): number | undefined;
     structureValues(): readonly StructureValue[];
     testSource(source: SourceInput, options?: SourceLoadOptions): Promise<SourceProbe>;
+    typeByValue(column: string, options?: {
+        readonly source?: SourceKey;
+    }): Promise<readonly SourceTypeName[]>;
     typeOf(kind: "node" | "edge", id: NodeId_2 | EdgeId): string | null;
     types(): readonly SourceTypeEntry[];
     undirected(snapshot?: GraphSnapshot): DerivedGraph;

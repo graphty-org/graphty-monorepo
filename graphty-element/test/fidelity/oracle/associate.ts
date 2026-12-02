@@ -2696,6 +2696,12 @@ const HEAD_TIP_REACH = 3;
 /** How much nearer, in px, one node a line's end lands on may be than another and the two still be tied for it. */
 const END_TIE = 2;
 
+/** How near, in px, a line carried on past its end passes a node's middle to point at it. */
+const AIM_PX = 1;
+
+/** How far, in px, the nearest node's middle must lie off a line for another node it points at to take its end. */
+const AIM_APART = 5;
+
 /**
  * Re-pairs the lines read by geometry for the best total, not the first come: each line takes the pair of nodes
  * its ends land on in drawing order, and a pair graphty draws once is gone once taken, so an end tied between two
@@ -4016,6 +4022,46 @@ export function associate(
             !cameThrough(fromEnd(end), nodeBox(list[1].n))
                 ? [list[1], list[0], ...list.slice(2)]
                 : list;
+        // of nodes drawn on one another that an end lands on about as near, the one the line's last leg points at the
+        // middle of is its node: a program that aims its lines at node centers says which by the line, not by the end
+        // (cx-radiation-bibliography: three lines from 190 to MAPT, IFNG and F4/80, three boxes side by side and
+        // overlapping, the solid 190 -> 221 ending 0.5 px off MAPT and 0.8 px off IFNG was read as 190 -> 599, which
+        // left the dashed 190 -> 599 only F4/80) -- only to a node graphty draws an edge to from the other end's node
+        const aimed = (
+            end: "source" | "target",
+            list: { n: PNode; d: number }[],
+            other: PNode | undefined,
+        ): { n: PNode; d: number }[] => {
+            const [q, back] = fromEnd(end);
+            if (list.length < 2 || back === undefined) {
+                return list;
+            }
+            const [dx, dy] = [q[0] - back[0], q[1] - back[1]];
+            const len = Math.hypot(dx, dy);
+            if (len < 1e-9) {
+                return list;
+            }
+            // how far a node's middle lies off the line carried on past its end, or null when it lies behind the end
+            const off = (n: PNode): number | null => {
+                const [px, py] = [n.cx - q[0], n.cy - q[1]];
+                return (px * dx + py * dy) / len < 0 ? null : Math.abs(px * dy - py * dx) / len;
+            };
+            const tied = list.filter((x) => x.d <= list[0].d + END_TIE);
+            const best = tied
+                .map((x) => ({ x, o: off(x.n) }))
+                .filter(
+                    (y): y is { x: { n: PNode; d: number }; o: number } =>
+                        y.o !== null &&
+                        y.o <= AIM_PX &&
+                        other !== undefined &&
+                        (guidePairs.get(pairOf(y.x.n.id, other.id)) ?? 0) > 0,
+                )
+                .sort((a, b) => a.o - b.o)[0];
+            const first = off(list[0].n);
+            return best === undefined || best.x === list[0] || (first !== null && first < AIM_APART)
+                ? list
+                : [best.x, ...list.filter((x) => x !== best.x)];
+        };
         const at = (end: "source" | "target", mine: readonly Prim[]): { n: PNode; d: number }[] =>
             withGroups(landed(end, onEnd(end, mine)));
         const onEnd = (end: "source" | "target", mine: readonly Prim[]): { n: PNode; d: number }[] => {
@@ -4055,8 +4101,9 @@ export function associate(
             const both = [...nearest].map(([n, d]) => ({ n, d })).sort((x, y) => x.d - y.d);
             return both.length > 0 ? both : nodesAt(q, false, slack);
         };
-        const from = at("source", own[0]);
-        const to = at("target", own[1]);
+        const [from0, to0] = [at("source", own[0]), at("target", own[1])];
+        const from = aimed("source", from0, to0[0]?.n);
+        const to = aimed("target", to0, from0[0]?.n);
         if (from.length === 0 || to.length === 0) {
             return null;
         }

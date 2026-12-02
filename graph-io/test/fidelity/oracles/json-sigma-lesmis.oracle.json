@@ -25,7 +25,7 @@
         "labelsShown": 53
     },
     "drawn": {
-        "about": "sigma's own account of its drawing, for a raster oracle: each node it drew, at sigma.framedGraphToViewport(display data) with radius sigma.scaleSize(size) in the PNG's pixels, and the label text of each node in sigma.getNodeDisplayedLabels(); each edge it drew, with its display color and size, its width in the PNG's pixels (max(sigma.scaleSize(size), minEdgeThickness) * sigma.correctionRatio * the pixels one framed graph unit spans, as sigma's edge shader draws it) its display type, and its label when renderEdgeLabels is on; each node's and edge's fill and alpha as sigma's own parseColor reads the display color (sigma blends with that alpha)",
+        "about": "sigma's own account of its drawing, for a raster oracle: each node it drew, at sigma.framedGraphToViewport(display data) with radius sigma.scaleSize(size) in the PNG's pixels, and the label text of each node in sigma.getNodeDisplayedLabels() with the px tall it draws it (labelSize: its display data's labelSize, which sigma's style evaluation fills from DEFAULT_NODE_DISPLAY_DATA, 12, where the file sets none); each edge it drew, with its display color and size, its width in the PNG's pixels (max(sigma.scaleSize(size), minEdgeThickness) * sigma.correctionRatio * the pixels one framed graph unit spans, as sigma's edge shader draws it) its display type, and its label when renderEdgeLabels is on; each node's and edge's fill and alpha as sigma's own parseColor reads the display color (sigma blends with that alpha)",
         "nodes": [
             {
                 "id": "0.0",
@@ -33,6 +33,7 @@
                 "y": 299.71535185443287,
                 "r": 35.711539604051715,
                 "label": "Myriel",
+                "labelSize": 12,
                 "fill": "#d8482d",
                 "alpha": 1
             },
@@ -42,6 +43,7 @@
                 "y": 353.2696843406325,
                 "r": 23.583090856462974,
                 "label": "Napoleon",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -51,6 +53,7 @@
                 "y": 360.96062406441655,
                 "r": 26.278300117054417,
                 "label": "MlleBaptistine",
+                "labelSize": 12,
                 "fill": "#bb100a",
                 "alpha": 1
             },
@@ -60,6 +63,7 @@
                 "y": 288.9657072086168,
                 "r": 26.278300117054417,
                 "label": "MmeMagloire",
+                "labelSize": 12,
                 "fill": "#bb100a",
                 "alpha": 1
             },
@@ -87,6 +91,7 @@
                 "y": 257.63107399621,
                 "r": 23.583090856462974,
                 "label": "Champtercier",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -96,6 +101,7 @@
                 "y": 198.32691030355195,
                 "r": 23.583090856462974,
                 "label": "Cravatte",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -123,6 +129,7 @@
                 "y": 831.0259363357524,
                 "r": 23.583090856462974,
                 "label": "Labarre",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -132,6 +139,7 @@
                 "y": 538.1591559217854,
                 "r": 70.74927256938892,
                 "label": "Valjean",
+                "labelSize": 12,
                 "fill": "#fef0d9",
                 "alpha": 1
             },
@@ -141,6 +149,7 @@
                 "y": 601.5061422170097,
                 "r": 24.930694700655664,
                 "label": "Marguerite",
+                "labelSize": 12,
                 "fill": "#b70805",
                 "alpha": 1
             },
@@ -177,6 +186,7 @@
                 "y": 703.6732345521602,
                 "r": 34.36393261544691,
                 "label": "Tholomyes",
+                "labelSize": 12,
                 "fill": "#d44028",
                 "alpha": 1
             },
@@ -186,6 +196,7 @@
                 "y": 774.7245762056679,
                 "r": 31.668721782649413,
                 "label": "Listolier",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -195,6 +206,7 @@
                 "y": 698.6117843455559,
                 "r": 31.668721782649413,
                 "label": "Fameuil",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -204,6 +216,7 @@
                 "y": 811.5613961557015,
                 "r": 31.668721782649413,
                 "label": "Blacheville",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -213,6 +226,7 @@
                 "y": 665.3354137333907,
                 "r": 31.668721782649413,
                 "label": "Favourite",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -240,6 +254,7 @@
                 "y": 645.0625237961774,
                 "r": 42.44956354163335,
                 "label": "Fantine",
+                "labelSize": 12,
                 "fill": "#ed7047",
                 "alpha": 1
             },
@@ -249,6 +264,7 @@
                 "y": 370.16159855308473,
                 "r": 37.059145020450465,
                 "label": "MmeThenardier",
+                "labelSize": 12,
                 "fill": "#dc5032",
                 "alpha": 1
             },
@@ -258,6 +274,7 @@
                 "y": 288.0368478552538,
                 "r": 43.7971689580321,
                 "label": "Thenardier",
+                "labelSize": 12,
                 "fill": "#f1784c",
                 "alpha": 1
             },
@@ -267,6 +284,7 @@
                 "y": 467.8771764590139,
                 "r": 37.059145020450465,
                 "label": "Cosette",
+                "labelSize": 12,
                 "fill": "#dc5032",
                 "alpha": 1
             },
@@ -276,6 +294,7 @@
                 "y": 365.8524363791639,
                 "r": 45.144775946636905,
                 "label": "Javert",
+                "labelSize": 12,
                 "fill": "#f58051",
                 "alpha": 1
             },
@@ -285,6 +304,7 @@
                 "y": 532.2390453633885,
                 "r": 27.625905533453167,
                 "label": "Fauchelevent",
+                "labelSize": 12,
                 "fill": "#bf180f",
                 "alpha": 1
             },
@@ -294,6 +314,7 @@
                 "y": 690.4685586648694,
                 "r": 33.01632719904816,
                 "label": "Bamatabois",
+                "labelSize": 12,
                 "fill": "#d03823",
                 "alpha": 1
             },
@@ -312,6 +333,7 @@
                 "y": 540.7260464815964,
                 "r": 27.625905533453167,
                 "label": "Simplice",
+                "labelSize": 12,
                 "fill": "#bf180f",
                 "alpha": 1
             },
@@ -321,6 +343,7 @@
                 "y": 639.3663425500679,
                 "r": 23.583090856462974,
                 "label": "Scaufflaire",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -330,6 +353,7 @@
                 "y": 447.28628158583433,
                 "r": 24.930694700655664,
                 "label": "Woman1",
+                "labelSize": 12,
                 "fill": "#b70805",
                 "alpha": 1
             },
@@ -339,6 +363,7 @@
                 "y": 683.2854477944599,
                 "r": 30.32111793845672,
                 "label": "Judge",
+                "labelSize": 12,
                 "fill": "#c72819",
                 "alpha": 1
             },
@@ -357,6 +382,7 @@
                 "y": 745.6760564132643,
                 "r": 30.32111793845672,
                 "label": "Brevet",
+                "labelSize": 12,
                 "fill": "#c72819",
                 "alpha": 1
             },
@@ -366,6 +392,7 @@
                 "y": 733.9272590801503,
                 "r": 30.32111793845672,
                 "label": "Chenildieu",
+                "labelSize": 12,
                 "fill": "#c72819",
                 "alpha": 1
             },
@@ -384,6 +411,7 @@
                 "y": 338.9478994325207,
                 "r": 26.278300117054417,
                 "label": "Pontmercy",
+                "labelSize": 12,
                 "fill": "#bb100a",
                 "alpha": 1
             },
@@ -393,6 +421,7 @@
                 "y": 289.2092010533912,
                 "r": 23.583090856462974,
                 "label": "Boulatruelle",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -402,6 +431,7 @@
                 "y": 222.17383343918394,
                 "r": 37.059145020450465,
                 "label": "Eponine",
+                "labelSize": 12,
                 "fill": "#dc5032",
                 "alpha": 1
             },
@@ -420,6 +450,7 @@
                 "y": 430.7714845852888,
                 "r": 26.278300117054417,
                 "label": "Woman2",
+                "labelSize": 12,
                 "fill": "#bb100a",
                 "alpha": 1
             },
@@ -456,6 +487,7 @@
                 "y": 612.9939218963572,
                 "r": 24.930694700655664,
                 "label": "MmeBurgon",
+                "labelSize": 12,
                 "fill": "#b70805",
                 "alpha": 1
             },
@@ -465,6 +497,7 @@
                 "y": 388.9876029549115,
                 "r": 51.88279988421854,
                 "label": "Gavroche",
+                "labelSize": 12,
                 "fill": "#fca072",
                 "alpha": 1
             },
@@ -474,6 +507,7 @@
                 "y": 470.42371166667857,
                 "r": 31.668721782649413,
                 "label": "Gillenormand",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -492,6 +526,7 @@
                 "y": 538.43807628621,
                 "r": 31.668721782649413,
                 "label": "MlleGillenormand",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -519,6 +554,7 @@
                 "y": 604.5607656920523,
                 "r": 27.625905533453167,
                 "label": "LtGillenormand",
+                "labelSize": 12,
                 "fill": "#bf180f",
                 "alpha": 1
             },
@@ -528,6 +564,7 @@
                 "y": 385.8610416183717,
                 "r": 47.839988351640464,
                 "label": "Marius",
+                "labelSize": 12,
                 "fill": "#fc8f5c",
                 "alpha": 1
             },
@@ -537,6 +574,7 @@
                 "y": 481.2711789749292,
                 "r": 24.930694700655664,
                 "label": "BaronessT",
+                "labelSize": 12,
                 "fill": "#b70805",
                 "alpha": 1
             },
@@ -546,6 +584,7 @@
                 "y": 133.37833811107112,
                 "r": 37.059145020450465,
                 "label": "Mabeuf",
+                "labelSize": 12,
                 "fill": "#dc5032",
                 "alpha": 1
             },
@@ -555,6 +594,7 @@
                 "y": 291.4374352786844,
                 "r": 42.44956354163335,
                 "label": "Enjolras",
+                "labelSize": 12,
                 "fill": "#ed7047",
                 "alpha": 1
             },
@@ -573,6 +613,7 @@
                 "y": 180.96250728604105,
                 "r": 34.36393261544691,
                 "label": "Prouvaire",
+                "labelSize": 12,
                 "fill": "#d44028",
                 "alpha": 1
             },
@@ -591,6 +632,7 @@
                 "y": 289.2478867562498,
                 "r": 39.7543511366298,
                 "label": "Courfeyrac",
+                "labelSize": 12,
                 "fill": "#e5603d",
                 "alpha": 1
             },
@@ -600,6 +642,7 @@
                 "y": 263.5218078839612,
                 "r": 38.40674886464316,
                 "label": "Bahorel",
+                "labelSize": 12,
                 "fill": "#e05837",
                 "alpha": 1
             },
@@ -609,6 +652,7 @@
                 "y": 370.8562809549163,
                 "r": 39.7543511366298,
                 "label": "Bossuet",
+                "labelSize": 12,
                 "fill": "#e5603d",
                 "alpha": 1
             },
@@ -618,6 +662,7 @@
                 "y": 344.9058907242622,
                 "r": 38.40674886464316,
                 "label": "Joly",
+                "labelSize": 12,
                 "fill": "#e05837",
                 "alpha": 1
             },
@@ -627,6 +672,7 @@
                 "y": 283.11711630489896,
                 "r": 35.711539604051715,
                 "label": "Grantaire",
+                "labelSize": 12,
                 "fill": "#d8482d",
                 "alpha": 1
             },
@@ -636,6 +682,7 @@
                 "y": 68.9740636642475,
                 "r": 23.583090856462974,
                 "label": "MotherPlutarch",
+                "labelSize": 12,
                 "fill": "#b30000",
                 "alpha": 1
             },
@@ -663,6 +710,7 @@
                 "y": 146.77340815491627,
                 "r": 35.711539604051715,
                 "label": "Claquesous",
+                "labelSize": 12,
                 "fill": "#d8482d",
                 "alpha": 1
             },
@@ -672,6 +720,7 @@
                 "y": 127.58468008786542,
                 "r": 34.36393261544691,
                 "label": "Montparnasse",
+                "labelSize": 12,
                 "fill": "#d44028",
                 "alpha": 1
             },
@@ -690,6 +739,7 @@
                 "y": 460.8628332643949,
                 "r": 24.930694700655664,
                 "label": "Child1",
+                "labelSize": 12,
                 "fill": "#b70805",
                 "alpha": 1
             },
@@ -699,6 +749,7 @@
                 "y": 445.3769956201567,
                 "r": 24.930694700655664,
                 "label": "Child2",
+                "labelSize": 12,
                 "fill": "#b70805",
                 "alpha": 1
             },
@@ -708,6 +759,7 @@
                 "y": 156.84450437771642,
                 "r": 31.668721782649413,
                 "label": "Brujon",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             },
@@ -717,6 +769,7 @@
                 "y": 369.1063574138043,
                 "r": 31.668721782649413,
                 "label": "MmeHucheloup",
+                "labelSize": 12,
                 "fill": "#cc301e",
                 "alpha": 1
             }

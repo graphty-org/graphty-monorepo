@@ -26652,7 +26652,7 @@
             "group.present": [],
             "group.box": ["box@195,681,626,892"],
             "group.fill": ["box@455,744,614,879"],
-            "stray.present": ["line@899,399,903,414","line@899,399,909,407","line@899,399,914,401","path@848,358,900,400","text@833,367,855,381"],
+            "stray.present": [],
             "label.backgroundBox": []
         },
         "gml-synthetic-coverage@matched": {
@@ -26715,7 +26715,7 @@
             "group.present": [],
             "group.box": ["box@195,681,626,892"],
             "group.fill": ["box@455,744,614,879"],
-            "stray.present": ["line@899,399,903,414","line@899,399,909,407","line@899,399,914,401","path@848,358,900,400","text@833,367,855,381"],
+            "stray.present": [],
             "label.backgroundBox": []
         },
         "gml-visualgraph-tree30": {
@@ -27681,7 +27681,7 @@
             "group.strokeWidth": [],
             "group.strokeDash": [],
             "group.label": [],
-            "stray.present": ["path@51,513,90,517"],
+            "stray.present": [],
             "stray.extra": [],
             "frame.mirror": [],
             "frame.rotation": [],
@@ -27746,7 +27746,7 @@
             "group.strokeWidth": [],
             "group.strokeDash": [],
             "group.label": [],
-            "stray.present": ["path@51,513,90,517"],
+            "stray.present": [],
             "stray.extra": [],
             "frame.mirror": [],
             "frame.rotation": [],

@@ -43,6 +43,4 @@ session.graphs.list(); // [{ id: "graph-1", name: null, current: false }, { id: 
 - A copy keeps the nodes `from` covers and every edge between two of them.
 - Switching starts the shown graph's undo history afresh, as opening a project does; a copy's
   history starts at the copy.
-- A version 2 project file (`session.project.save({ format: 2 })`) holds every graph, the one
-  shown first. Opening it shows that graph, and `graphs.list()` names the rest, each ready for
-  `graphs.switch`. A version 1 file holds only the graph shown.
+- A project file holds the graph shown.

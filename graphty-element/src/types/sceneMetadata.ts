@@ -38,6 +38,11 @@ export interface GraphSceneMetadata {
      * changes: a frozen list still holds the mesh's old submesh, drawn over the new, shorter buffers.
      */
     thawActiveMeshes?: () => void;
+    /**
+     * Whether the camera is still to frame the graph (a framing was asked for and not yet taken), so the size a
+     * mesh covers on screen now is not the size it will be drawn at.
+     */
+    framingOwed?: () => boolean;
 }
 
 /** What graphty-element keeps in a line or arrow mesh's `metadata`. */

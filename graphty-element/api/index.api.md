@@ -9755,6 +9755,8 @@ export class UpdateManager implements Manager {
     // @internal
     nodeRowsMoved(remap: ArrayLike<number>): void;
     // @internal
+    nodesWithHeldMeshes(): Iterable<Node_2>;
+    // @internal
     noteEndsChanged(row: number): void;
     nothingIsOwed(): boolean;
     onceNothingIsOwed(callback: () => void): () => void;

@@ -262,10 +262,13 @@ const BAD_INPUT_TESTS = [
 ];
 
 /**
- * Every block of the sweep file, and only the Paste block of the other (its other blocks do not
- * handle pasted data).
+ * Every block of the sweep file but its file drops, and only the Paste block of the other (its other
+ * blocks do not handle pasted data). Playwright cannot drag a file in from the desktop in WebKit (it
+ * has no DevTools protocol, and a dispatched DragEvent is not a reader's drag), so the drops run with
+ * real input in Chromium only.
  */
-const BAD_INPUT_CASES = /^(?!a tab reloaded before|a file taken in again |Open\.\.\. with a file that is not a graph )/;
+const BAD_INPUT_CASES =
+    /^(?!a tab reloaded before|a file taken in again |Open\.\.\. with a file that is not a graph |.* dropped on )/;
 
 /**
  * The cases of BAD_INPUT_CASES that still make sense when the browser refuses every clipboard read:

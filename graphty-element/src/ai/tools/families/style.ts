@@ -370,6 +370,30 @@ function paintedFacts(tx: TransactionScope, id: string, shown = true): JsonObjec
     return { matched: counts.matched, painted };
 }
 
+/** How many ids a default layer name lists before it counts the rest. */
+const NAMED_IDS = 5;
+
+/**
+ * The name of a layer the model did not name: what it matches (its rule, its ids, or `all`), so two
+ * of the assistant's layers tell apart wherever their names are listed. The values stay out of it:
+ * a reader sees them through the layer's channels, worded by the application.
+ * @param target - What it matches.
+ * @returns The name.
+ */
+function defaultLayerName(target: Target): string {
+    if (target.kind === "where") {
+        return target.where;
+    }
+
+    if (target.kind === "all") {
+        return "all";
+    }
+
+    const ids = target.ids.map(String);
+    const rest = ids.length - NAMED_IDS;
+    return ids.slice(0, NAMED_IDS).join(", ") + (rest > 0 ? ` +${String(rest)}` : "");
+}
+
 /**
  * Add a literal style layer.
  * @param context - The action's context.
@@ -394,8 +418,9 @@ async function addLayer(
         });
     }
 
+    const named = typeof args.name === "string" && args.name !== "" ? args.name : undefined;
     const spec: LayerSpec = {
-        name: typeof args.name === "string" && args.name !== "" ? args.name : `assistant ${kind} style`,
+        name: named ?? defaultLayerName(target),
         target: kind,
         kind: "custom",
         source: ASSISTANT_LAYER_SOURCE,
@@ -406,15 +431,12 @@ async function addLayer(
     // a second only hides it ("orange instead of blue" left both), so the add changes that one.
     // Refusing cost a small model rounds of retrying the add before it switched to update.
     const selector = JSON.stringify(spec.selector);
-    const covered = tx.styles
-        .list()
-        .find(
-            (layer) =>
-                isAssistantLayer(layer.source) &&
-                layer.target === kind &&
-                JSON.stringify(layer.selector) === selector &&
-                Object.keys(set).some((channel) => layer.set !== undefined && channel in layer.set),
-        );
+    const mine = tx.styles.list().filter((layer) => isAssistantLayer(layer.source) && layer.target === kind);
+    const covered = mine.find(
+        (layer) =>
+            JSON.stringify(layer.selector) === selector &&
+            Object.keys(set).some((channel) => layer.set !== undefined && channel in layer.set),
+    );
     if (covered !== undefined) {
         const updated = await coded(() => tx.styles.update(covered.id, { set: { ...covered.set, ...set } }));
         return {
@@ -426,8 +448,32 @@ async function addLayer(
         };
     }
 
+    // A layer this message already added with the same values is an earlier attempt at the same
+    // request ("east coast schools red" tried three selectors and left three look-alike layers):
+    // the add moves that layer to the new elements, and the model reads what it matched before.
+    const added = context.message.layers;
+    const values = JSON.stringify(set);
+    const attempt = mine.find((layer) => added?.has(layer.id) === true && JSON.stringify(layer.set) === values);
+    if (attempt !== undefined) {
+        validate(tx, spec);
+        const updated = await coded(() => tx.styles.update(attempt.id, { selector: spec.selector, name: spec.name }));
+        return {
+            ...ok(
+                { layer: updated.id, name: updated.name },
+                {
+                    ...notes,
+                    layer: updated.id,
+                    replaced: toJson(attempt.selector) as JsonObject,
+                    ...paintedFacts(tx, updated.id),
+                },
+            ),
+            effects: () => styleEffects(tx, updated.id),
+        };
+    }
+
     const facts = validate(tx, spec);
     const layer = await coded(() => tx.styles.add(spec, positionOf(tx, args)));
+    added?.add(layer.id);
     return {
         ...ok(
             { layer: layer.id, name: layer.name },
@@ -646,7 +692,7 @@ async function encodeLayer(tx: TransactionScope, spec: LayerSpec): Promise<Layer
 }
 
 /** The channels `values` lists by name and type; every other channel is still taken (catalog search). */
-const LISTED_CHANNELS: readonly Channel[] = ["node.color", "node.size", "edge.color", "edge.width"];
+const LISTED_CHANNELS: ReadonlySet<Channel> = new Set(["node.color", "node.size", "edge.color", "edge.width"]);
 
 /**
  * The `values` field: channel to value, with the common channels listed by type, so a model sees
@@ -658,7 +704,7 @@ const LISTED_CHANNELS: readonly Channel[] = ["node.color", "node.size", "edge.co
 function valuesField(channels: readonly ChannelDescriptor[]): z.ZodType {
     const listed = Object.fromEntries(
         channels
-            .filter((descriptor) => LISTED_CHANNELS.includes(descriptor.channel))
+            .filter((descriptor) => LISTED_CHANNELS.has(descriptor.channel))
             .map((descriptor) => [
                 descriptor.channel,
                 (descriptor.accepts === "number" ? z.number() : z.string()).nullable().optional(),

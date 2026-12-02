@@ -1424,6 +1424,7 @@ function startLoop(run: ConversationRun): Loop {
         gate: DEFAULT_ASSISTANT_GATE_LIMITS,
         runs: new Set(),
         undo: { calls: 0 },
+        layers: new Set(),
         hostedUses: {},
         totals: { removeNodes: 0, removeEdges: 0, changedValues: 0 },
     };

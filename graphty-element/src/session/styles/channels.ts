@@ -43,7 +43,7 @@
  * A list retyped here would drift from the renderer the first time a shape is added, which is
  * the exact failure the node shape enum's own comment records.
  *
- * A COLOUR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
+ * A COLOR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
  * string alongside it, because a repaint that parses a hex string once per element is paying for
  * a conversion the encoding already did. Authoring still accepts any color the element
  * understands: {@link toColorValue} is where a string becomes numbers, once.
@@ -4340,7 +4340,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "texture.color.colors",
         renderable: true,
         caveat:
-            "Fills the node with a linear gradient from its `node.color` into this colour, running " +
+            "Fills the node with a linear gradient from its `node.color` into this color, running " +
             "the way `node.gradientDirection` says. A gradient is part of the node's mesh rather " +
             "than of its instance, so each distinct gradient is its own source mesh and its own ramp " +
             "texture; past 32 distinct ramps in a scene a node is filled flat with its `node.color`.",

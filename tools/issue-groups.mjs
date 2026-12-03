@@ -1223,19 +1223,31 @@ const bestPriority = (labelLists) =>
 // The red agent pull requests and the finished branches no pull request opened (pipeline-round's old steps 8 and 9).
 const pipeJobs = (ledger, q, now, options, live) => {
     const prs = ledger.openPrs?.prs;
-    if (!prs) return [];
+    if (!prs || prsNote(ledger, now)) return [];
     const out = [...redJobs(ledger, prs, q, now, live), ...openJobs(ledger, prs, now, options, live)];
     return out.sort((a, b) => prank(a.priority) - prank(b.priority));
+};
+
+// An agent pull request, not a draft, revert or held one, red or conflicting, its head idle and no live claim on it.
+const idleRed = (p, now, live) => {
+    if (p.author !== "graphty-agent" || p.draft || p.branch.startsWith("revert/") || p.labels.includes("hold"))
+        return false;
+    const red = ["FAILURE", "ERROR"].includes(p.checks) || p.mergeable === "CONFLICTING";
+    return red && now - Date.parse(p.headAt) >= RED_PR_IDLE_MS && !live.branches.has(p.branch);
 };
 
 const redJobs = (ledger, prs, q, now, live) => {
     const byNumber = new Map(q.map((i) => [i.number, i]));
     const out = [];
     for (const p of prs) {
-        if (p.author !== "graphty-agent" || p.draft || p.branch.startsWith("revert/") || p.labels.includes("hold"))
+        if (!idleRed(p, now, live)) continue;
+        // red only from a registry timeout in the pnpm setup (fetchAgentPrs sets it only on an unconflicted one): an
+        // outside cause, re-run once and never a fix attempt (#11219: #10904 and #10715 were closed after two
+        // "attempts" at reds none of their tests caused)
+        if (p.outside) {
+            out.push(rerunJob(p, now));
             continue;
-        const red = ["FAILURE", "ERROR"].includes(p.checks) || p.mergeable === "CONFLICTING";
-        if (!red || now - Date.parse(p.headAt) < RED_PR_IDLE_MS || live.branches.has(p.branch)) continue;
+        }
         const attempts = p.markers.filter((m) => m.kind === "fix attempt");
         if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS) || p.markers.at(-1)?.kind === "inherited") continue;
         // only the owner's code-owner review clears PR Integrity; an owner-review marker says the rest waits on him
@@ -1264,6 +1276,21 @@ const redJobs = (ledger, prs, q, now, live) => {
         });
     }
     return out;
+};
+
+// One re-run per head commit: a `rerun` marker after the head was committed holds the pull request instead.
+const rerunJob = (p, now) => {
+    const done = p.markers.some((m) => m.kind === "rerun" && m.at >= Date.parse(p.headAt));
+    return {
+        kind: "rerun",
+        pr: p.number,
+        branch: p.branch,
+        priority: p.priority ?? "none",
+        issues: p.issues,
+        runs: p.outside.runs,
+        why: `setup network error in ${p.outside.checks.join(", ")}, head ${Math.round((now - Date.parse(p.headAt)) / HOUR)} h old`,
+        held: done ? "setup network error again after its one re-run" : null,
+    };
 };
 
 const openJobs = (ledger, prs, now, options, live) => {
@@ -1303,6 +1330,25 @@ const openHeld = (waits, inLane, lane) => {
 const inLanePath = (file, paths) => paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p));
 const laneHits = (lane, diff, branch) =>
     lane?.paths?.length && diff ? diff(branch).filter((f) => inLanePath(f, lane.paths)) : [];
+
+const PRS_STALE_MS = 30 * 60_000;
+
+/**
+ * Why no fix-red or open job comes from the stored open pull requests: none stored, or stored over 30 minutes ago
+ * (#11223: a 502 kept 22:19's list, and jobs offered fix-red jobs for pull requests fixed since).
+ * @param ledger the ledger
+ * @param now ms
+ * @returns the note, or null when the list is fresh
+ */
+export function prsNote(ledger, now) {
+    if (!ledger.openPrs) return "pull requests unknown: run check --fix (no fix-red or open jobs)";
+    const age = now - Date.parse(ledger.openPrs.at);
+    if (age <= PRS_STALE_MS) return null;
+    const mins = Math.round(age / 60_000);
+    let shown = mins < 120 ? `${mins} min` : `${Math.round(age / HOUR)} h`;
+    if (Number.isNaN(age)) shown = "unknown age";
+    return `pull requests stale ${shown}: check --fix could not read them (no fix-red or open jobs)`;
+}
 
 /**
  * Why the red full run's lane holds nothing back, or null when it was read whole.
@@ -1345,7 +1391,8 @@ export function jobLines(result) {
     const grouped = work.filter((j) => j.issues.length > 1).length;
     const red = result.jobs.filter((j) => j.kind === "fix-red").length;
     const open = result.jobs.filter((j) => j.kind === "open").length;
-    const pipe = red || open ? `; ${red} fix-red, ${open} open` : "";
+    const rerun = result.jobs.filter((j) => j.kind === "rerun").length;
+    const pipe = (red || open ? `; ${red} fix-red, ${open} open` : "") + (rerun ? `; ${rerun} rerun` : "");
     const heldNote = held.length ? `; ${held.length} held` : "";
     lines.push(`${work.length} jobs, ${issues} issues, ${grouped} grouped${pipe}${heldNote}`);
     if (result.unjustified?.length) {
@@ -1372,6 +1419,12 @@ const jobLine = (j) => {
         const blocks = j.blocks.length ? `; blocks ${hashes(j.blocks)}` : "";
         return ascii(
             `fix-red #${j.pr} ${j.priority} ${j.branch} -- ${j.why}${blocks}; issues ${hashes(j.issues) || "none"}${close}`,
+        );
+    }
+    if (j.kind === "rerun") {
+        const cmds = j.runs.map((r) => `gh run rerun ${r} --failed`).join("; ");
+        return ascii(
+            `rerun #${j.pr} ${j.priority} ${j.branch} -- ${j.why}; issues ${hashes(j.issues) || "none"}; ${cmds}; then write pipeline-round: rerun ${j.branch} -- <reason> on the pull request; not a fix attempt`,
         );
     }
     if (j.kind === "open")
@@ -2234,6 +2287,62 @@ export function fetchClosedPrs(now, run = graphql) {
     return out;
 }
 
+// The steps that only fetch pnpm and the dependencies, and the network errors that make their failure an outside
+// cause; a check that fails because those did (All Checks Pass) adds nothing (#11219).
+const SETUP_STEP = /pnpm\/action-setup|setup-pnpm|^Install dependencies$/;
+const NETWORK_ERROR = /\b(EIDLETIMEOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/;
+const DERIVED_CHECKS = new Set(["All Checks Pass"]);
+// The steps and workflow run of failing check runs, by node id (#11223: the steps of all 100 check runs of one pull
+// request took GitHub over 10 s, and it answered HTTP 502).
+const STEP_NODES = (items) =>
+    `query { ${items
+        .map(
+            ([
+                k,
+                id,
+            ]) => `c${k}: node(id: "${id}") { ... on CheckRun { id databaseId checkSuite { workflowRun { databaseId } }
+    steps(first: 80) { nodes { name conclusion } } } }`,
+        )
+        .join("\n  ")} }`;
+
+/**
+ * Whether a red pull request's head failed only because the pnpm setup hit a network error: every failing check is
+ * either derived (All Checks Pass) or a job whose failed steps are all setup steps, with a network error code in its
+ * log, and at least one is such a job.
+ * @param node the pull request node: its head rollup, failing check runs carrying steps and workflow run (STEP_NODES)
+ * @param jobLog `(jobId) => log text`
+ * @returns `{ checks, runs }` (the setup jobs' names and workflow run ids), or null
+ */
+export function setupNetworkRed(node, jobLog) {
+    const last = new Map();
+    for (const c of node?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [])
+        last.set(c.name ?? c.context, c);
+    const failing = [...last.values()].filter((c) => FAILED.has(c.conclusion ?? c.state));
+    const jobs = failing.filter((c) => !DERIVED_CHECKS.has(c.name));
+    if (!jobs.length) return null;
+    for (const c of jobs) {
+        const failed = (c.steps?.nodes ?? []).filter((st) => st.conclusion === "FAILURE");
+        if (!c.databaseId || !failed.length || !failed.every((st) => SETUP_STEP.test(st.name))) return null;
+        if (!NETWORK_ERROR.test(jobLog(c.databaseId) ?? "")) return null;
+    }
+    const runs = [...new Set(jobs.map((c) => c.checkSuite?.workflowRun?.databaseId).filter(Boolean))];
+    return runs.length ? { checks: jobs.map((c) => c.name), runs } : null;
+}
+
+// A job's log; empty when GitHub has none (expired, or not readable).
+function ghJobLog(id) {
+    ghAllowed();
+    try {
+        return execFileSync("gh", ["api", `repos/${REPO}/actions/jobs/${id}/logs`], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            maxBuffer: 1 << 28,
+        });
+    } catch {
+        return "";
+    }
+}
+
 /**
  * The open pull request of each branch, batched 40 per GraphQL query.
  * @param branches branch names
@@ -2257,7 +2366,7 @@ export function fetchOpenPrs(branches, run = graphql) {
     return out;
 }
 
-const MARKER_KINDS = /^pipeline-round: (fix attempt|inherited|taken|released|owner-review)\b/;
+const MARKER_KINDS = /^pipeline-round: (fix attempt|inherited|taken|released|owner-review|rerun)\b/;
 const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 // The head commit's failing check names; a name run more than once counts by its newest result.
 const failingChecks = (rollup) => {
@@ -2266,24 +2375,87 @@ const failingChecks = (rollup) => {
     return [...last].filter(([, r]) => FAILED.has(r)).map(([n]) => n);
 };
 const PR_TEXT = `createdAt body author ${ACTOR} editor ${ACTOR} lastEditedAt`;
+// The light page: what every open pull request needs (#11223: the check contexts and the comments of 20 pull requests
+// per page made GitHub answer HTTP 502; they are read only for the pull requests that need them, below).
 const AGENT_PRS = (after) => `query { repository(owner: "${OWNER}", name: "${NAME}") {
-  pullRequests(states: OPEN, first: 20${after ? `, after: "${after}"` : ""}) { pageInfo { hasNextPage endCursor }
+  pullRequests(states: OPEN, first: 50${after ? `, after: "${after}"` : ""}) { pageInfo { hasNextPage endCursor }
     nodes { number headRefName isDraft createdAt mergeable author { login } labels(first: 20) { nodes { name } }
-      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state
-        contexts(first: 100) { nodes { ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } }
-      comments(last: 20) { nodes { ${PR_TEXT} } }
-      closingIssuesReferences(first: 5) { nodes { number labels(first: 20) { nodes { name } }
-        comments(last: 15) { nodes { ${PR_TEXT} } } } } } } } }`;
+      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
+      closingIssuesReferences(first: 5) { nodes { number labels(first: 20) { nodes { name } } } } } } } }`;
+// The heavy part, for red or conflicting graphty-agent pull requests only: check contexts and the comments for markers.
+const PR_DETAILS = (numbers) => `query { repository(owner: "${OWNER}", name: "${NAME}") {
+  ${numbers
+      .map(
+          (n) => `p${n}: pullRequest(number: ${n}) { commits(last: 1) { nodes { commit { statusCheckRollup {
+    contexts(first: 100) { nodes { ... on CheckRun { id name conclusion } ... on StatusContext { context state } } } } } } }
+    comments(last: 20) { nodes { ${PR_TEXT} } }
+    closingIssuesReferences(first: 5) { nodes { number comments(last: 15) { nodes { ${PR_TEXT} } } } } }`,
+      )
+      .join("\n  ")} } }`;
+const DETAIL_BATCH = 10;
+
+// One query for a batch; a batch GitHub refuses (a 502 on its cost) is halved and retried, a single one rethrows.
+const readBatched = (items, query, run, pick = (d) => d?.repository) => {
+    if (!items.length) return {};
+    if (items.length > DETAIL_BATCH) {
+        const parts = [];
+        for (let k = 0; k < items.length; k += DETAIL_BATCH) parts.push(items.slice(k, k + DETAIL_BATCH));
+        return Object.assign({}, ...parts.map((part) => readBatched(part, query, run, pick)));
+    }
+    try {
+        return pick(run(query(items))) ?? {};
+    } catch (error) {
+        if (items.length === 1) throw error;
+        const half = Math.ceil(items.length / 2);
+        const [first, rest] = [items.slice(0, half), items.slice(half)];
+        return { ...readBatched(first, query, run, pick), ...readBatched(rest, query, run, pick) };
+    }
+};
+
+// Each red pull request's rollup with its failing check runs' steps and workflow run filled in, for setupNetworkRed.
+const withFailedSteps = (rollups, run) => {
+    const ids = [];
+    for (const r of rollups.values())
+        for (const c of r?.contexts?.nodes ?? []) if (c.id && FAILED.has(c.conclusion)) ids.push(c.id);
+    const found = readBatched(
+        [...new Set(ids)].map((id, k) => [k, id]),
+        STEP_NODES,
+        run,
+        (d) => d,
+    );
+    const byId = new Map(
+        Object.values(found)
+            .filter((v) => v?.id)
+            .map((v) => [v.id, v]),
+    );
+    const out = new Map();
+    for (const [n, r] of rollups) {
+        const nodes = (r?.contexts?.nodes ?? []).map((c) => ({ ...c, ...byId.get(c.id) }));
+        out.set(n, { commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } });
+    }
+    return out;
+};
+
+const markersOf = (comments) =>
+    comments
+        .filter((c) => trustedText(c))
+        .map((c) => ({ kind: MARKER_KINDS.exec((c.body ?? "").split("\n")[0])?.[1], at: Date.parse(c.createdAt) }))
+        .filter((m) => m.kind)
+        .sort((a, b) => a.at - b.at);
 
 /**
- * Every open pull request with what the fix-red jobs need, one paged GraphQL query (no call per pull request): its
+ * Every open pull request with what the fix-red jobs need, paged GraphQL queries (no call per pull request): its
  * branch, author, draft and labels, checks and mergeability, head commit time, the issues it closes and their best
- * priority, and the trusted `fix attempt`, `inherited`, `taken` and `released` markers on it and on those issues,
- * oldest first.
+ * priority. Only a graphty-agent pull request red or conflicting (the fix-red candidates) also gets its failing
+ * checks and the trusted `fix attempt`, `inherited`, `taken`, `released`, `owner-review` and `rerun` markers on it and
+ * on those issues, oldest first, from a second query batched 10 at a time; the rest carry none.
+ * A red pull request whose only red is a network error in the pnpm setup carries `outside` (setupNetworkRed), from
+ * one more query for the red ones' steps and the logs of their failed setup jobs.
  * @param run `(query) => data`
+ * @param jobLog `(jobId) => log text`
  * @returns the records, or null when GitHub gave no pull request list
  */
-export function fetchAgentPrs(run = graphql) {
+export function fetchAgentPrs(run = graphql, jobLog = ghJobLog) {
     const out = [];
     let after;
     do {
@@ -2291,14 +2463,6 @@ export function fetchAgentPrs(run = graphql) {
         if (!page) return null;
         for (const p of page.nodes) {
             const issues = p.closingIssuesReferences?.nodes ?? [];
-            const markers = [...(p.comments?.nodes ?? []), ...issues.flatMap((i) => i.comments?.nodes ?? [])]
-                .filter((c) => trustedText(c))
-                .map((c) => ({
-                    kind: MARKER_KINDS.exec((c.body ?? "").split("\n")[0])?.[1],
-                    at: Date.parse(c.createdAt),
-                }))
-                .filter((m) => m.kind)
-                .sort((a, b) => a.at - b.at);
             const head = p.commits?.nodes?.[0]?.commit;
             out.push({
                 number: p.number,
@@ -2308,15 +2472,33 @@ export function fetchAgentPrs(run = graphql) {
                 labels: (p.labels?.nodes ?? []).map((l) => l.name),
                 mergeable: p.mergeable,
                 checks: head?.statusCheckRollup?.state ?? null,
-                failing: failingChecks(head?.statusCheckRollup),
+                failing: [],
                 headAt: head?.committedDate ?? p.createdAt,
                 issues: issues.map((i) => i.number),
                 priority: bestPriority(issues.map((i) => (i.labels?.nodes ?? []).map((l) => l.name))),
-                markers,
+                markers: [],
             });
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
     } while (after);
+    const isRed = (p) => ["FAILURE", "ERROR"].includes(p.checks);
+    const wanted = out.filter((p) => p.author === "graphty-agent" && (isRed(p) || p.mergeable === "CONFLICTING"));
+    const details = readBatched(
+        wanted.map((p) => p.number),
+        PR_DETAILS,
+        run,
+    );
+    const rollups = new Map();
+    for (const p of wanted) {
+        const d = details[`p${p.number}`];
+        const rollup = d?.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+        if (isRed(p) && p.mergeable !== "CONFLICTING") rollups.set(p.number, rollup);
+        p.failing = failingChecks(rollup);
+        const issueComments = (d?.closingIssuesReferences?.nodes ?? []).flatMap((i) => i.comments?.nodes ?? []);
+        p.markers = markersOf([...(d?.comments?.nodes ?? []), ...issueComments]);
+    }
+    const facts = withFailedSteps(rollups, run);
+    for (const p of wanted) if (facts.has(p.number)) p.outside = setupNetworkRed(facts.get(p.number), jobLog);
     return out;
 }
 
@@ -2641,7 +2823,10 @@ const idleFacts = (c, sweep) => {
         critHigh,
         critHighHeld,
         sinks,
-        info: [info, claimsInfo, lane, laneHeldInfo].filter(Boolean).join("; ") || null,
+        info:
+            [info, claimsInfo, lane, laneHeldInfo, ledger.openPrs && prsNote(ledger, c.now)]
+                .filter(Boolean)
+                .join("; ") || null,
         ...machine,
     };
 };
@@ -2864,9 +3049,8 @@ const COMMANDS = {
         const options = { claims: sweep.claims, isAncestor: c.isAncestor, urgent: c.urgent(), diff: c.git.diff };
         const result = ledgerJobs(ledger, c.fetchQueue(), c.now, options);
         if (c.o.json) return ok(JSON.stringify(result, null, 2));
-        const prs = ledger.openPrs ? [] : ["pull requests unknown: run check --fix (no fix-red or open jobs)"];
         const lane = ledger.openPrs ? [laneNote(ledger)].filter(Boolean) : [];
-        return ok([...jobLines(result), ...prs, ...lane, sweep.line].join("\n"));
+        return ok([...jobLines(result), prsNote(ledger, c.now), ...lane, sweep.line].filter(Boolean).join("\n"));
     },
     "combine-plan": (c) => {
         const links = (c.o.link ?? []).map((arg) => {

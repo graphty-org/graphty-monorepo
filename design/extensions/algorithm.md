@@ -714,13 +714,13 @@ class NeighbourhoodDensity extends DeclaredAlgorithm<{ epsilon: number }> {
         const g = context.input("undirected", { simplify: "max" }).subgraph();
         if (g.nodeCount === 0) return null;
 
-        // graph-format CSR: the neighbours of row r are colIdx[rowPtr[r] .. rowPtr[r + 1])
+        // graph-format CSR: the neighbors of row r are colIdx[rowPtr[r] .. rowPtr[r + 1])
         const neighboursOf = (r: number): Uint32Array => g.colIdx.subarray(g.rowPtr[r], g.rowPtr[r + 1]);
         const rows = Array.from({ length: g.nodeCount }, (_, row) => row);
         const measured: ResultElementValues[] = [];
         await forEachChunked(context, "Measuring neighbourhoods", rows, (row) => {
             const neighbours = new Set(neighboursOf(row));
-            neighbours.delete(row); // a self-loop is not a neighbour
+            neighbours.delete(row); // a self-loop is not a neighbor
             if (neighbours.size < 2) return; // nothing to say: no row
             let inner = 0;
             for (const u of neighbours) for (const v of neighboursOf(u)) if (v !== u && neighbours.has(v)) inner++;

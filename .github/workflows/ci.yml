@@ -275,7 +275,7 @@ jobs:
                   checks=$(jq -c --arg today "$(date -u +%F)" '[.advisory[] | select(.enforce > $today) | .job + (if .step then "/" + .step else "" end)]' <<<"$registry")
                   echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -866,7 +866,7 @@ jobs:
                   RUN: ${{ inputs.reuse_build_run }}
               run: node tools/ci-reuse-plan.mjs --build-run "$RUN" | tee -a "$GITHUB_OUTPUT"
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
               if: steps.reuse-build.outputs.artifacts-run == ''
 
             - name: Setup Node.js
@@ -1106,7 +1106,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1311,7 +1311,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1463,14 +1463,21 @@ jobs:
                   BASE_REF: ${{ github.base_ref }}
               run: git diff --name-only --diff-filter=d -z "$(git merge-base "origin/$BASE_REF" HEAD)" HEAD | xargs -0 -r pnpm exec prettier --check --ignore-unknown
 
-            # American spelling in the prose and comments of the lines a pull request adds (tools/check-spelling.mjs,
-            # #671; .husky/pre-push runs it too). Spelling already on untouched lines never blocks.
+            # American spelling in prose, comments, messages and UI text (tools/check-spelling.mjs, #671, #10969; .husky/pre-push
+            # runs the added-lines half too). A pull request is held to the lines it adds, so text already in a file never
+            # blocks it; one that changes the check itself (a new rule, a new kind of text it reads) is held to every
+            # tracked file, so what the check starts to read cannot sit unfixed on an untouched line.
             # `node tools/check-spelling.mjs --fix <file>` rewrites a file.
-            - name: American spelling (added lines)
+            - name: American spelling
               if: github.event_name == 'pull_request'
               env:
                   BASE_REF: ${{ github.base_ref }}
-              run: node tools/check-spelling.mjs --diff "origin/$BASE_REF"
+              run: |
+                  if git diff --quiet "origin/$BASE_REF...HEAD" -- tools/check-spelling.mjs; then
+                      node tools/check-spelling.mjs --diff "origin/$BASE_REF"
+                  else
+                      node tools/check-spelling.test.mjs && node tools/check-spelling.mjs
+                  fi
 
             - name: Bundle size (graphty-element)
               if: steps.scope.outputs.bundle == 'true'
@@ -1622,7 +1629,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1732,7 +1739,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1858,7 +1865,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -2393,7 +2400,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -2667,7 +2674,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7

@@ -37,7 +37,7 @@ fn row_fold(i: u32, lane: u32, step: u32) -> f32 {              // the arcs of r
     let a1 = min(rowPtr[i + 1u], P.arcEnd);
     var acc = identity();
     for (var arc = a0 + lane; arc < a1; arc = arc + step) {
-        let nbr = colIdx[arc - P.arcBase];               // the neighbour index (\`target\` is a WGSL reserved word)
+        let nbr = colIdx[arc - P.arcBase];               // the neighbor index (\`target\` is a WGSL reserved word)
         var weight = 1.0;
         if (HAS_WEIGHTS) { weight = weights[arc - P.arcBase]; }
         var v = 0.0;

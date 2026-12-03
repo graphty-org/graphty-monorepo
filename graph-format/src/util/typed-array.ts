@@ -62,7 +62,7 @@ export const STAGING_RESERVE_BYTES = 1024 * 1024;
 
 /**
  * The smallest staging buffer made resizable: 64 KiB. A smaller one is a plain fixed-length buffer, copied when it
- * grows (cheap at this size, and amortised by doubling). Every resizable buffer is its own reservation, which the
+ * grows (cheap at this size, and amortized by doubling). Every resizable buffer is its own reservation, which the
  * engine maps on its own: V8 maps each one separately, so a graph with 100k one-row columns took 200k memory
  * mappings, past Linux's vm.max_map_count on many hosts, and resize threw "RangeError: Out of memory".
  */

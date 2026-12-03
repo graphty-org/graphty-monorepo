@@ -262,8 +262,8 @@ export declare class GraphSnapshot implements AdjacencyView {
     readonly rowPtr: U32; // nodeCount + 1
     readonly colIdx: U32; // arcCount; target node index of each arc; sorted within each row; length 0 when arcCount === 0
     readonly weights: F32 | null; // arcCount; null when unweighted (every weight is 1)
-    readonly arcToEdge: U32; // arcCount; logical edge of each arc (lazily materialised when identity)
-    readonly edgeToArc: U32; // edgeCount; arc holding the declared orientation (lazily materialised when identity)
+    readonly arcToEdge: U32; // arcCount; logical edge of each arc (lazily materialized when identity)
+    readonly edgeToArc: U32; // edgeCount; arc holding the declared orientation (lazily materialized when identity)
 
     // ---- flags kernels branch on (section 3.8) ----
     readonly flags: SnapshotFlags;
@@ -1317,7 +1317,7 @@ export interface GraphMeta {
     readonly mode: "static" | "dynamic" | "slice" | null; // GEXF graph mode
     readonly declaredMultigraph: boolean | null; // node-link / graphology "multigraph" flag as declared, independent of flags.multigraph
     readonly weightOrigin: ColumnOrigin | null; // declared source type of the weight (section 3.7)
-    readonly extra: Readonly<Record<string, unknown>>; // JSON-serialisable; reserved per-format keys in section 8.5
+    readonly extra: Readonly<Record<string, unknown>>; // JSON-serializable; reserved per-format keys in section 8.5
 }
 ```
 
@@ -3045,7 +3045,7 @@ export interface ColumnBase<D extends Dtype> {
     readonly paddedByteLength: number; // byteLength, or roundUp(byteLength, 4) for u8 (section 5.7)
     readonly version: number; // bumped by markDirty()
     isSet(row: number): boolean;
-    value(row: number): DtypeValue<D> | undefined; // typed read honouring meta.default; undefined for an unset row without default; components > 1 returns a subarray view
+    value(row: number): DtypeValue<D> | undefined; // typed read honoring meta.default; undefined for an unset row without default; components > 1 returns a subarray view
     materializeDefault(): ColumnOf<D>; // this column when fill === default; else a cached copy with defaults written into unset rows; E_NO_DEFAULT when none
     paddedU32View(): U32; // u8: zero-copy padded view; u32 / bool: the data itself; else E_GPU_INELIGIBLE
     markDirty(): void; // mutable columns only (E_COLUMN_IMMUTABLE otherwise)
@@ -3085,7 +3085,7 @@ export interface DictColumn extends ColumnBase<"dict"> {
     mutableData(): U32; // codes
 }
 export interface StringColumn extends ColumnBase<"string"> {
-    readonly offsets: U32; // rows + 1 (materialised lazily from the decoded cache when needed)
+    readonly offsets: U32; // rows + 1 (materialized lazily from the decoded cache when needed)
     readonly utf8: U8;
     valueAt(row: number): string; // decoded, cached per row
     decodeAll(): string[]; // one pass; not cached
@@ -4404,7 +4404,7 @@ export function pageRank(s: GraphSnapshot, o: PageRankOptions = {}): PageRankRes
     const d = o.dampingFactor ?? 0.85;
     const maxIter = o.maxIterations ?? 100;
     const tol = o.tolerance ?? 1e-6;
-    const rev = s.reverse(); // in-adjacency; weights materialised
+    const rev = s.reverse(); // in-adjacency; weights materialized
     const weighted = o.weighted === true && rev.weights !== null;
     const outW: NumericVector = weighted ? s.weightedOutDegree() : s.outDegree(); // f64 view: read, never written
     let rank = new Float64Array(n).fill(1 / n);
@@ -4522,7 +4522,7 @@ export interface LayoutResult {
     readonly positions: F32;
     readonly dim: 2 | 3;
     readonly n: number;
-} // layout units (normalised), not scene units
+} // layout units (normalized), not scene units
 export interface CommonLayoutOptions {
     readonly dim?: 2 | 3 | undefined;
     readonly scale?: number | undefined;
@@ -4536,7 +4536,7 @@ export function fromPositionMap(
     dim: 2 | 3,
     fill: (i: number, out: F32) => void,
 ): F32;
-export function toPositionColumn(r: LayoutResult, scale: number, center: ArrayLike<number> | null, out?: F32): F32; // n * 3 SCENE units; a 2D row's z is the centre's z (0 for a null centre); writes into `out` (the owner's array) when given (C14, section 5.2)
+export function toPositionColumn(r: LayoutResult, scale: number, center: ArrayLike<number> | null, out?: F32): F32; // n * 3 SCENE units; a 2D row's z is the center's z (0 for a null center); writes into `out` (the owner's array) when given (C14, section 5.2)
 export function fromPositionColumn(
     column: F32,
     dim: 2 | 3,
@@ -5645,7 +5645,7 @@ discharged; that plan's "Everything else in sections 10, 14.3-14.6, 15 and
 | D-ARENA-HOT  | 10.3 lines 2425-2432 make the WHOLE arena the eligibility test for the one-buffer path -- "(1) whole-arena path when `arena.byteLength <= device.limits.maxBufferSize` ... AND every non-null `segment.byteLength <= device.limits.maxStorageBufferBindingSize`" -- even though the same sentence then uploads only the hot prefix (`writeBuffer(gbuf, 0, new Uint8Array(arena.buffer, arena.byteOffset, arena.hotByteLength))`). 14.5 line 4226 restates the rule as "the arena (hot prefix) when it and every segment fit the device limits", reading the hot prefix into the eligibility test without saying so. | The arena buffer is CREATED at `arena.hotByteLength` -- the traversal prefix `rowPtr`, `colIdx`, `weights` of 10.3's own hot-to-cold order -- unless the caller's first upload explicitly needs a cold segment AND `arena.byteLength` also fits; a cold segment asked for later is its own buffer, sourced zero-copy from the arena bytes (WebGPU design 4.2, DEPARTURE-2). Paths (2) per-array and (3) windowed are unchanged, as is the per-segment binding-size condition. Why: at the 1M / 10M undirected weighted tier the hot prefix is 164,000,256 B and fits the 256 MiB default `maxBufferSize`, while the full arena with `arcToEdge` + `edgeToArc` is 284,000,256 B and does not (both from this format's own `layoutSegments`; `rowPtr` = 4,000,004 B pads to 4,000,256). Sizing to the hot prefix keeps the whole desktop tier on path (1) at default limits.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 10.3, 14.5       |
 | D-RESIDENCY  | 14.5 lines 4231-4235: uploaded buffers are "cached in a `WeakMap` keyed on the typed-array object ... and released explicitly through `release(snapshot)`". A `WeakMap` keyed on array objects cannot answer `release(snapshot)`: `dropCaches()` replaces a view's array object, so the key a buffer was filed under is gone and the buffer leaks.                                                                                                                                                                                                                                                                  | The `WeakMap` is KEPT as the lookup and joined by a per-snapshot RESIDENCY RECORD indexed by `snapshot.serial` (WebGPU design 4.1, DEPARTURE-4), so `release(snapshot)` walks the record and frees every buffer whatever became of the array objects. `withColumns()` siblings share the core AND the serial (`graph-snapshot.ts` lines 923-942), so they are ONE residency unit: `release(s)` destroys the core for `s` and every sibling, and a sibling still in use throws `E_RELEASED` on its next bind. The serial is the core's identity and cannot distinguish siblings; the plan does not pretend it can (Q-27).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 14.5             |
 | D-INJECT     | 14.5 lines 4239-4240 sketch the call site in one line with no signature: graphty-element "injects it as `runAlgorithm(snapshot, { accelerator: gpu })`", which would thread an `accelerator` option through every algorithm's option type.                                                                                                                                                                                                                                                                                                                                                                          | Per-call injection is spelled `accelerated(acc).pageRank(s, options)`: one dispatcher object owned by `@graphty/algorithms` (WebGPU design 9.2, DEPARTURE-5, research note 02 section 4.5). The mechanism is the design's -- per call, no global registration, one result-writing loop for both paths -- only the spelling differs: `accelerated(acc).x` is `acc?.x !== undefined ? acc.x(s, ...) : Promise.resolve(indexed.x(s, ...))`, so the "no accelerator method -> run the CPU port" decision lives in ONE place instead of in every option type, and a null or partial accelerator is simply the CPU path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 14.5             |
-| D-TOL-1E4    | 16.2 lines 4590-4599 give one blanket number for the GPU: results are compared "exact for discrete results, `1e-9` relative for f64 scores ... `1e-5` for f32 GPU parity, order-agnostic for component lists". The number itself is at line 4594; DEPARTURE-6 cites it as "line 4545", which is stale -- 15.6 (line 4448) was inserted at the F1 landing and moved 16.2 down.                                                                                                                                                                                                                                       | `1e-5` holds everywhere except two f32 ACCUMULATION-LENGTH cases, which are `1e-4` relative: betweenness centrality (f32 accumulation over many sources, WebGPU design 9.7) and the one-iteration force parity of WebGPU design 11.4 (f32 tile summation order against an f64 oracle) -- DEPARTURE-6, Q-24. Every GPU score result carries `precision: "f32"` so a caller can label it. A third case no blanket number covers: the FREE-RUNNING multi-iteration force comparisons. In `compat: "networkx"` the first 10 records against the f32 oracle stay asserted at the derived 2.1e-5; every other free-running leg -- the whole of `compat: "paper"`, and the 50-record f64 leg in both modes -- is PRINTED and never asserted, because the per-node swing cancels near equilibrium, the error grows x1.1-1.5 per iteration and the f64 oracle misses the cap against ITSELF under a one-f32-ulp start perturbation (G3-F3). Those tests assert a RE-SYNCHRONISED comparison instead -- a fresh oracle seeded with the GPU's iteration-start state, one iteration at a time, at 1e-4 against both the f32 and the f64 reference.                                                                                                                                                                                                                                        | 16.2             |
+| D-TOL-1E4    | 16.2 lines 4590-4599 give one blanket number for the GPU: results are compared "exact for discrete results, `1e-9` relative for f64 scores ... `1e-5` for f32 GPU parity, order-agnostic for component lists". The number itself is at line 4594; DEPARTURE-6 cites it as "line 4545", which is stale -- 15.6 (line 4448) was inserted at the F1 landing and moved 16.2 down.                                                                                                                                                                                                                                       | `1e-5` holds everywhere except two f32 ACCUMULATION-LENGTH cases, which are `1e-4` relative: betweenness centrality (f32 accumulation over many sources, WebGPU design 9.7) and the one-iteration force parity of WebGPU design 11.4 (f32 tile summation order against an f64 oracle) -- DEPARTURE-6, Q-24. Every GPU score result carries `precision: "f32"` so a caller can label it. A third case no blanket number covers: the FREE-RUNNING multi-iteration force comparisons. In `compat: "networkx"` the first 10 records against the f32 oracle stay asserted at the derived 2.1e-5; every other free-running leg -- the whole of `compat: "paper"`, and the 50-record f64 leg in both modes -- is PRINTED and never asserted, because the per-node swing cancels near equilibrium, the error grows x1.1-1.5 per iteration and the f64 oracle misses the cap against ITSELF under a one-f32-ulp start perturbation (G3-F3). Those tests assert a RE-SYNCHRONIZED comparison instead -- a fresh oracle seeded with the GPU's iteration-start state, one iteration at a time, at 1e-4 against both the f32 and the f64 reference.                                                                                                                                                                                                                                        | 16.2             |
 
 ### 17.9 Migration state and superseded statements (2026-09-27)
 

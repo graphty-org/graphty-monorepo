@@ -24,8 +24,8 @@ import { commands } from "vitest/browser";
 import type { Graphty } from "../../index.js";
 import type { LayerSpec } from "../../src/catalog/types";
 import { operationQueueOf } from "../../src/Graph";
-import { haloAxisScale } from "../../src/meshes/flatHalo";
-import { convexHull } from "../../src/meshes/shapeOutlines";
+import { haloAxisScale, isGrownHalo } from "../../src/meshes/flatHalo";
+import { convexHull, growOutline } from "../../src/meshes/shapeOutlines";
 import {
     allCases,
     AMOUNTS,
@@ -390,6 +390,15 @@ function haloHullOf(id: string, measure: Measure, haloScale: number, border: num
     const { halo } = element.graph.getDataManager().nodes.get(id) as unknown as Rings;
     if (halo === null) {
         return [];
+    }
+    if (isGrownHalo(halo)) {
+        // a 2D halo is the node's plain outline (its fill grown back out by `inset`) grown by one band
+        // (applyFlatHalo): `haloScale - 1` times the plain outline's smaller half-extent, past the border's reach
+        // beyond that outline
+        const fill = hullOf(measure.mesh, measure);
+        const across = (k: 0 | 1): number => Math.max(...fill.map((p) => p[k])) - Math.min(...fill.map((p) => p[k]));
+        const face = Math.min(across(0), across(1)) / 2 + inset;
+        return convexHull(growOutline(fill, inset + (haloScale - 1) * face + border - inset));
     }
     const own = measure.mesh.scaling;
     const perUnit = own.x === 0 ? 0 : 1 / Math.abs(own.x);

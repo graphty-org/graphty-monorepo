@@ -437,8 +437,8 @@ that never asks loses data the reader did not mean to lose.
 
 **Anatomy.**
 ```
-paint row:   Colour  [#][D55E00 ][100%]  (eye) (-)       <- "-" removes the row at once
-object:      right-click row -> ... | Delete...   Del    <- last row, danger colour
+paint row:   Color  [#][D55E00 ][100%]  (eye) (-)       <- "-" removes the row at once
+object:      right-click row -> ... | Delete...   Del    <- last row, danger color
 toast:       ( Deleted Top 10 by Bridges   [Undo] )      <- above the toolbar
 ```
 
@@ -710,7 +710,7 @@ an Apply button feel like forms, not properties.
 ```
 Damping  [0.85   ]   Iterations [100   ]
           ^ drag the label to scrub; Enter commits; Esc reverts
-Colour   [#][Mixed   ][100%]  (eye) (-)
+Color   [#][Mixed   ][100%]  (eye) (-)
 ```
 
 **Do.** Let the value be the control. **Don't.** Show an Apply button; use steppers; commit on

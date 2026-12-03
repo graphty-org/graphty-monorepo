@@ -95,7 +95,7 @@ import { createScaleRegistry, type ScaleRegistry } from "./scales";
 /**
  * Everything one element is painted, as one object.
  *
- * MATERIALISED ONE ELEMENT AT A TIME, NEVER IN A LOOP. Building this for every element is what
+ * MATERIALIZED ONE ELEMENT AT A TIME, NEVER IN A LOOP. Building this for every element is what
  * the design's columnar rule forbids: it is 46.7 ms at 50,000 nodes for an answer the
  * repaint already holds in its columns. It exists for the two callers that genuinely ask about a
  * single element -- "why is this node red" and an element inspector.
@@ -189,8 +189,8 @@ export interface RepaintSources {
     /**
      * Whether a pass may fill the mesh keys of a dirty set in one go when every mesh-keying
      * channel is absent or the same over it, interning one sequence instead of one per element.
-     * Read at the start of every interning; absent is off. The element turns it on, on both render
-     * paths (design/rendering/cosmos-gap.md, G6); the keys come out the same either way, so this is
+     * Read at the start of every interning; absent is off. The element turns it on, on every render
+     * path (design/rendering/cosmos-gap.md, G6); the keys come out the same either way, so this is
      * a cost switch and nothing else.
      * @returns True to allow the fill.
      */
@@ -1012,7 +1012,7 @@ function clearColumn(column: ChannelColumn, index: number): void {
  * announces its own kind and therefore its own length, so a sequence decodes one way only however
  * many tokens each channel contributed -- see NUMBER_TOKEN in `./intern`.
  *
- * A COLOUR IS ITS FOUR COMPONENTS, AND LEAVING IT OUT WAS A SILENT DEFECT. A resolved color
+ * A COLOR IS ITS FOUR COMPONENTS, AND LEAVING IT OUT WAS A SILENT DEFECT. A resolved color
  * arrives here as a `ColorValue` object, so until this branch existed it fell past the
  * three `typeof` tests and was pushed as ABSENT: every color folded into the key as "nothing
  * painted this", which made every color equal to every other color and to no color at all.

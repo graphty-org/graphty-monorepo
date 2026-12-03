@@ -55,8 +55,6 @@ const SIZES: readonly { name: string; set: Record<string, unknown> }[] = [
 const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
     ["objects 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
     ["batched 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
-    ["objects one move", "#11210: a move from one node onto another reports a hover of nothing between"],
-    ["batched one move", "#11210: a move from one node onto another reports a hover of nothing between"],
     ["objects wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
     ["batched wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
 ]);

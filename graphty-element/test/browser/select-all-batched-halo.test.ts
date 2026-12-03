@@ -10,12 +10,16 @@
  */
 import "../../src/graphty-element";
 
-import { afterEach, assert, describe, it } from "vitest";
+import { Matrix } from "@babylonjs/core/Maths/math.vector.js";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
+import { Node } from "../../src/Node";
 import { dispatcherOf } from "../../src/session/GraphSession";
+import { attachKeymap } from "../../src/session/keymap";
+import { holdKey, releaseKey } from "../helpers/real-input";
 
 /** Rows on a grid, far enough apart that no two halos touch. */
 const SIDE = 8;
@@ -30,6 +34,8 @@ afterEach(() => {
     for (const cleanup of cleanups.splice(0)) {
         cleanup();
     }
+
+    vi.restoreAllMocks();
 });
 
 /**
@@ -139,4 +145,133 @@ describe("select all on the batched render path", () => {
             assert.strictEqual(batched.green, objects.green, "the batch draws the same halo pixels");
         });
     }
+});
+
+describe("Escape after a select all on the batched render path", () => {
+    // Clearing the selection handed every node it took out to the camera's glide as a `Node`,
+    // building one for each batched row: Escape after selecting a 100,000-node component built
+    // them all (issue #10801). Counted, never timed: the `Node`s alive before and after.
+    it("builds no Node for the rows it deselects", async () => {
+        const element = await mounted("batched", "3d");
+        cleanups.push(attachKeymap(element.session, document));
+        element.layoutBehavior = { camera: { pivotOnSelection: true, pivotOnSelectionCauses: ["user", "api"] } };
+        await element.session.selection.apply({ scope: "visible" }, "replace", { cause: "user" });
+        await settle(element);
+        const manager = element.graph.getDataManager();
+        const before = dataManagerInternals.nodesLive(manager);
+
+        await holdKey("Escape");
+        await releaseKey("Escape");
+        await settle(element);
+
+        assert.strictEqual(element.session.selection.nodes.length, 0, "Escape cleared the selection");
+        assert.strictEqual(dataManagerInternals.nodesLive(manager) - before, 0, "no Node is built");
+    });
+});
+
+// A halo restyle on the batched render path finds each halo once, however many rows carry it. Turning the halo on
+// for every node (the perf matrix's `node-halo` case) found each row's halo on its own: a look, a source lookup, a
+// repaint of the source material and a new matrix, per row. At 50,000 rows that work and its garbage made the
+// restyle 5-8x a node color restyle (issue #11205). Counted, never timed: `Node`s built, meshes and materials made,
+// and halos found (`Node.rowHalo`, the per-row matrix `Matrix.Scaling`) for two graph sizes, which must not grow
+// with the rows; the drawn halos are checked against the "objects" path.
+
+/**
+ * A mounted element on a render path, with `side * side` nodes on a grid.
+ * @param path - The render path.
+ * @param side - The grid's side.
+ * @returns The element.
+ */
+async function mountedGrid(path: "objects" | "batched", side: number): Promise<Graphty> {
+    const element = document.createElement("graphty-element");
+    element.renderPath = path;
+    element.layout = "fixed";
+    element.style.display = "block";
+    element.style.width = "400px";
+    element.style.height = "300px";
+    document.body.appendChild(element);
+    cleanups.push(() => {
+        element.remove();
+    });
+    await element.waitForStableFrame();
+    const half = ((side - 1) * SPACING) / 2;
+    await element.session.data.addNodes(
+        Array.from({ length: side * side }, (_, at) => ({
+            id: `n${String(at)}`,
+            position: { x: (at % side) * SPACING - half, y: Math.floor(at / side) * SPACING - half, z: 0 },
+        })),
+    );
+    await settle(element);
+    return element;
+}
+
+interface Work {
+    readonly built: number;
+    readonly meshes: number;
+    readonly materials: number;
+    readonly halosFound: number;
+    readonly matrices: number;
+    readonly green: number;
+}
+
+/**
+ * Turn the halo on for every node, as the perf matrix's `node-halo` case does, and count the work it did.
+ * @param path - The render path.
+ * @param side - The grid's side.
+ * @returns The work and the halo pixels drawn.
+ */
+async function haloRestyle(path: "objects" | "batched", side: number): Promise<Work> {
+    const element = await mountedGrid(path, side);
+    const { scene } = element.graph;
+    const manager = element.graph.getDataManager();
+    let meshes = 0;
+    let materials = 0;
+    const meshAdded = scene.onNewMeshAddedObservable.add(() => meshes++);
+    const materialAdded = scene.onNewMaterialAddedObservable.add(() => materials++);
+    const rowHalo = vi.spyOn(Node, "rowHalo");
+    const scaling = vi.spyOn(Matrix, "Scaling");
+    const before = dataManagerInternals.nodesLive(manager);
+    await element.session.styles.add({
+        name: "halo",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.halo": true, "node.haloColor": PROBE, "node.haloOpacity": 1 },
+    });
+    await settle(element);
+    scene.onNewMeshAddedObservable.remove(meshAdded);
+    scene.onNewMaterialAddedObservable.remove(materialAdded);
+    const work = {
+        built: dataManagerInternals.nodesLive(manager) - before,
+        meshes,
+        materials,
+        halosFound: rowHalo.mock.calls.length,
+        matrices: scaling.mock.calls.length,
+        green: await greenPixels(element),
+    };
+    vi.restoreAllMocks();
+    return work;
+}
+
+describe("a halo restyle on the batched render path", () => {
+    it("finds each halo once, however many rows carry it", async () => {
+        const small = await haloRestyle("batched", 4);
+        const large = await haloRestyle("batched", 16);
+
+        for (const work of [small, large]) {
+            assert.strictEqual(work.built, 0, "a batch draws every halo: no Node is built");
+        }
+
+        assert.isAtMost(large.halosFound, small.halosFound, "rows of one halo share it: found once, not per row");
+        assert.isAtMost(large.matrices, small.matrices, "no matrix is made per row");
+        assert.isAtMost(large.meshes, small.meshes, "no mesh is made per row");
+        assert.isAtMost(large.materials, small.materials, "no material is made per row");
+    });
+
+    it("draws the halos the objects path draws", async () => {
+        const objects = await haloRestyle("objects", 8);
+        const batched = await haloRestyle("batched", 8);
+
+        assert.isAbove(objects.green, 0, "the objects path draws a halo round each node");
+        assert.strictEqual(batched.green, objects.green, "the batch draws the same halo pixels");
+    });
 });

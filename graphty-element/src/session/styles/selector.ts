@@ -56,6 +56,7 @@ import {
     hasPredicate,
     hoverPredicate,
     idsPredicate,
+    type LiveScope,
     scopePredicate,
     type SelectorSource,
     type SelectorTarget,
@@ -123,7 +124,8 @@ export type Selector =
     /**
      * The elements a reader is pointing at now: in the selection (`"selected"`, nodes and edges as
      * the selection holds them), or under the pointer (`"hovered"`, one node at most; no edge is
-     * ever hovered), drawn while a held filter condition would remove it (`"ghosted"`), outside
+     * ever hovered), drawn while a held filter condition would remove it (`"ghosted"`), left out
+     * by a filter (`"filteredOut"`, drawn for the layer to hide or ghost), outside
      * the time window (`"outsideWindow"`), or pinned in place (`"pinned"`, nodes only, as
      * `session.positions.pinned` holds them). View state, never data: the layer follows each
      * change without a step.
@@ -149,7 +151,14 @@ export type Selector =
     | { readonly match: "type"; readonly types: readonly string[] };
 
 /** Every element state, for a refusal that lists what was allowed. */
-const ELEMENT_STATES: readonly ElementState[] = ["selected", "hovered", "ghosted", "outsideWindow", "pinned"];
+const ELEMENT_STATES: readonly ElementState[] = [
+    "selected",
+    "hovered",
+    "ghosted",
+    "filteredOut",
+    "outsideWindow",
+    "pinned",
+];
 
 /** The path list every selector that reads no column shares. */
 const EMPTY_PATHS: readonly Path[] = Object.freeze([]);
@@ -382,17 +391,105 @@ function queryPaths(where: Query): readonly Path[] {
  * The scope a `member` or `rule` selector paints: the named scope, or the rule as an inline rule
  * set. The session keeps one live membership per scope, keyed by this value.
  * @param selector - The selector.
+ * @param shownByDefault - Whether the session reads the working graph, under which a Top-N or
+ *     percentile leaf that names no `within` ranks only what is shown (design/working-graph 2).
  * @returns The scope, or null for a selector that names none.
  */
-export function selectorScope(selector: Selector): Scope | null {
+export function selectorScope(selector: Selector, shownByDefault = false): Scope | null {
+    let scope: Scope;
     switch (selector.match) {
         case "member":
-            return selector.of;
+            scope = selector.of;
+            break;
         case "rule":
-            return { define: { kind: "rule", where: selector.where, reading: selector.edges ?? "clipped" } };
+            scope = { define: { kind: "rule", where: selector.where, reading: selector.edges ?? "clipped" } };
+            break;
         default:
             return null;
     }
+
+    return shownByDefault ? rankedWithinShown(scope) : scope;
+}
+
+/**
+ * A scope with every Top-N and percentile leaf of its inline rule that names no `within` ranking
+ * what is shown. Only a style's own rule is read this way: a filter's rule ranks the whole graph,
+ * since what is shown is what it computes, and a saved set keeps the rule it was given.
+ * @param scope - The scope.
+ * @returns The same scope when nothing changes, else a copy.
+ */
+function rankedWithinShown(scope: Scope): Scope {
+    if (typeof scope !== "object" || !("define" in scope) || scope.define.kind !== "rule") {
+        return scope;
+    }
+
+    const { where } = scope.define;
+    if (typeof where === "string") {
+        return scope;
+    }
+
+    const next = withinShown(where);
+    return next === where ? scope : { define: { ...scope.define, where: next } };
+}
+
+/**
+ * A rule with each threshold leaf that names no `within` given `within: "visible"`, outside union
+ * steps (a step ranks within its own frame).
+ * @param rule - The rule.
+ * @returns The same rule when nothing changes, else a copy.
+ */
+function withinShown(rule: RuleTree): RuleTree {
+    switch (rule.kind) {
+        case "threshold":
+            return rule.within === undefined && (rule.top !== undefined || rule.percentile !== undefined)
+                ? { ...rule, within: "visible" }
+                : rule;
+        case "all":
+        case "any": {
+            const of = rule.of.map((each) => withinShown(each));
+            return of.every((each, index) => each === rule.of[index]) ? rule : { ...rule, of };
+        }
+        case "not": {
+            const of = withinShown(rule.of);
+            return of === rule.of ? rule : { ...rule, of };
+        }
+        default:
+            return rule;
+    }
+}
+
+/**
+ * A layer's live membership: while the working graph is on, a rule whose Top-N or percentile names
+ * no `within` reads the membership that ranks what is shown, made on first use; else the scope's
+ * as written. The switch is read at each call, so turning the working graph on or off needs no
+ * compile.
+ * @param written - The selector's scope as written.
+ * @param scope - The session's scope reader.
+ * @param workingGraph - Whether the session reads the working graph, or undefined when it cannot say.
+ * @returns The membership to test.
+ */
+function shownOrWhole(
+    written: Scope | null,
+    scope: (scope: Scope) => LiveScope,
+    workingGraph: (() => boolean) | undefined,
+): LiveScope {
+    const whole = scope(parseScope(written));
+    const shown = written === null ? null : rankedWithinShown(written);
+    if (shown === written || shown === null || workingGraph === undefined) {
+        return whole;
+    }
+
+    let shownLive: LiveScope | undefined;
+    const current = (): LiveScope => {
+        if (!workingGraph()) {
+            return whole;
+        }
+
+        shownLive ??= scope(parseScope(shown));
+        return shownLive;
+    };
+
+    return { bits: (target) => current().bits(target), problem: () => current().problem() };
 }
 
 /** A selector in its rule form, which an editor of rules reads and writes. */
@@ -739,7 +836,7 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
             }
 
             const scope = selectorScope(selector);
-            const live = source.scope(parseScope(scope));
+            const live = shownOrWhole(scope, source.scope, source.workingGraph);
 
             return {
                 match: selector.match,

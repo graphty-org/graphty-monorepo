@@ -90,6 +90,25 @@ describe("source-steps: time roles", () => {
         assert.strictEqual(session.time.field?.edges?.start, "graphty.time");
         session.dispose();
     });
+    it("time.setField with asDates sets a JSON text column of dates as the time field", async () => {
+        // JSON keeps ISO dates as text: enough distinct ones that the column reads as text, not as
+        // categories. Converting a column is no step yet, so asDates leaves its type alone instead
+        // of refusing the whole call.
+        const links = Array.from({ length: 40 }, (_, i) => ({
+            source: `n${i}`,
+            target: `n${i + 1}`,
+            // as files write them, with no milliseconds, so converting rewrites every value
+            time: new Date(Date.UTC(2024, 0, 1 + i, i % 24)).toISOString().replace(".000Z", "Z"),
+        }));
+        const session = createGraphSession({ features: ["source-steps"] });
+        await session.data.import({ type: "json", config: { data: JSON.stringify({ links }) }, name: "t.json" });
+        await session.time.setField({ edges: { start: "time" } }, { asDates: true });
+        assert.strictEqual(session.time.field?.edges?.start, "graphty.time");
+        await session.time.ready;
+        assert.strictEqual(session.time.extent()?.edges.timed, 40);
+        session.dispose();
+    });
+
     it("time.setField(null) takes the time role away in one undo step, and undo brings it back", async () => {
         const session = createGraphSession({ features: ["source-steps"] });
         await load(session, T, "t.csv", "when");

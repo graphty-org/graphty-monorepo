@@ -4,7 +4,7 @@
  * attribute's yes-or-no and text columns. Every figure asserted is the session's own.
  */
 import { createGraphSession, type GraphSession } from "@graphty/graphty-element/session";
-import { afterEach, assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, type MockInstance, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
@@ -115,6 +115,45 @@ describe("the graph's Overview", () => {
         assert.isNull(screen.queryByRole("radio", { name: "In" }));
     });
 
+    it("All statistics opens onto density, diameter and average path length, the long tail in its pop-over", async () => {
+        let searches: MockInstance<GraphSession["data"]["distances"]> | undefined;
+        const { session: on } = await renderInspector(async (made) => {
+            await made.config.set({ data: { directed: false } });
+            await made.data.addNodes(["a", "b", "c", "d", "lone"].map((id) => ({ id })));
+            await made.data.addEdges([
+                { source: "a", target: "b" },
+                { source: "b", target: "c" },
+                { source: "c", target: "d" },
+            ]);
+            // Counted from before the inspector draws: a closed section must run no search.
+            searches = vi.spyOn(made.data, "distances");
+        });
+        const overview = screen.getByRole("group", { name: "Overview" });
+        for (const name of ["Nodes", "Edges", "Direction", "Components"]) {
+            within(overview).getByRole("group", { name });
+        }
+        const all = screen.getByRole("group", { name: "All statistics" });
+        assert.isNull(within(all).queryByRole("group", { name: "Diameter" }), "closed until the reader opens it");
+
+        assert.equal(searches?.mock.calls.length, 0, "no distance search runs while the section is closed");
+
+        await userEvent.click(page.getByRole("button", { name: "Expand All statistics" }));
+        await within(all).findByRole("group", { name: "Diameter" });
+        assert.isAtLeast(searches?.mock.calls.length ?? 0, 1, "opening the section runs the search");
+        const distances = on.data.distances();
+        assert.equal(distances.diameter, 3);
+        await within(all).findByRole("group", { name: "Diameter" });
+        assert.equal(statValue(all, "Density"), formatNumber(on.data.statistics().density));
+        assert.equal(statValue(all, "Diameter"), "3");
+        assert.equal(statValue(all, "Average path length"), formatNumber(distances.averagePathLength));
+        assert.isNull(within(all).queryByText("1 node joined to no other node"), "the long tail is not inline");
+
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
+        const panel = await screen.findByRole("dialog", { name: "More statistics" });
+        assert.isNotNull(within(panel).getByText("1 node joined to no other node"));
+        assert.isNull(within(panel).queryByRole("group", { name: "Density" }), "Density is basic, not in the pop-over");
+    });
+
     it("selects the largest component from its row, and counts the nodes joined to nothing", async () => {
         const { session: on } = await renderInspector(async (made) => {
             await made.data.addNodes(["a", "b", "c", "d", "e", "lone"].map((id) => ({ id })));
@@ -128,7 +167,9 @@ describe("the graph's Overview", () => {
         assert.equal(components.count, 3);
         assert.equal(components.largestSize, 3);
         assert.equal(statValue(screen.getByRole("group", { name: "Overview" }), "Components"), "3");
-        assert.isNotNull(screen.getByText("1 node joined to no other node"));
+        assert.isNull(screen.queryByText("1 node joined to no other node"), "an advanced statistic is in the pop-over");
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
+        assert.isNotNull(await screen.findByText("1 node joined to no other node"));
 
         await userEvent.click(page.getByRole("button", { name: /^Largest component/ }));
         await waitFor(() => {

@@ -144,7 +144,7 @@ export function toCancel(runs, title, issueText) {
  */
 export function cancelNote(issue, url, attempt) {
     const rerun = attempt > 1 ? ` (re-run, attempt ${attempt})` : "";
-    return `**Full run red**${rerun}: see #${issue}. This run was cancelled to restart on a merge that fixes it.\n\nRun: ${url}`;
+    return `**Full run red**${rerun}: see #${issue}. This run was canceled to restart on a merge that fixes it.\n\nRun: ${url}`;
 }
 
 /**
@@ -260,7 +260,7 @@ function cancelRedRun(issue, dryRun) {
     const issueText = [red.body, ...(red.comments ?? []).map((c) => c.body)].join("\n");
     for (const id of toCancel(inProgress, red.title, issueText)) {
         const r = inProgress.find((x) => x.databaseId === id);
-        console.log(`release-due: cancelling release.yml run ${id}, the red run #${issue} names`);
+        console.log(`release-due: canceling release.yml run ${id}, the red run #${issue} names`);
         if (dryRun) continue;
         cancelWithNote(id, () => {
             const status = run("gh", [
@@ -301,7 +301,7 @@ export function cancelWithNote(id, postNote, gh = (args) => run("gh", args)) {
         gh(["run", "cancel", String(id)]);
     } catch (error) {
         // a run that ended meanwhile cannot be canceled; the restart still goes ahead
-        console.log(`::warning::cancelling run ${id} failed: ${cause(error)}`);
+        console.log(`::warning::canceling run ${id} failed: ${cause(error)}`);
         const comment = /#issuecomment-(\d+)/.exec(note ?? "")?.[1];
         if (!comment) return;
         try {
@@ -531,7 +531,7 @@ async function main() {
     try {
         if (plan.cancel) cancelRedRun(plan.issue, dryRun);
     } catch (error) {
-        console.log(`::warning::cancelling the red run failed: ${cause(error)}`);
+        console.log(`::warning::canceling the red run failed: ${cause(error)}`);
     }
     if (!dryRun) dispatchRelease(restartDispatch(plan.mode, head), plan.issue);
 }

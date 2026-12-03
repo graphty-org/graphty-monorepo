@@ -1,6 +1,6 @@
 import { ContextMenu, ControlSection, FieldRow, Popout, PopoutManager, TargetTooltip } from "@graphty/compact-mantine";
 import type { LoadedSource } from "@graphty/graphty-element/session";
-import { ActionIcon, Badge, Button, Menu, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Menu, Text, Tooltip } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
 import type { SourceRowCommand } from "../commands/registry";
@@ -8,6 +8,7 @@ import { sourceReferencesOn } from "../features";
 import { CommandMenuItem } from "../frame/menus";
 import { RenameInput } from "../frame/RenameInput";
 import { useRenaming } from "../frame/useRenaming";
+import { GlyphMark } from "../GlyphMark";
 import { GLYPHS } from "../glyphs";
 import { formatNumber } from "../inspector/words";
 import { TIME_FIELD_EVENTS, useSessionEvents } from "../sessionEvents";
@@ -321,9 +322,7 @@ export function SourceEntry({
         <span className="dp-source-actions">
             {source.copy === "reference" && sourceReferencesOn(session) ? (
                 // With the source references experiment, a load a save keeps as a reference.
-                <Badge component="span" variant="light" className="dp-source-ref" aria-label="Reference">
-                    Ref
-                </Badge>
+                <GlyphMark name="Reference" glyph={GLYPHS.link} className="dp-source-ref" />
             ) : null}
             <IssuesChip source={source} name={name} />
             {commands.flatMap((command) =>

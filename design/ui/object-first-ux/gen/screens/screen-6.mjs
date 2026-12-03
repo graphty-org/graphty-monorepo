@@ -44,7 +44,7 @@ export default {
     tabs: ["Values", "Define", "Style", "Record"], tab: "Style",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "block", label: "Colour", chip: rampChip, open: true },
+      { type: "block", label: "Color", chip: rampChip, open: true },
       { type: "select", label: "Scale", value: "Even steps" },
       { type: "select", label: "Palette", value: "Viridis", ramp: VIRIDIS },
       { type: "number", fields: [{ caption: "Values from", value: "0.010" }, { caption: "to", value: "0.101" }] },
@@ -58,6 +58,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 6 of 15: a Measure selected, continuous encoding.",
-    text: "Influence (PageRank) selected on its Style tab. Look at: every node on the viridis ramp and sized by the same value, 34 and 1 largest and yellowest, six labels; the Communities row's strip chip at 50 percent because Influence covers its Colour, and no Communities block in the legend; NODES with the Colour block open (scale, the palette select showing the ramp itself, values from and to as one captioned row, clamp and reverse with Reset, the Missing chit, the legend preview) and Size collapsed to its header; EDGES empty with its \"+\"; the tab strip promising Values, Define and Record.",
+    text: "Influence (PageRank) selected on its Style tab. Look at: every node on the viridis ramp and sized by the same value, 34 and 1 largest and yellowest, six labels; the Communities row's strip chip at 50 percent because Influence covers its Color, and no Communities block in the legend; NODES with the Color block open (scale, the palette select showing the ramp itself, values from and to as one captioned row, clamp and reverse with Reset, the Missing chit, the legend preview) and Size collapsed to its header; EDGES empty with its \"+\"; the tab strip promising Values, Define and Record.",
   },
 };

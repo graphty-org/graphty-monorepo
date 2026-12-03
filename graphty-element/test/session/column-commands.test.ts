@@ -93,6 +93,21 @@ describe("data.previewType and data.setType", () => {
         session.dispose();
     });
 
+    it("answers a preview again without reading the rows until the data changes (#10801)", async () => {
+        const session = await accounts();
+        const amount = { kind: "node", name: "amount" } as const;
+
+        const first = session.data.previewType(amount, "number");
+        assert.strictEqual(session.data.previewType(amount, "number"), first, "the same answer, no row read");
+        assert.notStrictEqual(session.data.previewType(amount, "boolean"), first, "another type is its own answer");
+
+        await session.data.setType(amount, "number");
+        const after = session.data.previewType(amount, "number");
+        assert.notStrictEqual(after, first, "a data write reads the rows again");
+        assert.strictEqual(after.fails, 0);
+        session.dispose();
+    });
+
     it("refuses a type that is not one", async () => {
         const session = await accounts();
         assert.throws(

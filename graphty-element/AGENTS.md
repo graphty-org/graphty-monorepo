@@ -110,7 +110,7 @@ What follows is designed and NOT implemented. Code written against it will not c
 silently do nothing:
 
 - **Neighbor pages.** The session's data surface answers one node and one edge by id, and has
-  no verb for "the neighbours of this node". Walking the records yourself is the only route.
+  no verb for "the neighbors of this node". Walking the records yourself is the only route.
 - **`session.calibrate()`.** The limits a session publishes are shipped defaults, not measured
   ones. The only thing the element can measure is the GPU layout's exact-computation ceiling,
   and only when the page opts in with `configureWebGpu({ exactMaxNodes: "measured" })` from

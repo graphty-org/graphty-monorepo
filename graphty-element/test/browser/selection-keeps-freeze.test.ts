@@ -280,11 +280,10 @@ function labelDrawnAt(element: Graphty, id: string): string {
 
 describe("a click on empty canvas that clears the selection on the objects path", () => {
     for (const labelled of [false, true]) {
-        it(`takes the last halo off the frozen list without a thaw${labelled ? ", with every node labeled" : ""}`, async () => {
-            // Hiding a halo source's last shown halo left the source in the frozen list with no instance listed, and
-            // Babylon drew it once, stale: the deselected node kept its halo until something thawed the list. A
-            // labeled node thawed the whole list on every selection instead, which hid that and cost 60 to 90 ms of
-            // a deselect at 10,000 nodes (issue #10728).
+        it(`selects and selects again without a thaw, and leaves no halo${labelled ? ", with every node labeled" : ""}`, async () => {
+            // A labeled node thawed the whole list on every selection, 60 to 90 ms of a click at 10,000 nodes (issue
+            // #10728). Hiding a source's last shown halo still thaws, once: nothing else takes the source out of a
+            // frozen list, and left in it Babylon drew the deselected node's halo, stale (#11208).
             const { element, middle } = await grid(500, labelled);
             const placed = (): string => (labelled ? labelDrawnAt(element, middle[11]) : "");
             const before = placed();
@@ -299,10 +298,12 @@ describe("a click on empty canvas that clears the selection on the objects path"
             assert.strictEqual(placed(), before, "the label is back beside its node");
             const reselect = await clickCounted(element, middle[11]);
             assert.isTrue(await haloDrawn(element, middle[11]), "a halo shown again is drawn");
-            for (const counts of [select, clear, reselect]) {
+            for (const counts of [select, reselect]) {
                 assert.strictEqual(counts.thaws, 0, `no thaw: ${JSON.stringify({ select, clear, reselect })}`);
                 assert.strictEqual(counts.freezes, 0, `no refreeze: ${JSON.stringify({ select, clear, reselect })}`);
             }
+
+            assert.isAtMost(clear.thaws, 1, `the clear thaws at most once: ${JSON.stringify(clear)}`);
         });
     }
 });

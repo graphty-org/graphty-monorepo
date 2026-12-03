@@ -460,7 +460,7 @@ const ID_FALLBACK = "layer";
 const RUN_PATH_PREFIX = "results.";
 
 /** The overflow policies a binding may name. */
-const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend"]);
+const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend", "wrap"]);
 
 /** The source a specification that named none is given. */
 const USER_SOURCE: LayerSource = Object.freeze({ by: "user" });
@@ -716,7 +716,7 @@ export function checkStaticValue(
             return toColorValue(asColorInput(value)) === null
                 ? {
                       code: "E_BAD_LAYER",
-                      message: `${descriptor.plainName} takes a colour, such as "#ff9900" or "orange".`,
+                      message: `${descriptor.plainName} takes a color, such as "#ff9900" or "orange".`,
                       path,
                   }
                 : null;

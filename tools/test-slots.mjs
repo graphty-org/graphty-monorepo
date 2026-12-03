@@ -55,6 +55,9 @@
  *  - The GPU slot holder takes no test slot (HELD), and nothing holding a test slot waits for the
  *    GPU slot (the gate starts its NVIDIA step outside any test slot), so those never wait on each
  *    other either.
+ *  - A run that needs the GPU slot and a browser slot takes the GPU slot first: tools/with-browser.sh
+ *    runs a `test-slots.mjs --gpu` command as `test-slots.mjs --gpu with-browser.sh ...`, so nothing holding
+ *    a browser slot waits for the GPU slot (#10979).
  *  - Liveness is a signal-0 check of the pid plus its start time from /proc, never pgrep (whose
  *    pattern matches its own command line).
  *

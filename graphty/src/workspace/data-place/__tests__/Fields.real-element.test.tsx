@@ -105,14 +105,22 @@ async function fields(): Promise<Within> {
     const loaded = [...document.querySelectorAll<ElementUnderTest>("graphty-element")].some(
         (element) => (element.session?.data.statistics().nodeCount ?? 0) > 0,
     );
-    const sections = loaded
-        ? await waitFor(() => {
-              const found = place.querySelector<HTMLElement>(".dp-source-sections");
-              assert.exists(found?.querySelector("[data-source]"), "the loaded source's entry");
-              return found;
-          })
-        : null;
-    return within(sections ?? within(place).getByRole("group", { name: "Attributes" }));
+    return loaded ? loadedSections(place) : within(within(place).getByRole("group", { name: "Attributes" }));
+}
+
+/**
+ * The open Data place's sections for the loaded sources, read once drawn.
+ * @param place - the Data place.
+ * @returns queries inside them.
+ */
+async function loadedSections(place: HTMLElement): Promise<Within> {
+    return within(
+        await waitFor(() => {
+            const found = place.querySelector<HTMLElement>(".dp-source-sections");
+            assert.exists(found?.querySelector("[data-source]"), "the loaded source's entry");
+            return found;
+        }),
+    );
 }
 
 /**
@@ -244,8 +252,10 @@ describe("Data > Fields as a + list on the real element", () => {
             userEvent.click(page.elementLocator(samples).getByRole("button", { name: /^OpenFlights airline routes/ })),
         );
         assert.equal(element.session.data.statistics().nodeCount, 3214);
-        // The load is a section of its own on the Sources tab.
-        const section = await fields();
+        // The load is a section of its own on the Sources tab, shown in the Data place already open,
+        // with no click: a click now would wait behind every frame of the airline's 36,906 edges
+        // laying out, about twenty frames of up to 2 s each on a software GPU (issue #10839).
+        const section = await loadedSections(await screen.findByRole("region", { name: "Data place" }));
         await waitFor(() => {
             assert.includeMembers(entries(section, "nodes"), ["label", "latitude", "longitude"]);
             assert.include(entries(section, "edges"), "weight");

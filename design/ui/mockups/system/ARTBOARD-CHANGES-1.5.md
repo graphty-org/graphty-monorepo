@@ -222,7 +222,7 @@ column.` (VOCAB section 10 "Import grid footer"). No role menu is drawn open
    `ovarian_de_string.tsv, 212 KB -- delimited file`. **Collision resolved:** the
    canvas title DEF-5 assigns this file is "-- recognized export, nothing
    loaded", but "recognized export" is not one of the six fixed entry clauses;
-   the row takes the legal clause `delimited file` and "recognised export" stays
+   the row takes the legal clause `delimited file` and "recognized export" stays
    the canvas title only.
 8. **Dialog body, summary lines (lines ~450-451).** Current: "318 nodes, 1,104
    edges, undirected, weighted by combined_score, no repeated pairs, no
@@ -1417,7 +1417,7 @@ authorities needs a directed graph"`. Not-run metrics sort last inside
    The helper line becomes "Age 45 to 68 maps to sizes 1.0 to 2.0, square root
    scale." (MIN-11)
 7. Panel, "All layouts" section header: delete the count "18 engines, 5
-   families". Catalogue counts go entirely. Header reads "All layouts". (MIN-3)
+   families". Catalog counts go entirely. Header reads "All layouts". (MIN-3)
 8. Layout selector: the four segments currently stack a technical name under
    each label. Render each pair on one line inside its segment: "Force directed
    (ngraph)", "Hierarchical (sugiyama)", "Radial (radial)", "More", with the

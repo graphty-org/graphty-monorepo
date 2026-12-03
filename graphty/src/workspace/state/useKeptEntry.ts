@@ -11,7 +11,11 @@ type EntryField =
     | "stepDrafts"
     | "linksWhere"
     | "dataPageWork"
-    | "textDrafts";
+    | "textDrafts"
+    | "bindingDrafts"
+    | "bulkBindings"
+    | "groupLists"
+    | "matchesWork";
 
 /** What one entry of such a record holds. */
 type EntryOf<F extends EntryField> = WorkspaceState[F][string];

@@ -12,7 +12,7 @@ import { browserProjects } from "@graphty/graphty-element/session";
 import { assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { measureSurface } from "../../../test/input-rules";
+import { measureSurface, untippedButtons } from "../../../test/input-rules";
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
 import { chosenSections, pickSection } from "../../../test/sections-field";
@@ -37,7 +37,7 @@ function box(element: Element): DOMRect {
  * @param surface - the open surface.
  * @param what - what it is, for the messages.
  */
-function assertRules(surface: HTMLElement, what: string): void {
+async function assertRules(surface: HTMLElement, what: string): Promise<void> {
     // A dialog's or pop-over's header (its title, "..." and close) is no line.
     const measured = measureSurface(surface, {
         ignore: ".mantine-Modal-header, .cm-popout-close, .cm-popout-actions, .cm-popout-header",
@@ -47,6 +47,11 @@ function assertRules(surface: HTMLElement, what: string): void {
     assert.deepEqual(measured.unnamedIconButtons, [], `${what}: every icon button is named`);
     assert.deepEqual(measured.emptyInputs, [], `${what}: every field shows its value`);
     assert.deepEqual(measured.rawMantine, [], `${what}: only themed components`);
+    assert.deepEqual(
+        await untippedButtons(surface),
+        [],
+        `${what}: every icon button and button-group option shows a tooltip`,
+    );
 }
 
 beforeAll(async () => {
@@ -71,6 +76,7 @@ describe("the input rules on the start page and the project dialogs", () => {
             return;
         }
         assert.strictEqual(measureSurface(head).rows, 1, "search, Field and View share one line");
+        assert.deepEqual(await untippedButtons(head), [], "Grid and List each show a tooltip");
         assert.isNull(within(library).queryByRole("group", { name: "Field" }), "no row of field buttons");
         const field = within(library).getByLabelText<HTMLInputElement>("Field", { exact: true });
         assert.isNotNull(field.closest(".mantine-Select-root"), "Field is a drop-down");
@@ -103,7 +109,7 @@ describe("the input rules on the start page and the project dialogs", () => {
         render(<Workspace store={store} />);
         await userEvent.click(page.getByRole("button", { name: "Generate a graph: LFR benchmark", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "LFR benchmark" });
-        assertRules(dialog, "the generator dialog");
+        await assertRules(dialog, "the generator dialog");
         // Its header close button is named too, for a reader of a screen reader.
         assert.isNotNull(within(dialog).queryByRole("button", { name: "Close" }), "the close button is named");
 
@@ -120,7 +126,7 @@ describe("the input rules on the start page and the project dialogs", () => {
         assert.isTrue(dialog.checkVisibility(), "the dialog stays open");
         const content = dialog.closest(".mantine-Modal-content") ?? dialog;
         assert.isAtLeast(box(more).left, box(content).right - 1, "beside the dialog, never over it");
-        assertRules(more, "More settings");
+        await assertRules(more, "More settings");
         const seed = within(more).getByRole<HTMLInputElement>("textbox", { name: "Seed" });
         assert.strictEqual(seed.value, "0");
 
@@ -146,7 +152,7 @@ describe("the input rules on the start page and the project dialogs", () => {
         const sections = await within(dialog).findByLabelText("Sections", { exact: true });
         assert.isNotNull(sections.closest(".mantine-MultiSelect-root"), "the sections are one drop-down");
         assert.isNull(within(dialog).queryByLabelText("Preset", { exact: true }), "the presets are in its list");
-        assertRules(dialog, "Save as");
+        await assertRules(dialog, "Save as");
         assert.isNotNull(within(dialog).getByRole("radiogroup", { name: "File" }));
 
         // A preset picks its sections, and the save writes them.

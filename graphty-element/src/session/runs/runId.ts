@@ -58,20 +58,21 @@ const DIGEST_HALF_WIDTH = 7;
 const DIGEST_RADIX = 36;
 
 /**
- * The FNV-1a hash of a string, as an unsigned 32-bit number.
+ * The FNV-1a hashes of a string from two offset bases, in one pass over its characters.
  * @param text - The text to hash.
- * @param seed - The offset basis to start from.
- * @returns The hash.
+ * @returns The two hashes, as unsigned 32-bit numbers.
  */
-function hash32(text: string, seed: number): number {
-    let hash = seed >>> 0;
+function hash32Pair(text: string): [number, number] {
+    let first = FNV_OFFSET >>> 0;
+    let second = FNV_OFFSET_ALTERNATE >>> 0;
 
     for (let index = 0; index < text.length; index++) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, FNV_PRIME) >>> 0;
+        const code = text.charCodeAt(index);
+        first = Math.imul(first ^ code, FNV_PRIME);
+        second = Math.imul(second ^ code, FNV_PRIME);
     }
 
-    return hash >>> 0;
+    return [first >>> 0, second >>> 0];
 }
 
 /**
@@ -84,8 +85,9 @@ function hash32(text: string, seed: number): number {
  * @returns The digest: fourteen lower-case alphanumeric characters.
  */
 export function stableDigest(text: string): string {
-    const first = hash32(text, FNV_OFFSET).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
-    const second = hash32(text, FNV_OFFSET_ALTERNATE).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+    const [firstHash, secondHash] = hash32Pair(text);
+    const first = firstHash.toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+    const second = secondHash.toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
 
     return `${first}${second}`;
 }

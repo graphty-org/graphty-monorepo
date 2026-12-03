@@ -196,6 +196,9 @@ function buildsOf(graph: ProjectState["graph"]): string {
 /** The data digest of each graph slice. */
 const dataDigests = new WeakMap<object, string>();
 
+/** How many data digests were made, not read from the memo: what a counted-work test reads. */
+export const digestCounters = { dataBuilds: 0 };
+
 /**
  * The digest of the graph's data alone: its node and edge records, and its rows (ids, endpoints,
  * weights and columns). Equal for two loads of the same data, whatever else the project holds, so
@@ -216,6 +219,7 @@ export function dataDigest(graph: ProjectState["graph"], readSnapshot: () => Gra
         return held;
     }
 
+    digestCounters.dataBuilds++;
     const path = new WeakSet();
     // Edge records by value: the element assigns an edge id per load, so a reload of the same
     // file names the same edges afresh.

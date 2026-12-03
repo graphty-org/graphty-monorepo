@@ -97,6 +97,7 @@ import { LayoutRunner } from "./layoutRunner";
 import { type DefaultableLimits, RenderLimits } from "./limits";
 import { loadLineOf } from "./loadLine";
 import { createNetworkApi, type NetworkApiInternal } from "./network";
+import { whenIdle } from "./nextTask";
 import { createNoteFacts } from "./notes/countIndex";
 import { createNotesApi } from "./notes/NotesApi";
 import { isNotePath, noteFieldOf } from "./notes/paths";
@@ -4967,6 +4968,24 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     );
 
     const teardown = new AbortController();
+    // The data digest a run records is one pass over the whole graph per data change (about 0.7 s
+    // at 100k nodes). It is made while idle after the data moves, so the run that reads it -- a
+    // click on Analyze's Run -- finds it made (#10801).
+    let digesting = false;
+    const stopDigesting = inputs.tick.listen(() => {
+        if (digesting) {
+            return;
+        }
+        digesting = true;
+        whenIdle(() => {
+            digesting = false;
+            // A store disposed since (the session's own, or a graph's cleared one) has nothing to read.
+            if (!teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed) {
+                dataNow();
+            }
+        });
+    });
+    teardown.signal.addEventListener("abort", stopDigesting);
     // A repaint the element starts on its own has no caller to reject: its failure is logged and
     // published as a coded `style:repaint-failed`, unless the session ending stopped it.
     const repaintFailed =

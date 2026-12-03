@@ -1,0 +1,101 @@
+/**
+ * @file The data digest a run records is made while the page is idle after the data moves, so
+ * starting a run hashes no graph (#10801: at 100k nodes the first Analyze Run spent about 0.7 s
+ * of its click hashing the whole graph).
+ */
+
+import { assert, describe, it } from "vitest";
+
+import { createGraphSession, type GraphSession } from "../../../session";
+import { whenIdle } from "../../../src/session/nextTask";
+import { digestCounters } from "../../../src/session/project/digest";
+import { createRunResult } from "../../../src/session/results";
+import type { RunExecutionContext, RunOutcome } from "../../../src/session/runs";
+
+/**
+ * A stand-in run: a standalone session runs no algorithm of its own.
+ * @param context - the run
+ * @returns an empty node metric
+ */
+async function execute(context: RunExecutionContext): Promise<RunOutcome> {
+    await Promise.resolve();
+    return {
+        result: createRunResult({
+            runId: context.runId,
+            shape: "node-metric",
+            fields: [
+                {
+                    name: "value",
+                    plainName: "Value",
+                    technicalName: "value",
+                    kind: "node",
+                    type: "number",
+                    path: `results.${context.runId}.value`,
+                },
+            ],
+            measured: { nodes: 0, edges: 0 },
+            nodes: [],
+            edges: [],
+            caveats: { exact: true, direction: "as-loaded", precision: "f64", method: "test", facts: [], notes: [] },
+            durationMs: 1,
+        }),
+    };
+}
+
+/**
+ * A loaded ring of nodes.
+ * @param count - How many nodes.
+ * @returns The session, loaded.
+ */
+async function ring(count: number): Promise<GraphSession> {
+    const session = createGraphSession({ runs: { execute } });
+    await session.data.addNodes(Array.from({ length: count }, (_, at) => ({ id: `n${String(at)}` })));
+    await session.data.addEdges(
+        Array.from({ length: count }, (_, at) => ({
+            source: `n${String(at)}`,
+            target: `n${String((at + 1) % count)}`,
+        })),
+    );
+    return session;
+}
+
+/**
+ * Settle once the idle work asked for so far has run: idle work runs in the order it was asked for.
+ * @returns Settles after it.
+ */
+function idle(): Promise<void> {
+    return new Promise<void>((done) => {
+        whenIdle(done);
+    });
+}
+
+describe("a run's data digest is made while idle (#10801)", () => {
+    for (const count of [1000, 4000]) {
+        it(`starting a run after a load hashes no graph, at ${String(count)} nodes`, async () => {
+            const session = await ring(count);
+            await idle();
+
+            const made = digestCounters.dataBuilds;
+            const run = session.runs.start("degree", undefined, { style: false });
+            assert.strictEqual(digestCounters.dataBuilds - made, 0, "the digest was made while idle");
+            await run;
+            assert.strictEqual(session.runs.get(run.id)?.status, "succeeded");
+            session.dispose();
+        });
+    }
+
+    it("is made again once the data moves, once", async () => {
+        const session = await ring(1000);
+        await idle();
+        const made = digestCounters.dataBuilds;
+
+        await session.data.addNodes([{ id: "late" }]);
+        await idle();
+        assert.strictEqual(digestCounters.dataBuilds - made, 1, "made once for the new data");
+
+        const run = session.runs.start("degree", undefined, { style: false });
+        assert.strictEqual(digestCounters.dataBuilds - made, 1, "and read by the run");
+        await run;
+        session.dispose();
+    });
+});

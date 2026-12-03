@@ -2,6 +2,7 @@
 // rollups are recomputed from what they stored (rollup.ts), so nothing here counts anything.
 
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
     copyKey,
@@ -25,6 +26,7 @@ import {
     ttlAt,
     utcDay,
 } from "./items.js";
+import { FOLDED } from "./metrics.js";
 import type { BatchOp, Condition, Item, Key, Store } from "./store.js";
 
 /**
@@ -84,8 +86,8 @@ const timesOf = (r: RawItem): [string, number][] =>
 
 /**
  * Stores raw items idempotently: the same id and attempt replaces what was there. Each item is written to its home
- * and copied into the 5-minute bucket of each of its times; every bucket touched (and any a changed time left) is
- * marked dirty. Returns the number of items written.
+ * and copied into the 5-minute bucket of each of its times; every bucket a rollup folds that the write changed (and any
+ * a changed time left) is marked dirty. Returns the number of items written.
  * @param store - the table
  * @param items - raw records to store
  * @param nowMs - current time
@@ -206,6 +208,14 @@ function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: S
     for (const k of fresh) {
         ops.push({ put: { ...body, ...k } });
     }
+    // #11357: a re-ingest of an unchanged item (an old issue, run or job written again) used to mark its months-old
+    // buckets, and so did a write to a bucket no metric reads (an issue's createdAt); neither changes a rollup.
+    const same = old !== undefined && sameRecord(r, old);
+    const mark = (f: string, t: number): void => {
+        if (!same && FOLDED.has(`${r.kind}#${f}`)) {
+            dirty.add(floorTo(t, "5m"));
+        }
+    };
     const now = new Map(times);
     for (const [f, t] of old ? timesOf(old) : []) {
         const moved = now.get(f);
@@ -213,13 +223,25 @@ function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: S
             continue;
         }
         ops.push({ delete: copyKey(r, f, t) });
-        dirty.add(floorTo(t, "5m"));
+        mark(f, t);
     }
     for (const [f, t] of times) {
         ops.push({ put: { ...body, ...copyKey(r, f, t), field: f } });
-        dirty.add(floorTo(t, "5m"));
+        mark(f, t);
     }
     return ops;
+}
+
+/**
+ * True when the stored home row holds exactly `r`: the same fields and values, ignoring its keys, expiry and write
+ * id, and the fields `r` leaves undefined (the store drops them).
+ * @param r - the record about to be written
+ * @param old - its stored home row
+ * @returns whether writing `r` changes nothing a rollup reads
+ */
+function sameRecord(r: RawItem, old: RawItem): boolean {
+    const { pk: _pk, sk: _sk, ttl: _ttl, wid: _wid, ...stored } = old as unknown as Item;
+    return isDeepStrictEqual(Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)), stored);
 }
 
 /**

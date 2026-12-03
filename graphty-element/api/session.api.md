@@ -124,6 +124,7 @@ export interface AccelerationStatus {
     readonly params?: Readonly<Record<string, CodedFactParam>>;
     readonly policy: AccelerationPolicy;
     readonly reason?: string;
+    readonly recovering?: true;
     readonly state: AccelerationState;
     readonly vendor?: string;
 }
@@ -392,7 +393,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingPreview {
@@ -471,12 +472,9 @@ export const browserProjects: BrowserProjects;
 // @public
 export interface BrowserProjectSaveOptions {
     readonly assets?: ProjectSaveOptions["assets"];
-    // @beta
     readonly embed?: ProjectSaveOptions["embed"];
-    // @beta
     readonly format?: ProjectSaveOptions["format"];
     readonly id?: string;
-    // @beta
     readonly sections?: ProjectSaveOptions["sections"];
 }
 
@@ -551,7 +549,7 @@ export interface Caveats {
 }
 
 // @public
-export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.outline" | "node.outlineWidth" | "node.glow" | "node.glowStrength" | "node.halo" | "node.haloColor" | "node.haloScale" | "node.haloOpacity" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.marker" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.bandColor" | "edge.bandWidth" | "edge.bandOpacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.underlayColor" | "edge.underlayOpacity" | "edge.underlayPadding" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
+export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.outline" | "node.outlineWidth" | "node.glow" | "node.glowStrength" | "node.halo" | "node.haloColor" | "node.haloScale" | "node.haloOpacity" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.marker" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.bandColor" | "edge.bandWidth" | "edge.bandOpacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.underlayColor" | "edge.underlayOpacity" | "edge.underlayPadding" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
 
 // @public
 export type ChannelAgreement = {
@@ -846,7 +844,9 @@ export interface ConditionField {
 export type ConditionFieldKind = ReadableValueKind | "name" | "source" | "date";
 
 // @public
-export function conditionFields(session: GraphSession, on: "node" | "edge"): ListedConditionField[];
+export function conditionFields(session: GraphSession, on: "node" | "edge", options?: {
+    readonly source?: SourceKey;
+}): ListedConditionField[];
 
 // @public
 export const conditionKey: (field: Pick<ConditionField, "on" | "path">) => string;
@@ -1051,32 +1051,32 @@ export interface DeriveOptions {
     readonly kind?: "node" | "edge";
 }
 
-// @beta
+// @public
 export const DOCUMENT_SECTIONS: readonly DocumentSection[];
 
-// @beta
+// @public
 export interface DocumentBindFacts {
     readonly file: boolean;
     readonly open: boolean;
 }
 
-// @beta
-export type DocumentCode = "E_UNKNOWN_COMMAND" | "W_SCHEMA_MISMATCH" | "W_SECTION_KEPT" | "W_EXTENSION_REQUIRED" | "W_SECTION_UPGRADED" | "W_ELEMENT_NAMING_LEFT_OUT" | "W_SOURCE_NO_PATH" | "W_SOURCE_UNAVAILABLE" | "W_SOURCE_EMBEDDED" | "W_OPTION_NOT_SAVED" | "W_REFERENCE_UNBOUND" | "W_DATA_CHANGED" | "W_DATA_MISMATCH" | "W_JOIN_HISTORY_DIFFERS" | "W_CAMERA_CONTROLLER_UNKNOWN" | "W_RUN_NOT_RUN" | "W_RESULTS_DIFFER" | "W_ENGINE_CHANGED" | "W_EDGE_MATCH_AMBIGUOUS" | "W_SOURCE_UNKEYED" | "W_NODE_NAMED_ONLY" | "W_EDGE_END_MISSING" | "W_KEY_EMPTY" | "W_ROLES_DIFFER" | "W_CLASH_RULE_TYPE" | "W_COLUMN_WIDENED" | "W_MEMBER_LEFT_OUT" | "W_RECIPE_NOT_APPLIED" | "W_LAYOUT_ENGINE_UNAVAILABLE" | "W_LAYOUT_OPTION_NOT_APPLIED" | "W_NAME_UPGRADED";
+// @public
+export type DocumentCode = "E_UNKNOWN_COMMAND" | "W_SCHEMA_MISMATCH" | "W_SECTION_KEPT" | "W_EXTENSION_REQUIRED" | "W_SECTION_UPGRADED" | "W_ELEMENT_NAMING_LEFT_OUT" | "W_SOURCE_NO_PATH" | "W_SOURCE_UNAVAILABLE" | "W_SOURCE_EMBEDDED" | "W_OPTION_NOT_SAVED" | "W_REFERENCE_UNBOUND" | "W_DATA_CHANGED" | "W_DATA_MISMATCH" | "W_JOIN_HISTORY_DIFFERS" | "W_CAMERA_CONTROLLER_UNKNOWN" | "W_RUN_NOT_RUN" | "W_RESULTS_DIFFER" | "W_ENGINE_CHANGED" | "W_EDGE_MATCH_AMBIGUOUS" | "W_SOURCE_UNKEYED" | "W_NODE_NAMED_ONLY" | "W_EDGE_END_MISSING" | "W_KEY_EMPTY" | "W_ROLES_DIFFER" | "W_CLASH_RULE_TYPE" | "W_COLUMN_WIDENED" | "W_MEMBER_LEFT_OUT" | "W_RECIPE_NOT_APPLIED" | "W_LAYOUT_ENGINE_UNAVAILABLE" | "W_LAYOUT_OPTION_NOT_APPLIED" | "W_NAME_UPGRADED" | "W_LAYER_ID_CHANGED";
 
-// @beta
+// @public
 export interface DocumentHeldFacts {
     readonly reads: number | null;
     readonly reason: DocumentHeldReason;
     readonly version: number | null;
 }
 
-// @beta
+// @public
 export type DocumentHeldReason = "version" | "extension" | "data" | "kind" | "unknown" | "malformed" | "graphs" | "add";
 
-// @beta
+// @public
 export type DocumentSection = "data" | "style" | "recipe" | "settings" | "results" | "notes" | "view";
 
-// @beta
+// @public
 export interface DocumentSectionAbout {
     readonly authors?: readonly {
         readonly name: string;
@@ -1089,7 +1089,7 @@ export interface DocumentSectionAbout {
     readonly modified?: string;
 }
 
-// @beta
+// @public
 export interface DocumentSectionFacts {
     readonly counts: Readonly<Record<string, number>>;
     readonly held?: DocumentHeldFacts;
@@ -1097,7 +1097,7 @@ export interface DocumentSectionFacts {
     readonly section: DocumentSection;
 }
 
-// @beta
+// @public
 export interface DocumentSectionNeed {
     readonly found?: boolean;
     readonly kind: "column" | "type" | "source" | "result";
@@ -1111,6 +1111,13 @@ export interface DraftColumn extends Pick<AttributeDescriptor, "name" | "type" |
     // @beta
     readonly looksLike?: "time";
     readonly suggested?: ColumnRole;
+}
+
+// @beta
+export interface DraftRing {
+    readonly kind: "mergedAgain" | "focus";
+    readonly nodes: number;
+    readonly scale: number;
 }
 
 // @public
@@ -1144,6 +1151,29 @@ export interface DraftTable {
     readonly name: string;
     readonly rowCount: number;
     readonly weightCandidate?: string;
+}
+
+// @beta
+export interface DraftView {
+    readonly focus?: {
+        readonly steps: readonly number[];
+        readonly ring: number;
+    };
+    readonly mark?: {
+        readonly step: number;
+    } | {
+        readonly refs: readonly SourceElementRef[];
+    };
+    readonly merged: string;
+    readonly new: string;
+    readonly newSize?: number;
+    readonly removed?: string;
+    readonly rest?: "faint" | "plain";
+    readonly steps?: readonly {
+        readonly step: number;
+        readonly color: string;
+    }[];
+    readonly untouched?: string;
 }
 
 // @public
@@ -1234,7 +1264,7 @@ export interface ElementSet {
 }
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
 
 // @public
 export interface EnabledFeatures {
@@ -1360,7 +1390,7 @@ export type ExportFlattenReason = (typeof EXPORT_FLATTEN_REASONS)[number];
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references" | "save-files-v2";
+export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references";
 
 // @public
 export interface FieldBand {
@@ -1523,6 +1553,7 @@ export interface FileStyleOptions {
     readonly labelSizes?: "proportional" | "file";
     readonly lengths?: "median" | "file" | "spacing";
     readonly toolDefaults?: boolean;
+    readonly valueColumns?: "shown" | "hidden";
 }
 
 // @public
@@ -1777,6 +1808,15 @@ export interface GraphAccelerator {
 }
 
 // @public
+export interface GraphDistances {
+    readonly averagePathLength: number;
+    readonly diameter: number;
+    readonly exact: boolean;
+    readonly radius: number;
+    readonly sourcesSearched: number;
+}
+
+// @public
 export interface GraphFraming {
     readonly box?: {
         readonly min: readonly [number, number];
@@ -1795,6 +1835,7 @@ export interface GraphKinds {
 // @public
 export interface GraphSession {
     acceleration: AccelerationPolicy;
+    afterFrame(): Promise<void>;
     readonly annotations: SessionAnnotations;
     readonly assets: AssetsApi;
     calibrate(options?: Pick<RunOptions, "signal">): Promise<Readonly<DefaultableLimits>>;
@@ -1821,12 +1862,11 @@ export interface GraphSession {
     readonly layout: SessionLayout;
     readonly network: NetworkApi;
     readonly notes: NotesApi;
-    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void): () => void;
+    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void, options?: SessionListenOptions): () => void;
     plan(command: SessionCommand): Promise<Plan>;
     readonly positions: SessionPositions;
     readonly project: ProjectApi;
     recipe(): RecipeDocument;
-    // @beta
     readonly recipes: RecipesApi;
     recommendLayout(): LayoutRecommendation | undefined;
     redo(): Promise<HistoryOutcome>;
@@ -2429,11 +2469,12 @@ export type GraphtyErrorCode =
 */
 | "E_NO_WEBGL"
 /**
-* A shader could not be built for WebGPU, usually because a name or a built-in in it is legal
-* GLSL that WGSL or the compilers in between do not take. A refused shader never draws and can
-* lose every frame it is part of, so `rendererStatus.drawing` turns false. `details.stage` names the step that gave up (`"compiler"`,
-* `"translator"` or `"device"`) and `details.messages` carry what it said, which the translator
-* leaves empty. Reported as `graph-error`.
+* A shader could not be built, under WebGPU usually because a name or a built-in in it is legal
+* GLSL that WGSL or the compilers in between do not take; under WebGL because the driver's
+* compiler refused it. A refused shader never draws and can lose every frame it is part of, so
+* `rendererStatus.drawing` turns false. `details.stage` names the step that gave up
+* (`"compiler"`, `"translator"` or `"device"`) and `details.messages` carry what it said,
+* which the translator leaves empty. Reported as `graph-error`.
 */
 | "E_SHADER_REFUSED"
 /**
@@ -2444,6 +2485,13 @@ export type GraphtyErrorCode =
 * stays in 3D and the next attempt starts clean. Recoverable: asking again can succeed.
 */
 | "E_XR_SESSION_FAILED"
+/**
+* Something run for one frame of an immersive session threw: Babylon.js's own XR input, or
+* code observing the frame. The session keeps drawing; the step that threw is skipped for that
+* frame. `details.mode` is `"vr"` or `"ar"` and `cause` carries what was thrown. Reported once
+* per session for each distinct message, as `graph-error` (context `"xr"`), never thrown.
+*/
+| "E_XR_FRAME_FAILED"
 /**
 * A feature the caller asked for needs an optional peer package that is not installed.
 * `details.package` names the package to install and `details.feature` the feature that
@@ -2977,6 +3025,13 @@ export type GraphtyWarningCode =
 */
 | "W_FILTER_DRAFT_DROPPED"
 /**
+* The draft of the sources and steps autosave kept could not be opened again after a restore
+* (the source-steps experiment is off, or the rows it read are gone), so it was dropped. In an
+* autosave restore's report; no params.
+* Since 3.40.0.
+*/
+| "W_SOURCE_DRAFT_DROPPED"
+/**
 * A style layer's `{ match: "ids" }` selector names ids no element of the layer's target answers
 * to, by either spelling of an integer id, so they paint nothing. `params.target` is `"node"` or
 * `"edge"`, and `params.ids` the ids as the layer named them.
@@ -3002,6 +3057,14 @@ export type GraphtyWarningCode =
 * Experimental: may change in a minor release.
 */
 | "W_OBJECT_CAP"
+/**
+* The installed Babylon.js words a line of its shaders differently from the one
+* render-path="batched" edits, so the edit was not made: batched rows still draw, with Babylon's
+* own line (a node's shading may differ a little from the same node drawn as an object).
+* `params.renderer` is `"webgl"` or `"webgpu"`, `params.patterns` the edits that matched
+* nothing. Reported as `render-warning`.
+*/
+| "W_SHADER_EDIT_MISSED"
 /**
 * A style layer binds a whole label style channel (`node.labelStyle`) to a path. No scale
 * produces a whole label style, so the binding paints nothing. `params.channel` is the channel,
@@ -3100,7 +3163,8 @@ export type GraphtyWarningCode =
 /**
 * A fetch the page's code did not ask for waits for the reader (`session.network`): a model URL
 * from a project or style file, an AI command or the data, a reopened project's source load, or
-* a part handed to `assets.supply` by its URL on another host (`by: "supplied"`).
+* a part handed to `assets.supply` by its URL on another host (`by: "supplied"`), or a part a
+* model fetched by URL names on another host (`by: "part"`).
 * `params.id`, `params.url` (no query), `params.host`, `params.kind`, `params.by`,
 * `params.layerIds`.
 */
@@ -3382,7 +3446,7 @@ export interface HistoryClearOptions {
 }
 
 // @public
-export type HistoryCode = "algo.run" | "algo.legacy" | "algo.remove" | "algo.move" | "algo.rename" | "algo.batch" | "algo.template" | "batch" | "data.add-nodes" | "data.add-edges" | "data.remove-nodes" | "data.remove-edges" | "data.edit" | "data.fix-issue" | "data.ignore-issue" | "data.ignore-issues" | "data.issues" | "data.clear" | "data.set" | "data.replace-nodes" | "data.replace-edges" | "data.merge-nodes" | "groups.collapse" | "groups.expand" | "data.import" | "data.import-source" | "data.steps-set" | "data.expand" | "data.source-expand" | "data.collapse" | "data.declare" | "data.set-source" | "data.remove-source" | "data.replace-source" | "data.join" | "data.edit-join" | "data.label" | "data.set-role" | "data.set-type" | "data.rename-column" | "data.hide-columns" | "data.show-columns" | "data.columns" | "data.derive" | "annotations.set" | "annotations.patch" | "style.add-layer" | "style.update-layer" | "style.remove-layer" | "style.move-layer" | "style.remove-layers" | "style.highlight" | "style.fix-channel" | "style.encode" | "style.template" | "style.suggested" | "style.add-folder" | "style.rename-row" | "style.move-row" | "style.pin-row" | "style.lock-row" | "style.hide-row" | "style.delete-row" | "style.duplicate-row" | "style.add-default-rows" | "shader.add" | "shader.replace" | "shader.remove" | "asset.defaults" | "visibility.filter" | "visibility.clear-filter" | "visibility.window" | "visibility.clear-window" | "visibility.show-context" | "visibility.hide-context" | "visibility.step-add" | "visibility.step-edit" | "visibility.step-on" | "visibility.step-off" | "visibility.step-remove" | "visibility.condition-add" | "visibility.condition-edit" | "visibility.condition-on" | "visibility.condition-off" | "visibility.condition-remove" | "visibility.steps" | "visibility.playback" | "visibility.hide-nodes" | "visibility.show-nodes" | "time.field" | "time.clear-field" | "set.create" | "set.rename" | "set.redefine" | "set.members" | "set.remove" | "set.restore" | "note.add" | "note.update" | "note.remove" | "note.merge" | "view.save" | "view.remove" | "view.rename" | "view.move" | "view.key" | "view.starting" | "view.open" | "tour.save" | "tour.remove" | "tour.rename" | "tour.move" | "view.dimension" | "view.immersive" | "config.set" | "positions.set" | "positions.pin" | "positions.release" | "node.drag" | "layout.set" | "layout.rerun" | "layout.behavior" | "layout.scope" | "layout.whole-graph" | "project.open" | "document.open" | "transaction";
+export type HistoryCode = "algo.run" | "algo.legacy" | "algo.remove" | "algo.move" | "algo.rename" | "algo.batch" | "algo.template" | "batch" | "data.add-nodes" | "data.add-edges" | "data.remove-nodes" | "data.remove-edges" | "data.edit" | "data.fix-issue" | "data.ignore-issue" | "data.ignore-issues" | "data.issues" | "data.clear" | "data.set" | "data.replace-nodes" | "data.replace-edges" | "data.merge-nodes" | "groups.collapse" | "groups.expand" | "data.import" | "data.import-source" | "data.steps-set" | "data.expand" | "data.source-expand" | "data.collapse" | "data.declare" | "data.set-source" | "data.remove-source" | "data.replace-source" | "data.join" | "data.edit-join" | "data.label" | "data.set-role" | "data.set-type" | "data.rename-column" | "data.hide-columns" | "data.show-columns" | "data.columns" | "data.derive" | "annotations.set" | "annotations.patch" | "style.add-layer" | "style.update-layer" | "style.remove-layer" | "style.move-layer" | "style.remove-layers" | "style.highlight" | "style.fix-channel" | "style.encode" | "style.template" | "style.suggested" | "style.add-folder" | "style.rename-row" | "style.move-row" | "style.pin-row" | "style.lock-row" | "style.hide-row" | "style.delete-row" | "style.duplicate-row" | "style.add-default-rows" | "style.save-palette" | "style.remove-palette" | "shader.add" | "shader.replace" | "shader.remove" | "asset.defaults" | "visibility.filter" | "visibility.clear-filter" | "visibility.window" | "visibility.clear-window" | "visibility.show-context" | "visibility.hide-context" | "visibility.step-add" | "visibility.step-edit" | "visibility.step-on" | "visibility.step-off" | "visibility.step-remove" | "visibility.condition-add" | "visibility.condition-edit" | "visibility.condition-on" | "visibility.condition-off" | "visibility.condition-remove" | "visibility.steps" | "visibility.playback" | "visibility.hide-nodes" | "visibility.show-nodes" | "time.field" | "time.clear-field" | "set.create" | "set.rename" | "set.redefine" | "set.members" | "set.remove" | "set.restore" | "note.add" | "note.update" | "note.remove" | "note.merge" | "view.save" | "view.remove" | "view.rename" | "view.move" | "view.key" | "view.starting" | "view.open" | "tour.save" | "tour.remove" | "tour.rename" | "tour.move" | "view.dimension" | "view.immersive" | "config.set" | "positions.set" | "positions.pin" | "positions.release" | "node.drag" | "layout.set" | "layout.rerun" | "layout.behavior" | "layout.scope" | "layout.whole-graph" | "project.open" | "document.open" | "transaction";
 
 // @public
 export type HistoryOutcome = {
@@ -3461,6 +3525,7 @@ export interface ImportOptions {
     readonly layout?: "recommended" | "placed" | "keep";
     readonly mode?: "replace" | "merge";
     readonly overlap?: "separate" | "merge";
+    readonly pins?: "data" | "keep";
     readonly space?: SourceSpaceName;
     readonly type?: SourceTypeName;
 }
@@ -3521,7 +3586,7 @@ export function isRunId(value: unknown): value is RunId;
 export function isRunStatus(value: unknown): value is RunStatus;
 
 // @public
-export type IssueCode = "not-a-number" | "decimal-comma" | "unknown-end" | "repeated-edge" | "repeated-id" | "padded-space" | "case-variant" | "blank-id" | "refused-row" | "mixed-type" | "could-be-yes-no" | "location-unmatched" | "location-ambiguous";
+export type IssueCode = "not-a-number" | "decimal-comma" | "unknown-end" | "repeated-edge" | "repeated-id" | "padded-space" | "case-variant" | "blank-id" | "refused-row" | "rows-as-nodes" | "mixed-type" | "could-be-yes-no" | "location-unmatched" | "location-ambiguous";
 
 // @public
 export type IssueId = string;
@@ -3933,6 +3998,7 @@ export interface LegendReading {
 export interface LegendSwatch {
     readonly arbitrary?: true;
     readonly color?: string;
+    readonly colors?: readonly string[];
     readonly count?: number;
     readonly extent?: {
         readonly min: number;
@@ -4036,6 +4102,7 @@ export interface LoadedSource extends DataSourceDescriptor {
         readonly edges: number;
     };
     readonly delimiter?: DraftTable["delimiter"];
+    readonly endNodes?: number;
     readonly features?: SourceFeatures;
     readonly issues?: readonly SourceSpaceOverlap[];
     readonly join?: JoinRecord;
@@ -4056,7 +4123,7 @@ export interface LoadedSource extends DataSourceDescriptor {
     readonly mapping?: LoadMappingRead;
     readonly named?: number;
     readonly reloadable?: true;
-    readonly rowsLeftOut?: Readonly<Partial<Record<"left-out:empty-key" | "left-out:empty-end" | "left-out:unmatched" | "left-out:fan-out" | "left-out:no-step", number>>>;
+    readonly rowsLeftOut?: Readonly<Partial<Record<"left-out:empty-key" | "left-out:empty-end" | "left-out:unmatched" | "left-out:fan-out" | "left-out:no-step" | "left-out:repeated-key", number>>>;
     readonly sameName?: SourceKey;
     readonly state?: SourceBuildState;
     readonly tableRows?: readonly ("nodes" | "edges")[];
@@ -4292,9 +4359,7 @@ export interface ModelLimits extends ModelLimits_2 {
 export interface ModelPart {
     readonly file?: string;
     readonly name: string;
-    // (undocumented)
     readonly role: ModelPartRole;
-    // (undocumented)
     readonly state: ModelPartState;
 }
 
@@ -4316,11 +4381,8 @@ export type MultipleTestingCorrection = "benjamini-hochberg" | "bonferroni" | "h
 
 // @public
 export interface NamedBlob {
-    // (undocumented)
     arrayBuffer(): Promise<ArrayBuffer>;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly size: number;
     readonly webkitRelativePath?: string;
 }
@@ -4392,7 +4454,7 @@ export interface NetworkRequest {
 }
 
 // @public
-export type NetworkRequestAsker = "file" | "ai" | "data" | "source" | "supplied";
+export type NetworkRequestAsker = "file" | "ai" | "data" | "source" | "supplied" | "part";
 
 // @public
 export type NetworkRequestKind = "model" | "texture" | "source" | "data";
@@ -4541,6 +4603,7 @@ export interface NotesApi {
     list(options?: NoteListOptions): readonly Note[];
     mergeDocument(document: unknown, options?: NoteMergeOptions): NotesReport;
     remove(id: NoteId): void;
+    savedTarget(target: NoteTargetInput): NoteTarget | undefined;
     status(id: NoteId): NoteStatus;
     // (undocumented)
     tags(): readonly string[];
@@ -4670,6 +4733,14 @@ export interface PageColumn {
     readonly run: RunId;
     readonly type: "number" | "integer" | "boolean" | "string";
     readonly values: readonly ResultCell[];
+}
+
+// @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
 }
 
 // @public
@@ -4936,11 +5007,9 @@ export const PROJECT_FILE: Readonly<{
 // @public
 export interface ProjectApi {
     assetChoices(): ProjectAssetChoice[];
-    // @beta
     describe(options?: Pick<ProjectSaveOptions, "sections" | "form" | "paths" | "handles" | "location">): Promise<ProjectSaveFacts>;
     readonly dirty: boolean;
     readonly id: string;
-    // @beta
     inspect(source: ProjectSource, options?: Pick<ProjectOpenOptions, "migrate" | "limits" | "sections" | "dataMode" | "columns">): Promise<ProjectFileFacts | undefined>;
     markSaved(saved: SavedProject): void;
     readonly name: string | null;
@@ -4967,6 +5036,7 @@ export interface ProjectConfig {
     readonly data: SessionDataConfig;
     readonly editableBase: boolean;
     readonly framing?: GraphFraming;
+    readonly hoveredStyle?: GraphSelectionStyleConfig;
     readonly layoutBehavior: {
         readonly preSteps: number;
         readonly stepMultiplier: number;
@@ -5000,6 +5070,7 @@ export interface ProjectConfigPatch {
     };
     readonly editableBase?: boolean;
     readonly framing?: GraphFraming;
+    readonly hoveredStyle?: GraphSelectionStyleInput;
     readonly layoutBehavior?: Partial<ProjectConfig["layoutBehavior"]>;
     readonly layoutTransition?: LayoutTransitionConfig;
     readonly minMarkSize?: ProjectConfig["minMarkSize"];
@@ -5015,7 +5086,7 @@ export interface ProjectConfigPatch {
     readonly viewRotation?: number;
 }
 
-// @beta
+// @public
 export interface ProjectFileFacts {
     readonly form: "full" | "section";
     readonly name: string | null;
@@ -5025,7 +5096,7 @@ export interface ProjectFileFacts {
     readonly sources: readonly ProjectFileSource[];
 }
 
-// @beta
+// @public
 export interface ProjectFileHandle {
     getFile(): Promise<Blob>;
     readonly name: string;
@@ -5042,7 +5113,7 @@ export function projectFileName(name: string | null | undefined, options?: {
     readonly section?: DocumentSection;
 }): string;
 
-// @beta
+// @public
 export interface ProjectFileRun {
     readonly algorithm?: string;
     readonly id: string;
@@ -5051,7 +5122,7 @@ export interface ProjectFileRun {
     readonly restorable: boolean;
 }
 
-// @beta
+// @public
 export interface ProjectFileSection extends DocumentSectionFacts {
     readonly about: DocumentSectionAbout;
     readonly binding?: SectionBinding;
@@ -5060,7 +5131,7 @@ export interface ProjectFileSection extends DocumentSectionFacts {
     readonly version: number | null;
 }
 
-// @beta
+// @public
 export interface ProjectFileSource {
     readonly id: string;
     readonly kind: ProjectSourceKind;
@@ -5072,51 +5143,42 @@ export interface ProjectFileSource {
 
 // @public
 export interface ProjectOpenOptions {
-    // @beta
     readonly applyRecipe?: boolean;
-    // @beta
     readonly bindOtherData?: boolean;
-    // @beta
     readonly columns?: {
         readonly node?: Readonly<Record<string, string>>;
         readonly edge?: Readonly<Record<string, string>>;
     };
-    // @beta
     readonly dataMode?: "replace" | "add";
     readonly discard?: boolean;
     readonly draft?: {
         readonly onto?: "graph";
         readonly guess?: "names" | "values";
     };
-    // @beta
     readonly fetchSources?: boolean;
     readonly fileName?: string;
-    // @beta
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
     // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
-    // @beta
+    readonly load?: LoadChoices;
     readonly location?: string;
-    // @beta
     readonly migrate?: boolean;
     readonly ownWork?: boolean;
-    // @beta
     readonly rerun?: boolean;
-    // @beta
     readonly runs?: Readonly<Record<string, boolean>>;
-    // @beta
     readonly sections?: readonly DocumentSection[];
-    // @beta
     readonly signal?: AbortSignal;
+    readonly styleMode?: "replace" | "add";
 }
 
 // @public
 export interface ProjectOpenReport {
     readonly draft?: LoadDraft;
     readonly extensions: Readonly<Record<string, unknown>>;
+    readonly loaded?: boolean;
     readonly name: string | null;
     readonly opened: "project" | "document" | "graph";
     readonly problems: readonly ProjectProblem[];
@@ -5126,7 +5188,7 @@ export interface ProjectOpenReport {
 // @public
 export type ProjectProblem = CodedFact<GraphtyErrorCode | GraphtyWarningCode | DocumentCode | "shader.unknown" | "shader.not-saved">;
 
-// @beta
+// @public
 export interface ProjectSaveFacts {
     readonly project: boolean;
     readonly sections: readonly ProjectSaveSection[];
@@ -5136,26 +5198,17 @@ export interface ProjectSaveFacts {
 // @public
 export interface ProjectSaveOptions {
     readonly assets?: Readonly<Record<string, AssetStorage>>;
-    // @beta
     readonly embed?: Readonly<Record<string, SourceStorage>>;
     readonly extensions?: Readonly<Record<string, unknown>>;
-    // @beta
     readonly form?: "full" | "section";
-    // @beta
     readonly format?: 1 | 2;
-    // @beta
     readonly handles?: Readonly<Record<string, ProjectFileHandle>>;
     readonly leaveOut?: readonly ("graphty-style" | "graphty-notes" | "graphty-view-state")[];
-    // @beta
     readonly location?: string;
     readonly markSaved?: boolean;
-    // @beta
     readonly paths?: Readonly<Record<string, string>>;
-    // @beta
     readonly results?: boolean;
-    // @beta
     readonly rewriteRecipe?: boolean;
-    // @beta
     readonly sections?: readonly DocumentSection[];
 }
 
@@ -5166,7 +5219,7 @@ export interface ProjectSaveReport {
     readonly written: readonly string[];
 }
 
-// @beta
+// @public
 export interface ProjectSaveSection extends DocumentSectionFacts {
     readonly required: boolean;
     readonly saved: boolean;
@@ -5189,7 +5242,7 @@ export type ProjectSlice = "graph" | "config" | "layout" | "pins" | "arrangement
 // @public
 export type ProjectSource = Blob | Uint8Array | string;
 
-// @beta
+// @public
 export interface ProjectSourceChoice {
     readonly edges: number;
     readonly format?: string;
@@ -5204,7 +5257,7 @@ export interface ProjectSourceChoice {
     readonly storage: SourceStorage;
 }
 
-// @beta
+// @public
 export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived" | "reader";
 
 // @public
@@ -5399,7 +5452,7 @@ export interface RecipeJoin {
 // @public
 export type RecipeLeftOutCode = "names-elements";
 
-// @beta
+// @public
 export interface RecipesApi {
     apply(recipe: ProjectSource): Promise<ProjectOpenReport>;
     export(): Promise<SavedProject>;
@@ -6094,12 +6147,26 @@ export interface RunProgressReport {
 }
 
 // @public
+export interface RunProgressSink {
+    setMessage(message: string): void;
+    setPhase(phase: string): void;
+    setProgress(percent: number): void;
+}
+
+// @public
 export interface RunQueue {
     cancelOperation(operationId: string): boolean;
     queueOperation(category: "algorithm-run" | "style-edit", execute: (context: RunQueueContext) => Promise<void> | void, options?: {
         description?: string;
     }): string;
     settled(): Promise<void>;
+}
+
+// @public
+export interface RunQueueContext {
+    readonly id: string;
+    readonly progress: RunProgressSink;
+    readonly signal: AbortSignal;
 }
 
 // @beta
@@ -6243,6 +6310,9 @@ export type RunStyle = boolean | {
     readonly groups?: "layers";
     readonly groupName?: (group: RunGroup) => string;
     readonly groupPalettes?: readonly PaletteId[];
+    readonly palette?: PaletteId;
+    readonly overflow?: BindingOverflow;
+    readonly color?: boolean;
 };
 
 // @beta
@@ -6259,6 +6329,14 @@ export interface SameValueLeaf {
     readonly as?: StepReference;
     readonly kind: "same-value";
     readonly path: Path;
+}
+
+// @public
+export interface SavedPalette {
+    readonly colors: readonly string[];
+    readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
+    readonly name: string;
 }
 
 // @public
@@ -6429,7 +6507,7 @@ export interface ScreenshotPreset {
 // @public
 export type ScreenshotPresetId = "print" | "web-share" | "thumbnail" | "documentation";
 
-// @beta
+// @public
 export type SectionBinding = "loads" | "held" | "other-data";
 
 // @public
@@ -6702,7 +6780,9 @@ export type Selector = {
 /**
 * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
 * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-* condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+* condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+* layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+* outside the time window (`"outsideWindow"`:
 * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
 * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
 * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -6822,6 +6902,10 @@ export interface SessionDataApi {
     derive(name: string, expression: Query, options?: DeriveOptions): Promise<void>;
     derivedColumns(): readonly DerivedColumn[];
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
+    distances(options?: {
+        readonly sources?: number;
+        readonly scope?: "all" | "visible";
+    }): GraphDistances;
     draft(options?: SourceDraftOptions): SourceDraft;
     edge(id: EdgeId): EdgeRecord | undefined;
     edgeName(edge: {
@@ -6902,13 +6986,21 @@ export interface SessionDataApi {
         readonly guess?: "names" | "values";
         readonly onProgress?: (change: ProgressChange) => void;
     }): Promise<LoadDraft>;
+    prepared(): {
+        readonly draft: LoadDraft;
+        readonly source: DataSourceInput;
+        readonly onto?: "graph";
+    } | null;
     preparePage(kind: "node" | "edge", options?: EdgePageOptions, control?: PreparePageControl): Promise<void>;
     previewSource(source: SourceInput, options?: SourcePreviewOptions): Promise<SourcePreview>;
     previewType(column: ColumnRef, type: ValueType): TypeChangePreview;
     profile(options: {
         readonly space: SourceSpaceName;
+        readonly field?: string;
     }): SourceColumnProfile;
-    readableValues(): readonly ReadableValue[];
+    readableValues(options?: {
+        readonly source?: SourceKey;
+    }): readonly ReadableValue[];
     readExample(source: string, example: string, options?: SourceLoadOptions): Promise<SourceRead>;
     ref(key: string, options?: {
         readonly space?: string;
@@ -6962,6 +7054,10 @@ export interface SessionDataApi {
     }): number | undefined;
     structureValues(): readonly StructureValue[];
     testSource(source: SourceInput, options?: SourceLoadOptions): Promise<SourceProbe>;
+    typeByValue(column: string, options?: {
+        readonly source?: SourceKey;
+    }): Promise<readonly SourceTypeName[]>;
+    typeOf(kind: "node" | "edge", id: NodeId_2 | EdgeId): string | null;
     types(): readonly SourceTypeEntry[];
     undirected(snapshot?: GraphSnapshot): DerivedGraph;
     updateEdges(rows: readonly RowUpdate<EdgeId>[]): Promise<void>;
@@ -7193,6 +7289,11 @@ export interface SessionLayout {
 }
 
 // @public
+export interface SessionListenOptions {
+    readonly afterFrame?: boolean;
+}
+
+// @public
 export interface SessionPositions extends ReadonlyElementPositions {
     get(id: NodeId_2): {
         readonly x: number;
@@ -7268,6 +7369,7 @@ export interface SessionStatus {
 export interface SessionStylesApi extends StylesApi {
     compiled(): readonly CompiledLayer[];
     modelUrlFromCode(url: string): boolean;
+    refreshDraftView(): void;
 }
 
 // @public
@@ -7704,13 +7806,25 @@ export interface SourceConflictQuery {
 }
 
 // @public
-export interface SourceConnectOptions {
+export interface SourceConnectOptions extends SourceJoinPart {
     readonly direction?: "into-from" | "from-into";
     readonly edgeType?: SourceTypeName;
+    readonly existing?: "add" | "merge";
+    readonly fanOut?: "skip" | "each";
     readonly from: SourceField;
     readonly ignoreCase?: boolean;
     readonly ignoreSpaces?: boolean;
     readonly into: SourceJoinInto;
+    readonly perPair?: boolean;
+    readonly to?: {
+        readonly field: string;
+        readonly into: SourceJoinInto;
+        readonly keepRow?: boolean;
+        readonly unmatched?: "add";
+        readonly type?: SourceTypeName;
+    };
+    readonly unlinked?: "keep" | "drop" | "remove";
+    readonly unmatched?: "skip" | "add";
 }
 
 export { SourceContext }
@@ -7757,16 +7871,26 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
         readonly overlap?: "separate" | "merge";
     }): void;
     answerOverlap(source: SourceKey, answer: "merge" | "separate"): void;
+    // @beta
+    batch<T>(acts: () => T): T;
+    readonly canRedo: boolean;
+    readonly canUndo: boolean;
     clearPicks(options: SourceClearPicksOptions): number;
+    columns(space: SourceSpaceName, options?: {
+        readonly before?: number;
+    }): readonly SourceDraftColumn[];
     commit(): Promise<void>;
     connect(options: SourceConnectOptions): number;
     declareType(entry: SourceTypeEntry): void;
-    display(on: boolean): Promise<void>;
+    display(on: boolean, options?: {
+        readonly hold?: boolean;
+        readonly keepCamera?: boolean;
+    }): Promise<void>;
     readonly displayed: boolean;
     dispose(): void;
     edits(): readonly ReaderEditRow[];
     editStep(index: number, patch: SourceStepPatch): void;
-    exclude(step: number, keys: readonly SourceCellValue[], options?: {
+    exclude(step: number, keys: readonly (SourceCellValue | SourceDraftRow)[], options?: {
         readonly column?: string;
     }): void;
     extract(source: SourceKey, options: SourceExtractOptions): number;
@@ -7774,7 +7898,10 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
     import(source: DataSourceInput, options?: ImportOptions & {
         readonly overlap?: "separate" | "merge";
     }): Promise<string>;
-    include(step: number, keys: readonly SourceCellValue[]): void;
+    include(step: number, keys: readonly (SourceCellValue | SourceRowCell)[]): void;
+    joinOutcomes(options: SourceJoinOutcomesOptions): SourceJoinOutcomes;
+    joinRows(options: SourceJoinRowsOptions): SourceJoinRows;
+    link(options: SourceLinkOptions): number;
     merge(options: SourceMergeOptions): void;
     moveColumns(source: SourceKey, options: SourceMoveColumnsOptions): void;
     moveStep(index: number, to: number): void;
@@ -7782,24 +7909,39 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
     pick(ref: SourceElementRef, column: string, source: SourceKey): void;
     pickAll(options: SourcePickAllOptions): number;
     preview(): SourceDraftPreview;
+    redo(): boolean;
     removeEdit(id: string): void;
-    removeSource(source: SourceKey): void;
-    removeStep(index: number): void;
+    removeSource(source: SourceKey, options?: {
+        readonly adds?: "keep" | "remove";
+    }): void;
+    removeStep(index: number, options?: {
+        readonly adds?: "keep" | "remove";
+    }): void;
     renameColumn(column: ColumnRef, name: string, options: {
         readonly source: SourceKey;
     }): void;
+    renameJoin(id: string, name: string | null): void;
+    replaceStep(index: number, act: SourceJoinAct): void;
     setMapping(source: SourceKey, patch: SourceMappingPatch): void;
     show(side: "before" | "after"): Promise<void>;
     readonly side: "before" | "after";
+    sideFields(side: SourceJoinSide, options?: {
+        readonly before?: number;
+    }): readonly SourceSideField[];
+    spaces(): readonly SourceDraftSpaceRow[];
     stage(source: DataSourceInput, options?: StageOptions): Promise<string>;
     steps(): readonly SourceStepRow[];
+    // @beta
+    suggestMatches(source: SourceKey, options?: {
+        readonly with?: SourceJoinSide;
+    }): readonly SourceMatchSuggestion[];
     types(): readonly SourceTypeEntry[];
     undo(): boolean;
     use(ref: SourceElementRef, column: string, source: SourceKey): void;
 }
 
 // @public
-export type SourceDraftBucket = keyof SourceStepCountsChange;
+export type SourceDraftBucket = keyof SourceStepCountsChange | "hub";
 
 // @public
 export interface SourceDraftCell extends SourceConflict {
@@ -7828,10 +7970,56 @@ export interface SourceDraftChange {
 }
 
 // @public
+export interface SourceDraftColumn {
+    readonly filled: number;
+    readonly kind: SourceProfileKind | "list";
+    readonly name: string;
+}
+
+// @public
 export interface SourceDraftElementsQuery {
     readonly bucket: SourceDraftBucket;
     readonly name?: string;
     readonly step: number;
+}
+
+// @public
+export interface SourceDraftIds {
+    readonly edges: readonly EdgeId[];
+    readonly nodes: readonly NodeId_2[];
+}
+
+// @public
+export interface SourceDraftMadeCounts {
+    readonly edges: {
+        readonly new: number;
+        readonly merged: number;
+    };
+    readonly nodes: {
+        readonly new: number;
+        readonly merged: number;
+        readonly removed: number;
+    };
+}
+
+// @public
+export interface SourceDraftMarkCounts {
+    readonly edges: {
+        readonly merged: number;
+        readonly new: number;
+        readonly removed: number;
+        readonly changed?: number;
+    };
+    readonly merged: number;
+    readonly new: number;
+    readonly nodes: {
+        readonly merged: number;
+        readonly new: number;
+        readonly untouched: number;
+        readonly removed: number;
+        readonly changed?: number;
+    };
+    readonly untouched: number;
 }
 
 // @public
@@ -7848,7 +8036,15 @@ export interface SourceDraftPreview {
     readonly edges: SourceDraftPreviewChanges;
     readonly edits: readonly ReaderEditRow[];
     elements(query: SourceDraftElementsQuery): readonly SourceElementRef[];
+    // @beta
+    ids(query: SourceDraftElementsQuery | {
+        readonly refs: readonly SourceElementRef[];
+    }): SourceDraftIds;
     readonly issues: readonly SourceDraftPreviewIssue[];
+    // @beta
+    made(steps: readonly number[]): SourceDraftMadeCounts;
+    // @beta
+    readonly marks: SourceDraftMarkCounts;
     readonly nodes: SourceDraftPreviewChanges;
     readonly questions: readonly SourceOverlapQuestion[];
     rows(query: SourceDraftRowsQuery): SourceDraftRows;
@@ -7995,6 +8191,16 @@ export interface SourceDraftRow {
     readonly codes: readonly SourceDraftPreviewIssue["code"][];
     readonly effect: "added" | "changed" | "removed" | "unchanged" | "left-out";
     readonly element: SourceElementRef | null;
+    readonly ends: {
+        readonly source: {
+            readonly space: SourceSpaceName;
+            readonly key: string;
+        };
+        readonly target: {
+            readonly space: SourceSpaceName;
+            readonly key: string;
+        };
+    } | null;
     readonly held: Readonly<Record<string, SourceValue>> | null;
     readonly incoming: Readonly<Record<string, SourceCellValue | undefined>> | null;
     readonly key: SourceCellValue | null;
@@ -8017,6 +8223,12 @@ export interface SourceDraftRowsQuery extends SourceDraftElementsQuery {
     readonly offset?: number;
 }
 
+// @public
+export interface SourceDraftSpaceRow extends SourceSpaceRow {
+    readonly rowsOf: readonly SourceKey[];
+    readonly staged: SourceKey | null;
+}
+
 export { SourceEdgeRecord }
 
 // @public
@@ -8037,7 +8249,7 @@ export interface SourceElementsFilter {
     readonly type?: string | null;
 }
 
-// @beta
+// @public
 export type SourceEmbeddedReason = "edited" | "bytes" | "rows" | "mapping" | "kind" | "options";
 
 // @public
@@ -8078,12 +8290,13 @@ export interface SourceExpansionRecord {
 }
 
 // @public
-export interface SourceExtractOptions {
+export interface SourceExtractOptions extends SourceJoinPart {
     readonly column: string;
     readonly columns?: readonly string[];
     readonly edgeType?: SourceTypeName;
-    readonly from?: "source" | "target";
+    readonly from?: "source" | "target" | "row";
     readonly space?: SourceSpaceName;
+    readonly split?: string;
     readonly type?: SourceTypeName;
 }
 
@@ -8130,6 +8343,33 @@ export { SourceIssueCode }
 export { SourceIssueParams }
 
 // @public
+export type SourceJoinAct = {
+    readonly act: "merge";
+    readonly options: SourceMergeOptions;
+} | {
+    readonly act: "connect";
+    readonly options: SourceConnectOptions;
+} | {
+    readonly act: "link";
+    readonly options: SourceLinkOptions;
+} | {
+    readonly act: "extract";
+    readonly source: SourceKey;
+    readonly options: SourceExtractOptions;
+};
+
+// @public
+export type SourceJoinField = {
+    readonly source: SourceKey;
+    readonly space?: undefined;
+    readonly field?: string;
+} | {
+    readonly space: SourceSpaceName;
+    readonly source?: undefined;
+    readonly field?: string;
+};
+
+// @public
 export type SourceJoinInto = {
     readonly source: SourceKey;
     readonly field?: string;
@@ -8137,8 +8377,100 @@ export type SourceJoinInto = {
 } | {
     readonly space: SourceSpaceName;
     readonly source?: undefined;
-    readonly field?: undefined;
+    readonly field?: string;
 };
+
+// @public
+export interface SourceJoinMatch {
+    readonly a: SourceJoinField;
+    readonly b: SourceJoinField | {
+        readonly new: true;
+    };
+}
+
+// @public
+export type SourceJoinOption = Exclude<keyof SourceMergeOptions, "from" | "into" | "except" | "ignoreCase" | "ignoreSpaces"> | Exclude<keyof SourceConnectOptions, "from" | "into" | "to" | "ignoreCase" | "ignoreSpaces"> | Extract<keyof SourceLinkOptions, "maxShared" | "minShared" | "type"> | Extract<keyof SourceExtractOptions, "split" | "columns">;
+
+// @public
+export interface SourceJoinOutcome {
+    readonly acts: readonly SourceJoinAct[];
+    readonly code: SourceJoinOutcomeCode;
+    readonly current?: true;
+    readonly edgesBetween: number;
+    readonly fields: readonly string[];
+    readonly matched: readonly (number | null)[];
+    readonly onto: readonly SourceJoinSide[];
+    readonly ownNodes: boolean;
+    readonly rows: readonly SourceJoinSide[];
+    readonly takes: readonly SourceJoinOption[];
+    readonly uses: readonly number[];
+}
+
+// @public
+export type SourceJoinOutcomeCode = "fields" | "fold" | "link" | "edge" | "middle" | "shared" | "shared-nodes" | "new-nodes";
+
+// @public
+export interface SourceJoinOutcomes {
+    readonly matches: readonly SourceJoinMatch[];
+    readonly outcomes: readonly SourceJoinOutcome[];
+}
+
+// @public
+export interface SourceJoinOutcomesOptions {
+    readonly ignoreCase?: boolean;
+    readonly ignoreSpaces?: boolean;
+    readonly matches?: readonly SourceJoinMatch[];
+    readonly step?: number;
+}
+
+// @public
+export interface SourceJoinPart {
+    readonly join?: SourceJoinTag;
+}
+
+// @public
+export interface SourceJoinRow {
+    readonly a: Readonly<Record<string, SourceValue>> | null;
+    readonly b: Readonly<Record<string, SourceValue>> | null;
+    readonly repeat?: "a" | "b";
+}
+
+// @public
+export interface SourceJoinRows {
+    readonly counts: SourceMatchCounts | null;
+    readonly rows: readonly SourceJoinRow[];
+    readonly rowsOf: "a" | "b" | null;
+    readonly total: number;
+}
+
+// @public
+export interface SourceJoinRowsOptions {
+    readonly a: SourceJoinSide;
+    readonly b?: SourceJoinSide;
+    readonly before?: number;
+    readonly ignoreCase?: boolean;
+    readonly ignoreSpaces?: boolean;
+    readonly limit?: number;
+    readonly match?: SourceJoinMatch;
+    readonly offset?: number;
+    readonly only?: "matched" | "a" | "b";
+}
+
+// @public
+export type SourceJoinSide = {
+    readonly source: SourceKey;
+    readonly space?: undefined;
+} | {
+    readonly space: SourceSpaceName;
+    readonly source?: undefined;
+};
+
+// @public
+export interface SourceJoinTag {
+    readonly id: string;
+    readonly matches: readonly SourceJoinMatch[];
+    readonly name?: string;
+}
 
 // @public
 export type SourceKey = string;
@@ -8162,6 +8494,23 @@ export interface SourceLineage {
     }[];
     readonly supplied: readonly SourceKey[];
     readonly type: SourceTypeName | null;
+}
+
+// @public
+export interface SourceLinkOptions extends SourceJoinPart {
+    readonly as?: "edges" | "nodes";
+    readonly columns: readonly string[];
+    readonly edgeType?: SourceTypeName;
+    readonly field?: string;
+    readonly ignoreCase?: boolean;
+    readonly ignoreSpaces?: boolean;
+    readonly into?: SourceJoinInto;
+    readonly maxShared?: number;
+    readonly minShared?: number;
+    readonly nodes?: SourceSpaceName;
+    readonly source: SourceKey;
+    readonly space?: SourceSpaceName;
+    readonly type?: SourceTypeName;
 }
 
 export { SourceListing }
@@ -8246,19 +8595,30 @@ export interface SourceMappingPatch {
 
 // @public
 export interface SourceMatchCounts {
+    readonly emptyRows: number;
     readonly fanOut: number;
     readonly matched: number;
+    readonly matchedNodes: number;
+    readonly matchedRows: number;
+    readonly moreNodesWithBoth: number | null;
+    readonly moreNodesWithIgnoreCase: number | null;
+    readonly moreNodesWithIgnoreSpaces: number | null;
+    readonly moreRowsWithBoth: number | null;
+    readonly moreRowsWithIgnoreCase: number | null;
+    readonly moreRowsWithIgnoreSpaces: number | null;
     readonly moreWithIgnoreCase: number | null;
     readonly moreWithIgnoreSpaces: number | null;
     readonly only1: number;
     readonly only2: number;
     readonly repeated1: number;
     readonly repeated2: number;
+    readonly rows: number;
     readonly textVersusNumber: number;
 }
 
 // @public
 export interface SourceMatchOptions {
+    readonly before?: number;
     readonly ignoreCase?: boolean;
     readonly ignoreSpaces?: boolean;
 }
@@ -8267,6 +8627,13 @@ export interface SourceMatchOptions {
 export interface SourceMatchPair {
     readonly from: SourceField;
     readonly into: SourceJoinInto;
+}
+
+// @public
+export interface SourceMatchSuggestion {
+    readonly confident: boolean;
+    readonly matches: readonly SourceMatchPair[];
+    readonly result: "merge" | "connect";
 }
 
 // @public
@@ -8290,14 +8657,16 @@ export interface SourceMatchValuesOptions extends SourceMatchOptions {
 }
 
 // @public
-export interface SourceMergeOptions {
+export interface SourceMergeOptions extends SourceJoinPart {
+    readonly aggregate?: Readonly<Record<string, JoinReduce>>;
     readonly clash?: SourceClashRule | Readonly<Record<string, SourceClashRule>>;
     readonly except?: SourceRowFilter;
+    readonly fanOut?: "skip" | "each";
     readonly from: SourceField;
     readonly ignoreCase?: boolean;
     readonly ignoreSpaces?: boolean;
     readonly into: SourceJoinInto;
-    readonly repeated?: "first" | "last";
+    readonly repeated?: JoinReduce;
     readonly unmatchedFrom?: "keep" | "drop";
 }
 
@@ -8468,7 +8837,20 @@ export interface SourceRolePatch {
 }
 
 // @public
+export interface SourceRowCell {
+    readonly value: SourceCellValue;
+    readonly with: SourceCellValue;
+}
+
+// @public
+export interface SourceRowCells {
+    readonly column: string;
+    readonly pairs: readonly SourceRowCell[];
+}
+
+// @public
 export interface SourceRowFilter {
+    readonly cells?: SourceRowCells;
     readonly column: string;
     readonly values: readonly SourceCellValue[];
 }
@@ -8484,6 +8866,13 @@ export const SOURCES_MEMBER_VERSION = 2;
 export type SourceSettings = Pick<SourceLoadRecord, "source" | "endpoint" | "config" | "expand"> & {
     readonly limits?: SourceLimitOptions;
 };
+
+// @public
+export interface SourceSideField extends SourceColumnProfile {
+    readonly from: SourceKey | null;
+    readonly key: boolean;
+    readonly name: string;
+}
 
 // @public
 export type SourceSpaceName = string;
@@ -8513,13 +8902,28 @@ export interface SourceStepAct {
     readonly aggregate: Readonly<Record<string, JoinReduce>> | null;
     readonly direction?: "into-from" | "from-into";
     readonly edgeType?: SourceTypeName;
+    readonly existing?: "add" | "merge";
+    readonly fanOut?: "skip" | "each";
     readonly from: SourceField;
     readonly ignoreCase: boolean;
     readonly ignoreSpaces: boolean;
     readonly into: SourceJoinInto & {
         readonly space: SourceSpaceName;
     };
-    readonly repeated: "first" | "last" | "both" | null;
+    readonly perPair?: boolean;
+    readonly repeated: JoinReduce | "both" | null;
+    readonly to?: {
+        readonly field: string;
+        readonly into: {
+            readonly space: SourceSpaceName;
+            readonly field?: string;
+        };
+        readonly keepRow?: boolean;
+        readonly unmatched?: "add";
+        readonly type?: SourceTypeName;
+    };
+    readonly unlinked?: SourceConnectOptions["unlinked"];
+    readonly unmatched?: "skip" | "add";
     readonly unmatchedFrom?: "keep" | "drop";
 }
 
@@ -8537,12 +8941,14 @@ export interface SourceStepCounts {
     readonly keptNew: number;
     readonly matched: number;
     readonly merged: number;
+    readonly mergedEdges: number;
     readonly namedOnly: number;
     readonly newEdges: number;
     readonly newEdgeTypes: Readonly<Record<SourceTypeName, number>>;
     readonly newNodes: number;
     readonly newNodeTypes: Readonly<Record<SourceTypeName, number>>;
     readonly op: SourceStepOp;
+    readonly pairsBelowMin: number;
     readonly parallelPairs: number;
     readonly part?: number;
     readonly repeated1: number;
@@ -8580,10 +8986,14 @@ export interface SourceStepPatch {
     readonly aggregate?: Readonly<Record<string, JoinReduce>> | null;
     readonly clash?: SourceClashRule | Readonly<Record<string, SourceClashRule>>;
     readonly except?: SourceRowFilter | null;
+    readonly existing?: "add" | "merge";
     readonly ignoreCase?: boolean;
     readonly ignoreSpaces?: boolean;
+    readonly maxShared?: number;
+    readonly minShared?: number;
     readonly off?: boolean;
-    readonly repeated?: "first" | "last" | "both" | null;
+    readonly repeated?: JoinReduce | "both" | null;
+    readonly split?: string | null;
     readonly unmatchedFrom?: "keep" | "drop";
 }
 
@@ -8599,8 +9009,13 @@ export interface SourceStepRow {
     readonly act: SourceStepAct | null;
     readonly buckets: SourceStepCounts | null;
     readonly except: SourceRowFilter | null;
+    readonly extract: SourceExtractOptions | null;
     readonly held: boolean;
+    readonly holders: SourceSpaceName | null;
     readonly index: number;
+    readonly join?: SourceJoinTag;
+    readonly joined?: true;
+    readonly link: SourceLinkOptions | null;
     readonly missing: readonly SourceRefreshIssue[];
     readonly off: boolean;
     readonly op: SourceStepOp;
@@ -8611,7 +9026,7 @@ export interface SourceStepRow {
     readonly valuesDiffer: readonly SourceValuesDiffer[];
 }
 
-// @beta
+// @public
 export type SourceStorage = "embedded" | "referenced";
 
 // @public
@@ -8619,6 +9034,11 @@ export interface SourceTable {
     profile(column: string, options?: {
         readonly table?: "nodes" | "edges";
     }): SourceColumnProfile;
+    rows(options?: {
+        readonly table?: "nodes" | "edges";
+        readonly offset?: number;
+        readonly limit?: number;
+    }): SourceTableRows;
     readonly source: SourceKey;
     summary(): SourceTableFacts;
 }
@@ -8661,6 +9081,12 @@ export interface SourceTablePart {
 }
 
 // @public
+export interface SourceTableRows {
+    readonly rows: readonly Readonly<Record<string, SourceCellValue | undefined>>[];
+    readonly total: number;
+}
+
+// @public
 export interface SourceTypeEntry {
     readonly kind: "node" | "edge";
     readonly name: SourceTypeName;
@@ -8681,7 +9107,7 @@ export interface SourceTypeRule {
     readonly values?: readonly SourceCellValue[];
 }
 
-// @beta
+// @public
 export type SourceUnavailableReason = "not-found" | "needs-file" | "read" | "too-large" | "needs-permission" | "copy-changed" | "kind" | "copy-form" | "options" | "ledger";
 
 export { SourceValidators }
@@ -8772,9 +9198,7 @@ export interface StepCheckOptions {
 
 // @public
 export interface StepCounts {
-    // (undocumented)
     readonly start: Counts;
-    // (undocumented)
     readonly steps: readonly (Counts & {
         readonly id: string;
     })[];
@@ -8910,10 +9334,12 @@ export interface StyleCounts {
 
 // @public
 export interface StyleDocument {
+    ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];
     palettes?: readonly PaletteDescriptor[];
     problems?: readonly ShaderProblem[];
+    savedPalettes?: readonly SavedPalette[];
     shaders?: readonly {
         readonly id: string;
         readonly text: ShaderText;
@@ -8927,6 +9353,7 @@ export type StyleDocumentRow = ({
     layer: number;
 } | {
     folder: string;
+    id?: StyleRowId;
     children: readonly StyleDocumentRow[];
 }) & {
     pin?: "top" | "bottom" | "none";
@@ -9057,9 +9484,12 @@ export interface StylesApi {
     proposeEncoding(spec: EncodingSpec | ColumnEncodingSpec | ParamEncodingSpec): EncodingProposal;
     remove(id: LayerId, options?: RunOptions): Run<void>;
     removeBySource(predicate: (source: LayerSource) => boolean, options?: RunOptions): Run<readonly LayerId[]>;
+    removeSavedPalette(id: string, options?: RunOptions): Run<void>;
     renameRow(id: StyleRowId, name: string, options?: RunOptions): Run<StyleRow>;
     replaceColor(rowIds: readonly StyleRowId[], from: string, to: string, options?: RunOptions): Run<readonly Layer[]>;
     resolveToStatic(id: LayerId, channel: Channel, at?: ExplainTarget, options?: RunOptions): Run<Layer>;
+    savedPalettes(): readonly SavedPalette[];
+    savePalette(palette: PaletteToSave, options?: RunOptions): Run<SavedPalette>;
     sequence(binding: Omit<RuleBinding, "by">, options: {
         readonly channel: Channel;
         readonly count: number;
@@ -9079,9 +9509,16 @@ export interface StylesApi {
         readonly notDrawn: readonly HiddenNotDrawn[];
     };
     // @beta
+    showDraft(view: DraftView): {
+        end(): void;
+        readonly rings: readonly DraftRing[];
+    };
+    // @beta
     readonly showingBranches: boolean;
     // @beta
     readonly shownBranches: BranchesView | null;
+    // @beta
+    readonly shownDraft: DraftView | null;
     toDocument(): StyleDocument;
     toFile(): StyleFileDocument;
     tree(): readonly StyleRow[];
@@ -9581,6 +10018,9 @@ export interface TransactionOptions {
 
 // @public
 export type TransactionScope = Omit<GraphSession, "undo" | "redo" | "history" | "dispose">;
+
+// @public
+export const TYPE_PATH = "graphty.type";
 
 // @public
 export interface TypeChangePreview {

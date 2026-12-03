@@ -123,7 +123,7 @@
             "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
-            "label.lines": 0.996,
+            "label.lines": 1,
             "label.anchor": 1,
             "label.outline": 1,
             "label.background": 1,
@@ -172,7 +172,7 @@
             "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
-            "label.lines": 0.996,
+            "label.lines": 1,
             "label.anchor": 1,
             "label.outline": 1,
             "label.background": 1,
@@ -552,7 +552,7 @@
             "edge.dash": 0.99,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
-            "edge.arrow": 0.992,
+            "edge.arrow": 1,
             "edge.arrowShape": 1,
             "edge.arrowParts": 1,
             "edge.arrowPlace": 1,
@@ -608,7 +608,7 @@
             "edge.dash": 0.99,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
-            "edge.arrow": 0.997,
+            "edge.arrow": 1,
             "edge.arrowShape": 1,
             "edge.arrowParts": 1,
             "edge.arrowPlace": 1,
@@ -3735,7 +3735,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -3801,7 +3801,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -4075,7 +4075,7 @@
             "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
-            "label.present": 0.986,
+            "label.present": 1,
             "label.text": 1,
             "label.size": 1,
             "label.weight": 1,
@@ -4090,9 +4090,9 @@
             "label.outline": 1,
             "label.background": 1,
             "label.backgroundBorder": 1,
-            "edge.present": 0.993,
-            "edge.extra": 0.99,
-            "edge.route": 0.967,
+            "edge.present": 1,
+            "edge.extra": 0.997,
+            "edge.route": 0.987,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -4100,15 +4100,15 @@
             "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
-            "edge.arrow": 0.998,
-            "edge.arrowShape": 0.997,
+            "edge.arrow": 0.999,
+            "edge.arrowShape": 1,
             "edge.arrowParts": 1,
             "edge.arrowPlace": 1,
             "edge.arrowFill": 1,
             "edge.arrowColor": 1,
-            "edge.arrowLength": 0.997,
+            "edge.arrowLength": 1,
             "edge.arrowWidth": 1,
-            "edge.arrowToSpacing": 0.997,
+            "edge.arrowToSpacing": 1,
             "group.present": 1,
             "group.extra": 1,
             "group.box": 1,
@@ -4118,7 +4118,7 @@
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
             "group.label": 1,
-            "stray.present": 0.667,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
@@ -4146,7 +4146,7 @@
             "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
-            "label.present": 0.986,
+            "label.present": 1,
             "label.text": 1,
             "label.size": 1,
             "label.weight": 1,
@@ -4161,9 +4161,9 @@
             "label.outline": 1,
             "label.background": 1,
             "label.backgroundBorder": 1,
-            "edge.present": 0.993,
-            "edge.extra": 0.99,
-            "edge.route": 0.967,
+            "edge.present": 1,
+            "edge.extra": 0.997,
+            "edge.route": 0.987,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -4171,13 +4171,13 @@
             "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
-            "edge.arrow": 0.998,
-            "edge.arrowShape": 0.997,
+            "edge.arrow": 0.999,
+            "edge.arrowShape": 1,
             "edge.arrowParts": 1,
             "edge.arrowPlace": 1,
             "edge.arrowFill": 1,
             "edge.arrowColor": 1,
-            "edge.arrowLength": 0.997,
+            "edge.arrowLength": 1,
             "edge.arrowWidth": 1,
             "edge.arrowToSpacing": 1,
             "group.present": 1,
@@ -4189,7 +4189,7 @@
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
             "group.label": 1,
-            "stray.present": 0.667,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
@@ -7040,7 +7040,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -7106,7 +7106,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -7365,7 +7365,7 @@
             "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
-            "label.lines": 0.988,
+            "label.lines": 0.994,
             "label.align": 1,
             "label.anchor": 1,
             "label.outline": 1,
@@ -7415,7 +7415,7 @@
             "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
-            "label.lines": 0.988,
+            "label.lines": 0.994,
             "label.align": 1,
             "label.anchor": 1,
             "label.outline": 1,
@@ -7459,17 +7459,17 @@
             "label.style": 1,
             "label.color": 1,
             "label.rotation": 1,
-            "label.offset": 0.982,
+            "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
             "label.lines": 1,
-            "label.anchor": 0.976,
+            "label.anchor": 1,
             "label.outline": 1,
             "label.background": 1,
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.994,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -7530,17 +7530,17 @@
             "label.style": 1,
             "label.color": 1,
             "label.rotation": 1,
-            "label.offset": 0.982,
+            "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
             "label.lines": 1,
-            "label.anchor": 0.976,
+            "label.anchor": 1,
             "label.outline": 1,
             "label.background": 1,
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.994,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -11204,7 +11204,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -11270,7 +11270,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -17312,7 +17312,7 @@
             "edge.arrowFill": 1,
             "edge.arrowColor": 1,
             "edge.arrowLength": 1,
-            "edge.arrowWidth": 0.99,
+            "edge.arrowWidth": 1,
             "edge.arrowToSpacing": 1,
             "edge.label": 1,
             "group.present": 1,
@@ -17388,7 +17388,7 @@
             "edge.arrowFill": 1,
             "edge.arrowColor": 1,
             "edge.arrowLength": 1,
-            "edge.arrowWidth": 0.99,
+            "edge.arrowWidth": 1,
             "edge.arrowToSpacing": 1,
             "edge.label": 1,
             "group.present": 1,
@@ -17442,7 +17442,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.991,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -17464,12 +17464,12 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "raster.arrowhead": 0.86,
-            "raster.canvas": 0.97,
-            "raster.edge": 0.91,
-            "raster.label": 0.9,
-            "raster.nodeBody": 0.93,
-            "raster.nodeOutline": 0.89,
+            "raster.arrowhead": 0.91,
+            "raster.canvas": 0.98,
+            "raster.edge": 0.96,
+            "raster.label": 0.93,
+            "raster.nodeBody": 0.96,
+            "raster.nodeOutline": 0.95,
             "edge.wiggle": 1
         },
         "dot-synth-nodes@matched": {
@@ -17506,7 +17506,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.982,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -25288,7 +25288,7 @@
             "label.color": 1,
             "label.rotation": 1,
             "label.opacity": 1,
-            "label.family": 0.933,
+            "label.family": 1,
             "label.lines": 1,
             "label.align": 0,
             "label.alongLine": 0.933,
@@ -25350,7 +25350,7 @@
             "label.color": 1,
             "label.rotation": 1,
             "label.opacity": 1,
-            "label.family": 0.933,
+            "label.family": 1,
             "label.lines": 1,
             "label.align": 0,
             "label.alongLine": 0.933,
@@ -26120,7 +26120,7 @@
             "group.present": 1,
             "group.extra": 1,
             "group.box": 1,
-            "group.fill": 0.9,
+            "group.fill": 1,
             "group.fillOpacity": 1,
             "group.stroke": 1,
             "group.strokeWidth": 1,
@@ -26296,7 +26296,7 @@
             "group.present": 1,
             "group.extra": 1,
             "group.box": 1,
-            "group.fill": 0.9,
+            "group.fill": 1,
             "group.fillOpacity": 1,
             "group.stroke": 1,
             "group.strokeWidth": 1,
@@ -26400,7 +26400,7 @@
             "label.rotation": 1,
             "label.offset": 0.974,
             "label.opacity": 1,
-            "label.family": 0.947,
+            "label.family": 1,
             "label.lines": 1,
             "label.align": 0.5,
             "label.anchor": 0.974,
@@ -26441,7 +26441,7 @@
             "label.rotation": 1,
             "label.offset": 0.974,
             "label.opacity": 1,
-            "label.family": 0.947,
+            "label.family": 1,
             "label.lines": 1,
             "label.align": 0.5,
             "label.anchor": 0.974,
@@ -26889,7 +26889,7 @@
             "node.fill": 1,
             "node.fillOpacity": 1,
             "node.gradient": 1,
-            "node.stroke": 0.926,
+            "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
             "label.present": 1,
@@ -26915,7 +26915,7 @@
             "node.fill": 1,
             "node.fillOpacity": 1,
             "node.gradient": 1,
-            "node.stroke": 0.926,
+            "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
             "label.present": 1,
@@ -27195,14 +27195,15 @@
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
             "label.present": 1,
-            "stray.present": 0,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.99,
             "raster.nodeOutline": 0.94,
-            "raster.canvas": 0.99
+            "raster.canvas": 0.99,
+            "stray.extra": 1
         },
         "gml-specimen-node-shapes-p3@matched": {
             "node.present": 1,
@@ -27220,11 +27221,12 @@
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
             "label.present": 1,
-            "stray.present": 0,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
-            "background": 1
+            "background": 1,
+            "stray.extra": 1
         },
         "gml-specimen-node-shapes-p5": {
             "node.present": 1,
@@ -27356,8 +27358,8 @@
             "node.height": 1,
             "node.sizeToSpacing": 1,
             "node.sizeToExtent": 1,
-            "node.shape": 0.971,
-            "node.fill": 0.971,
+            "node.shape": 1,
+            "node.fill": 1,
             "node.fillOpacity": 1,
             "node.gradient": 1,
             "node.stroke": 1,
@@ -27385,7 +27387,7 @@
             "background": 1,
             "raster.canvas": 0.99,
             "raster.label": 0.95,
-            "raster.nodeBody": 0.94,
+            "raster.nodeBody": 0.95,
             "raster.nodeOutline": 0.98
         },
         "gml-specimen-node-shapes-p7@matched": {
@@ -27396,8 +27398,8 @@
             "node.height": 1,
             "node.sizeToSpacing": 1,
             "node.sizeToExtent": 1,
-            "node.shape": 0.971,
-            "node.fill": 0.971,
+            "node.shape": 1,
+            "node.fill": 1,
             "node.fillOpacity": 1,
             "node.gradient": 1,
             "node.stroke": 1,
@@ -27474,7 +27476,7 @@
             "node.fill": 1,
             "node.fillOpacity": 1,
             "node.gradient": 1,
-            "node.stroke": 0.889,
+            "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
             "label.present": 1,
@@ -27483,7 +27485,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.91,
+            "raster.nodeOutline": 0.94,
             "raster.canvas": 0.99
         },
         "gml-specimen-node-sizes-opacity-p2@matched": {
@@ -27498,7 +27500,7 @@
             "node.fill": 1,
             "node.fillOpacity": 1,
             "node.gradient": 1,
-            "node.stroke": 0.889,
+            "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
             "label.present": 1,
@@ -27716,7 +27718,7 @@
             "label.rotation": 1,
             "label.offset": 0.988,
             "label.opacity": 1,
-            "label.family": 0.567,
+            "label.family": 1,
             "label.lines": 1,
             "label.anchor": 1,
             "label.alongLine": 0.875,
@@ -27735,7 +27737,7 @@
             "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
-            "edge.arrow": 0.996,
+            "edge.arrow": 1,
             "edge.arrowShape": 1,
             "edge.arrowParts": 1,
             "edge.arrowPlace": 1,
@@ -27748,7 +27750,7 @@
             "group.present": 1,
             "group.extra": 1,
             "group.box": 0.5,
-            "group.fill": 0.5,
+            "group.fill": 1,
             "group.fillOpacity": 1,
             "group.stroke": 1,
             "group.strokeWidth": 1,
@@ -27760,7 +27762,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.95,
-            "raster.nodeOutline": 0.92,
+            "raster.nodeOutline": 0.93,
             "raster.edge": 0.92,
             "raster.arrowhead": 0.92,
             "raster.label": 0.87,
@@ -27792,7 +27794,7 @@
             "label.rotation": 1,
             "label.offset": 0.988,
             "label.opacity": 1,
-            "label.family": 0.567,
+            "label.family": 1,
             "label.lines": 1,
             "label.anchor": 1,
             "label.alongLine": 0.875,
@@ -27811,7 +27813,7 @@
             "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
-            "edge.arrow": 0.996,
+            "edge.arrow": 1,
             "edge.arrowShape": 1,
             "edge.arrowParts": 1,
             "edge.arrowPlace": 1,
@@ -27824,7 +27826,7 @@
             "group.present": 1,
             "group.extra": 1,
             "group.box": 0.5,
-            "group.fill": 0.5,
+            "group.fill": 1,
             "group.fillOpacity": 1,
             "group.stroke": 1,
             "group.strokeWidth": 1,
@@ -29152,7 +29154,7 @@
             "label.rotation": 1,
             "label.offset": 0.985,
             "label.opacity": 1,
-            "label.family": 0.882,
+            "label.family": 1,
             "label.lines": 1,
             "label.anchor": 0.985,
             "label.outline": 1,
@@ -29225,7 +29227,7 @@
             "label.rotation": 1,
             "label.offset": 0.985,
             "label.opacity": 1,
-            "label.family": 0.882,
+            "label.family": 1,
             "label.lines": 1,
             "label.anchor": 0.985,
             "label.outline": 1,
@@ -35215,7 +35217,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.992,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -35266,7 +35268,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.992,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -35605,7 +35607,7 @@
             "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
-            "label.lines": 0.995,
+            "label.lines": 1,
             "label.align": 1,
             "label.anchor": 1,
             "label.outline": 1,
@@ -35657,7 +35659,7 @@
             "label.offset": 1,
             "label.opacity": 1,
             "label.family": 1,
-            "label.lines": 0.995,
+            "label.lines": 1,
             "label.align": 1,
             "label.anchor": 1,
             "label.outline": 1,
@@ -38945,7 +38947,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -39011,7 +39013,7 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.993,
+            "edge.route": 1,
             "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
@@ -39320,7 +39322,7 @@
             "raster.nodeOutline": 0.95,
             "raster.edge": 0.89,
             "raster.arrowhead": 0.95,
-            "raster.label": 0.92,
+            "raster.label": 0.93,
             "raster.canvas": 0.99
         },
         "yed-graphml-specimen-edge-labels@matched": {
@@ -39766,7 +39768,7 @@
             "label.rotation": 1,
             "label.offset": 1,
             "label.opacity": 1,
-            "label.family": 0.953,
+            "label.family": 1,
             "label.lines": 1,
             "label.align": 1,
             "label.anchor": 1,
@@ -39883,7 +39885,7 @@
             "label.rotation": 1,
             "label.offset": 1,
             "label.opacity": 1,
-            "label.family": 0.953,
+            "label.family": 1,
             "label.lines": 1,
             "label.align": 1,
             "label.anchor": 1,
@@ -44376,7 +44378,8 @@
             "raster.label": 0.91,
             "raster.nodeBody": 0.99,
             "raster.nodeOutline": 0.97,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "label.size": 1
         },
         "json-sigma-lesmis@matched": {
             "node.present": 1,
@@ -44407,7 +44410,8 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "label.size": 1
         }
     },
     "specificationFloors": {
@@ -56179,40 +56183,6 @@
         }
     },
     "drops": {
-        "cx2-signor-aml": {
-            "edge.arrowShape": {
-                "floor": 0.997,
-                "to": 0.996,
-                "reason": "heads hidden in both drawings are no longer judged, so the recorded failures weigh more (#8191)",
-                "date": "2026-11-22"
-            },
-            "edge.arrowLength": {
-                "floor": 0.997,
-                "to": 0.996,
-                "reason": "heads hidden in both drawings are no longer judged, so the recorded failures weigh more (#8191)",
-                "date": "2026-11-22"
-            },
-            "edge.arrowToSpacing": {
-                "floor": 0.997,
-                "to": 0.996,
-                "reason": "heads hidden in both drawings are no longer judged, so the recorded failures weigh more (#8191)",
-                "date": "2026-11-22"
-            }
-        },
-        "cx2-signor-aml@matched": {
-            "edge.arrowShape": {
-                "floor": 0.997,
-                "to": 0.996,
-                "reason": "heads hidden in both drawings are no longer judged, so the recorded failures weigh more (#8191)",
-                "date": "2026-11-22"
-            },
-            "edge.arrowLength": {
-                "floor": 0.997,
-                "to": 0.996,
-                "reason": "heads hidden in both drawings are no longer judged, so the recorded failures weigh more (#8191)",
-                "date": "2026-11-22"
-            }
-        },
         "cx2-syn-mappings": {
             "stray.present": {
                 "floor": 0.5,
@@ -56226,14 +56196,6 @@
                 "floor": 0.5,
                 "to": 0,
                 "reason": "2026-11-15: comparator (#8191): the hollow circle head of 189->192, an edge Cytoscape desktop draws as its two heads only, was counted as a stray graphty drew; read as the edge's target head now, it leaves one stray, the yellow box already listed",
-                "date": "2026-11-16"
-            }
-        },
-        "dot-synth-nodes": {
-            "node.position": {
-                "floor": 1,
-                "to": 0.99,
-                "reason": "2026-11-15: oracle redrawn by Graphviz 16.1.0 in WebAssembly with each fontname sized as graphty-element sizes it (#8195): at that oracle two elements miss by under two render px -- s_proteinstab's place (1.6 px against a 1.5 px floor of the tolerance) and one softmaint route at matched places; left to judge under #8194",
                 "date": "2026-11-16"
             }
         },
@@ -56345,22 +56307,6 @@
                 "date": "2026-11-23"
             }
         },
-        "graphml-stm32-func": {
-            "edge.arrowFill": {
-                "floor": 1,
-                "to": 0.98,
-                "reason": "2026-11-22 (#8189): the comparator now reads graphml-stm32-func's framed edge n2 -> n1 (yEd's outline started at the source arrowhead's wing), so its heads are judged: yEd draws a framed edge with no fill color as its outline alone, its standard heads hollow, where graphty-element fills them (it has no hollow vee arrow)",
-                "date": "2026-11-23"
-            }
-        },
-        "graphml-stm32-func@matched": {
-            "edge.arrowFill": {
-                "floor": 1,
-                "to": 0.98,
-                "reason": "2026-11-22 (#8189): the comparator now reads graphml-stm32-func's framed edge n2 -> n1 (yEd's outline started at the source arrowhead's wing), so its heads are judged: yEd draws a framed edge with no fill color as its outline alone, its standard heads hollow, where graphty-element fills them (it has no hollow vee arrow)",
-                "date": "2026-11-23"
-            }
-        },
         "graphml-yfiles-html-ss13-tree": {
             "label.rotation": {
                 "floor": 1,
@@ -56443,146 +56389,6 @@
                 "to": 0.997,
                 "reason": "pajek-1crn v1 sits at the half-pixel cover boundary once graphty draws Pajek samples on Pajek's own 500 x 500 canvas: covered on the oracle's side, shown on graphty's, though neither drawing shows a pixel of it (#9149)",
                 "date": "2026-11-20"
-            }
-        },
-        "vis-network-specimen-arrows": {
-            "edge.extra": {
-                "floor": 1,
-                "to": 0.983,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "edge.arrow": {
-                "floor": 1,
-                "to": 0.988,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-arrows@matched": {
-            "edge.extra": {
-                "floor": 1,
-                "to": 0.983,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "edge.arrow": {
-                "floor": 1,
-                "to": 0.988,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-edge-labels": {
-            "edge.extra": {
-                "floor": 1,
-                "to": 0.98,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-edge-labels@matched": {
-            "edge.extra": {
-                "floor": 1,
-                "to": 0.98,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-edges-lines": {
-            "edge.extra": {
-                "floor": 1,
-                "to": 0.932,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-edges-lines@matched": {
-            "edge.extra": {
-                "floor": 1,
-                "to": 0.932,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-images-charts": {
-            "node.width": {
-                "floor": 1,
-                "to": 0.75,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "node.shape": {
-                "floor": 1,
-                "to": 0.806,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "label.present": {
-                "floor": 1,
-                "to": 0.806,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-images-charts@matched": {
-            "node.width": {
-                "floor": 1,
-                "to": 0.75,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "node.shape": {
-                "floor": 1,
-                "to": 0.806,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "label.present": {
-                "floor": 1,
-                "to": 0.806,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-node-shapes": {
-            "node.width": {
-                "floor": 1,
-                "to": 0.973,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "node.shape": {
-                "floor": 1,
-                "to": 0.973,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "label.present": {
-                "floor": 1,
-                "to": 0.973,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            }
-        },
-        "vis-network-specimen-node-shapes@matched": {
-            "node.width": {
-                "floor": 1,
-                "to": 0.973,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "node.shape": {
-                "floor": 1,
-                "to": 0.973,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
-            },
-            "label.present": {
-                "floor": 1,
-                "to": 0.973,
-                "reason": "vis-network specimen sheets judged through vis-network's drawn node boxes, added when the oracles were refreshed; comparator association or a graphty difference to decide per element (#9817)",
-                "date": "2026-11-23"
             }
         },
         "yed-live-graphml-specimen-labels-p5": {

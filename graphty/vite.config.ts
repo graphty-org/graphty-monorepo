@@ -7,6 +7,7 @@ import { defineConfig, loadEnv, type Plugin, UserConfig } from "vite";
 import { aliases, elementSourcePlugins } from "./vite.aliases";
 import { bootFilesPlugin } from "./vite.boot-files";
 import { buildStampPlugin } from "./vite.build-stamp";
+import { keepPageOnReconnect } from "./vite.keep-page";
 import { sampleDataPlugin } from "./vite.sample-data";
 import { workspaceSourcePlugin } from "./vite.workspace-source";
 
@@ -128,6 +129,8 @@ export default defineConfig(({ mode }) => {
         ...elementSourcePlugins,
         unversionedDepsNotImmutable(),
         http1DevServer(),
+        // No reload when the reader returns to the tab and nothing changed (dev server only).
+        keepPageOnReconnect(),
         // The workspace packages from source, so rebuilding one cannot break a running dev server.
         workspaceSourcePlugin(),
         // The commit and release tag in a <meta name="graphty-build">, read by Help > About.
@@ -232,13 +235,15 @@ export default defineConfig(({ mode }) => {
                             // that tree-shaking drops, and one such group put graph-io's importers
                             // back in the first load. `entriesAware` keeps the bundler's own split
                             // by which entries use a module, and the threshold (source bytes) merges
-                            // the small pieces. Above about 300 KB it merges a lazy-only piece into
+                            // the small pieces. At 200 KB, graphty-element's on-demand figure export
+                            // and model preview split the start page into two more pieces (#10135).
+                            // Above about 300 KB it merges a lazy-only piece into
                             // the start page (+450 KiB gzip); check-size.mjs's budgets catch that.
                             {
                                 name: "start",
                                 tags: ["$initial"],
                                 entriesAware: true,
-                                entriesAwareMergeThreshold: 200_000,
+                                entriesAwareMergeThreshold: 250_000,
                             },
                         ],
                     },

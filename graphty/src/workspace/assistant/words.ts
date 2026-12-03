@@ -135,6 +135,7 @@ export const WORDS = {
     "assistant.provider.delete-all-confirm": "Delete all chats?",
     "assistant.provider.delete-all-yes": "Delete all",
     "assistant.provider.delete-all-no": "Keep them",
+    "assistant.provider.more": "More for this provider",
 } as const;
 
 /**

@@ -321,6 +321,28 @@ describe("the layout filling the row table on a shared device", () => {
         assert.isAtLeast(box[5], 300);
     });
 
+    // The layout reloads before the table grows to the added row: the ring then waited for a later edge edit, and every
+    // landing in between went up by upload.
+    it("keeps copying landings after a node with no edges is added mid-run", async () => {
+        const graph = await running("batched");
+        const table = graph.getRowTable();
+        assert.isNotNull(table);
+        await copied(graph);
+        await graph.addNodes([{ id: "late" }]);
+        // the load's first landing goes up by upload (the ring is attached a batch after a load), and the added row,
+        // told to the ring as the layout places it, is sent again over the landings of the batches then in flight
+        await toldRowsLanded(graph);
+        const { copies } = table;
+        const uploads = table.positionUploads;
+        await landed(graph);
+        await landed(graph);
+        await landed(graph);
+
+        assert.isAtLeast(table.copies - copies, 2, `uploads ${String(table.positionUploads - uploads)}`);
+        assert.strictEqual(table.positionUploads - uploads, 0);
+        assert.isBelow((await textureDiff(graph)).worst, 1e-5);
+    });
+
     it("shows the rows added while it runs once the layout places them", async () => {
         const graph = await running("batched");
         const table = graph.getRowTable();
@@ -363,6 +385,38 @@ describe("the layout filling the row table on a shared device", () => {
         assert.isAbove(table.positionUploads - uploads, 0);
     });
 
+    // Hiding every node told the ring one row at a time: a queue write per ring slot per row, twice (issue #10323). The
+    // rows go in runs of consecutive rows, and the landings after still draw them hidden.
+    it("tells the ring a hidden layer in a few runs of rows, and keeps it hidden over the landings", async () => {
+        const nodes = 1100;
+        const graph = await running("batched", undefined, "webgpu", nodes);
+        const table = graph.getRowTable();
+        assert.isNotNull(table);
+        await copied(graph);
+        await toldRowsLanded(graph);
+        const told = table.rowsTold;
+        const runs = table.mirrorRuns;
+        await graph.getSession().styles.add({
+            name: "hidden",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.visible": false },
+        });
+        while (table.rowsTold - told < nodes) {
+            await nextFrame();
+        }
+        await landed(graph);
+        await landed(graph);
+
+        // a few runs a paint batch, never one a row
+        assert.isAtLeast(table.rowsTold - told, nodes);
+        assert.isAtMost(table.mirrorRuns - runs, 64);
+        const diff = await textureDiff(graph);
+        assert.isBelow(diff.wWorst, 1e-6, "every row is drawn hidden");
+        const shown = Array.from({ length: nodes }, (_, row) => table.rowPosition[4 * row + 3]).filter((w) => w !== 0);
+        assert.strictEqual(shown.length, 0, "no row keeps a w");
+    });
+
     it("rests with the texture equal to what the upload path sends", async () => {
         const graph = await running("batched", 150);
         const table = graph.getRowTable();
@@ -381,6 +435,26 @@ describe("the layout filling the row table on a shared device", () => {
         assert.isBelow(diff.worst, 1e-6);
         assert.isBelow(diff.wWorst, 1e-6);
     });
+
+    // The ring must hold every batch in flight plus the landed one: a ring of four at four in flight handed the batch
+    // submitted after a landing the slot that landing's publish then copied, so the texture showed a batch not landed.
+    for (const maxInFlight of [2, 4]) {
+        it(`holds the landed batch in the texture with ${String(maxInFlight)} batches in flight`, async () => {
+            const graph = await running("batched");
+            await graph.setLayout("forceatlas2", {
+                maxIter: 1_000_000_000,
+                maxInFlight,
+                iterationsPerStep: 256,
+                settleThreshold: 1e-12,
+            });
+            await landed(graph);
+            await copied(graph);
+            for (let i = 0; i < 20; i++) {
+                await landed(graph);
+            }
+            assert.isBelow((await textureDiff(graph)).worst, 1e-5, "the row texture holds the landed batch");
+        });
+    }
 
     it("draws its first landings at the size the layout measures", async () => {
         adapterSays("test-hardware");

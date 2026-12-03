@@ -119,17 +119,21 @@ A regression from any member reverts the whole group, which is why the size is c
 | ------ | ------ | ------------- |
 | docs   | 10     | no cap        |
 | tests  | 8      | 12            |
-| source | 5      | 8             |
+| source | 2      | 3             |
 
-Points: `effort:low` 1, `medium` 2, `high` 3, unlabelled 2. A triage lead counts as one issue with its full points. A
+Points: `effort:low` 1, `medium` 2, `high` 3, unlabeled 2. A triage lead counts as one issue with its full points. A
 T1 fold counts 0 points but still counts as an issue. The caps come from a measurement of 1,140 agent pull requests
 (2026-11-02 to 11-16): the share whose first CI run failed on its own change was 3.6% for docs, 4.9% for tests and 15.9%
 for source. With p that rate, issues merged per CI run peak near n = -1/ln(1-p): about 6 for source (5 to 7 across
 its confidence interval; 5 gets 99% of the best), and 20 or more for docs and tests, where review and one subagent's
 context bind before CI does, so their caps are a judgment (10 and 8). Grouped pull requests failed less than the model
 predicts (19% at two issues against 25% predicted), and none of the 6 reverts in that window closed more than one
-issue. Eight points keeps the source point cap in proportion to five issues; points were not measured. The caps move
-on the per-class guardrails (section 9).
+issue. Eight points kept the source point cap in proportion to five issues; points were not measured. The caps move
+on the per-class guardrails (section 9). The source cap was lowered from 5 issues and 8 points to 3 and 4 on
+2026-11-29, after grouped source pull requests breached three guardrails (15% closed unmerged, 59% with commits after
+opening, 13 h to merge at p75; #10646), and to 2 and 3 on 2026-11-30 when they still did (16%, 57%, 13 h; #10795): the
+three grouped source pull requests opened since the first change were too few to judge, and two of their three
+measures were still over (one in three took commits after opening, 14 h to merge at p75).
 Never wait to fill a group: the median time from opening
 to master is 26 minutes.
 
@@ -309,7 +313,7 @@ ones it can: a `taken` marker starts a proposed group, `ready` readies it, `open
 request closes or dissolves it, a `released` member leaves, every member's newest marker being another branch's
 `ready` or `opened` folds a started or ready group into that branch's group (combining, above), a closed issue leaves a proposed group, an X9 commit that
 landed ends its wait, and an idle red or long-held pull request expires its follow-up waits. A proposed member's markers
-count only while it is labelled `in-progress`, so an old job's markers are history. In a proposed group only the members
+count only while it is labeled `in-progress`, so an old job's markers are history. In a proposed group only the members
 whose own marker names the job's branch move (a `taken` marker is written on every issue of its job); the others stay
 proposed, so a join by one member never drags the rest of its group along. A group over the cap (a ready branch's class
 is also read from its diff, so a group declared docs that changed source is held to the source cap), an issue in two
@@ -341,7 +345,7 @@ then the collision check of the issue-round skill keeps lane branches apart.
 
 ## 6. Bounded growth
 
-- **Size:** the class caps of section 1 (source 5 issues and 8 points); trackers never count. A combined branch
+- **Size:** the class caps of section 1 (source 2 issues and 3 points); trackers never count. A combined branch
   stays within its family's class cap.
 - **Joins:** a ready branch takes at most 2 joins over its life.
 - **Follow-ups:** a frozen group has at most one follow-up group, which itself grows only to the cap; it gets its
@@ -417,13 +421,19 @@ after 00:00 Pacific appends `metrics --append` to `tmp/issue-round/grouping-metr
 | Commit after opening, grouped           | 30% or less (baseline 38%)                          |
 | 75th percentile hours to merge, grouped | 4 or less (baseline 3.2)                            |
 | Members released as `not part of`       | 15% or less of members                              |
-| Waits older than 24 hours (X9 excluded) | 0                                                   |
+| Grouping waits older than 24 hours      | 0                                                   |
 
 The first three apply per class (`metrics` groups each pull request by its ledger group's class; one outside the ledger
-counts as source), each once that class has 10 grouped pull requests in the window; below that the class is "not yet
-measured". `metrics` lists any breach, named with its class.
+counts as source), each once that class has 10 grouped pull requests in the window opened since its cap last changed
+(`CAP_SINCE` in `tools/issue-groups.mjs`), so a lowered cap is judged on its own pull requests and the old cap's week
+cannot breach again; below that the class is "not yet measured". A grouping wait is one grouping made (T1 to T5 or X8:
+an issue waiting for a group's branch or pull request); an X6 wait is a dependency the issue has grouped or not (the
+owner, another branch, a measurement), counted beside it and never a breach (on 2026-11-30 all 96 waits over 24 hours
+were X6). `metrics` lists any breach, named with its class.
 **One breach:** issue-round files a `priority:high` issue naming it; its fix lowers that class's cap by about a quarter
-(source 5 issues and 8 points to 4 and 6). **Two breaches in a week:** that issue becomes `priority:critical` and the
-rounds group that class only by T1 folds until it closes. Reverts caused by a member's fix and members reopened within 7
+(source 2 issues and 3 points to 2 and 2) and sets that class's `CAP_SINCE`. **Two breaches in a week:** that issue
+becomes `priority:critical` and the round runs `node tools/issue-groups.mjs folds-only <class> --issue <n>`: until it
+closes, `jobs` splits that class's groups into a lead with its T1 folds and single issues, and `check --fix` ends it
+once the issue closes. Reverts caused by a member's fix and members reopened within 7
 days are counted by hand at the day-7 and day-14 reviews, which compare against the baseline; changing a threshold is
 decided and recorded in the day-14 issue.

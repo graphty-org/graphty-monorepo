@@ -10,13 +10,17 @@
 import "@graphty/graphty-element";
 
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 
+import { dropOnFileRow } from "../../../test/file-row";
 import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { MAP_DEPTH_INDEPENDENT_SIZE } from "../../settings/preferences";
 import { datasetBase } from "../../start/open";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+
+/** An image on disk, dropped in as a reader's file. */
+const FAVICON = `${server.config.root}/public/favicon.svg`;
 
 /** Three airports with a place each, and one node with none. */
 const NODES = [
@@ -90,7 +94,7 @@ const CITIES = [
  * @returns queries inside it.
  */
 async function openDataPlace(): Promise<Within> {
-    await userEvent.click(screen.getByRole("button", { name: "Data" }));
+    await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
     return within(await screen.findByRole("region", { name: "Data place" }));
 }
 
@@ -109,7 +113,7 @@ async function pickField(place: Within, row: string, column: string): Promise<vo
         assert.isNotNull(found);
         return found;
     });
-    await userEvent.click(await within(list).findByRole("option", { name: column }));
+    await userEvent.click(page.elementLocator(list).getByRole("option", { name: column, exact: true }));
 }
 
 /**
@@ -129,10 +133,80 @@ function at(element: Element, id: string): { x: number; y: number } {
  * @returns the popover.
  */
 async function openMapForm(): Promise<HTMLElement> {
-    await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+    await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
     const popover = await screen.findByRole("dialog", { name: "Layout" });
-    await userEvent.click(within(popover).getByRole("option", { name: /^Map/ }));
+    await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Map/ }));
     return popover;
+}
+
+/**
+ * Shows a Map form setting kept behind the form's "..." (input rules: six lines, the rest beside):
+ * opens the group that holds it, the only one at once or by its menu entry.
+ * @param label - the setting's label.
+ */
+async function showMore(label: string): Promise<void> {
+    const panel = screen.getByRole("dialog", { name: "Map" });
+    // A drop-down, or grouped buttons for a short list of choices.
+    const shown = (): boolean =>
+        screen.queryByRole("combobox", { name: label }) !== null ||
+        screen.queryByRole("radiogroup", { name: label }) !== null;
+    const more = page.elementLocator(panel).getByRole("button", { name: "More settings", exact: true });
+    await userEvent.click(more);
+    const groups = await waitFor(() => {
+        const items = screen.queryAllByRole("menuitem").map((item) => item.textContent);
+        assert.isTrue(items.length > 0 || shown(), "a menu of groups, or the one group");
+        return items;
+    });
+    for (const name of groups) {
+        if (shown()) {
+            return;
+        }
+        if (screen.queryByRole("menuitem", { name }) === null) {
+            await userEvent.click(more);
+        }
+        await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
+        await screen.findByRole("dialog", { name });
+    }
+    assert.isTrue(shown(), `${label} is behind the Map form's "..."`);
+}
+
+/**
+ * Clicks one of a setting's grouped buttons.
+ * @param label - the setting's label.
+ * @param choice - the button's words.
+ */
+async function pickButton(label: string, choice: string): Promise<void> {
+    await userEvent.click(
+        page.getByRole("radiogroup", { name: label, exact: true }).getByText(choice, { exact: true }),
+    );
+}
+
+/**
+ * The words of a setting's chosen grouped button.
+ * @param label - the setting's label.
+ * @returns the chosen button's words.
+ */
+function pickedButton(label: string): string | undefined {
+    const group = screen.getByRole("radiogroup", { name: label });
+    return (
+        within(group)
+            .getAllByRole<HTMLInputElement>("radio")
+            .find((radio) => radio.checked)?.labels?.[0]?.textContent ?? undefined
+    );
+}
+
+/**
+ * Presses Escape until the Layout popover is closed: each press closes the topmost open pop-over.
+ */
+async function escapeAll(): Promise<void> {
+    const open = (): number => screen.queryAllByRole("dialog").length;
+    while (screen.queryByRole("dialog", { name: "Layout" }) !== null) {
+        const before = open();
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isBelow(open(), before);
+        });
+    }
 }
 
 /**
@@ -145,7 +219,7 @@ async function openMapForm(): Promise<HTMLElement> {
  * @param option - the entry's name.
  */
 async function pickByKeys(scope: HTMLElement, label: string, option: string): Promise<void> {
-    await userEvent.click(within(scope).getByRole("combobox", { name: label }));
+    await userEvent.click(page.elementLocator(scope).getByRole("combobox", { name: label, exact: true }));
     const target = await within(scope).findByRole("option", { name: option });
     const highlighted = (): boolean => target.hasAttribute("data-combobox-selected");
     for (const _ of within(scope).getAllByRole("option")) {
@@ -166,9 +240,9 @@ async function pickByKeys(scope: HTMLElement, label: string, option: string): Pr
  */
 async function switchView(mode: "2D" | "3D"): Promise<void> {
     const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
-    await userEvent.click(within(toolbar).getByRole("button", { name: /^Mode, / }));
-    const menu = await screen.findByRole("menu", { name: /^Mode/ });
-    await userEvent.click(within(menu).getByRole("menuitemradio", { name: new RegExp(`^${mode}`) }));
+    await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, / }));
+    const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+    await userEvent.click(page.elementLocator(picker).getByText(mode, { exact: true }));
 }
 
 /**
@@ -177,7 +251,12 @@ async function switchView(mode: "2D" | "3D"): Promise<void> {
  * @param shape - the shape.
  */
 async function pickShape(popover: HTMLElement, shape: "2D" | "3D"): Promise<void> {
-    await userEvent.click(within(within(popover).getByRole("radiogroup", { name: "Shape" })).getByText(shape));
+    await userEvent.click(
+        page
+            .elementLocator(popover)
+            .getByRole("radiogroup", { name: "Shape", exact: true })
+            .getByText(shape, { exact: true }),
+    );
 }
 
 /**
@@ -189,7 +268,7 @@ async function layOutOnMap(element: Element, shape?: "2D"): Promise<void> {
     if (shape !== undefined) {
         await pickShape(popover, shape);
     }
-    await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+    await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
     await waitFor(() => {
         assert.strictEqual(element.session.layout.id, "location-map");
     });
@@ -209,7 +288,7 @@ describe("the location map", () => {
         const popover = await openMapForm();
         const location = within(popover).getByRole("button", { name: "Location" });
         assert.strictEqual(location.textContent, "where", "the column the element found");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
 
         await waitFor(() => {
             assert.strictEqual(element.session.layout.id, "location-map");
@@ -254,7 +333,7 @@ describe("the location map", () => {
         const element = await openAirports();
         const popover = await openMapForm();
         await pickShape(popover, "2D");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.mapFrame?.mapDimension, "2d");
             assert.strictEqual(element.mapFrame?.dimensions, 3, "in the 3D view");
@@ -270,7 +349,7 @@ describe("the location map", () => {
 
     it("chooses the map in the Map form, swapping it at once under nodes that stay where they are", async () => {
         const element = await openAirports(true);
-        await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         await screen.findByRole("combobox", { name: "Lighting" });
         assert.isNull(screen.queryByRole("combobox", { name: "Map" }), "Graph settings has no map");
 
@@ -295,9 +374,12 @@ describe("the location map", () => {
         await waitFor(() => {
             assert.strictEqual(map.value, "Tiles");
         });
-        await userEvent.fill(within(popover).getByRole("textbox", { name: "Credit" }), "Test tiles");
         await userEvent.fill(
-            within(popover).getByRole("textbox", { name: "Address" }),
+            page.elementLocator(popover).getByRole("textbox", { name: "Credit", exact: true }),
+            "Test tiles",
+        );
+        await userEvent.fill(
+            page.elementLocator(popover).getByRole("textbox", { name: "Address", exact: true }),
             "http://127.0.0.1:9/{z}/{x}/{y}.png",
         );
         await userEvent.keyboard("{Enter}");
@@ -324,25 +406,23 @@ describe("the location map", () => {
         const element = await openAirports();
         let popover = await openMapForm();
         await pickByKeys(popover, "Map", "Natural Earth gray");
-        await pickByKeys(popover, "Same place", "Stack");
+        await showMore("Same place");
+        await pickButton("Same place", "Stack");
         const field = (scope: HTMLElement, label: string): string =>
             within(scope).getByRole<HTMLInputElement>("combobox", { name: label }).value;
         await waitFor(() => {
             assert.strictEqual(field(popover, "Map"), "Natural Earth gray");
-            assert.strictEqual(field(popover, "Same place"), "Stack");
+            assert.strictEqual(pickedButton("Same place"), "Stack");
         });
 
-        // Esc steps back to the list, and again closes the popover.
-        await userEvent.keyboard("{Escape}");
-        await userEvent.keyboard("{Escape}");
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Layout" }));
-        });
+        // Each Esc closes the topmost pop-over: the settings group, the form, then the list.
+        await escapeAll();
         assert.notStrictEqual(element.session.layout.id, "location-map", "nothing was applied");
 
         popover = await openMapForm();
         assert.strictEqual(field(popover, "Map"), "Natural Earth gray");
-        assert.strictEqual(field(popover, "Same place"), "Stack");
+        await showMore("Same place");
+        assert.strictEqual(pickedButton("Same place"), "Stack");
     });
 
     it("draws an image chosen from this computer as the map, kept in the project as its contents", async () => {
@@ -352,11 +432,23 @@ describe("the location map", () => {
         await pickByKeys(popover, "Map", "Image");
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"><rect width="2" height="1"/></svg>';
         await commands.chooseNextFile("world.svg", "image/svg+xml", svg);
-        await userEvent.click(within(popover).getByRole("button", { name: "Upload image" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Upload image", exact: true }));
         await waitFor(() => {
             assert.deepStrictEqual(element.session.layout.options.map, {
                 image: `data:image/svg+xml;base64,${btoa(svg)}`,
             });
+        });
+    });
+
+    it("an image dropped on the Address row draws as the map, and the row says it takes a drop", async () => {
+        const element = await openAirports();
+        await layOutOnMap(element, "2D");
+        const popover = await openMapForm();
+        await pickByKeys(popover, "Map", "Image");
+        const address = within(popover).getByRole<HTMLInputElement>("textbox", { name: "Address" });
+        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as map");
+        await waitFor(() => {
+            assert.match(JSON.stringify(element.session.layout.options.map), /^\{"image":"data:image\/svg/);
         });
     });
 
@@ -365,7 +457,7 @@ describe("the location map", () => {
             { id: "a", label: "A" },
             { id: "b", label: "B" },
         ]);
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         const map = within(popover).getByRole("option", { name: /^Map/ });
         await waitFor(() => {
@@ -380,20 +472,21 @@ describe("the location map", () => {
         assert.strictEqual(element.session.layout.id, "force", "the layout it had stays");
     });
 
-    it("tags Map Recommended for nodes with locations", async () => {
+    it("marks Map Recommended, with a glyph, for nodes with locations", async () => {
         await openAirports();
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         await waitFor(() => {
             const map = within(popover).getByRole("option", { name: /^Map/ });
-            assert.include(map.textContent, "Recommended");
+            within(map).getByRole("img", { name: "Recommended" });
+            assert.notInclude(map.textContent, "Recommended", "a glyph, never a text pill");
         });
     });
 
     it("applied with its defaults, places every node by its coordinates on a map drawn under them", async () => {
         const element = await openAirports(false, CITIES);
         const popover = await openMapForm();
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.basemapStatus.state, "ready", "a map is drawn");
         });
@@ -428,8 +521,8 @@ describe("the location map", () => {
             assert.isNull(place.queryByRole("combobox", { name: "Node longitude column" }));
         });
         await userEvent.click(place.getByRole("button", { name: "Add to node attributes" }));
-        await userEvent.hover(await screen.findByRole("menuitem", { name: "Coordinates" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "home" }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Coordinates", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "home", exact: true }));
         await waitFor(() => {
             assert.deepInclude(element.session.layout.locationColumns(), {
                 from: "designated",
@@ -448,7 +541,7 @@ describe("the location map", () => {
 
         const popover = await openMapForm();
         assert.strictEqual(within(popover).getByRole("button", { name: "Location" }).textContent, "home");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.deepInclude(element.mapFrame?.location, { kind: "location", column: "home" });
         });
@@ -489,7 +582,7 @@ describe("the location map", () => {
             within(popover).getByRole("button", { name: "Location" }).textContent,
             "latitude, longitude",
         );
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.deepInclude(element.mapFrame?.location, {
                 kind: "columns",
@@ -510,7 +603,7 @@ describe("the location map", () => {
         const popover = await openMapForm();
         const location = within(popover).getByRole("button", { name: "Location" });
         assert.strictEqual(location.textContent, "lat, lng");
-        await userEvent.click(location);
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Location", exact: true }));
         await screen.findByRole("region", { name: "Data place" });
     });
 
@@ -533,8 +626,9 @@ describe("the location map", () => {
         assert.isTrue(element.nodeScreenPosition("nowhere")?.visible, "in the tray, drawn");
 
         const popover = await openMapForm();
-        await pickByKeys(popover, "Unplaced", "Hide");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await showMore("Unplaced");
+        await pickButton("Unplaced", "Hide");
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.layout.options.unplaced, "hide");
         });
@@ -558,7 +652,7 @@ describe("the location map", () => {
             }
         });
         await layOutOnMap(element);
-        const select = await screen.findByRole("button", { name: "Select" });
+        const select = page.getByRole("button", { name: "Select", exact: true });
         await userEvent.click(select);
         await waitFor(() => {
             assert.deepStrictEqual(element.session.selection.nodes.map(String), ["nowhere"]);
@@ -566,9 +660,9 @@ describe("the location map", () => {
         const shown = posted;
 
         const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
-        await userEvent.click(within(toolbar).getByRole("button", { name: "Mode, 3D" }));
-        const menu = await screen.findByRole("menu", { name: /^Mode/ });
-        await userEvent.click(within(menu).getByRole("menuitemradio", { name: /^2D/ }));
+        await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 3D", exact: true }));
+        const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+        await userEvent.click(page.elementLocator(picker).getByText("2D", { exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.layout.dimension, "2d");
             assert.strictEqual(element.mapFrame?.dimensions, 2);
@@ -602,19 +696,21 @@ describe("the location map", () => {
         const flat = await openAirports();
         const popover = await openMapForm();
         await pickShape(popover, "2D");
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.notStrictEqual(flat.basemapStatus.state, "off", "the map is drawn");
         });
         assert.notExists(flat.session.layout.options.map, "no map was chosen for the reader");
     });
 
-    it("draws the map's advanced settings in the Map form, with no button to reach them", async () => {
+    it('draws the map\'s advanced settings beside the Map form, from its "..."', async () => {
         await openAirports();
         const popover = await openMapForm();
-        assert.isNotNull(await within(popover).findByRole("combobox", { name: "Format" }));
-        assert.isNotNull(within(popover).queryByRole("combobox", { name: "Fit" }));
+        // Input rules: the form keeps six lines; the rest open beside it, never as a button in it.
+        assert.isNull(within(popover).queryByRole("combobox", { name: "Format" }));
         assert.isNull(within(popover).queryByRole("button", { name: /^Advanced/ }));
+        await showMore("Format");
+        await showMore("Fit");
     });
 
     it("has one 3D | 2D control, with no Map type and no Projection", async () => {
@@ -641,7 +737,7 @@ describe("Settings' map layout node size rule", () => {
      */
     async function applyMap(element: Element): Promise<void> {
         const popover = await openMapForm();
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.layout.id, "location-map");
         });
@@ -695,10 +791,10 @@ describe("Settings' map layout node size rule", () => {
         await waitFor(() => {
             assert.strictEqual(element.layoutBehavior?.node?.sizeSpace, "screen");
         });
-        await userEvent.click(screen.getByRole("button", { name: "Layout" }));
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
-        await userEvent.click(within(popover).getByRole("option", { name: /^Circle(?!s)/ }));
-        await userEvent.click(within(popover).getByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Circle(?!s)/ }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.notStrictEqual(element.session.layout.id, "location-map");
             assert.notStrictEqual(element.layoutBehavior?.node?.sizeSpace, "screen");

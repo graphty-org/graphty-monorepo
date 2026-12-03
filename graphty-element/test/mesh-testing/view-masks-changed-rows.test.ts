@@ -1,10 +1,17 @@
 /**
- * A step of the time window reaching the renderer by its changed rows: a real session moves the
- * masks, a real UpdateManager follows them, and stand-ins for `Node` and `Edge` count what the pass
- * asks of them. The real objects are drawn in test/browser/time-changed-rows.test.ts.
+ * A time window's slide reaching the renderer by its changed rows: a real session moves the
+ * in-window masks, a real UpdateManager follows them, and stand-ins for `Node` and `Edge` count
+ * what the pass asks of them.
+ *
+ * Why stand-ins here (issue #264): the element binds the drawn masks, which a slide never moves (what
+ * lies outside a window is hidden by style), so no element reaches the renderer's branch for a
+ * slide's rows -- issue #10578. Until that is settled these cases pin the branch as it stands. The
+ * row pass that an element does reach (an undo of a filter step), and its support-point walks,
+ * selection and showContext cases, are drawn on a real element in
+ * test/browser/view-masks-changed-rows.test.ts.
  */
 import type { Scene as BabylonScene } from "@babylonjs/core";
-import { assert, describe, it, vi } from "vitest";
+import { assert, describe, it } from "vitest";
 
 import { createGraphSession } from "../../session";
 import type { DataManager } from "../../src/managers/DataManager";
@@ -14,8 +21,8 @@ import type { StatsManager } from "../../src/managers/StatsManager";
 import { UpdateManager, type ViewMasks } from "../../src/managers/UpdateManager";
 import { batchUploadFrames } from "../../src/meshes/FrameRoster";
 import type { NodeRenderState } from "../../src/Node";
-import { edgeSpaceOf } from "../../src/session/scope/ScopeApi";
 import type { ElementSession } from "../../src/session/types";
+import { Styles } from "../../src/Styles";
 
 const NODES = 2_000;
 const EDGES = 10_000;
@@ -64,8 +71,6 @@ class CountingEdge {
     updates = 0;
     /** What a revealed edge's first update draws from: it was not placed while it was hidden. */
     placed = true;
-    /** Whether it is drawn through a support point. */
-    bowed = false;
 
     constructor(readonly index: number) {}
 
@@ -84,7 +89,7 @@ class CountingEdge {
     }
 
     supportEdge(): object | null {
-        return this.bowed && this.visible ? {} : null;
+        return null;
     }
 
     /** Drawn from shared batches, as the edges a time window moves are: no mesh of its own to toggle. */
@@ -119,7 +124,7 @@ interface Scene {
 }
 
 /**
- * A graph of edges timed 0 to `EDGES - 1`, with a renderer following its masks.
+ * A graph of edges timed 0 to `EDGES - 1`, with a renderer following its in-window masks.
  * @param overrides - Replaces what the renderer binds.
  * @returns The scene.
  */
@@ -143,7 +148,12 @@ async function sceneOf(overrides: Partial<ViewMasks> = {}): Promise<Scene> {
     const dataManager = {
         nodes: new Map(nodes.map((node) => [graph.ids.idOf(node.index), node])),
         // Every node is built here, as under renderPath "objects"; the mask walk reads the built ones.
-        nodeMap: { built: () => nodes.values(), builtView: () => new Map(nodes.map((node) => [node.index, node])) },
+        nodeMap: {
+            built: () => nodes.values(),
+            builtView: () => new Map(nodes.map((node) => [node.index, node])),
+            builtOf: (id: string) => nodes[graph.ids.indexOf(id)],
+        },
+        nodeIdAtRow: (row: number) => graph.ids.idOf(row),
         lateNodeVersions: 0,
         edges: new Map(edges.map((edge) => [edge.index, edge])),
         // Every edge is built too; the mask walk reads the built ones.
@@ -153,16 +163,15 @@ async function sceneOf(overrides: Partial<ViewMasks> = {}): Promise<Scene> {
         nodeVersion: 0,
         edgeVersion: 0,
         drawHeld: false,
-        supportPoints: {
-            update: () => false,
-            hasEdges: false,
-            pointOf: (edge: CountingEdge) => (edge.bowed ? {} : null),
-        },
+        // The edge pass holds the store's direction setting while it places edges; this graph has no setting to hold.
+        store: { withSettingHeld: <T>(work: () => T): T => work() },
+        supportPoints: { update: () => false, hasEdges: false, pointOf: () => null },
     } as unknown as DataManager;
     const observable = { add: () => null, remove: () => true };
     const newBabylon = (): BabylonScene =>
         ({
             onAfterRenderObservable: observable,
+            onBeforeRenderObservable: observable,
             onBeforeDrawPhaseObservable: observable,
             onNewMeshAddedObservable: observable,
             onMeshRemovedObservable: observable,
@@ -176,12 +185,11 @@ async function sceneOf(overrides: Partial<ViewMasks> = {}): Promise<Scene> {
         { nodes, edges, placeGroups: () => undefined } as unknown as LayoutManager,
         dataManager,
         null as never,
-        { getScene: () => babylon } as unknown as GraphContext,
+        { getScene: () => babylon, getStyles: () => Styles.default() } as unknown as GraphContext,
     );
     manager.bindViewMasks({
         selection: { nodes: () => session.selection.nodeMembers(), edges: () => session.selection.edgeMembers() },
-        // A mask a window moves by rows: the in-window masks. The element binds the drawn masks, which
-        // a window leaves alone (what lies outside it is hidden by style), so the rows path is fed here.
+        // The in-window masks, which a slide moves by rows: what issue #10578 asks the element to bind or drop.
         visibility: session.visibility.insideMasks,
         showContext: () => session.visibility.showContext,
         ghost: () => false,
@@ -270,7 +278,7 @@ function random(seed: number): () => number {
     };
 }
 
-describe("changed rows reach the renderer", () => {
+describe("a slide's changed rows reach the renderer", () => {
     it("writes and places only the rows a step changed, with no walk", async () => {
         const scene = await sliding();
         const step = await scene.session.time.seek(30, { commit: false });
@@ -360,89 +368,15 @@ describe("changed rows reach the renderer", () => {
         assert.strictEqual(scene.frame().edgeWrites, step.entered.edges + step.left.edges);
         scene.assertDrawnAsMasks("a step under the filter");
     });
-
-    for (const nodes of ["all", "ends"] as const) {
-        it(`shows a selection made during a step in that pass, with nodes: ${nodes}`, async () => {
-            const scene = await sliding(nodes);
-            const step = await scene.session.time.seek(nodes === "all" ? 30 : 50, { commit: false });
-            const graph = scene.session.data.snapshot();
-            await scene.session.selection.apply({ nodes: ["n5"], edges: [edgeSpaceOf(graph).idOf(100)] });
-            const work = scene.frame();
-
-            assert.strictEqual(work.edgeWrites, step.entered.edges + step.left.edges);
-            assert.strictEqual(work.nodeWrites, step.entered.nodes + step.left.nodes);
-            assert.strictEqual(nodes === "ends", work.nodeWrites > 0, "whether node rows moved too");
-            assert.isTrue(scene.nodes[graph.ids.requireIndex("n5")].selected);
-            assert.isTrue(scene.edges[100].selected);
-        });
-    }
-
-    it("walks every edge for a revealed edge with a support point", async () => {
-        const scene = await sliding();
-        const walk = vi.spyOn(scene.manager, "forceEdgeWalk");
-        // The window is at 10 to 2,010, so a move of 20 brings in the edges 2,010 to 2,029.
-        scene.edges[2_015].bowed = true;
-        await scene.session.time.seek(30, { commit: false });
-        const work = scene.frame();
-
-        assert.strictEqual(walk.mock.calls.length, 1);
-        assert.strictEqual(work.edgeWrites, 40, "the writes still follow the rows");
-        assert.strictEqual(work.updates, EDGES);
-        scene.assertDrawnAsMasks("after a bowed reveal");
-    });
-
-    it("walks every edge for a hidden edge the support points still hold", async () => {
-        const scene = await sliding();
-        const walk = vi.spyOn(scene.manager, "forceEdgeWalk");
-        // The window is at 10 to 2,010, so a move of 20 takes out the edges 10 to 29.
-        scene.edges[15].bowed = true;
-        await scene.session.time.seek(30, { commit: false });
-        const work = scene.frame();
-
-        assert.strictEqual(walk.mock.calls.length, 1);
-        assert.strictEqual(work.edgeWrites, 40, "the writes still follow the rows");
-        assert.strictEqual(work.updates, EDGES);
-    });
-
-    it("does not walk for a hidden or revealed edge with no support point", async () => {
-        const scene = await sliding();
-        const walk = vi.spyOn(scene.manager, "forceEdgeWalk");
-        scene.edges[100].bowed = true;
-        const step = await scene.session.time.seek(30, { commit: false });
-        const work = scene.frame();
-
-        assert.strictEqual(walk.mock.calls.length, 0);
-        assert.strictEqual(work.updates, step.entered.edges);
-    });
-
-    it("shows a switch of showContext during a step in that pass", async () => {
-        const scene = await sliding("ends");
-        await scene.session.time.seek(300, { commit: false });
-        scene.session.visibility.showContext = true;
-        assert.strictEqual(scene.frame().nodeWrites, scene.nodes.length, "a full walk");
-        scene.assertDrawnAsMasks("context on");
-    });
-
-    it("writes everything on the pass after invalidateViewMasks", async () => {
-        const scene = await sliding();
-        await scene.session.time.seek(30, { commit: false });
-        scene.manager.invalidateViewMasks();
-        const work = scene.frame();
-        assert.strictEqual(work.edgeWrites, EDGES);
-        assert.strictEqual(work.nodeWrites, scene.nodes.length);
-    });
 });
 
 describe("the ranged upload switch", () => {
-    it("turns on with a window in force", async () => {
-        const scene = await sceneOf({ timeWindow: () => true });
-        scene.manager.syncViewMasks();
-        assert.isTrue(batchUploadFrames.rangedUploads(scene.babylon()).on);
-    });
-
+    // Opening the WebGPU engine moves the graph to a new scene, which only a GPU lane can do and no
+    // consumer can order after a window; test/browser/batch-partial-upload.test.ts turns it on in an element.
     it("turns on in the new scene when the engine changes with a window in force", async () => {
         const scene = await sceneOf({ timeWindow: () => true });
         scene.manager.syncViewMasks();
+        assert.isTrue(batchUploadFrames.rangedUploads(scene.babylon()).on);
 
         scene.replaceBabylon();
         assert.isFalse(batchUploadFrames.rangedUploads(scene.babylon()).on, "a new scene starts off");

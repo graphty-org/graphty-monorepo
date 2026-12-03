@@ -492,8 +492,20 @@ const FACE_COVERED = 0.9;
  */
 const PART_OF_BODY = 0.499;
 
-/** An icon glyph: one private-use character, as FontAwesome and its kind draw their icons. */
-const iconGlyph = (t: PText): boolean => /^[\uE000-\uF8FF]$/u.test(t.content);
+/** The texts `nameDrawnNodes` found to be a drawn node's icon glyph by the node's box, not by their character. */
+const drawnGlyphs = new WeakSet<PText>();
+
+/** An icon glyph: one private-use character, as FontAwesome and its kind draw their icons, or one the program's box says is. */
+const iconGlyph = (t: PText): boolean => /^[\uE000-\uF8FF]$/u.test(t.content) || drawnGlyphs.has(t);
+
+/** A text given its owner, still an icon glyph where it was one. */
+function ownedText(t: PText, owner: string): PText {
+    const owned = { ...t, owner };
+    if (drawnGlyphs.has(t)) {
+        drawnGlyphs.add(owned);
+    }
+    return owned;
+}
 
 /** A node built from the primitives that draw it; `fillOverStroke` as `associate()` takes it. */
 function nodeFrom(
@@ -530,9 +542,12 @@ function nodeFrom(
     // graphty reads its own glyph node (drawnPrimitives)
     const glyph = drawn.length === 0 ? texts.find(iconGlyph) : undefined;
     const words = texts.filter((t) => t !== glyph);
+    // a glyph is as tall as its font's size, the icon's size the program asked for, not its text box's line height
+    // (vis-network-specimen-images-charts: an "A" of 27.7 px in a line 33 px tall)
+    const glyphBox = (t: PText): PBox => ({ ...t.box, y0: cy(t.box) - t.sizePx / 2, y1: cy(t.box) + t.sizePx / 2 });
     const drawnBox = body
         ? union(sorted.filter((s) => area(s.box) >= PART_OF_BODY * area(body.box) || rows.has(s)).map((s) => s.box))
-        : union((glyph === undefined ? texts : [glyph]).map((t) => t.box));
+        : union(glyph === undefined ? texts.map((t) => t.box) : [glyphBox(glyph)]);
     // its body's, and half the wave's line round it, as any border drawn on the body's outline reaches
     const grow = (all.find((s) => s.tag === PAINTED_OUTLINE && swings(s))?.stroke?.width ?? 0) / 2;
     const box = {
@@ -578,8 +593,9 @@ function nodeFrom(
                   s.fill === null || s.kind === "image" ? [] : [{ box: s.box, color: s.fill.color }],
               );
     // a node drawn as its picture alone (yEd's image and SVG nodes) is read by its picture's bounds, as graphty's side
-    // reads one (`drawnPrimitives`): a box, whatever the picture draws inside it
-    const pictureOnly = outline === undefined && pictures.length > 0;
+    // reads one (`drawnPrimitives`): a box, whatever the picture draws inside it; so is a node drawn as its icon glyph
+    // alone, as graphty reads its own glyph node (vis-network-specimen-images-charts: icon)
+    const pictureOnly = outline === undefined && (pictures.length > 0 || glyph !== undefined);
     const pictureShape: PShape | null = pictureOnly ? "rect" : null;
     const shape = outline && area(outline.box) > 0 ? shapeOf(outline) : pictureShape;
     const nodeFill = paintedFill ?? filled?.fill ?? null;
@@ -619,7 +635,7 @@ function nodeFrom(
         // a node the program draws as its words alone (Graphviz's unfilled plain, plaintext and none: a `<g
         // class="node">` holding one `<text>`) is a text-only node, read as graphty's are (`facelessAsTexts`): its words,
         // no node, unless the other side draws a node there (dot-real-happiness c, dot-real-linux-kernel LKD)
-        ...(drawn.length === 0 && texts.length > 0 ? { faceless: texts.map((t) => ({ ...t, owner: id })) } : {}),
+        ...(drawn.length === 0 && texts.length > 0 ? { faceless: texts.map((t) => ownedText(t, id)) } : {}),
         ...(drawn.length > 0 ? { order: Math.max(...drawn.map((p) => p.index)) } : {}),
         ...((painted ?? filled) ? { fillOrder: (painted ?? filled)?.index } : {}),
     };
@@ -2334,14 +2350,26 @@ export function arrowheadEdge(
         ? Math.max(...nodes.map((m) => (m.order !== undefined && m.order < p.index ? m.order : -1)))
         : Number.NEGATIVE_INFINITY;
     const laterDrawn = (n: PNode): boolean => n.order !== undefined && n.order < lastBefore;
+    // a program draws a node's pieces next to its body: a shape under half the node's length, drawn before another
+    // node's body that comes before this node's, is no piece of this node (cx2-signor-aml: Cytoscape desktop draws every
+    // line and head before the nodes, and 39 -> 38's head, lying under the flat mir-143 box drawn over it, was read as
+    // that box's and left a stray). A compound's body drawn before its children (json-cyjs-synth-edges), or a border as
+    // long as its node drawn well before it (cx2-wp1449-tlr 137071), still is.
+    const firstAfter = Math.min(...nodes.map((m) => (m.order !== undefined && m.order > p.index ? m.order : Infinity)));
+    const drawnApart = (n: PNode): boolean =>
+        n.order !== undefined &&
+        n.order > firstAfter &&
+        size < 0.5 * Math.max(n.w, n.h) &&
+        !within(boxOfNode(n), p.box);
     if (
         !lineEnd &&
         !armsOnly &&
         nodes.some(
             (n) =>
-                (!laterDrawn(n) && inside([n.cx, n.cy], p.box)) ||
-                // its middle on the outline is its line's end, not the node's inside (yEd's transparent_circle)
-                (inside(c, boxOfNode(n), -ON_OUTLINE_PX) && size >= 0.5 * Math.sqrt(n.w * n.h)),
+                !drawnApart(n) &&
+                ((!laterDrawn(n) && inside([n.cx, n.cy], p.box)) ||
+                    // its middle on the outline is its line's end, not the node's inside (yEd's transparent_circle)
+                    (inside(c, boxOfNode(n), -ON_OUTLINE_PX) && size >= 0.5 * Math.sqrt(n.w * n.h))),
         )
     ) {
         return null;
@@ -2659,8 +2687,20 @@ const carryBox = (fit: Similarity, b: PBox): PBox =>
 /** How far from each of its two nodes a line under a third node may end and still be the edge between them. */
 const STUB_TOUCH = 3;
 
+/**
+ * How far, in px, an arrowhead's tip may stop short of a node's outline and still point at that node: Cytoscape
+ * desktop's square heads stop 2.3 to 2.5 px short of their node, its triangles about 0.4 px.
+ */
+const HEAD_TIP_REACH = 3;
+
 /** How much nearer, in px, one node a line's end lands on may be than another and the two still be tied for it. */
 const END_TIE = 2;
+
+/** How near, in px, a line carried on past its end passes a node's middle to point at it. */
+const AIM_PX = 1;
+
+/** How far, in px, the nearest node's middle must lie off a line for another node it points at to take its end. */
+const AIM_APART = 5;
 
 /**
  * Re-pairs the lines read by geometry for the best total, not the first come: each line takes the pair of nodes
@@ -3096,15 +3136,24 @@ export function nameDrawnNodes(prims: readonly Prim[], drawn: DrawnNodes): Prim[
         p.box.x0 >= b.x0 - 1 && p.box.x1 <= b.x1 + 1 && p.box.y0 >= b.y0 - 1 && p.box.y1 <= b.y1 + 1;
     const centered = (p: Prim, n: DrawnNodes["nodes"][number]): boolean =>
         Math.abs(cx(p.box) - n.x) <= 1 + 0.1 * n.w && Math.abs(cy(p.box) - n.y) <= 1 + 0.1 * n.h;
-    // an icon glyph (one private-use character, FontAwesome's and its kind's) centered on a drawn node is its body
-    // whatever its box holds, and the words in that box are its label below it (json-vis-synth 14, vis-network's icon
-    // node); a word on a dot's center stays unnamed
-    const glyph = (p: Prim): boolean => p.text !== null && iconGlyph(p.text);
-    const iconOf = new Set(drawn.nodes.filter((n) => prims.some((p) => glyph(p) && centered(p, n))));
+    // an icon glyph centered on a drawn node is its body whatever its box holds, and the words in that box are its
+    // label below it (json-vis-synth 14, vis-network's icon node); a word on a dot's center stays unnamed. A glyph is
+    // one private-use character (FontAwesome's and its kind's), or one character of any font as wide as the box the
+    // program drew for the node, as vis-network sizes an icon node's box to its icon (vis-network-specimen-images-charts:
+    // icon.code "A" in DejaVu Sans)
+    // ponytail: the box's width alone tells an icon of an ordinary character from a one-letter label, which vis-network
+    // boxes with its margin; a program sizing a one-letter label's box to its font size would need its shape here
+    const glyphOn = (p: Prim, n: DrawnNodes["nodes"][number]): boolean =>
+        p.text !== null &&
+        centered(p, n) &&
+        (iconGlyph(p.text) ||
+            (/^.$/su.test(p.text.content) && Math.abs(n.w - p.text.sizePx) <= 1 && n.h >= p.text.sizePx - 1));
+    const iconOf = new Set(drawn.nodes.filter((n) => prims.some((p) => glyphOn(p, n))));
     const on = (p: Prim, n: DrawnNodes["nodes"][number]): boolean =>
-        (p.kind === "shape" || p.kind === "image" || glyph(p)
+        (p.kind === "shape" || p.kind === "image" || (p.text !== null && iconGlyph(p.text))
             ? centered(p, n)
-            : (labelInside(n) || iconOf.has(n)) && (centered(p, n) || (n.box !== undefined && inBox(p, n.box)))) &&
+            : glyphOn(p, n) ||
+              ((labelInside(n) || iconOf.has(n)) && (centered(p, n) || (n.box !== undefined && inBox(p, n.box))))) &&
         bw(p.box) <= 1.5 * n.w + 2 &&
         bh(p.box) <= 1.5 * n.h + 2;
     // A node's shapes are drawn together: a shape centered on a node that already has a shape, with another node's
@@ -3127,6 +3176,9 @@ export function nameDrawnNodes(prims: readonly Prim[], drawn: DrawnNodes): Prim[
             }
             shaped.add(id);
             lastShapeOf = id;
+        }
+        if (p.text !== null && glyphOn(p, at[0])) {
+            drawnGlyphs.add(p.text);
         }
         return { ...p, hint: { role: "node", id, key: id } };
     });
@@ -3156,7 +3208,7 @@ function drawnBodyless(
         if (
             n === undefined ||
             d.box === undefined ||
-            n.shape !== null ||
+            (n.shape !== null && n.faceless?.some(iconGlyph) !== true) ||
             n.fill !== null ||
             n.stroke !== null ||
             (n.pictures?.length ?? 0) > 0
@@ -3835,8 +3887,13 @@ export function associate(
     // same nodes); an ellipse's outline is its own, not its box's (cys-import-and-save: an end on a small circle's
     // outline, in its box's corner, beside another circle's box); and a program that runs its lines to the centers ends
     // them there
+    // -- save a node drawn as its words alone, placed where the program says it drew it (`drawnBodyless`), that has no
+    // edge in graphty's drawing: it draws no line, and a line ending beside it is another node's (a self-loop, or a
+    // line stopped short of its arrowhead, by a specimen's caption: vis-network-specimen-edges-lines, -arrows)
+    const guideEnds = new Set(guide.edges.flatMap((e) => [e.source, e.target]));
     const nodesOn = (p: Pt, slack = 0): { n: PNode; d: number }[] =>
         [...nodeList, ...undrawn, ...groupEnds.map((g) => g.node)]
+            .filter((n) => n.drawnBox !== true || guideEnds.has(n.id))
             .map((n) => {
                 const b = nodeBox(n);
                 const [rx, ry] = [bw(b) / 2, bh(b) / 2];
@@ -3902,10 +3959,12 @@ export function associate(
     // A line between two nodes drawn on one another runs between their outlines, which cross: which of its ends is
     // the source's its ends do not say (cx-radiation-bibliography 30 -> 44, a hexagon and a round rectangle that
     // overlap, drawn from 30's outline back to 44's, was read as 44 -> 30). The way graphty runs the edge does, where
-    // it runs it one way only; the line and its arrowheads keep their own ends.
+    // it runs it one way only; the line and its arrowheads keep their own ends. So for two nodes whose drawn borders
+    // overlap though their boxes do not (cx-radiation-bibliography 125 -> 768: round rectangles 0.5 px apart under
+    // 1.6 px borders, a 1.1 px line between them drawn from 125's border back to 768's, was read as 768 -> 125).
     const orientOverlapping = ([a, b]: [PNode, PNode]): [PNode, PNode] =>
         a !== b &&
-        boxGap(boxOfNode(a), boxOfNode(b)) <= 0 &&
+        boxGap(boxOfNode(a), boxOfNode(b)) <= ((a.stroke?.width ?? 0) + (b.stroke?.width ?? 0)) / 2 &&
         guideWays.has(`${b.id}\u0000${a.id}`) &&
         !guideWays.has(`${a.id}\u0000${b.id}`)
             ? [b, a]
@@ -3963,6 +4022,46 @@ export function associate(
             !cameThrough(fromEnd(end), nodeBox(list[1].n))
                 ? [list[1], list[0], ...list.slice(2)]
                 : list;
+        // of nodes drawn on one another that an end lands on about as near, the one the line's last leg points at the
+        // middle of is its node: a program that aims its lines at node centers says which by the line, not by the end
+        // (cx-radiation-bibliography: three lines from 190 to MAPT, IFNG and F4/80, three boxes side by side and
+        // overlapping, the solid 190 -> 221 ending 0.5 px off MAPT and 0.8 px off IFNG was read as 190 -> 599, which
+        // left the dashed 190 -> 599 only F4/80) -- only to a node graphty draws an edge to from the other end's node
+        const aimed = (
+            end: "source" | "target",
+            list: { n: PNode; d: number }[],
+            other: PNode | undefined,
+        ): { n: PNode; d: number }[] => {
+            const [q, back] = fromEnd(end);
+            if (list.length < 2 || back === undefined) {
+                return list;
+            }
+            const [dx, dy] = [q[0] - back[0], q[1] - back[1]];
+            const len = Math.hypot(dx, dy);
+            if (len < 1e-9) {
+                return list;
+            }
+            // how far a node's middle lies off the line carried on past its end, or null when it lies behind the end
+            const off = (n: PNode): number | null => {
+                const [px, py] = [n.cx - q[0], n.cy - q[1]];
+                return (px * dx + py * dy) / len < 0 ? null : Math.abs(px * dy - py * dx) / len;
+            };
+            const tied = list.filter((x) => x.d <= list[0].d + END_TIE);
+            const best = tied
+                .map((x) => ({ x, o: off(x.n) }))
+                .filter(
+                    (y): y is { x: { n: PNode; d: number }; o: number } =>
+                        y.o !== null &&
+                        y.o <= AIM_PX &&
+                        other !== undefined &&
+                        (guidePairs.get(pairOf(y.x.n.id, other.id)) ?? 0) > 0,
+                )
+                .sort((a, b) => a.o - b.o)[0];
+            const first = off(list[0].n);
+            return best === undefined || best.x === list[0] || (first !== null && first < AIM_APART)
+                ? list
+                : [best.x, ...list.filter((x) => x !== best.x)];
+        };
         const at = (end: "source" | "target", mine: readonly Prim[]): { n: PNode; d: number }[] =>
             withGroups(landed(end, onEnd(end, mine)));
         const onEnd = (end: "source" | "target", mine: readonly Prim[]): { n: PNode; d: number }[] => {
@@ -3984,8 +4083,11 @@ export function associate(
             // -- and where end and tip both lie on one node drawn over the line (a stub and its head under a third node's
             // border), the others are as near as the head's tip comes too, read below (cx-radiation-bibliography
             // 190 -> 209: a 3 px line and its head under 151's outline, the tip 0.8 px off 209, the line's end 6 px)
+            // -- a tip as near as Cytoscape desktop's square heads come counts as on it: they stop about 2.4 px short of
+            // their node (cx2-signor-aml 35 -> 38: its line's end 1.1 px off mir-143 and its group PI3K, the square
+            // head's tip 2.4 px off JAK2, was read as 35 -> 55, and each line from KIT after it took the next one's pair)
             if ((direct[0]?.d ?? Infinity) <= 2 && tip[0]?.n !== direct[0].n) {
-                return tip.length > 0 && tip[0].d <= 2
+                return tip.length > 0 && tip[0].d <= HEAD_TIP_REACH
                     ? [...tip, ...direct.filter((x) => !tip.some((y) => y.n === x.n))]
                     : nodesAt(q, false, slack);
             }
@@ -3999,8 +4101,9 @@ export function associate(
             const both = [...nearest].map(([n, d]) => ({ n, d })).sort((x, y) => x.d - y.d);
             return both.length > 0 ? both : nodesAt(q, false, slack);
         };
-        const from = at("source", own[0]);
-        const to = at("target", own[1]);
+        const [from0, to0] = [at("source", own[0]), at("target", own[1])];
+        const from = aimed("source", from0, to0[0]?.n);
+        const to = aimed("target", to0, from0[0]?.n);
         if (from.length === 0 || to.length === 0) {
             return null;
         }
@@ -4113,6 +4216,18 @@ export function associate(
             caps += !end && Math.max(bw(q.box), bh(q.box)) > dot ? 1 : 0;
         }
         const reach = Math.max(OWN_HEAD_REACH, Number.isFinite(swing) ? swing : 0);
+        // a line under a pixel long lies inside its head's box at both ends: the head caps the end it runs on past,
+        // its middle beyond that end along the line (cx-radiation-bibliography 141 -> 142: a 0.015 px line between
+        // overlapping nodes, its 5.4 px head running on from its target end, was read as a middle head)
+        const pastEnd = (h: Prim, end: Pt, other: Pt): boolean => {
+            const len = Math.hypot(end[0] - other[0], end[1] - other[1]);
+            const m = areaCentroid(h.points) ?? [cx(h.box), cy(h.box)];
+            return (
+                len > 1e-9 &&
+                len < 1 &&
+                ((m[0] - other[0]) * (end[0] - other[0]) + (m[1] - other[1]) * (end[1] - other[1])) / len > len
+            );
+        };
         const by = (end: Pt, other: Pt): Prim[] =>
             // by its outline: a half arrow leaning off its line has a box nearer the far end, if the line is short
             // (cx-syn-mappings 408->414: a 33 px line under a 86 px barb); a shape along the whole line, at both its ends,
@@ -4121,7 +4236,9 @@ export function associate(
                 (h) =>
                     toBox(end, h.box) <= reach &&
                     toOutline(end, h.points) < toOutline(other, h.points) &&
-                    (toBox(end, h.box) < toBox(other, h.box) || toOutline(other, h.points) > reach),
+                    (toBox(end, h.box) < toBox(other, h.box) ||
+                        toOutline(other, h.points) > reach ||
+                        pastEnd(h, end, other)),
             );
         return [by(a, b), by(b, a)];
     };
@@ -4818,9 +4935,16 @@ export function associate(
         WANTED_LINE_GAP,
     );
     const reachOf = (n: PNode): number => 3 * Math.max(n.w, n.h, 20);
+    // within reach by the words' nearest edge, not their middle: a long label set from its node's middle outward
+    // (Cytoscape desktop's small-molecule squares in cx2-signor-aml, "prostaglandin E2(1-)" starting under node 41)
+    // has its middle over 60 px out, though its first letter sits under the node
+    const reaches = (p: Prim, n: PNode): boolean =>
+        boxGap(p.box, { x0: n.cx, y0: n.cy, x1: n.cx, y1: n.cy }) <= reachOf(n);
     // a label the program wraps at other words than graphty: its stacked lines are wanted as one text
     for (const w of wanting) {
         const whole = w.lines.join(" ");
+        // by the middle here: the nearest edge would reach a neighbor's own stacked label and take it for this node's
+        // lines wrapped otherwise (cytoscapejs-specimen-labels-p2: label-newline's "two lines" beside line-height-2)
         const near = (p: Prim): boolean => Math.hypot(cx(p.box) - w.n.cx, cy(p.box) - w.n.cy) <= reachOf(w.n);
         if (w.lines.length > 1 && textPrims.some((p) => norm(p.text?.content ?? "") === whole && near(p))) {
             w.lines = [whole];
@@ -4854,7 +4978,6 @@ export function associate(
         return [n.cx + k * (cx(g.label.box) - g.cx), n.cy + k * (cy(g.label.box) - g.cy)];
     };
     const candidates = wanting.flatMap((w) => {
-        const reach = reachOf(w.n);
         const own = ownPlace(w.n);
         return w.lines.flatMap((line, li) =>
             [...textPrims, ...wantedRuns]
@@ -4864,7 +4987,7 @@ export function associate(
                     const rank = twinNear(w.n, line) ? Math.hypot(cx(p.box) - own[0], cy(p.box) - own[1]) : d;
                     return { w, li, p, d, rank };
                 })
-                .filter((c) => c.d <= reach),
+                .filter((c) => reaches(c.p, w.n)),
         );
     });
     candidates.sort(
@@ -6238,6 +6361,8 @@ export interface RasterDrawing {
         y: number;
         r: number;
         label: string | null;
+        /** The px tall the program drew the label (sigma's labelSize), where the record says. */
+        labelSize?: number;
         fill?: string | null;
         alpha?: number | null;
     }[];
@@ -6252,7 +6377,7 @@ export interface RasterDrawing {
     }[];
 }
 
-/** How tall a raster oracle draws a label's line: sigma's default `labelSize`. */
+/** How tall a raster oracle draws a label's line where its record does not say: sigma's default `labelSize`. */
 const RASTER_LABEL_PX = 14;
 
 /** A label the raster oracle names but does not place: only its words are judged (`labelGeometry: false`). */
@@ -6272,8 +6397,9 @@ const wordsAt = (content: string, x: number, y: number): PText => ({
 });
 
 /**
- * A node's label as a raster oracle draws it, which its record names but does not place: a line as tall as sigma's
- * default `labelSize` where the label starts, beside the disc (sigma's drawDiscNodeLabel: x + size + 3), its length
+ * A node's label as a raster oracle draws it, which its record names but does not place: a line as tall as the record
+ * says the program drew it (sigma's labelSize; then its size is judged, #10932), else as sigma's default `labelSize`
+ * and of no judged size, where the label starts, beside the disc (sigma's drawDiscNodeLabel: x + size + 3), its length
  * unknown. Where the words are matters when the node is not drawn and its label is a free text (a node painted over,
  * json-graphology-synth n13, n41 and n53, whose labels start right of where the nodes are).
  * @param content - the words
@@ -6281,11 +6407,14 @@ const wordsAt = (content: string, x: number, y: number): PText => ({
  * @param n.x - its center's x
  * @param n.y - its center's y
  * @param n.r - its radius
+ * @param n.labelSize - the px tall the program drew its label, where its record says
  * @returns the label
  */
-function nodeLabelAt(content: string, n: { x: number; y: number; r: number }): PText {
+function nodeLabelAt(content: string, n: { x: number; y: number; r: number; labelSize?: number }): PText {
     const at = wordsAt(content, n.x + Math.max(0, n.r) + 3, n.y);
-    return { ...at, box: { ...at.box, y0: n.y - RASTER_LABEL_PX / 2, y1: n.y + RASTER_LABEL_PX / 2 } };
+    const recorded = typeof n.labelSize === "number" && n.labelSize > 0 ? n.labelSize : null;
+    const tall = recorded ?? RASTER_LABEL_PX;
+    return { ...at, sizePx: recorded ?? 0, box: { ...at.box, y0: n.y - tall / 2, y1: n.y + tall / 2 } };
 }
 
 /**

@@ -100,6 +100,7 @@ export function useSessionEvents(
     events: readonly (keyof SessionEventMap)[],
     notStyles = false,
 ): number {
+    // on reload: fresh: derived: a redraw counter for graphty-element's events
     const [version, setVersion] = useState(0);
     useEffect(() => {
         if (session === null) {
@@ -135,7 +136,8 @@ export function useSessionEvents(
                         }),
                     ];
                 }
-                return [session.on(event, bump)];
+                // Heard once the frame showing the repaint is drawn, so a re-render never holds it back.
+                return [session.on(event, bump, { afterFrame: true })];
             }),
         ];
         return () => {

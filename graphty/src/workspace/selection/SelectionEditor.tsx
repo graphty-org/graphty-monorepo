@@ -22,10 +22,10 @@ import {
     PopoutManager,
     SegmentedControl,
     TargetTooltip,
+    TooltipShortcut,
 } from "@graphty/compact-mantine";
 import {
     type GraphSession,
-    isGraphtyError,
     type RuleTree,
     type ScopeEdit,
     type StepReading,
@@ -34,19 +34,33 @@ import {
     type UnionLeaf,
     type UnionStep,
 } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, InputBase, Loader, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import {
+    ActionIcon,
+    Button,
+    Group,
+    Input,
+    InputBase,
+    Loader,
+    Stack,
+    Text,
+    Tooltip,
+    UnstyledButton,
+} from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
-import { canFocus, focusInspectorTitle, focusIsLost, tabStops } from "../frame/focus";
+import { canFocus, focusInspectorTitle, focusIsLost } from "../frame/focus";
+import { KeysInTooltips } from "../frame/keysInTooltips";
 import { GLYPHS } from "../glyphs";
 import { formatNumber } from "../inspector/words";
-import { isTypingTarget, matchesKey, printable } from "../keys/keys";
+import { formatKey, printable } from "../keys/keys";
 import { useAnnounceChange } from "../state/useAnnounceChange";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { DrawnSwatches } from "../style/drawnSwatches";
 import { AddCondition } from "../style/WhichPicker";
+import { CARD_KEYS, runCardKey, tabWrap } from "./cardKeys";
+import { cardMenuItems } from "./cardMenu";
 import { MatchesStrip } from "./MatchesStrip";
 import {
     addBranch,
@@ -61,12 +75,24 @@ import {
     removeStep,
     type Verb,
 } from "./model";
+import { holdOpenWorkspace } from "./openWorkspace";
+import { cameraRefused, usePreviewCanvas } from "./previewCanvas";
 import { RowMore, type SelectionMenuItem } from "./SelectionMenu";
 import { StepPane } from "./StepPane";
 import { StyleOpenLine } from "./StyleOpenLine";
 import { useSteps } from "./useSteps";
-import { type Host, pickerFields, type PickSection, pickSections, ruleOfField, sideOf, usedPaths } from "./values";
 import {
+    type Host,
+    pickerFields,
+    type PickSection,
+    pickSections,
+    ruleOfField,
+    sideOf,
+    usedPaths,
+    waitingSource,
+} from "./values";
+import {
+    CARD_MENU_WORDS,
     countWords,
     letterOf,
     NOUNS,
@@ -78,11 +104,14 @@ import {
     VERB_WORDS,
 } from "./words";
 
-/** Whether a host's preview shows group colors while picking, for the session (spec 9). */
-const groupColors: Record<Host, boolean> = { selector: true, filter: true };
-
-/** Whether the workspace shows its matches strip, per host for the session (spec 3.0). */
-const stripShown: Record<Host, boolean> = { selector: true, filter: true };
+/**
+ * Whether each host's preview shows group colors while picking (spec 9) and its workspace shows
+ * the matches strip (spec 3.0), until the reader switches one: kept in the store's selectionShown.
+ */
+const SHOWN_START = {
+    colors: { selector: true, filter: true },
+    strip: { selector: true, filter: true },
+} as const;
 
 /** Where focus returns when the workspace was opened by the sidebar's Edit button. */
 const EDIT = "edit";
@@ -183,17 +212,6 @@ function afterPaint(work: () => void): void {
 }
 
 /**
- * Leave the camera where it is when the element refuses a move: the drawing mode changed (2D and
- * 3D, or a headset) since the move was asked for. Anything else is a real failure.
- * @param error - Why the move was rejected.
- */
-function cameraRefused(error: unknown): void {
-    if (!isGraphtyError(error) || error.code !== "E_UNSUPPORTED") {
-        throw error;
-    }
-}
-
-/**
  * The selection editor: the read-only outline in its host's sidebar, and while it is open, the
  * one workspace over the canvas column that edits it (spec 3.0).
  * @param props - Component props
@@ -244,13 +262,11 @@ export function SelectionEditor({
     restoredFrom,
 }: SelectionEditorProps): React.JSX.Element {
     const { store, element } = useWorkspace();
-    // The one workspace is this editor's while the store names it (spec 3.0). An opening draws the
-    // workspace's header ("Drawing") in the frame of its click or key, and names it in the store, which
-    // the panels around it follow, after that frame is painted.
+    // The one workspace is this editor's while the store names it (spec 3.0). An opening names it in
+    // the store at once, in the frame of its click or key, so a reload at any moment after it brings
+    // the workspace back (issue #10017); its header says "Drawing" until its first frame is drawn.
     const named = useWorkspaceState((state) => state.selectionWorkspace?.owner === owner);
-    // on reload: fresh: in flight: an opening under way
-    const [opening, setOpening] = useState(false);
-    const open = named || opening;
+    const open = named;
     // An empty selection (All, no condition) opens as one empty card that holds nothing, "0 of N"
     // (the approved prototype); nothing is written until a card has a value, and a workspace left
     // with no value keeps All.
@@ -314,24 +330,39 @@ export function SelectionEditor({
     const escaped = useRef(false);
     // `open`: its value picker is open; `back`: the row that was selected before, selected again
     // if the step is not added.
-    // on reload: gap #9702: a step being added, its value picker open
+    // Kept with the open workspace (selectionWorkspace.adding), so a reload reopens the step.
+    // on reload: fresh: derived: read back from the kept selectionWorkspace when the editor mounts
     const [adding, setAdding] = useState<{
         branch: string;
         op: Verb;
         open: boolean;
         back?: string | null;
-    } | null>(null);
+    } | null>(() => {
+        const kept = store.get().selectionWorkspace;
+        return kept?.owner === owner ? (kept.adding ?? null) : null;
+    });
     // The step being added as the last render drew it: a picker that closes twice takes it back once.
     const addingNow = useRef(adding);
     addingNow.current = adding;
-    // on reload: gap #9662: a group renamed in place
-    const [renaming, setRenaming] = useState<string | null>(null);
-    // The selection's own name being typed in the title bar (a filter card's).
-    // on reload: gap #9662: the selection renamed in place
-    const [renamingTitle, setRenamingTitle] = useState(false);
-    // The cards folded to their header line; a new group folds every card before it.
-    // on reload: gap #9702: cards the reader folded
-    const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+    // The name being edited in place: a group's id, or TITLE for the selection's own (a filter
+    // card's, in the title bar). Kept with the open workspace (selectionWorkspace.renaming), so a
+    // reload reopens its box.
+    // on reload: fresh: derived: read back from the kept selectionWorkspace when the editor mounts
+    const [renaming, setRenaming] = useState<string | null>(() => {
+        const kept = store.get().selectionWorkspace;
+        return kept?.owner === owner ? (kept.renaming ?? null) : null;
+    });
+    const renamingTitle = renaming === TITLE;
+    const setRenamingTitle = (on: boolean): void => {
+        setRenaming(on ? TITLE : null);
+    };
+    // The cards folded to their header line; a new group folds every card before it. Kept with the
+    // open workspace (selectionWorkspace.folded), so a reload keeps them folded.
+    // on reload: fresh: derived: read back from the kept selectionWorkspace when the editor mounts
+    const [folded, setFolded] = useState<ReadonlySet<string>>(() => {
+        const kept = store.get().selectionWorkspace;
+        return new Set(kept?.owner === owner ? kept.folded : []);
+    });
     const fold = (id: string, to: boolean): void => {
         setFolded((was) => {
             const next = new Set(was);
@@ -343,10 +374,16 @@ export function SelectionEditor({
             return next;
         });
     };
-    // on reload: gap #9702: the reader's group colors switch
-    const [colors, setColors] = useState(groupColors[host]);
-    // on reload: gap #9702: the reader's strip switch
-    const [strip, setStrip] = useState(stripShown[host]);
+    // The reader's group colors and strip switches, kept in the store's selectionShown.
+    const shownNow = useWorkspaceState((state) => state.selectionShown) ?? SHOWN_START;
+    const colors = shownNow.colors[host];
+    const strip = shownNow.strip[host];
+    const setShown = (part: "colors" | "strip", on: boolean): void => {
+        store.set((state) => {
+            const now = state.selectionShown ?? SHOWN_START;
+            return { selectionShown: { ...now, [part]: { ...now[part], [host]: on } } };
+        });
+    };
     // Where the workspace lies over the frame, once measured (below).
     // on reload: fresh: derived: measured from the frame
     const [wsPlace, setPlace] = useState<React.CSSProperties | null>(null);
@@ -388,11 +425,16 @@ export function SelectionEditor({
     const { of } = reading.total;
     // A filter's count reads the full graph; beside other filters it can count nodes that are not
     // drawn, so the header says which graph it counts and how many are shown.
-    const wsCountWhere = host === "filter" && reading.total.shown < reading.total.count ? " in full graph" : "";
+    const waitingOn = waitingSource(session, rule);
+    const wsCountWhere =
+        host === "filter" && waitingOn === undefined && reading.total.shown < reading.total.count
+            ? " in full graph"
+            : "";
     const say = (words: string): void => {
         store.set({ announcement: words });
     };
-    const stepName = (step: UnionBranch["steps"][number]): string => stepWords(session, step, side).value;
+    const stepName = (step: UnionBranch["steps"][number]): string =>
+        stepWords(session, step, side, undefined, waitingOn).value;
     // Every group goes by its letter from the start, so a name never changes when Or adds a group.
     const branchName = (branch: UnionBranch): string => branch.name ?? letterOf(rule.branches.indexOf(branch));
     // The open workspace says its count once typing pauses, in either host (WCAG 4.1.3); the
@@ -451,19 +493,7 @@ export function SelectionEditor({
                 `[data-row="${TITLE}"]`,
             ];
         }
-        if (named) {
-            store.set({ selectionWorkspace: { owner, host } });
-            return;
-        }
-        setOpening(true);
-        afterPaint(() => {
-            flushSync(() => {
-                setOpening(false);
-                if (mounted.current) {
-                    store.set({ selectionWorkspace: { owner, host } });
-                }
-            });
-        });
+        store.set({ selectionWorkspace: { owner, host } });
     };
     /**
      * Closes the workspace: Done keeps every edit; Cancel restores the selection as it was when it
@@ -614,16 +644,27 @@ export function SelectionEditor({
         openedNew.current = onEmptyCancel !== undefined;
         const kept = store.get().selectionWorkspace?.selected ?? null;
         setSelected(kept);
+        setRenaming(store.get().selectionWorkspace?.renaming ?? null);
+        setAdding(store.get().selectionWorkspace?.adding ?? null);
+        setFolded(new Set(store.get().selectionWorkspace?.folded));
         focusAfter.current =
             kept === null ? [`[data-row="${TITLE}"]`] : [`[data-row="${CSS.escape(kept)}"]`, `[data-row="${TITLE}"]`];
     }, [named, store, restoredFrom, reading.rule, session.scope, onEmptyCancel]);
-    // The step shown is kept with the open workspace.
+    // The step shown, the name being edited, the step being added and the folded cards are kept
+    // with the open workspace.
     useEffect(() => {
         const was = store.get().selectionWorkspace;
-        if (was?.owner === owner && (was.selected ?? null) !== selected) {
-            store.set({ selectionWorkspace: { ...was, selected } });
+        const foldedNow = [...folded];
+        if (
+            was?.owner === owner &&
+            ((was.selected ?? null) !== selected ||
+                (was.renaming ?? null) !== renaming ||
+                (was.adding ?? null) !== adding ||
+                (was.folded ?? []).join("\n") !== foldedNow.join("\n"))
+        ) {
+            store.set({ selectionWorkspace: { ...was, selected, renaming, adding, folded: foldedNow } });
         }
-    }, [store, owner, selected, named]);
+    }, [store, owner, selected, renaming, adding, folded, named]);
     // Leaving the place it was opened in is Done.
     useEffect(() => {
         if (open && place !== openedIn.current) {
@@ -641,20 +682,13 @@ export function SelectionEditor({
         wasOpen.current = open;
     }, [open]);
     // Leaving the place unmounts the editor: the workspace closes with it, as Done. Decided a
-    // microtask later: StrictMode's development-only rerun mounts the editor again first, and a
-    // workspace a reload kept stays open (issue #9655).
+    // microtask later, and only when no editor under the same key has mounted by then: StrictMode's
+    // development-only rerun and a hot swap's remount leave it open (issues #9655, #9982).
     useEffect(
-        () => () => {
-            queueMicrotask(() => {
-                if (mounted.current) {
-                    return;
-                }
+        () =>
+            holdOpenWorkspace(store, owner, () => {
                 endVisit("done");
-                if (store.get().selectionWorkspace?.owner === owner) {
-                    store.set({ selectionWorkspace: null });
-                }
-            });
-        },
+            }),
         [store, owner],
     );
 
@@ -797,8 +831,7 @@ export function SelectionEditor({
 
     // The workspace's Table: the matches strip under the preview, hidden or shown for the session.
     const toggleStrip = (): void => {
-        stripShown[host] = !strip;
-        setStrip(!strip);
+        setShown("strip", !strip);
     };
     const select = (id: string | null): void => {
         setSelected(id);
@@ -854,7 +887,8 @@ export function SelectionEditor({
             return;
         }
         onChange(moveBranch(rule, id, to));
-        say(`Moved to ${letterOf(to)}`);
+        const name = branchName(rule.branches[at]);
+        say(by < 0 ? CARD_MENU_WORDS.movedUp(name) : CARD_MENU_WORDS.movedDown(name));
         focusAfter.current = `[data-row="${CSS.escape(id)}"]`;
     };
     // After a delete no row is selected (a second Delete deletes nothing) and focus stays at the
@@ -874,7 +908,7 @@ export function SelectionEditor({
     const removeBranchOf = (branch: UnionBranch): void => {
         const place = placeOf(branch.id ?? "");
         onChange(removeBranch(rule, branch.id ?? ""));
-        say(`Removed ${branchName(branch)}`);
+        say(CARD_MENU_WORDS.removed(branchName(branch)));
         setSelected(null);
         focusAfter.current = place < 0 ? `[data-row="${TITLE}"]` : place;
     };
@@ -888,12 +922,13 @@ export function SelectionEditor({
     const toggle = (branch: UnionBranch): void => {
         const on = branch.on === false;
         onChange(editBranch(rule, branch.id ?? "", { on }));
-        say(`${branchName(branch)} ${on ? "on" : "off"}`);
+        say(on ? CARD_MENU_WORDS.on(branchName(branch)) : CARD_MENU_WORDS.off(branchName(branch)));
     };
     // Clear (spec 3.0): back to where a new layer or card starts -- All nodes, no step -- as one
     // undo step. A filter card keeps its name and on box.
     const clear = (): void => {
-        onChange(newSelection(rule.side, rule.within));
+        // A source's filter stays that source's.
+        onChange({ ...newSelection(rule.side, rule.within), ...(rule.sources && { sources: rule.sources }) });
         say("Cleared");
         // A cleared rule is one empty card, its value picker shut, as a new rule opens.
         setSelected(null);
@@ -920,8 +955,7 @@ export function SelectionEditor({
         if (held !== null) {
             store.set({ editingSelection: { ...held, branch } });
         }
-        stripShown[host] = true;
-        setStrip(true);
+        setShown("strip", true);
     };
 
     // Each step's row words, read once per reading rather than on every hover or key.
@@ -931,11 +965,11 @@ export function SelectionEditor({
                 rule.branches.flatMap((branch) =>
                     branch.steps.map((step) => {
                         const read = reading.branches.flatMap((each) => each.steps).find((each) => each.id === step.id);
-                        return [step.id ?? "", rowWords(session, step, side, read)] as const;
+                        return [step.id ?? "", rowWords(session, step, side, read, waitingOn)] as const;
                     }),
                 ),
             ),
-        [session, rule, reading, side],
+        [session, rule, reading, side, waitingOn],
     );
     // A filter card named after its only step draws no outline: its title row is the recipe, and its
     // title pane holds the step's controls under the card's own.
@@ -1145,9 +1179,31 @@ export function SelectionEditor({
                     hostPicks={hostPicks}
                     adds={
                         natural ? undefined : (
-                            <Text size="sm" fw={600} className="sel-card-verb" data-op={step.op}>
-                                {VERB_WORDS[step.op].word}
-                            </Text>
+                            <SegmentedControl
+                                size="xs"
+                                className="sel-step-verb"
+                                data-op={step.op}
+                                label={`What ${stepName(step)} does`}
+                                value={step.op}
+                                data={CARD_VERBS.map((op) => ({
+                                    value: op,
+                                    label: (
+                                        <Tooltip label={VERB_TIPS[op]} openDelay={500}>
+                                            <span className="sel-verb-choice" data-verb={op}>
+                                                <VerbGlyph op={op} />
+                                                {VERB_WORDS[op].word}
+                                            </span>
+                                        </Tooltip>
+                                    ),
+                                }))}
+                                onChange={(value) => {
+                                    const op = CARD_VERBS.find((each) => each === value);
+                                    if (op !== undefined && op !== step.op) {
+                                        lastEdited.current = id;
+                                        onChange(editStep(rule, branchId, id, { op }));
+                                    }
+                                }}
+                            />
                         )
                     }
                     done={
@@ -1186,67 +1242,29 @@ export function SelectionEditor({
             return;
         }
         onChange(newSelection(rule.side, rule.within));
-        say(`Removed ${branchName(branch)}`);
+        say(CARD_MENU_WORDS.removed(branchName(branch)));
         setSelected(null);
         setAdding(null);
     };
-    // A card's keys, as its "..." menu shows them, on the card itself (a click on its blank space
-    // focuses it) or on its header's controls (its grip, its fold, ...).
+    // A card's keys, as its "..." menu shows them.
     const cardKeys = (event: React.KeyboardEvent<HTMLElement>): void => {
-        const target = event.target as HTMLElement;
-        const card = target.matches("[data-card-id]")
-            ? target
-            : target.closest<HTMLElement>("[data-card-id] > .cm-card-head")?.parentElement;
-        const branchId = card?.dataset.cardId;
-        const branch = rule.branches.find((each) => each.id === branchId);
-        if (branch === undefined || isTypingTarget(target)) {
-            return;
-        }
-        const at = rule.branches.indexOf(branch);
-        const item = cardItems(branch, at).find(
-            (each) =>
-                each.key !== undefined && (each.reason ?? null) === null && matchesKey(event.nativeEvent, each.key),
-        );
-        if (item === undefined) {
-            return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        item.onRun();
+        runCardKey(event, (branchId) => {
+            const at = rule.branches.findIndex((each) => each.id === branchId);
+            return at < 0 ? undefined : cardItems(rule.branches[at], at);
+        });
     };
-    // A card's "..." items.
+    // A card's "..." items: the shared ones, with Duplicate and Save as set of its own.
     const cardItems = (branch: UnionBranch, at: number): readonly SelectionMenuItem[] => {
         const branchId = branch.id ?? "";
         const letter = branchName(branch);
         const branchRead = branchReading(branch.id);
-        const on = branch.on !== false;
-        return [
-            {
-                id: "rename",
-                label: "Rename",
-                icon: "rename",
-                group: "edit",
-                key: "F2",
-                onRun: () => {
-                    setRenaming(branchId);
-                },
-            },
-            {
-                id: "hide",
-                label: on ? "Turn off" : "Turn on",
-                icon: on ? "hide" : "show",
-                group: "edit",
-                key: "Shift+Mod+H",
-                onRun: () => {
-                    toggle(branch);
-                },
-            },
+        const more: readonly SelectionMenuItem[] = [
             {
                 id: "duplicate",
                 label: "Duplicate",
                 icon: "duplicate",
                 group: "edit",
-                key: "Mod+D",
+                key: CARD_KEYS.duplicate,
                 reason: reading.branchesLeft === 0 ? "No more cards" : null,
                 reasonDrawn: false,
                 onRun: () => {
@@ -1269,41 +1287,24 @@ export function SelectionEditor({
                     }
                 },
             },
+        ];
+        return cardMenuItems(
+            { at, count: rule.branches.length, on: branch.on !== false, renames: true, more },
             {
-                id: "up",
-                label: "Move up",
-                icon: "moveUp",
-                group: "edit",
-                key: "Mod+]",
-                reason: at === 0 ? "Already at the top" : null,
-                reasonDrawn: false,
-                onRun: () => {
-                    moveCardBy(branchId, -1);
+                rename: () => {
+                    setRenaming(branchId);
                 },
-            },
-            {
-                id: "down",
-                label: "Move down",
-                icon: "moveDown",
-                group: "edit",
-                key: "Mod+[",
-                reason: at === rule.branches.length - 1 ? "Already at the bottom" : null,
-                reasonDrawn: false,
-                onRun: () => {
-                    moveCardBy(branchId, 1);
+                turn: () => {
+                    toggle(branch);
                 },
-            },
-            {
-                id: "delete",
-                label: "Delete",
-                icon: "delete",
-                group: "remove",
-                key: "Delete",
-                onRun: () => {
+                move: (by) => {
+                    moveCardBy(branchId, by);
+                },
+                remove: () => {
                     removeCard(branch);
                 },
             },
-        ];
+        );
     };
     // "+ Card": the value picked is the new card's value; the cards before it fold.
     const addCard = (stepRule: RuleTree): void => {
@@ -1389,35 +1390,30 @@ export function SelectionEditor({
                         <>
                             {/* Its own line in the open card, named: beside the count "No nodes" read as
                                 the card's result. */}
-                            <div className="sel-card-start-row">
-                                <Text size="sm" c="dimmed" span>
-                                    Start with
-                                </Text>
-                                <Tooltip
-                                    label={`Start with ${branch.start === "all" ? "no" : "all"} ${NOUNS[side].many}`}
-                                    openDelay={500}
-                                >
-                                    <Button
-                                        size="compact-xs"
-                                        variant="subtle"
-                                        className="sel-card-start"
-                                        data-start={branch.start}
-                                        onClick={() => {
-                                            if (converted) {
-                                                setStartsAll(!startsAll);
-                                                return;
-                                            }
-                                            onChange(
-                                                editBranch(rule, branchId, {
-                                                    start: branch.start === "all" ? "none" : "all",
-                                                }),
-                                            );
-                                        }}
-                                    >
-                                        {startWords(branch)}
-                                    </Button>
-                                </Tooltip>
-                            </div>
+                            <Input.Wrapper className="sel-card-start-row" label="Start with">
+                                <SegmentedControl
+                                    size="xs"
+                                    className="sel-card-start"
+                                    data-start={branch.start}
+                                    value={branch.start === "all" ? "all" : "none"}
+                                    data={[
+                                        { value: "none", label: `No ${NOUNS[side].many}` },
+                                        { value: "all", label: `All ${NOUNS[side].many}` },
+                                    ]}
+                                    onChange={(value) => {
+                                        if (value === (branch.start === "all" ? "all" : "none")) {
+                                            return;
+                                        }
+                                        if (converted) {
+                                            setStartsAll(value === "all");
+                                            return;
+                                        }
+                                        onChange(
+                                            editBranch(rule, branchId, { start: value === "all" ? "all" : "none" }),
+                                        );
+                                    }}
+                                />
+                            </Input.Wrapper>
                             {branch.steps.length === 0 && (
                                 <div className="sel-card-step" data-new-step="">
                                     <NewStepPane
@@ -1462,26 +1458,24 @@ export function SelectionEditor({
                             )}
                         </>
                     ),
-                    // Shown once the card's value has a test: Add, Keep and Except change what it holds.
+                    // Shown once the card's value has a test: a condition, Keep by default, then Add,
+                    // Keep or Except on its own line, changes what it holds.
                     footer:
                         narrowing || !cardHolds(branch, branchRead) ? undefined : (
                             <div className="sel-card-actions">
-                                {CARD_VERBS.map((op) => (
-                                    <Tooltip key={op} label={VERB_TIPS[op]} openDelay={500}>
-                                        <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            data-verb={op}
-                                            data-add={op === "add" ? branchId : undefined}
-                                            leftSection={<VerbGlyph op={op} />}
-                                            onClick={() => {
-                                                startAdding(branch, op);
-                                            }}
-                                        >
-                                            {VERB_WORDS[op].word}
-                                        </Button>
-                                    </Tooltip>
-                                ))}
+                                <Tooltip label="Add a condition to this card" openDelay={500}>
+                                    <Button
+                                        size="compact-xs"
+                                        variant="subtle"
+                                        data-add={branchId}
+                                        leftSection={<GLYPHS.add size={12} aria-hidden />}
+                                        onClick={() => {
+                                            startAdding(branch, NEW_CONDITION);
+                                        }}
+                                    >
+                                        Condition
+                                    </Button>
+                                </Tooltip>
                             </div>
                         ),
                 };
@@ -1489,11 +1483,16 @@ export function SelectionEditor({
             // A card narrowed by a new condition stays open while its picker is up.
             folded={adding === null ? folded : new Set([...folded].filter((id) => id !== adding.branch))}
             onFoldedChange={setFolded}
-            renaming={renaming}
+            renaming={renamingTitle ? null : renaming}
             onRenamingChange={setRenaming}
             onRename={(branchId, typed) => {
                 const text = typed.trim();
+                const was = rule.branches.find((each) => each.id === branchId)?.name ?? "";
+                if (text === was) {
+                    return;
+                }
                 onChange(editBranch(rule, branchId, { name: text === "" ? undefined : text }));
+                say(text === "" ? CARD_MENU_WORDS.nameCleared : CARD_MENU_WORDS.renamed(text));
             }}
             onRemove={(branchId) => {
                 const branch = rule.branches.find((each) => each.id === branchId);
@@ -1530,61 +1529,7 @@ export function SelectionEditor({
     // and above the strip, never under them. On open it frames the graph when more than a quarter
     // of what was drawn now lies outside the cell, and on close the camera goes back where it was.
     const placed = wsPlace !== null && warm;
-    useLayoutEffect(() => {
-        const cell = wsBox.current?.querySelector<HTMLElement>(".sel-ws-preview");
-        const canvas = frame?.querySelector<HTMLElement>(".ws-canvas");
-        if (!open || !placed || cell === null || cell === undefined || canvas === null || canvas === undefined) {
-            return undefined;
-        }
-        const camera = element?.getCameraState();
-        // Opened while the element is still framing a load: that camera is not where it would have
-        // ended, so the drawing is framed again on close rather than put back mid-way.
-        const framing = element?.framing === true;
-        // The graph is framed in the preview cell once the element has taken the cell's size.
-        const fit = (): void => {
-            void element?.waitForPainted().then(() => {
-                element.zoomToFit();
-            });
-        };
-        // The drawing lies fixed over the modal's preview cell, wherever the canvas column is.
-        const placeCanvas = (): void => {
-            const inner = cell.getBoundingClientRect();
-            canvas.style.setProperty("--sel-preview-top", `${String(inner.top)}px`);
-            canvas.style.setProperty("--sel-preview-left", `${String(inner.left)}px`);
-            canvas.style.setProperty("--sel-preview-width", `${String(inner.width)}px`);
-            canvas.style.setProperty("--sel-preview-height", `${String(inner.height)}px`);
-        };
-        placeCanvas();
-        canvas.dataset.selPreview = "";
-        // Placed on the next frame: resizing the canvas inside the observer's own delivery would
-        // loop the page's resize observers (graphty-element's follows the canvas).
-        const observer = new ResizeObserver(() => {
-            requestAnimationFrame(placeCanvas);
-        });
-        observer.observe(cell);
-        observer.observe(canvas);
-        // The element resizes its canvas on its own observer; the framing reads the new size after it.
-        let frameId = requestAnimationFrame(() => {
-            frameId = requestAnimationFrame(fit);
-        });
-        return () => {
-            cancelAnimationFrame(frameId);
-            observer.disconnect();
-            delete canvas.dataset.selPreview;
-            for (const each of ["top", "left", "width", "height"]) {
-                canvas.style.removeProperty(`--sel-preview-${each}`);
-            }
-            if (framing) {
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(fit);
-                });
-            } else if (camera !== undefined) {
-                // Switched to 2D or 3D, or into a headset, while open: the old camera no longer fits.
-                void element?.setCameraState(camera).catch(cameraRefused);
-            }
-        };
-        // The canvas is placed once per opening; its observer follows the cell from there.
-    }, [open, placed, frame, element]);
+    usePreviewCanvas(open && placed, wsBox, frame);
 
     // While it is the preview, the drawing is named for it, as its F6 stop follows the workspace's.
     useEffect(() => {
@@ -1651,19 +1596,7 @@ export function SelectionEditor({
     // the status bar: the workspace is drawn last in the page, so the header is otherwise far back.
     // The modal keeps Tab inside it both ways: past its last control to its first, and back.
     const tabToHead = (event: React.KeyboardEvent<HTMLElement>): void => {
-        if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) {
-            return;
-        }
-        const root = wsBox.current;
-        if (root === null) {
-            return;
-        }
-        const stops = tabStops(root);
-        const [from, to] = event.shiftKey ? [stops.at(0), stops.at(-1)] : [stops.at(-1), stops.at(0)];
-        if (from === event.target && to !== undefined) {
-            event.preventDefault();
-            to.focus();
-        }
+        tabWrap(event, wsBox.current);
     };
 
     const workspace =
@@ -1671,131 +1604,133 @@ export function SelectionEditor({
             ? createPortal(
                   // The cards' settings panels are drawn after the modal, above the preview's canvas.
                   <PopoutManager>
-                      <DrawnSwatches.Provider value={!colors}>
-                          <div className="sel-ws-scrim" aria-hidden />
-                          <section // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- only catches keys and presses bubbling from its own controls
-                              ref={wsBox}
-                              role="dialog"
-                              aria-modal="true"
-                              aria-labelledby={titleId}
-                              tabIndex={-1}
-                              className="sel-ws sel-modal sel-editor"
-                              data-host={host}
-                              style={wsPlace ?? { visibility: "hidden" }}
-                              onPointerDownCapture={() => {
-                                  escaped.current = false;
-                              }}
-                              onKeyDownCapture={(event) => {
-                                  escaped.current = event.key === "Escape";
-                                  // Escape in a card's box, unless the box's own list is open, leaves the
-                                  // box for its card and keeps what was typed (spec 3.4): a box never
-                                  // takes it as "discard what I typed", and the workspace stays open with
-                                  // its edits. A second Escape, now on the card, is the workspace's.
-                                  const target = event.target as HTMLElement;
-                                  if (
-                                      event.key === "Escape" &&
-                                      target.matches("input, textarea") &&
-                                      target.closest(".sel-ws-cards") !== null &&
-                                      target.closest(SELF_CLOSING) === null &&
-                                      target.getAttribute("aria-expanded") !== "true" &&
-                                      !("expanded" in target.dataset)
-                                  ) {
-                                      event.preventDefault();
-                                      event.stopPropagation();
-                                      (target.closest<HTMLElement>("[data-card-id]") ?? wsBox.current)?.focus();
-                                  }
-                              }}
-                              onKeyDown={(event) => {
-                                  tabToHead(event);
-                                  cardKeys(event);
-                                  wsKeys(event);
-                              }}
-                          >
-                              <header className="sel-ws-head">
-                                  {onRename === undefined ? (
-                                      <Text size="sm" fw={600} className="sel-ws-title" id={titleId} truncate>
-                                          {wsTitle}
-                                      </Text>
-                                  ) : (
-                                      <TitleName
-                                          id={titleId}
-                                          owner={ownerName}
-                                          name={name}
-                                          renaming={renamingTitle}
-                                          onRenaming={setRenamingTitle}
-                                          onRename={onRename}
-                                      />
-                                  )}
-                                  <Text size="sm" className="sel-count">
-                                      {`${formatNumber(reading.total.count)} of ${formatNumber(of)}${wsCountWhere}${shownWords(reading.total)}`}
-                                  </Text>
-                                  {(drawing || starting || closing || !warm) && (
-                                      <Group gap={4} wrap="nowrap" className="sel-state" data-drawing="">
-                                          {/* A CSS spinner keeps turning while the page works on a large graph. */}
-                                          <Loader size={12} aria-hidden />
-                                          <Text size="sm" c="dimmed" span>
-                                              Drawing
-                                          </Text>
-                                      </Group>
-                                  )}
-                                  <span className="sel-spacer" />
-                                  <SegmentedControl
-                                      label="Preview"
-                                      value={colors ? "colors" : "styled"}
-                                      data={[
-                                          { value: "colors", label: "Card colors" },
-                                          { value: "styled", label: "Styled" },
-                                      ]}
-                                      onChange={(value) => {
-                                          groupColors[host] = value === "colors";
-                                          setColors(value === "colors");
-                                      }}
-                                  />
-                                  <RowMore name={wsTitle} items={titleItems} />
-                                  <span className="sel-ws-gap" />
-                                  <Button
-                                      size="compact-xs"
-                                      variant="subtle"
-                                      aria-keyshortcuts="Escape"
-                                      rightSection={
-                                          <Text span size="sm" c="dimmed" className="sel-key">
-                                              Esc
-                                          </Text>
+                      {/* The owner asked for no key text in this workspace (#10394): its menus name keys in tooltips. */}
+                      <KeysInTooltips.Provider value>
+                          <DrawnSwatches.Provider value={!colors}>
+                              <div className="sel-ws-scrim" aria-hidden />
+                              <section // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- only catches keys and presses bubbling from its own controls
+                                  ref={wsBox}
+                                  role="dialog"
+                                  aria-modal="true"
+                                  aria-labelledby={titleId}
+                                  tabIndex={-1}
+                                  className="sel-ws sel-modal sel-editor"
+                                  data-host={host}
+                                  style={wsPlace ?? { visibility: "hidden" }}
+                                  onPointerDownCapture={() => {
+                                      escaped.current = false;
+                                  }}
+                                  onKeyDownCapture={(event) => {
+                                      escaped.current = event.key === "Escape";
+                                      // Escape in a card's box, unless the box's own list is open, leaves the
+                                      // box for its card and keeps what was typed (spec 3.4): a box never
+                                      // takes it as "discard what I typed", and the workspace stays open with
+                                      // its edits. A second Escape, now on the card, is the workspace's.
+                                      const target = event.target as HTMLElement;
+                                      if (
+                                          event.key === "Escape" &&
+                                          target.matches("input, textarea") &&
+                                          target.closest(".sel-ws-cards") !== null &&
+                                          target.closest(SELF_CLOSING) === null &&
+                                          target.getAttribute("aria-expanded") !== "true" &&
+                                          !("expanded" in target.dataset)
+                                      ) {
+                                          event.preventDefault();
+                                          event.stopPropagation();
+                                          (target.closest<HTMLElement>("[data-card-id]") ?? wsBox.current)?.focus();
                                       }
-                                      onClick={() => {
-                                          closeAfterPaint("cancel");
-                                      }}
-                                  >
-                                      Cancel
-                                  </Button>
-                                  <Button
-                                      size="compact-xs"
-                                      onClick={() => {
-                                          closeAfterPaint("done");
-                                      }}
-                                  >
-                                      Done
-                                  </Button>
-                              </header>
-                              <div className="sel-ws-body">
-                                  {/* A card's settings open flush with the cards' column, beside the drawing. */}
-                                  <Popout.Anchor>
-                                      <div className="sel-ws-cards">{cards()}</div>
-                                  </Popout.Anchor>
-                                  <div className="sel-ws-center" data-strip={strip ? "" : undefined}>
-                                      <div className="sel-ws-preview" />
-                                      {strip && warm && (
-                                          <MatchesStrip
-                                              session={session}
-                                              rule={reading.rule}
-                                              title={name}
-                                              branch={stripBranch}
+                                  }}
+                                  onKeyDown={(event) => {
+                                      tabToHead(event);
+                                      cardKeys(event);
+                                      wsKeys(event);
+                                  }}
+                              >
+                                  <header className="sel-ws-head">
+                                      {onRename === undefined ? (
+                                          <Text size="sm" fw={600} className="sel-ws-title" id={titleId} truncate>
+                                              {wsTitle}
+                                          </Text>
+                                      ) : (
+                                          <TitleName
+                                              id={titleId}
+                                              owner={ownerName}
+                                              name={name}
+                                              renaming={renamingTitle}
+                                              onRenaming={setRenamingTitle}
+                                              onRename={onRename}
                                           />
                                       )}
+                                      <Text size="sm" className="sel-count">
+                                          {`${formatNumber(reading.total.count)} of ${formatNumber(of)}${wsCountWhere}${waitingOn === undefined ? shownWords(reading.total) : ""}`}
+                                      </Text>
+                                      {(drawing || starting || closing || !warm) && (
+                                          <Group gap={4} wrap="nowrap" className="sel-state" data-drawing="">
+                                              {/* A CSS spinner keeps turning while the page works on a large graph. */}
+                                              <Loader size={12} aria-hidden />
+                                              <Text size="sm" c="dimmed" span>
+                                                  Drawing
+                                              </Text>
+                                          </Group>
+                                      )}
+                                      <span className="sel-spacer" />
+                                      <SegmentedControl
+                                          label="Preview"
+                                          value={colors ? "colors" : "styled"}
+                                          data={[
+                                              { value: "colors", label: "Card colors" },
+                                              { value: "styled", label: "Styled" },
+                                          ]}
+                                          onChange={(value) => {
+                                              setShown("colors", value === "colors");
+                                          }}
+                                      />
+                                      <RowMore name={wsTitle} items={titleItems} />
+                                      <span className="sel-ws-gap" />
+                                      <Tooltip
+                                          label={<TooltipShortcut label="Cancel" shortcut={formatKey("Escape")} />}
+                                          openDelay={500}
+                                      >
+                                          <Button
+                                              size="compact-xs"
+                                              variant="subtle"
+                                              aria-keyshortcuts="Escape"
+                                              onClick={() => {
+                                                  closeAfterPaint("cancel");
+                                              }}
+                                          >
+                                              Cancel
+                                          </Button>
+                                      </Tooltip>
+                                      <Button
+                                          size="compact-xs"
+                                          onClick={() => {
+                                              closeAfterPaint("done");
+                                          }}
+                                      >
+                                          Done
+                                      </Button>
+                                  </header>
+                                  <div className="sel-ws-body">
+                                      {/* A card's settings open flush with the cards' column, beside the drawing. */}
+                                      <Popout.Anchor>
+                                          <div className="sel-ws-cards">{cards()}</div>
+                                      </Popout.Anchor>
+                                      <div className="sel-ws-center" data-strip={strip ? "" : undefined}>
+                                          <div className="sel-ws-preview" />
+                                          {strip && warm && waitingOn === undefined && (
+                                              <MatchesStrip
+                                                  session={session}
+                                                  rule={reading.rule}
+                                                  title={name}
+                                                  branch={stripBranch}
+                                              />
+                                          )}
+                                      </div>
                                   </div>
-                              </div>
-                          </section>
-                      </DrawnSwatches.Provider>
+                              </section>
+                          </DrawnSwatches.Provider>
+                      </KeysInTooltips.Provider>
                   </PopoutManager>,
                   frame,
               )
@@ -1966,7 +1901,7 @@ function NewStepPane({
     // on reload: fresh: pointer: a value picker open
     const [open, setOpen] = useState(openAtFirst);
     // A letter typed on the closed field opens the picker with it in the search (ws-polish 3).
-    // on reload: gap #9702: a letter typed to open the picker
+    // on reload: fresh: pointer: the search a letter opened the value picker with, which goes with that open picker
     const [seed, setSeed] = useState("");
     const picked = useRef(false);
     // A press on the field itself closes the open list as a click outside it does; the step stays,
@@ -1981,7 +1916,9 @@ function NewStepPane({
             {lead}
             <AddCondition
                 // The lists are read only while the picker is open: on a large graph they are not free.
-                fields={open ? pickerFields(session, sideOf(rule), rule.within, true) : []}
+                fields={
+                    open ? pickerFields(session, sideOf(rule), rule.within, true, waitingSource(session, rule)) : []
+                }
                 used={usedPaths(rule, branch)}
                 placeholder="Find attributes, results"
                 sections={open ? [...hostPicks, ...pickSections(session, rule, choose, host, true)] : []}
@@ -2159,7 +2096,9 @@ function AddCard({
     return (
         <div className="sel-card-new">
             <AddCondition
-                fields={open ? pickerFields(session, sideOf(rule), rule.within, true) : []}
+                fields={
+                    open ? pickerFields(session, sideOf(rule), rule.within, true, waitingSource(session, rule)) : []
+                }
                 used={[]}
                 placeholder="Find attributes, results"
                 sections={open ? [...hostPicks, ...pickSections(session, rule, choose, host, true)] : []}
@@ -2239,10 +2178,13 @@ function CountChip({
 /** The "+ Card" picker's width: wide enough for its rows whatever the button's width (the prototype's). */
 const ADD_CARD_LIST = 280;
 
-/** The verbs along a card's bottom once it has a value, in any order: Add widens, Keep and Except narrow. */
+/** A condition's verbs, in its grouped buttons: Add widens, Keep and Except narrow. */
 const CARD_VERBS: readonly Verb[] = ["add", "keep", "except"];
 
-/** What each card action does, said in its tooltip. */
+/** A new condition's verb until its grouped buttons say otherwise: it narrows what the card holds. */
+const NEW_CONDITION: Verb = "keep";
+
+/** What each verb does, said in its tooltip. */
 const VERB_TIPS: Readonly<Record<Verb, string>> = {
     add: "Add what matches to this group",
     keep: "Keep only what matches",

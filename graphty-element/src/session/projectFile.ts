@@ -20,6 +20,7 @@ import { GENERATOR_CATALOG } from "@graphty/graph-samples";
 import { withStateMode } from "../camera/mode";
 import { isCameraViewName } from "../camera/names";
 import type { Tour } from "../camera/tour";
+import type { CameraState } from "../camera/types";
 import { sourceDescriptors } from "../catalog/sources";
 import {
     type EdgeId,
@@ -37,7 +38,6 @@ import {
 import { otherIdSpelling } from "../data/nodeIdSpelling";
 import { type GraphtyErrorCode, type GraphtyWarningCode } from "../errors/codes";
 import { GraphtyError, isGraphtyError } from "../errors/GraphtyError";
-import { featureOff } from "../features/resolve";
 import { ANNOTATIONS_VALUE, drawnAnnotationsOf } from "./annotations";
 import type { AssetsApiInternal } from "./assets/AssetsApi";
 import {
@@ -53,10 +53,11 @@ import { COLUMNS_VALUE, type ColumnSettings } from "./commands/data";
 import { shaderIdsIn } from "./commands/shaderCopies";
 import { type CameraService, startingCamerasOf } from "./commands/view";
 import type { SessionData } from "./data";
-// The rest of document2/ (the save-files-v2 experiment) is imported on demand from
+// The rest of document2/ is imported on demand from
 // document2/onDemand.ts where a version 2 file is saved or opened, so it stays out of the main entry.
 import { DTYPES, newDocumentId } from "./document2/basics";
 import type { ProjectFileHandle } from "./document2/codecs/fileHandles";
+import type { OpenChoices } from "./document2/document";
 import type { ProjectFileFacts, ProjectSaveFacts } from "./document2/facts";
 import type { DocumentCode, DocumentProblem, DocumentSection, SourceStorage } from "./document2/types";
 import { expandedGraph, type SavedCollapse } from "./groups";
@@ -85,10 +86,12 @@ import { isProvenance, type Provenance } from "./sources/provenance";
 import { fillReferences, type LeaveOut, planLeaveOut, REF_KEY, unreadLoads } from "./sources/references";
 import { EMPTY_STEPS } from "./sources/steps/project";
 import { computeFingerprint } from "./statistics";
+import { upgradeStorePaths } from "./storePaths";
 import { oldLookColumns, rewriteOldPaths } from "./styles/fileStyles/oldLooks";
 import type {
     DataSourceInput,
     GraphSession,
+    LoadChoices,
     LoadDraft,
     LoadedSource,
     ProjectConfigPatch,
@@ -227,33 +230,24 @@ export interface ProjectSaveOptions {
     readonly assets?: Readonly<Record<string, AssetStorage>>;
     /**
      * The file format: `1` (the default) or `2`, the version 2 format of `spec/README.md` in the
-     * package. `2` needs the `save-files-v2` experiment, and is refused with `E_FEATURE_OFF`
-     * without it. EXPERIMENTAL: version 2 may change until it is released.
+     * package.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly format?: 1 | 2;
     /**
      * Version 2 only: the sections to write. Default every section but `results`.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly sections?: readonly DocumentSection[];
     /**
      * Version 2 only: `"full"` (the default) writes a full file holding the sections;
      * `"section"` writes the one section in `sections` as a section file.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly form?: "full" | "section";
     /**
      * Version 2 only: also write the results section. Default false: opening reruns the runs.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly results?: boolean;
     /**
@@ -272,8 +266,6 @@ export interface ProjectSaveOptions {
      * const { text } = await session.project.save({ format: 2, embed: { [source.key]: "referenced" } });
      * ```
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly embed?: Readonly<Record<string, SourceStorage>>;
     /**
@@ -282,8 +274,6 @@ export interface ProjectSaveOptions {
      * resolves it against its `location` option. A path that is absolute or climbs above that
      * folder, or a key that names no source, is refused with `E_OPTION_RANGE`.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly paths?: Readonly<Record<string, string>>;
     /**
@@ -302,8 +292,6 @@ export interface ProjectSaveOptions {
      * await session.project.save({ format: 2, embed: { [source.key]: "referenced" }, handles: { [source.key]: handle } });
      * ```
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly handles?: Readonly<Record<string, ProjectFileHandle>>;
     /**
@@ -313,16 +301,12 @@ export interface ProjectSaveOptions {
      * copy stays a copy, a held one is written with no path, so reopening lists it as needing a
      * file. Absent, no path read is written: each loses its path the same way.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly location?: string;
     /**
      * Version 2 only: write the recipe from the session's state even when the session holds a
      * recipe opened from a file, which is otherwise written back as read. Default false.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly rewriteRecipe?: boolean;
 }
@@ -420,6 +404,15 @@ export interface ProjectOpenOptions {
      */
     readonly draft?: { readonly onto?: "graph"; readonly guess?: "names" | "values" };
     /**
+     * For a data file whose format sets every column's role (a graph format such as GraphML, GEXF
+     * or GML; never a table such as CSV): load it at once with these choices, as `draft.load()`
+     * takes them, instead of reading it into a draft. The first nodes of a large file are drawn
+     * while the rest is still being read. The report then says `loaded: true` and holds no
+     * `draft`. A table is read into a draft as without this option.
+     * @since 3.40.0
+     */
+    readonly load?: LoadChoices;
+    /**
      * The file is the reader's own work coming back: a project this application saved to storage
      * only it writes (its autosave, its own list of projects saved in the browser), never a file
      * that came from anywhere else. Its network loads that already ran stay live, and only those
@@ -432,19 +425,14 @@ export interface ProjectOpenOptions {
         readonly fileBytes?: number;
     };
     /**
-     * Version 2 only (`save-files-v2` experiment): the sections of a full file to load. Default
-     * all. EXPERIMENTAL.
+     * Version 2 only: the sections of a full file to load. Default all.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly sections?: readonly DocumentSection[];
     /**
      * Version 2 only: whether layouts and algorithms run again on open. Default true; false
      * restores the saved results instead. EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly rerun?: boolean;
     /**
@@ -452,25 +440,27 @@ export interface ProjectOpenOptions {
      * or its saved results are restored (false), over `rerun`. A run its file marks not replayable
      * never reruns. `project.inspect` lists the runs. EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly runs?: Readonly<Record<string, boolean>>;
     /**
      * Version 2 only: whether a data section replaces the open data (`"replace"`, the default,
      * opening a project) or is added as another source (`"add"`). EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly dataMode?: "replace" | "add";
+    /**
+     * Version 2 only: whether a style section opened onto the open project replaces the rows of its
+     * style tree (`"replace"`), as one undoable step with the section's layers, or is added beside
+     * them (`"add"`, the default). The element's own layers stay either way. A file that opens as
+     * a project replaces everything regardless. EXPERIMENTAL.
+     * @since 3.40.0
+     */
+    readonly styleMode?: "replace" | "add";
     /**
      * Version 2 only: load a results, notes or view section written on other data, binding its
      * references by key. Default false: it is reported as `W_DATA_MISMATCH` and not loaded.
      * EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly bindOtherData?: boolean;
     /**
@@ -481,8 +471,6 @@ export interface ProjectOpenOptions {
      * mapped column. A name mapped to anything but non-empty text is refused with
      * `E_OPTION_RANGE` (`details.option` `"columns"`). EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly columns?: {
         /** Node columns: each name a style section reads, mapped to the open data's column. */
@@ -491,11 +479,9 @@ export interface ProjectOpenOptions {
         readonly edge?: Readonly<Record<string, string>>;
     };
     /**
-     * With the `save-files-v2` experiment on: open a version 1 file through its migration to
-     * version 2. Default false: a version 1 file is read as before. EXPERIMENTAL.
+     * Open a version 1 file through its migration to version 2. Default false: a version 1 file is
+     * read as before.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly migrate?: boolean;
     /**
@@ -503,8 +489,6 @@ export interface ProjectOpenOptions {
      * runs and layout, in order -- instead of only keeping it for the next save. Default false.
      * `session.recipes.apply` opens a recipe this way.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly applyRecipe?: boolean;
     /**
@@ -513,8 +497,6 @@ export interface ProjectOpenOptions {
      * address supplies nothing and is reported `W_SOURCE_UNAVAILABLE` (`reason: "needs-file"`).
      * EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly location?: string;
     /**
@@ -526,24 +508,18 @@ export interface ProjectOpenOptions {
      * read no further than `limits.fileBytes` (`reason: "too-large"`). A source whose bytes changed
      * since the save is held too (`reason: "copy-changed"`), never rebuilt on open. EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly fetchSources?: boolean;
     /**
      * Version 2 only: files the reader picked for referenced sources, by source id, read in place
      * of fetching them. EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly files?: Readonly<Record<string, Blob>>;
     /**
      * Version 2 only: aborts reading the referenced sources again; the open then rejects with
      * the signal's reason and changes nothing. EXPERIMENTAL.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     readonly signal?: AbortSignal;
 }
@@ -565,6 +541,8 @@ export interface ProjectOpenReport {
      * `session.data.prepare` returns for the file. Nothing is in the graph until `draft.load()`.
      */
     readonly draft?: LoadDraft;
+    /** True when a data file was loaded at once, as the `load` option asks, rather than read into a draft. */
+    readonly loaded?: boolean;
     /** The project's name after the open. */
     readonly name: string | null;
     /** The parts of the project that came back. */
@@ -603,7 +581,9 @@ export interface ProjectApi {
      * that point makes it false again. The selection and the extensions never set it. The first
      * `data.import` into a new session -- one with no history that was never saved or opened --
      * is the starting point, so a graph read from a file or a sample is not an unsaved change;
-     * undoing that import sets it. Any later import sets it, like any other change.
+     * undoing that import sets it. Any later import sets it, like any other change. Until the
+     * session is saved or opened, `history.clear()` while it holds no graph makes it new again:
+     * what it held is not an unsaved change, and the next import is the starting point.
      */
     readonly dirty: boolean;
     /**
@@ -671,8 +651,7 @@ export interface ProjectApi {
      */
     open(source: ProjectSource, options?: ProjectOpenOptions): Promise<ProjectOpenReport>;
     /**
-     * What a version 2 save of the session would write, asked before saving (the `save-files-v2`
-     * experiment): each section with what it holds, whether a save writes it by default, whether
+     * What a version 2 save of the session would write, asked before saving: each section with what it holds, whether a save writes it by default, whether
      * it is held, and each source with how a save keeps it and whether it can be referenced; and
      * whether a save with the `sections` and `form` given is the project or a copy. Changes nothing.
      * @param options - The save's `sections` and `form` (for `project`) and the `paths` the host
@@ -686,14 +665,12 @@ export interface ProjectApi {
      * await session.project.save({ format: 2, sections: sections.filter((s) => s.saved).map((s) => s.section), embed });
      * ```
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     describe(
         options?: Pick<ProjectSaveOptions, "sections" | "form" | "paths" | "handles" | "location">,
     ): Promise<ProjectSaveFacts>;
     /**
-     * Read a version 2 file without opening it (the `save-files-v2` experiment): its sections,
+     * Read a version 2 file without opening it: its sections,
      * held ones and what each bound one binds to, the runs an open would start, and the sources it
      * names. What to ask the reader before `open`.
      * @param source - The file, its bytes, or its text.
@@ -704,8 +681,6 @@ export interface ProjectApi {
      * @throws A `GraphtyError` (as a rejection) with `E_FEATURE_OFF` without the experiment, and
      *     what `open` throws for a file too large or malformed.
      * @since 3.40.0
-     * @experimental save-files-v2
-     * @beta
      */
     inspect(
         source: ProjectSource,
@@ -882,15 +857,17 @@ function badDocument(details: Readonly<Record<string, unknown>> = {}): GraphtyEr
  * @returns The settings as a patch.
  */
 function configOf(session: GraphSession): ProjectConfigPatch {
-    const { data, runAlgorithmsOnLoad, background, selectionStyle, pinnedStyle, layoutBehavior } = session.config;
+    const { data, runAlgorithmsOnLoad, background, selectionStyle, pinnedStyle, hoveredStyle, layoutBehavior } =
+        session.config;
     // Through JSON text, so the settings hold only what the saved file can: no undefined values,
-    // so an unset `pinnedStyle` is left out.
+    // so an unset `pinnedStyle` or `hoveredStyle` is left out.
     const text = JSON.stringify({
         data: { algorithms: data.algorithms, directed: data.directed, knownFields: data.knownFields },
         runAlgorithmsOnLoad,
         background,
         selectionStyle,
         pinnedStyle,
+        hoveredStyle,
         layoutBehavior,
     });
     return JSON.parse(text) as ProjectConfigPatch;
@@ -1285,7 +1262,7 @@ export function sessionMember(sources: ProjectSources): Record<string, unknown> 
         // writes them again; outside `config`, like `timelineHiddenAdded`.
         startingCamerasWritten: session.config.startingCamerasWritten,
         sets: session.sets.list().map((set) => ({ id: set.id, name: set.name, definition: set.definition })),
-        views: [...session.views].map(([name, view]) => viewEntryOf(name, view, dispatcher.services.camera)),
+        views: viewEntriesOf(session.views, dispatcher.services.camera),
         // Additive and versioned, written only when a tour is saved: an older reader ignores it.
         ...(session.tours.size === 0
             ? {}
@@ -1623,12 +1600,12 @@ function sizeOf(source: Blob | Uint8Array | string, limit: number): number {
 }
 
 /**
- * The file's text, within the size limit.
+ * Refuse a file over the size limit.
  * @param source - The file, its bytes, or its text.
  * @param limit - The most bytes to read.
- * @returns The text.
+ * @throws A `GraphtyError` with `E_TOO_LARGE` when the file is over it.
  */
-async function textOf(source: Blob | Uint8Array | string, limit: number): Promise<string> {
+function refuseOverLimit(source: ProjectSource, limit: number): void {
     const size = sizeOf(source, limit);
     if (size > limit) {
         throw new GraphtyError({
@@ -1638,7 +1615,47 @@ async function textOf(source: Blob | Uint8Array | string, limit: number): Promis
             details: { limit, count: size, of: "bytes" },
         });
     }
+}
 
+/** How many leading bytes {@link mayBeDocument} reads; a file blank that far is read whole. */
+const DOCUMENT_HEAD_BYTES = 4096;
+
+/** The bytes JSON allows before a value: space, tab, line feed and carriage return. */
+const JSON_BLANKS: ReadonlySet<number> = new Set([0x20, 0x09, 0x0a, 0x0d]);
+
+/**
+ * Whether a file may be a graphty document, which is always a JSON object: its first byte after a
+ * UTF-8 byte order mark and JSON whitespace is `{`. A data file (GraphML, CSV, GML) starts with
+ * something else, so it is never decoded whole only to be refused as JSON.
+ * @param source - The file, its bytes, or its text.
+ * @returns False only when the file certainly is not a graphty document.
+ */
+async function mayBeDocument(source: ProjectSource): Promise<boolean> {
+    if (typeof source === "string") {
+        // Already text: reading it costs nothing.
+        return true;
+    }
+
+    const head =
+        source instanceof Uint8Array
+            ? source.subarray(0, DOCUMENT_HEAD_BYTES)
+            : new Uint8Array(await source.slice(0, DOCUMENT_HEAD_BYTES).arrayBuffer());
+    let at = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0;
+    while (at < head.length && JSON_BLANKS.has(head[at])) {
+        at++;
+    }
+
+    return at === head.length || head[at] === 0x7b;
+}
+
+/**
+ * The file's text, within the size limit.
+ * @param source - The file, its bytes, or its text.
+ * @param limit - The most bytes to read.
+ * @returns The text.
+ */
+async function textOf(source: Blob | Uint8Array | string, limit: number): Promise<string> {
+    refuseOverLimit(source, limit);
     if (typeof source === "string") {
         return source;
     }
@@ -1647,21 +1664,58 @@ async function textOf(source: Blob | Uint8Array | string, limit: number): Promis
 }
 
 /**
+ * What `open` reads of a file before it knows what the file is: a graphty document's text, read as
+ * version 2 or as a version 1 document. A file that cannot be one is not decoded.
+ * @param source - The file, its bytes, or its text.
+ * @param limit - The most bytes to read.
+ * @param migrate - Read a version 1 file through its migration to version 2.
+ * @returns The text, and the document it holds; nothing for a data file.
+ * @throws A `GraphtyError` with `E_TOO_LARGE` past the limit, and what reading a document throws.
+ */
+async function readOpened(
+    source: ProjectSource,
+    limit: number,
+    migrate: boolean,
+): Promise<{
+    readonly text?: string;
+    readonly doc?: ReadDocument;
+    readonly version2?: { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] };
+}> {
+    if (!(await mayBeDocument(source))) {
+        refuseOverLimit(source, limit);
+        return {};
+    }
+
+    const text = await textOf(source, limit);
+    // A version 2 file (or, asked to, a migrated version 1 file) opens through the version 2
+    // codecs; every other file reads as before.
+    const read = await version2Of(text, migrate);
+    const version2 = read !== undefined && "value" in read ? read : undefined;
+    const parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
+    return { text, ...(version2 === undefined ? { doc: graphtyDocumentOf(text, parsed) } : { version2 }) };
+}
+
+/**
  * What `session.data.prepare` reads for a file `open` was handed that is not a graphty document:
  * the `File` itself, so its name says its format, or its text, named when a name was given.
  * @param source - What `open` was handed.
- * @param text - Its text.
+ * @param text - Reads its text, which a named `File` does not need.
  * @param fileName - Its name, when known.
  * @returns The source.
  */
-function dataSourceOf(source: ProjectSource, text: string, fileName: unknown): DataSourceInput {
+async function dataSourceOf(
+    source: ProjectSource,
+    text: () => string | Promise<string>,
+    fileName: unknown,
+): Promise<DataSourceInput> {
     const name = typeof fileName === "string" && fileName !== "" ? fileName : undefined;
     if (source instanceof Blob && name !== undefined) {
         return { config: { file: source instanceof File ? source : new File([source], name) }, name };
     }
 
     // Named text reads as a file of that name, so its extension says its format as a File's does.
-    return name === undefined ? { config: { data: text } } : { config: { file: new File([text], name) }, name };
+    const read = await text();
+    return name === undefined ? { config: { data: read } } : { config: { file: new File([read], name) }, name };
 }
 
 /**
@@ -1694,15 +1748,7 @@ function documentOf(value: Record<string, unknown>): Record<string, unknown> {
             code: "E_UNSUPPORTED_VERSION",
             message: `This graphty document is version ${String(version)}; this graphty-element reads version ${String(VERSION)}.`,
             source: "data",
-            // A version 2 file is read with the `save-files-v2` experiment on: said, so an
-            // application can offer it.
-            // @experimental save-files-v2
-            details: {
-                kind: DOCUMENT_KIND,
-                found: version,
-                reads: [VERSION],
-                ...(version === 2 ? { feature: "save-files-v2" } : {}),
-            },
+            details: { kind: DOCUMENT_KIND, found: version, reads: [VERSION] },
         });
     }
 
@@ -1798,8 +1844,11 @@ function readParsed(value: unknown): ReadDocument {
                 return;
             }
 
-            members.set(kind as MemberKind, [...held, member]);
-            positions.set(member, index);
+            // A path at an older address (`graphty.notes.count`) is read at its current one. Not the
+            // data's: a column may carry any name.
+            const read = kind === "graphty-data" ? member : upgradeStorePaths(member);
+            members.set(kind as MemberKind, [...held, read]);
+            positions.set(read, index);
         }
     });
     return {
@@ -1867,7 +1916,7 @@ function leftOutOfVersion2(
 }
 
 /**
- * A file as a version 2 document, when it is one (the `save-files-v2` experiment): within the
+ * A file as a version 2 document, when it is one: within the
  * depth limit, and either version 2 already or, when asked, a version 1 file its migration reads.
  * @param text - The file's text.
  * @param migrate - Whether to migrate a version 1 file (`ProjectOpenOptions.migrate`).
@@ -2011,6 +2060,20 @@ async function restoreAssetsOf(session: GraphSession, doc: ReadDocument, problem
 const OPEN_DOCUMENT: TransactionOptions = { fact: { code: "document.open", params: {} }, trigger: "project" };
 
 /**
+ * The choices a version 2 open passes on, those the caller set.
+ * @param options - The open's options.
+ * @returns The choices.
+ */
+function openChoicesOf(options: ProjectOpenOptions): OpenChoices {
+    const { sections, rerun, runs, dataMode, styleMode, bindOtherData, applyRecipe, columns } = options;
+    return Object.fromEntries(
+        Object.entries({ sections, rerun, runs, dataMode, styleMode, bindOtherData, applyRecipe, columns }).filter(
+            ([, value]) => value !== undefined,
+        ),
+    );
+}
+
+/**
  * Delete every row of the style tree, folders with their layers; the element's own layers stay.
  * @param tx - The transaction.
  */
@@ -2052,6 +2115,11 @@ async function clearInto(tx: TransactionScope, playback: unknown): Promise<void>
     }
 
     await clearStyleRows(tx);
+
+    // So no saved palette carries from one project into the next.
+    for (const palette of tx.styles.savedPalettes()) {
+        await tx.styles.removeSavedPalette(palette.id);
+    }
 
     for (const set of tx.sets.list()) {
         tx.sets.remove(set.id);
@@ -2528,16 +2596,35 @@ async function addTimelineRowAfterTree(opening: Opening, doc: ReadDocument): Pro
 }
 
 /**
+ * The saved views as the file keeps them, in project order.
+ * @param views - The session's saved views.
+ * @param camera - The renderer's camera, which computes a followed view's pose; absent headless.
+ * @returns The entries.
+ */
+function viewEntriesOf(
+    views: Iterable<[string, SavedView]>,
+    camera: CameraService | undefined,
+): Record<string, unknown>[] {
+    // One reader for every view: the drawing is measured once, not once a following view (#10314).
+    const poseOf = camera?.poser?.();
+    return [...views].map(([name, view]) => viewEntryOf(name, view, poseOf));
+}
+
+/**
  * One saved view as the file keeps it: `{ name, camera?, follows?, key? }`. A following view also
  * carries the pose it gives now as `camera`, so a reader that does not know `follows` gets a usable
  * fixed camera; one that knows it ignores that camera.
  * @param name - The view's name.
  * @param view - The view.
- * @param camera - The renderer's camera, which computes a followed view's pose; absent headless.
+ * @param poseOf - Gives a followed view's pose now; absent headless.
  * @returns The entry.
  */
-function viewEntryOf(name: string, view: SavedView, camera: CameraService | undefined): Record<string, unknown> {
-    const pose = view.follows === undefined ? view.camera : camera?.pose?.(view.follows);
+function viewEntryOf(
+    name: string,
+    view: SavedView,
+    poseOf: ((follows: string) => CameraState | undefined) | undefined,
+): Record<string, unknown> {
+    const pose = view.follows === undefined ? view.camera : poseOf?.(view.follows);
     return {
         name,
         ...(pose === undefined ? {} : { camera: pose }),
@@ -2807,8 +2894,11 @@ async function readProject(
             key === "set" && typeof held === "string" ? (setIds.get(held) ?? held) : held,
         ) as T;
     type SavedSet = { id: string; name: string; definition: unknown };
+    // An older timed file's "ghosted" meant the window, as its layers are told (`outsideWindowLayers`).
+    const oldGhosted = savedBeforeOutsideWindow(tx, state.visibility as Readonly<Record<string, unknown>> | undefined);
     const createSet = (set: SavedSet): void => {
-        setIds.set(set.id, tx.sets.create(remap(set.definition) as SetDefinitionInput, { name: set.name }));
+        const definition = remap(ghostedSetOutside(set.definition, oldGhosted));
+        setIds.set(set.id, tx.sets.create(definition as SetDefinitionInput, { name: set.name }));
     };
     // A set that reads a result cannot be made until its run is back; it is tried again after them.
     const waiting = ((state.sets ?? []) as SavedSet[]).filter((set) => {
@@ -2872,16 +2962,15 @@ async function readProject(
     // After the runs, whose results a computed column may read; before what may read it.
     await readDerived(opening, state.derived);
 
+    // A set the session refuses (a kept set reading a live state, say) is left out, and the reader
+    // is told its id and the refusal's reason; the rest of the project opens.
     for (const set of waiting) {
-        await attempt(
-            opening,
-            "sets",
-            () => {
-                createSet(set);
-                return Promise.resolve();
-            },
-            set.id,
-        );
+        try {
+            createSet(set);
+            opening.restored.add("sets");
+        } catch (error) {
+            problems.push(setRefused(set.id, error));
+        }
     }
 
     // The collapses, made again once the runs they group by are back, inside the open's own step.
@@ -3074,19 +3163,12 @@ async function outsideWindowLayers(
     tx: TransactionScope,
     visibility: Readonly<Record<string, unknown>> | undefined,
 ): Promise<void> {
-    const playback = visibility?.playback;
-    // Saved since, or never played: its layers stay as saved. A file saved with the timeline off
-    // holds no playback and no window of instants (`windowRaw` marked one of values), and its
-    // "ghosted" meant a held filter condition, never the window.
-    const played =
-        (playback !== undefined && playback !== null) ||
-        (visibility?.window !== undefined && visibility.window !== null && visibility.windowRaw !== true);
-    if (visibility?.outsideByLayers === true || !played || tx.time.field === null) {
+    if (!savedBeforeOutsideWindow(tx, visibility)) {
         return;
     }
 
+    const playback = visibility?.playback;
     await ghostedLayersOutside(tx);
-    ghostedSetsOutside(tx);
 
     // Saved before the drawing lived in the layers, when what lay outside was hidden unless the
     // playback said "ghost": the layers selecting it are written to draw it that way.
@@ -3109,19 +3191,54 @@ async function ghostedLayersOutside(tx: TransactionScope): Promise<void> {
 }
 
 /**
- * Rewrite every rule set reading `"ghosted"` to read `"outsideWindow"`.
- * @param tx - The transaction.
+ * Whether a file is a timed one saved before what lies outside the time window had a state of its
+ * own: no `outsideByLayers` mark (every save writes it), a time field, and a playback or a window
+ * saved. A file saved with the timeline off holds no playback and no window of instants
+ * (`windowRaw` marked one of values), and its `"ghosted"` meant a held filter condition.
+ * @param tx - The transaction, its settings read.
+ * @param visibility - The session member's `visibility`.
+ * @returns True when it is.
  */
-function ghostedSetsOutside(tx: TransactionScope): void {
-    for (const set of tx.sets.list()) {
-        const { definition } = set;
-        if (definition.kind === "rule" && typeof definition.where === "object") {
-            const where = ghostedLeavesOutside(definition.where);
-            if (where !== definition.where) {
-                tx.sets.redefine(set.id, { ...definition, where });
-            }
-        }
+function savedBeforeOutsideWindow(
+    tx: TransactionScope,
+    visibility: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+    const playback = visibility?.playback;
+    const played =
+        (playback !== undefined && playback !== null) ||
+        (visibility?.window !== undefined && visibility.window !== null && visibility.windowRaw !== true);
+    return visibility?.outsideByLayers !== true && played && tx.time.field !== null;
+}
+
+/**
+ * A saved set's definition with what its rule read as `"ghosted"` reading `"outsideWindow"`, for
+ * a file {@link savedBeforeOutsideWindow}; read before the set is made, so it is checked as rewritten.
+ * @param definition - The saved definition.
+ * @param older - Whether the file is one.
+ * @returns It rewritten, or the same value when it reads no `"ghosted"` or the file is not one.
+ */
+function ghostedSetOutside(definition: unknown, older: boolean): unknown {
+    if (!older || !isObject(definition) || definition.kind !== "rule" || !isObject(definition.where)) {
+        return definition;
     }
+
+    const where = ghostedLeavesOutside(definition.where as unknown as RuleTree);
+    return where === definition.where ? definition : { ...definition, where };
+}
+
+/**
+ * The problem an open reports for a saved set the session refuses: its code, the set's id and,
+ * when the refusal gives one, its reason (`"live-selection"` for a kept set reading a live state).
+ * @param id - The saved set's id.
+ * @param error - What the session threw.
+ * @returns The problem.
+ */
+function setRefused(id: string, error: unknown): ProjectProblem {
+    const reason = isGraphtyError(error) ? error.details.reason : undefined;
+    return {
+        code: isGraphtyError(error) ? error.code : "E_INTERNAL",
+        params: { slice: "sets", id, ...(typeof reason === "string" ? { reason } : {}) },
+    };
 }
 
 /**
@@ -3485,7 +3602,7 @@ export { DOCUMENT_SECTIONS } from "./document2/types";
  * for a project with no name. Opening a file with that name gives a named project its name back.
  * A version 2 section file (`save({ format: 2, form: "section" })`) is `<name>.graphty-<section>.json`.
  * @param name - The project's name, such as `session.project.name`; blank or null for none.
- * @param options - `section`: the one section of a version 2 section file (`save-files-v2`).
+ * @param options - `section`: the one section of a version 2 section file.
  * @param options.section - The section.
  * @returns The file name.
  */
@@ -3644,6 +3761,10 @@ export function projectOf(
     // (alone, or in a transaction with what the load sets up) is its baseline: a graph read from a
     // sample or a file is not an unsaved change. Undoing past it is.
     let fresh = true;
+    // Whether the project was ever saved or opened: until then, clearing the history of a session
+    // that holds no graph makes it new again, so the next first import is its baseline (an
+    // application's own setup steps before a load, cleared, do not make the load an unsaved change).
+    let settled = false;
     const isFirstImport = (): boolean => {
         const { history } = dispatcher;
         const first = history.stepAt(0);
@@ -3654,14 +3775,24 @@ export function projectOf(
             first !== undefined &&
             first.ops.includes("data.import") &&
             (point.step === null || point.step === first.id) &&
-            !point.lost &&
-            waiting.size === 0
+            !point.lost
         );
     };
 
     session.on("history:changed", ({ reason }) => {
         if (reason === "pending" && fresh) {
             // Still loading: the step it records decides.
+            return;
+        }
+
+        // A load that starts the history clears it too, holding its graph: that load is the baseline.
+        // Read from the records, never by freezing a snapshot: a clear of the data clears the history,
+        // and a snapshot frozen of the emptied store is one an accelerator would be told to release.
+        if (reason === "clear" && !settled && dispatcher.state.graph.nodes.size === 0) {
+            fresh = true;
+            point = { step: null, lost: false, seq: ++seq };
+            top = topNow();
+            tell();
             return;
         }
 
@@ -3803,6 +3934,7 @@ export function projectOf(
         // Its restored source loads on the hosts remembered for it run now.
         projectChanged?.();
         fresh = false;
+        settled = true;
         // Saved at the baseline: anything the reader did while it opened is a change.
         adopt({ ...pointNow(), step: null });
     };
@@ -3826,6 +3958,7 @@ export function projectOf(
             data === undefined || session.data.nodes({ scope: "graph" }).length > 0 ? undefined : nodeLinkOf(data);
         await restoreAssetsOf(session, doc, problems);
         fresh = false;
+        settled = true;
         await session.transaction(
             "Open document",
             async (tx) => {
@@ -3898,13 +4031,16 @@ export function projectOf(
             return saved;
         }
 
-        fresh = false;
         if (options.markSaved === false) {
+            // Not saved until it is marked (a copy the element keeps for itself never is), so the
+            // first import after it can still be where the project starts.
             const waited = pointNow();
             waiting.add(waited);
             pointOf.set(saved, waited);
             rememberOf.set(saved, remember);
         } else {
+            fresh = false;
+            settled = true;
             adopt(pointNow());
             remember();
         }
@@ -3924,7 +4060,7 @@ export function projectOf(
     };
 
     /**
-     * Save the session as a version 2 document (the `save-files-v2` experiment).
+     * Save the session as a version 2 document.
      * @param options - The save's options.
      * @returns The file and its report.
      */
@@ -3943,6 +4079,7 @@ export function projectOf(
                 ...(options.rewriteRecipe === undefined ? {} : { rewriteRecipe: options.rewriteRecipe }),
                 ...(options.handles === undefined ? {} : { handles: options.handles }),
                 ...(options.location === undefined ? {} : { location: options.location }),
+                ...(options.assets === undefined ? {} : { assets: options.assets }),
                 extensions,
             },
             isDerived,
@@ -3959,7 +4096,7 @@ export function projectOf(
     };
 
     /**
-     * Open a version 2 document over the session (the `save-files-v2` experiment): a data section
+     * Open a version 2 document over the session: a data section
      * in replace mode opens a project, with a fresh history; anything else is one undoable step.
      * @param value - The parsed file.
      * @param options - The open's options.
@@ -3996,40 +4133,27 @@ export function projectOf(
         const parsed = parseDocument(value, SECTION_CODECS);
         const wrapperId = projectIdOf(parsed.wrapper.id);
         const wrapperName = typeof parsed.wrapper.name === "string" ? parsed.wrapper.name : null;
-        const outcome = await openDocument2(
-            session,
-            SECTION_CODECS,
-            parsed,
-            {
-                ...(options.sections === undefined ? {} : { sections: options.sections }),
-                ...(options.rerun === undefined ? {} : { rerun: options.rerun }),
-                ...(options.runs === undefined ? {} : { runs: options.runs }),
-                ...(options.dataMode === undefined ? {} : { dataMode: options.dataMode }),
-                ...(options.bindOtherData === undefined ? {} : { bindOtherData: options.bindOtherData }),
-                ...(options.applyRecipe === undefined ? {} : { applyRecipe: options.applyRecipe }),
-                ...(options.columns === undefined ? {} : { columns: options.columns }),
+        const outcome = await openDocument2(session, SECTION_CODECS, parsed, openChoicesOf(options), {
+            canned,
+            restoreDerived,
+            isDerived,
+            beforeReplace: () => {
+                refuseUnsaved(isDirty(), options.discard);
+                (session.assets as AssetsApiInternal).forgetProjectStorage();
+                projectBoundary(session, "open");
+                id = wrapperId ?? newDocumentId();
+                projectChanged?.();
             },
-            {
-                canned,
-                restoreDerived,
-                isDerived,
-                beforeReplace: () => {
-                    refuseUnsaved(isDirty(), options.discard);
-                    (session.assets as AssetsApiInternal).forgetProjectStorage();
-                    projectBoundary(session, "open");
-                    id = wrapperId ?? newDocumentId();
-                    projectChanged?.();
-                },
-                name: wrapperName ?? nameOfFile(typeof fileName === "string" ? fileName : undefined),
-                clear: (tx) => clearInto(tx, dispatcher.state.visibility.playback),
-                // `data.refresh` reads a held source again from where this open read it, and a
-                // save writes every path read relative to it.
-                opened: () => {
-                    rememberRefetch(session, openedHow(options, limit));
-                },
+            name: wrapperName ?? nameOfFile(typeof fileName === "string" ? fileName : undefined),
+            clear: (tx) => clearInto(tx, dispatcher.state.visibility.playback),
+            // `data.refresh` reads a held source again from where this open read it, and a
+            // save writes every path read relative to it.
+            opened: () => {
+                rememberRefetch(session, openedHow(options, limit));
             },
-        );
+        });
         fresh = false;
+        settled = true;
         if (outcome.replaced) {
             // Saved at the baseline: anything the reader did while it opened is a change.
             adopt({ ...pointNow(), step: null });
@@ -4080,10 +4204,6 @@ export function projectOf(
             return assetChoices(session);
         },
         async describe(options = {}) {
-            if (!session.features.has("save-files-v2")) {
-                throw featureOff("save-files-v2", "project.describe");
-            }
-
             const { describeSave, SECTION_CODECS } = await import("./document2/onDemand");
             return describeSave(session, SECTION_CODECS, isDerived, {
                 ...(options.sections === undefined ? {} : { sections: options.sections }),
@@ -4094,12 +4214,14 @@ export function projectOf(
             });
         },
         async inspect(source, options = {}) {
-            if (!session.features.has("save-files-v2")) {
-                throw featureOff("save-files-v2", "project.inspect");
+            checkColumns(options.columns);
+            const limit = options.limits?.fileBytes ?? DEFAULT_FILE_BYTES;
+            if (!(await mayBeDocument(source))) {
+                refuseOverLimit(source, limit);
+                return undefined;
             }
 
-            checkColumns(options.columns);
-            const text = await textOf(source, options.limits?.fileBytes ?? DEFAULT_FILE_BYTES);
+            const text = await textOf(source, limit);
             const read = await version2Of(text, options.migrate === true);
             if (read === undefined || !("value" in read)) {
                 return undefined;
@@ -4130,10 +4252,6 @@ export function projectOf(
             }
 
             if (options.format === 2) {
-                if (!session.features.has("save-files-v2")) {
-                    return Promise.reject(featureOff("save-files-v2", "project.save"));
-                }
-
                 return committedOnly(() => saveVersion2(options));
             }
 
@@ -4164,33 +4282,51 @@ export function projectOf(
             rememberOf.delete(saved);
             const waited = pointOf.get(saved);
             if (waited !== undefined && waiting.has(waited)) {
+                fresh = false;
+                settled = true;
                 adopt(waited);
             }
         },
         async open(source, options = {}) {
+            /**
+             * A data file, loaded at once when it is a graph file the `load` option asks for, else read
+             * into a draft, as `session.data.prepare` reads it, that loads when its caller loads it.
+             * @param input - The file, as `session.data` takes it.
+             * @param asked - The open's options.
+             * @returns The report.
+             */
+            const openData = async (input: DataSourceInput, asked: ProjectOpenOptions): Promise<ProjectOpenReport> => {
+                const data = session.data as SessionData;
+                const loaded = asked.load !== undefined && (await data.readsAsGraph(input));
+                if (loaded) {
+                    await session.data.import(input, asked.load);
+                }
+                const draft = loaded ? undefined : await session.data.prepare(input, asked.draft);
+                return Object.freeze({
+                    opened: "graph" as const,
+                    ...(draft === undefined ? { loaded: true } : { draft }),
+                    name: nameNow(),
+                    restored: Object.freeze([]),
+                    problems: Object.freeze([]),
+                    extensions: Object.freeze({}),
+                });
+            };
+
             // Its place in the session's load line is taken now, before the file is read, so a
             // load asked for before the open lands before it, and one asked for after lands after
             // it, whichever read finishes first (issue #3525). The autosave restore opens here too.
             const line = loadLineOf(dispatcher);
             const turn = line.join();
-            let doc: ReturnType<typeof graphtyDocumentOf>;
-            let text: string;
-            let version2: { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] } | undefined;
+            const limit = options.limits?.fileBytes ?? DEFAULT_FILE_BYTES;
+            let opened: Awaited<ReturnType<typeof readOpened>>;
             try {
-                text = await textOf(source, options.limits?.fileBytes ?? DEFAULT_FILE_BYTES);
-                // With the experiment on, a version 2 file (or, asked to, a migrated version 1
-                // file) opens through the version 2 codecs; every other file reads as before.
-                const read = session.features.has("save-files-v2")
-                    ? await version2Of(text, options.migrate === true)
-                    : undefined;
-                version2 = read !== undefined && "value" in read ? read : undefined;
-                const parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
-                doc = version2 === undefined ? graphtyDocumentOf(text, parsed) : undefined;
+                opened = await readOpened(source, limit, options.migrate === true);
             } catch (error) {
                 // An unreadable or refused file gives its place up, so nothing waits behind it.
                 turn.leave();
                 throw error;
             }
+            const { text, doc, version2 } = opened;
             const fileName = options.fileName ?? (source as { name?: unknown }).name;
             if (doc !== undefined || version2 !== undefined) {
                 // A draft of the sources and steps drafts over the project this replaces. A data
@@ -4203,18 +4339,10 @@ export function projectOf(
             }
 
             if (doc === undefined) {
-                // Not a graphty document: a data file, read the way session.data.prepare reads one.
-                // Nothing is loaded until its draft is, which takes a place of its own.
+                // Not a graphty document: a data file, read the way session.data.prepare reads one, or
+                // loaded as session.data.import loads it. Either load takes a place of its own.
                 turn.leave();
-                const draft = await session.data.prepare(dataSourceOf(source, text, fileName), options.draft);
-                return Object.freeze({
-                    opened: "graph" as const,
-                    draft,
-                    name: nameNow(),
-                    restored: Object.freeze([]),
-                    problems: Object.freeze([]),
-                    extensions: Object.freeze({}),
-                });
+                return openData(await dataSourceOf(source, () => text ?? textOf(source, limit), fileName), options);
             }
 
             const isProject = doc.members.has("graphty-session");

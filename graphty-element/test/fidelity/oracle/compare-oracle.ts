@@ -12,7 +12,7 @@
  * same inputs give a byte-identical report. Pure: no DOM.
  */
 import { apply, deltaE, fitSimilarity, frechet, iou, resample } from "../../../../graph-io/test/fidelity/compare";
-import { withoutHiddenInBoth } from "./hidden-heads";
+import { toHiddenTips, withoutHiddenInBoth } from "./hidden-heads";
 import {
     boxOfPoints,
     compareIds,
@@ -1684,7 +1684,7 @@ const TOLERANCE_TEXT: Record<OracleProperty, string> = {
     "label.text": "same words (whitespace folded)",
     "label.size": `font size ratio in [${ORACLE_TOLERANCES.fontSizeRatio.join(", ")}]`,
     "label.weight": `CSS weight within ${String(ORACLE_TOLERANCES.fontWeight)}`,
-    "label.style": "same style (normal / italic)",
+    "label.style": "same style (normal / italic), underlined or not",
     "label.color": `deltaE ${String(ORACLE_TOLERANCES.colorDeltaE)}`,
     "label.rotation": `within ${String(ORACLE_TOLERANCES.rotationDeg)} degrees (an edge label's against its own line where the layouts are unrelated)`,
     "label.offset": `label center relative to its node (its group's box) within ${String(ORACLE_TOLERANCES.labelOffsetOfSize)} of its font size (at least ${String(ORACLE_TOLERANCES.pixel)} render px)`,
@@ -2915,9 +2915,13 @@ export function compareOracle(
             `${e.source}->${e.target}`,
         );
     }
-    for (const [o, g] of edgePairs) {
+    for (const [drawn, g] of edgePairs) {
+        const flipped = flips(drawn, g);
+        const swap = { source: "target", target: "source", middle: "middle" } as const;
+        const flip = (a: PArrow): PArrow => (flipped ? { ...a, end: swap[a.end] } : a);
+        // a head both drawings hide: the oracle's route judged to its tip, as graphty's is (`toHiddenTips`)
+        const o = toHiddenTips(drawn, g.arrows.map(flip));
         const { id } = o;
-        const flipped = flips(o, g);
         const framed = fit !== null && !(transform?.unrelatedLayout ?? false);
         const [vo, vg] = visible(o, g);
         // a route of no length is no route: a raster oracle records a self-loop by its one node, not the loop it drew
@@ -3019,8 +3023,6 @@ export function compareOracle(
         // a band under the line and one over it, each judged wherever either side draws one
         judgeBand(j, "edge.outline", id, [o.outline, g.outline], lengthScale);
         judgeBand(j, "edge.overlay", id, [o.overlay, g.overlay], lengthScale);
-        const swap = { source: "target", target: "source", middle: "middle" } as const;
-        const flip = (a: PArrow): PArrow => (flipped ? { ...a, end: swap[a.end] } : a);
         // a head a third node hides in both drawings is seen in neither, and left out of both together
         const [oArrows, ga] = withoutHiddenInBoth(o, g.arrows.map(flip));
         // a line wholly under its two nodes on both sides (two nodes drawn over one another) shows no head a reader
@@ -4060,6 +4062,11 @@ function judgeLabel(
         j.add("label.text", kind, id, norm(o.content) === norm(g.content) ? 0 : 1, o.content, g.content);
     }
     if (!geometry) {
+        // a raster oracle places no label, but where its record says how tall it drew one (sigma's labelSize), that
+        // size is judged: graphty's sigma labels drawn too large went unseen on json-sigma-lesmis (#10932)
+        if (o.sizePx > 0 && o.glyphs !== true) {
+            judgeLabelSize(j, kind, id, o, g, scale);
+        }
         return;
     }
     if (o.glyphs !== true) {
@@ -4130,6 +4137,26 @@ function judgeLabel(
 }
 
 /**
+ * Judges a label's font size.
+ * @param j - the judge
+ * @param kind - what the label belongs to
+ * @param id - its element
+ * @param o - the oracle's label
+ * @param g - graphty's
+ * @param scale - graphty's pixels to the oracle's
+ */
+function judgeLabelSize(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
+    j.add(
+        "label.size",
+        kind,
+        id,
+        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), ORACLE_TOLERANCES.fontSizeRatio),
+        o.sizePx,
+        g.sizePx * scale,
+    );
+}
+
+/**
  * Judges a label's font: its size, weight, style and family.
  * @param j - the judge
  * @param kind - what the label belongs to
@@ -4138,22 +4165,59 @@ function judgeLabel(
  * @param g - graphty's
  * @param scale - graphty's pixels to the oracle's
  */
+/**
+ * The faces the oracles' Java could draw by name: its logical fonts, the generics yEd writes, and the pinned faces the
+ * machine had installed. Java resolves no fontconfig alias, so a file asking for Times New Roman or Courier New, which
+ * that machine lacked, was drawn in Dialog (yEd's SVG then names only the root's `'Dialog'`): gml-specimen-labels-p2's
+ * `fontName "Times New Roman"` and `"Courier New"` labels are drawn in `'Dialog'` beside DejaVu Serif's and DejaVu Sans
+ * Mono's own specimens, which are drawn in their faces.
+ */
+const JAVA_DRAWABLE: ReadonlySet<string> = new Set([
+    ...PINNED_FACES,
+    "dialog",
+    "dialoginput",
+    "sansserif",
+    "serif",
+    "monospaced",
+    "sans-serif",
+    "monospace",
+]);
+
+/**
+ * Whether the program drew Java's Dialog in place of the face graphty's label asks for, one the oracles' Java did not
+ * have, in another class than Dialog's (a serif or monospace face): the drawing then tells nothing of the family the
+ * file named, which graphty draws, so `label.family` does not judge it. Keyed on graphty's family, as the comparator
+ * never sees the file: graph-io's own tests hold its reading of the file's font name.
+ * @param o - the oracle's label
+ * @param g - graphty's label
+ * @returns true when the oracle's face is Java's stand-in
+ */
+function javaStandInFace(o: PText, g: PText): boolean {
+    const drawn = programFamilyNames(o.family)[0]?.replace(/\.(plain|bold|italic|bolditalic)$/, "");
+    const asked = familyNames(g.family)[0];
+    // a face of Dialog's own class (Arial) is still judged by its class, which Java's stand-in tells
+    return (
+        drawn === "dialog" &&
+        asked !== undefined &&
+        !JAVA_DRAWABLE.has(asked) &&
+        browserFontClass(g.family) !== "sans-serif"
+    );
+}
+
 function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
     const T = ORACLE_TOLERANCES;
-    j.add(
-        "label.size",
-        kind,
-        id,
-        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), T.fontSizeRatio),
-        o.sizePx,
-        g.sizePx * scale,
-    );
+    judgeLabelSize(j, kind, id, o, g, scale);
     j.add("label.weight", kind, id, Math.max(0, Math.abs(o.weight - g.weight) - T.fontWeight), o.weight, g.weight);
-    j.add("label.style", kind, id, o.style === g.style ? 0 : 1, o.style, g.style);
+    // an underline is part of the lettering's style: yEd's underlinedText, drawn or left out
+    const styleOf = (t: PText): string => (t.underline === true ? `${t.style} underline` : t.style);
+    j.add("label.style", kind, id, styleOf(o) === styleOf(g) ? 0 : 1, styleOf(o), styleOf(g));
     // a pinned face the program names is judged as that face (DejaVu Sans against Liberation Sans is two faces of
     // one class); any other family by its class
     const oFace = programFace(o.family);
     const oFamily = programFontClass(o.family);
+    if (javaStandInFace(o, g)) {
+        return;
+    }
     if (oFace !== null) {
         const gFace = browserFace(g.family);
         j.add("label.family", kind, id, oFace === gFace ? 0 : 1, `${o.family} (${oFace})`, `${g.family} (${gFace})`);

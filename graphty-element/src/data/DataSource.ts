@@ -78,10 +78,17 @@ export interface BaseDataSourceConfig {
     /**
      * `"recommended"` chooses a layout for what was loaded, once it is loaded: the `fixed` layout,
      * which draws each node where the file put it, when every node arrived with a position, and a
-     * computed one otherwise. `"placed"` chooses the `fixed` layout in the same case and otherwise
-     * leaves the layout as it is. `"keep"` (the default) leaves the layout as it is.
+     * computed one otherwise. `"placed"` chooses the `fixed` layout in the same case, else the layout
+     * the file asks for (a DOT file's Graphviz program), and otherwise leaves the layout as it is.
+     * `"keep"` (the default) leaves the layout as it is.
      */
     layout?: "recommended" | "placed" | "keep";
+    /**
+     * `"data"` also pins every node the file marks fixed (a Graphviz `pos="x,y!"` or `pin=true`, a
+     * Cytoscape.js `"locked": true`), so a layout keeps them where the file put them and lays out
+     * the rest. `"keep"` (the default) pins nothing.
+     */
+    pins?: "data" | "keep";
 }
 
 /**
@@ -138,6 +145,7 @@ const ELEMENT_OWNED_OPTIONS: ReadonlySet<string> = new Set([
     "styles",
     "styleOptions",
     "layout",
+    "pins",
 ]);
 
 /**
@@ -182,7 +190,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.id",
             `the reader registered as "${type}" describes itself as "${String(fields.id)}"; ` +
-                "one format has one name, and the two halves disagreeing is how a catalogue entry " +
+                "one format has one name, and the two halves disagreeing is how a catalog entry " +
                 "comes to name a reader nothing registered",
         );
     }
@@ -190,7 +198,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
     if (!Array.isArray(fields.extensions) || fields.extensions.length === 0) {
         refuseRegistration(
             "descriptor.extensions",
-            `the format "${type}" claims no file extension, so no file could ever be recognised as it`,
+            `the format "${type}" claims no file extension, so no file could ever be recognized as it`,
         );
     }
 
@@ -215,7 +223,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.canExport",
             `the reader "${type}" says its format can be written; a writer is registered with ` +
-                "registerFormatWriter, which marks the catalogue entry, so a reader's descriptor keeps canExport: false",
+                "registerFormatWriter, which marks the catalog entry, so a reader's descriptor keeps canExport: false",
         );
     }
 
@@ -275,6 +283,12 @@ export interface DataSourceChunk {
     nodes: AdHocData[];
     /** The batch's edges, one record each. An edge may name a node from an earlier or later batch. */
     edges: AdHocData[];
+    /**
+     * True when the reader yields this batch before it has read the rest of the file, and the next
+     * batch takes a while to come: the load draws this batch before it asks for the next. Leave it
+     * out for a batch the next one follows at once, and on the last batch.
+     */
+    moreToRead?: boolean;
 }
 
 /** How {@link DataSource.fromImporter} runs the importer it wraps. */
@@ -1057,7 +1071,9 @@ export abstract class DataSource {
 
             // Only yield if we have data (or if we're not filtering)
             if (validNodes.length > 0 || validEdges.length > 0) {
-                yield { nodes: validNodes, edges: validEdges };
+                yield chunk.moreToRead === true
+                    ? { nodes: validNodes, edges: validEdges, moreToRead: true }
+                    : { nodes: validNodes, edges: validEdges };
             }
 
             // Stop if we've hit the error limit

@@ -9,9 +9,9 @@
  * something uses asks first, naming them, and the selections then wait for Run (design: algo-options cardruns.md, rules 3 to 5).
  */
 
-import { ContextMenu, MenuShortcut, ModalFooter } from "@graphty/compact-mantine";
+import { ContextMenu, MenuShortcut, ModalFooter, TargetTooltip } from "@graphty/compact-mantine";
 import type { GraphSession, Run, RunReader } from "@graphty/graphty-element/session";
-import { ActionIcon, Badge, Button, Group, Menu, Modal, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useState } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -41,16 +41,18 @@ function readerName(session: GraphSession, reader: RunReader): string {
 }
 
 /**
- * A chip naming a selection that reads the result.
+ * A name with its kind's glyph: a style layer or a selection the removal touches.
  * @param props - Component props
- * @param props.name - the selection's name
- * @returns the chip
+ * @param props.glyph - the kind's glyph.
+ * @param props.name - the name.
+ * @returns the name.
  */
-function SelectionChip({ name }: Readonly<{ name: string }>): React.JSX.Element {
+function Named({ glyph: Glyph, name }: Readonly<{ glyph: React.ElementType; name: string }>): React.JSX.Element {
     return (
-        <Badge size="sm" variant="light" color="gray" leftSection={<GLYPHS.selection size={10} aria-hidden />}>
-            {name}
-        </Badge>
+        <Group gap={4} wrap="nowrap">
+            <Glyph size={12} aria-hidden />
+            <Text size="sm">{name}</Text>
+        </Group>
     );
 }
 
@@ -159,6 +161,7 @@ function ResultRow({
     run,
     inspected,
 }: Readonly<{ session: GraphSession; store: WorkspaceStore; run: Run; inspected: boolean }>): React.JSX.Element {
+    // on reload: fresh: in flight: a remove waiting on its confirmation, which a reload does not reopen
     const [asking, setAsking] = useState(false);
     const pins = useWorkspaceState((state) => state.reportPins);
     const name = runName(session, run);
@@ -235,14 +238,16 @@ function ResultRow({
                         </UnstyledButton>
                         <Menu position="bottom-end" withinPortal>
                             <Menu.Target>
-                                <ActionIcon
-                                    variant="subtle"
-                                    size="sm"
-                                    className="dp-run-more"
-                                    aria-label={`More for ${name}`}
-                                >
-                                    <GLYPHS.more size={14} aria-hidden />
-                                </ActionIcon>
+                                <TargetTooltip label={`More for ${name}`}>
+                                    <ActionIcon
+                                        variant="subtle"
+                                        size="sm"
+                                        className="dp-run-more"
+                                        aria-label={`More for ${name}`}
+                                    >
+                                        <GLYPHS.more size={14} aria-hidden />
+                                    </ActionIcon>
+                                </TargetTooltip>
                             </Menu.Target>
                             <Menu.Dropdown>{menu}</Menu.Dropdown>
                         </Menu>
@@ -263,20 +268,13 @@ function ResultRow({
                     <Stack gap={6}>
                         {layers.map((id) => (
                             <Group key={id} gap={6} wrap="nowrap" data-goes="">
-                                <Badge
-                                    size="sm"
-                                    variant="light"
-                                    color="gray"
-                                    leftSection={<GLYPHS.layer size={10} aria-hidden />}
-                                >
-                                    {session.styles.get(id)?.name ?? id}
-                                </Badge>
+                                <Named glyph={GLYPHS.layer} name={session.styles.get(id)?.name ?? id} />
                                 <GLYPHS.delete size={12} aria-label="removed" />
                             </Group>
                         ))}
                         {readers.map((reader) => (
                             <Group key={`${reader.kind}:${reader.id}`} gap={6} wrap="nowrap" data-waits="">
-                                <SelectionChip name={readerName(session, reader)} />
+                                <Named glyph={GLYPHS.selection} name={readerName(session, reader)} />
                                 <GLYPHS.waiting size={12} aria-label="waits for Run" />
                             </Group>
                         ))}

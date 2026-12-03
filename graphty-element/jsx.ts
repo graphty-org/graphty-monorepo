@@ -313,6 +313,14 @@ export interface GraphtyElementJSXProps {
      */
     renderPath?: Graphty["renderPath"];
     /**
+     * Sets the node threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    batchedAboveNodes?: Graphty["batchedAboveNodes"];
+    /**
+     * Sets the edge threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    atRestAboveEdges?: Graphty["atRestAboveEdges"];
+    /**
      * Sets how the canvas multisamples. Once the engine is built, a change it cannot make raises
      * `W_ANTIALIAS_LATE` and changes nothing.
      */
@@ -515,6 +523,14 @@ export interface GraphtyElementJSXProps {
      */
     "render-path"?: string;
     /**
+     * Sets the node threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    "batched-above-nodes"?: string;
+    /**
+     * Sets the edge threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    "at-rest-above-edges"?: string;
+    /**
      * Sets whether the canvas keeps each drawn frame. Once the engine is built a different value
      * changes nothing and raises `W_PRESERVE_DRAWING_BUFFER_LATE`.
      */
@@ -711,6 +727,10 @@ export interface GraphtyElementJSXProps {
      * Emitted when `session.capabilities` changes, such as what acceleration is in use.
      */
     "ongraphty-capabilities-change"?: (event: GraphtyElementEventMap["graphty-capabilities-change"]) => void;
+    /**
+     * Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words.
+     */
+    "ongraphty-edge-hover"?: (event: GraphtyElementEventMap["graphty-edge-hover"]) => void;
     /**
      * Emitted once the element has started, with the experiments it switched on and the ids it did not recognize.
      */
@@ -935,6 +955,10 @@ export interface GraphtyElementJSXProps {
      * Emitted when the graph is drawn again after `render-lost`: the device came back, by itself or through `restartRenderer()`, and every buffer, texture and shader was rebuilt from the graph held in memory. `rendererStatus.drawing` is true again.
      */
     "onrender-restored"?: (event: CustomEvent<EventOfType<"render-restored">>) => void;
+    /**
+     * Emitted when the graph is drawn, but not quite as it should be: the installed Babylon.js words a line of its shaders differently from the one render-path="batched" edits, so batched rows are shaded or placed by Babylon's own line instead (`W_SHADER_EDIT_MISSED`, `params.renderer`, `params.patterns`). `rendererStatus.drawing` is unchanged. A code and facts, never a sentence.
+     */
+    "onrender-warning"?: (event: CustomEvent<EventOfType<"render-warning">>) => void;
     /**
      * The graph's lifecycle, operation, animation and screenshot events, which carry no declared fields beyond their name; any facts they carry are extra properties.
      */

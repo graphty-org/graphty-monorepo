@@ -275,7 +275,7 @@ jobs:
                   checks=$(jq -c --arg today "$(date -u +%F)" '[.advisory[] | select(.enforce > $today) | .job + (if .step then "/" + .step else "" end)]' <<<"$registry")
                   echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -368,7 +368,7 @@ jobs:
                       node tools/visual-capture-plan.mjs "$all" "$affected" | tee -a "$GITHUB_OUTPUT"
 
             # The light check's optional jobs (design/ci/channels-pipeline/merging.md 4.1): on a pull request, Docs runs
-            # only when a docs input changed (the pre-push gate's rule: docs/, a package's docs/ that
+            # only when a docs input changed (docs/, a package's docs/ that
             # tools/copy-docs-content.js copies in, that script, tools/sanitize-api-docs.js, or an affected package
             # with a root `docs:api:<package>` script, or a file a docs page pulls in with `<!--@include: ...-->`);
             # (the CI workflow tests run on every pull request: they read files all over the repository);
@@ -866,7 +866,7 @@ jobs:
                   RUN: ${{ inputs.reuse_build_run }}
               run: node tools/ci-reuse-plan.mjs --build-run "$RUN" | tee -a "$GITHUB_OUTPUT"
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
               if: steps.reuse-build.outputs.artifacts-run == ''
 
             - name: Setup Node.js
@@ -1106,7 +1106,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1311,7 +1311,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1351,6 +1351,18 @@ jobs:
                   out="$RUNNER_TEMP/release-dry-run"
                   mkdir -p "$out"
                   nohup sh -c 'node tools/release-dry-run.mjs > "$1/log" 2>&1; echo $? > "$1/rc"' sh "$out" < /dev/null > /dev/null 2>&1 &
+
+            # The demo video's caption test renders its pictures in Chromium (tools/demo-video/lib/look.test.mjs).
+            - uses: ./.github/actions/drop-microsoft-apt-source
+              if: needs.packages.outputs.light != 'true'
+
+            - name: Install Playwright system packages
+              if: needs.packages.outputs.light != 'true'
+              uses: ./.github/actions/playwright-system-deps
+
+            - name: Install Chromium for the tool tests
+              if: needs.packages.outputs.light != 'true'
+              run: pnpm exec playwright install --only-shell chromium
 
             # The shard groups and the conditions that decide what a pull request, master and a full run do.
             # The files run side by side, one per core (tools/run-ci-workflow-tests.mjs): about 1 minute, not 3.5.
@@ -1451,14 +1463,21 @@ jobs:
                   BASE_REF: ${{ github.base_ref }}
               run: git diff --name-only --diff-filter=d -z "$(git merge-base "origin/$BASE_REF" HEAD)" HEAD | xargs -0 -r pnpm exec prettier --check --ignore-unknown
 
-            # American spelling in the prose and comments of the lines a pull request adds (tools/check-spelling.mjs,
-            # #671; .husky/pre-push runs it too). Spelling already on untouched lines never blocks.
+            # American spelling in prose, comments, messages and UI text (tools/check-spelling.mjs, #671, #10969; .husky/pre-push
+            # runs the added-lines half too). A pull request is held to the lines it adds, so text already in a file never
+            # blocks it; one that changes the check itself (a new rule, a new kind of text it reads) is held to every
+            # tracked file, so what the check starts to read cannot sit unfixed on an untouched line.
             # `node tools/check-spelling.mjs --fix <file>` rewrites a file.
-            - name: American spelling (added lines)
+            - name: American spelling
               if: github.event_name == 'pull_request'
               env:
                   BASE_REF: ${{ github.base_ref }}
-              run: node tools/check-spelling.mjs --diff "origin/$BASE_REF"
+              run: |
+                  if git diff --quiet "origin/$BASE_REF...HEAD" -- tools/check-spelling.mjs; then
+                      node tools/check-spelling.mjs --diff "origin/$BASE_REF"
+                  else
+                      node tools/check-spelling.test.mjs && node tools/check-spelling.mjs
+                  fi
 
             - name: Bundle size (graphty-element)
               if: steps.scope.outputs.bundle == 'true'
@@ -1610,7 +1629,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1720,7 +1739,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1846,7 +1865,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -1897,7 +1916,7 @@ jobs:
 
             - name: Fetch the style fidelity oracle pictures from Git LFS
               if: startsWith(matrix.shard, 'graphty-element-browser')
-              run: git lfs pull --include "$(node -p "require('./graphty-element/test/browser/oracle-scorecard-samples.json').map((id) => 'graph-io/test/fidelity/oracles/' + id + '.png').join(',')")"
+              run: tools/lfs-pull-retry.sh --include "$(node -p "require('./graphty-element/test/browser/oracle-scorecard-samples.json').map((id) => 'graph-io/test/fidelity/oracles/' + id + '.png').join(',')")"
 
             - name: Save the style fidelity oracle pictures
               if: startsWith(matrix.shard, 'graphty-element-browser') && steps.oracle-pictures.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true'
@@ -1920,7 +1939,7 @@ jobs:
 
             - name: Fetch the Git LFS files the shard reads
               if: matrix.lfs
-              run: git lfs pull --include "${{ matrix.lfs }}"
+              run: tools/lfs-pull-retry.sh --include "${{ matrix.lfs }}"
 
             - name: Save the Git LFS files the shard reads
               if: matrix.lfs && steps.shard-lfs.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true'
@@ -2076,7 +2095,7 @@ jobs:
 
             # VITEST_BUDGET_CHECK reports every passing test over 10 s, or over 3 times its median in
             # VITEST_DURATION_HISTORY (tools/vitest-time-budget.mjs), as a warning; it never fails the shard.
-            # Only here, not in the pre-push gate, whose machine runs several shards at once.
+            # Only here, not in local runs, where the machine runs several test runs at once.
             - name: Run tests
               id: tests
               run: ${{ matrix.test-command }}
@@ -2381,7 +2400,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7
@@ -2494,10 +2513,96 @@ jobs:
               working-directory: graphty-element
               run: $GITHUB_WORKSPACE/tools/before-deadline.sh pnpm exec vitest run --project=browser-bench
 
-    # graphty-element's timing benchmarks (the bench project) and the graphty app's load time; the browser timing
-    # benchmarks run beside it, in Browser Benchmarks.
+    # graphty-element's timing benchmarks (the bench project); the browser timing benchmarks run beside it, in Browser
+    # Benchmarks, and the paired load times in Load Time Benchmarks.
     performance:
         name: Performance Benchmarks
+        needs: packages
+        if: github.event_name != 'pull_request' && needs.packages.outputs.light != 'true'
+        continue-on-error: true
+        runs-on: ubuntu-24.04
+        timeout-minutes: 50
+        permissions:
+            contents: read
+        steps:
+            - name: Note when the benchmarks must end
+              run: echo "DEADLINE=$(( $(date +%s) + 44 * 60 ))" >> "$GITHUB_ENV"
+
+            - uses: actions/checkout@v7
+              with:
+                  ref: ${{ inputs.ref }}
+
+            # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
+            - name: Use the workflow's own tools and actions
+              env:
+                  OVERLAY: tools .github/actions
+              run: |
+                  [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] && exit 0
+                  depth=$([ "$(git rev-parse --is-shallow-repository)" = true ] && echo --depth=1 || true)
+                  git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
+                  git archive "$GITHUB_SHA" $OVERLAY | tar -x
+
+            - uses: pnpm/action-setup@v6
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 22.x
+                  cache: "pnpm"
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+              env:
+                  HUSKY: "0"
+
+            # Every package's dist: graphty-element imports the other packages through their dist.
+            - name: Download all package builds
+              uses: actions/download-artifact@v8
+              with:
+                  name: build-packages
+                  path: .
+
+            # bench's test/lifecycle/autosave-engines.bench.test.ts launches Chromium, Firefox and WebKit
+            # through Playwright. Installed as the graphty-element-lifecycle shard installs them (same cache key, all
+            # three browsers' system packages).
+            # Restore only: saving all three browsers under the shared key would hand Firefox and WebKit
+            # to every Chromium-only shard that restores it.
+            - name: Restore Playwright browsers
+              if: ${{ !cancelled() }}
+              uses: actions/cache/restore@v6
+              with:
+                  path: ~/.cache/ms-playwright
+                  key: playwright-lock-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+            - uses: ./.github/actions/drop-microsoft-apt-source
+              if: ${{ !cancelled() }}
+
+            - name: Install Playwright system packages
+              if: ${{ !cancelled() }}
+              uses: ./.github/actions/playwright-system-deps
+              with:
+                  browsers: chromium firefox webkit
+
+            # A cache hit may hold only Chromium; a browser already installed is skipped.
+            - name: Install Playwright browsers
+              if: ${{ !cancelled() }}
+              run: pnpm exec playwright install chromium firefox webkit
+
+            # The repaint's frame budget and undo's cost against a load, timed without coverage. A
+            # stopwatch measures whatever else the machine is doing, so these never gate a push;
+            # the mechanisms they time are pinned by counts in the test shards.
+            - name: Run the graphty-element timing benchmarks
+              if: ${{ !cancelled() }}
+              working-directory: graphty-element
+              run: $GITHUB_WORKSPACE/tools/before-deadline.sh pnpm exec vitest run --project=bench
+
+    # The graphty app's and graphty-element's load times, paired against nightly's build (tools/load-time.mjs). Its own
+    # job, beside Performance Benchmarks: behind graphty-element's timing benchmarks (17 to 24 minutes) under one
+    # 44-minute deadline, it had 15 to 18 minutes left on a slow runner for four rounds of about 6 minutes each, and
+    # judged on two (issues #11247, #11249). Here four rounds (about 23 minutes, 32 on a runner x1.4 slower) and the
+    # set-up fit the deadline.
+    load-time:
+        name: Load Time Benchmarks
         needs: packages
         if: github.event_name != 'pull_request' && needs.packages.outputs.light != 'true'
         continue-on-error: true
@@ -2545,11 +2650,7 @@ jobs:
                   name: build-packages
                   path: .
 
-            # bench's test/lifecycle/autosave-engines.bench.test.ts launches Chromium, Firefox and WebKit
-            # through Playwright, and the app's load time runs in Chromium. Installed as the
-            # graphty-element-lifecycle shard installs them (same cache key, all three browsers' system packages).
-            # Restore only: saving all three browsers under the shared key would hand Firefox and WebKit
-            # to every Chromium-only shard that restores it.
+            # Both paired benchmarks drive Chromium through Playwright.
             - name: Restore Playwright browsers
               if: ${{ !cancelled() }}
               uses: actions/cache/restore@v6
@@ -2563,38 +2664,47 @@ jobs:
             - name: Install Playwright system packages
               if: ${{ !cancelled() }}
               uses: ./.github/actions/playwright-system-deps
-              with:
-                  browsers: chromium firefox webkit
 
-            # A cache hit may hold only Chromium; a browser already installed is skipped.
             - name: Install Playwright browsers
               if: ${{ !cancelled() }}
-              run: pnpm exec playwright install chromium firefox webkit
+              run: pnpm exec playwright install chromium
 
-            # The repaint's frame budget and undo's cost against a load, timed without coverage. A
-            # stopwatch measures whatever else the machine is doing, so these never gate a push;
-            # the mechanisms they time are pinned by counts in the test shards.
-            - name: Run the graphty-element timing benchmarks
+            # The reference build of the paired load-time check below: what nightly.graphty.app serves. The app is the
+            # site root of the site-<sha> prerelease graphty-nightly's deployed.json names (graphty/dist, byte for
+            # byte), the element bundle is from npm at the graphty-element version that release's channel.json lists.
+            - name: Fetch nightly's build, the load-time reference
               if: ${{ !cancelled() }}
-              working-directory: graphty-element
-              run: $GITHUB_WORKSPACE/tools/before-deadline.sh pnpm exec vitest run --project=bench
+              timeout-minutes: 5
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  ref="$RUNNER_TEMP/load-time-ref"
+                  mkdir -p "$ref/app" "$ref/npm"
+                  tag=$(curl -fsS --retry 3 https://raw.githubusercontent.com/graphty-org/graphty-nightly/main/deployed.json | jq -er .tag)
+                  gh release download "$tag" -R "$GITHUB_REPOSITORY" -p site.tar.zst -p channel.json -D "$ref"
+                  zstd -dc "$ref/site.tar.zst" | tar -x -C "$ref/app" --exclude=./docs --exclude=./storybook
+                  version=$(jq -er '.versions["graphty-element"]' "$ref/channel.json")
+                  (cd "$ref/npm" && npm pack "@graphty/graphty-element@$version" --silent | xargs tar -xzf)
+                  test -f "$ref/app/index.html" && test -f "$ref/npm/package/dist/graphty.bundle.js"
+                  echo "load-time reference: $tag, graphty-element $version"
+                  # the owner's accepted slowdowns are judged by commit ancestry: fetch the commits (no trees)
+                  if [ "$(jq length benchmarks/load-time-accepted.json)" != 0 ]; then
+                      git fetch --quiet --no-tags --filter=tree:0 --unshallow origin
+                  fi
 
-            # The built app's landing page timed in Chromium (graphty/bench/load-time.bench.test.ts): usable, its graph's
-            # first frame and first settled frame, medians of 15 first visits. The element's own connect-to-settled
-            # rows were written by the bench project above (test/load/load-time.bench.test.ts). Issue #8018.
-            - name: Run the graphty app load-time benchmark
-              if: ${{ !cancelled() }}
-              working-directory: graphty
-              run: $GITHUB_WORKSPACE/tools/before-deadline.sh pnpm exec vitest run --project=bench
-
-            # Fails the job when a median and its minimum both regressed past tools/load-time.mjs's margin against the
-            # baseline of this runner's CPU model (benchmarks/results/load-time.json); a CPU model with no baseline
-            # prints every row as new.
-            - name: Compare the load times with the baseline
+            # The load times, paired (tools/load-time.mjs, issue #9876): the built app's landing page
+            # (graphty/bench/load-time.bench.test.ts: usable, its graph's first frame and first settled frame) and
+            # <graphty-element> connected to settled (graphty-element/test/load/load-time.bench.test.ts), each timed for
+            # the candidate and for nightly's build on this runner in 4 alternating (ABBA) rounds of 15 first visits.
+            # Fails the job when the candidate's median and minimum both exceed the reference's by x1.2 and 33 ms;
+            # runner speed moves both sides alike. A slowdown the owner accepted in benchmarks/load-time-accepted.json
+            # (with his approval comment, read with GH_TOKEN) passes while nightly lacks its commit. The history file's per-CPU comparison is printed for trends only.
+            - name: Compare the load times with nightly's, paired
               id: load-time
               if: ${{ !cancelled() }}
-              timeout-minutes: 2
-              run: node tools/load-time.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: $GITHUB_WORKSPACE/tools/before-deadline.sh node tools/load-time.mjs --pair-app "$RUNNER_TEMP/load-time-ref/app" --pair-element "$RUNNER_TEMP/load-time-ref/npm/package/dist/graphty.bundle.js" --reference-commit "$(jq -r .commit "$RUNNER_TEMP/load-time-ref/channel.json")"
 
             - name: Post the load times to the health dashboard
               if: ${{ !cancelled() }}
@@ -2635,7 +2745,7 @@ jobs:
                   git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
                   git archive "$GITHUB_SHA" $OVERLAY | tar -x
 
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: ./.github/actions/setup-pnpm
 
             - name: Setup Node.js
               uses: actions/setup-node@v7

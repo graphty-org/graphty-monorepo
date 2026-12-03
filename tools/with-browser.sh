@@ -2,7 +2,7 @@
 # Runs a command that drives a browser (a vitest browser or Storybook project, a Playwright script, a
 # screenshot capture) in one of the machine's shared browser slots, waiting until one is free.
 # On 2026-10-01, 23 browsers at once filled the swap; every browser-driving command on this machine
-# goes through these slots: the pre-push gate's browser shards (tools/prepush-tests.mjs), the screenshot
+# goes through these slots: the screenshot
 # previews (tools/visual-preview.sh) and the design studio's sessions (design/ui/studio/tool/with-browser.sh,
 # a wrapper that waits through this script, with BROWSER_SLOTS above 4 for its GPU-drawn sessions).
 #
@@ -35,8 +35,7 @@
 # Low-lane commands take their slot in the order they began to wait, by the same rule but with tickets of their
 # own (<slot dir>/.low-<epoch ns>-<pid>), so a command that looks more often cannot keep the slot from the others.
 #
-# The high lane: with BROWSER_SLOT_PRIORITY=high (the cut's screenshot preview, which the owner reviews before
-# a ship: tools/visual-preview.sh sets it) the command takes the next free slot,
+# The high lane: with BROWSER_SLOT_PRIORITY=high (a run someone is waiting on) the command takes the next free slot,
 # ahead of every other waiter: while it waits it leaves a mark
 # (<slot dir>/.high-<pid>), and no command outside the high lane takes a slot while a live mark exists. It
 # never takes a slot from a command that holds one.
@@ -44,6 +43,18 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 main=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
 dir=${BROWSER_SLOT_DIR:-$main/tmp/browser-slots}
 [ $# -gt 0 ] || { echo "usage: tools/with-browser.sh <command...>" >&2; exit 2; }
+# A command that takes the machine's one GPU slot (tools/test-slots.mjs --gpu, with whatever runs it: node,
+# tools/low-priority.sh) takes it BEFORE the browser slot: it runs as test-slots.mjs --gpu <this script> <the rest>.
+# Waiting for the GPU slot inside a browser slot held that slot for hours doing nothing, and four such waits held
+# all four while 78 browser runs queued behind them (#10979). So the order is the same however the two are nested:
+# GPU slot, then browser slot. Nothing that holds a browser slot waits for the GPU slot, so the two never wait on
+# each other.
+args=("$@")
+for ((k = 0; k + 1 < $#; k++)); do
+    if [[ "${args[k]##*/}" == test-slots.mjs && "${args[k + 1]}" == --gpu ]]; then
+        exec "${args[@]:0:k+2}" "$here/with-browser.sh" "${args[@]:k+2}"
+    fi
+done
 n=${BROWSER_SLOTS:-4}
 if ! [[ "$n" =~ ^([1-9]|1[0-6])$ ]]; then
     echo "with-browser.sh: BROWSER_SLOTS must be 1 to 16, not \"$n\"" >&2

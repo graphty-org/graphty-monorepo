@@ -428,3 +428,28 @@ describe("RampEditor: clamp, midpoint, no-value and palette controls", () => {
         expect(onReverseChange).toHaveBeenCalledWith(false);
     });
 });
+
+describe("RampEditor's size wedge", () => {
+    it("draws no wedge without sizes, and one growing from the first size to the second with them", () => {
+        const { rerender } = render(
+            <MantineProvider theme={compactTheme}>
+                <RampEditor label="Node size by degree" bins={BINS} domain={[20, 80]} describe={describeHandle} />
+            </MantineProvider>,
+        );
+        expect(screen.queryByTestId("ramp-editor-wedge")).toBeNull();
+        rerender(
+            <MantineProvider theme={compactTheme}>
+                <RampEditor
+                    label="Node size by degree"
+                    bins={BINS}
+                    domain={[20, 80]}
+                    describe={describeHandle}
+                    sizes={[2, 8]}
+                />
+            </MantineProvider>,
+        );
+        const points = screen.getByTestId("ramp-editor-wedge").querySelector("polygon")?.getAttribute("points");
+        // Level at size 2 (y 9 of 12) to the start at 20%, straight to size 8 (y 0) at 80%, level after.
+        expect(points).toBe("0,12 0,9 20,9 80,0 100,0 100,12");
+    });
+});

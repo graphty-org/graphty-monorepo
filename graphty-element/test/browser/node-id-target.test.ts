@@ -326,7 +326,13 @@ describe("the node ID target", () => {
 
         await hover(element, at("n0"));
         await element.waitForStableFrame();
-        const before = { ...pickWork };
+        // The element's own walks. Babylon's pick of each move (`pointerPicks`) is its own and
+        // runs whatever the element does; pointer-pick-scaling.test.ts holds it to one a move.
+        const walks = (): { meshPicks: number; rowScans: number } => ({
+            meshPicks: pickWork.meshPicks,
+            rowScans: pickWork.rowScans,
+        });
+        const before = walks();
         const { draws } = target.counts;
         const { reads } = target.counts;
         const ids = ["n1", "n2", "n3", "n4", "n5"];
@@ -336,7 +342,7 @@ describe("the node ID target", () => {
             await element.waitForStableFrame();
         }
 
-        assert.deepEqual(pickWork, before, "no move picked a mesh or walked the rows");
+        assert.deepEqual(walks(), before, "no move picked a mesh or walked the rows");
         assert.strictEqual(target.counts.reads - reads, ids.length, "each move read one pixel");
         assert.isAtMost(target.counts.draws - draws, ids.length, "at most one drawing a move");
     });
@@ -447,9 +453,52 @@ describe("the node ID target", () => {
         assert.strictEqual(target.counts.draws - draws, 1, "and draws nothing");
     });
 
-    it("does not redraw the target on each pointer move over hundreds of labels (#9466)", async () => {
+    it("names no row in a batched row's halo band, which no click selects (#11214)", async () => {
+        const element = document.createElement("graphty-element");
+        element.style.display = "block";
+        element.style.width = `${String(WIDTH)}px`;
+        element.style.height = `${String(HEIGHT)}px`;
+        document.body.appendChild(element);
+        cleanups.push(() => {
+            element.remove();
+        });
+        await element.updateComplete;
+        await element.setViewMode("2d");
+        await operationQueueOf(element.graph).waitForCompletion();
+        element.graph.setRenderPath("batched");
+        await element.session.styles.add({
+            name: "ring",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.shape": "box", "node.haloColor": "#FFBE00", "node.haloOpacity": 1, "node.haloScale": 1.8 },
+        });
+        await element.session.data.addNodes([{ id: "a", position: { x: 0, y: 0, z: 0 } }]);
+        await element.graph.setLayout("fixed");
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+        const { graph } = element;
+        assert.strictEqual(graph.rowCounts.batchedNodes, 1, "the row is batched");
+        assert.isTrue(graph.drawnHalos().has("a"), "a halo batch draws its halo");
+        const target = await readyTarget(element);
+        const node = graph.getNode("a");
+        assert.isDefined(node);
+        const scaling = graph.scene.getEngine().getHardwareScalingLevel();
+        // Points on the x axis at a fraction of the box's half width: 0.5 is inside the body,
+        // 1.2 outside it and inside the halo.
+        const at = async (fraction: number): Promise<number | null> => {
+            const local = new Vector3(0.5 * fraction, 0, 0);
+            const screen = graph.worldToScreen(Vector3.TransformCoordinates(local, node.drawnWorldMatrix(true)));
+            return await target.read((Math.floor(screen.x) + 0.5) * scaling, (Math.floor(screen.y) + 0.5) * scaling);
+        };
+        assert.isAtLeast((await at(0.5)) ?? ID_NONE, 0, "the body names its row");
+        assert.strictEqual(await at(1.2), ID_NONE, "the halo band names no row");
+    });
+
+    it("does not draw hundreds of labels into the target on each pointer move (#9466)", async () => {
         // Each canvas label is a mesh of its own. Redrawing every one of them into the target on
-        // each pointer move made hover several times slower on "batched" than on "objects".
+        // each pointer move made hover several times slower on "batched" than on "objects". A
+        // node's label lets the pointer through, so the target leaves labels out: it is not
+        // crowded by them (a crowded target answers no read), and a move draws it at most once.
         const side = 18;
         const element = await labeledGraph("batched", 16, side);
         // Ready while few labels are drawn, so a read can draw it.
@@ -461,7 +510,7 @@ describe("the node ID target", () => {
         const labels = [...graph.getNodes()].filter((node) => node.label?.labelMesh?.isEnabled() === true).length;
         assert.isAtLeast(labels, 200, "hundreds of labels are drawn");
         const ids = ["n0", "n37", "n101", "n150", "n222", "n299"];
-        const { draws } = target.counts;
+        const { draws, reads } = target.counts;
         for (const id of ids) {
             await hover(element, nodeAndLabel(element, id)[0]);
             await element.waitForStableFrame();
@@ -469,10 +518,11 @@ describe("the node ID target", () => {
         }
 
         assert.strictEqual(
-            target.counts.draws - draws,
-            0,
-            `${String(ids.length)} moves over ${String(labels)} labels redraw the target`,
+            target.counts.reads - reads,
+            ids.length,
+            `the target answers each of ${String(ids.length)} moves over ${String(labels)} labels`,
         );
+        assert.isAtMost(target.counts.draws - draws, ids.length, "at most one drawing a move");
     });
 
     it("hovers the node or label objects hovers, labels on top included (#9466)", async () => {

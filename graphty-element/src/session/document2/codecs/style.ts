@@ -1,6 +1,6 @@
 /**
  * @file The `style` section codec, version 2: style layers, palettes, shaders, the style tree, value labels and the assets the layers draw (spec 4.2).
- * Experimental (`save-files-v2`).
+ *
  *
  * A section that opens and is saved again unchanged is written back exactly as read: the codec
  * remembers, per session, each layer as the file held it beside the form the session gave it, and
@@ -20,6 +20,7 @@ import type {
 import { isGraphtyError } from "../../../errors/GraphtyError";
 import { assetsMember, restoreAssets, withAcceptedAssetIds } from "../../assets/projectMember";
 import { dispatcherOf } from "../../dispatchers";
+import type { ProjectSaveOptions } from "../../projectFile";
 import { channelDescriptor, isEnumCount } from "../../styles/channels";
 import { quotePath, renamePaths, renameRunInPath } from "../../styles/predicate";
 import type { GraphSession } from "../../types";
@@ -388,7 +389,14 @@ function writeTree(rows: readonly StyleDocumentRow[], idAt: (place: number) => s
             return layer === undefined ? [] : [{ layer, ...flags }];
         }
 
-        return [{ folder: row.folder, children: writeTree(row.children, idAt), ...flags }];
+        return [
+            {
+                folder: row.folder,
+                ...(row.id === undefined ? {} : { id: row.id }),
+                children: writeTree(row.children, idAt),
+                ...flags,
+            },
+        ];
     });
 }
 
@@ -515,9 +523,15 @@ function palettesFor(
  * @param session - The session.
  * @param problems - Where to report the layers left out.
  * @param toView - Whether the same save writes the view section, which carries those layers.
+ * @param assets - How the save keeps each model or picture, as `project.save` takes it.
  * @returns What the codec writes.
  */
-function compose(session: GraphSession, problems: DocumentProblem[], toView = false): SectionWrite {
+function compose(
+    session: GraphSession,
+    problems: DocumentProblem[],
+    toView = false,
+    assets: ProjectSaveOptions["assets"] = {},
+): SectionWrite {
     const memory = memoryOf(session);
     const document = withAcceptedAssetIds(session, session.styles.toDocument());
     const ids = session.styles
@@ -589,14 +603,15 @@ function compose(session: GraphSession, problems: DocumentProblem[], toView = fa
         const { path, value } = valueLabelOf(key);
         return { path: renameRunInPath(path, runName), value, label };
     });
-    const assets = assetsMember(session).member?.assets as JsonObject[] | undefined;
+    const kept = assetsMember(session, assets).member?.assets as JsonObject[] | undefined;
     const body: JsonObject = {
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(document.shaders === undefined ? {} : { shaders: document.shaders.map(({ id, text }) => ({ id, text })) }),
         layers,
         ...(tree === undefined ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
-        ...(assets === undefined ? {} : { assets }),
+        ...(kept === undefined ? {} : { assets: kept }),
+        ...savedPalettesMember(session),
     };
 
     if (memory.body?.baseline === JSON.stringify(body)) {
@@ -969,7 +984,14 @@ function readTree(rows: unknown, placeOf: ReadonlyMap<string, number>): StyleDoc
         }
 
         return typeof row.folder === "string"
-            ? [{ folder: row.folder, children: readTree(row.children, placeOf), ...flags }]
+            ? [
+                  {
+                      folder: row.folder,
+                      ...(typeof row.id === "string" ? { id: row.id } : {}),
+                      children: readTree(row.children, placeOf),
+                      ...flags,
+                  },
+              ]
             : [];
     });
 }
@@ -1043,6 +1065,51 @@ function setIdsOf(session: GraphSession): (id: string) => string | undefined {
 }
 
 /**
+ * The palettes a person saved in the project (`styles.savePalette`), as the section writes them.
+ * @param session - The session.
+ * @returns `{ savedPalettes }`, or nothing when none is saved.
+ */
+function savedPalettesMember(session: GraphSession): JsonObject {
+    const saved = session.styles
+        .savedPalettes()
+        .map(({ id, name, kind, colors }) => ({ id, name, kind, colors: [...colors] }));
+    return saved.length === 0 ? {} : { savedPalettes: saved };
+}
+
+/**
+ * The section's saved palettes, as a style document carries them.
+ * @param body - The section's body.
+ * @returns `{ savedPalettes }`, or nothing when the section has none.
+ */
+function savedPalettesOf(body: Readonly<JsonObject>): Pick<StyleDocument, "savedPalettes"> {
+    const { savedPalettes } = body;
+    return Array.isArray(savedPalettes)
+        ? { savedPalettes: savedPalettes.filter(isObject) as unknown as StyleDocument["savedPalettes"] }
+        : {};
+}
+
+/**
+ * Apply what a document carries beside its layers -- its shaders and saved palettes -- when its
+ * layers are applied one by one. Each layer carries the saved palettes again, so a layer that names
+ * one is renamed to the id it took here.
+ * @param context - The open.
+ * @param document - The document.
+ */
+async function applyCarried(context: ReadContext, document: StyleDocument): Promise<void> {
+    const { shaders, savedPalettes } = document;
+    if (shaders === undefined && savedPalettes === undefined) {
+        return;
+    }
+
+    await context.tx.styles.applyTemplate({
+        version: 1,
+        layers: [],
+        ...(shaders === undefined ? {} : { shaders }),
+        ...(savedPalettes === undefined ? {} : { savedPalettes }),
+    });
+}
+
+/**
  * Add the prepared layers in one call; when the session refuses that, one call per layer, so a
  * refused layer is kept alone (the tree is then not restored).
  * @param context - The open.
@@ -1065,16 +1132,16 @@ async function apply(
         }
     }
 
-    if (document.shaders !== undefined) {
-        await context.tx.styles.applyTemplate({ version: 1, layers: [], shaders: document.shaders });
-    }
+    await applyCarried(context, document);
 
     for (const [at, spec] of document.layers.entries()) {
         try {
             await context.tx.styles.applyTemplate({
                 version: 1,
                 layers: [spec],
+                ids: [document.ids?.[at]],
                 ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
+                ...(document.savedPalettes === undefined ? {} : { savedPalettes: document.savedPalettes }),
             });
         } catch (error) {
             if (!isGraphtyError(error)) {
@@ -1161,11 +1228,14 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         (shader): shader is { id: string; text: string } =>
             isObject(shader) && typeof shader.id === "string" && typeof shader.text === "string",
     );
+    const writtenIds = indexes.map((index) => (raws[index] as JsonObject).id);
     const document: StyleDocument = {
         version: 1,
         layers: specs,
+        ids: writtenIds.map((id) => (typeof id === "string" ? id : undefined)),
         ...(shaders.length === 0 ? {} : { shaders }),
         ...(body.tree === undefined ? {} : { tree: readTree(body.tree, placeOf) }),
+        ...savedPalettesOf(body),
     };
     for (const [index, code] of await apply(context, document, indexes)) {
         keptAt.set(index, code);
@@ -1185,6 +1255,10 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         const original = raws[applied[place]];
         if (isObject(original)) {
             memory.layers.set(id, { original, baseline: "" });
+            // The id was taken here already: whoever held the layer by its saved id must look again.
+            if (typeof original.id === "string" && original.id !== id) {
+                problems.push({ code: "W_LAYER_ID_CHANGED", params: { section: "style", from: original.id, to: id } });
+            }
         }
     });
 
@@ -1258,9 +1332,11 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets"],
+    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
     write(context: WriteContext) {
-        return Promise.resolve(compose(context.session, context.problems, context.sections.has("view")));
+        return Promise.resolve(
+            compose(context.session, context.problems, context.sections.has("view"), context.assets),
+        );
     },
     read,
 };

@@ -1,9 +1,21 @@
 import "./start.css";
 
-import { useFileDrop } from "@graphty/compact-mantine";
+import { SegmentedControl, useFileDrop } from "@graphty/compact-mantine";
 import type { DatasetMeta, GeneratorDescriptor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Anchor, Button, Paper, Stack, Text, TextInput, UnstyledButton, useComputedColorScheme } from "@mantine/core";
+import {
+    Anchor,
+    Button,
+    Paper,
+    Select,
+    Stack,
+    Text,
+    TextInput,
+    Tooltip,
+    UnstyledButton,
+    useComputedColorScheme,
+    VisuallyHidden,
+} from "@mantine/core";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { ColorSchemeToggle } from "../../components/ColorSchemeToggle";
@@ -29,7 +41,14 @@ import { DatasetDialog, GeneratorDialog } from "./LibraryDialogs";
 import { NETWORK_DIALOG, NetworkDataDialog } from "./NetworkDataDialog";
 import { openDataset, openFiles, openGenerated, openNetworkSample, openSample, pickFiles } from "./open";
 import { SampleCard } from "./SampleCard";
-import { GENERATED, type LibraryTile, NETWORK_TILES, type NetworkTile, offeredTiles } from "./sampleLibrary";
+import {
+    GENERATED,
+    type LibraryTile,
+    NETWORK_TILES,
+    type NetworkTile,
+    offeredTiles,
+    PROGRAM_TILES,
+} from "./sampleLibrary";
 
 /** Where the code and the license live. */
 const GITHUB = "https://github.com/graphty-org/graphty-monorepo";
@@ -41,6 +60,30 @@ const DOCS = "https://graphty.app/docs/";
 const LICENSE = `${GITHUB}/blob/master/graphty-element/LICENSE`;
 /** What usage data is sent and where; served by this site (public/privacy.html). */
 const PRIVACY = "/privacy.html";
+
+/** The Field drop-down's value for every field. */
+const ANY_FIELD = "any";
+
+/**
+ * One choice of the library's Grid / List view: its icon, named by a tooltip and for a screen reader.
+ * @param props - Component props
+ * @param props.name - The view's name
+ * @param props.glyph - Its icon
+ * @returns The choice's face
+ */
+function ViewChoice({
+    name,
+    glyph: Glyph,
+}: Readonly<{ name: string; glyph: typeof GLYPHS.gridView }>): React.JSX.Element {
+    return (
+        <Tooltip label={name}>
+            <span className="ws-land-view-choice">
+                <Glyph size={16} aria-hidden />
+                <VisuallyHidden>{name}</VisuallyHidden>
+            </span>
+        </Tooltip>
+    );
+}
 
 /** The canvas color behind the graph, per color scheme; the same as `--ws-land-canvas`. */
 const CANVAS = { light: "#fbfbfd", dark: "#15171e" } as const;
@@ -255,9 +298,10 @@ function SampleLibrary(): React.JSX.Element {
     };
     const query = text.trim().toLowerCase();
     const library = offeredTiles();
-    // In the order the sections are drawn: samples, network data, then generated.
+    // In the order the sections are drawn: samples, files from other programs, network data, then generated.
     const offered = [
         ...library.filter((tile) => tile.field !== GENERATED),
+        ...PROGRAM_TILES,
         ...NETWORK_TILES,
         ...library.filter((tile) => tile.field === GENERATED),
     ];
@@ -268,10 +312,11 @@ function SampleLibrary(): React.JSX.Element {
         each.filter((tile) => (field === "" || tile.field === field) && (query === "" || tile.words.includes(query)));
     const tiles = shown(library);
     const samples = tiles.filter((tile) => tile.field !== GENERATED);
+    const programSamples = shown(PROGRAM_TILES);
     const networkSamples = shown(NETWORK_TILES);
     const generators = tiles.filter((tile) => tile.field === GENERATED);
     // How many the box and the field filter leave, said as they change; never on arrival.
-    useAnnounceChange(`${count(tiles.length + networkSamples.length, "sample")} shown`);
+    useAnnounceChange(`${count(tiles.length + programSamples.length + networkSamples.length, "sample")} shown`);
     return (
         <section className="ws-land-band" id="ws-land-samples" aria-label="Sample library">
             <h2 className="ws-land-h2 cm-focus-inside" id="ws-land-samples-title" tabIndex={-1}>
@@ -293,41 +338,29 @@ function SampleLibrary(): React.JSX.Element {
                         setText(event.currentTarget.value);
                     }}
                 />
-                <fieldset className="ws-land-seg" aria-label="View">
-                    <UnstyledButton
-                        aria-label="Grid"
-                        aria-pressed={view === "grid"}
-                        onClick={() => {
-                            setView("grid");
-                        }}
-                    >
-                        <GLYPHS.gridView size={16} aria-hidden />
-                    </UnstyledButton>
-                    <UnstyledButton
-                        aria-label="List"
-                        aria-pressed={view === "list"}
-                        onClick={() => {
-                            setView("list");
-                        }}
-                    >
-                        <GLYPHS.listView size={16} aria-hidden />
-                    </UnstyledButton>
-                </fieldset>
+                <Select
+                    className="ws-land-field"
+                    label="Field"
+                    data={[{ value: ANY_FIELD, label: "Any" }, ...fields.map((each) => ({ value: each, label: each }))]}
+                    value={field === "" ? ANY_FIELD : field}
+                    allowDeselect={false}
+                    onChange={(value) => {
+                        setField(value === null || value === ANY_FIELD ? "" : value);
+                    }}
+                />
+                <SegmentedControl
+                    className="ws-land-view"
+                    label="View"
+                    value={view}
+                    data={[
+                        { value: "grid", label: <ViewChoice name="Grid" glyph={GLYPHS.gridView} /> },
+                        { value: "list", label: <ViewChoice name="List" glyph={GLYPHS.listView} /> },
+                    ]}
+                    onChange={(value) => {
+                        setView(value === "list" ? "list" : "grid");
+                    }}
+                />
             </div>
-            <fieldset className="ws-land-facets" aria-label="Field">
-                {["", ...fields].map((each) => (
-                    <UnstyledButton
-                        key={each}
-                        className="ws-land-facet"
-                        aria-pressed={field === each}
-                        onClick={() => {
-                            setField(each);
-                        }}
-                    >
-                        {each === "" ? "Any" : each}
-                    </UnstyledButton>
-                ))}
-            </fieldset>
             {samples.length === 0 ? null : (
                 <div className="ws-land-samples" data-view={view}>
                     {samples.map((tile) => (
@@ -341,6 +374,27 @@ function SampleLibrary(): React.JSX.Element {
                         />
                     ))}
                 </div>
+            )}
+            {programSamples.length === 0 ? null : (
+                <section aria-label="Files from other programs">
+                    <h3 className="ws-land-h3">Files from other programs</h3>
+                    <p className="ws-land-intro">
+                        One file from each program graphty reads, drawn with the shapes, colors and labels its program
+                        gave it.
+                    </p>
+                    <div className="ws-land-samples" data-view={view}>
+                        {programSamples.map((tile) => (
+                            <SampleCard
+                                key={tile.id}
+                                card={tile}
+                                label={`Open the ${tile.hook} sample: ${tile.name}`}
+                                onClick={() => {
+                                    openTile(tile);
+                                }}
+                            />
+                        ))}
+                    </div>
+                </section>
             )}
             {networkSamples.length === 0 ? null : (
                 <section aria-label="Load network data">
@@ -385,7 +439,7 @@ function SampleLibrary(): React.JSX.Element {
                     </div>
                 </section>
             )}
-            {tiles.length + networkSamples.length === 0 ? (
+            {tiles.length + programSamples.length + networkSamples.length === 0 ? (
                 <p className="ws-land-empty">
                     No sample matches &quot;{text}&quot;. Try a field, such as biology or places.
                 </p>

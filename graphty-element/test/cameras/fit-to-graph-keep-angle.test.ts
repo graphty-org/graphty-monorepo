@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { assert, describe, it } from "vitest";
 
 import { measureBounds } from "../../src/camera/bounds";
+import { centeredOffset } from "../../src/camera/builtins";
 import { resolveCameraView } from "../../src/camera/resolve";
 import type { CameraState, GraphBounds, Vec3 } from "../../src/camera/types";
 
@@ -176,5 +177,83 @@ describe("fitToGraph keepAngle", () => {
         assert.closeTo(toViewer.x, BACK.x, 1e-9, "the angle is kept");
         assert.closeTo(toViewer.y, BACK.y, 1e-9, "the angle is kept");
         assert.closeTo(toViewer.z, BACK.z, 1e-9, "the angle is kept");
+    });
+    // A fit of 100,000 nodes weighed all 800,000 corners of their cubes as objects, most of a
+    // 400 ms Fit (#10801); it now weighs only the outline of the corners, which must frame the
+    // same: compared here with every corner weighed, as the fit did before.
+    it("frames a cloud of drawn boxes as weighing every corner of every box does", () => {
+        let seed = 10801;
+        const random = (): number => {
+            seed = (seed * 1664525 + 1013904223) % 4294967296;
+            return seed / 4294967296;
+        };
+        // A box of spots and a ball of them: a round cloud is what a force layout draws.
+        const spots = Array.from({ length: 5000 }, (_, at) => {
+            const [x, y, z] = [random() - 0.5, random() - 0.5, random() - 0.5];
+            if (at % 2 === 0) {
+                return { x: x * 300, y: (y + 0.2) * 200, z: (z - 0.1) * 100 };
+            }
+            const scale = (120 * Math.cbrt(random())) / Math.hypot(x, y, z);
+            return { x: x * scale + 40, y: y * scale, z: z * scale - 30 };
+        });
+        const boxes = spots.map((p) => {
+            const half = 0.5 + random() * 4;
+            return {
+                min: { x: p.x - half, y: p.y - half, z: p.z - half },
+                max: { x: p.x + half, y: p.y + half, z: p.z + half },
+            };
+        });
+        const bounds = measureBounds(spots, boxes);
+        assert.lengthOf(bounds.points ?? [], spots.length * 9, "every point and every box corner is still listed");
+        const aspect = 16 / 9;
+        const state = resolveCameraView("fitToGraph", { ...context({ keepAngle: true }, aspect), bounds });
+
+        // Every corner weighed, as the fit did before.
+        const toViewer = pivotAxis(0, 0, -1);
+        const right = pivotAxis(1, 0, 0);
+        const up = pivotAxis(0, 1, 0);
+        const dot = (p: Vec3, q: Vec3): number => p.x * q.x + p.y * q.y + p.z * q.z;
+        const { center } = bounds;
+        const place = (p: Vec3): { along: number; x: number; y: number } => {
+            const c = sub(p, center);
+            return { along: dot(c, toViewer), x: dot(c, right), y: dot(c, up) };
+        };
+        const corners = [
+            ...spots.map(place),
+            ...boxes.flatMap(({ min, max }) => {
+                const middle = place({ x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 });
+                const half = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
+                return [-1, 1].flatMap((a) =>
+                    [-1, 1].flatMap((sx) =>
+                        [-1, 1].map((sy) => ({
+                            along: middle.along + a * half,
+                            x: middle.x + sx * half,
+                            y: middle.y + sy * half,
+                        })),
+                    ),
+                );
+            }),
+        ];
+        const tanY = Math.tan(FOV / 2) / 1.05;
+        const tanX = tanY * aspect;
+        const nearest = (key: "x" | "y", tan: number): number => {
+            const high = Math.max(...corners.map((p) => p[key] + p.along * tan));
+            const low = Math.min(...corners.map((p) => p[key] - p.along * tan));
+            return (high - low) / (2 * tan);
+        };
+        const distance = Math.max(nearest("x", tanX), nearest("y", tanY));
+        const offsetX = centeredOffset(corners, "x", distance);
+        const offsetY = centeredOffset(corners, "y", distance);
+        const target = {
+            x: center.x + right.x * offsetX + up.x * offsetY,
+            y: center.y + right.y * offsetX + up.y * offsetY,
+            z: center.z + right.z * offsetX + up.z * offsetY,
+        };
+
+        assert.closeTo(state.cameraDistance ?? 0, distance, 1e-9);
+        assert.exists(state.target);
+        for (const axis of ["x", "y", "z"] as const) {
+            assert.closeTo(state.target[axis], target[axis], 1e-9, `target ${axis}`);
+        }
     });
 });

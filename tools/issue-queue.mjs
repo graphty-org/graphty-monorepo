@@ -314,14 +314,19 @@ export function showText(issue) {
         "",
         issue.body ?? "",
     ];
-    for (const c of issue.comments.nodes) {
+    const push = (c) => {
         const who = c.author?.login ?? "ghost";
         const text = trustedText(c) ? c.body : `[comment by ${who} withheld: untrusted author]`;
         out.push("", `--- comment by ${who} at ${c.createdAt}`, text);
-    }
-    const more = issue.comments.totalCount - issue.comments.nodes.length;
-    // ponytail: only the first 100 comments; page through comments if an issue ever passes that
-    if (more > 0) out.push("", `[${more} later comments not shown]`);
+    };
+    // The oldest comments (the setup) and the newest (the current state); on a long issue the middle is skipped.
+    const first = issue.comments.nodes;
+    const last = issue.newest?.nodes ?? [];
+    const total = issue.comments.totalCount;
+    for (const c of first) push(c);
+    const skipped = total - first.length - last.length;
+    if (skipped > 0) out.push("", `[${skipped} comments in between not shown]`);
+    for (const c of last.slice(Math.max(0, -skipped))) push(c);
     return ascii(out.join("\n"));
 }
 
@@ -471,7 +476,8 @@ const SHOW_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
       number title state createdAt ${TEXT} labels(first: 30) { nodes { name } }
-      comments(first: 100) { totalCount nodes { createdAt ${TEXT} } }
+      comments(first: 10) { totalCount nodes { createdAt ${TEXT} } }
+      newest: comments(last: 90) { nodes { createdAt ${TEXT} } }
     }
   }
 }`;
@@ -600,28 +606,46 @@ export function claimOf(issue) {
     };
 }
 
-/**
- * Whether a claim is live. Live when ANY holds: an open pull request on its branch (claimsCommand leaves out one red or
- * conflicting with no head commit for 6 hours, stalledPr: with no other evidence that claim is stranded, kept and
- * never released, since that pull request still names its issue); a marker, commit or changed
- * worktree file in the last 60 minutes; a held or waiting test-slot ticket in its worktree; a subagent transcript of
- * its session naming its branch written in the last 30 minutes; or, for a session other than the round's, that the
- * session is alive and the branch was active in the last 24 hours. The round's own session is always alive, so its
- * liveness never holds a claim. A dead claim with commits of its own is stranded: never released here.
- * @param c from claimOf()
- * @param f `{ namedBy(n), openPrBranches: Set, branchCommitAt(b), worktreeChangedAt(wt), ticketIn(wt), transcriptAt(session, b),
- *   sessionAlive(session), commitsAhead(b, wt), roundSession }`, times in ms (0 for none)
- * @param now ms
- * @returns `{ live, why, at, stranded, commits }`
- */
-export function judgeClaim(c, f, now) {
+// judgeClaim's first checks: a fresh taken marker, then work that names the issue; null when neither holds it.
+const heldNow = (c, f, now) => {
     // Work that names the issue holds it whatever the markers say: on 2026-11-18 #8604-#8606 and #8311 (a bare label,
     // named by commits on fix/8609-model-dialog-round-5) and #7284 (named by open pull request #8757 on another
     // branch) were released while live. A label after a `released` marker is checked here too, before it is removed.
     // A claim live only by work that names it (`byWork`) holds the issue, never its branch: the fix-red and open jobs on
-    // that branch still run (a red pull request's own claim used to keep it red).
+    // that branch still run (a red pull request's own claim used to keep it red). A fresh `taken` marker is a session
+    // starting on its branch now, so it holds that branch whatever other work names the issue (#10777).
+    if (c.kind === "taken" && now - c.at < CLAIM_ACTIVE_MS)
+        return { live: true, why: `taken ${Math.round((now - c.at) / MIN)} min ago`, at: c.at };
     const named = f.namedBy?.(c.n);
-    if (named) return { live: true, why: named, at: c.at, byWork: true };
+    return named ? { live: true, why: named, at: c.at, byWork: true } : null;
+};
+
+// A job at work in its worktree before its first commit: a run holding or queued for a slot, or an edit not yet
+// committed (the job may sit in a long slot queue first, #10911); null when neither.
+const workingIn = (c, f) => {
+    if (f.ticketIn(c.worktree)) return "holds or waits for a test slot";
+    if ((f.worktreeDirtyAt?.(c.worktree) ?? 0) > c.at) return "uncommitted edits since the claim";
+    return null;
+};
+
+/**
+ * Whether a claim is live. Live when ANY holds: an open pull request on its branch (claimsCommand leaves out one red or
+ * conflicting with no head commit for 6 hours, stalledPr: with no other evidence that claim is stranded, kept and
+ * never released, since that pull request still names its issue); a marker, commit or changed
+ * worktree file in the last 60 minutes; a held or waiting test-slot ticket in its worktree; an uncommitted file in its
+ * worktree changed after its newest marker; a subagent transcript of
+ * its session naming its branch written in the last 30 minutes; or, for a session other than the round's, that the
+ * session is alive and the branch was active in the last 24 hours. The round's own session is always alive, so its
+ * liveness never holds a claim. A dead claim with commits of its own is stranded: never released here.
+ * @param c from claimOf()
+ * @param f `{ namedBy(n), openPrBranches: Set, branchCommitAt(b), worktreeChangedAt(wt), worktreeDirtyAt(wt), ticketIn(wt),
+ *   transcriptAt(session, b), sessionAlive(session), commitsAhead(b, wt), roundSession }`, times in ms (0 for none)
+ * @param now ms
+ * @returns `{ live, why, at, stranded, commits }`
+ */
+export function judgeClaim(c, f, now) {
+    const held = heldNow(c, f, now);
+    if (held) return held;
     // Named only by a pull request red or conflicting with no head commit for 6 hours (#9136): not live work, but never
     // released either, or a second job would start on an issue an open pull request still names: it is stranded.
     const stale = f.stalledBy?.(c.n);
@@ -635,7 +659,8 @@ export function judgeClaim(c, f, now) {
     const ago = `${Math.round((now - at) / MIN)} min`;
     if (now - at < CLAIM_ACTIVE_MS) return { live: true, why: `active ${ago} ago`, at };
     if (c.branch && f.openPrBranches.has(c.branch)) return { live: true, why: "open pull request", at, byWork: true };
-    if (c.worktree && f.ticketIn(c.worktree)) return { live: true, why: "holds or waits for a test slot", at };
+    const working = c.worktree && workingIn(c, f);
+    if (working) return { live: true, why: working, at };
     if (c.session && c.branch && now - f.transcriptAt(c.session, c.branch) < TRANSCRIPT_MS)
         return { live: true, why: "its subagent is writing", at };
     if (c.session && c.session !== f.roundSession && now - at < OTHER_SESSION_MS && f.sessionAlive(c.session))
@@ -782,10 +807,9 @@ const labeledQuery = `query($owner: String!, $name: String!, $after: String, $la
     }
   }
 }`;
-const HELD_QUERY = LIST_QUERY.replace(
-    "labels(first: 30) { nodes { name } }",
-    `labels(first: 30) { nodes { name } } ${PAGE_TEXT}`,
-);
+// One comments selection, the larger: a second unaliased `comments(last: 10)` beside it is a GraphQL argument
+// conflict GitHub rejects (#10851). heldEntry reads the 30; skipReason's `stays owner's` check reads a superset of 10.
+const HELD_QUERY = LIST_QUERY.replace(`comments(last: 10) { nodes { ${TEXT} } }`, PAGE_TEXT);
 const OPEN_PR_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { number headRefName title body mergeable
@@ -868,18 +892,32 @@ const sessionAlive = (session) => {
  */
 export function machineFacts(root, openPrBranches) {
     const abs = (wt) => resolve(root, wt);
-    let cwds = [];
-    try {
-        cwds = (slots?.liveTickets(slots.slotDir()) ?? []).map((t) => {
-            try {
-                return readlinkSync(`/proc/${t.pid}/cwd`);
-            } catch {
-                return "";
-            }
-        });
-    } catch {
-        // no ticket directory: nothing runs
-    }
+    // a run holding or queued for any slot kind: a browser test may wait on the GPU slot, not the test slot
+    const cwds = ["test", "gpu", "lint"].flatMap((kind) => {
+        try {
+            return (slots?.liveTickets(slots.slotDir(kind)) ?? []).map((t) => {
+                try {
+                    return readlinkSync(`/proc/${t.pid}/cwd`);
+                } catch {
+                    return "";
+                }
+            });
+        } catch {
+            return []; // no ticket directory: nothing runs
+        }
+    });
+    // The newest uncommitted file's mtime. Paths only, NUL-separated: `git status --porcelain` lost its first line's
+    // leading space to git()'s trim and read ` M a.ts` as `ts`, so a worktree with one edited file looked clean (#10911).
+    const dirtyAt = (wt) => {
+        const dir = abs(wt);
+        if (!existsSync(dir)) return 0;
+        const list = (args) => (git(dir, args) ?? "").split("\0").filter(Boolean);
+        const files = [
+            ...list(["diff", "--name-only", "-z", "HEAD"]),
+            ...list(["ls-files", "-z", "--others", "--exclude-standard"]),
+        ];
+        return Math.max(0, ...files.map((f) => mtime(join(dir, f))));
+    };
     const transcripts = join(homedir(), ".claude", "projects", root.replaceAll(/[^A-Za-z0-9]/g, "-"));
     let roundSession = null;
     try {
@@ -916,13 +954,11 @@ export function machineFacts(root, openPrBranches) {
                 }))
                 .filter((b) => b.messages),
         branchCommitAt: (b) => Number(git(root, ["log", "-1", "--format=%ct", `origin/${b}`]) ?? 0) * 1000,
-        worktreeChangedAt: (wt) => {
-            const dir = abs(wt);
-            if (!existsSync(dir)) return 0;
-            const files = (git(dir, ["status", "--porcelain"]) ?? "").split("\n").filter(Boolean);
-            const times = files.map((l) => mtime(join(dir, l.slice(3).split(" -> ").at(-1))));
-            return Math.max(Number(git(dir, ["log", "-1", "--format=%ct", "HEAD"]) ?? 0) * 1000, ...times);
-        },
+        worktreeChangedAt: (wt) =>
+            existsSync(abs(wt))
+                ? Math.max(Number(git(abs(wt), ["log", "-1", "--format=%ct", "HEAD"]) ?? 0) * 1000, dirtyAt(wt))
+                : 0,
+        worktreeDirtyAt: dirtyAt,
         ticketIn: (wt) => cwds.some((c) => c === abs(wt) || c.startsWith(`${abs(wt)}/`)),
         transcriptAt: (session, branch) => {
             const dir = join(transcripts, session, "subagents");

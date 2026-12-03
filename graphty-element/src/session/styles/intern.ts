@@ -19,7 +19,7 @@
  * columnar rule meeting its structural-hash rule: the 23-key object is materialized once per
  * DISTINCT style instead of once per element.
  *
- * COLOUR AND OPACITY ARE NOT PART OF A MESH'S IDENTITY. They are per-instance GPU state -- one
+ * COLOR AND OPACITY ARE NOT PART OF A MESH'S IDENTITY. They are per-instance GPU state -- one
  * buffer write against an instance that already exists -- so a graph whose nodes are all spheres
  * of one size needs ONE source mesh however many colors it is painted in. Folding color into
  * the key is what turns a viridis ramp into fifty thousand meshes, and it is what the element
@@ -98,6 +98,8 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.zIndex": "mesh",
     // Baked into the source mesh's vertices in 2D the same way (NodeMesh.placeByZIndex).
     "node.drawOrder": "mesh",
+    // Its own source mesh, in the on-top rendering group (NodeMesh.placeByZIndex).
+    "node.onTop": "mesh",
     "node.borderColor": "mesh",
     "node.borderWidth": "mesh",
     "node.borderScreenWidth": "mesh",
@@ -163,6 +165,7 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.stripeSize": "mesh",
     "node.stripeFrame": "mesh",
     "node.chartKind": "mesh",
+    "node.chartPlace": "mesh",
     "node.chartValues": "mesh",
     "node.chartColors": "mesh",
     "node.chartMin": "mesh",
@@ -244,7 +247,7 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.modelFit": "mesh",
     "node.modelCenter": "mesh",
     "node.texture": "mesh",
-    // An effect's COLOUR is geometry here, and the renderer is why. Babylon draws an instanced
+    // An effect's COLOR is geometry here, and the renderer is why. Babylon draws an instanced
     // node through its SOURCE mesh: a glow layer's `customEmissiveColorSelector` is handed the
     // source. So two nodes that share a source mesh cannot be given two glow colors --
     // whichever was applied last is what both are drawn in. A source mesh per distinct effect
@@ -377,6 +380,8 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.marker": "content",
     "edge.label": "content",
     "edge.labelStyle": "content",
+    "edge.tooltip": "content",
+    "edge.tooltipStyle": "content",
     // A label field lands in its label style's column and is drawn with it.
     "node.labelColor": "content",
     "node.labelSize": "content",
@@ -384,9 +389,11 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.labelFont": "content",
     "node.labelWeight": "content",
     "node.labelItalic": "content",
+    "node.labelUnderline": "content",
     "node.labelWrapWidth": "content",
     "node.labelWrapTrailingSpace": "content",
     "node.labelWrapSkipEndSpace": "content",
+    "node.labelWrapUnkerned": "content",
     "node.labelWrapEllipsis": "content",
     "node.labelWrapAnywhere": "content",
     "node.labelWrapSpaceCount": "content",
@@ -434,11 +441,13 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "edge.labelFont": "content",
     "edge.labelWeight": "content",
     "edge.labelItalic": "content",
+    "edge.labelUnderline": "content",
     "edge.labelTextAlign": "content",
     "edge.labelLocation": "content",
     "edge.labelWrapWidth": "content",
     "edge.labelWrapTrailingSpace": "content",
     "edge.labelWrapSkipEndSpace": "content",
+    "edge.labelWrapUnkerned": "content",
     "edge.labelWrapEllipsis": "content",
     "edge.labelWrapAnywhere": "content",
     "edge.labelWrapSpaceCount": "content",
@@ -449,6 +458,9 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "edge.labelOnTop": "content",
     "edge.labelRotation": "content",
     "edge.labelBackground": "content",
+    "edge.tooltipSize": "content",
+    "edge.tooltipColor": "content",
+    "edge.tooltipBackground": "content",
     "edge.labelOutline": "content",
     "edge.labelOutlineWidth": "content",
     "edge.labelBorder": "content",

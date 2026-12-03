@@ -89,9 +89,11 @@ export interface GraphtyElementJSXProps {
     "acceleration-min-nodes"?: string;
     "accessible-node-list"?: boolean;
     "aria-label"?: string;
+    "at-rest-above-edges"?: string;
     "auto-frame"?: boolean;
     "auto-rotate"?: string;
     "autosave-restore"?: string;
+    "batched-above-nodes"?: string;
     "camera-transition-duration"?: string;
     "color-scheme"?: string;
     "data-source"?: string;
@@ -164,6 +166,7 @@ export interface GraphtyElementJSXProps {
     "ongraphty-autosave-restored"?: (event: GraphtyElementEventMap["graphty-autosave-restored"]) => void;
     "ongraphty-autosave-status"?: (event: GraphtyElementEventMap["graphty-autosave-status"]) => void;
     "ongraphty-capabilities-change"?: (event: GraphtyElementEventMap["graphty-capabilities-change"]) => void;
+    "ongraphty-edge-hover"?: (event: GraphtyElementEventMap["graphty-edge-hover"]) => void;
     "ongraphty-features"?: (event: GraphtyElementEventMap["graphty-features"]) => void;
     "ongraphty-history-change"?: (event: GraphtyElementEventMap["graphty-history-change"]) => void;
     "ongraphty-label-change"?: (event: GraphtyElementEventMap["graphty-label-change"]) => void;
@@ -220,6 +223,7 @@ export interface GraphtyElementJSXProps {
     "onrender-initialized"?: (event: CustomEvent<EventOfType<"render-initialized">>) => void;
     "onrender-lost"?: (event: CustomEvent<EventOfType<"render-lost">>) => void;
     "onrender-restored"?: (event: CustomEvent<EventOfType<"render-restored">>) => void;
+    "onrender-warning"?: (event: CustomEvent<EventOfType<"render-warning">>) => void;
     "onscreenshot-enhancing"?: (event: CustomEvent<EventOfType<"screenshot-enhancing">>) => void;
     "onscreenshot-ready"?: (event: CustomEvent<EventOfType<"screenshot-ready">>) => void;
     "onselection-changed"?: (event: CustomEvent<EventOfType<"selection-changed">>) => void;
@@ -253,12 +257,14 @@ export interface GraphtyElementJSXProps {
     accessibleNodeList?: Graphty["accessibleNodeList"];
     algorithmsOnLoad?: Graphty["algorithmsOnLoad"];
     antialias?: Graphty["antialias"];
+    atRestAboveEdges?: Graphty["atRestAboveEdges"];
     autoFrame?: Graphty["autoFrame"];
     autoRotate?: Graphty["autoRotate"];
     autosave?: Graphty["autosave"];
     autosaveOptions?: Graphty["autosaveOptions"];
     autosaveRestore?: Graphty["autosaveRestore"];
     background?: Graphty["background"];
+    batchedAboveNodes?: Graphty["batchedAboveNodes"];
     cameraTransitionDuration?: Graphty["cameraTransitionDuration"];
     colorScheme?: Graphty["colorScheme"];
     dataSource?: Graphty["dataSource"];

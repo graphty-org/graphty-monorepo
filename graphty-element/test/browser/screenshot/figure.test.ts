@@ -86,6 +86,29 @@ test("the key is drawn as text in its corner", async () => {
     assert.ok(svg.querySelector('rect[fill="#00ff00"]'), "the row's chip");
 });
 
+test("a key row painted with a list of colors draws a chip per color, side by side", async () => {
+    graph = await createTestGraphWithData();
+
+    const svg = await parse(
+        (
+            await exportFigure(graph, {
+                legend: [
+                    { title: "Stripe colors", rows: [{ label: "Bands", colors: ["#ff0000", "#00ff00", "#0000ff"] }] },
+                ],
+            })
+        ).blob,
+    );
+    const chips = ["#ff0000", "#00ff00", "#0000ff"].map((color) => svg.querySelector(`rect[fill="${color}"]`));
+    assert.notInclude(chips, null, "a chip per color");
+    const xs = chips.map((chip) => Number(chip?.getAttribute("x")));
+    assert.deepEqual(
+        xs,
+        [...xs].sort((a, b) => a - b),
+        "in order, left to right",
+    );
+    assert.equal(new Set(xs).size, 3, "side by side, not on top of one another");
+});
+
 test("a label's solid background is a box behind its text", async () => {
     graph = await createTestGraphWithData();
     await graph.getSession().styles.add({
@@ -253,13 +276,17 @@ function offLine(p: number[], a: number[], b: number[]): number {
     return Math.abs(cross) / Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
-test("a curved edge is drawn along the curve the canvas draws", async () => {
+// with no head, on renderPath "batched" a curve is drawn with no `Edge`, from its rows (issue #10046)
+test.each([
+    ["with its head", {}],
+    ["with no head", { "edge.arrowHead": "none" }],
+] as const)("a curved edge %s is drawn along the curve the canvas draws", async (_, head) => {
     graph = await createTestGraphWithData();
     await graph.getSession().styles.add({
         name: "Curved",
         target: "edge",
         selector: { match: "everything" },
-        set: { "edge.curvature": true },
+        set: { "edge.curvature": true, ...head },
     });
     await graph.waitForStableFrame();
 
@@ -494,7 +521,9 @@ for (const [name, setUp, line, counts] of [
         setUp();
         graph = await createTestGraphWithData();
         await translucentNodes(line);
-        assert.deepInclude(graph.rowCounts, counts);
+        // on renderPath "batched" a dashed line is a row line drawn from the row table, with no `Edge`
+        const patternedRowLine = graph.renderPath === "batched" && "objectEdges" in counts;
+        assert.deepInclude(graph.rowCounts, patternedRowLine ? { objectEdges: 0 } : counts);
 
         await assertEndsOnOutlines();
     });

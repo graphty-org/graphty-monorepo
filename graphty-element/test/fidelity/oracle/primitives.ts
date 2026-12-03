@@ -250,6 +250,8 @@ export interface PText {
     /** CSS numeric weight: 400 normal, 700 bold. */
     weight: number;
     style: "normal" | "italic" | "oblique";
+    /** Whether a line is drawn under the words (an SVG's `text-decoration`, the line ySVG draws under a text). */
+    underline?: true;
     anchor: "start" | "middle" | "end";
     /** Degrees, clockwise on screen, of the text's baseline. */
     rotation: number;
@@ -550,6 +552,12 @@ export interface PEdge {
      * hidden. Judged only beside graphty's head at the same end hidden too (`withoutHiddenInBoth`). Absent: none.
      */
     hiddenEnds?: ArrowEnd[];
+    /**
+     * The oracle's: the tip of each hidden end's piece (`hiddenEnds`) past the line's end, where the route is carried on
+     * to as to a head read (associate.ts `extendToTip`), only where graphty's head there is hidden too
+     * (`toHiddenTips`). Absent: none.
+     */
+    hiddenTips?: { source?: Pt; target?: Pt };
 }
 
 /** A group box as drawn. */

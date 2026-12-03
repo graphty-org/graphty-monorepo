@@ -7,7 +7,7 @@ this page says how the parts are cut, saved, loaded, versioned and kept readable
 and a version 1 page disagree, this page wins. The data section's model -- source records, types,
 ids, the reader source, the build and how saved sections name nodes and edges -- is specified in
 design/data/data-store-options.md (sections 4 and 5); this page summarizes it and points there.
-Version 2 stays behind the save-files-v2 experiment, and its single data section is not final: a
+Version 2's single data section is not final: a
 later version may let one file hold more than one graph.
 
 ## Why version 2
@@ -714,7 +714,7 @@ that name columns list them in `dependencies.columns`.
   element references and one list per field, not one object per element, which would repeat every
   field name and reference at 100,000 nodes; plus `graph`, the graph-level result (modularity,
   component count).
-- **`layout`**, beside `runs`, is the layout's record: `id`, the catalogue id; `algorithm`, the
+- **`layout`**, beside `runs`, is the layout's record: `id`, the catalog id; `algorithm`, the
   layout that drew it, as `layout.set` spells it in `algorithm` (as a run's `algorithm` names what
   ran);
   `dimension`; `options`; `seed`, the seed used; `durationMs`, left out when the layout was not
@@ -804,7 +804,7 @@ View is the record a file is opened to.
       exactly, since no scope form holds the run's own scope and the narrowing together. A later
       view major can add a narrowing form once graphty-element's `Scope` has one. An unknown scope
       form stops that run's replay and is kept on re-save.
-- **`layout`**: the layout record in force: `id`, the catalogue id; `algorithm`, the layout's
+- **`layout`**: the layout record in force: `id`, the catalog id; `algorithm`, the layout's
   name, as `layout.set` spells it; `options`; `dimension`; and `engine`, graphty-element's
   `EngineVersions`, exactly as in results' `layout` and every run. Version 1's `engine` (the
   layout's name) is migrated to `algorithm`. A layout scope (`layoutScope`) is not saved, and the save reports it.

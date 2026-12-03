@@ -1,15 +1,16 @@
 import "./path.css";
 
-import { ResultRow, SearchInput, SegmentedControl, ToggleIconButton } from "@graphty/compact-mantine";
+import { Popout, ResultRow, SearchInput, SegmentedControl, ToggleIconButton } from "@graphty/compact-mantine";
 import type { AlgorithmDescriptor } from "@graphty/graphty-element/catalog";
 import type { GraphSession, NodeId } from "@graphty/graphty-element/session";
-import { Button, Group, Input, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Button, Group, Input, Stack, Text } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { isPanelEscape } from "../keys/keys";
-import { OptionsForm } from "../options/OptionsForm";
+import { cutOptions, groupName, MAX_ROWS, useMoreOptions } from "../options/MoreOptions";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { AlgorithmOptions } from "./AlgorithmOptions";
 import { isPathFollow, optionWords } from "./words";
 
 /** The algorithm the Path popover runs. */
@@ -125,7 +126,9 @@ function NodeField({
     const label = END_WORDS[end];
     const listId = useId();
     // The option Enter picks: the first until the arrows move it, and marked as such.
+    // on reload: fresh: pointer: the option the arrows moved to in the list opened for a look
     const [active, setActive] = useState(0);
+    // on reload: fresh: pointer: focus in the field
     const [focused, setFocused] = useState(false);
     // The list shows while the text is typed in the field, not once a node is picked.
     const hits = value.node === null && focused ? nodeHits(session, value.text) : [];
@@ -274,10 +277,10 @@ function useCanvasPick(picking: End | null, onPicked: (end: End, node: NodeId) =
 interface PathFormProps {
     session: GraphSession;
     descriptor: AlgorithmDescriptor;
-    /** Back to the Analyze list; absent when the popover opened straight on the path. */
-    onBack?: () => void;
-    /** Closes the popover. */
-    onClose: () => void;
+    /** What the pop-over opens beside: the Analyze list. */
+    anchor: React.RefObject<HTMLElement | null>;
+    /** Closes the pop-over, back to the Analyze list. */
+    onBack: () => void;
     /** Runs the path search with these parameters. */
     onRun: (params: Record<string, unknown>) => void;
 }
@@ -286,30 +289,56 @@ interface PathFormProps {
 const NOT_YET_SHOWN: ReadonlySet<string> = new Set(["invertStrength", "timeOrder"]);
 
 /**
- * The Path popover's body (tier2-design.md section 2), titled "Shortest path": From and To, the
- * algorithm's other options (the Weight line, the advanced ones folded) and Find path. It opens
- * filled from the selection: one node fills From and focuses To; two fill both and focus Find
- * path. Esc stops a canvas pick first, then steps back to the Analyze list, or closes when the
- * popover opened on the path.
+ * The Shortest path pop-over (tier2-design.md section 2), beside the Analyze list: From and To,
+ * Follow, the algorithm's key options (the Weight line) and Find path, at most six lines, with the
+ * rest behind its "...". It opens filled from the selection: one node fills From and focuses To;
+ * two fill both and focus Find path. Esc stops a canvas pick first, then closes the pop-over,
+ * leaving the Analyze list.
  * @param props - Component props
  * @param props.session - The element's session
  * @param props.descriptor - The shortest path algorithm
- * @param props.onBack - Back to the Analyze list
- * @param props.onClose - Closes the popover
+ * @param props.anchor - What the pop-over opens beside
+ * @param props.onBack - Closes the pop-over, back to the Analyze list
  * @param props.onRun - Runs it
  * @returns The form
  */
-export function PathForm({ session, descriptor, onBack, onClose, onRun }: Readonly<PathFormProps>): React.JSX.Element {
+export function PathForm({ session, descriptor, anchor, onBack, onRun }: Readonly<PathFormProps>): React.JSX.Element {
+    const { store } = useWorkspace();
     const selected = session.selection.nodes;
-    const [ends, setEnds] = useState<Record<End, NodeChoice>>(() => ({
-        source: chosen(session, selected[0]),
-        target: chosen(session, selected[1]),
-    }));
-    const [values, setValues] = useState<Record<string, unknown>>({});
+    // What the reader typed and picked is kept in the workspace's pathDraft as it changes, and
+    // read back as the form opens, so a reload reopens the popover on it.
+    // on reload: fresh: derived: read from the kept pathDraft as the form opens
+    const [ends, setEnds] = useState<Record<End, NodeChoice>>(() => {
+        const kept = store.get().pathDraft;
+        return {
+            source: kept?.source ?? chosen(session, selected[0]),
+            target: kept?.target ?? chosen(session, selected[1]),
+        };
+    });
+    // on reload: fresh: derived: read from the kept pathDraft as the form opens
+    const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...store.get().pathDraft?.values }));
+    // on reload: fresh: in flight: a canvas pick under way
     const [picking, setPicking] = useState<End | null>(null);
+    // on reload: fresh: notice: why an end names no node, said again on the next Find path
     const [errors, setErrors] = useState<Record<End, string | null>>({ source: null, target: null });
+    // Kept once the reader changes something: a form opened and left as it was keeps nothing.
+    const changed = useRef(false);
+    const keepEnd = (end: End, value: NodeChoice): void => {
+        changed.current = true;
+        setEnds((now) => ({ ...now, [end]: value }));
+    };
+    const keepValues = (next: Record<string, unknown>): void => {
+        changed.current = true;
+        setValues(next);
+    };
+    useEffect(() => {
+        if (changed.current) {
+            store.set({ pathDraft: { ...ends, values } });
+        }
+    }, [store, ends, values]);
+    // on reload: fresh: derived: a callback, made again as the form opens
     const [onPicked] = useState(() => (end: End, node: NodeId) => {
-        setEnds((now) => ({ ...now, [end]: chosen(session, node) }));
+        keepEnd(end, chosen(session, node));
         setErrors((now) => ({ ...now, [end]: null }));
         setPicking(null);
     });
@@ -335,7 +364,7 @@ export function PathForm({ session, descriptor, onBack, onClose, onRun }: Readon
     const focus = (["source", "target", "run"] as const)[Math.min(selected.length, 2)];
 
     const set = (end: End) => (value: NodeChoice) => {
-        setEnds((now) => ({ ...now, [end]: value }));
+        keepEnd(end, value);
         setErrors((now) => ({ ...now, [end]: null }));
     };
 
@@ -345,14 +374,43 @@ export function PathForm({ session, descriptor, onBack, onClose, onRun }: Readon
         }
         event.preventDefault();
         event.stopPropagation();
-        if (picking !== null) {
-            setPicking(null);
-        } else if (onBack === undefined) {
-            onClose();
-        } else {
+        if (picking === null) {
             onBack();
+        } else {
+            setPicking(null);
         }
     };
+    const optionsForm = (shown: readonly (typeof options)[number][]): React.JSX.Element => (
+        <AlgorithmOptions
+            session={session}
+            descriptor={descriptor}
+            options={shown}
+            values={values}
+            onValues={keepValues}
+        />
+    );
+    // From, To, Follow and Find path are lines of their own; the key options fill the rest of six.
+    const { shown, groups } = cutOptions(options, descriptor.key, MAX_ROWS - 3 - (directed ? 1 : 0));
+    // Find path, or Enter in a field, the form's or a group's beside it.
+    const findPath = (): void => {
+        const source = resolve(session, ends.source);
+        const target = resolve(session, ends.target);
+        const missing = (end: End): string | null =>
+            ends[end].text.trim() === "" ? "Choose a node" : `No node named ${ends[end].text.trim()}`;
+        if (source === null || target === null) {
+            setErrors({
+                source: source === null ? missing("source") : null,
+                target: target === null ? missing("target") : null,
+            });
+            return;
+        }
+        // On a directed graph the run records which way it followed, so Made with can say.
+        onRun({ ...values, source, target, ...(directed ? { direction: follow } : {}) });
+    };
+    const { action, panels } = useMoreOptions(
+        groups.map((group, at) => ({ name: groupName(groups.length, at), content: optionsForm(group) })),
+        findPath,
+    );
 
     const field = (end: End): React.JSX.Element => (
         <NodeField
@@ -376,82 +434,70 @@ export function PathForm({ session, descriptor, onBack, onClose, onRun }: Readon
     );
 
     return (
-        <form // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- catches Esc bubbling from the form's own controls to step back
-            className="ws-analyze"
-            onKeyDown={onKeyDown}
-            aria-label="Shortest path"
-            onSubmit={(event) => {
-                event.preventDefault();
-                const source = resolve(session, ends.source);
-                const target = resolve(session, ends.target);
-                const missing = (end: End): string | null =>
-                    ends[end].text.trim() === "" ? "Choose a node" : `No node named ${ends[end].text.trim()}`;
-                if (source === null || target === null) {
-                    setErrors({
-                        source: source === null ? missing("source") : null,
-                        target: target === null ? missing("target") : null,
-                    });
-                    return;
+        <Popout
+            opened
+            onOpenChange={(open) => {
+                if (!open) {
+                    onBack();
                 }
-                // On a directed graph the run records which way it followed, so Made with can say.
-                onRun({ ...values, source, target, ...(directed ? { direction: follow } : {}) });
             }}
         >
-            <Stack gap={8}>
-                <Group gap={4} wrap="nowrap">
-                    {onBack === undefined ? null : (
-                        <UnstyledButton aria-label="Back to analyses" onClick={onBack} className="ws-analyze-back">
-                            <GLYPHS.back size={16} />
-                        </UnstyledButton>
-                    )}
-                    <span aria-hidden="true">
-                        <GLYPHS.paths size={16} />
-                    </span>
-                    <Text size="sm" fw={600}>
-                        Shortest path
-                    </Text>
-                </Group>
-                {field("source")}
-                {field("target")}
-                {directed && (
-                    <Input.Wrapper label="Follow" labelElement="div" labelProps={{ id: followLabel }}>
-                        <SegmentedControl
-                            aria-labelledby={followLabel}
-                            fullWidth
-                            value={follow}
-                            data={FOLLOW_CHOICES.map((value) => ({
-                                value,
-                                label: optionWords(descriptor.key, followOption).choice(value),
-                            }))}
-                            onChange={(picked) => {
-                                setValues({ ...values, direction: picked });
-                            }}
-                        />
-                    </Input.Wrapper>
-                )}
-                <OptionsForm
-                    session={session}
-                    options={options}
-                    values={values}
-                    words={(option) => optionWords(descriptor.key, option)}
-                    weightReads={descriptor.weightMeaning ?? null}
-                    algorithm={descriptor.key}
-                    onChange={(name, value) => {
-                        setValues({ ...values, [name]: value });
-                    }}
-                />
-                <Group justify="flex-end">
-                    <Button
-                        ref={runButton}
-                        size="xs"
-                        type="submit"
-                        data-autofocus={focus === "run" || undefined}
-                        autoFocus={focus === "run"}
+            <Popout.Panel
+                width={300}
+                placement="right"
+                alignment="end"
+                anchorX={anchor}
+                anchorY={anchor}
+                header={{ variant: "title", title: "Shortest path" }}
+                closeLabel="Close Shortest path"
+                actions={action === undefined ? undefined : [action]}
+            >
+                <Popout.Content>
+                    <form // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- catches Esc bubbling from the form's own controls to close
+                        className="ws-analyze"
+                        onKeyDown={onKeyDown}
+                        aria-label="Shortest path"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            findPath();
+                        }}
                     >
-                        Find path
-                    </Button>
-                </Group>
-            </Stack>
-        </form>
+                        <Stack gap={8}>
+                            {field("source")}
+                            {field("target")}
+                            {directed && (
+                                <Input.Wrapper label="Follow" labelElement="div" labelProps={{ id: followLabel }}>
+                                    <SegmentedControl
+                                        aria-labelledby={followLabel}
+                                        fullWidth
+                                        value={follow}
+                                        data={FOLLOW_CHOICES.map((value) => ({
+                                            value,
+                                            label: optionWords(descriptor.key, followOption).choice(value),
+                                        }))}
+                                        onChange={(picked) => {
+                                            keepValues({ ...values, direction: picked });
+                                        }}
+                                    />
+                                </Input.Wrapper>
+                            )}
+                            {optionsForm(shown)}
+                            <Group justify="flex-end">
+                                <Button
+                                    ref={runButton}
+                                    size="xs"
+                                    type="submit"
+                                    data-autofocus={focus === "run" || undefined}
+                                    autoFocus={focus === "run"}
+                                >
+                                    Find path
+                                </Button>
+                            </Group>
+                        </Stack>
+                    </form>
+                    {panels}
+                </Popout.Content>
+            </Popout.Panel>
+        </Popout>
     );
 }

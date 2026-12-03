@@ -21,7 +21,7 @@ import {
     type GraphAccelerator,
     type XrCapability,
 } from "../acceleration";
-import { sessionColumns } from "../algorithms/input/columns";
+import { readNodeColumns, sessionColumns } from "../algorithms/input/columns";
 import { shareInputs } from "../algorithms/input/ScopedInput";
 import type { Tour } from "../camera/tour";
 import type { CameraState } from "../camera/types";
@@ -144,7 +144,7 @@ import { type RecipeDocument, recipeOf } from "./recipe";
 import { type RecipesApi, recipesOf } from "./recipes/RecipesApi";
 import { createResultsApi, type ResultsApi, type ResultsRunEntry, type RunRef } from "./results";
 import { resultExecutionOf } from "./results/ResultsApi";
-import { shareNodeIndex } from "./results/RunResult";
+import { indexedValuesOf, shareNodeIndex } from "./results/RunResult";
 import { bindResultPath } from "./results/types";
 import {
     type Caveats,
@@ -214,9 +214,10 @@ import {
     type StyleRepaintCause,
     type StyleRepaintFailure,
 } from "./styles";
-import { placementLayers } from "./styles/autoApply";
+import { floorLayerIds, placementLayers } from "./styles/autoApply";
+import { savedPaletteDescriptor } from "./styles/carried";
 import { atStylePath, channelsFor } from "./styles/channels";
-import { createHoverSource } from "./styles/hover";
+import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
 import type { CompiledLayer } from "./styles/Layer";
 import { renamePaths, rulePath } from "./styles/predicate";
@@ -229,7 +230,7 @@ import {
     type ResolvedStyle,
 } from "./styles/repaint";
 import { createScaleRegistry } from "./styles/scales";
-import { selectorScope } from "./styles/selector";
+import { selectorScope, selectorStates } from "./styles/selector";
 import {
     createSelectorSource,
     edgeEndPathOf,
@@ -239,7 +240,7 @@ import {
     STRUCTURE_PATHS,
     STRUCTURE_VALUES,
 } from "./styles/sources";
-import { paintingOf, repaintFailure } from "./styles/StylesApi";
+import { editsPainted, paintingOf, repaintFailure } from "./styles/StylesApi";
 import { drawsOutsideWindow } from "./styles/tree";
 import type { EdgeAgeFade } from "./time/ageFade";
 import { numericBound } from "./time/parse";
@@ -280,6 +281,7 @@ import type {
     SessionHidden,
     SessionHistory,
     SessionLayout,
+    SessionListenOptions,
     SessionPositions,
     SessionRecordSource,
     SessionRunsOptions,
@@ -530,6 +532,8 @@ interface SessionParts {
     readonly dispatcher: Dispatcher;
     /** Saved results waiting for the runs a project open starts; the executor answers from it. */
     readonly canned: CannedOutcomes;
+    /** Settles once a frame has drawn the style paint queued, or at once when none is coming; absent with no renderer. */
+    readonly paintDrawn?: () => Promise<void>;
 }
 
 /**
@@ -544,7 +548,9 @@ interface SessionInternals {
     readonly baselineWindow?: boolean;
     /** Settles on the next drawn frame, or at once when no frame is coming; absent with no renderer. */
     readonly renderedFrame?: () => Promise<void>;
-    /** Whether the element draws on the `"batched"` render path, which allows the repaint's uniform mesh-key fill. */
+    /** Settles once a frame has drawn all the style paint queued, or none is coming; absent with no renderer. */
+    readonly paintDrawn?: () => Promise<void>;
+    /** Whether the element draws on the `"batched"` render path. */
     readonly batched?: () => boolean;
     /** The renderer's graph-wide node size space (`layoutBehavior.node.sizeSpace`); absent with no renderer. */
     readonly nodeSizeSpace?: () => string | undefined;
@@ -663,6 +669,10 @@ class Session implements ElementSession {
     private readonly sessionRuns: SessionRunsApi;
     private readonly planning: PlanningContext;
     private readonly watchers: Watchers;
+    /** See {@link SessionParts.paintDrawn}. */
+    private readonly paintDrawn: () => Promise<void>;
+    /** The after-frame listeners' waits still to deliver; `afterFrame()` settles only once they have. */
+    private readonly afterFrameWaits = new Set<Promise<void>>();
     /** The layout's motion: the renderer's, or the runner's in a session that draws nothing. */
     private motion: LayoutMotion = "settled";
     /** Runs the layout when no renderer has handed the dispatcher its own. */
@@ -709,6 +719,7 @@ class Session implements ElementSession {
      */
     constructor(parts: SessionParts) {
         this.store = parts.store;
+        this.paintDrawn = parts.paintDrawn ?? (() => Promise.resolve());
         this.ownedStore = parts.ownedStore;
         this.unfollowStore = parts.unfollowStore;
         this.sessionData = parts.data;
@@ -969,13 +980,9 @@ class Session implements ElementSession {
                 },
             },
         });
-        this.recipes = recipesOf(this.project, () => this.features);
+        this.recipes = recipesOf(this.project);
         this.sessionData.setHeldRefresh(async (load, options) => {
             // Only a version 2 open holds a source.
-            if (!this.features.has("save-files-v2")) {
-                return undefined;
-            }
-
             const { refreshHeldSource } = await import("./document2/onDemand");
             return refreshHeldSource(this, load, {
                 scratch: () =>
@@ -1692,12 +1699,48 @@ class Session implements ElementSession {
     }
 
     /**
+     * See {@link GraphSession.afterFrame}.
+     * @returns Settles in the task after the frame that draws every style change made so far, once
+     *     every `{ afterFrame: true }` listener has heard the events told before the call.
+     */
+    async afterFrame(): Promise<void> {
+        await this.frameSettled();
+        // A listener's wait that started earlier may deliver a round later than this frame: a caller
+        // that awaits this reads what those listeners did, so it waits them out too.
+        while (this.afterFrameWaits.size > 0) {
+            await Promise.all(this.afterFrameWaits);
+        }
+        await nextTask();
+    }
+
+    /**
+     * Settles in the task after the frame that draws every style change made so far.
+     * @returns Settles as above; never rejects.
+     */
+    private async frameSettled(): Promise<void> {
+        // Not `styles.settled()`: that waits for every queued run too, and a run still going
+        // would hold every after-frame listener (and `afterFrame()`) until it ends.
+        await editsPainted(this.styles).catch(() => undefined);
+        await this.paintDrawn();
+        await nextTask();
+    }
+
+    /**
      * Watch the session.
      * @param event - Which event.
      * @param handler - Called with the event's detail.
+     * @param options - See {@link SessionListenOptions}.
      * @returns A function that stops the subscription.
      */
-    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void): () => void {
+    on<K extends keyof SessionEventMap>(
+        event: K,
+        handler: (detail: SessionEventMap[K]) => void,
+        options?: SessionListenOptions,
+    ): () => void {
+        if (options?.afterFrame === true && !this.disposed) {
+            return this.onAfterFrame(event, handler);
+        }
+
         if (this.disposed) {
             // Nothing fires again; a host that asks too late to hear about the disposal still does.
             // Canceled by the returned function, so an effect cleanup that runs first is not told.
@@ -1732,6 +1775,62 @@ class Session implements ElementSession {
     }
 
     /**
+     * Subscribe a handler that hears each detail as `afterFrame()` does: once every repaint asked
+     * for has run and a frame has drawn its paint, then in a task of its own: a frame waits for every task in front of it, so a handler run straight after the
+     * draw, still inside it, would hold that frame off the screen as surely as one run before it.
+     * @param event - Which event.
+     * @param handler - Called with each detail, in order.
+     * @returns A function that stops the subscription; a detail still held is dropped.
+     */
+    private onAfterFrame<K extends keyof SessionEventMap>(
+        event: K,
+        handler: (detail: SessionEventMap[K]) => void,
+    ): () => void {
+        let live = true;
+        let waiting = false;
+        const held: Array<SessionEventMap[K]> = [];
+        const start = (): void => {
+            const round = wait();
+            this.afterFrameWaits.add(round);
+            void round.finally(() => this.afterFrameWaits.delete(round));
+        };
+        const wait = async (): Promise<void> => {
+            waiting = true;
+            // After the dispatch that published the first detail has queued its repaint (an
+            // edit's `history:changed` fires before it), so any event waits for that repaint.
+            await Promise.resolve();
+            // A detail told while this wait runs may have a repaint of its own: it waits again.
+            const count = held.length;
+            await this.frameSettled();
+            waiting = false;
+            const due = held.splice(0, count);
+            if (!live || this.disposed) {
+                held.length = 0;
+                return;
+            }
+
+            for (const detail of due) {
+                publish(new Map([[event, new Set([handler])]]), event, detail);
+            }
+
+            if (held.length > 0) {
+                start();
+            }
+        };
+        const stop = this.on(event, (detail) => {
+            held.push(detail);
+            if (!waiting) {
+                start();
+            }
+        });
+
+        return () => {
+            live = false;
+            stop();
+        };
+    }
+
+    /**
      * Release what this session owns.
      *
      * A store or an accelerator handed in by a caller is left alone: whoever built it owns its
@@ -1762,6 +1861,8 @@ class Session implements ElementSession {
         // Style edits are runs the runs list does not hold, so they are canceled on their own.
         this.stopStyleEdits();
         this.shadersController.dispose();
+        // The element left the page: its model and picture downloads stop with it (#10329).
+        this.assets.dispose();
         // The last event: a host drops the session here, before anything re-reads it.
         publish(this.watchers, "session:disposed", {});
         this.watchers.clear();
@@ -2503,6 +2604,9 @@ function configOf(
         get pinnedStyle() {
             return read().pinnedStyle;
         },
+        get hoveredStyle() {
+            return read().hoveredStyle;
+        },
         get startingRows() {
             return read().startingRows;
         },
@@ -2819,9 +2923,10 @@ function valueSourceOf(
 ): FilterValueSource {
     const keyOf = (path: Path): string =>
         path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path;
-    // A run's value and every value under `graphty.` (an end's node value, a degree, a note value,
-    // a file's style value) are the style source's to read.
-    const isResult = (path: Path): boolean => path.startsWith("results.") || path.startsWith("graphty.");
+    // A run's value, every value under `graphty.` (an end's node value, a degree, a file's style
+    // value) and under `store.` (a note value) are the style source's to read.
+    const isResult = (path: Path): boolean =>
+        path.startsWith("results.") || path.startsWith("graphty.") || path.startsWith("store.");
 
     return {
         nodeValue: (index: number, path: Path): unknown =>
@@ -2968,7 +3073,10 @@ function baseStyleOf(style: unknown, target: "node" | "edge"): StaticStyle {
 const HOVER_STATES: readonly ElementState[] = ["hovered"];
 const PIN_STATES: readonly ElementState[] = ["pinned"];
 const SELECTION_STATES: readonly ElementState[] = ["selected", "hovered"];
-const WINDOW_STATES: readonly ElementState[] = ["ghosted", "outsideWindow"];
+const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsideWindow"];
+
+/** Which bytes each of {@link WINDOW_STATES} is read from. */
+const STATE_BYTES = { ghosted: "ghosts", filteredOut: "filtered", outsideWindow: "outside" } as const;
 
 /**
  * The layers the element owns, which sit at the bottom of every stack.
@@ -3690,6 +3798,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // Set once the style stack exists: what a selection change repaints.
     let repaintSelected = (_delta?: SelectionDelta): void => undefined;
     let repaintGhosts = (_moved?: SlideCounts): void => undefined;
+    /** Whether the stack last had a layer selecting `filteredOut` (`styles` `onChange`). */
+    let drawsFilteredOut = false;
 
     // The style stack, late-bound because the runs are built before it and the auto-apply policy
     // hands a run's derived layer to it. A thunk rather than a captured object for the reason the
@@ -3703,6 +3813,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let redrawDraft = (): void => undefined;
     // Set once the style stack exists: takes a drawn draft's After off the graph now.
     let stopAfter = (): void => undefined;
+    // Set once the style stack exists: forgets where a closed draft drew its nodes.
+    let forgetDraft = (): void => undefined;
     // Settles once the graph draws what the open source draft shows.
     let draftDrawn = (): Promise<void> => Promise.resolve();
     // The draft events waiting for the graph to draw what they say, published in order.
@@ -3715,8 +3827,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // Moves whenever the selection, the filter, or an element's state a `{match:"state"}` layer reads, moves:
     // the style stack keeps its readings until it does.
     let stateRevision = 0;
+    /** Moves with `stateRevision` except when only the selection, the hover or the pins change. */
+    let stateRevisionBesidesPointer = 0;
     // Set once the selection and the filter exist: what a `state` leaf and a state layer read.
     let elementInState: NonNullable<FilterSources["inState"]> = () => false;
+    // Set with it: one read of the stack with each element state resolved once (`SelectorSource.reading`).
+    let readingStates = <T>(read: () => T): T => read();
     // The query engine, late-bound for the same reason: it reads the style layers' selector
     // source, which reads the runs, and the scope and visibility APIs are built before both.
     let query: QueryEngine | null = null;
@@ -3731,6 +3847,18 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const inputs = (store.store as { readonly inputs?: InputCounters }).inputs ?? inputCountersOf(store.store);
     const advanceTick = (): void => {
         inputs.tick.advance();
+    };
+    /** How many of the input tick's moves were the selection or the hover moving, and nothing else. */
+    let pointerTicks = 0;
+    const advancePointerTick = (): void => {
+        pointerTicks++;
+        advanceTick();
+    };
+    /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
+    let viewTicks = 0;
+    const advanceViewTick = (): void => {
+        viewTicks++;
+        advanceTick();
     };
     const acceleration = resolveAcceleration(options.acceleration, policy, minNodes);
     /**
@@ -3800,7 +3928,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             ceilings,
             slice,
             measure: async (command, config) => {
-                const scratch = createGraphSession({ config: { data: config, acceleration: { policy: "off" } } });
+                // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
+                const scratch = createGraphSession({
+                    config: { data: config, acceleration: { policy: "off" } },
+                    limits: ceilings.effective,
+                });
                 try {
                     await dispatcherOf(scratch).dispatch(command);
                     const report = scratch.data.lastImport();
@@ -3837,6 +3969,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 redrawDraft();
                 const drawn = wasDrawn || afterDrawn;
                 const change = detail as SourceDraftChange;
+                if (change.reason === "committed" || change.reason === "discarded") {
+                    forgetDraft();
+                }
                 // A change to a drawn After is told once the graph draws it, so a listener reading the
                 // graph counts what it shows; the events after it wait their turn, in order.
                 const redrawn = drawn && (change.reason === "changed" || change.reason === "displayed");
@@ -3862,6 +3997,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             }),
             drawing: {
                 // Once drawn and the events saying so are out, so a caller's next act comes after them.
+                active: () => afterDrawn,
                 drawn: async () => {
                     await draftDrawn();
                     await draftEvents;
@@ -4076,7 +4212,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // Change notification (design/sets 11): live users of a set re-resolve from here, before any
     // public event. The store owner's side -- freezes and attribute writes -- arrives on the tick.
     const notifier = new SetsNotifier();
+    // Moves on every set commit, which moves what a layer naming the set selects with no input tick.
+    let setsRevision = 0;
     keptSets.onCommit((changes) => {
+        setsRevision++;
         notifier.notify({ kind: "sets", ids: changes.map((change) => change.id) });
     });
     // The attribute fields record edits changed since the graph hook last ran, by element: what
@@ -4109,9 +4248,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return undefined;
         }
 
-        const graph = snapshot();
-        const space = edgeSpaceOf(graph);
-
         return {
             execution: executionOf(run),
             // With what the run's own fields carry from the catalog (a field's unstable names).
@@ -4119,8 +4255,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 ...runs.get(run)?.fields.find((each) => each.name === field.name),
                 ...field,
             })),
-            nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
-            edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+            ...indexedValuesOf(result, snapshot()),
         };
     };
 
@@ -4144,7 +4279,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
     // The runs a union step's `measure` leaf reads, built once the runs and the planner exist.
     const stepRunsRef: { current?: StepRuns } = {};
-    const scope: ScopeResolver = createScopeApi({
+    const scopeSources: Parameters<typeof createScopeApi>[0] = {
         snapshot,
         store: store.store,
         sourceSteps: sourceStepsOn,
@@ -4163,7 +4298,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         executionOf,
         result: resultSource,
         captured: (item: ResultItem) => captureOf(runs.heldOf(item.result), item),
-        cache: setsCache,
         tick: inputs.tick,
         sets,
         edgeMember,
@@ -4171,6 +4305,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         matchEdges: (where: Query) => requireQuery(query).edges(where),
         values: valueSourceOf(records, snapshot, fieldKinds, () => elements),
         supplied: suppliedNow,
+        waiting: (source: SourceKey) => data.waitingGraph(source),
         focus: () => focusedNode(),
         inState: (state, target, index) => elementInState(state, target, index),
         stateRevision: () => stateRevision,
@@ -4179,6 +4314,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         edit: () => openEdit(),
         subscribe: (watch) => notifier.subscribe(watch),
         runScopeOf: (run: RunId) => runs.get(run)?.record.scope.spec,
+    };
+    const scope: ScopeResolver = createScopeApi({ ...scopeSources, cache: setsCache });
+    // What a run reads as "visible": what the filter keeps inside the time window, so a run is per
+    // window, as its window-moved staleness and the "rerun" results setting promise (#11098). A
+    // window narrows nothing else: counts, exports and layouts read `scope`. Its own cache, since
+    // the two read masks whose versions are not comparable.
+    // ponytail: a second resolution cache (up to its 64 MB bound); share one keyed per mask if it shows.
+    const runScope: ScopeResolver = createScopeApi({
+        ...scopeSources,
+        visibility: {
+            nodes: () => visibility.insideMasks.nodes(),
+            edges: () => visibility.insideMasks.edges(),
+        },
     });
 
     /** The timeline's hooks, built after the runs it re-runs; read through calls until then. */
@@ -4193,6 +4341,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         dropsHiddenSelection: () => working.enabled,
         // On, nothing outside the view is drawn: no context nodes, no held condition's removals.
         workingGraph: () => working.enabled,
+        // A layer selecting `filteredOut` (the Filtered Out starting row) hides or ghosts what the
+        // filters leave out, so it is drawn for that layer to decide.
+        stylesFilteredOut: () => stylesFilteredOut(dispatcher.state.styles),
         onNotDrawn: (notDrawn) => {
             publish(watchers, "visibility:not-drawn-changed", { notDrawn });
         },
@@ -4240,11 +4391,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         values: valueSourceOf(records, snapshot, fieldKinds, () => elements),
         supplied: suppliedNow,
         own: (source: SourceKey) => data.ownValues(source),
+        waiting: (source: SourceKey) => data.waitingGraph(source),
         sourceSteps: sourceStepsOn,
         onChange: (change) => {
             // What the filter keeps is read by the style stack's kept readings (`styles.counts`,
             // `drawnValues`): moved before anyone hears of the change, so a reader answers fresh.
             stateRevision++;
+            stateRevisionBesidesPointer++;
             notifier.notify({ kind: "visibility" });
             timeline()?.visibilityChanged(change);
             repaintGhosts();
@@ -4253,7 +4406,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         onSlide: (moved) => {
             repaintGhosts(moved);
         },
-        onMaskVersion: advanceTick,
+        onMaskVersion: advanceViewTick,
         selection: {
             current: () => ({
                 nodes: requireSelection(selection).nodeMembers().ids(),
@@ -4328,7 +4481,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Finished runs are the `runs` slice, recorded in this session's history.
         dispatcher,
         catalog: SESSION_CATALOG_TABLES,
-        resolveScope: (spec: Scope) => scope.resolveNow(attached(spec)),
+        resolveScope: (spec: Scope) => runScope.resolveNow(attached(spec)),
         admitScope: (spec: ScopeInput) => scope.admit(spec) as Scope,
         // A derived run id hashes what a live keyword stands for now, so the same unscoped call
         // under another filter or selection is another result (design/sets 15.3, item 34).
@@ -4343,7 +4496,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const data = dataNow();
             // A run over the visible graph records the time window it was computed in.
             const bounds = spec === "visible" ? windowBoundsOf(visibility.window, boundZone) : undefined;
-            // How much the window held: the timeline's count, never a narrowing of the scope.
+            // How much the window held: what a run over the visible graph resolves to.
             const inside = bounds === undefined || bounds === null ? null : visibility.windowCounts();
             const window =
                 bounds === undefined
@@ -4389,7 +4542,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const held = heldItems(
                 [
                     ...keptSets.list().map((set) => set.definition),
-                    ...layerScopesOf(stack),
+                    ...layerScopesOf(stack, working.enabled),
                     visibility.rule,
                     // A note's item target selects what its run held (design/notes 5.6).
                     ...[...dispatcher.state.notes.values()].flatMap((entry) =>
@@ -4419,11 +4572,16 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // the console, the panel, an agent's tool call and a bare `runs.start()` all end at this
         // one API, and a decision made at the doors is a decision made more than once.
         styling: createAutoApplyPolicy({
-            // With the base look in the Everything row, Everything never holds a run back.
+            // With the base look in the stack, the floor row never holds a run back.
             styles: () =>
                 stack === null
                     ? undefined
-                    : { list: () => placementLayers(stack?.list() ?? [], readProject().editableBase) },
+                    : {
+                          list: () => {
+                              const layers = stack?.list() ?? [];
+                              return placementLayers(layers, floorLayerIds(layers, readProject().editableBase));
+                          },
+                      },
             placement: () => readProject().runPlacement,
             // WHERE A REFUSAL GOES WHEN NOBODY ASKED FOR THE LAYER. The element paints a run's
             // suggestion in the step that records the run, which nobody called for layer by
@@ -4532,12 +4690,17 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         dispatcher,
         visibility,
         runs: () => runs.list(),
-        digestOf: (spec: Scope) => scope.resolveNow(spec).digest,
+        digestOf: (spec: Scope) => runScope.resolveNow(spec).digest,
         emit: (event, detail) => {
             publish(watchers, event, detail);
         },
         ...(internals.renderedFrame === undefined ? {} : { renderedFrame: internals.renderedFrame }),
         asDates: (kind, name) => {
+            // Converting a column is no source step yet, so under source-steps the column keeps its
+            // type: the time role reads its text dates as they are.
+            if (sourceStepsOn()) {
+                return undefined;
+            }
             const column = data.columns().find((each) => each.kind === kind && each.name === name);
             if (column?.type !== "string" || data.previewType({ kind, name }, "date").fails > 0) {
                 return undefined;
@@ -4618,7 +4781,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const paths = pathDirectoryOf(data, runs, sourceStepsOn);
     query = createQueryEngine({
         snapshot,
-        revision: () => inputs.tick.value,
+        // The input tick less the pointer's, the masks' and the peek's moves: the find index reads
+        // data and run values only, so a hover, a filter or a peek between two keystrokes no longer
+        // rebuilds it (#10801: at 100k nodes each rebuild took a Find keystroke past 300 ms, and the
+        // first find's own mask fill rebuilt it on the second).
+        revision: () => inputs.tick.value - pointerTicks - viewTicks,
         elements,
         answers: (path, target) => paths.answers(path, target),
         // Every readable value but the id (read once, as "id") and the node values read at an
@@ -4700,7 +4867,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         records,
         onChange: (delta) => {
-            stateRevision++;
+            stateRevision++; // not stateRevisionBesidesPointer: only the selection moved
             notifier.notify({ kind: "selection" });
             repaintSelected(delta);
             publish(watchers, "selection:changed", delta);
@@ -4716,7 +4883,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 return at === undefined ? [] : [at];
             });
             // An input moved: what a count read before the move is stale now.
-            advanceTick();
+            advancePointerTick();
             // A union step reading "hovered-or-selected" follows the pointer.
             notifier.notify({ kind: "hover" });
             repaintStates({ node: nodes, edge: [] }, HOVER_STATES);
@@ -4729,12 +4896,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             );
         },
         onHoverPreview: (ids) => {
-            advanceTick();
+            advancePointerTick();
             repaintStates({ node: ids.flatMap((id) => nodeIndex(id) ?? []), edge: [] }, HOVER_STATES);
         },
         onPeek: (dirty, peeked) => {
             peekLayers = peeked === null ? NO_LAYERS : peekLayersOf(peeked);
-            advanceTick();
+            advanceViewTick();
             repaintPeek(dirty);
         },
         // The origin moved with no member: `selection:changed` stays a membership event, so the
@@ -4743,7 +4910,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             notifier.notify({ kind: "selection" });
             publish(watchers, "selection:origin-changed", { origin });
         },
-        onMaskVersion: advanceTick,
+        onMaskVersion: advancePointerTick,
     });
 
     // ONE registry for the stack and for the pass that paints from it. Two would let a layer be
@@ -4760,11 +4927,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // The columnar pass, over the session's own data. It resolves what every element shows and
     // stops there: binding a renderer to those columns is a separate step, and nothing here
     // reaches one.
+    const scaleRows = (target: "node" | "edge"): Uint8Array | null => {
+        if (!working.enabled) {
+            return null;
+        }
+
+        const passing = visibility.passingBytes();
+        return target === "node" ? passing.nodes : passing.edges;
+    };
     const painter = repaintAgainstCurrentData(
         createLayerRepaint({
             nodeCount: () => snapshot().nodeCount,
             edgeCount: () => snapshot().edgeCount,
-            elements,
+            elements: { ...elements, reading: (read) => readingStates(read) },
             // `session.hidden`: drawn as not visible over whatever the layers paint.
             // So are the nodes the active layout keeps off the canvas.
             hidden: hiddenRowsOf(
@@ -4781,8 +4956,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             fileStyles: fileStylesOn,
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
+            // A binding's automatic scale reads what the filters show while the working graph is on.
+            shown: (target) => scaleRows(target),
             ...(internals.now === undefined ? {} : { now: internals.now }),
-            ...(internals.batched === undefined ? {} : { uniformFill: internals.batched }),
+            // On every render path: the keys come out the same, and showing a hidden layer re-keys every element
+            // to one look, which per element was a fifth of a second at 50,000 nodes (issue #10748). On "objects"
+            // hiding a layer over 10,000 nodes interned every row one by one (issue #10323).
+            uniformFill: () => true,
             onProblem: (problem) => {
                 reportRepaintFailure({
                     cause: "layer",
@@ -4817,6 +4997,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const repaintStates = (dirty: ElementIndices, states: readonly ElementState[], rowsOnly = false): void => {
         if (dirty.node.length > 0 || dirty.edge.length > 0) {
             stateRevision++;
+            if (states === WINDOW_STATES) {
+                stateRevisionBesidesPointer++;
+            }
             // A rule reading a state follows it through its live scope.
             notifier.notify({ kind: "state" });
         }
@@ -4841,7 +5024,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // A drawn source draft: every element reads `graphty.draft` afresh.
     // ponytail: repaints every element per draft act while one is drawn; repaint only the marks
     // that moved if a large graph's drafting feels it.
-    const repaintDraft = (): void => {
+    const draftMoved = (): void => {
         // Every element's `graphty.draft` moved, as a write to that field would move it: what a rule,
         // a set or a count read of it is stale now.
         const { field } = dependencyOf(DRAFT_PATH) as { readonly field: string };
@@ -4850,9 +5033,20 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         notifier.notify({ kind: "attributes", element: "node", fields: [field] });
         notifier.notify({ kind: "attributes", element: "edge", fields: [field] });
         stateRevision++;
+        stateRevisionBesidesPointer++;
+    };
+    // Ends the draft repaint under way: the graph it reads is about to be written, and another follows.
+    let draftPass = new AbortController();
+    const repaintDraft = (): void => {
+        draftMoved();
         if (stack === null) {
             return;
         }
+        draftPass.abort();
+        const pass = new AbortController();
+        draftPass = pass;
+        // The view's layers name elements by the ids they had when it was shown: drawn anew, they may have others.
+        stack.refreshDraftView();
         const graph = snapshot();
         const all = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
         // A layer reading the path matched other elements before, as after a note changed.
@@ -4861,9 +5055,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             .repaintElements(
                 stack.compiled(),
                 { node: all(graph.nodeCount), edge: all(graph.edgeCount) },
-                { signal: teardown.signal, report: () => undefined },
+                { signal: AbortSignal.any([teardown.signal, pass.signal]), report: () => undefined },
             )
-            .catch(repaintFailed("draft"));
+            .catch((error: unknown) => {
+                if (!pass.signal.aborted) {
+                    repaintFailed("draft")(error);
+                }
+            });
     };
     // A drawn draft's After (design 5.3): the graph its commit would leave, drawn by writing what the
     // commit would remove, patch and add -- the graph's rows only, never the sources and steps --
@@ -4872,9 +5070,46 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // so the history never holds it, and a save takes it off while it writes. While it is on,
     // statistics, the legend and a count read the draft's graph, and a reader's command that would
     // measure or name its elements (a run, a pin, a note) is refused. `marks` is what it was drawn for.
-    let after: { readonly marks: object; readonly abort: () => void; readonly ended: Promise<void> } | null = null;
+    let after: {
+        readonly marks: object;
+        /** The nodes the committed graph holds, which a held preview keeps where they are. */
+        readonly committed: ReadonlySet<NodeId>;
+        readonly abort: () => void;
+        readonly ended: Promise<void>;
+    } | null = null;
+    // Where After last drew the nodes the draft adds, under a held preview: the next After, and the commit, draw
+    // them from there.
+    const places = new Map<NodeId, { readonly x: number; readonly y: number; readonly z: number }>();
+    const keepPlaces = (committed: ReadonlySet<NodeId>): void => {
+        const added = [...dispatcher.state.graph.nodes.keys()].filter((id) => !committed.has(id));
+        const drawn = added.length === 0 ? null : dispatcher.arrangement.rowsNow(added);
+        drawn?.ids.forEach((id, row) => {
+            const [x, y, z] = drawn.values.subarray(6 * row + 3, 6 * row + 6);
+            if ([x, y, z].every((each) => Number.isFinite(each))) {
+                places.set(id, { x, y, z });
+            }
+        });
+        dispatcher.arrangement.engine?.seed?.(places);
+    };
+    const forgetPlaces = (): void => {
+        if (places.size > 0) {
+            places.clear();
+            dispatcher.arrangement.engine?.seed?.(places);
+        }
+    };
     // Settles once the graph draws what the draft shows now: After landed, or taken off again.
     let drawing: Promise<void> = Promise.resolve();
+    // Whether the graph is still on its way to what the draft shows: the latest drawing has not settled.
+    let drawingDraft = false;
+    const drawTo = (next: Promise<void>): void => {
+        drawing = next;
+        drawingDraft = true;
+        void next.finally(() => {
+            if (drawing === next) {
+                drawingDraft = false;
+            }
+        });
+    };
     /**
      * Dispatch one of After's writes through its transaction, past the open draft's refusal.
      * @param tx - The transaction.
@@ -4890,12 +5125,18 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             drawingAfter = false;
         }
     };
+    const holdDraft = (committed: ReadonlySet<NodeId>): void => {
+        const holds = data.draftHolds();
+        const added = [...dispatcher.state.graph.nodes.keys()].some((id) => !committed.has(id));
+        dispatcher.arrangement.engine?.hold?.(holds ? committed : null, holds && added);
+    };
     const drawAfter = (marks: object): void => {
         const drawn = data.draftAfterDiff();
         if (drawn === null) {
             return;
         }
         const { diff, idPath } = drawn;
+        draftPass.abort();
         // The After taken off for this one is still rolling back: its rollback lands first, or the
         // two interleave and leave neither graph drawn.
         const prior = drawing;
@@ -4904,6 +5145,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         const landed = new Promise<void>((resolve) => {
             land = resolve;
         });
+        const committed = new Set<NodeId>();
         const held = dispatcher.transaction(
             "source-draft-after",
             async (tx, signal) => {
@@ -4914,6 +5156,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 if (signal.aborted) {
                     return;
                 }
+                for (const id of dispatcher.state.graph.nodes.keys()) {
+                    committed.add(id);
+                }
+                // Held before the first write, so no step moves the reader's graph round a node half added.
+                holdDraft(committed);
                 const writes: DataMutation[] = [];
                 removeAndPatch(diff, (mutation) => writes.push(mutation));
                 if (diff.addNodes.length > 0) {
@@ -4937,6 +5184,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 data.drawnAfter(ids, reportOfBuild(sealed, drawn.after));
                 repaintDraft();
                 await dispatcher.lane.settled();
+                // Again over the rows After wrote: a row newer than the hold is held until then.
+                holdDraft(committed);
                 land();
                 // Held open until After comes off the graph.
                 await new Promise((_resolve, reject) => {
@@ -4954,11 +5203,18 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             { moves: true, unlisted: true },
         );
         // Aborting it is how it ends; a waiter on the drawing is never left waiting.
-        const ended = held.catch(() => undefined).finally(land);
+        // Let go before the next After holds: that one waits for this to end.
+        const ended = held
+            .catch(() => undefined)
+            .finally(() => {
+                dispatcher.arrangement.engine?.hold?.(null, false);
+                land();
+            });
         afterDrawn = true;
-        drawing = landed;
+        drawTo(landed);
         after = {
             marks,
+            committed,
             abort: () => {
                 abort();
             },
@@ -4969,9 +5225,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         if (after === null) {
             return;
         }
-        const { abort, ended } = after;
+        const { abort, committed, ended } = after;
+        draftPass.abort();
+        if (data.draftHolds()) {
+            keepPlaces(committed);
+        }
         after = null;
-        drawing = ended;
+        drawTo(ended);
         afterDrawn = false;
         data.drawnAfter(null);
         abort();
@@ -4986,6 +5246,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             await waited;
         }
     };
+    forgetDraft = forgetPlaces;
     let draftShown = false;
     redrawDraft = (): void => {
         const shown = data.shownDraft();
@@ -4994,14 +5255,28 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         if (after !== null && after.marks !== wanted) {
             stopAfter();
         }
-        if (wanted !== null && after === null) {
+        const drawn = wanted !== null && after === null;
+        if (drawn) {
             drawAfter(wanted);
+        }
+        if (after !== null && !drawn) {
+            holdDraft(after.committed);
         }
         if (!draftShown && shown === null) {
             return;
         }
         draftShown = shown !== null;
-        repaintDraft();
+        draftMoved();
+        if (drawn && after !== null) {
+            // Painted once it lands: a pass over the graph it is still writing meets rows that go.
+            return;
+        }
+        // An After just taken off is still rolling back: painted once its rows are gone.
+        void draftDrawn().then(() => {
+            if (!teardown.signal.aborted) {
+                repaintDraft();
+            }
+        });
     };
     // A pin or a release moves nodes in or out of a `{ match: "state", state: "pinned" }` layer.
     dispatcher.lane.register("pins", (_rendered, _target, dirty) => {
@@ -5112,8 +5387,70 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // The ghosts and what lies outside the time window, as last repainted: a window move, a slide
     // or a held condition repaints the elements that entered or left either state.
     type StateBytes = ReturnType<typeof visibility.ghosts>;
-    const painted: { ghosts: StateBytes; outside: StateBytes } = { ghosts: null, outside: null };
-    const seen: { ghosts: StateBytes; outside: StateBytes } = { ghosts: null, outside: null };
+    const painted: { ghosts: StateBytes; outside: StateBytes; filtered: StateBytes } = {
+        ghosts: null,
+        outside: null,
+        filtered: null,
+    };
+    const seen: { ghosts: StateBytes; outside: StateBytes; filtered: StateBytes } = {
+        ghosts: null,
+        outside: null,
+        filtered: null,
+    };
+    /** What {@link filteredOutNow} answered this turn and under what, or null in a new turn. */
+    let filteredTurn: {
+        readonly state: unknown;
+        readonly graph: GraphSnapshot;
+        readonly ghosts: StateBytes;
+        readonly bytes: StateBytes;
+    } | null = null;
+    /**
+     * One byte per element, 1 for what the filters leave out while a layer selecting
+     * `"filteredOut"` draws it, a held condition's ghosts aside; null while none does or nothing
+     * is left out. Kept for one turn, as the ghosts are, since a set a filter names can move with
+     * no command.
+     * @returns The bytes, or null.
+     */
+    const filteredOutNow = (): StateBytes => {
+        if (!stylesFilteredOut(dispatcher.state.styles)) {
+            return null;
+        }
+
+        const ghosts = visibility.ghosts();
+        const graph = snapshot();
+        const turn = filteredTurn;
+        if (turn?.state === dispatcher.state && turn.graph === graph && turn.ghosts === ghosts) {
+            return turn.bytes;
+        }
+
+        if (filteredTurn === null) {
+            queueMicrotask(() => {
+                filteredTurn = null;
+            });
+        }
+
+        const passing = visibility.passingBytes();
+        let bytes: StateBytes = null;
+        if (passing.nodes !== null || passing.edges !== null) {
+            const out = (kept: Uint8Array | null, held: Uint8Array | undefined, count: number): Uint8Array => {
+                const row = new Uint8Array(count);
+                if (kept !== null) {
+                    for (let at = 0; at < count; at++) {
+                        row[at] = kept[at] === 1 || held?.[at] === 1 ? 0 : 1;
+                    }
+                }
+
+                return row;
+            };
+            bytes = {
+                node: out(passing.nodes, ghosts?.node, graph.nodeCount),
+                edge: out(passing.edges, ghosts?.edge, graph.edgeCount),
+            };
+        }
+
+        filteredTurn = { state: dispatcher.state, graph, ghosts, bytes };
+        return bytes;
+    };
     /**
      * The rows of one state that moved since it was last repainted, and remember it repainted.
      * @param which - The state.
@@ -5121,7 +5458,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * @param moved - The rows a slide moved, which are all that can have moved when its bytes were brought forward.
      * @returns The rows, by kind.
      */
-    const movedRows = (which: "ghosts" | "outside", now: StateBytes, moved?: SlideCounts): ElementIndices => {
+    const movedRows = (
+        which: "ghosts" | "outside" | "filtered",
+        now: StateBytes,
+        moved?: SlideCounts,
+    ): ElementIndices => {
         const before = painted[which];
         painted[which] = now;
         if (now === null && before === null) {
@@ -5145,32 +5486,78 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         const bytes = now ?? { node: new Uint8Array(graph.nodeCount), edge: new Uint8Array(graph.edgeCount) };
         return { node: changedBytes(before?.node, bytes.node), edge: changedBytes(before?.edge, bytes.edge) };
     };
+    // What a filter change or the working graph switch moves: the elements a binding's automatic
+    // scale reads, so the layers binding a value are prepared again and repainted from the lowest.
+    let scaleRowsPainted: { node: Uint8Array | null; edge: Uint8Array | null } = { node: null, edge: null };
+    const repaintScaleReaders = (): void => {
+        const now = { node: scaleRows("node"), edge: scaleRows("edge") };
+        const before = scaleRowsPainted;
+        scaleRowsPainted = now;
+        if (stack === null || (sameBytes(before.node, now.node) && sameBytes(before.edge, now.edge))) {
+            return;
+        }
+
+        const compiled = stack.compiled();
+        const readers = compiled.filter(({ layer }) =>
+            Object.values(layer.encode ?? {}).some((binding) => binding !== undefined && "by" in binding),
+        );
+        if (readers.length === 0) {
+            return;
+        }
+
+        painter.invalidate();
+        painter
+            .repaint(
+                {
+                    reason: "update",
+                    edits: readers.map((entry) => ({ previous: entry, next: entry })),
+                    stack: compiled,
+                    fromIndex: compiled.indexOf(readers[0]),
+                },
+                RUNS_PASS,
+            )
+            .catch(repaintFailed("hidden"));
+    };
     repaintGhosts = (moved?: SlideCounts): void => {
+        // A window step never moves what the filters show, so only a filter change or the switch asks.
+        if (moved === undefined) {
+            repaintScaleReaders();
+        }
         const ghosts = visibility.ghosts();
         const outside = visibility.outsideWindowBytes();
+        const filtered = filteredOutNow();
         // A slide can carry the same bytes forward with different rows in them.
-        if (ghosts !== seen.ghosts || outside !== seen.outside || moved !== undefined) {
+        if (ghosts !== seen.ghosts || outside !== seen.outside || filtered !== seen.filtered || moved !== undefined) {
             seen.ghosts = ghosts;
             seen.outside = outside;
+            seen.filtered = filtered;
             stateRevision++;
+            stateRevisionBesidesPointer++;
             notifier.notify({ kind: "state" });
         }
 
         if (!readsState(WINDOW_STATES)) {
             painted.ghosts = null;
             painted.outside = null;
+            painted.filtered = null;
             return;
         }
 
         // Only a slide's rows, carried forward in place, are all that changed.
         const carried = moved !== undefined && outside !== null && outside.node === painted.outside?.node;
         const held = movedRows("ghosts", ghosts);
+        const left = movedRows("filtered", filtered);
         const window = movedRows("outside", outside, moved);
-        const rowsOnly = carried && held.node.length === 0 && held.edge.length === 0;
+        const rowsOnly =
+            carried &&
+            held.node.length === 0 &&
+            held.edge.length === 0 &&
+            left.node.length === 0 &&
+            left.edge.length === 0;
         repaintStates(
             {
-                node: [...Array.from(held.node), ...Array.from(window.node)],
-                edge: [...Array.from(held.edge), ...Array.from(window.edge)],
+                node: [...Array.from(held.node), ...Array.from(left.node), ...Array.from(window.node)],
+                edge: [...Array.from(held.edge), ...Array.from(left.edge), ...Array.from(window.edge)],
             },
             WINDOW_STATES,
             rowsOnly,
@@ -5228,18 +5615,25 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         target: "node" | "edge",
         mask: () => { readonly version: number; forEachMember(visit: (index: number) => void): void },
     ) => {
-        let kept: { of: unknown; version: number; ghosts: unknown; rows: number[] } | null = null;
+        let kept: { of: unknown; version: number; ghosts: unknown; filtered: unknown; rows: number[] } | null = null;
         return (): number[] => {
             const now = mask();
             const ghosts = visibility.ghosts()?.[target] ?? null;
-            if (kept?.of !== now || kept.version !== now.version || kept.ghosts !== ghosts) {
+            // What the filters leave out is drawn for its layer, never counted.
+            const filtered = filteredOutNow()?.[target] ?? null;
+            if (
+                kept?.of !== now ||
+                kept.version !== now.version ||
+                kept.ghosts !== ghosts ||
+                kept.filtered !== filtered
+            ) {
                 const rows: number[] = [];
                 now.forEachMember((index) => {
-                    if (ghosts?.[index] !== 1) {
+                    if (ghosts?.[index] !== 1 && filtered?.[index] !== 1) {
                         rows.push(index);
                     }
                 });
-                kept = { of: now, version: now.version, ghosts, rows };
+                kept = { of: now, version: now.version, ghosts, filtered, rows };
             }
 
             return kept.rows;
@@ -5266,13 +5660,84 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         const id = focusedNode();
         return id === null ? undefined : nodeIndex(id);
     });
-    elementInState = (state, target, index) => {
-        if (state === "ghosted") {
-            return visibility.ghosted(target, index);
+    // Inside one read of the stack (a count, a legend), what each state reads, resolved once: a
+    // read tests every element, and resolving per element re-checked the time window's masks, the
+    // selection and the snapshot each time (layers x elements of it on every timeline step).
+    type Bytes = ReturnType<typeof visibility.ghosts>;
+    let resolved: {
+        ghosts?: Bytes;
+        outside?: Bytes;
+        filtered?: Bytes;
+        hovered?: number | undefined | null;
+        nodes?: ReturnType<SelectionOwner["nodeMembers"]>;
+        edges?: ReturnType<SelectionOwner["edgeMembers"]>;
+        snapshot?: GraphSnapshot;
+    } | null = null;
+    readingStates = <T>(read: () => T): T => {
+        if (resolved !== null) {
+            return read();
         }
 
-        if (state === "outsideWindow") {
-            return visibility.outsideWindow(target, index);
+        resolved = {};
+        try {
+            return read();
+        } finally {
+            resolved = null;
+        }
+    };
+    const selectedNodes = (owner: SelectionOwner): ReturnType<SelectionOwner["nodeMembers"]> => {
+        if (resolved === null) {
+            return owner.nodeMembers();
+        }
+
+        resolved.nodes ??= owner.nodeMembers();
+        return resolved.nodes;
+    };
+    const hoveredRow = (owner: SelectionOwner): number | undefined | null => {
+        if (resolved === null) {
+            return owner.hovered === null ? null : nodeIndex(owner.hovered);
+        }
+
+        if (!("hovered" in resolved)) {
+            resolved.hovered = owner.hovered === null ? null : nodeIndex(owner.hovered);
+        }
+
+        return resolved.hovered;
+    };
+    const selectedEdges = (owner: SelectionOwner): ReturnType<SelectionOwner["edgeMembers"]> => {
+        if (resolved === null) {
+            return owner.edgeMembers();
+        }
+
+        resolved.edges ??= owner.edgeMembers();
+        return resolved.edges;
+    };
+    const resolvedBytes = (key: "ghosts" | "outside" | "filtered"): Bytes => {
+        const now = resolved as NonNullable<typeof resolved>;
+        if (now[key] === undefined) {
+            if (key === "ghosts") {
+                now[key] = visibility.ghosts();
+            } else {
+                now[key] = key === "outside" ? visibility.outsideWindowBytes() : filteredOutNow();
+            }
+        }
+
+        return now[key] ?? null;
+    };
+    elementInState = (state, target, index) => {
+        if (state === "ghosted" || state === "filteredOut" || state === "outsideWindow") {
+            const key = STATE_BYTES[state];
+            if (resolved !== null) {
+                return resolvedBytes(key)?.[target][index] === 1;
+            }
+
+            if (key === "ghosts") {
+                return visibility.ghosted(target, index);
+            }
+
+            return key === "outside"
+                ? visibility.outsideWindow(target, index)
+                : filteredOutNow()?.[target][index] === 1;
         }
 
         if (state === "pinned") {
@@ -5283,23 +5748,56 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         if (state === "hovered") {
             return (
                 target === "node" &&
-                ((owner.hovered !== null && nodeIndex(owner.hovered) === index) ||
-                    (owner.hoverPreview && owner.nodeMembers().has(index)))
+                (hoveredRow(owner) === index || (owner.hoverPreview && selectedNodes(owner).has(index)))
             );
         }
 
-        return (target === "node" ? owner.nodeMembers() : owner.edgeMembers()).has(index);
+        return (target === "node" ? selectedNodes(owner) : selectedEdges(owner)).has(index);
+    };
+    // The rows in a state, listed from the masks rather than tested row by row (`SelectorSource.inStateRows`).
+    const rowsOfMask = (mask: { forEachMember(visit: (index: number) => void): void }): number[] => {
+        const rows: number[] = [];
+        mask.forEachMember((index) => rows.push(index));
+        return rows.sort((a, b) => a - b);
+    };
+    const elementRowsInState = (state: ElementState, target: "node" | "edge"): readonly number[] | null => {
+        if (state === "selected") {
+            const owner = requireSelection(selection);
+            return rowsOfMask(target === "node" ? selectedNodes(owner) : selectedEdges(owner));
+        }
+
+        if (state === "hovered") {
+            if (target !== "node") {
+                return [];
+            }
+
+            const owner = requireSelection(selection);
+            const rows = owner.hoverPreview ? rowsOfMask(selectedNodes(owner)) : [];
+            const hovered = hoveredRow(owner);
+            if (typeof hovered === "number" && hovered >= 0 && !rows.includes(hovered)) {
+                rows.push(hovered);
+                rows.sort((a, b) => a - b);
+            }
+
+            return rows;
+        }
+
+        return null;
     };
     const styles = createStylesApi({
         dispatcher,
         // Read through a call: the working graph is built below.
         workingGraph: () => working.enabled,
+        scaleRows,
         elements: {
             ...elements,
             nodeIndex,
             edgeIndex,
             scope: (spec: Scope) => layerScopes.live(spec),
+            workingGraph: () => working.enabled,
             inState: elementInState,
+            inStateRows: elementRowsInState,
+            reading: readingStates,
             hover: hoverSource,
             focus: focusSource,
         },
@@ -5310,7 +5808,15 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.
         directed: () => directedness(snapshot()) !== "undirected",
-        edgeDirected: (edge: number) => edgeIsDirected(snapshot(), edge),
+        // Read per edge by a count: inside a read, the snapshot is looked up once (issue #10557).
+        edgeDirected: (edge: number) => {
+            if (resolved === null) {
+                return edgeIsDirected(snapshot(), edge);
+            }
+
+            resolved.snapshot ??= snapshot();
+            return edgeIsDirected(resolved.snapshot, edge);
+        },
         // `edge.lift` rises out of a flat layout's plane: drawn only for a flat layout in 3D.
         liftDrawn: () => {
             const layout = dispatcher.state.layout ?? DEFAULT_LAYOUT;
@@ -5354,9 +5860,20 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         engine: runsOptions.engine ?? runEngine(),
         inputRevision: () => inputs.tick.value,
         stateRevision: () => stateRevision,
+        stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
+        inputRevisionBesidesPointer: () => inputs.tick.value - pointerTicks,
+        setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
-            layerScopes.keep(layerScopesOf(stack));
+            layerScopes.keep(layerScopesOf(stack, working.enabled));
+            // A layer selecting `filteredOut` came or went: what is drawn, and so what is filtered
+            // out and drawn, moved with it.
+            const readsFilteredOut = stylesFilteredOut(dispatcher.state.styles);
+            if (readsFilteredOut !== drawsFilteredOut) {
+                drawsFilteredOut = readsFilteredOut;
+                repaintGhosts();
+            }
+
             publish(watchers, "style:changed", change);
         },
         onRefused: (refusal) => {
@@ -5372,28 +5889,47 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         holdCondition: (id, all) => {
             visibility.hold(id, all);
         },
+        draftIds: (query) => data.drawnDraftIds(query),
         disposed: teardown.signal,
     });
 
     stack = styles;
-    // ponytail: a hover change repaints every element when any layer reads the pointer (an
-    // inverted hover layer flips the whole graph anyway); repaint only the old and new
-    // neighborhoods if a graph large enough to feel it needs that.
+    // What the hover layers were last repainted from: the hovered node and the focused one (the
+    // hovered node, else a lone selected one), by row, on that snapshot.
+    let hoverPainted: { graph: GraphSnapshot | null; hovered?: number; focus?: number } = { graph: null };
+    // A hover or selection change repaints only the rows whose hover reading can have moved: the
+    // old and new node's neighborhoods, for each layer whose followed node moved. An inverted
+    // layer turning on or off, or a new snapshot, still repaints every element. Rows asked for
+    // while an earlier hover pass waits its turn join that pass.
+    const requestHoverRepaint = coalescedHoverRepaint((dirty) => {
+        const pass = painter.repaintElements(styles.compiled(), dirty, {
+            signal: teardown.signal,
+            report: () => undefined,
+        });
+        pass.catch(repaintFailed("hover"));
+        return pass;
+    }, snapshot);
     repaintHover = (): void => {
+        const graph = snapshot();
+        const hoveredId = selection?.hovered ?? null;
+        const focusId = focusedNode();
+        const now = {
+            graph,
+            hovered: hoveredId === null ? undefined : nodeIndex(hoveredId),
+            focus: focusId === null ? undefined : nodeIndex(focusId),
+        };
+        const before = hoverPainted;
+        hoverPainted = now;
         const compiled = styles.compiled();
-        if (!compiled.some((entry) => entry.selector.match === "hover")) {
+        const selectors = compiled.flatMap(({ layer }) => (layer.selector.match === "hover" ? [layer.selector] : []));
+        if (selectors.length === 0) {
             return;
         }
 
-        const graph = snapshot();
-        const all = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
-        painter
-            .repaintElements(
-                compiled,
-                { node: all(graph.nodeCount), edge: all(graph.edgeCount) },
-                { signal: teardown.signal, report: () => undefined },
-            )
-            .catch(repaintFailed("hover"));
+        const rows = before.graph === graph ? hoverRowsToRepaint(graph, selectors, before, now) : null;
+        if (rows?.node.length !== 0 || rows.edge.length !== 0) {
+            requestHoverRepaint(rows);
+        }
     };
 
     // `session.hidden`, forward or on undo and redo: repaint the nodes whose hiding moved and the
@@ -5484,7 +6020,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
 
     // The `notes` hook: a note written, edited, removed, merged, undone or redone moves the
-    // `graphty.notes.*` values of the nodes and edges it names (design/notes 8.3), so the layers
+    // `store.graphty.notes.*` values of the nodes and edges it names (design/notes 8.3), so the layers
     // reading one are repainted over what they matched before and match now, from the lowest of
     // them up. A stack reading no note path paints nothing.
     // ponytail: a reader repaints all it matches, not only the elements whose notes changed, so a
@@ -5531,6 +6067,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * The counts {@link paintedThrough} holds, as the graph stands now.
      * @returns The renumber count and the row counts.
      */
+    /**
+     * The states an element is in or out of by itself now: `"filteredOut"` too while no filter
+     * leaves anything out.
+     * @returns The states.
+     */
+    const rowLocalStates = (): ReadonlySet<string> =>
+        filteredOutNow() === null ? ROW_LOCAL_STATES_UNFILTERED : ROW_LOCAL_STATES;
     const rowsNow = (): { readonly renumbers: number; readonly nodes: number; readonly edges: number } => {
         const graph = snapshot();
         return {
@@ -5557,7 +6100,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         const moved = rowsMoved(through, now, store.store.lastRenumbering ?? null);
         const followed = moved !== null && (followsRenumbering || (moved.node === null && moved.edge === null));
         const added = dirty.has(NODES_ADDED) || dirty.has(EDGES_ADDED);
-        const narrows = added && through?.renumbers === now.renumbers ? paintsFromRowAndColumn : paintsRowAlone;
+        const rowLocal = rowLocalStates();
+        const narrows = (entry: CompiledLayer): boolean =>
+            added && through?.renumbers === now.renumbers
+                ? paintsFromRowAndColumn(entry, rowLocal)
+                : paintsRowAlone(entry, rowLocal);
         if (through === null || !followed || ![...dirty].every(changesRowsOnly) || !stack.every(narrows)) {
             return false;
         }
@@ -5653,7 +6200,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         if (layers.length > 0 && (rows.node.length > 0 || rows.edge.length > 0)) {
             // Under layers that paint each element from itself, the added rows are all that changed:
             // the renderer places them and walks nothing else (issue #9164).
-            const alone = layers.every(paintsRowAlone);
+            const rowLocal = rowLocalStates();
+            const alone = layers.every((entry) => paintsRowAlone(entry, rowLocal));
             await painter.repaintElements(layers, rows, alone ? ROWS_PASS : RUNS_PASS);
             // These rows settled each binding against a graph the other rows were not painted for.
             if (!alone) {
@@ -5713,7 +6261,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         ...planningContext(
             runsOptions,
             data,
-            (spec: Scope) => scope.resolveNow(spec),
+            (spec: Scope) => runScope.resolveNow(spec),
             defaultScope,
             acceleration.controller,
             () => keptSets.list(),
@@ -5724,6 +6272,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         snapshot,
         nodeValues: (path) =>
             sessionColumns(session, [], {}, "layout").read(snapshot(), path, "node", String)?.values ?? null,
+        nodeColumns: (paths, rows) =>
+            readNodeColumns(session, snapshot(), paths, rows).map((column) => column?.values ?? null),
         runOf: (path) => results.roots.find((root) => root.fields.some((field) => field.path === path))?.runId,
         nodeAttributes: () => data.columns().flatMap((a) => (a.kind === "node" ? [a.name] : [])),
         locationDesignation: () => session.config.data.knownFields,
@@ -5748,13 +6298,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return ids;
         },
         readerOf: (result, run) => {
-            const graph = snapshot();
-            const space = edgeSpaceOf(graph);
             return {
                 execution: run === undefined ? `#${identityOf(result)}` : executionOf(run),
                 fields: result.fields,
-                nodeValue: (index: number, field: string): unknown => result.node(graph.ids.idOf(index))?.[field],
-                edgeValue: (index: number, field: string): unknown => result.edge(space.idOf(index))?.[field],
+                ...indexedValuesOf(result, snapshot()),
             };
         },
         estimateMs: (algorithm, params, spec) => {
@@ -5878,7 +6425,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             attributes: () => data.attributes(),
             results: () => results,
             projectShaders: () => shaders.descriptors(),
+            projectPalettes: () => styles.savedPalettes().map((palette) => savedPaletteDescriptor(palette)),
             nodeValues: (path) => planning.nodeValues?.(path) ?? null,
+            // The input tick less the pointer's moves: a write, a freeze or a run moves a column.
+            columnsRevision: () => inputs.tick.value - pointerTicks,
+            nodeColumns: planning.nodeColumns,
             fileStyles: fileStylesOn,
             timeCandidates: () => time.api.candidates(),
             query: {
@@ -5920,11 +6471,13 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         watchers,
         dispatcher,
         canned,
+        ...(internals.paintDrawn === undefined ? {} : { paintDrawn: internals.paintDrawn }),
     });
     sessionInputs.set(session, inputs);
     sessionScopes.set(session, scope);
     sessionWorking.set(session, working);
     sessionNotifiers.set(session, notifier);
+    sessionDraftDrawing.set(session, { pending: () => drawingDraft, settled: () => draftDrawn() });
     sessionHostUsers.set(session, hostUsers);
 
     return session;
@@ -6001,14 +6554,46 @@ function changesRowsOnly(key: string): boolean {
  * structure or a set. A presence test at an edge's end reads another element's row, which the
  * same pass may have edited. So a layer with any of those is not of this kind.
  * @param entry - The layer.
+ * @param rowLocal - The states an element is in or out of by itself now.
  * @returns True when it does.
  */
-function paintsRowAlone(entry: CompiledLayer): boolean {
-    return entry.layer.encode === undefined && entry.selector.match !== "expression" && paintsFromRowAndColumn(entry);
+function paintsRowAlone(entry: CompiledLayer, rowLocal: ReadonlySet<string> = ROW_LOCAL_STATES): boolean {
+    return (
+        entry.layer.encode === undefined &&
+        entry.selector.match !== "expression" &&
+        paintsFromRowAndColumn(entry, rowLocal)
+    );
 }
 
 /** The element states one element is in or out of by itself; see {@link paintsFromRowAndColumn}. */
+/** The stack {@link stylesFilteredOut} last answered for, and its answer. */
+let filteredOutSeen: { readonly stack: unknown; readonly reads: boolean } | null = null;
+
+/**
+ * Whether any layer of a stack selects the state `"filteredOut"`, its eye on or off: then that
+ * layer, not the filter, decides how what the filters leave out looks.
+ * @param stack - The compiled stack.
+ * @returns True when one does.
+ */
+function stylesFilteredOut(stack: readonly CompiledLayer[]): boolean {
+    if (filteredOutSeen?.stack !== stack) {
+        filteredOutSeen = {
+            stack,
+            reads: stack.some(({ layer }) => selectorStates(layer.selector).includes("filteredOut")),
+        };
+    }
+
+    return filteredOutSeen.reads;
+}
+
 const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "pinned", "outsideWindow"]);
+
+/**
+ * {@link ROW_LOCAL_STATES} while no filter leaves anything out: `"filteredOut"` holds no element
+ * before or after an edit then, so a layer selecting it (the Filtered Out starting row) paints
+ * nothing an edit beside it could change.
+ */
+const ROW_LOCAL_STATES_UNFILTERED: ReadonlySet<string> = new Set([...ROW_LOCAL_STATES, "filteredOut"]);
 
 /**
  * Whether a layer paints each element from that element's own values, read through bindings the
@@ -6025,9 +6610,10 @@ const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "p
  * it outside the window, each follows a renumbering, and the pass that changes one repaints what
  * it moved in or out.
  * @param entry - The layer.
+ * @param rowLocal - The states an element is in or out of by itself now.
  * @returns True when it does.
  */
-function paintsFromRowAndColumn(entry: CompiledLayer): boolean {
+function paintsFromRowAndColumn(entry: CompiledLayer, rowLocal: ReadonlySet<string> = ROW_LOCAL_STATES): boolean {
     const { match } = entry.selector;
     const { selector } = entry.layer;
     return (
@@ -6035,7 +6621,7 @@ function paintsFromRowAndColumn(entry: CompiledLayer): boolean {
             match === "has" ||
             match === "ids" ||
             match === "expression" ||
-            (selector.match === "state" && ROW_LOCAL_STATES.has(selector.state))) &&
+            (selector.match === "state" && rowLocal.has(selector.state))) &&
         !entry.reads.some((path) => edgeEndPathOf(path) !== undefined || path === MEMBERS_PATH) &&
         !Object.values(entry.layer.encode ?? {}).some(
             (binding) => binding !== undefined && "template" in binding && readsWholeColumn(binding.template),
@@ -6140,11 +6726,12 @@ function readsAnyField(entry: CompiledLayer, changed: { readonly node: string[];
 /**
  * The scopes a stack's `{match:"member"}` and `{match:"rule"}` layers name.
  * @param stack - The stack, or null before it exists.
+ * @param shownByDefault - Whether the session reads the working graph (`selectorScope`).
  * @returns The scopes.
  */
-function layerScopesOf(stack: SessionStylesApi | null): Scope[] {
+function layerScopesOf(stack: SessionStylesApi | null, shownByDefault: boolean): Scope[] {
     return (stack?.list() ?? []).flatMap((layer) => {
-        const scope = selectorScope(layer.selector);
+        const scope = selectorScope(layer.selector, shownByDefault);
         return scope === null ? [] : [scope];
     });
 }
@@ -6237,6 +6824,33 @@ export function workingGraphOfSession(session: GraphSession): WorkingGraph {
     return working;
 }
 
+/** Each session's source draft drawing, for the element's waits for the final picture. */
+const sessionDraftDrawing = new WeakMap<GraphSession, DraftDrawing>();
+
+/** Whether a session's graph is still on its way to what its source draft shows, and how to wait for it. */
+export interface DraftDrawing {
+    /** True while the draft's After is landing or being taken off again. */
+    pending(): boolean;
+    /** Settles once the graph draws what the draft shows now. */
+    settled(): Promise<void>;
+}
+
+/**
+ * A session's source draft drawing: a drawn After is written to the graph beside the queue, so a wait for the
+ * final picture asks this as well, or it could end on the graph halfway between Before and After. Internal.
+ * @param session - a session this module built
+ * @returns its draft drawing
+ * @throws An Error for a session this module did not build.
+ */
+export function draftDrawingOfSession(session: GraphSession): DraftDrawing {
+    const drawing = sessionDraftDrawing.get(session);
+    if (drawing === undefined) {
+        throw new Error("Not a session built by createGraphSession.");
+    }
+
+    return drawing;
+}
+
 /** Each session's scope resolver, for the internal readers that want its bitmaps. */
 const sessionScopes = new WeakMap<GraphSession, ScopeResolver>();
 
@@ -6282,6 +6896,22 @@ export function inputCountersOfSession(session: GraphSession): InputCounters {
 }
 
 /** The context of the `runs` hook's repaint: nothing cancels it, and it reports nowhere. */
+/**
+ * Whether two byte masks hold the same bytes; null is every element.
+ * @param a - One mask.
+ * @param b - The other.
+ * @returns True when they agree.
+ */
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+    if (a === b) {
+        return true;
+    }
+    if (a === null || b === null) {
+        return false;
+    }
+    return a.length === b.length && a.every((byte, at) => byte === b[at]);
+}
+
 const RUNS_PASS = Object.freeze({ signal: new AbortController().signal, report: () => undefined });
 
 /**
@@ -6513,4 +7143,14 @@ function heldBySetsAndRuns(state: Pick<ProjectState, "sets" | "runs">, nodes: No
             }
         }
     }
+}
+
+/**
+ * Settles in a task of its own, after every task already queued.
+ * @returns Settles as above.
+ */
+function nextTask(): Promise<void> {
+    return new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+    });
 }

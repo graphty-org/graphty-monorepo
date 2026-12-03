@@ -53,20 +53,34 @@ tools/claude-no-questions-in-rounds.test.mjs
 tools/claude-owner-credential-guard.test.mjs
 tools/coverage-badges.test.mjs
 tools/dataset-overlay.test.mjs
+tools/demo-video/lib/cut-rules.test.mjs
+tools/demo-video/lib/film.test.mjs
+tools/demo-video/lib/look.test.mjs
+tools/demo-video/lib/chapters.test.mjs
+tools/demo-video/lib/cut-data.test.mjs
+tools/demo-video/lib/cut-shows.test.mjs
+tools/demo-video/lib/intro-music.test.mjs
+tools/demo-video/clips/r5-intro-growth/growth.test.js
+tools/demo-video/lib/path.test.mjs
+tools/demo-video/lib/title-card.test.mjs
+tools/demo-video/lib/text.test.mjs
+tools/demo-video/lib/fonts-required.test.mjs
 tools/dependency-refresh.test.mjs
 tools/design-studio-workflow.test.mjs
 tools/designloom-links.test.mjs
+tools/user-research-index.test.mjs
 tools/duplicates-check.test.mjs
 tools/eslint-cache-key.test.mjs
 tools/features-on.test.mjs
 tools/full-run.test.mjs
-tools/gate-inputs.test.mjs
+tools/gpu-bench-lock.test.mjs
 tools/health-owner-sweep.test.mjs
 tools/idle-servers.test.mjs
 tools/issue-groups.test.mjs
 tools/issue-queue.test.mjs
 tools/issue-round-idle-hook.test.mjs
 tools/lfs-pre-push.test.mjs
+tools/lfs-pull-retry.test.mjs
 tools/lib/git.test.mjs
 tools/lib/github.test.mjs
 tools/lint-base-drift.test.mjs
@@ -78,6 +92,7 @@ tools/merge-coverage.test.mjs
 tools/nightly-scenarios.test.mjs
 tools/nx-cache-proxy.test.mjs
 tools/nx-cache-worker/test/index.test.mjs
+tools/owner-dev-link-hook.test.mjs
 tools/own-tools-overlay.test.mjs
 tools/pipeline-round-skill.test.mjs
 tools/pr-integrity.test.mjs
@@ -97,6 +112,8 @@ tools/results-service/test/index.test.mjs
 tools/results/results.test.mjs
 tools/scan-secrets.test.mjs
 tools/scratch-ruleset-cases.test.mjs
+tools/setup-pnpm-retry.test.mjs
+tools/shard-key-and-wait-log.test.mjs
 tools/shard-verdict.test.mjs
 tools/stamp-package-version.test.mjs
 tools/step-log.test.mjs
@@ -119,3 +136,4 @@ tools/refresh-inherited-prs.test.mjs
 
 tools/loop-record-hook.test.mjs
 tools/workspace-sync.test.mjs
+tools/interaction-latency.test.mjs

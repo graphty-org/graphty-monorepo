@@ -4,6 +4,11 @@
  * target end font: Drawing") on top, with the draw order and every label setting (#9297). The key
  * now shows the session's own look -- its node color and shape, its edge color and line -- and none
  * of the text's look, the bare numbers, the draw order or the parts it draws as nothing.
+ *
+ * The key once opened over the file's own drawing now and then (#10939): a read on the frame that
+ * drew the file's layers found them not yet named by `lastImport()`, because the load wrote that
+ * report only after the style write's promise settled. graphty-element now writes it in the same
+ * turn as the layers (test/styles/file-styles-report-with-layers.test.ts).
  */
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";

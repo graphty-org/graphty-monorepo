@@ -375,6 +375,10 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "data.sources()": "not the graph",
     "data.sourceInput()": "names its target",
     "data.sourcesOf()": "names its target",
+    "data.distances()": {
+        view: (s) => s.data.distances(),
+        whole: (s) => s.data.distances({ scope: "all" }),
+    },
     "data.statistics()": {
         view: (s) => s.data.statistics(),
         whole: (s) => s.data.statistics({ scope: "all" }),

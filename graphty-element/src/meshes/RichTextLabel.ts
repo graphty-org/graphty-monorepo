@@ -68,6 +68,17 @@ const DEFAULT_LAYER_MASK = 0x0fffffff;
 /** The Babylon rendering group a label drawn on top uses: after every other, depth cleared. */
 export const ON_TOP_RENDERING_GROUP = 2;
 
+/**
+ * Whether the labels' group keeps the graph's depth. In 3D it does, so a nearer node or arrowhead
+ * hides the part of a label behind it. In 2D nothing is in front of anything else, so the depth is
+ * cleared before the labels and a node or thick edge under a label never cuts it (issue #10942).
+ * @param scene - The scene.
+ * @param twoD - Whether the scene is drawn flat.
+ */
+export function keepLabelDepth(scene: Scene, twoD: boolean): void {
+    scene.setRenderingAutoClearDepthStencil(LABEL_RENDERING_GROUP, twoD, true, false);
+}
+
 /** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
 const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
 
@@ -121,6 +132,21 @@ const capturing = new WeakSet<Scene>();
 
 /** The labels drawn in each scene, for {@link RichTextLabel.setCaptureScale} and the texture sweep. */
 const sceneLabels = new WeakMap<Scene, Set<RichTextLabel>>();
+
+/**
+ * Each plane of a scene's labels that the frame does not draw itself (a layer mask of 0: the label atlas or the glyph
+ * draw draws it), for the node ID target, which must still see the plane a click's pick hits.
+ * @param scene - The scene.
+ * @yields Each such plane.
+ */
+export function* undrawnLabelPlanes(scene: Scene): Generator<Mesh> {
+    for (const label of sceneLabels.get(scene) ?? []) {
+        const plane = label.labelMesh;
+        if (plane?.layerMask === 0) {
+            yield plane;
+        }
+    }
+}
 
 export type BadgeType =
     | "notification"
@@ -229,7 +255,8 @@ interface RuntimeProperties {
     attachTo?: AbstractMesh | Vector3;
     /**
      * Draw over the whole graph instead of sorting by depth with it. A tooltip sets this; an
-     * ordinary label does not, so a node or an edge nearer the camera passes in front of it.
+     * ordinary label does not, so in 3D a node or an edge nearer the camera passes in front of it
+     * (in 2D every label is drawn over the graph).
      */
     onTop?: boolean;
     /**
@@ -1770,7 +1797,7 @@ export class RichTextLabel {
     private _createTexture(): void {
         const { width: textureWidth, height: textureHeight } = this.textureSize();
 
-        // RASTERISED ON THE CPU. Chromium draws an ordinary 2D canvas on the GPU, and on a
+        // RASTERIZED ON THE CPU. Chromium draws an ordinary 2D canvas on the GPU, and on a
         // software GPU (SwiftShader: headless browsers, visual-review services) the antialiased
         // edge of large text differs by one alpha level at scattered pixels from one page load
         // to the next, so the same label drew a slightly different picture on every load.
@@ -2644,12 +2671,12 @@ export class RichTextLabel {
         this.mesh.billboardMode = this.billboard();
         // Turned in its own plane, which faces the camera: clockwise on screen is a negative turn about z.
         this.mesh.rotation.z = (-(this.options.rotation ?? 0) * Math.PI) / 180;
-        // A label sorts by depth with the nodes and edges it belongs to unless its style sets
+        // In 3D a label sorts by depth with the nodes and edges it belongs to unless its style sets
         // `onTop` (a tooltip always does). Either way it is drawn after the graph's glows; on top,
         // also with the depth buffer cleared, so nothing in the graph can cover it.
         // ponytail: group 0's translucent nodes are drawn before every label now, so one in front
         // of a label hides it rather than tinting it; stop translucent nodes writing depth if that shows.
-        this.scene.setRenderingAutoClearDepthStencil(LABEL_RENDERING_GROUP, false);
+        keepLabelDepth(this.scene, (this.scene.metadata as GraphSceneMetadata | null)?.twoD === true);
         this.mesh.renderingGroupId = this.options.onTop === true ? ON_TOP_RENDERING_GROUP : LABEL_RENDERING_GROUP;
     }
 

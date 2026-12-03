@@ -1494,7 +1494,7 @@ export type StyleTool =
     | "ogdf"
     /** NetworkX's matplotlib drawing (`draw_networkx`). */
     | "networkx"
-    /** The Tk canvas, which draws a plain GML file's graphics (the GML draft's, modelled after Tk's). */
+    /** The Tk canvas, which draws a plain GML file's graphics (the GML draft's, modeled after Tk's). */
     | "tk"
     /** graphty itself, for a file holding a `graphty.styles` block. */
     | "graphty"

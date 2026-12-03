@@ -69,7 +69,7 @@ fn cell_sum(i: u32, pi: vec4f, c: u32, own: bool) -> vec3f {     // one finest c
     }
     if (sampled == 0u) { return vec3f(0.0); }
     let others = select(count, count - 1u, own);
-    return f * (f32(others) / f32(sampled));                     // others / sampled over the realised sample
+    return f * (f32(others) / f32(sampled));                     // others / sampled over the realized sample
 }
 
 @compute @workgroup_size(WG)

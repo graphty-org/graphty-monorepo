@@ -843,10 +843,10 @@ Layouts:
 
 ```ts
 export interface LayoutStatsBase {
-    readonly iteration: number; readonly meanDisplacement: number; readonly rmsRadius: number; readonly layoutRadius: number;   // rmsRadius = sqrt(mean |p - centroid|^2), the settle normaliser (7.17); layoutRadius = max |p - centroid|
+    readonly iteration: number; readonly meanDisplacement: number; readonly rmsRadius: number; readonly layoutRadius: number;   // rmsRadius = sqrt(mean |p - centroid|^2), the settle normalizer (7.17); layoutRadius = max |p - centroid|
     readonly centroid: readonly [number, number, number];
     readonly repulsionTier: "exact" | "grid"; readonly maxCellOccupancy: number | null; readonly outsideGrid: number | null;   // grid tier: the largest finest-cell population (graft: A 7.7 stats) and the number of nodes beyond the grid extent (7.7)
-    readonly msPerIteration: number | null;                                               // from the profiler when present, else wall time (labelled)
+    readonly msPerIteration: number | null;                                               // from the profiler when present, else wall time (labeled)
 }
 export interface ForceAtlas2Stats extends LayoutStatsBase {
     readonly swing: number; readonly traction: number; readonly speed: number; readonly speedEfficiency: number;
@@ -928,7 +928,7 @@ resolved by the caller through `snapshot.ids.requireIndex`, note 07 section
 // ./browser
 export interface BrowserGpuOptions extends Omit<GpuContextOptions, "gpu" | "device"> {}   // rejectSoftware and adapter come from GpuContextOptions (2.2)
 export function probeBrowserWebGpu(options?: BrowserGpuOptions): Promise<ProbeResult>;   // never requests a device; the returned adapter is unused
-export function requestGpuContext(options?: BrowserGpuOptions): Promise<GpuContext>;     // pass { adapter: probe.adapter } to reuse the probed adapter; create() honours rejectSoftware (E_SOFTWARE_ONLY)
+export function requestGpuContext(options?: BrowserGpuOptions): Promise<GpuContext>;     // pass { adapter: probe.adapter } to reuse the probed adapter; create() honors rejectSoftware (E_SOFTWARE_ONLY)
 
 // ./node
 export interface NodeGpuOptions extends Omit<GpuContextOptions, "gpu" | "adapter" | "device"> {
@@ -1003,7 +1003,7 @@ override WG: u32 = ${WORKGROUP_SIZE}u;
 override USE_PERM: bool = false;      // design 10.1: select(a, arcToEdge[a], USE_PERM)
 override HAS_WEIGHTS: bool = false;   // weights === null -> 1.0; the weights slot is bound to colIdx and never read
 override SUBGROUP_MAX: u32 = 0u;      // 0 = no subgroups; adapter.info.subgroupMaxSize otherwise: sizes workgroup-memory scratch ONLY (D16)
-fn linear_id(wid: vec3<u32>, lid: u32) -> u32 { return (wid.x + wid.y * ${MAX_WORKGROUPS_PER_DIM}u) * WG + lid; }   // 2D grid linearisation (5.2)
+fn linear_id(wid: vec3<u32>, lid: u32) -> u32 { return (wid.x + wid.y * ${MAX_WORKGROUPS_PER_DIM}u) * WG + lid; }   // 2D grid linearization (5.2)
 fn lowbias32(x: u32) -> u32 { ... }   // integer hash (cosmos: sin() hashes diverge across vendors, note 03 section 1.3)
 fn mask_bit(w: u32, i: u32) -> bool { return ((w >> (i & 31u)) & 1u) == 1u; }
 fn unpack_u8(w: u32, i: u32) -> u32 { return (w >> (8u * (i & 3u))) & 0xFFu; }
@@ -2436,7 +2436,7 @@ than copied into a remapped array (the concern draft A 7.18 solved by
 blocking), re-uploads the new core (the old one is released by the element's
 `snapshot-replaced` listener), resizes its scratch, seeds NaN rows with the
 LCG inside the CURRENT bounding box so new nodes appear near the graph (a
-"place at the neighbours' centroid" option is left to the element, Q-23),
+"place at the neighbors' centroid" option is left to the element, Q-23),
 clears the fixed words and the override list when `n` or the index space
 changed (the bridge re-applies the pins, 7.12), and reheats. `dispose()` destroys every simulation buffer (`buffer.destroy()`
 rejects a pending `mapAsync`, whose promise then resolves as discarded) and
@@ -3026,7 +3026,7 @@ export interface LayoutSimulation {                       // design 14.3 lines 3
     setPosition(index: number, x: number, y: number, z: number): void;
     dispose(): void;
 }
-export interface SimulationOptions {                      // shared by every simulation type; the CPU simulations honour the first three and ignore maxInFlight
+export interface SimulationOptions {                      // shared by every simulation type; the CPU simulations honor the first three and ignore maxInFlight
     readonly settleThreshold?: number; readonly settleWindow?: number;   // 7.17
     readonly iterationsPerStep?: number;                    // default 1; the element passes its stepMultiplier (9.4 item 4)
     readonly maxInFlight?: number;                          // default 2; GPU simulations only (7.19); layout-owned so the element's behavior.layout.maxInFlight has a typed path
@@ -4368,7 +4368,7 @@ coordination at A2 / L1 / E1.
 | Q-20 | Package manager for the staging repo: pnpm (`packages/` already uses it) or the root scaffold's npm? (cited from 12.3, P0) | pnpm; the root scaffold is deleted at P0; `pnpm/action-setup` reads `packages/package.json` |
 | Q-21 | 3D grid cap 128^3 (38 MB pyramid) versus 160^3 (75 MB); lower to 64^3 on integrated GPUs? (cited from 7.7, 7.14, 3.3) | 128^3; `gridMax3D` is an option; `calibrateLayout()` may suggest 64 |
 | Q-22 | Should the browser smoke include a Firefox or WebKit instance later? (cited from 11.6, R-22) | Not until those ship the needed features on Linux CI; Chromium only; no claims about mobile / Safari until someone runs the story on a Mac |
-| Q-23 | Interactive topology change with a live simulation: where do new nodes appear? | `load(next, positions)` seeds NaN rows randomly inside the current bounding box; "place at the neighbours' centroid" is a later element option |
+| Q-23 | Interactive topology change with a live simulation: where do new nodes appear? | `load(next, positions)` seeds NaN rows randomly inside the current bounding box; "place at the neighbors' centroid" is a later element option |
 | Q-24 | f32 versus f64: GPU scores are f32 (PageRank parity 1e-5; BC and the one-iteration force parity 1e-4, DEPARTURE-6); sigma path counts are u32 with an overflow flag. | Document the tolerances in the accelerator interface docs and amend design 16.2 at W1; EVERY score result carries `precision: "f32"` (3.3) so the element can put it on the run's caveats, where `precision` is `"f32"` or `"f64"`; no f64 on the device (WGSL has none) |
 | Q-25 | `nodeSize` / `adjustSizes` in v1? | No: `E_UNSUPPORTED` at runtime when set (the type stays the CPU's); add after the CPU rewrite fixes the sign |
 | Q-26 | DECIDED 2026-09-14: optional peer dependencies on `@graphty/algorithms` / `@graphty/layout` with `import type` of the real interfaces (D27). Accepted consequence: the published d.ts references the two packages, so a type-checking consumer installs them (optional peers; documented in the README's Node recipe); mirrors only until W1. | -- |

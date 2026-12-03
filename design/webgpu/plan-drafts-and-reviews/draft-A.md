@@ -2131,7 +2131,7 @@ Each item has a recommended default the plan assumes unless the owner says other
 19. Interactive topology change with a live simulation (design 14.4 leaves new-node
     placement open). Default: `load(next, positions)` keeps finite rows and seeds NaN
     rows randomly inside the current bounding box (not the seeding radius) so new nodes
-    appear near the graph; a "place at neighbours' centroid" option is a later product
+    appear near the graph; a "place at neighbors' centroid" option is a later product
     choice for the element.
 20. Mobile / Safari 26 behavior is unverified for this package (only the platform
     matrix of note 05 section 3.1). Default: no claims; the browser smoke on Chromium

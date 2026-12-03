@@ -344,8 +344,7 @@
                 },
                 {
                     "clip": "biggest-team-up",
-                    "from": 0.8,
-                    "caption": "A film universe, year by year"
+                    "skip": "clip removed in round 2"
                 }
             ]
         },

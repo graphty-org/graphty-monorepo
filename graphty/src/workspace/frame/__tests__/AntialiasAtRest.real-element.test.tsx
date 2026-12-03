@@ -1,6 +1,6 @@
 /**
- * A graph with more edges than the threshold is smoothed only at rest: the frame sets the
- * element's `antialias` to "at-rest" while the element's edge count is above it, and back to true
+ * A graph with more edges than the threshold is smoothed only at rest: the frame hands the element the
+ * threshold, and its `antialias` reads "at-rest" while its edge count is above it, and true again
  * when it falls to it (owner, 2026-11-15: above 100,000 edges). The test hands in a threshold of 2.
  */
 

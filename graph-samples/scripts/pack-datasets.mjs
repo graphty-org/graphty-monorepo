@@ -58,7 +58,7 @@ const { buildDataset } = await load("data/build.ts");
 const { DATASETS } = await load("src/datasets/catalog.ts");
 const metas = DATASETS.filter((meta) => names.has(meta.name));
 if (metas.length !== names.size) {
-    throw new Error(`data/ holds ${names.size} datasets, the catalogue lists ${metas.length} of them`);
+    throw new Error(`data/ holds ${names.size} datasets, the catalog lists ${metas.length} of them`);
 }
 
 mkdirSync(outDir, { recursive: true });

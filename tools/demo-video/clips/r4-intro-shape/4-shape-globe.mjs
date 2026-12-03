@@ -54,6 +54,7 @@ function over(p, height, dAlpha, dBeta) {
 
 export default {
     id: "shape-globe",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "Shape-shifter: the globe",
     dataset: FLIGHTS,
@@ -92,7 +93,7 @@ export default {
         await steadyShaders(h);
         await onElement(h, (el) => {
             el.autoFrame = false;
-            el.globeLook = { atmosphere: true, sun: { lat: 5, lon: 150 }, background: "#05070d" };
+            el.globeLook = { sun: { lat: 5, lon: 150 }, background: "#05070d" };
         });
         await hideLegend(page);
         const at = await onElement(

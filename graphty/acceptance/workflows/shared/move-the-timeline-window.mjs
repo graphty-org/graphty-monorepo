@@ -169,7 +169,9 @@ export default {
             checks: {
                 "the play mode is Grow (cumulative)": async (g) =>
                     assert.equal(await g.session((s) => s.time.settings.mode), "cumulative"),
-                ...windowIs("2024-01-01", "2024-03-01"),
+                // a Grow (cumulative) window runs from the start of the data, the first message on
+                // January 15, whatever From was typed (graphty-element's TimePlayback.mode)
+                ...windowIs("2024-01-15", "2024-03-01"),
                 ...messagesInside(2),
             },
         },
@@ -177,7 +179,9 @@ export default {
             name: "Ghost outside",
             async walk(u) {
                 await u.step("Settings, Default timeline style Ghost", async () => {
-                    await place(u, "Settings");
+                    // the start page has no Places rail: its header's Settings button is named for
+                    // the command, "Settings..."; set before the project opens, as a default is
+                    await u.click("Settings...");
                     await u.page.getByRole("dialog").getByText("Ghost", { exact: true }).click();
                     await u.key("Escape");
                 });

@@ -84,9 +84,11 @@ export default {
             name: "select on canvas shows in table",
             async walk(u) {
                 await openTable(u);
+                // A GraphML file names its nodes by a label field; this one has none (its people's
+                // names are a plain name column), so the inspector and Find call each node by its id.
                 await u.step(
-                    "Find Priya Nair: it is centered; Camera > Focus selected off; select Maria Lopez from Find",
-                    () => centerNode(u, "Priya Nair", "Maria Lopez"),
+                    "Find v05 (Priya Nair): it is centered; Camera > Focus selected off; select v01 (Maria Lopez) from Find",
+                    () => centerNode(u, "v05", "v01"),
                 );
                 await u.step("click Priya Nair on the canvas", () => clickCanvasCenter(u));
             },

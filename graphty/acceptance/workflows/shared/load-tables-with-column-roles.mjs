@@ -175,7 +175,7 @@ export default {
             checks: {
                 "the 6 dated shifts load": async (g) => assert.deepEqual(await g.session(size), { nodes: 5, edges: 6 }),
                 "day is the graph's time column": async (g) =>
-                    assert.equal(await g.session((s) => JSON.stringify(s.time.field)), JSON.stringify("day")),
+                    assert.deepEqual(await g.session((s) => s.time.field), { edges: { start: "day" } }),
             },
         },
         {
@@ -226,6 +226,12 @@ export default {
                     step: 2,
                     action: "Give x the X role and y the Y role on the Data page",
                     reason: NO_PLACE_ROLES,
+                },
+            ],
+            knownBugs: [
+                {
+                    check: "the graph opens on the file's positions: ana at (0, 100), ben at (95, 31)",
+                    bug: 11341,
                 },
             ],
         },

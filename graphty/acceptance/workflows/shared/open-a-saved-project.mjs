@@ -6,7 +6,7 @@
  *
  * florentine-saved-state.graphty.json (built by fixtures/build-florentine-saved-state.mjs) holds the
  * Florentine families with a Degree run, a "Medici circle" layer on 4 families, a "Degree 2 or more"
- * filter, an "Overview" camera and one note; florentine-degree-results.graphty.json (built by
+ * filter, an "Overview" camera (after the five starting camera views) and one note; florentine-degree-results.graphty.json (built by
  * fixtures/build-florentine-degree-results.mjs) is a version 2 file with the Degree run's results.
  */
 import assert from "node:assert/strict";
@@ -37,7 +37,8 @@ const SAVED = {
     mediciCircle: true,
     runs: ["degree"],
     conditions: ["Degree 2 or more"],
-    views: ["Overview"],
+    // the five starting camera views every project is written with, then the saved "Overview"
+    views: ["Top", "Bottom", "Front", "Side", "Isometric", "Overview"],
     notes: ["The Medici broker every marriage"],
 };
 

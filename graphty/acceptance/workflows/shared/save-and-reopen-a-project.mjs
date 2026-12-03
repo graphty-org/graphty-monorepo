@@ -130,8 +130,22 @@ const kept = (g) =>
         notes: s.notes.list().map((n) => n.text),
         runs: s.runs.list().map((r) => r.algorithm),
         // one name per row: a node and edge row (Everything, Selected) is one element layer per
-        // target, both carrying the row's id, so a row the reopen doubled still shows twice
-        layers: [...new Map(s.styles.list().map((l) => [l.row ?? l.id, l.name])).values()],
+        // target, both carrying the row's id, so a row the reopen doubled still shows twice. The
+        // element's own base layers (Node defaults, Edge defaults) are in every session, not the
+        // project's: they are left out by their source, not their name
+        layers: [
+            ...new Map(
+                s.styles
+                    .list()
+                    .filter((l) => l.source?.by !== "element")
+                    .map((l) => [l.row ?? l.id, l.name]),
+            ).values(),
+        ],
+        // the element's own layers, kept apart so a reopen that doubled them still shows
+        base: s.styles
+            .list()
+            .filter((l) => l.source?.by === "element" && l.source.reason === "default")
+            .map((l) => l.name),
         filters: s.visibility.conditions.length,
         cameras: [...s.views].map(([name]) => name),
     }));
@@ -153,8 +167,9 @@ const restored = (notes) => ({
     },
     "Medici is still pinned": async (g) => assert.deepEqual((await kept(g)).pinned, ["Medici"]),
     "its Degree run and every layer are back": async (g) => {
-        const { runs, layers } = await kept(g);
+        const { runs, layers, base } = await kept(g);
         assert.deepEqual(runs, ["degree"]);
+        assert.deepEqual([...base].sort(), ["Edge defaults", "Node defaults"], "the element's base layers, once each");
         // the defaults, and exactly one more: the Degree run's layer
         const added = layers.filter((name) => !DEFAULT_LAYERS.has(name));
         assert.deepEqual([...layers].filter((name) => DEFAULT_LAYERS.has(name)).sort(), [...DEFAULT_LAYERS].sort());

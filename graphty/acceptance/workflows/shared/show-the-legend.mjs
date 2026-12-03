@@ -8,16 +8,16 @@
  */
 import assert from "node:assert/strict";
 
-import { analyze, byAttribute, canvasTool, everything, openFile, openSample } from "../steps.mjs";
+import { analyze, byAttribute, canvasTool, everything, keyboardToDrawing, openFile, openSample } from "../steps.mjs";
 
 /**
  * L twice on the drawing: the card hides, then shows. "/" then Escape on the empty Find box hands
- * the keyboard to the drawing, where L is a shortcut.
+ * the keyboard to the drawing, where L is a shortcut; keyboardToDrawing waits for the caret to reach
+ * the box and to leave it, so neither key races the box's next-frame focus.
  * @param u the user's hands
  */
 async function hideThenShow(u) {
-    await u.key("/");
-    await u.key("Escape");
+    await keyboardToDrawing(u);
     await u.key("l");
     await u.page.getByRole("region", { name: "Legend" }).waitFor({ state: "hidden" });
     await u.key("l");
@@ -118,12 +118,13 @@ export default {
                     });
                     assert.ok(groups > 1);
                     assert.equal(layers.length, groups, "one color block per community layer");
+                    // The card lists one run's group layers as one section of groups, a row per
+                    // layer named by the layer (legendWords.ts, runSections).
                     const sections = await cardSections(g);
-                    for (const name of layers) {
-                        const own = sections.filter((x) => x.name === name || (x.name === null && x.rows[0] === name));
-                        assert.equal(own.length, 1, `one section for ${name}: ${JSON.stringify(sections)}`);
-                        assert.ok(own[0].chips >= 1, `${name}'s section has a color chip`);
-                    }
+                    const wanted = JSON.stringify([...layers].sort());
+                    const own = sections.filter((x) => JSON.stringify([...x.rows].sort()) === wanted);
+                    assert.equal(own.length, 1, `one section lists ${layers.join(", ")}: ${JSON.stringify(sections)}`);
+                    assert.equal(own[0].chips, layers.length, "a color chip per community in that section");
                 },
             },
         },

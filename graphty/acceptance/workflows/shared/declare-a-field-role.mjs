@@ -105,6 +105,8 @@ export default {
                     await u.key("t");
                     await dock.waitFor();
                 });
+                // the Fields check reads the Data place; the Timeline dock is not tied to a place (TimeDock.tsx)
+                await u.step("back to the Data place", () => place(u, "Data"));
             },
             checks: {
                 "the graph's node time is the began column": async (g) =>

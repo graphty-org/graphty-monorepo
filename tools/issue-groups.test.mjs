@@ -416,6 +416,28 @@ describe("route", () => {
         assert.equal(l.groups.find((g) => g.id === "g2").after, "g1");
     });
 
+    it("keeps a wait on an open pull request live for an issue in its own proposed group (#11231)", () => {
+        const l = fresh();
+        const f = factsOf();
+        l.scannedAt = new Date(NOW).toISOString();
+        make(l, 1);
+        make(l, 2);
+        start(l, "g1", "fix/1", NOW, [1]);
+        addWait(l, { n: 2, on: "fix/1", why: "same file", now: NOW });
+        addWait(l, { n: 2, on: "#901", why: "same file", now: NOW });
+        freeze(l, "g1", 901, NOW, f);
+        assert.equal(l.waits.filter((w) => !w.ended && !w.expired).length, 2, "both waits stay live");
+        assert.equal(l.groups.find((g) => g.id === "g2").state, "proposed");
+        const jobs = ledgerJobs(l, q([2, "high"]), NOW);
+        assert.deepEqual(jobs.jobs, [], "no job while #901 is open");
+        close(l, "g1", true, NOW);
+        assert.deepEqual(
+            ledgerJobs(l, q([2, "high"]), NOW).jobs.map((j) => j.issues),
+            [[2]],
+            "offered once it merges",
+        );
+    });
+
     it("refuses a full follow-up group and an owner-only issue", () => {
         const l = fresh();
         const f = factsOf({ 30: ["needs-decision"] });

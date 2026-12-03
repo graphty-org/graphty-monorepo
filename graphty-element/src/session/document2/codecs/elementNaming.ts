@@ -7,7 +7,7 @@
 import type { SetDefinition } from "../../../catalog/types";
 import type { GraphSession } from "../../types";
 import { upgradeRun } from "../algorithmNames";
-import { runsRead } from "./recipeCommands";
+import { asName, runsRead } from "./recipeCommands";
 
 /** A plain object, as a layer read from the session or a file holds one. */
 type Loose = Readonly<Record<string, unknown>>;
@@ -140,8 +140,9 @@ function runsReadBy(layer: Loose): Set<string> {
  * Whether a layer reads an open run a style section cannot name (spec 5 rule 5): one whose name
  * another open run shares. A recipe-made run is named by its `as`; a hand-started run by its id,
  * which is the name its algorithm suggests (`louvain`), the same on every graph, so a style that
- * colors by it applies to another graph that ran it. A name no open run has is already a run name,
- * as a style section holds it.
+ * colors by it applies to another graph that ran it, unless the id is not already a name (a hyphen,
+ * or past 60 characters): a style section writes it through `asName` and would look it up under
+ * another name on open. A name no open run has is already a run name, as a style section holds it.
  * @param layer - The layer.
  * @param session - The session, for its runs.
  * @returns True when the layer belongs in the view section.
@@ -154,7 +155,12 @@ function readsUnnamedRun(layer: Loose, session: GraphSession): boolean {
 
     const open = session.runs.list().map((run) => run.id);
     const nameOf = (id: string): string => RECIPE_RUN.exec(id)?.[2] ?? id;
-    return [...read].some((id) => open.includes(id) && open.filter((each) => nameOf(each) === nameOf(id)).length > 1);
+    return [...read].some(
+        (id) =>
+            open.includes(id) &&
+            ((!RECIPE_RUN.test(id) && asName(id) !== id) ||
+                open.filter((each) => nameOf(each) === nameOf(id)).length > 1),
+    );
 }
 
 /**

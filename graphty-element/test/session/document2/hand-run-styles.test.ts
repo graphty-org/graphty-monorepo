@@ -106,4 +106,32 @@ describe("a style section saved from one graph and opened on another", () => {
             (to.styles.explain({ node }).merged["node.color"] as { hex?: string } | undefined)?.hex;
         assert.deepEqual([colorOf("P"), colorOf("Q")], ["#ff0000", "#00ff00"]);
     });
+
+    it("keeps a layer on a hand-started run whose id is not a name bound when the whole project reopens", async () => {
+        const from = grouping();
+        await from.data.import({ type: "csv", config: { data: "source,target\nA,B\nB,C\n" }, name: "a.csv" });
+        await from.runs.start("louvain", undefined, { style: false, as: "my-rank" });
+        await from.styles.add({
+            name: "Communities",
+            target: "node",
+            selector: { match: "everything" },
+            encode: {
+                "node.color": {
+                    by: "results.my-rank.group",
+                    scale: "ordinal",
+                    map: { "0": "#ff0000", "1": "#00ff00" },
+                },
+            },
+        });
+        const saved = await from.project.save({ format: 2 });
+
+        const to = grouping();
+        const opened = await to.project.open(new File([saved.text], "a.graphty"));
+        assert.notInclude(
+            opened.problems.map((each) => each.code),
+            "W_REFERENCE_UNBOUND",
+        );
+        const layer = to.styles.list().find((each) => each.name === "Communities");
+        assert.isTrue(layer?.enabled);
+    });
 });

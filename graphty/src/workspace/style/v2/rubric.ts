@@ -50,14 +50,14 @@ export interface LineSpec {
     readonly pair?: Channel;
     /** The letters in a pair's two fields' glyph slots. */
     readonly letters?: readonly [string, string];
+    /** A lone number's glyph-slot letter (a node's own "W" or "H"), where its name alone gives none. */
+    readonly letter?: string;
     /** R6 sides on a pair: one number writes both until its Separate sides line (R7) splits them. */
     readonly sides?: boolean;
     /** Channels standing for the same quantity in another unit: the line edits whichever is set. */
     readonly units?: readonly Channel[];
     /** A Unit line (R8): each unit's name and the channel holding the value in that unit. */
     readonly unit?: readonly (readonly [string, Channel])[];
-    /** A number's Unit segments drawn beside it on its own line in a pop-over, in place of a Unit line of their own. */
-    readonly unitBeside?: readonly (readonly [string, Channel])[];
     /** A number's named presets (R5b), where the element names none for its channel. */
     readonly presets?: readonly { readonly id: string; readonly plainName: string }[];
     /**
@@ -71,6 +71,12 @@ export interface LineSpec {
     readonly advanced?: true;
     /** Its name above and its control across the line: grouped buttons too many for the name column (a route's four). */
     readonly wide?: true;
+    /**
+     * Shares one line with the line before it (layout rule 8), each in one column with its own caption
+     * (`pairedLines`, RubricLine.tsx). Only for a part of the line before's setting, set and removed with it: a
+     * number's Unit, which picks which value the number writes. Two settings inherited apart never share a line.
+     */
+    readonly beside?: true;
 }
 
 /** One choice of a line's value list over several channels. */
@@ -298,8 +304,10 @@ export const SIZE_CHANNELS: readonly Channel[] = [
  */
 const SIZE_RUBRIC: ThingRubric = {
     main: [
-        // "W / H", so the pop-over names no second "Size" under its main value.
-        { channel: "node.width", name: "W / H", pair: "node.height", letters: ["W", "H"] },
+        // Rule 8, one inheritance per line: graphty-element keeps width and height as two fields a layer sets, links
+        // and removes on its own, so each is its own line with its own link and "-".
+        { channel: "node.width", name: "Width", letter: "W" },
+        { channel: "node.height", name: "Height", letter: "H" },
     ],
     groups: [
         {
@@ -322,15 +330,15 @@ const SIZE_RUBRIC: ThingRubric = {
                     letters: ["X", "Y"],
                     sides: true,
                 },
-                { channel: "node.labelFitSquare" },
                 { channel: "node.labelFitQuantum" },
+                { channel: "node.labelFitSquare" },
             ],
         },
         {
             // Fitting to a picture's own size is rarer: its two lines are a group of their own, so Fit to label
             // stays within six lines with its padding's sides apart (owner's input rules, 2026-11-23).
             name: "Fit image",
-            lines: [{ channel: "node.labelFitImage" }, { channel: "node.labelFitImagePadding" }],
+            lines: [{ channel: "node.labelFitImagePadding" }, { channel: "node.labelFitImage" }],
         },
     ],
 };
@@ -380,8 +388,8 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
                 name: "Corners",
                 lines: [
                     { channel: "node.cornerRadius", name: "Radius" },
-                    { channel: "node.exactCornerRadius" },
                     { channel: "node.cornerFraction", name: "Fraction" },
+                    { channel: "node.exactCornerRadius" },
                 ],
             },
             // The pieces graph-io writes for a shape drawn from coordinates (ia-design 2, Shape).
@@ -389,17 +397,17 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
                 name: "Custom shape",
                 lines: [
                     { channel: "node.shapePoints", name: "Points", rule: "R15" },
-                    { channel: "node.shapeStretchPoints" },
                     { channel: "node.shapeParts", name: "Extra pieces", rule: "R15" },
+                    { channel: "node.shapeStretchPoints" },
                 ],
             },
             {
                 name: "Inner lines",
                 lines: [
                     { channel: "node.shapeLines", name: "Inner lines", rule: "R15" },
-                    { channel: "node.shapeLineWidth", name: "Inner line width" },
-                    { channel: "node.shapeLineHaloColor", name: "Inner line backing" },
-                    { channel: "node.shapeLineHaloWidth", name: "Inner line backing width" },
+                    { channel: "node.shapeLineWidth", name: "Width" },
+                    { channel: "node.shapeLineHaloWidth", name: "Backing" },
+                    { channel: "node.shapeLineHaloColor", name: "Backing color" },
                 ],
             },
         ],
@@ -482,10 +490,10 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
                         pair: "node.imageHeight",
                         letters: ["W", "H"],
                     },
-                    // A modifier is a checkbox line of its own (design 2.6, E674), never a toggle beside a line.
-                    { channel: "node.imageAspect", name: "Node takes picture shape" },
                     { channel: "node.imagePixelSize", name: "Pixel size" },
                     { channel: "node.imageAutoSize", name: "Auto size", rule: "R8f" },
+                    // A modifier is a checkbox line of its own (design 2.6, E674), never a toggle beside a line.
+                    { channel: "node.imageAspect", name: "Node takes picture shape" },
                 ],
             },
             {
@@ -520,8 +528,8 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
                 lines: [
                     { channel: "node.pieRadius", name: "Radius" },
                     { channel: "node.pieRotation", name: "Rotation" },
-                    { channel: "node.pieFitBox" },
                     { channel: "node.pieOffsetX", name: "Offset", pair: "node.pieOffsetY", letters: ["X", "Y"] },
+                    { channel: "node.pieFitBox" },
                 ],
             },
         ],
@@ -564,6 +572,7 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
                 ],
             },
             {
+                // Rule 8: a color and its opacity are two lines, each set and removed on its own.
                 name: "Background",
                 lines: [
                     { channel: "node.chartBackgroundColor", name: "Background" },
@@ -583,11 +592,11 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
         ],
     },
     border: {
-        // Width and its unit on one line, so a wave's line keeps the pop-over 6 rows tall.
-        common: [
-            { channel: "node.borderWidth", name: "Width", units: ["node.borderScreenWidth"], unitBeside: BORDER_UNIT },
-        ],
+        common: [{ channel: "node.borderWidth", name: "Width", units: ["node.borderScreenWidth"] }],
+        // Width | Unit (rule 8: the unit picks which value the number writes): the pop-over's common Width leads
+        // its main lines, its Unit beside it.
         main: [
+            { channel: "node.borderWidth", name: "Unit", unit: BORDER_UNIT, beside: true },
             { channel: "node.borderOpacity", name: "Opacity" },
             { channel: "node.borderStyle", name: "Style", rule: "R10" },
             { channel: "node.borderPosition", name: "Position", rule: "R8" },
@@ -714,10 +723,11 @@ function lineGroups(): readonly SubGroup[] {
         {
             name: "Blend and fade",
             lines: [
-                { channel: "edge.blending" },
                 { channel: "edge.opacity", name: "Opacity" },
                 { channel: "edge.fadeStart", name: "Fade", pair: "edge.fadeEnd" },
                 { channel: "edge.fadeOpacity", name: "Fade opacity" },
+                // Layout rule 6: the checkbox last.
+                { channel: "edge.blending" },
             ],
         },
     ];
@@ -765,8 +775,8 @@ function edgeEnd(end: EdgeEnd): ThingRubric {
                 lines: [
                     { channel: at("Width"), name: "Width" },
                     { channel: at("Opacity"), name: "Opacity" },
-                    { channel: at("Side"), name: "Side", rule: "R8" },
                     { channel: at("Position"), name: "Position" },
+                    { channel: at("Side"), name: "Side", rule: "R8" },
                     ...(middle
                         ? []
                         : [
@@ -856,8 +866,8 @@ export const EDGE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
             {
                 name: "Parallel edges",
                 lines: [
-                    { channel: "edge.fanned", name: "Fanned" },
                     { channel: "edge.fanSpacing", name: "Spacing" },
+                    { channel: "edge.fanned", name: "Fanned" },
                 ],
             },
             {

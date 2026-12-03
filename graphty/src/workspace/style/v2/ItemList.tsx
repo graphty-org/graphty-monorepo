@@ -253,8 +253,8 @@ function textsKind(args: KindArgs): { lines: React.ReactNode; add: () => void } 
                 itemLine(
                     `${String(at)}-point`,
                     `${descriptor.channel}:${String(at)}:point`,
-                    // Named as every pair is ("Offset", "W / H"): where the field's words sit.
-                    "X / Y",
+                    // Named as every pair is ("Offset", "Padding"): where the field's words sit.
+                    "Position",
                     <PointPair
                         descriptor={coordinateDescriptor(descriptor)}
                         label={`${name} point`}

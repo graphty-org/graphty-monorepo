@@ -13,6 +13,7 @@ import { ShaderParams } from "../style/ShaderParams";
 import { copyShaderText, pickedShader } from "../style/shaderSlots";
 import { headerBottom } from "../style/useFocusLine";
 import { useShaderEditorOn } from "../style/useShaderEditorOn";
+import { LineFrame, LinePair, SegmentsLine } from "../style/v2/RubricLine";
 import {
     BACKGROUND_SECTION_WORDS,
     failureWords,
@@ -304,9 +305,11 @@ function HeldShadersRow({ session }: Readonly<{ session: GraphSession }>): React
  * preferences, kept in this browser and handed to the element's `shaderSettings`; under Quality,
  * the quality the frame guard draws at while it differs from the reader's; and the Held shaders
  * row while a file's shaders wait to run.
+ * @param props - Component props
+ * @param props.lines - drawn as Graph settings v2's captioned lines, Quality | Motion on one line
  * @returns The section
  */
-export function ShaderSection(): React.JSX.Element | null {
+export function ShaderSection({ lines = false }: Readonly<{ lines?: boolean }> = {}): React.JSX.Element | null {
     const { session, element } = useWorkspace();
     const settings = useShaderSettings();
     useSessionEvents(session, SHADER_EVENTS);
@@ -315,6 +318,59 @@ export function ShaderSection(): React.JSX.Element | null {
     }
     // The level the frame guard stepped down to, while it differs from the reader's setting.
     const guard = element?.renderQuality;
+    if (lines) {
+        // Graph settings v2 under the layout rules: Quality | Motion share one line (rule 8), each a captioned
+        // drop-down (rule 10: words are never buttons).
+        const pickLine = (
+            key: string,
+            name: string,
+            options: readonly { value: string; name: string }[],
+            value: string,
+            onPick: (picked: string) => void,
+        ): React.JSX.Element => (
+            <LineFrame
+                line={key}
+                name={name}
+                set={false}
+                rule="R8"
+                control={<SegmentsLine label={name} options={options} value={value} onPick={onPick} />}
+                modifier={null}
+                removeName={undefined}
+                onRemove={() => undefined}
+            />
+        );
+        return (
+            <ControlSection label="Shaders" collapsible={false} headingLevel={3}>
+                <LinePair>
+                    {pickLine(
+                        "shaders.quality",
+                        guard?.code === undefined ? "Quality" : `Quality, now ${renderQualityWords(guard)}`,
+                        SHADER_QUALITY.values.map((value) => ({ value, name: SHADER_QUALITY_WORDS[value] })),
+                        settings.quality ?? SHADER_QUALITY.fallback,
+                        (picked) => {
+                            const quality = SHADER_QUALITY.values.find((value) => value === picked);
+                            if (quality !== undefined) {
+                                writeShaderPreference({ quality });
+                            }
+                        },
+                    )}
+                    {pickLine(
+                        "shaders.motion",
+                        "Motion",
+                        SHADER_MOTION.values.map((value) => ({ value, name: SHADER_MOTION_WORDS[value] })),
+                        settings.motion ?? SHADER_MOTION.fallback,
+                        (picked) => {
+                            const motion = SHADER_MOTION.values.find((value) => value === picked);
+                            if (motion !== undefined) {
+                                writeShaderPreference({ motion });
+                            }
+                        },
+                    )}
+                </LinePair>
+                <HeldShadersRow session={session} />
+            </ControlSection>
+        );
+    }
     return (
         <ControlSection label="Shaders" collapsible={false} headingLevel={3}>
             <Stack gap={6}>

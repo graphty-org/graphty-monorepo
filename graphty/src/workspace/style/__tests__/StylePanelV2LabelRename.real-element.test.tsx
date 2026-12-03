@@ -120,7 +120,7 @@ describe("renaming a further label", () => {
         await showsName(tab, "l2", "Price");
         assert.isNull(screen.queryByRole("textbox", { name: "Node card 2 name" }), "the field closes");
         // Its controls take its name.
-        assert.isNotNull(within(await rowOf(tab, "l2")).queryByRole("button", { name: /^Node Price source/ }));
+        assert.isNotNull(within(await rowOf(tab, "l2")).queryByRole("textbox", { name: /^Node Price text/ }));
         assert.equal(entry(session, id, "l2")?.text, "two", "its words are kept");
 
         await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
@@ -145,7 +145,8 @@ describe("renaming a further label", () => {
         await twoLabels(session, id);
         const tab = await openStyle("Key people");
         const row = await rowOf(tab, "l3");
-        const source = within(row).getByRole("button", { name: /^Node label 3 source/ });
+        // Its words, fixed by default, are its line's control (layout rule 9).
+        const source = within(row).getByRole("textbox", { name: /^Node label 3 text/ });
         source.focus();
 
         const rename = async (keys: string): Promise<void> => {
@@ -179,7 +180,7 @@ describe("renaming a further label", () => {
         await twoLabels(session, id);
         const tab = await openStyle("Key people");
         within(await rowOf(tab, "l2"))
-            .getByRole("button", { name: /^Node card 2 source/ })
+            .getByRole("textbox", { name: /^Node card 2 text/ })
             .focus();
         await userEvent.keyboard("{Shift>}{F10}{/Shift}");
         await userEvent.click(await screen.findByRole("menuitem", { name: /^Rename/ }));

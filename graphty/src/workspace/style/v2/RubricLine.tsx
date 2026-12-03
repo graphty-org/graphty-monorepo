@@ -36,6 +36,7 @@ import { PointPair } from "./ItemFields";
 import { ItemListEditor } from "./ItemListEditor";
 import { moveUnit, rangeOf, readsAsPercent, ruleOf, unsetIn } from "./lineWrites";
 import { coordinateDescriptor, ITEM_LISTS } from "./lists";
+import { lineKey, pairedLines } from "./pairs";
 import {
     groupOfLine,
     lineChannels,
@@ -58,6 +59,34 @@ export interface RowSlots {
     readonly onOpen?: () => void;
 }
 
+/**
+ * Layout rule 8: the channels a line's setting holds besides its own, drawn `beside` it on their own channel and
+ * removed with it (the Size's Unit picks which value the number writes).
+ */
+const PARTS_OF: Partial<Record<Channel, readonly Channel[]>> = { "node.size": ["node.sizeSpace"] };
+
+/**
+ * Whether a line is set: any of its channels, or its pair's.
+ * @param ctx - the row.
+ * @param line - the line.
+ * @param channels - its channel and the parts removed with it.
+ * @returns whether the layer sets it.
+ */
+function lineSet(ctx: RowContext, line: LineSpec, channels: readonly Channel[]): boolean {
+    return channels.some((c) => setOn(ctx, c)) || (line.pair !== undefined && setOn(ctx, line.pair));
+}
+
+/**
+ * A line's minus name, or none: a `beside` line is removed with the line before it (layout rule 8).
+ * @param line - the line.
+ * @param shown - whether a minus is drawn for a line of its own.
+ * @param name - the minus's name.
+ * @returns the name, or undefined for no minus.
+ */
+function minusOf(line: LineSpec, shown: boolean, name: string): string | undefined {
+    return line.beside !== true && shown ? name : undefined;
+}
+
 /** What an unset number shows where graphty-element names no one value: it picks one for each element. */
 const AUTO = "Auto";
 
@@ -76,7 +105,7 @@ const AUTO = "Auto";
  * @param props.letter - its slot's letter (a pair's "X" or "W"), else its name's initial
  * @param props.slider - whether a percent draws its slider (false where several share a line, a list item's)
  * @param props.zeroAt - an angle's zero on its dial, when not at the top
- * @param props.plain - a list item's number beside its slider: no letter, one decimal, narrow
+ * @param props.plain - a list item's number beside its slider: no letter, one decimal
  * @param props.onMove - hears each value a slider drag passes over, and null when a drag ends writing nothing
  * @param props.onWrite - writes a number, or undefined to unset
  * @returns The field
@@ -155,7 +184,8 @@ export function NumberLine({
         return field;
     }
     return (
-        <Group gap={4} wrap="nowrap" className="ws-percent">
+        // Rule 3: the slider takes the first column and its number the second, 8 px apart.
+        <div className="ws-percent ws-two-col">
             <RangeSlider
                 label={name}
                 value={value}
@@ -163,8 +193,8 @@ export function NumberLine({
                 onMove={onMove}
                 onWrite={onWrite}
             />
-            <div style={{ flex: `0 0 ${plain ? "44px" : "64px"}`, minWidth: 0 }}>{field}</div>
-        </Group>
+            <div style={{ minWidth: 0 }}>{field}</div>
+        </div>
     );
 }
 
@@ -372,7 +402,6 @@ export function PresetLine({
  * @param props.options - its options
  * @param props.value - the option set, if any
  * @param props.onPick - writes an option
- * @param props.vertical - its segments stacked
  * @returns The control
  */
 export function SegmentsLine({
@@ -380,7 +409,6 @@ export function SegmentsLine({
     options,
     value,
     onPick,
-    vertical = false,
 }: Readonly<{
     label: string;
     options: readonly {
@@ -395,12 +423,11 @@ export function SegmentsLine({
     }[];
     value: string;
     onPick: (value: string) => void;
-    /** Its segments stacked, one under another (a Location's beside its grid). */
-    vertical?: boolean;
 }>): React.JSX.Element {
+    const tabs = useInTabStrip();
     const labels = segmentLabels(
         options.map((option) => ({ ...option, tip: option.dimmed ?? option.tip })),
-        useInTabStrip(),
+        tabs,
     );
     if (labels === undefined) {
         return (
@@ -431,11 +458,12 @@ export function SegmentsLine({
             </span>
         );
     return (
+        // Layout rules 3 and 4: one row of icon segments at the line's start, never stacked; a tab strip's words fill it.
         <SegmentedControl
             label={label}
-            fullWidth
+            fullWidth={tabs}
+            className={tabs ? undefined : "ws-seg-icons"}
             size="xs"
-            orientation={vertical ? "vertical" : undefined}
             value={value}
             onChange={onPick}
             data={options.map((option, at) => ({
@@ -459,6 +487,8 @@ interface ControlArgs {
     readonly fail: (error: unknown) => void;
     /** R6 sides: a pair drawn split into its two numbers. */
     readonly split: boolean;
+    /** Drawn in one column of a shared line (rule 8): a number without its slider, segments that may drop down. */
+    readonly half: boolean;
 }
 
 /**
@@ -585,7 +615,10 @@ function numberControl(args: ControlArgs): React.ReactNode {
             <NumberLine
                 descriptor={descriptor}
                 value={value ?? drawnValue(ctx, channel)}
+                letter={line.letter}
                 zeroAt={line.zeroAt}
+                // Rule 8: in one column a percent is its number alone; its slider needs the whole line.
+                slider={!args.half}
                 onWrite={(next) => {
                     write(channel, next);
                 }}
@@ -606,11 +639,14 @@ function numberControl(args: ControlArgs): React.ReactNode {
         writeIn(ctx, to, { value: next }, kept === undefined ? {} : { [other]: kept }).catch(fail);
     };
     return (
-        <Group grow gap={4} wrap="nowrap">
+        // Rule 3: one value in each column, 8 px apart.
+        <Group grow gap={8} wrap="nowrap">
             <NumberLine
                 descriptor={descriptor}
                 value={value ?? drawnValue(ctx, channel)}
                 letter={a === "" ? undefined : a}
+                // Each column holds its number alone; a slider needs the whole line.
+                slider={false}
                 onWrite={(next) => {
                     if (second === undefined) {
                         write(channel, next);
@@ -624,6 +660,7 @@ function numberControl(args: ControlArgs): React.ReactNode {
                     descriptor={second}
                     value={lineIn(ctx, second.channel)?.value ?? drawnValue(ctx, second.channel)}
                     letter={b === "" ? undefined : b}
+                    slider={false}
                     onWrite={(next) => {
                         both(second.channel, channel, next);
                     }}
@@ -992,8 +1029,8 @@ function GroupOpener({
             />
             {group === undefined ? null : (
                 <BesidePopover id={id} title={group.name} opened={open} onOpenChange={setOpen}>
-                    {group.lines.map((line) => (
-                        <RubricLine key={line.channel} ctx={ctx} line={line} />
+                    {pairedLines(group.lines, (line, half) => (
+                        <RubricLine key={lineKey(line)} ctx={ctx} line={line} half={half} />
                     ))}
                 </BesidePopover>
             )}
@@ -1160,8 +1197,9 @@ function slotOf(ctx: RowContext, line: LineSpec, row: RowSlots | undefined, chan
  * @returns the values.
  */
 function linkTargets(ctx: RowContext, line: LineSpec, channel: Channel): readonly VaryTarget[] {
-    // A Unit line picks which unit a number is in: no value of its own to bind.
-    if (line.unit !== undefined) {
+    // A Unit line picks which unit a number is in: no value of its own to bind. A `beside` line is part of the
+    // line before's setting (layout rule 8: linked and removed with it), so it has no link of its own either.
+    if (line.unit !== undefined || line.beside === true) {
         return [];
     }
     // A model's Fallback shape line is the Shape's link while a model draws, as the basic Shape row's is.
@@ -1243,6 +1281,8 @@ interface RubricLineProps {
     readonly row?: RowSlots;
     /** Always draws its name (a line under a row in the sidebar, design 2.5): an unnamed color is "Color". */
     readonly named?: boolean;
+    /** Drawn in one column of a line it shares with another (rule 8, `LinePair`). */
+    readonly half?: boolean;
 }
 
 /**
@@ -1273,9 +1313,16 @@ export function RubricLine(props: RubricLineProps): React.JSX.Element | null {
  * @param props.line - the line
  * @param props.row - drawn as a thing's row
  * @param props.named - always draws its name
+ * @param props.half - drawn in one column of a shared line
  * @returns The line, or nothing where the element offers none of its channels
  */
-function OneLine({ ctx, line, row, named: alwaysNamed = false }: RubricLineProps): React.JSX.Element | null {
+function OneLine({
+    ctx,
+    line,
+    row,
+    named: alwaysNamed = false,
+    half = false,
+}: RubricLineProps): React.JSX.Element | null {
     const { store } = useWorkspace();
     // R6 sides: split by its Separate sides line, or because the two sides already differ.
     // on reload: fresh: request: a one-time split request
@@ -1284,7 +1331,9 @@ function OneLine({ ctx, line, row, named: alwaysNamed = false }: RubricLineProps
     // A line standing for several units edits whichever the row sets.
     const channel = [line.channel, ...(line.units ?? [])].find((c) => setOn(ctx, c)) ?? line.channel;
     const own = lineIn(ctx, channel);
-    const set = setOn(ctx, channel) || (line.pair !== undefined && setOn(ctx, line.pair));
+    // Layout rule 8: a number's Unit on its own channel (the Size's space) is set and removed with the number.
+    const parts = PARTS_OF[channel] ?? [];
+    const set = lineSet(ctx, line, [channel, ...parts]);
     const descriptor = shownChannel(session, side, channel, set);
     // A Unit line needs every unit offered (Wrap around shape needs `node.texture`, the node-models experiment's).
     const units = (line.unit ?? []).every(([, c]) => shownChannel(session, side, c, setOn(ctx, c)) !== undefined);
@@ -1336,13 +1385,10 @@ function OneLine({ ctx, line, row, named: alwaysNamed = false }: RubricLineProps
         write,
         fail,
         split,
+        half,
     };
-    const control = withUnitBeside(
-        line.unit === undefined ? CONTROLS[rule](args) : unitControl(args),
-        args,
-        alwaysNamed,
-    );
-    const channels = [channel, ...(line.pair === undefined ? [] : [line.pair])];
+    const control = line.unit === undefined ? CONTROLS[rule](args) : unitControl(args);
+    const channels = [channel, ...(line.pair === undefined ? [] : [line.pair]), ...parts];
     // A pair's minus names both its channels, so it is told from its sub-group's ("Remove width and height").
     const removeWords =
         line.pair === undefined
@@ -1362,10 +1408,10 @@ function OneLine({ ctx, line, row, named: alwaysNamed = false }: RubricLineProps
             rule={frameRule(line, rule)}
             control={control}
             modifier={slotOf(ctx, line, row, channel)}
-            removeName={set || row !== undefined ? removeName : undefined}
+            removeName={minusOf(line, set || row !== undefined, removeName)}
             onRemove={onRemove}
             dimmed={dimmed}
-            wide={wideLine(line, descriptor, split)}
+            wide={!half && wideLine(line, descriptor, split)}
         />
     );
     return withSides(frame, line, channel, split, (on) => {
@@ -1375,29 +1421,6 @@ function OneLine({ ctx, line, row, named: alwaysNamed = false }: RubricLineProps
             write(line.pair, own?.value);
         }
     });
-}
-
-/**
- * A number's control with its unit's segments beside it (`unitBeside`), in a pop-over; under a row the number is
- * alone, as its Unit line is not drawn there either.
- * @param alone - the number's control.
- * @param args - the line.
- * @param underRow - drawn under a row.
- * @returns The control
- */
-function withUnitBeside(alone: React.ReactNode, args: ControlArgs, underRow: boolean): React.ReactNode {
-    const { line } = args;
-    if (line.unitBeside === undefined || underRow) {
-        return alone;
-    }
-    return (
-        <Group gap={8} wrap="nowrap">
-            <div style={{ flex: 1, minWidth: 0 }}>{alone}</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-                {unitControl({ ...args, line: { ...line, unit: line.unitBeside } })}
-            </div>
-        </Group>
-    );
 }
 
 /**
@@ -1433,9 +1456,10 @@ function withSides(
  * @param props.ctx - the row
  * @param props.line - the line
  * @param props.row - drawn as a thing's row
+ * @param props.half - drawn in one column of a shared line
  * @returns The line, or nothing where the element offers not all of its channels
  */
-function ChoiceLine({ ctx, line, row }: RubricLineProps): React.JSX.Element | null {
+function ChoiceLine({ ctx, line, row, half = false }: RubricLineProps): React.JSX.Element | null {
     const { store } = useWorkspace();
     const choices = line.choices ?? [];
     const channels = lineChannels(line);
@@ -1490,7 +1514,7 @@ function ChoiceLine({ ctx, line, row }: RubricLineProps): React.JSX.Element | nu
             set={set}
             rule={line.rule ?? (buttons ? "R8" : "R9")}
             control={control}
-            wide={buttons}
+            wide={buttons && !half}
             modifier={row?.slot ?? null}
             removeName={row?.removeLabel ?? (set ? `Remove ${name.toLowerCase()}` : undefined)}
             onRemove={
@@ -1638,4 +1662,17 @@ export function LineFrame({
             </FieldLine>
         </div>
     );
+}
+
+/**
+ * Rule 8: two lines sharing one line, each in one column of the control area (two 72 px columns in the sidebar, 88
+ * in a pop-over, 8 px apart), each with its own caption, the shared link and minus slots after them showing the
+ * active half's (style.css, `.ws-line-pair`). A side that draws nothing leaves the other the whole line.
+ * @param props - Component props
+ * @param props.children - the two lines
+ * @returns The shared line
+ */
+export function LinePair({ children }: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
+    const parts = React.Children.toArray(children);
+    return parts.length < 2 ? <>{parts}</> : <div className="ws-line-pair">{parts}</div>;
 }

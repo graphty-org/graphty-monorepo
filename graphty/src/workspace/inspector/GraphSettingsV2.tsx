@@ -6,7 +6,7 @@
  * Labels; and Shaders as today. Every line is a control, showing what the element does while the graph does not set it.
  */
 
-import { CompactColorInput, ControlGroup, ControlSection, LabelsProvider, Popout } from "@graphty/compact-mantine";
+import { CompactColorInput, ControlSection, LabelsProvider, PanelField, Popout } from "@graphty/compact-mantine";
 import { styleFamily } from "@graphty/graphty-element/catalog";
 import {
     DEFAULT_BACKGROUND_COLOR,
@@ -19,7 +19,7 @@ import {
     LIGHTING_VALUES,
 } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Checkbox, Stack } from "@mantine/core";
+import { Checkbox } from "@mantine/core";
 import React, { useEffect, useReducer, useRef, useState } from "react";
 
 import { APP_HIGHLIGHT_COLOR } from "../../constants/highlight";
@@ -30,7 +30,7 @@ import { PickerNamesOnly } from "../style/pickerNames";
 import { AddButton } from "../style/Section";
 import { WordNumber } from "../style/v2/dataLines";
 import { V2_LABELS } from "../style/v2/rubric";
-import { AngleLine, LineFrame, SegmentsLine } from "../style/v2/RubricLine";
+import { AngleLine, LineFrame, LinePair, SegmentsLine } from "../style/v2/RubricLine";
 import { RowSettings } from "../style/v2/ThingLine";
 import { colorPalettes, failureWords, scrubLetter } from "../style/words";
 import { BackgroundImage } from "./BackgroundImage";
@@ -193,23 +193,26 @@ function BackgroundRow({ session }: Readonly<{ session: GraphSession }>): React.
                             opened={settings}
                             onOpenChange={setSettings}
                         >
-                            <LineFrame
-                                line="switch:graph.background"
-                                name={null}
-                                set={false}
-                                rule="R8f"
-                                control={
-                                    <SegmentsLine
-                                        label="Switch to"
-                                        options={options}
-                                        value={member}
-                                        onPick={switchTo}
-                                    />
-                                }
-                                modifier={null}
-                                removeName={undefined}
-                                onRemove={() => undefined}
-                            />
+                            {/* Rule 5: the pop-over's lines take every Style pop-over's beat (style.css). */}
+                            <div data-thing-popover="">
+                                <LineFrame
+                                    line="switch:graph.background"
+                                    name={null}
+                                    set={false}
+                                    rule="R8f"
+                                    control={
+                                        <SegmentsLine
+                                            label="Switch to"
+                                            options={options}
+                                            value={member}
+                                            onPick={switchTo}
+                                        />
+                                    }
+                                    modifier={null}
+                                    removeName={undefined}
+                                    onRemove={() => undefined}
+                                />
+                            </div>
                         </RowSettings>
                     }
                     removeName={set ? "Remove background" : undefined}
@@ -349,73 +352,74 @@ export function GraphSettingsV2(): React.JSX.Element | null {
             <PickerNamesOnly.Provider value>
                 <div data-graph-settings-v2="">
                     <BackgroundRow session={session} />
-                    <ControlSection label="Canvas" collapsible={false} headingLevel={3}>
-                        <ControlGroup label="View">
-                            {!hidden.includes("lighting") &&
-                                line(
-                                    "lighting",
-                                    "Lighting",
-                                    "R8",
-                                    // Four choices: grouped buttons, not a drop-down (owner's input rules), each an icon
-                                    // named by its tooltip (owner, 2026-11-28: buttons use icons).
-                                    <SegmentsLine
-                                        label="Lighting"
-                                        options={LIGHTING_VALUES.map((value) => ({
-                                            value,
-                                            name: LIGHTING_WORDS[value],
-                                        }))}
-                                        value={lighting}
-                                        onPick={(picked) => {
-                                            const next = LIGHTING_VALUES.find((value) => value === picked);
-                                            if (next !== undefined) {
-                                                store.set({ lighting: next });
-                                            }
-                                        }}
-                                    />,
-                                    false,
-                                )}
-                            {/* Only the 2D view is turned: the 3D view hides Rotation, keeping its value (design
-                            "Input rules", 2026-11-27). */}
-                            {session.config.inEffect("viewRotation").inEffect &&
-                                line(
-                                    "viewRotation",
-                                    "Rotation",
-                                    "R18",
-                                    <AngleLine
-                                        label="Rotation"
-                                        value={viewRotation ?? 0}
-                                        onWrite={(value) => {
-                                            session.config.set({ viewRotation: value }).catch(fail("Rotation"));
-                                        }}
-                                    />,
-                                    viewRotation !== undefined,
-                                    () => {
-                                        session.config.set({ viewRotation: undefined }).catch(fail("Rotation"));
-                                    },
-                                )}
-                            {line(
-                                "highlightColor",
-                                "Highlight",
-                                "R1",
-                                <CompactColorInput
-                                    palettes={colorPalettes(session)}
-                                    label="Highlight color"
-                                    hideLabel
-                                    color={highlightSet ? highlightNow : undefined}
-                                    defaultColor={APP_HIGHLIGHT_COLOR}
-                                    showOpacity={false}
-                                    showReset={false}
-                                    onChangeEnd={(next) => {
-                                        writeHighlight(next ?? APP_HIGHLIGHT_COLOR);
+                    {/* Layout rule 6: one level of names -- Canvas's View, Framing and Marks are sections of their own. */}
+                    <ControlSection label="View" collapsible={false} headingLevel={3}>
+                        {!hidden.includes("lighting") &&
+                            line(
+                                "lighting",
+                                "Lighting",
+                                "R8",
+                                // Layout rule 4 (owner, 2026-12-03): a lighting has no common-knowledge icon, so its four
+                                // choices are a drop-down, not grouped buttons.
+                                <PanelField
+                                    label="Lighting"
+                                    kind="select"
+                                    width="fill"
+                                    value={lighting}
+                                    data={LIGHTING_VALUES.map((value) => ({ value, label: LIGHTING_WORDS[value] }))}
+                                    onChange={(picked) => {
+                                        const next = LIGHTING_VALUES.find((value) => value === picked);
+                                        if (next !== undefined) {
+                                            store.set({ lighting: next });
+                                        }
                                     }}
                                 />,
-                                highlightSet,
+                                false,
+                            )}
+                        {/* Only the 2D view is turned: the 3D view hides Rotation, keeping its value (design
+                        "Input rules", 2026-11-27). */}
+                        {session.config.inEffect("viewRotation").inEffect &&
+                            line(
+                                "viewRotation",
+                                "Rotation",
+                                "R18",
+                                <AngleLine
+                                    label="Rotation"
+                                    value={viewRotation ?? 0}
+                                    onWrite={(value) => {
+                                        session.config.set({ viewRotation: value }).catch(fail("Rotation"));
+                                    }}
+                                />,
+                                viewRotation !== undefined,
                                 () => {
-                                    writeHighlight(APP_HIGHLIGHT_COLOR);
+                                    session.config.set({ viewRotation: undefined }).catch(fail("Rotation"));
                                 },
                             )}
-                        </ControlGroup>
-                        <ControlGroup label="Framing">
+                        {line(
+                            "highlightColor",
+                            "Highlight",
+                            "R1",
+                            <CompactColorInput
+                                palettes={colorPalettes(session)}
+                                label="Highlight color"
+                                hideLabel
+                                color={highlightSet ? highlightNow : undefined}
+                                defaultColor={APP_HIGHLIGHT_COLOR}
+                                showOpacity={false}
+                                showReset={false}
+                                onChangeEnd={(next) => {
+                                    writeHighlight(next ?? APP_HIGHLIGHT_COLOR);
+                                }}
+                            />,
+                            highlightSet,
+                            () => {
+                                writeHighlight(APP_HIGHLIGHT_COLOR);
+                            },
+                        )}
+                    </ControlSection>
+                    <ControlSection label="Framing" collapsible={false} headingLevel={3}>
+                        {/* Rule 8: Extent | Padding share one line, each in one column. */}
+                        <LinePair>
                             {line(
                                 "framing.extent",
                                 "Extent",
@@ -456,67 +460,116 @@ export function GraphSettingsV2(): React.JSX.Element | null {
                                     setFraming({ padding: undefined });
                                 },
                             )}
-                        </ControlGroup>
-                        <ControlGroup label="Marks">
-                            {!hidden.includes("node.sizeSpace") &&
-                                line(
-                                    "node.sizeSpace",
-                                    null,
-                                    "R7",
-                                    <Checkbox
-                                        size="xs"
-                                        label="Same size at any depth"
-                                        checked={sameSizeChosen ?? sizeBound}
-                                        onChange={(event) => {
-                                            store.set({ sameSizeAtAnyDepth: event.currentTarget.checked });
+                        </LinePair>
+                    </ControlSection>
+                    <ControlSection label="Marks" collapsible={false} headingLevel={3}>
+                        {line(
+                            "minMarkSize",
+                            null,
+                            "R5",
+                            // Rule 6: set together, so one line as a pair, each column with its own caption.
+                            <div className="ws-caption-pair">
+                                {(["node", "edge"] as const).map((which) => (
+                                    <span key={`${which}-caption`} className="cm-legend-text">
+                                        {which === "node" ? "Smallest node" : "Smallest edge"}
+                                    </span>
+                                ))}
+                                {(["node", "edge"] as const).map((which) => (
+                                    <WordNumber
+                                        key={which}
+                                        label={which === "node" ? "Smallest node" : "Smallest edge"}
+                                        glyph={scrubLetter(which === "node" ? "Smallest node" : "Smallest edge")}
+                                        min={0}
+                                        value={minMarkSize?.[which]}
+                                        unset={0}
+                                        onWrite={(value) => {
+                                            setMinMark(which, value);
                                         }}
-                                    />,
-                                    false,
-                                )}
-                            {!hidden.includes("node.upright") &&
-                                line(
-                                    "node.upright",
-                                    null,
-                                    "R7",
-                                    <Checkbox
-                                        size="xs"
-                                        label="Keep pictures upright"
-                                        checked={keepUpright}
-                                        onChange={(event) => {
-                                            store.set({ keepUpright: event.currentTarget.checked });
-                                        }}
-                                    />,
-                                    false,
-                                )}
-                            {line(
-                                "minMarkSize",
-                                "Smallest",
-                                "R5",
-                                // One pair, node over edge (design 4.3): side by side, each field's letter slot left
-                                // too little room to type in the sidebar's width.
-                                <Stack gap={4}>
-                                    {(["node", "edge"] as const).map((which) => (
-                                        <WordNumber
-                                            key={which}
-                                            label={which === "node" ? "Smallest node" : "Smallest edge"}
-                                            glyph={scrubLetter(which === "node" ? "Smallest node" : "Smallest edge")}
-                                            min={0}
-                                            value={minMarkSize?.[which]}
-                                            unset={0}
-                                            onWrite={(value) => {
-                                                setMinMark(which, value);
-                                            }}
-                                        />
-                                    ))}
-                                </Stack>,
-                                minMarkSize !== undefined,
-                                () => {
-                                    session.config.set({ minMarkSize: undefined }).catch(fail("Smallest mark"));
-                                },
+                                    />
+                                ))}
+                            </div>,
+                            minMarkSize !== undefined,
+                            () => {
+                                session.config.set({ minMarkSize: undefined }).catch(fail("Smallest mark"));
+                            },
+                        )}
+                        {/* Rule 6: checkboxes together at the end of their section. */}
+                        {!hidden.includes("node.sizeSpace") &&
+                            line(
+                                "node.sizeSpace",
+                                null,
+                                "R7",
+                                <Checkbox
+                                    size="xs"
+                                    label="Same size at any depth"
+                                    checked={sameSizeChosen ?? sizeBound}
+                                    onChange={(event) => {
+                                        store.set({ sameSizeAtAnyDepth: event.currentTarget.checked });
+                                    }}
+                                />,
+                                false,
                             )}
-                        </ControlGroup>
+                        {!hidden.includes("node.upright") &&
+                            line(
+                                "node.upright",
+                                null,
+                                "R7",
+                                <Checkbox
+                                    size="xs"
+                                    label="Keep pictures upright"
+                                    checked={keepUpright}
+                                    onChange={(event) => {
+                                        store.set({ keepUpright: event.currentTarget.checked });
+                                    }}
+                                />,
+                                false,
+                            )}
                     </ControlSection>
                     <ControlSection label="Labels" collapsible={false} headingLevel={3}>
+                        {/* Rule 8: Text | Sample share one line; the checkboxes stay last. */}
+                        <LinePair>
+                            {line(
+                                "labels.labelText",
+                                "Text",
+                                "R8",
+                                <SegmentsLine
+                                    label="Label text"
+                                    options={LABEL_TEXT_OPTIONS}
+                                    value={labelText ?? DEFAULT_LABEL_TEXT}
+                                    onPick={(picked) => {
+                                        const next = LABEL_TEXT_VALUES.find((value) => value === picked);
+                                        if (next !== undefined) {
+                                            store.set({ labelText: next });
+                                        }
+                                    }}
+                                />,
+                                labelText !== null,
+                                () => {
+                                    store.set({ labelText: null });
+                                },
+                            )}
+                            {line(
+                                "labels.sampleCell",
+                                "Sample",
+                                "R5",
+                                <WordNumber
+                                    label="Label sample cell"
+                                    glyph={scrubLetter("Label sample cell")}
+                                    value={labelSampleCell ?? undefined}
+                                    // Unset, every label is built: no sampling.
+                                    unset="Off"
+                                    min={1}
+                                    onWrite={(value) => {
+                                        store.set({ labelSampleCell: value ?? null });
+                                    }}
+                                />,
+                                labelSampleCell !== null,
+                                () => {
+                                    store.set({ labelSampleCell: null });
+                                },
+                            )}
+                        </LinePair>
+                        {/* Rule 6: checkboxes together at the end of their section. */}
                         {line(
                             "labels.declutter",
                             null,
@@ -545,48 +598,8 @@ export function GraphSettingsV2(): React.JSX.Element | null {
                             />,
                             false,
                         )}
-                        {line(
-                            "labels.labelText",
-                            "Text",
-                            "R8",
-                            <SegmentsLine
-                                label="Label text"
-                                options={LABEL_TEXT_OPTIONS}
-                                value={labelText ?? DEFAULT_LABEL_TEXT}
-                                onPick={(picked) => {
-                                    const next = LABEL_TEXT_VALUES.find((value) => value === picked);
-                                    if (next !== undefined) {
-                                        store.set({ labelText: next });
-                                    }
-                                }}
-                            />,
-                            labelText !== null,
-                            () => {
-                                store.set({ labelText: null });
-                            },
-                        )}
-                        {line(
-                            "labels.sampleCell",
-                            "Sample",
-                            "R5",
-                            <WordNumber
-                                label="Label sample cell"
-                                glyph={scrubLetter("Label sample cell")}
-                                value={labelSampleCell ?? undefined}
-                                // Unset, every label is built: no sampling.
-                                unset="Off"
-                                min={1}
-                                onWrite={(value) => {
-                                    store.set({ labelSampleCell: value ?? null });
-                                }}
-                            />,
-                            labelSampleCell !== null,
-                            () => {
-                                store.set({ labelSampleCell: null });
-                            },
-                        )}
                     </ControlSection>
-                    <ShaderSection />
+                    <ShaderSection lines />
                 </div>
             </PickerNamesOnly.Provider>
         </LabelsProvider>

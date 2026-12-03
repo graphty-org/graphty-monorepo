@@ -11,21 +11,11 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import {
-    clickOption,
-    linkTo,
-    openGroup,
-    openProject,
-    openStyle,
-    picture,
-    pixelsApart,
-    sectionOf,
-    written,
-} from "./v2Harness";
+import { clickOption, openGroup, openProject, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
 /**
  * The project with gene facts on each node, named by its label.
@@ -126,7 +116,9 @@ describe("Style panel v2's record from data", () => {
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
         // Calculated is the entry's link, never a tab of its pop-over: its fixed choice makes it fixed Text.
-        await linkTo("logFC by data", "Fixed text");
+        // No "Fixed ..." row: the link's unlink icon makes it fixed (layout rule 9).
+        await userEvent.click(page.getByRole("button", { name: "logFC by data", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Unlink, back to fixed text", exact: true }));
         await waitFor(() => {
             const spec = written(session, layer, "node.recordData") as { entries: Record<string, unknown>[] };
             assert.strictEqual(spec.entries[0].text, "Text");

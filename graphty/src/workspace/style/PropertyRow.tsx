@@ -57,6 +57,7 @@ import {
     openListNext,
     useFocusOnRemoval,
 } from "./useFocusLine";
+import { LinkedControl } from "./v2/DataLink";
 import { ModelNameField, ValueField } from "./ValueField";
 import { ValuePicker } from "./ValuePicker";
 import {
@@ -1087,6 +1088,30 @@ export function StopVarying({
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     const stop = `Stop varying ${name.toLowerCase()} by data`;
+    if (stylePanelV2On(ctx.session)) {
+        // Layout rules 9 and 12: a calculated line's slot is its link, in the brand ink and shown at rest. It opens
+        // the line's link dialog (the pill's), whose unlink icon returns the value to fixed.
+        const linkName = `${name} by data`;
+        return (
+            <Tooltip label={linkName}>
+                <ActionIcon
+                    variant="subtle"
+                    size="sm"
+                    aria-label={linkName}
+                    // It opens the pill's dialog by pressing the pill, which states the dialog's ARIA itself.
+                    data-linked=""
+                    onClick={(event) => {
+                        event.currentTarget
+                            .closest(".ws-row")
+                            ?.querySelector<HTMLElement>(".ws-varied button")
+                            ?.click();
+                    }}
+                >
+                    <GLYPHS.link size={14} aria-hidden />
+                </ActionIcon>
+            </Tooltip>
+        );
+    }
     return (
         <Tooltip label={stop}>
             <ActionIcon
@@ -1600,7 +1625,20 @@ export function Field({
                     title={thing?.hint}
                     data-notes={notes.length === 0 ? undefined : notes.join(" ")}
                 >
-                    <FieldHint.Provider value={thing?.hint}>{control}</FieldHint.Provider>
+                    {/* Layout rules 9 and 12: a thing row's slot holds its "...", so once its value is calculated
+                        the brand-ink link sits right after its control, shown at rest. */}
+                    {v2 &&
+                    thing?.slot !== undefined &&
+                    own?.binding !== undefined &&
+                    shownVary !== null &&
+                    shownVary !== undefined ? (
+                        <LinkedControl
+                            control={<FieldHint.Provider value={thing.hint}>{control}</FieldHint.Provider>}
+                            link={shownVary}
+                        />
+                    ) : (
+                        <FieldHint.Provider value={thing?.hint}>{control}</FieldHint.Provider>
+                    )}
                 </div>
                 {/* `[link or ...] [-]`: right after the control, the minus right-most (design "Input rules"). */}
                 <span className="ws-slot ws-vary">{thing?.slot ?? shownVary}</span>
@@ -1710,21 +1748,63 @@ export function VarySlot({
                     onOpenChange={setOpen}
                     which={
                         which === undefined || which.length < 2 ? undefined : (
-                            <SegmentedControl
-                                label="Which value"
-                                fullWidth
-                                size="xs"
-                                value={String(picked)}
-                                onChange={(next) => {
-                                    setPicked(Number(next));
-                                }}
-                                data={which.map((each, at) => ({ value: String(at), label: tippedWord(each.name) }))}
+                            <WhichValue
+                                v2={stylePanelV2On(ctx.session)}
+                                which={which}
+                                picked={picked}
+                                onPick={setPicked}
                             />
                         )
                     }
                 />
             )}
         </span>
+    );
+}
+
+/**
+ * A two-value line's link list's choice of which value it binds: a drop-down in Style panel v2 (layout rule 10: words
+ * are never buttons), else segments.
+ * @param props - Component props
+ * @param props.v2 - drawn in Style panel v2
+ * @param props.which - the values
+ * @param props.picked - the value chosen
+ * @param props.onPick - chooses one
+ * @returns The choice
+ */
+function WhichValue({
+    v2,
+    which,
+    picked,
+    onPick: setPicked,
+}: Readonly<{
+    v2: boolean;
+    which: readonly VaryTarget[];
+    picked: number;
+    onPick: (at: number) => void;
+}>): React.JSX.Element {
+    return v2 ? (
+        <PanelField
+            label="Which value"
+            kind="select"
+            width="fill"
+            value={String(picked)}
+            onChange={(next) => {
+                setPicked(Number(next));
+            }}
+            data={which.map((each, at) => ({ value: String(at), label: each.name }))}
+        />
+    ) : (
+        <SegmentedControl
+            label="Which value"
+            fullWidth
+            size="xs"
+            value={String(picked)}
+            onChange={(next) => {
+                setPicked(Number(next));
+            }}
+            data={which.map((each, at) => ({ value: String(at), label: tippedWord(each.name) }))}
+        />
     );
 }
 
@@ -1792,7 +1872,9 @@ function VaryButton({
                 title={label}
                 target={ctx.side}
                 channel={channel}
-                fixedLabel={FIXED_LABELS[channel]}
+                // Layout rule 9 (owner, 2026-12-03): in Style panel v2 a value is fixed until linked, so the link's
+                // list has no "Fixed ..." row.
+                fixedLabel={stylePanelV2On(ctx.session) ? undefined : FIXED_LABELS[channel]}
                 byLayer={
                     onLayer === undefined || layers < 2
                         ? undefined
@@ -1836,6 +1918,7 @@ function VaryButton({
  * @param props.label - one name for the button, its tooltip and its pop-out
  * @param props.open - whether the pop-out is open
  * @param props.onOpenChange - opens or closes it
+ * @param props.linked - whether the value is calculated now
  * @param props.children - the pop-out's contents
  * @returns The link
  */
@@ -1843,11 +1926,14 @@ export function LinkPopout({
     label,
     open,
     onOpenChange,
+    linked = false,
     children,
 }: Readonly<{
     label: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /** Whether the value is calculated now: its link is drawn in the brand ink, shown at rest (layout rules 1, 9). */
+    linked?: boolean;
     children: React.ReactNode;
 }>): React.JSX.Element {
     return (
@@ -1862,6 +1948,8 @@ export function LinkPopout({
                         aria-label={label}
                         aria-haspopup="dialog"
                         aria-expanded={open}
+                        // Layout rules 9 and 12: a calculated value's link is drawn in the brand ink, shown at rest.
+                        data-linked={linked ? "" : undefined}
                     />
                 </Tooltip>
             </Popout.Trigger>
@@ -2026,7 +2114,27 @@ export function BoundValue({
                 anchorY={pill}
                 header={{ variant: "title", title: bindingTitle(channel, sourceWords) }}
                 closeLabel={`Close ${bindingTitle(channel, sourceWords)}`}
-                actions={v2 ? [changeSource.action] : undefined}
+                actions={
+                    v2
+                        ? [
+                              changeSource.action,
+                              // Layout rule 9 (owner, 2026-12-03): the link dialog's unlink icon returns the value to
+                              // its fixed value.
+                              {
+                                  id: "unlink",
+                                  label: `Stop varying ${fieldName(channel).toLowerCase()} by data`,
+                                  icon: <GLYPHS.unlink size={14} aria-hidden />,
+                                  onClick: () => {
+                                      setOpen(false);
+                                      write({
+                                          value:
+                                              binding.otherwise ?? startingValue(descriptor, session, layer.selector),
+                                      });
+                                  },
+                              },
+                          ]
+                        : undefined
+                }
             >
                 <Popout.Content>
                     {v2 ? changeSource.picker : null}

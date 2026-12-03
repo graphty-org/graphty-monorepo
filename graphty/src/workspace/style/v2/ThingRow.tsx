@@ -39,6 +39,7 @@ import { unsetIn } from "./lineWrites";
 import { firstItemWords, ITEM_LISTS, type ItemList, listOf, type ListSpec } from "./lists";
 import { listChanged } from "./listState";
 import { EntryLookMenu, KindMenu, MemberMenu } from "./MemberMenu";
+import { lineKey, pairedLines } from "./pairs";
 import { popoverRepeats } from "./popoverLines";
 import { takeReopening } from "./reopening";
 import { rowNames } from "./rowNames";
@@ -831,25 +832,86 @@ export function ThingRow({
                       setOpen(true);
                   },
               };
+    const mainProps: MainLineProps = {
+        ctx,
+        thing: { ...thing, name },
+        hint: kind?.hint,
+        main,
+        row: rubric?.row,
+        replacing: replacing?.shader,
+        pending,
+        onCancel,
+        slots,
+    };
     return (
-        <div ref={box} data-thing={thing.id}>
-            {picker ?? (
-                <MainLine
-                    ctx={ctx}
-                    thing={{ ...thing, name }}
-                    hint={kind?.hint}
-                    main={main}
-                    row={rubric?.row}
-                    replacing={replacing?.shader}
-                    pending={pending}
-                    onCancel={onCancel}
-                    slots={slots}
-                />
+        <RowLines
+            ctx={ctx}
+            id={thing.id}
+            mainProps={mainProps}
+            picker={picker}
+            setLines={setLines}
+            order={orderOf(rubric)}
+            others={others}
+            box={box}
+        />
+    );
+}
+
+/**
+ * A rubric's lines in the pop-over's order: its common lines, its main lines, then its groups' lines.
+ * @param rubric - the thing's rubric, if any.
+ * @returns the lines.
+ */
+function orderOf(rubric: ThingRubric | undefined): readonly LineSpec[] {
+    return rubric === undefined
+        ? []
+        : [...(rubric.common ?? []), ...rubric.main, ...(rubric.groups ?? []).flatMap((group) => group.lines)];
+}
+
+/**
+ * A thing row's lines: its main line (or an Image's picker), its set lines and other fields.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.id - the thing's id
+ * @param props.mainProps - its main line's
+ * @param props.picker - an Image's picker, open in place of its main line
+ * @param props.setLines - the rubric lines the layer sets
+ * @param props.order - every rubric line in the pop-over's order, which says which set lines share a line (rule 8)
+ * @param props.others - set values its rubric has no line for
+ * @param props.box - the row's box
+ * @returns The lines
+ */
+function RowLines({
+    ctx,
+    id,
+    mainProps,
+    picker,
+    setLines,
+    order,
+    others,
+    box,
+}: Readonly<{
+    ctx: RowContext;
+    id: string;
+    mainProps: MainLineProps;
+    picker: React.ReactNode;
+    setLines: readonly LineSpec[];
+    order: readonly LineSpec[];
+    others: readonly ChannelDescriptor[];
+    box: React.RefObject<HTMLDivElement | null>;
+}>): React.JSX.Element {
+    // Every line of the thing the layer sets, in the pop-over's order, named, each with its minus (design 2.5); a
+    // number's Unit the rubric marks `beside` shares its line (rule 8).
+    return (
+        <div ref={box} data-thing={id}>
+            {picker ?? <MainLine {...mainProps} />}
+            {pairedLines(
+                order,
+                (line, side) => (
+                    <RubricLine key={lineKey(line)} ctx={ctx} line={line} named half={side} />
+                ),
+                (line) => setLines.includes(line),
             )}
-            {/* Every line of the thing the layer sets, in the pop-over's order, named, each with its minus (design 2.5). */}
-            {setLines.map((line) => (
-                <RubricLine key={line.channel} ctx={ctx} line={line} named />
-            ))}
             {others.map((descriptor) => (
                 <Field key={descriptor.channel} ctx={ctx} descriptor={descriptor} />
             ))}

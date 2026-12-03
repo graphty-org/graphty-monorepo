@@ -10,7 +10,7 @@ import React from "react";
 
 import { TabStrip } from "../IconButtons";
 import { pruned } from "./dataEntries";
-import { CommitText, PopLine, Segments } from "./dataLines";
+import { CommitText, PopLine, PopPair, Segments } from "./dataLines";
 
 /** A format's parts the lines change, each optional so a line can take one off. */
 type Format = { -readonly [K in keyof DataFormat]: DataFormat[K] };
@@ -97,30 +97,34 @@ function MissingLine({
     const { missing } = entry;
     const missingNow = typeof missing === "object" ? "text" : (missing ?? MISSING_DEFAULT[channel]);
     return (
-        <PopLine line="format.missing" name="If missing" wide={missingNow === "text"}>
-            <Segments
-                label="If missing"
-                value={missingNow}
-                options={MISSING[channel]}
-                onPick={(next) => {
-                    if (next === "text") {
-                        put({ ...entry, missing: { text: "-" } });
-                        return;
-                    }
-                    put({ ...entry, missing: next === MISSING_DEFAULT[channel] ? undefined : (next as "skip") });
-                }}
-            />
-            {typeof missing === "object" ? (
-                <CommitText
-                    label="Missing text"
-                    value={missing.text}
-                    unset="-"
-                    onCommit={(words) => {
-                        put({ ...entry, missing: { text: words === "" ? "-" : words } });
+        <>
+            <PopLine line="format.missing" name="If missing">
+                <Segments
+                    label="If missing"
+                    value={missingNow}
+                    options={MISSING[channel]}
+                    onPick={(next) => {
+                        if (next === "text") {
+                            put({ ...entry, missing: { text: "-" } });
+                            return;
+                        }
+                        put({ ...entry, missing: next === MISSING_DEFAULT[channel] ? undefined : (next as "skip") });
                     }}
                 />
+            </PopLine>
+            {typeof missing === "object" ? (
+                <PopLine line="format.missingText" name="Missing text">
+                    <CommitText
+                        label="Missing text"
+                        value={missing.text}
+                        unset="-"
+                        onCommit={(words) => {
+                            put({ ...entry, missing: { text: words === "" ? "-" : words } });
+                        }}
+                    />
+                </PopLine>
             ) : null}
-        </PopLine>
+        </>
     );
 }
 
@@ -199,7 +203,7 @@ export function FormatLines({
                 </TabStrip>
             ) : null}
             {numeric && (tab === "number" || tab === "percent") ? (
-                <>
+                <PopPair>
                     <PopLine line="format.digits" name="Decimals">
                         {decimals}
                     </PopLine>
@@ -219,22 +223,26 @@ export function FormatLines({
                             }}
                         />
                     </PopLine>
-                </>
+                </PopPair>
             ) : null}
             {numeric && tab === "money" ? (
-                <PopLine line="format.digits" name="Currency / Decimals" wide>
-                    <PanelField
-                        width="fill"
-                        label="Currency"
-                        kind="select"
-                        value={format?.currency ?? "USD"}
-                        data={currencies(format?.currency)}
-                        onChange={(next) => {
-                            setFormat({ currency: String(next) });
-                        }}
-                    />
-                    {decimals}
-                </PopLine>
+                <PopPair>
+                    <PopLine line="format.currency" name="Currency">
+                        <PanelField
+                            width="fill"
+                            label="Currency"
+                            kind="select"
+                            value={format?.currency ?? "USD"}
+                            data={currencies(format?.currency)}
+                            onChange={(next) => {
+                                setFormat({ currency: String(next) });
+                            }}
+                        />
+                    </PopLine>
+                    <PopLine line="format.digits" name="Decimals">
+                        {decimals}
+                    </PopLine>
+                </PopPair>
             ) : null}
             {numeric && tab === "date" ? (
                 <PopLine line="format.digits" name="Show">
@@ -287,24 +295,28 @@ export function FormatLines({
                     />
                 </PopLine>
             ) : null}
-            <PopLine line="format.around" name="Before / After" wide>
-                <CommitText
-                    label="Before"
-                    value={format?.prefix}
-                    unset="None"
-                    onCommit={(words) => {
-                        setFormat({ prefix: words === "" ? undefined : words });
-                    }}
-                />
-                <CommitText
-                    label="After"
-                    value={format?.suffix}
-                    unset="None"
-                    onCommit={(words) => {
-                        setFormat({ suffix: words === "" ? undefined : words });
-                    }}
-                />
-            </PopLine>
+            <PopPair>
+                <PopLine line="format.before" name="Before">
+                    <CommitText
+                        label="Before"
+                        value={format?.prefix}
+                        unset="None"
+                        onCommit={(words) => {
+                            setFormat({ prefix: words === "" ? undefined : words });
+                        }}
+                    />
+                </PopLine>
+                <PopLine line="format.after" name="After">
+                    <CommitText
+                        label="After"
+                        value={format?.suffix}
+                        unset="None"
+                        onCommit={(words) => {
+                            setFormat({ suffix: words === "" ? undefined : words });
+                        }}
+                    />
+                </PopLine>
+            </PopPair>
             <MissingLine channel={channel} entry={entry} put={put} />
         </>
     );

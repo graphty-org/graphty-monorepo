@@ -332,7 +332,7 @@ describe("Style panel v2's Text section", () => {
         assert.strictEqual(look.closest(".ws-member")?.querySelector(".cm-legend-text")?.textContent, "Preset");
     });
 
-    it("a Label with no source yet reads No words, never an empty source (owner's input rules)", async () => {
+    it("a Label with no words yet shows its words' field holding None, never an empty one (owner's input rules)", async () => {
         const { session, id } = await openProject();
         await session.styles.update(id, { set: { ...session.styles.get(id)?.set, "node.labelStyle": { size: 2 } } });
         await session.styles.settled();
@@ -342,7 +342,9 @@ describe("Style panel v2's Text section", () => {
             assert.isNotNull(found);
             return found;
         });
-        assert.isNotNull(within(row).queryByRole("button", { name: "Node label source, No words" }));
+        // Fixed by default (layout rule 9), its words' field holds the words drawn there, or "None".
+        const words = within(row).getByRole<HTMLInputElement>("textbox", { name: "Node label text" });
+        assert.notEqual(words.value, "", "never an empty source");
     });
 
     it("a label's Margin leaves the Box size group while its box padding is set, the padding standing in for it", async () => {

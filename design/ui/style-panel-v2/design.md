@@ -332,15 +332,15 @@ The owner asked (2026-11-14): are Pie and Chart shapes, are some styles 2D only,
 Opened from the tree footer button "Graph settings"; v2 switches in both `case "graph"` branches of
 `inspector/Inspector.tsx` (`headerOf` and `bodyOf`). Every change below is in v2's branch only.
 
-| Thing (the style model's Graph things) | Home and change                                                                                                                                                                                                                                                                                             | Writes                                                                   |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Background                             | One row, family Color / Sky (5); Sky opens compact-mantine's `ImagePicker`. No `drawnIn` caption or sentence. Keep on import (R7)                                                                                                                                                                           | today's keys                                                             |
-| View (Canvas section)                  | `ControlGroup`s: **View** lighting, rotation (R5, degrees; 2D, hidden in 3D), highlight color (R1). **Framing** extent (R8 Drawn / Centers, unnamed line), padding (R5). **Marks** same size at any depth (R7), smallest mark node \| edge                                                                  | `styles.setHighlightColor`, `viewRotation`, `framing.*`, `minMarkSize.*` |
-| Labels                                 | Hide overlaps (R7, off by default), Avoid nodes and edges (R7, off by default): the reader's label preferences, so labels draw statically at their set place unless the reader turns these on (E270); sample cell (R5); label text (R9 Canvas / Atlas, never "Glyphs", which reads as the Glyph kind, E275) | app preferences; `behavior.labels.*`                                     |
-| Shader gallery                         | as today                                                                                                                                                                                                                                                                                                    | -                                                                        |
-| Annotations (new)                      | "+" adds one (many). Row: kind (R9); popover lines by kind: text R14, font R13, fill and border R1, arrow ends R10, picture R16, position X \| Y                                                                                                                                                            | `session.annotations`                                                    |
-| Map                                    | the Layout panel's map fields, unchanged                                                                                                                                                                                                                                                                    | -                                                                        |
-| Layout motion                          | the Layout panel's `TransitionRow`, unchanged                                                                                                                                                                                                                                                               | -                                                                        |
+| Thing (the style model's Graph things) | Home and change                                                                                                                                                                                                                                                                                                                                          | Writes                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Background                             | One row, family Color / Sky (5); Sky opens compact-mantine's `ImagePicker`. No `drawnIn` caption or sentence. Keep on import (R7)                                                                                                                                                                                                                        | today's keys                                                             |
+| View, Framing, Marks                   | Three sections of their own, one level of names (layout rule 6): **View** lighting (a drop-down, layout rule 4), rotation (R5, degrees; 2D, hidden in 3D), highlight color (R1). **Framing** extent \| padding on one line. **Marks** smallest node \| smallest edge as a pair, then the checkboxes last (same size at any depth, keep pictures upright) | `styles.setHighlightColor`, `viewRotation`, `framing.*`, `minMarkSize.*` |
+| Labels                                 | Hide overlaps (R7, off by default), Avoid nodes and edges (R7, off by default): the reader's label preferences, so labels draw statically at their set place unless the reader turns these on (E270); sample cell (R5); label text (R9 Canvas / Atlas, never "Glyphs", which reads as the Glyph kind, E275)                                              | app preferences; `behavior.labels.*`                                     |
+| Shader gallery                         | as today                                                                                                                                                                                                                                                                                                                                                 | -                                                                        |
+| Annotations (new)                      | "+" adds one (many). Row: kind (R9); popover lines by kind: text R14, font R13, fill and border R1, arrow ends R10, picture R16, position X \| Y                                                                                                                                                                                                         | `session.annotations`                                                    |
+| Map                                    | the Layout panel's map fields, unchanged                                                                                                                                                                                                                                                                                                                 | -                                                                        |
+| Layout motion                          | the Layout panel's `TransitionRow`, unchanged                                                                                                                                                                                                                                                                                                            | -                                                                        |
 
 View mode stays in the toolbar.
 
@@ -583,7 +583,7 @@ Added 2026-11-28:
   is its option's own glyph (`OPTION_NAMES`, `LABEL_OPTION_NAMES`), else its word's (`WORD_GLYPHS` in
   `graphty/src/workspace/style/segmentGlyphs.ts`: one icon per word, the same on every line); an action button is
   `IconButton` (`IconButtons.tsx`). So the Stripes' Direction (Rows / Columns) and its Band frame (Whole / Rim) are
-  icons, and so is every other grouped-buttons line (Lighting, a size's Mode, a model's Tint, a line's Style and
+  icons, and so is every other grouped-buttons line (a size's Mode, a model's Tint, a line's Style and
   the rest). Still words: a pop-over's tab strip, which keeps the tab rule (all icons when each tab has its own
   glyph, else all words), a dialog's commit buttons (Done, OK, Cancel), and the entries of a drop-down or a menu,
   which are not buttons. A line whose options are not all icons (a shader's own choices, which only the shader names)
@@ -602,24 +602,14 @@ Added 2026-11-28:
   Opacity line, each with its own link and a "-" unsetting that value alone; the chip's picker carries no opacity.
   The input rules test types the first number of every unset two-number line and reports a line that wrote only one
   value ("Two settings inherited apart on one line"), and reports a color beside an opacity box or a number of its own.
-- **Buttons beside inputs (Figma research, 2026-11-28).** Figma (UI3) shows a field's buttons on hover only, never
-  for a selected row or a focused field: an apply-variable icon inside a number field's right edge (corner radius,
-  padding, gap, stroke weight; W, H and gap reach it through the field's chevron menu), and a bound field's or
-  style's detach icon at its right edge. It puts none over a color's hex field (a fill's variable comes from the
-  section's apply-styles button or the swatch), and its eye and "-" sit beside the field. A focused field is a text
-  editor ("=" or Shift-click applies a variable, Backspace detaches a number's). The panel follows Figma (owner,
-  2026-11-28: "when figma does on-hover for drop-downs or text-entry fields, it shows the buttons over the
-  drop-down"): a line whose control is one drop-down or one text or number field draws its link or settings button
-  over the field's right edge, on the same line; the field runs 24px under it, so its text keeps its width and the
-  button covers no value, and a drop-down's chevron gives way to the button while it shows. Every other line (a
-  color's hex, a slider and its number, two fields on a line) keeps the button in its own slot right after the
-  control, as the owner's rule of 2026-11-23 says, and so does a screen without hover, where the buttons always
-  show. A selected row shows no buttons it would not show at rest. They show on hover, and also
-  while focus is within the line, while their pop-out is open, on (hover: none) screens, and at rest when the line
-  is calculated, since Figma has no route for touch. A long value or field name ends in an ellipsis before the
-  link; the link is never pushed out of view (a reported Figma bug). Sources: help.figma.com/hc/en-us/articles/
-  15343107263511, 360040316193 and 360041003694; forum.figma.com threads 55868, 58022, 36658 and 86564;
-  figma.com/blog/our-approach-to-designing-ui3.
+- **Buttons beside inputs (Figma research, 2026-11-28; layout rule 12, owner 2026-12-03).** Figma (UI3) shows a
+  field's buttons on hover only, over the field's right edge. The panel keeps the owner's rule of 2026-11-23 instead:
+  every line's link or settings button sits in its own 24px slot right after the control, on the same line, never
+  over the input, so no value is covered and the input never changes width (layout rule 12). They show on hover, while
+  focus is within the line, while their pop-out is open, on (hover: none) screens, and at rest when the line is
+  calculated. A long value or field name ends in an ellipsis before the link; the link is never pushed out of view.
+  Sources: help.figma.com/hc/en-us/articles/15343107263511, 360040316193 and 360041003694; forum.figma.com threads
+  55868, 58022, 36658 and 86564; figma.com/blog/our-approach-to-designing-ui3.
 
 - **Settings of one view.** A setting graphty-element draws only in the other view (its `drawnWhen` names a view, a
   value's `valueViews`, a label field's `drawnWhen`, a shader's `views`, a graph setting `config.inEffect` answers
@@ -696,9 +686,10 @@ Added 2026-11-28:
   the layer: it filters a list, so it starts empty with its placeholder (team decision, 2026-11-25).
 - **Slot order.** Every line reads `[control] [link or ...] [-]`, its name above it: the link or settings button right after
   its control on the same line, the minus the right-most icon. A list's "+" sits before the minus.
-- **Hover.** The link and settings buttons are hidden until the line is hovered, and also shown while focus is
-  within the line, while their own pop-out is open, and always on devices without hover (`(hover: none)`: the
-  owner uses an iPad). Hidden keeps their 24 px slot, so the control never changes width.
+- **Hover (layout rule 1).** A line's link, settings button ("...") and minus are hidden until the line is hovered,
+  and also shown while focus is within the line, while their own pop-out is open, and always on devices without
+  hover (`(hover: none)`: the owner uses an iPad). A calculated line's link stays shown at rest. Hidden keeps their
+  24 px slot, so the control never changes width.
 - **Link operation.** Linking a value to a number input includes what to do with the number: a grouped-button
   line Set / Add / Subtract / Multiply / Divide (icons with tooltips allowed), default Set. Add to Divide combine
   the mapped data value with the value the input would have without the link. This is graphty-element's binding
@@ -770,7 +761,8 @@ Added 2026-11-28:
   260 px of words on a 200 px line, and no common-knowledge icon for a card, a pill or a callout); an arrow's **End** (Target, Source, Middle to
   target, Middle to source: "Middle to target" alone fills the line, and no common-knowledge icon for a middle
   end); an edge's **Force curves** (Barnes-Hut, ForceAtlas2: the names of two methods, about 180 px on a 176 px
-  row, with no icon). A font is the font picker, not a drop-down.
+  row, with no icon). A font is the font picker, not a drop-down. Graph settings' Lighting, Quality and Motion are
+  drop-downs too (layout rule 4, owner 2026-12-03: options with no common-knowledge icon, Lighting named).
 - **Lists in pop-overs (2026-11-24).** A list of copies (a pie's slices, stripes, strands, a chart's values, a
   record's fields, a polygon's points) never sits in a pop-over's own rows, where each item would be a row and a
   pie of 7 slices 9 rows. The pop-over holds one line for the list, named with the list ("Slices"), whose control
@@ -813,6 +805,26 @@ Added 2026-11-28:
   for it ("Off" for Fit to label, "Both" for an arrow's side), shown while unset; picking it unsets. A drop-down
   of a field with no default starts with "None". A new list item starts with words ("Field 1", "Cell"). Unit
   lines show their first unit (Graph) while unset.
+
+### Layout rules (owner, 2026-12-03)
+
+The owner adopted these twelve layout rules on 2026-12-03. Every Style panel v2 surface follows them: the panel, its
+pop-overs, the link dialog and Graph settings. Where one differs from a decision above, the rule wins and the decision
+is changed. `graphty/src/workspace/style/__tests__/StylePanelV2LayoutRules.real-element.test.tsx` checks each one with
+a measured, real-input test that sweeps every surface.
+
+1. **Quiet at rest.** A line's "...", unlinked link and "-" appear only on hover, while focus is within the line, while its pop-over is open, or on a touch screen; hidden, they keep their 24 px slot. A calculated line's link stays shown at rest (rule 9).
+2. **The row being edited looks selected** while its pop-over is open.
+3. **Two-column grid.** The 152 px control area is two 72 px columns with an 8 px gap; pairs that rule 8 allows, slider-and-number and icon groups use the columns.
+4. **Button groups are one row.** Each option is an icon (rule 10). A choice whose options do not all have a common-knowledge icon, or do not fit their share, is a drop-down (Lighting).
+5. **One spacing beat.** 8 px between stacked controls; lines are 32 px, 48 with a caption; 12 px under a section's last line.
+6. **Property sections in Graph settings.** One level of names (no heading over captions), checkboxes last, N and E as a pair.
+7. **Captions name things.** Applied only where a pair is named; the letters inside number fields are left as they are, since changing them is still an open question for the owner.
+8. **One inheritance per line.** A setting a layer sets, links and removes on its own has its own line, with its own link and its own "-". Two controls share a line only when they are parts of one setting that is set, linked and removed as a whole. This differs from Figma on purpose: Figma keeps a fill's color and opacity on one row with one "-". So a color and its opacity are two lines: the color with its opacity box off (CompactColorInput showOpacity={false}), then Opacity as a slider with its number; a label's Background gets its Opacity line back. Kept on one line: X | Y of a point; a number and its Unit (Size, Padding), since the unit picks which value the number writes; a pie's Whole | Max; the pairs inside one data entry, Calculate, Format or link dialog (Hops | Direction, Only where and its value, Measure | Of, Order | Keep, Decimals | Notation, Currency | Decimals, Before | After, Operation | Scale, More values than colors | No value), each set and removed as one whole; a list item's color, share and opacity, parts of its list; and the Graph settings pairs (Extent | Padding, Smallest node | Smallest edge, Text | Sample, Quality | Motion), which no layer sets and which carry no link or "-". Split: Shape | Size, W | H, Width | Pattern, a label's Size | Weight, Unit | Run align, Opacity | Line height, Box | Align, Shift of | Gap of, Min size | Min node, a letter outline's Width | Opacity, a box stroke's Width | Style, a model's Up | Turn and Light | Wireframe.
+9. **Calculated is the link icon.** A value is fixed by default, and its line shows the fixed value. Making it calculated (from a data field or a Graph value) is always the link icon right after its control, never an option, tab, grouped button or menu item. So the Stripes, Pie, Chart and Record rows lose "Fixed" and "Calculate..." from their picker and get a link; an entry loses its Field / Graph / Value tabs, its line holding the value with a link that picks a field or Graph value; a label's source list loses "Fixed text" and "Formatted string", which moves into its link; and no link list has a "Fixed ..." row ("Fixed size", "Fixed text"). A calculated line draws its link in the brand ink, shown at rest; the link dialog's unlink icon returns it to its fixed value, and "-" removes the setting.
+10. **Buttons are icons.** Every button in the panel, its pop-overs and the link dialog is an icon button (compact-mantine ActionIcon, or an icon segment at least 28 px wide) with a hover tooltip and an aria-label naming it; no button shows words, and no glyph has a word beside it. Options without a common-knowledge icon are a drop-down instead (rule 4). So the stripes' Direction "Rows" / "Columns" become two icon segments, and the word-only grouped buttons (Image clip, Image auto size, Size space, Size mode, Model fit, Model tint, Mode) become icons or drop-downs. Exceptions, still words: a dialog's commit buttons (Done, OK, Cancel), entries in a drop-down or a menu (not buttons), and tab strips, which keep the owner's tab rule (all icons, else all words) until he says otherwise.
+11. **Colors are shown as colors.** Wherever a color is listed or summarized (a list's legend and items, a row's summary of its entries, a chip, a menu entry), it is drawn as a swatch of that color, never as its hex code. A hex code appears only in a color picker's own entry field. The stripes legend and its row show swatches.
+12. **Buttons beside inputs, shown on hover.** Figma (UI3) shows per-field buttons on hover only, never for a selected row or a focused field: an apply-variable icon inside a number field's right edge (corner radius, padding, gap, stroke weight; W, H and gap reach it through the field's chevron menu), a bound field's or style's detach icon at its right edge. It puts none over a color's hex field (a fill's variable comes from the section's apply-styles button or the swatch), and its eye and "-" sit beside the field. A focused field is a text editor ("=" or Shift-click applies a variable, Backspace detaches a number's). Graphty keeps its link in its own slot after the control, never over the input (owner: after the control, on the same line), so no value is covered and the input never changes width. It shows on hover, and also while focus is within the line, while its pop-out is open, on (hover: none) screens, and at rest when calculated, since Figma has no route for touch and reverted hover-only disclosure of information people need. A long value or field name truncates with an ellipsis before the link; the link is never pushed out of view (a reported Figma bug). Sources: help.figma.com/hc/en-us/articles/15343107263511, /360040316193, /360041003694; forum.figma.com threads 55868, 58022, 36658, 86564; figma.com/blog/our-approach-to-designing-ui3.
 
 ## 6. Control rubric
 

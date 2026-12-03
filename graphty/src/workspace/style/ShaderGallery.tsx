@@ -1,12 +1,13 @@
 import { ContextMenu, SearchInput, TileButton } from "@graphty/compact-mantine";
 import { shaderAnimates, type ShaderDescriptor, type ShaderPlace } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Menu, Text, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
+import { Menu, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { roveTiles } from "./tileRoving";
 import { shaderHidden } from "./v2/drawn";
+import { IconAction } from "./v2/IconAction";
 import {
     GALLERY_WORDS,
     layersWord,
@@ -329,9 +330,8 @@ export function ShaderGallery({
             }}
         >
             {onNew !== undefined && (
-                <UnstyledButton className="ws-gallery-paste" onClick={onNew}>
-                    <Text size="xs">{GALLERY_WORDS.newShader}</Text>
-                </UnstyledButton>
+                // Layout rule 10: an icon, named by its tooltip.
+                <IconAction label={GALLERY_WORDS.newShader} glyph="add" onClick={onNew} />
             )}
             <SearchInput
                 aria-label={GALLERY_WORDS.search(tab)}

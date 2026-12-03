@@ -1,7 +1,7 @@
 /**
  * A label, external label or tooltip row in Style panel v2 (design/ui/style-panel-v2/design.md,
- * sections 2.4, 2.5, 5.1 and 7.3): its name, its text source (R12: today's source list, with
- * Fixed text first) as the main control, its settings button and its minus; then its Size and
+ * sections 2.4, 2.5, 5.1 and 7.3): its name, its words (fixed text, with a link to a field or a formatted string:
+ * layout rule 9) as the main control, its settings button and its minus; then its Size and
  * color common lines. Added with "+", the row waits empty with its source list open, and nothing
  * is written until a source is picked or a line is set. Size and Color are drawn under it whether set or not.
  */
@@ -16,13 +16,16 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CommandMenuItem } from "../../frame/menus";
 import { GLYPHS } from "../../glyphs";
 import { useWorkspace } from "../../state/WorkspaceContext";
+import { IconButton } from "../IconButtons";
 import { FORMATTED_STRING, SourcePicker } from "../LabelSection";
 import { shownChannel } from "../offered";
 import type { RowContext } from "../PropertyRow";
 import { type DataBinding, type Line, lineIn, propose, type TemplateWrite, textBinding, writeIn } from "../row";
 import { ValueField } from "../ValueField";
 import { failureWords } from "../words";
+import { LinkedControl } from "./DataLink";
 import { FormattedText } from "./FormattedText";
+import { IconAction } from "./IconAction";
 import { entryOf, entryWords, listChannel, nameFree, writeEntry } from "./labelEntries";
 import { LabelFieldLine, type LabelLineContext, type LabelPatch } from "./LabelFieldLine";
 import { LabelPopover } from "./LabelPopover";
@@ -37,6 +40,7 @@ import {
 } from "./labelRubric";
 import { sharedWhere, sourceText, styleOf } from "./labelWords";
 import { unsetIn } from "./lineWrites";
+import { pairedLines } from "./pairs";
 import { LineFrame } from "./RubricLine";
 import { RowSettings } from "./ThingLine";
 import { setOn } from "./things";
@@ -89,17 +93,16 @@ function useValuesOnly(open: boolean, initial: boolean): boolean {
 }
 
 /**
- * A source list's Fixed text and Formatted string rows, or none while it lists the values alone.
+ * A source list's Formatted string row, or none while it lists the values alone.
  * @param valuesOnly - whether it lists the data and calculated values alone.
  * @param rows - the rows' handlers.
- * @param rows.onFixed - picks Fixed text.
  * @param rows.onFormatted - picks Formatted string, where the label can hold one.
  * @returns the handlers the list gets.
  */
 function withoutWords(
     valuesOnly: boolean,
-    rows: { readonly onFixed: () => void; readonly onFormatted: (() => void) | undefined },
-): { readonly onFixed?: () => void; readonly onFormatted?: () => void } {
+    rows: { readonly onFormatted: (() => void) | undefined },
+): { readonly onFormatted?: () => void } {
     return valuesOnly ? {} : rows;
 }
 
@@ -149,8 +152,8 @@ function useFormattedStart(
 }
 
 /**
- * The text source (R12): a field showing where the words come from, which opens today's source
- * list; Fixed text turns it into the words' own field until they are typed.
+ * The text source (R12, layout rule 9): the words' own field, fixed by default, and its link, whose list picks a
+ * field or a formatted string; linked, the line names its source and the link's list holds Unlink.
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.kind - the text thing
@@ -218,8 +221,13 @@ function TextSource({
     const box = useRef<HTMLDivElement>(null);
     useFocusOnStart(box, start.typing);
     const descriptor = shownChannel(session, ctx.side, kind.words, true);
-    if (typing && descriptor !== undefined) {
-        return (
+    const template = words?.templateBinding;
+    const linked = bound || template !== undefined;
+    const linkLabel = `${title} by data`;
+    // Layout rule 9: the words are fixed by default, the line holding them; once linked (a field or a formatted
+    // string) it names its source, and its link, drawn linked, holds Unlink, which opens the words' field again.
+    const control =
+        (!linked || typing) && descriptor !== undefined ? (
             <div ref={box} style={{ display: "contents" }}>
                 <ValueField
                     descriptor={descriptor}
@@ -232,10 +240,20 @@ function TextSource({
                     }}
                 />
             </div>
+        ) : (
+            <ValueButton
+                label={`${title} source`}
+                // Never empty (owner's input rules): with no source picked yet, the label draws no words.
+                words={shown === "" ? NO_WORDS : shown}
+                opens="dialog"
+                expanded={open}
+                // The source opens the link's list, where Formatted string opens its editor.
+                onClick={() => {
+                    setOpen(true);
+                }}
+            />
         );
-    }
-    const template = words?.templateBinding;
-    const picker = (
+    const link = (
         <SourcePicker
             target={ctx.side}
             channel={kind.words}
@@ -243,8 +261,22 @@ function TextSource({
             opened={open}
             onOpenChange={setOpen}
             inUse={bound ? [words.binding.by] : []}
-            fixedInForce={typed}
             formattedInForce={template !== undefined}
+            before={
+                linked && (
+                    <IconButton
+                        label={`Unlink ${title.toLowerCase()}`}
+                        glyph="unlink"
+                        onClick={() => {
+                            setOpen(false);
+                            // The words' field opens once the closing list has handed focus back.
+                            requestAnimationFrame(() => {
+                                setTyping(true);
+                            });
+                        }}
+                    />
+                )
+            }
             {...withoutWords(valuesOnly, {
                 onFormatted:
                     onTemplate === undefined
@@ -259,39 +291,32 @@ function TextSource({
                                   setFormatting(true);
                               });
                           },
-                onFixed: () => {
-                    setOpen(false);
-                    // The words' field opens once the closing list has handed focus back to its trigger.
-                    requestAnimationFrame(() => {
-                        setTyping(true);
-                    });
-                },
             })}
             onPick={(choice) => {
                 setOpen(false);
+                setTyping(false);
                 const proposal = propose(session, choice, kind.words);
                 if (proposal.ok) {
                     onWrite({ binding: textBinding(session, proposal.binding) }).catch(fail);
                 }
             }}
         >
-            <ValueButton
-                label={`${title} source`}
-                // Never empty (owner's input rules): with no source picked yet, the label draws no words.
-                words={shown === "" ? NO_WORDS : shown}
-                opens="dialog"
-                expanded={open}
-                left={bound ? <GLYPHS.link size={12} aria-hidden /> : undefined}
-                right={<GLYPHS.expand size={12} aria-hidden />}
+            <IconAction
+                label={linkLabel}
+                glyph="link"
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                data-linked={linked ? "" : undefined}
             />
         </SourcePicker>
     );
+    const line = <LinkedControl control={control} link={link} />;
     if (onTemplate === undefined) {
-        return picker;
+        return line;
     }
     return (
         <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
-            {picker}
+            {line}
             <FormattedText
                 ctx={ctx}
                 channel={kind.words}
@@ -531,6 +556,10 @@ export function LabelRow({
         ...LABEL_RUBRIC.groups.flatMap((group) => group.lines),
     ].filter((line) => {
         const fields = labelLineFields(line);
+        // A Unit shares its number's line (layout rule 8): drawn beside the row's Size, as its part.
+        if (line.beside === true && LABEL_RUBRIC.common.includes(line)) {
+            return true;
+        }
         if (
             line.unit !== undefined ||
             fields.some((field) => seen.has(field)) ||
@@ -644,9 +673,20 @@ export function LabelRow({
         <>
             {head}
             {/* Every line of the label the layer sets, in the pop-over's order, named (design 2.5). */}
-            {setLines.map((line) => (
-                <LabelFieldLine key={`${line.field}-${line.name ?? ""}`} label={label} line={line} named />
-            ))}
+            {pairedLines(
+                setLines,
+                (line, half) => (
+                    <LabelFieldLine
+                        key={`${line.field}-${line.name ?? ""}`}
+                        label={label}
+                        line={line}
+                        named
+                        half={half}
+                    />
+                ),
+                () => true,
+                (line) => `${line.field}-${line.name ?? ""}`,
+            )}
         </>
     );
 }

@@ -508,6 +508,7 @@ function WordsInput({
  * @param props.formattedInForce - whether the line holds a formatted string, so Formatted string is marked
  * @param props.title - the pop-out's title
  * @param props.children - the trigger
+ * @param props.before - drawn above the list: a linked value's unlink
  * @returns The pop-out
  */
 export function SourcePicker({
@@ -522,6 +523,7 @@ export function SourcePicker({
     onFormatted,
     formattedInForce = false,
     title,
+    before,
     children,
 }: Readonly<{
     target: RowContext["side"];
@@ -535,12 +537,15 @@ export function SourcePicker({
     onFormatted?: () => void;
     formattedInForce?: boolean;
     title: string;
+    /** Drawn above the list: a linked value's unlink (Style panel v2, layout rule 9). */
+    before?: React.ReactNode;
     children: React.ReactElement;
 }>): React.JSX.Element {
     return (
         <Popout opened={opened} onOpenChange={onOpenChange}>
             <Popout.Trigger>{children}</Popout.Trigger>
             <Popout.Panel width={LIST_WIDTH} header={{ variant: "title", title }} closeLabel={`Close ${title}`}>
+                {before}
                 <ValuePicker
                     title={title}
                     target={target}

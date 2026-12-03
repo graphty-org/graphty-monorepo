@@ -25,7 +25,7 @@ import React, { useId, useState } from "react";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { shownChannel } from "../offered";
 import type { RowContext } from "../PropertyRow";
-import { colorPalettes, dataUndrawnWords } from "../words";
+import { colorName, colorPalettes, dataUndrawnWords } from "../words";
 import { CalculateLines } from "./CalculatePopover";
 import {
     draftAfter,
@@ -45,7 +45,7 @@ import {
     writeSpec,
 } from "./dataEntries";
 import { DataGroups, EmptyLine, KeepLine, PaletteLine } from "./DataGroups";
-import { BesidePopover, CommitText, OpacityLine, PopLine, Segments, WordNumber } from "./dataLines";
+import { BesidePopover, CommitText, OpacityLine, PopLine, PopPair, Segments, WordNumber } from "./dataLines";
 import { DataLink } from "./DataLink";
 import { FormatLines } from "./FormatPopover";
 import { PointPair } from "./ItemFields";
@@ -409,7 +409,7 @@ function PlaceLine({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element |
         return null;
     }
     return (
-        <PopLine line="entry.at" name="X / Y">
+        <PopLine line="entry.at" name="Position">
             <PointPair
                 descriptor={coordinateDescriptor(descriptor)}
                 label={`${name} point`}
@@ -552,6 +552,8 @@ function EntryLines({
                         palettes={colorPalettes(ctx.session)}
                         variant="chip"
                         aria-label={`${name} color`}
+                        // Layout rule 11: the chip is read by its color's word, never its hex.
+                        valueText={colorName((entry.color ?? color ?? "#888888").slice(0, 7))}
                         color={entry.color ?? color ?? "#888888"}
                         defaultColor={color ?? "#888888"}
                         showOpacity={false}
@@ -698,34 +700,34 @@ function WholeLine({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
     const { spec, put } = args;
     const whole = spec.whole as { max?: number; track?: string } | undefined;
     return (
-        <PopLine
-            line="data.whole"
-            name={whole?.max === undefined ? "Whole" : "Whole / Max"}
-            wide={whole?.max !== undefined}
-        >
-            <Segments
-                label="Whole"
-                value={whole?.max === undefined ? "total" : "max"}
-                options={[
-                    ["total", "Total"],
-                    ["max", "Set max"],
-                ]}
-                onPick={(next) => {
-                    put({ whole: next === "total" ? undefined : { max: 100 } });
-                }}
-            />
-            {whole?.max === undefined ? null : (
-                <PanelField
-                    label="Max"
-                    kind="number"
-                    width="fill"
-                    value={whole.max}
-                    onChange={(next) => {
-                        put({ whole: Number(next) > 0 ? { ...whole, max: Number(next) } : undefined });
+        <PopPair>
+            <PopLine line="data.whole" name="Whole">
+                <Segments
+                    label="Whole"
+                    value={whole?.max === undefined ? "total" : "max"}
+                    options={[
+                        ["total", "Total"],
+                        ["max", "Set max"],
+                    ]}
+                    onPick={(next) => {
+                        put({ whole: next === "total" ? undefined : { max: 100 } });
                     }}
                 />
+            </PopLine>
+            {whole?.max === undefined ? null : (
+                <PopLine line="data.wholeMax" name="Max">
+                    <PanelField
+                        label="Max"
+                        kind="number"
+                        width="fill"
+                        value={whole.max}
+                        onChange={(next) => {
+                            put({ whole: Number(next) > 0 ? { ...whole, max: Number(next) } : undefined });
+                        }}
+                    />
+                </PopLine>
             )}
-        </PopLine>
+        </PopPair>
     );
 }
 
@@ -741,8 +743,7 @@ function PieLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
         <>
             <ChannelField ctx={ctx} channel="node.pieHole" />
             <WholeLine args={args} />
-            <OrderLine args={args} />
-            <KeepLine args={args} />
+            <KeepLine args={args} partner={<OrderLine args={args} />} />
             <PopLine line="data.labels" name="On slices">
                 <Segments
                     label="On slices"
@@ -793,8 +794,7 @@ function StripeLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element 
         <>
             <ChannelField ctx={args.ctx} channel="node.stripeDirection" />
             <WholeLine args={args} />
-            <OrderLine args={args} />
-            <KeepLine args={args} />
+            <KeepLine args={args} partner={<OrderLine args={args} />} />
             <EmptyLine args={args} />
         </>
     );
@@ -819,33 +819,33 @@ function ChartLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
     return (
         <>
             <ChannelField ctx={ctx} channel="node.chartKind" />
-            <PopLine
-                line="data.series"
-                name={series === undefined ? "Series" : "Series / Split at"}
-                wide={series !== undefined}
-            >
-                <Segments
-                    label="Series"
-                    value={series === undefined ? "each" : "name"}
-                    options={[
-                        ["each", "Each"],
-                        ["name", "Name part"],
-                    ]}
-                    onPick={(next) => {
-                        put({ series: next === "each" ? undefined : { separator: "_" } });
-                    }}
-                />
-                {series === undefined ? null : (
-                    <CommitText
-                        label="Split at"
-                        value={series.separator}
-                        unset="_"
-                        onCommit={(words) => {
-                            put({ series: { separator: words === "" ? "_" : words } });
+            <PopPair>
+                <PopLine line="data.series" name="Series">
+                    <Segments
+                        label="Series"
+                        value={series === undefined ? "each" : "name"}
+                        options={[
+                            ["each", "Each"],
+                            ["name", "Name part"],
+                        ]}
+                        onPick={(next) => {
+                            put({ series: next === "each" ? undefined : { separator: "_" } });
                         }}
                     />
+                </PopLine>
+                {series === undefined ? null : (
+                    <PopLine line="data.split" name="Split at">
+                        <CommitText
+                            label="Split at"
+                            value={series.separator}
+                            unset="_"
+                            onCommit={(words) => {
+                                put({ series: { separator: words === "" ? "_" : words } });
+                            }}
+                        />
+                    </PopLine>
                 )}
-            </PopLine>
+            </PopPair>
             <OrderLine args={args} />
             <PaletteLine args={args} />
             <PopLine line="data.scale" name="Scale">
@@ -912,31 +912,33 @@ function RecordLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element 
                     }}
                 />
             </PopLine>
-            <PopLine line="data.rows" name="Rows">
-                <Segments
-                    label="Rows"
-                    value={word(spec.rows, "plain")}
-                    options={[
-                        ["plain", "Plain"],
-                        ["lines", "Lines"],
-                        ["zebra", "Zebra"],
-                    ]}
-                    onPick={(next) => {
-                        put({ rows: next === "plain" ? undefined : next });
-                    }}
-                />
-            </PopLine>
-            <PopLine line="data.most" name="Most rows">
-                <WordNumber
-                    label="Most rows"
-                    value={typeof spec.most === "number" ? spec.most : undefined}
-                    unset="All"
-                    min={1}
-                    onWrite={(most) => {
-                        put({ most: most !== undefined && most >= 1 ? Math.round(most) : undefined });
-                    }}
-                />
-            </PopLine>
+            <PopPair>
+                <PopLine line="data.rows" name="Rows">
+                    <Segments
+                        label="Rows"
+                        value={word(spec.rows, "plain")}
+                        options={[
+                            ["plain", "Plain"],
+                            ["lines", "Lines"],
+                            ["zebra", "Zebra"],
+                        ]}
+                        onPick={(next) => {
+                            put({ rows: next === "plain" ? undefined : next });
+                        }}
+                    />
+                </PopLine>
+                <PopLine line="data.most" name="Most rows">
+                    <WordNumber
+                        label="Most rows"
+                        value={typeof spec.most === "number" ? spec.most : undefined}
+                        unset="All"
+                        min={1}
+                        onWrite={(most) => {
+                            put({ most: most !== undefined && most >= 1 ? Math.round(most) : undefined });
+                        }}
+                    />
+                </PopLine>
+            </PopPair>
         </>
     );
 }

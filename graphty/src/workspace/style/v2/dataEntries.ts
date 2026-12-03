@@ -47,9 +47,6 @@ export interface Spec {
     readonly [option: string]: unknown;
 }
 
-/** What the trigger and the lines read when the layer holds fixed values. */
-export const FIXED = "Fixed";
-
 /**
  * The unlocked layer of the row that holds a spec on a channel, else the row's topmost unlocked layer.
  * @param ctx - the row.

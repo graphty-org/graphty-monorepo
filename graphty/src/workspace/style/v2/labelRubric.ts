@@ -58,6 +58,8 @@ export interface LabelLineSpec {
     readonly sides?: readonly [LabelField, LabelField, LabelField, LabelField];
     /** R7t: the flags drawn as icon toggles after the line's own field, on one line (Bold, Italic, ...). */
     readonly toggles?: readonly LabelField[];
+    /** Layout rule 8: a number's Unit, sharing the number's line, each in one column (rubric.ts `beside`). */
+    readonly beside?: true;
 }
 
 /** One group of a label's settings: an entry of its pop-over's "..." menu, under its heading (design "Input rules"). */
@@ -135,16 +137,19 @@ const WH = ["W", "H"] as const;
 export const LABEL_RUBRIC: LabelRubric = {
     common: [
         { field: "size", name: "Size", units: ["sizePx", "letterSize"] },
+        // Size | Unit on one line (layout rule 8): the unit picks which value the number writes.
+        { field: "size", name: "Unit", fullName: "Size unit", rule: "R8f", unit: SIZE_UNIT, beside: true },
         { field: "color", name: "Color" },
     ],
     main: [
-        { field: "enabled", name: "Show" },
         { field: "font", name: "Font", rule: "R13" },
         // A text editor's font style line (owner, 2026-11-23: "the typical wysiwyg buttons: bold, italic, underline"):
         // the weight as the Bold toggle, then the Italic, Underline and Strikethrough toggles. No other line writes the
         // weight, so Bold is its one path (owner, 2026-11-27, #10380, #10950).
         { field: "weight", name: "Style", rule: "R7t", toggles: ["italic", "underline", "strikethrough"] },
         { field: "location", name: "Location", rule: "R2" },
+        // Rule 6: the checkbox last.
+        { field: "enabled", name: "Show" },
     ],
     // Sixteen groups under four headings in the pop-over's "..." menu, each its own pop-over of at most 6 rows (owner's
     // input rules, 2026-11-24).
@@ -184,11 +189,10 @@ export const LABEL_RUBRIC: LabelRubric = {
             name: "Letters",
             heading: "Letters",
             lines: [
-                { field: "size", name: "Unit", fullName: "Size unit", rule: "R8f", unit: SIZE_UNIT },
+                { field: "runAlign", name: "Run align", rule: "R8f" },
                 { field: "opacity", name: "Opacity" },
                 { field: "lineHeight", name: "Line height" },
                 { field: "rotation", name: "Rotation" },
-                { field: "runAlign", name: "Run align", rule: "R8f" },
             ],
         },
         {
@@ -232,11 +236,12 @@ export const LABEL_RUBRIC: LabelRubric = {
             name: "Wrap spacing",
             heading: "Letters",
             lines: [
+                // Rule 6: the checkboxes last.
+                { field: "wrapSpaceCount", name: "Space count" },
                 { field: "keepBlankLines", name: "Keep blank lines" },
                 { field: "wrapTrailingSpace", name: "Trailing space" },
                 { field: "wrapSkipEndSpace", name: "Skip end space" },
                 { field: "wrapUnkerned", name: "Unkerned" },
-                { field: "wrapSpaceCount", name: "Space count" },
             ],
         },
         {
@@ -245,6 +250,8 @@ export const LABEL_RUBRIC: LabelRubric = {
             heading: "Box",
             lines: [
                 { field: "background", name: "Color", fullName: "Background color" },
+                // Rule 8: a color and its opacity are two lines, each set and removed on its own.
+                { field: "backgroundOpacity", name: "Opacity", fullName: "Background opacity" },
                 { field: "gradientColors", name: "Colors", fullName: "Gradient colors" },
                 {
                     field: "gradientDirection",
@@ -252,7 +259,6 @@ export const LABEL_RUBRIC: LabelRubric = {
                     fullName: "Gradient direction",
                     rule: "R8f",
                 },
-                { field: "backgroundOpacity", name: "Opacity", fullName: "Background opacity" },
                 { field: "backgroundShape", name: "Shape", rule: "R8" },
                 { field: "cornerRadius", name: "Corners" },
             ],
@@ -263,7 +269,14 @@ export const LABEL_RUBRIC: LabelRubric = {
             lines: [
                 { field: "lineBox", name: "Line box", rule: "R8f" },
                 { field: "padding", name: "Padding", units: ["boxPadding"] },
-                { field: "padding", name: "Unit", fullName: "Padding unit", rule: "R8", unit: PADDING_UNIT },
+                {
+                    field: "padding",
+                    name: "Unit",
+                    fullName: "Padding unit",
+                    rule: "R8",
+                    unit: PADDING_UNIT,
+                    beside: true,
+                },
                 // Margin is the space outside the stroke.
                 {
                     field: "marginTop",
@@ -276,11 +289,11 @@ export const LABEL_RUBRIC: LabelRubric = {
             name: "Box stroke",
             heading: "Box",
             lines: [
-                { field: "borderWidth", name: "Width", fullName: "Box stroke width" },
                 { field: "borderColor", name: "Color", fullName: "Box stroke color" },
+                { field: "borderWidth", name: "Width", fullName: "Box stroke width" },
+                { field: "borderStyle", name: "Style", fullName: "Box stroke style", rule: "R8" },
                 { field: "borderOpacity", name: "Opacity", fullName: "Box stroke opacity" },
                 { field: "borderAlign", name: "Align", fullName: "Box stroke align", rule: "R8" },
-                { field: "borderStyle", name: "Style", fullName: "Box stroke style", rule: "R8" },
             ],
         },
         {

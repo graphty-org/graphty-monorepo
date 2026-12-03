@@ -40,7 +40,7 @@ export function PointPair({
         onWrite(next === undefined && other === undefined ? undefined : { ...(point ?? ORIGIN), [at]: next ?? 0 });
     };
     return (
-        <Group grow gap={4} wrap="nowrap">
+        <Group grow gap={8} wrap="nowrap">
             {(["X", "Y"] as const).map((letter, at) => (
                 <NumberLine
                     key={letter}

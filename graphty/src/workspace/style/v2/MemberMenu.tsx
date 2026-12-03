@@ -29,6 +29,9 @@ import { TEXT_THINGS } from "./labelRubric";
 import { markReopening } from "./reopening";
 import { SegmentsLine } from "./RubricLine";
 
+/** A pop-over's width, as every Style pop-over's: its 184 px control area is two 88 px columns, 8 apart (rule 3). */
+const POPOVER_WIDTH = 264;
+
 /** The places a shader for the shapes' place is picked from. */
 const REPLACE_PLACES: readonly ShaderPlace[] = ["replace"];
 
@@ -68,7 +71,7 @@ export function ReplaceGallery({
             }}
         >
             <Popout.Panel
-                width={280}
+                width={POPOVER_WIDTH}
                 placement="left"
                 alignment="start"
                 anchorY={anchor}

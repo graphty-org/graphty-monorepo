@@ -10,7 +10,7 @@ import "@graphty/graphty-element";
 import type { LabelEntry } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -141,12 +141,17 @@ describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
             assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the pick binds the words");
         });
         const source = await screen.findByRole("button", { name: /^Node label source/ });
-        // Its link before its words, beside the list's chevron.
-        assert.lengthOf(source.querySelectorAll("svg"), 2, "the bound source shows its link");
-        // The source keeps its whole list, so the label can still become fixed text.
-        await userEvent.click(source);
+        // Its link right after its words, drawn linked (layout rule 9: calculated is the link icon).
+        const line = source.closest<HTMLElement>(".ws-linked-control");
+        assert.isNotNull(line?.querySelector('[data-linked][aria-label="Node label by data"]'), "the source's link");
+        // The source keeps its whole list; the link's unlink makes the label fixed text again (no Fixed text row).
+        await userEvent.click(page.getByRole("button", { name: /^Node label source/ }));
         const [again] = await screen.findAllByRole("group", { name: "Node label" });
-        await within(again).findByRole("option", { name: "Fixed text" });
+        await within(again).findByRole("option", { name: "Formatted string" });
+        assert.isNull(within(again).queryByRole("option", { name: "Fixed text" }), "no Fixed text row");
+        await within(again.closest<HTMLElement>("[data-popout-id]") ?? again).findByRole("button", {
+            name: "Unlink node label",
+        });
         await userEvent.keyboard("{Escape}");
     });
 

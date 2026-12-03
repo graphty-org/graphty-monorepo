@@ -9,7 +9,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
@@ -63,8 +63,9 @@ function painted(session: GraphSession, channel: string, field?: string, side: "
 }
 
 /**
- * Asserts every line reading a column draws the existing Stop varying (detach) glyph, `GLYPHS.unlink` (lucide's
- * unlink-2), and never the bind button's `GLYPHS.link` (E355: the by-data control keeps its look).
+ * Asserts every line reading a column draws its calculated link (layout rule 9, owner 2026-12-03): the link glyph,
+ * `GLYPHS.link` (lucide's link-2), marked linked so it is drawn in the brand ink and shown at rest, and no detach
+ * glyph: unlinking is the link dialog's.
  * @param root - where the lines are.
  * @param column - the column the bound lines read.
  * @param count - how many lines read it.
@@ -79,8 +80,11 @@ function assertBoundLinks(root: HTMLElement, column: string, count: number): voi
     ].filter((each) => each !== null);
     assert.lengthOf(rows, count, `${String(count)} lines read ${column}`);
     for (const row of rows) {
-        assert.isNotNull(row.querySelector("svg.lucide-unlink-2"), `${row.dataset.line ?? ""} draws the detach glyph`);
-        assert.isNull(row.querySelector("svg.lucide-link-2"), `${row.dataset.line ?? ""} draws no bind glyph`);
+        assert.isNotNull(
+            row.querySelector("[data-linked] svg.lucide-link-2"),
+            `${row.dataset.line ?? ""} draws its link`,
+        );
+        assert.isNull(row.querySelector("svg.lucide-unlink-2"), `${row.dataset.line ?? ""} draws no detach glyph`);
     }
 }
 
@@ -153,7 +157,7 @@ describe("Style panel v2's by-data links", () => {
         assertBoundLinks(screen.getByTestId("style-tab"), "Degree", 2);
     });
 
-    it("a row whose main value is bound reads the column, and its Stop varying is on Main's first line in the pop-over", async () => {
+    it("a row whose main value is bound reads the column with its calculated link, and the link dialog unlinks it", async () => {
         const { session, nodes } = await openGraph();
         await session.runs.start("degree");
         const tab = await openStyle("Key people");
@@ -168,26 +172,29 @@ describe("Style panel v2's by-data links", () => {
             const bound = session.styles.get(nodes)?.encode?.["node.color"];
             assert.isTrue(bound !== undefined && "by" in bound, "the fill color is bound");
         });
-        // The row reads the column, with no glyph of its own (design 2.4, E551).
+        // The row reads the column, its calculated link after it, shown at rest (layout rules 1 and 9).
         const row = await waitFor(() => {
             const found = tab.querySelector<HTMLElement>('.ws-row[data-line="node.color"]');
             assert.isNotNull(found);
             assert.isNotNull(within(found).queryByText("Degree"), "the row reads its column");
             return found;
         });
-        assert.isNull(row.querySelector("svg.lucide-link-2, svg.lucide-unlink-2"), "the row draws no by-data glyph");
-        assert.isNull(within(row).queryByRole("button", { name: /^Stop varying/ }), "the row has no Stop varying");
-        // Main's first line in the pop-over holds the Stop varying, in the existing detach glyph.
+        assert.isNotNull(row.querySelector("[data-linked] svg.lucide-link-2"), "the row draws its calculated link");
+        // Main's first line in the pop-over is the bound value, with its link.
         const first = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover] .ws-row[data-line]");
             assert.equal(found?.dataset.line, "node.color");
             return found as HTMLElement;
         });
         assertBoundLinks(first, "Degree", 1);
-        await userEvent.click(within(first).getByRole("button", { name: /^Stop varying .* by data$/ }));
+        // The link opens the link dialog, whose unlink icon returns the value to fixed.
+        await userEvent.click(
+            page.elementLocator(first).getByRole("button", { name: "Node color by data", exact: true }),
+        );
+        await userEvent.click(page.getByRole("button", { name: /^Stop varying .* by data$/ }));
         await waitFor(() => {
             const bound = session.styles.get(nodes)?.encode?.["node.color"];
-            assert.isFalse(bound !== undefined && "by" in bound, "Stop varying takes the binding off");
+            assert.isFalse(bound !== undefined && "by" in bound, "unlinking takes the binding off");
         });
     });
 
@@ -252,11 +259,13 @@ describe("Style panel v2's by-data links", () => {
                     // A pair's link binds either value: its list opens with the choice of which.
                     const [inPop] = drawn.filter((each) => pop.contains(each));
                     await userEvent.click(within(inPop).getByRole("button", { name: / by attribute$/ }));
-                    const choice = await screen.findByRole("radiogroup", { name: "Which value" });
-                    assert.lengthOf(within(choice).getAllByRole("radio"), 2, `${line.field}'s pair offers both values`);
+                    // Which value is a drop-down of the pair's two values (layout rule 10).
+                    await userEvent.click(page.getByRole("combobox", { name: "Which value", exact: true }));
+                    assert.lengthOf(await screen.findAllByRole("option"), 2, `${line.field}'s pair offers both values`);
+                    await userEvent.keyboard("{Escape}");
                     await userEvent.keyboard("{Escape}");
                     await waitFor(() => {
-                        assert.isNull(screen.queryByRole("radiogroup", { name: "Which value" }));
+                        assert.isNull(screen.queryByRole("combobox", { name: "Which value" }));
                     });
                 }
                 for (const field of linked) {
@@ -357,8 +366,9 @@ describe("Style panel v2's by-data links", () => {
         const boundAt = (): string | undefined =>
             (session.styles.get(nodes)?.encode as Record<string, { by?: string } | undefined> | undefined)?.[address]
                 ?.by;
-        // Its detach glyph stops it varying, back to one value.
-        await userEvent.click(within(row).getByRole("button", { name: /^Stop varying .* by data$/ }));
+        // Its link opens the link dialog, whose unlink icon stops it varying, back to one value (layout rule 9).
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Color by data", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Stop varying .* by data$/ }));
         await waitFor(() => {
             assert.isUndefined(boundAt(), "Stop varying takes the binding off");
             assert.isNull(within(row).queryByText("Degree"), "the line holds one value again");

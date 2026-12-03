@@ -53,6 +53,18 @@ const LINES = RUBRICS.flatMap(([thing, rubric]) => [
 ]);
 
 /**
+ * Each line that shares one line with another (layout rule 8): a `beside` line and the line before it, in the
+ * pop-over's order (common lines lead the main lines) and each group's.
+ */
+const PAIRED = new Set<LineSpec>(
+    RUBRICS.flatMap(([, rubric]) =>
+        [[...(rubric.common ?? []), ...rubric.main], ...(rubric.groups ?? []).map((group) => group.lines)].flatMap(
+            (lines) => lines.flatMap((line, at) => (line.beside === true && at > 0 ? [lines[at - 1], line] : [])),
+        ),
+    ),
+);
+
+/**
  * The width a line's control has where it sits.
  * @param line - the line.
  * @param place - the panel or a pop-over.
@@ -76,6 +88,16 @@ describe("Style panel v2's control rubric", () => {
                 }
             }
         }
+    });
+
+    it("the Size pop-over's width and height are a line each (layout rule 8, one inheritance per line)", () => {
+        const { main } = NODE_RUBRIC.size;
+        const width = main.find((line) => line.channel === "node.width");
+        const height = main.find((line) => line.channel === "node.height");
+        assert.deepInclude(width, { name: "Width", letter: "W" });
+        assert.deepInclude(height, { name: "Height", letter: "H" });
+        assert.isUndefined(width?.pair, "the width line writes only the width");
+        assert.isUndefined(height?.pair, "the height line writes only the height");
     });
 
     it("angles, fonts and images use their pickers (owner, 2026-11-24)", () => {
@@ -136,12 +158,34 @@ describe("Style panel v2's control rubric", () => {
             }
             const options = segmentOptions(line, values);
             assert.isDefined(options, `${thing}: ${line.channel} has a name for every option`);
+            // Layout rule 3: a line sharing its line has one 72 px column, which holds two 28 px icon segments.
+            if (PAIRED.has(line)) {
+                assert.isAtMost(options?.length ?? 0, 2, `${thing}: ${line.channel} shares its line`);
+                continue;
+            }
             const width = segmentsWidth(options ?? []);
             assert.isAtMost(width, widthAt(line, place), `${thing}: ${line.channel} (${String(width)} px)`);
             if (line.rule === "R8f") {
                 assert.equal(place, "popover", `${thing}: ${line.channel} R8f sits only in a pop-over`);
             }
         }
+    });
+
+    it("a line shares its line only as a part of the setting before it: a number's Unit (rule 8)", () => {
+        // One inheritance per line: two settings a layer sets, links and removes apart never share a line. A Unit
+        // picks which value its number writes, so it is part of that number's setting.
+        for (const line of PAIRED) {
+            if (line.beside !== true) {
+                continue;
+            }
+            assert.equal(line.name, "Unit", `${line.channel} shares a line but is not a Unit`);
+        }
+        for (const [first, second] of [...PAIRED].flatMap((line, at, all) =>
+            at % 2 === 0 ? [[line, all[at + 1]]] : [],
+        )) {
+            assert.equal(first.channel, second.channel, `${second.channel} is not ${first.channel}'s unit`);
+        }
+        assert.isAbove(PAIRED.size, 0);
     });
 
     it('no group passes 6 lines or holds one, and no "..." menu passes 16 groups (owner, 2026-11-24)', () => {
@@ -231,7 +275,9 @@ describe("Style panel v2's label rubric", () => {
         const fields = (lines: readonly LabelLineSpec[]): readonly LabelField[] => [
             ...new Set(lines.flatMap((line) => labelLineFields(line))),
         ];
-        assert.sameMembers([...fields(LABEL_RUBRIC.common)], ["size", "sizePx", "letterSize", "color"], "the row");
+        // The row's Size and Color, the Size's Unit beside it on its line (layout rule 8).
+        const rowLines = LABEL_RUBRIC.common.filter((line) => line.beside !== true);
+        assert.sameMembers([...fields(rowLines)], ["size", "sizePx", "letterSize", "color"], "the row");
         assert.sameMembers(
             [...fields(LABEL_RUBRIC.main)],
             ["enabled", "font", "weight", "italic", "underline", "strikethrough", "location"],
@@ -279,9 +325,10 @@ describe("Style panel v2's label rubric", () => {
     });
 
     it("the main lines are at most 4 and nothing says Scene or World", () => {
-        assert.isAtMost(LABEL_RUBRIC.common.length, 2);
-        // With the Text and Glyph tabs and the Look line, the pop-over stays six rows (owner's input rules).
-        assert.isAtMost(LABEL_RUBRIC.main.length, 4);
+        assert.isAtMost(LABEL_RUBRIC.common.filter((line) => line.beside !== true).length, 2);
+        // With the Text and Glyph tabs and the Look line, the pop-over stays six rows (owner's input rules); a line
+        // beside the one before it (rule 8) shares that row.
+        assert.isAtMost(LABEL_RUBRIC.main.filter((line) => line.beside !== true).length, 4);
         const names = [
             ...Object.values(LABEL_OPTION_NAMES).flatMap((options) => Object.values(options ?? {}).map((o) => o.name)),
             ...lines.flatMap(({ line }) => [line.name ?? "", ...(line.unit ?? []).map((unit) => unit.name)]),

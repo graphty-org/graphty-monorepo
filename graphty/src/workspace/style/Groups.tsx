@@ -23,6 +23,7 @@ import { ControlLabel } from "./ControlLabel";
 import { offeredChannel } from "./offered";
 import { type DataBinding, type LayerBinding, sourceName, startingValue } from "./row";
 import { focusLineNext } from "./useFocusLine";
+import { IconAction } from "./v2/IconAction";
 import { ValueField } from "./ValueField";
 import {
     channelWord,
@@ -1297,16 +1298,15 @@ function GroupRows({
                 />
             </div>
             {groups.length > GROUPS_SHOWN + pinnedCount ? (
-                <Button
-                    size="compact-xs"
-                    variant="subtle"
+                // Layout rule 10: an icon, named by its tooltip.
+                <IconAction
+                    label={all ? `Show the first ${String(GROUPS_SHOWN)}` : `${String(more)} more`}
+                    glyph={all ? "moveUp" : "expand"}
                     style={{ alignSelf: "flex-start" }}
                     onClick={() => {
                         setAll(!all);
                     }}
-                >
-                    {all ? `Show the first ${String(GROUPS_SHOWN)}` : `${String(more)} more`}
-                </Button>
+                />
             ) : null}
         </Stack>
     );

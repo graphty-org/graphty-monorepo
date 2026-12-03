@@ -217,7 +217,11 @@ describe("models in the Shape field, on the real element", () => {
             assert.equal(written(session, "node.modelAnimationOffset"), 0, "from the start, not the pose");
         });
         await waitFor(() => {
-            assert.equal(within(panel).getByLabelText<HTMLInputElement>(/^Start$/).value, "0", "Start reads 0");
+            // The Start line's caption names its group too (a line's name above it): read its field.
+            const start = within(panel)
+                .getAllByLabelText(/^Start$/)
+                .find((each): each is HTMLInputElement => each instanceof HTMLInputElement);
+            assert.equal(start?.value, "0", "Start reads 0");
         });
     });
 
@@ -237,7 +241,8 @@ describe("models in the Shape field, on the real element", () => {
         // One Tab leaves the grid, for Add custom model....
         await userEvent.tab();
         assert.isFalse(samples.contains(document.activeElement));
-        assert.equal(document.activeElement?.textContent, "Add custom model...");
+        // An icon button, named by its tooltip (layout rule 10).
+        assert.equal(document.activeElement?.getAttribute("aria-label"), "Add custom model...");
     });
 
     it("removes the model with the Shape line's minus, and says so", async () => {

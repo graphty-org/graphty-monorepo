@@ -1,11 +1,12 @@
 import type { CodedFact } from "@graphty/graphty-element/session";
-import { Button, Group, Tooltip } from "@mantine/core";
+import { Group } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { modelName, useModelStates } from "../canvas/models";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { countChip, waitingParts } from "./modelWords";
 import { PartsPopover } from "./PartsPopover";
+import { IconAction } from "./v2/IconAction";
 
 /**
  * The Parts button's accessible name (design 13.9): "police: 1 file missing", or the models a zip
@@ -96,36 +97,21 @@ export function ModelProblems({
         return null;
     }
     return (
-        <Group gap={4} className="ws-model-actions">
+        <Group gap={8} className="ws-model-actions">
             {partsChip === undefined ? null : (
-                <Tooltip label={`${partsChip.word}: ${partsChip.tip}`}>
-                    <Button
-                        ref={buttonRef}
-                        size="compact-xs"
-                        variant="default"
-                        aria-label={partsName(name, parts)}
-                        aria-haspopup="dialog"
-                        aria-expanded={open}
-                        onClick={() => {
-                            setOpen(true);
-                        }}
-                    >
-                        Parts
-                    </Button>
-                </Tooltip>
+                <IconAction
+                    ref={buttonRef}
+                    label={`${partsChip.word}: ${partsChip.tip}`}
+                    aria-label={partsName(name, parts)}
+                    glyph="ungroup"
+                    aria-haspopup="dialog"
+                    aria-expanded={open}
+                    onClick={() => {
+                        setOpen(true);
+                    }}
+                />
             )}
-            {picture ? (
-                <Tooltip label={`Use ${name} as picture`}>
-                    <Button
-                        size="compact-xs"
-                        variant="default"
-                        aria-label={`Use ${name} as picture`}
-                        onClick={onUseAsPicture}
-                    >
-                        Use as picture
-                    </Button>
-                </Tooltip>
-            ) : null}
+            {picture ? <IconAction label={`Use ${name} as picture`} glyph="picture" onClick={onUseAsPicture} /> : null}
             {waiting ? (
                 <PartsPopover
                     opened={open}

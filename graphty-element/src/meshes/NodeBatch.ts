@@ -1099,6 +1099,12 @@ export class NodeBatches {
      */
     private readonly nodeGroups = new Map<Node, RowGroup>();
     private readonly objectRows = new Set<BatchRow>();
+    /**
+     * The halo each row style draws around each source (the source carries the view), found once for all its rows:
+     * found per row, a halo restyle of 50,000 rows found 50,000 alike, each a look, a source lookup, a repaint of
+     * that source and a matrix, and their garbage (issue #11205). Forgotten when the selection style changes.
+     */
+    private rowHalos = new WeakMap<object, Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>>();
     /** Of the rows drawn with no `Node`, those drawn from a plain paint ({@link plainRowCount}). */
     private plainRows = 0;
     /** The rows drawn with no `Node`, by row: an array slot each, not a Map entry (G11). */
@@ -1388,7 +1394,7 @@ export class NodeBatches {
      */
     private syncHalo(row: ColumnRow, drawn: boolean): void {
         const had = this.haloRows.get(row.index);
-        const halo = drawn && row.paint.style.effect?.halo !== undefined ? (this.host.haloOf?.(row) ?? null) : null;
+        const halo = drawn && row.paint.style.effect?.halo !== undefined ? this.haloOf(row) : null;
         const batch =
             halo === null ? undefined : this.host.cache.batchFor(halo.source, this.host.places, this.host.root());
         if (had !== undefined && had !== batch) {
@@ -1409,9 +1415,28 @@ export class NodeBatches {
      * @internal
      */
     refreshHalos(): void {
+        this.rowHalos = new WeakMap();
         for (const [, row] of this.columnRows) {
             this.syncHalo(row, this.groupOf(row)?.batched === true && !this.objectRows.has(row));
         }
+    }
+
+    /**
+     * The halo a row carries ({@link NodeBatchHost.haloOf}), found once for every row of its style and source.
+     * @param row - The row.
+     * @returns Its halo, or null when it draws none.
+     */
+    private haloOf(row: ColumnRow): ReturnType<NonNullable<NodeBatchHost["haloOf"]>> {
+        const bySource =
+            this.rowHalos.get(row.paint.style) ?? new Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>();
+        this.rowHalos.set(row.paint.style, bySource);
+        let halo = bySource.get(row.paintedSourceMesh);
+        if (halo === undefined || halo?.source.isDisposed() === true) {
+            halo = this.host.haloOf?.(row) ?? null;
+            bySource.set(row.paintedSourceMesh, halo);
+        }
+
+        return halo;
     }
 
     /**

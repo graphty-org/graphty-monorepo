@@ -240,6 +240,7 @@ function ColorValueField(props: KindFieldProps): React.JSX.Element {
             // would write it). `shown` is only where the picker opens.
             emptySwatch={waiting && !mixed}
             emptyText={waiting && !mixed ? "" : undefined}
+            // Rule 8: a color's line never carries its opacity; the opacity is a line of its own.
             showOpacity={false}
             showReset={false}
             swatches={swatches}
@@ -395,7 +396,8 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
     }
     return (
         <PanelField
-            title={hint}
+            // A name cut short in half a line (rule 8, "Icos...") reads whole in its tooltip.
+            title={hint ?? (mixed ? undefined : (model?.name ?? chosen ?? inForce))}
             label={name}
             kind="select"
             width="fill"

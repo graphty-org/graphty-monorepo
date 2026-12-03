@@ -148,8 +148,11 @@ async function readLines(tab: HTMLElement, seen: Map<string, Line>, links: Links
             if (/number$/.test(kindOf(line.dataset.line ?? "")) && !/^R8/.test(line.dataset.rule ?? "")) {
                 assert.isNotNull(slot, `${String(line.dataset.line)}: a number field has its scrub slot`);
             }
-            // A picture's field (R16) shows the picture in its slot: it is no number's scrub slot.
-            if (slot !== null && line.dataset.rule !== "R16") {
+            // A picture's field (R16) shows the picture in its slot: it is no number's scrub slot. A text field's slot
+            // (a label's words, fixed by default: layout rule 9) is compact-mantine's empty one, and scrubs nothing.
+            const textSlot =
+                slot?.closest(".mantine-TextInput-wrapper") !== null && slot?.matches("[data-scrub]") !== true;
+            if (slot !== null && line.dataset.rule !== "R16" && !textSlot) {
                 assert.isNull(slot.querySelector("svg"), `${String(line.dataset.line)}: the scrub slot is no icon`);
                 assert.match(slot.textContent.trim(), /^[A-Z]$/i, `${String(line.dataset.line)}: one letter`);
             }

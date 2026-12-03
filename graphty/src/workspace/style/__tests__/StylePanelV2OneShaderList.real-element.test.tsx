@@ -239,7 +239,8 @@ describe("custom and built-in shaders are one list", () => {
         await openStyle("Key people");
         const list = await openList("node");
         const first = list.querySelector("button, [role='button']");
-        assert.equal(first?.textContent.trim(), "New shader...", "New shader... is at the top");
+        // An icon button named by its tooltip (layout rule 10).
+        assert.equal(first?.getAttribute("aria-label"), "New shader...", "New shader... is at the top");
         const before = new Set(session.shaders.list().map((each) => each.id));
         await userEvent.click(within(list).getByRole("button", { name: "New shader..." }));
         const dialog = await screen.findByRole("dialog", { name: /^(New|Edit) shader$/ });

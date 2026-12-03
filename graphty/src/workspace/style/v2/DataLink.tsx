@@ -8,6 +8,7 @@
 import type { DataChannel } from "@graphty/graphty-element/catalog";
 import React, { useState } from "react";
 
+import { IconButton } from "../IconButtons";
 import { LinkPopout, type RowContext } from "../PropertyRow";
 import { ValuePicker } from "../ValuePicker";
 import { fieldsFor } from "./dataEntries";
@@ -58,15 +59,21 @@ export function DataLink({
         then();
     };
     return (
-        <LinkPopout label={label} open={open} onOpenChange={setOpen}>
+        <LinkPopout label={label} open={open} onOpenChange={setOpen} linked={linked}>
+            {/* Layout rule 9 (owner, 2026-12-03): no "Fixed ..." row; a calculated value's unlink icon returns it to
+                its fixed value. */}
+            {linked ? (
+                <IconButton
+                    label={`Unlink, back to ${fixedLabel.toLowerCase()}`}
+                    glyph="unlink"
+                    onClick={close(onUnlink)}
+                />
+            ) : null}
             <ValuePicker
                 title={label}
                 target="node"
                 inUse={inUse}
                 refusal={(path) => (fits.has(path) ? fits.get(path) : NODE_IDS)}
-                fixedLabel={fixedLabel}
-                fixedInForce={!linked}
-                onFixed={close(linked ? onUnlink : () => undefined)}
                 formattedLabel="Graph value"
                 onFormatted={close(onGraph)}
                 onPick={(_, path) => {
@@ -77,5 +84,25 @@ export function DataLink({
                 onClose={close(() => undefined)}
             />
         </LinkPopout>
+    );
+}
+
+/**
+ * The control and its link in one control area (layout rule 12): the control takes the room, the link its 24 px slot
+ * after it, so the link never covers the value and the value truncates before it.
+ * @param props - Component props
+ * @param props.control - the line's control
+ * @param props.link - its link
+ * @returns The two
+ */
+export function LinkedControl({
+    control,
+    link,
+}: Readonly<{ control: React.ReactNode; link: React.ReactNode }>): React.JSX.Element {
+    return (
+        <div className="ws-linked-control">
+            <div>{control}</div>
+            <span className="ws-slot">{link}</span>
+        </div>
     );
 }

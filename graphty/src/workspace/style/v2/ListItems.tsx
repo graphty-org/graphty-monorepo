@@ -14,7 +14,7 @@ import { GLYPHS } from "../../glyphs";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { lineIn, sourceName, writeIn } from "../row";
 import { altArrowMove, useRowDrag } from "../useRowDrag";
-import { colorPalettes } from "../words";
+import { colorName, colorPalettes } from "../words";
 import { unsetIn } from "./lineWrites";
 import { itemDescriptor, type ListState, movedOrder, type Part, reorder, takeRevealed, writeAll } from "./listState";
 import { shownPaint, writtenPaint } from "./paint";
@@ -368,6 +368,8 @@ export function ItemLine({
                                 palettes={colorPalettes(ctx.session)}
                                 variant="chip"
                                 aria-label={`${name} color`}
+                                // Rule 11: the chip is read by its color's word, never its hex.
+                                valueText={colorName(paint.color.slice(0, 7))}
                                 color={paint.color}
                                 defaultColor={paint.color}
                                 showOpacity={false}
@@ -484,11 +486,11 @@ export function ListTools({ state }: Readonly<{ state: ListState }>): React.JSX.
 }
 
 /**
- * How tall the scroll region is: two whole items, each a color line (28 px) and its Share and Opacity lines, whose
- * names sit above them (44 px each) (stripes design 3.1, item 6, held four one-line items before each value got its
- * own line).
+ * How tall the scroll region is: two whole items, each a color line (32 px) and its Share and Opacity lines, whose
+ * names sit above them (48 px each: layout rule 5's beat) (stripes design 3.1, item 6, held four one-line items before
+ * each value got its own line).
  */
-const REGION = 2 * (28 + 44 + 44);
+const REGION = 2 * (32 + 48 + 48);
 
 /**
  * The legend and the scroll region of a list's lines. A share being dragged shows its value, and the shares

@@ -596,8 +596,6 @@ export function ParamControl({
             segments && data.length < 6 && labels !== undefined ? (
                 <SegmentedControl
                     label={label}
-                    fullWidth
-                    size="xs"
                     value={listValue(option, shown) ?? ""}
                     data={data.map((each, at) => ({ value: each.value, label: labels[at] }))}
                     onChange={pick}
@@ -687,24 +685,31 @@ export function ShaderParams({
     useLayoutEffect(() => {
         box.current?.querySelector<HTMLElement>("input, button")?.setAttribute("data-autofocus", "");
     }, []);
+    const drawn = descriptor.params.filter((option) => only === undefined || only.includes(option.name));
+    // Style panel v2 (layout rule 6): switches last. Each parameter is set and removed on its own: a line each (rule 8).
+    const ordered = unsetRemoves
+        ? [
+              ...drawn.filter((option) => option.type !== "boolean"),
+              ...drawn.filter((option) => option.type === "boolean"),
+          ]
+        : drawn;
+    const row = (option: ShaderParamDescriptor): React.JSX.Element => (
+        <ParamRow
+            key={option.name}
+            ctx={ctx}
+            channel={channel}
+            descriptor={descriptor}
+            option={option}
+            value={values[option.name]}
+            binding={bindings[option.name]}
+            onChange={onChange}
+            onUnbind={onUnbind}
+            unsetRemoves={unsetRemoves}
+        />
+    );
     return (
         <div ref={box} className="ws-shader-params" data-shader={descriptor.id}>
-            {descriptor.params
-                .filter((option) => only === undefined || only.includes(option.name))
-                .map((option) => (
-                    <ParamRow
-                        key={option.name}
-                        ctx={ctx}
-                        channel={channel}
-                        descriptor={descriptor}
-                        option={option}
-                        value={values[option.name]}
-                        binding={bindings[option.name]}
-                        onChange={onChange}
-                        onUnbind={onUnbind}
-                        unsetRemoves={unsetRemoves}
-                    />
-                ))}
+            {ordered.map((option) => row(option))}
             {facts && (
                 <>
                     <FactRow label="Uses" testId="shader-uses">

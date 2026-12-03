@@ -128,6 +128,8 @@ interface LineControlArgs {
     readonly set: boolean;
     /** R6 sides: drawn split into its sides. */
     readonly split: boolean;
+    /** Drawn in one column of a shared line (rule 8): a number without its slider, segments that may drop down. */
+    readonly half: boolean;
 }
 
 /**
@@ -213,9 +215,10 @@ function heldApart(
  * @param args.descriptor - the line's descriptor
  * @param args.name - the line's name
  * @param args.split - whether its sides are split
+ * @param args.half - drawn in one column of a shared line
  * @returns The control
  */
-function numberControl({ label, line, field, descriptor, name, split }: LineControlArgs): React.ReactNode {
+function numberControl({ label, line, field, descriptor, name, split, half }: LineControlArgs): React.ReactNode {
     const percent = field.endsWith("pacity");
     // A pair on one line is one setting (owner, 2026-11-28: "we MUST show items on different lines where the
     // inheritance configured separately for each option"): either number writes both, the other as it is drawn, and
@@ -231,6 +234,8 @@ function numberControl({ label, line, field, descriptor, name, split }: LineCont
             descriptor={describedField(label, which) ?? descriptor}
             label={words}
             percent={percent}
+            // Rule 8: in one column a percent is its number alone; its slider needs the whole line.
+            slider={!half}
             value={numberShown(label.style, which)}
             letter={letter}
             onWrite={(next) => {
@@ -267,12 +272,12 @@ function numberControl({ label, line, field, descriptor, name, split }: LineCont
             return one(which, letter, `${label.title} ${word.toLowerCase()}`);
         };
         return (
-            <Stack gap={4}>
-                <Group grow gap={4} wrap="nowrap">
+            <Stack gap={8}>
+                <Group grow gap={8} wrap="nowrap">
                     {sideOf(top, "T")}
                     {sideOf(right, "R")}
                 </Group>
-                <Group grow gap={4} wrap="nowrap">
+                <Group grow gap={8} wrap="nowrap">
                     {sideOf(bottom, "B")}
                     {sideOf(left, "L")}
                 </Group>
@@ -286,7 +291,8 @@ function numberControl({ label, line, field, descriptor, name, split }: LineCont
     // A lettered pair's fields are the line's name and its letter ("Node label pointer size H"); else the second's own.
     const second = labelFieldDescriptor(line.pair)?.plainName ?? line.pair;
     return (
-        <Group grow gap={4} wrap="nowrap">
+        // Rule 3: one value in each column, 8 px apart.
+        <Group grow gap={8} wrap="nowrap">
             {one(field, a === "" ? undefined : a, a === "" ? name : `${name} ${a}`)}
             {one(
                 line.pair,
@@ -419,12 +425,10 @@ function locationControl({ label, field, name }: LineControlArgs): React.ReactNo
         ]),
     );
     return (
-        // The grid beside its Outside / Inside / Auto, stacked, so the two take one row (owner's input rules: at most
-        // 6 rows, the grid counting as one).
-        <Group gap={8} wrap="nowrap" align="flex-start">
-            <div style={{ flex: 1, minWidth: 0 }}>
+        // Rule 3: Outside / Inside / Auto in the first column and the grid in the second, once a place is set.
+        <div className={place === undefined ? undefined : "ws-two-col ws-location"}>
+            <div style={{ minWidth: 0 }}>
                 <SegmentsLine
-                    vertical={place !== undefined}
                     label={name}
                     options={grids.map((each) => ({ value: each, name: GRID_WORDS[each] }))}
                     value={grid}
@@ -451,7 +455,7 @@ function locationControl({ label, field, name }: LineControlArgs): React.ReactNo
                     }}
                 />
             )}
-        </Group>
+        </div>
     );
 }
 
@@ -664,6 +668,20 @@ function controlOf(args: LineControlArgs, rule: string): React.ReactNode {
     }
 }
 
+/**
+ * Whether a line draws two inputs across it (a pair, a slider and its number): its name above them. In one column
+ * of a shared line (rule 8) it never does.
+ * @param args - the line.
+ * @param args.line - the line's line
+ * @param args.descriptor - the line's descriptor
+ * @param args.field - the line's field
+ * @param args.half - drawn in one column of a shared line
+ * @returns true when it does.
+ */
+function wideLine({ line, descriptor, field, half }: LineControlArgs): boolean {
+    return !half && (line.pair !== undefined || rangeOf(descriptor, field.endsWith("pacity")));
+}
+
 /** The rule a field's kind gives a line that names none. */
 const RULE_OF_KIND: Readonly<Partial<Record<string, string>>> = {
     color: "R1",
@@ -833,13 +851,20 @@ function BoundAtLine({
  * @param props.label - the label it belongs to
  * @param props.line - the line
  * @param props.named - always draws its name (a line under a row in the sidebar): an unnamed color is "Color"
+ * @param props.half - drawn in one column of a shared line (rule 8, `LinePair`)
  * @returns The line, or nothing for a field the element does not describe
  */
 export function LabelFieldLine({
     label,
     line,
     named: alwaysNamed = false,
-}: Readonly<{ label: LabelLineContext; line: LabelLineSpec; named?: boolean }>): React.JSX.Element | null {
+    half = false,
+}: Readonly<{
+    label: LabelLineContext;
+    line: LabelLineSpec;
+    named?: boolean;
+    half?: boolean;
+}>): React.JSX.Element | null {
     // R6 sides: split by its Separate sides line, or because the sides already differ.
     // on reload: fresh: request: a one-time split request
     const [splitAsked, setSplit] = React.useState(false);
@@ -900,7 +925,7 @@ export function LabelFieldLine({
     const rule = line.unit === undefined ? (line.rule ?? RULE_OF_KIND[kind] ?? "R14") : (line.rule ?? "R8");
     const sideValues = line.sides?.map((each) => valueOf(style, each)) ?? [];
     const split = splitAsked || new Set(sideValues).size > 1;
-    const args: LineControlArgs = { label, line, field, descriptor, name, set, split };
+    const args: LineControlArgs = { label, line, field, descriptor, name, set, split, half };
     const control = line.unit === undefined ? controlOf(args, rule) : unitControl(args);
     const { sides } = line;
     // A Unit line's address names its field: Main's size unit and Background's padding unit are two lines.
@@ -923,7 +948,7 @@ export function LabelFieldLine({
             }}
             dimmed={labelDimOf(label.ctx, label.kind.style, style, field)}
             under={line.under}
-            wide={line.pair !== undefined || rangeOf(descriptor, field.endsWith("pacity"))}
+            wide={wideLine(args)}
         />
     );
     return sides === undefined ? (

@@ -16,6 +16,7 @@ import { channelWord, COMBINE_OPTIONS, combineOf, failureWords } from "../words"
 import { dimOf } from "./drawn";
 import { GroupMenu, type MenuGroup } from "./GroupMenu";
 import { groupSet, unsetIn } from "./lineWrites";
+import { lineKey, pairedLines } from "./pairs";
 import { popoverLines } from "./popoverLines";
 import { lineChannels, type LineSpec, type SubGroup, type ThingRubric } from "./rubric";
 import { LineFrame, RubricLine, SegmentsLine } from "./RubricLine";
@@ -148,9 +149,18 @@ export function ThingPopover({
     const linesOf = (group: SubGroup | ExtraGroup): React.ReactNode =>
         "node" in group
             ? group.node
-            : group.lines
-                  .filter((line) => shown(line))
-                  .map((line) => <RubricLine key={`${group.name}-${line.channel}`} ctx={ctx} line={line} />);
+            : pairedLines(
+                  group.lines,
+                  (line, half) => (
+                      <RubricLine key={`${group.name}-${lineKey(line)}`} ctx={ctx} line={line} half={half} />
+                  ),
+                  shown,
+              );
+    const main = pairedLines(
+        mainLines,
+        (line, half) => <RubricLine key={`main-${lineKey(line)}`} ctx={ctx} line={line} half={half} />,
+        shown,
+    );
     return (
         <PopoverShell
             ctx={ctx}
@@ -170,11 +180,7 @@ export function ThingPopover({
             isSet={(group) => ("node" in group ? group.set : groupSet(ctx, group))}
             onUnset={onUnset}
             // The row's common lines lead the main lines: under the row only once set, here always (design 2.5).
-            main={mainLines
-                .filter((line) => shown(line))
-                .map((line) => (
-                    <RubricLine key={`main-${line.channel}-${line.name ?? ""}`} ctx={ctx} line={line} />
-                ))}
+            main={main}
             others={others}
             linesOf={linesOf}
         />

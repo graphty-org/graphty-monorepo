@@ -10,7 +10,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -70,9 +70,9 @@ async function modelByKind(): Promise<{ session: GraphSession; layer: string; sh
     );
     await userEvent.hover(link);
     await userEvent.click(link);
-    const which = await screen.findByRole("radiogroup", { name: "Which value" });
-    const model = within(which).getByRole("radio", { name: "Model" });
-    await userEvent.click(document.querySelector<HTMLElement>(`label[for="${model.id}"]`) ?? model);
+    // Which value is a drop-down: its options are words, never word buttons (layout rule 10).
+    await userEvent.click(page.getByRole("combobox", { name: "Which value", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: "Model", exact: true }));
     await userEvent.click(await screen.findByText("kind"));
     await waitFor(() => {
         const binding = session.styles.get(id)?.encode?.["node.model"] as Record<string, unknown> | undefined;

@@ -383,7 +383,9 @@ function Editor(props: EditorArgs): React.JSX.Element {
         line.parts.flatMap((part, k) => ("path" in part ? [{ at, k, part }] : [])),
     );
     return (
-        <Stack gap={8} data-formatted-text="">
+        // Rule 5: the pop-over's lines take the beat every Style pop-over's do (style.css, `[data-thing-popover]`): 32 px,
+        // 48 with a caption, 8 px between controls.
+        <Stack gap={0} data-formatted-text="" data-thing-popover="">
             <PopLine
                 line="template.preview"
                 name={shown === undefined ? "Preview" : `Preview, ${thing} ${shown}`}
@@ -397,6 +399,8 @@ function Editor(props: EditorArgs): React.JSX.Element {
                 <Textarea
                     aria-label="Preview"
                     readOnly
+                    // Rule 7: a field that is no X/Y/Z/W/H wears a glyph.
+                    leftSection={<GLYPHS.show size={12} aria-hidden />}
                     autosize
                     minRows={1}
                     maxRows={4}

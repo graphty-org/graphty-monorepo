@@ -14,7 +14,7 @@ import { page, userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
 import { DATA_OF } from "../v2/dataEntries";
-import { linkTo, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import { openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /** Words a list or menu must never offer as a choice of its own: fixed and calculated are the link's. */
 const SEPARATE = /^(Fixed|Calculate|Calculated)\b/;
@@ -72,7 +72,7 @@ describe("Style panel v2: calculated is the link icon", () => {
     for (const [thing, channel] of Object.entries(DATA_OF)) {
         const name = thing.charAt(0).toUpperCase() + thing.slice(1);
         const title = `Node ${thing}`;
-        it(`${name}: starts fixed with a link, its link (the shared one) reads a field and its Fixed values row unlinks`, async () => {
+        it(`${name}: starts fixed with a link, its link (the shared one) reads a field and its unlink icon makes it fixed`, async () => {
             const { session, id } = await openProject();
             await session.data.updateNodes([
                 { id: "a", values: { amount: 3, sets: ["x", "y"] } },
@@ -106,7 +106,12 @@ describe("Style panel v2: calculated is the link icon", () => {
             const rows = within(picker)
                 .getAllByRole("option")
                 .map((each) => each.textContent.trim());
-            assert.deepEqual(rows.slice(0, 2), ["Fixed values", "Graph value"], "fixed first, then a Graph value");
+            // Layout rule 9 (owner, 2026-12-03): no "Fixed ..." row; a fixed value's list starts with a Graph value.
+            assert.equal(rows[0], "Graph value", "a Graph value first");
+            assert.notOk(
+                rows.some((each) => SEPARATE.test(each)),
+                `no Fixed row: ${rows.join(" | ")}`,
+            );
             assert.isTrue(
                 rows.some((each) => each.startsWith("amount")),
                 `the fields follow: ${rows.join(" | ")}`,
@@ -134,7 +139,9 @@ describe("Style panel v2: calculated is the link icon", () => {
             assert.isNull(pop.querySelector('[data-line="entry.kind"]'), "no kind tabs");
             await userEvent.keyboard("{Escape}");
 
-            await linkTo(`${title} by data`, "Fixed values");
+            // Calculated, its link's list leads with the unlink icon, which makes it fixed again.
+            await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
+            await userEvent.click(page.getByRole("button", { name: "Unlink, back to fixed values", exact: true }));
             await waitFor(() => {
                 assert.isUndefined(channel === undefined ? undefined : written(session, id, channel), "fixed again");
             });

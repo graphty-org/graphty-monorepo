@@ -13,7 +13,7 @@ import React from "react";
 import { TabStrip } from "../IconButtons";
 import { readableName, valueFact } from "../words";
 import { NONE, pruned, TYPES } from "./dataEntries";
-import { PopLine, Segments, WordNumber } from "./dataLines";
+import { PopLine, PopPair, Segments, WordNumber } from "./dataLines";
 import { walkingOver } from "./graphWalks";
 
 /** A Graph value's parts the lines change, each optional so a line can take one off. */
@@ -146,7 +146,7 @@ const PERIODS = [
 ] as const;
 
 /**
- * The Direction segments (and, over neighbors, the Hops beside them).
+ * The Direction segments (and, over neighbors, Hops | Direction on one line).
  * @param props - Component props
  * @param props.args - the Graph value
  * @returns The line, or nothing over members
@@ -157,7 +157,7 @@ function DirectionLine({ args }: Readonly<{ args: CalcArgs }>): React.JSX.Elemen
         return null;
     }
     const undirected = session.status.directed ? undefined : "Edges have no direction here";
-    const direction = (
+    const direction = (): React.JSX.Element => (
         <Segments
             label="Direction"
             value={graph.direction ?? "both"}
@@ -174,26 +174,30 @@ function DirectionLine({ args }: Readonly<{ args: CalcArgs }>): React.JSX.Elemen
     if (graph.over === "edges") {
         return (
             <PopLine line="calc.direction" name="Direction">
-                {direction}
+                {direction()}
             </PopLine>
         );
     }
     return (
-        <PopLine line="calc.direction" name="Hops / Direction" wide first={48}>
-            <PanelField
-                width="fill"
-                label="Hops"
-                kind="number"
-                value={graph.hops ?? 1}
-                min={1}
-                max={3}
-                onChange={(next) => {
-                    const hops = Math.min(3, Math.max(1, Math.round(Number(next))));
-                    set({ hops: hops === 1 ? undefined : (hops as 2 | 3) });
-                }}
-            />
-            {direction}
-        </PopLine>
+        <PopPair>
+            <PopLine line="calc.hops" name="Hops">
+                <PanelField
+                    width="fill"
+                    label="Hops"
+                    kind="number"
+                    value={graph.hops ?? 1}
+                    min={1}
+                    max={3}
+                    onChange={(next) => {
+                        const hops = Math.min(3, Math.max(1, Math.round(Number(next))));
+                        set({ hops: hops === 1 ? undefined : (hops as 2 | 3) });
+                    }}
+                />
+            </PopLine>
+            <PopLine line="calc.direction" name="Direction">
+                {direction()}
+            </PopLine>
+        </PopPair>
     );
 }
 
@@ -227,55 +231,61 @@ function WhereLine({ args }: Readonly<{ args: CalcArgs }>): React.JSX.Element {
     const id = idOf(over, attribute === undefined ? undefined : { path: attribute, on: graph.whereOn });
     const value = session.data.readableValues().find((each) => `${each.on}:${each.path}` === id);
     return (
-        <PopLine line="calc.where" name="Only where" wide={value !== undefined}>
-            <DataFieldPicker
-                label="Only where"
-                fields={walkFields(session, over, ANY)}
-                value={id}
-                actions={[NONE]}
-                actionValue={id === null ? NONE.id : undefined}
-                onAction={() => {
-                    set({ where: undefined, whereOn: undefined });
-                }}
-                onChange={(next) => {
-                    if (next === null) {
+        <PopPair>
+            <PopLine line="calc.where" name="Only where">
+                <DataFieldPicker
+                    label="Only where"
+                    fields={walkFields(session, over, ANY)}
+                    value={id}
+                    actions={[NONE]}
+                    actionValue={id === null ? NONE.id : undefined}
+                    onAction={() => {
                         set({ where: undefined, whereOn: undefined });
-                        return;
-                    }
-                    const nodeOnEdges = over === "edges" && next.startsWith("node:");
-                    set({ where: firstRule(session, next), whereOn: nodeOnEdges ? "node" : undefined });
-                }}
-            />
-            {value?.kind === "number" ? (
-                <WordNumber
-                    label="At least"
-                    value={where?.kind === "range" ? where.min : undefined}
-                    unset="Any"
-                    onWrite={(min) => {
-                        set({ where: pruned({ kind: "range" as const, attribute: value.path, min }) });
+                    }}
+                    onChange={(next) => {
+                        if (next === null) {
+                            set({ where: undefined, whereOn: undefined });
+                            return;
+                        }
+                        const nodeOnEdges = over === "edges" && next.startsWith("node:");
+                        set({ where: firstRule(session, next), whereOn: nodeOnEdges ? "node" : undefined });
                     }}
                 />
+            </PopLine>
+            {value?.kind === "number" ? (
+                <PopLine line="calc.whereMin" name="At least">
+                    <WordNumber
+                        label="At least"
+                        value={where?.kind === "range" ? where.min : undefined}
+                        unset="Any"
+                        onWrite={(min) => {
+                            set({ where: pruned({ kind: "range" as const, attribute: value.path, min }) });
+                        }}
+                    />
+                </PopLine>
             ) : null}
             {value !== undefined && value.kind !== "number" ? (
-                <PanelField
-                    width="fill"
-                    label="Is"
-                    kind="select"
-                    value={where?.kind === "categories" ? (where.values.at(0) ?? null) : null}
-                    data={session.data
-                        .valueCounts(value.path, { kind: value.on, scope: "graph" })
-                        .values.map((each) => ({ value: String(each.value), label: String(each.value) }))}
-                    onChange={(next) => {
-                        set({ where: { kind: "categories", attribute: value.path, values: [String(next)] } });
-                    }}
-                />
+                <PopLine line="calc.whereIs" name="Is">
+                    <PanelField
+                        width="fill"
+                        label="Is"
+                        kind="select"
+                        value={where?.kind === "categories" ? (where.values.at(0) ?? null) : null}
+                        data={session.data
+                            .valueCounts(value.path, { kind: value.on, scope: "graph" })
+                            .values.map((each) => ({ value: String(each.value), label: String(each.value) }))}
+                        onChange={(next) => {
+                            set({ where: { kind: "categories", attribute: value.path, values: [String(next)] } });
+                        }}
+                    />
+                </PopLine>
             ) : null}
-        </PopLine>
+        </PopPair>
     );
 }
 
 /**
- * The "Measure / Of" line: what is measured, and of which value (none for a count, whose line is named "Measure").
+ * The Measure | Of line: what is measured, and of which value (none for a count).
  * @param props - Component props
  * @param props.args - the Graph value
  * @returns The line
@@ -285,39 +295,43 @@ function MeasureLine({ args }: Readonly<{ args: CalcArgs }>): React.JSX.Element 
     const { over, measure } = graph;
     const fits = measure === "mode" ? ANY : NUMBERS;
     return (
-        <PopLine line="calc.measure" name={measure === "count" ? "Measure" : "Measure / Of"} wide={measure !== "count"}>
-            <PanelField
-                width="fill"
-                label="Measure"
-                kind="select"
-                value={measure}
-                data={MEASURES.map(([value, label]) => ({ value, label }))}
-                onChange={(next) => {
-                    const picked = next as GraphMeasure["measure"];
-                    if (picked === "count") {
-                        set({ measure: picked, of: undefined });
-                        return;
-                    }
-                    const first = walkFields(session, over, picked === "mode" ? ANY : NUMBERS).at(0);
-                    const of = graph.of ?? (first === undefined ? undefined : walkOf(over, first.id));
-                    if (of !== undefined) {
-                        set({ measure: picked, of });
-                    }
-                }}
-            />
-            {measure === "count" ? null : (
-                <DataFieldPicker
-                    label="Of"
-                    fields={walkFields(session, over, fits)}
-                    value={idOf(over, graph.of)}
+        <PopPair>
+            <PopLine line="calc.measure" name="Measure">
+                <PanelField
+                    width="fill"
+                    label="Measure"
+                    kind="select"
+                    value={measure}
+                    data={MEASURES.map(([value, label]) => ({ value, label }))}
                     onChange={(next) => {
-                        if (next !== null) {
-                            set({ of: walkOf(over, next) });
+                        const picked = next as GraphMeasure["measure"];
+                        if (picked === "count") {
+                            set({ measure: picked, of: undefined });
+                            return;
+                        }
+                        const first = walkFields(session, over, picked === "mode" ? ANY : NUMBERS).at(0);
+                        const of = graph.of ?? (first === undefined ? undefined : walkOf(over, first.id));
+                        if (of !== undefined) {
+                            set({ measure: picked, of });
                         }
                     }}
                 />
+            </PopLine>
+            {measure === "count" ? null : (
+                <PopLine line="calc.of" name="Of">
+                    <DataFieldPicker
+                        label="Of"
+                        fields={walkFields(session, over, fits)}
+                        value={idOf(over, graph.of)}
+                        onChange={(next) => {
+                            if (next !== null) {
+                                set({ of: walkOf(over, next) });
+                            }
+                        }}
+                    />
+                </PopLine>
             )}
-        </PopLine>
+        </PopPair>
     );
 }
 
@@ -334,47 +348,51 @@ function GroupLine({ args }: Readonly<{ args: CalcArgs }>): React.JSX.Element {
     const id = groupBy === undefined || groupBy.by === "direction" ? null : idOf(over, groupBy);
     const times = new Set(walkFields(session, over, TIMES).map((field) => field.id));
     return (
-        <PopLine
-            line="calc.group"
-            name={byTime === undefined ? "Group by" : "Group by / Period"}
-            wide={byTime !== undefined}
-        >
-            <DataFieldPicker
-                label="Group by"
-                fields={walkFields(session, over, ANY)}
-                value={id}
-                actions={[
-                    NONE,
-                    ...(over === "edges" && session.status.directed ? [{ id: "direction", label: "Direction" }] : []),
-                ]}
-                actionValue={groupBy === undefined ? NONE.id : actionOf(groupBy)}
-                onAction={(action) => {
-                    set({ groupBy: action === "direction" ? { by: "direction" } : undefined });
-                }}
-                onChange={(next) => {
-                    if (next === null) {
-                        set({ groupBy: undefined });
-                        return;
-                    }
-                    const walk = walkOf(over, next);
-                    set({
-                        groupBy: times.has(next) ? { by: "time", period: "month", ...walk } : { by: "value", ...walk },
-                    });
-                }}
-            />
-            {byTime === undefined ? null : (
-                <PanelField
-                    width="fill"
-                    label="Period"
-                    kind="select"
-                    value={byTime.period}
-                    data={PERIODS.map(([value, label]) => ({ value, label }))}
+        <PopPair>
+            <PopLine line="calc.group" name="Group by">
+                <DataFieldPicker
+                    label="Group by"
+                    fields={walkFields(session, over, ANY)}
+                    value={id}
+                    actions={[
+                        NONE,
+                        ...(over === "edges" && session.status.directed
+                            ? [{ id: "direction", label: "Direction" }]
+                            : []),
+                    ]}
+                    actionValue={groupBy === undefined ? NONE.id : actionOf(groupBy)}
+                    onAction={(action) => {
+                        set({ groupBy: action === "direction" ? { by: "direction" } : undefined });
+                    }}
                     onChange={(next) => {
-                        set({ groupBy: { ...byTime, period: next as (typeof PERIODS)[number][0] } });
+                        if (next === null) {
+                            set({ groupBy: undefined });
+                            return;
+                        }
+                        const walk = walkOf(over, next);
+                        set({
+                            groupBy: times.has(next)
+                                ? { by: "time", period: "month", ...walk }
+                                : { by: "value", ...walk },
+                        });
                     }}
                 />
+            </PopLine>
+            {byTime === undefined ? null : (
+                <PopLine line="calc.period" name="Period">
+                    <PanelField
+                        width="fill"
+                        label="Period"
+                        kind="select"
+                        value={byTime.period}
+                        data={PERIODS.map(([value, label]) => ({ value, label }))}
+                        onChange={(next) => {
+                            set({ groupBy: { ...byTime, period: next as (typeof PERIODS)[number][0] } });
+                        }}
+                    />
+                </PopLine>
             )}
-        </PopLine>
+        </PopPair>
     );
 }
 
@@ -392,29 +410,37 @@ function WindowLine({ args }: Readonly<{ args: CalcArgs }>): React.JSX.Element |
     }
     const { window, ...rest } = byTime;
     return (
-        <PopLine line="calc.window" name="Window" wide>
-            <WordNumber
-                label="Last"
-                value={window?.last}
-                unset="All"
-                min={1}
-                onWrite={(next) => {
-                    const last = Math.round(next ?? 0);
-                    set({ groupBy: last >= 1 ? { ...rest, window: { last, from: window?.from ?? "newest" } } : rest });
-                }}
-            />
-            <Segments
-                label="From"
-                value={window?.from ?? "newest"}
-                options={[
-                    ["newest", "Newest"],
-                    ["now", "Now"],
-                ]}
-                onPick={(next) => {
-                    set({ groupBy: { ...rest, window: { last: window?.last ?? 12, from: next as "newest" | "now" } } });
-                }}
-            />
-        </PopLine>
+        <PopPair>
+            <PopLine line="calc.window" name="Last">
+                <WordNumber
+                    label="Last"
+                    value={window?.last}
+                    unset="All"
+                    min={1}
+                    onWrite={(next) => {
+                        const last = Math.round(next ?? 0);
+                        set({
+                            groupBy: last >= 1 ? { ...rest, window: { last, from: window?.from ?? "newest" } } : rest,
+                        });
+                    }}
+                />
+            </PopLine>
+            <PopLine line="calc.windowFrom" name="From">
+                <Segments
+                    label="From"
+                    value={window?.from ?? "newest"}
+                    options={[
+                        ["newest", "Newest"],
+                        ["now", "Now"],
+                    ]}
+                    onPick={(next) => {
+                        set({
+                            groupBy: { ...rest, window: { last: window?.last ?? 12, from: next as "newest" | "now" } },
+                        });
+                    }}
+                />
+            </PopLine>
+        </PopPair>
     );
 }
 

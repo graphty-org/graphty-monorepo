@@ -176,7 +176,9 @@ describe("Style panel v2's data entries", () => {
         await session.styles.settled();
         await openStyle("Key people");
         await screen.findByRole("combobox", { name: "Node pie data" });
-        await linkTo("Node pie by data", "Fixed values");
+        // No "Fixed ..." row: the link's unlink icon makes it fixed (layout rule 9).
+        await userEvent.click(page.getByRole("button", { name: "Node pie by data", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Unlink, back to fixed values", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, layer, "node.pieData"));
         });

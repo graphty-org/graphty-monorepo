@@ -122,6 +122,13 @@ export function OpacityLine({
 }
 
 /**
+ * Two pop-over lines sharing one line (layout rule 3), each a `PopLine` with its own caption, each in one column:
+ * `<PopPair><PopLine .../><PopLine .../></PopPair>`. A line that is one concept over two inputs stays a `wide`
+ * PopLine with one caption.
+ */
+export { LinePair as PopPair } from "./RubricLine";
+
+/**
  * A row of grouped buttons: icons, each named by its tooltip, where every option has one (`segmentLabels`).
  * @param props - Component props
  * @param props.label - its name

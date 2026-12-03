@@ -12,7 +12,7 @@ import "@graphty/graphty-element";
 
 import { channelDescriptor } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
@@ -230,9 +230,11 @@ describe("Style panel v2's collapsed kinds", () => {
         await showKind("edge");
         const section = sectionOf(tab, "edge-text");
         await plus(section, /^Add to edge text/, "End caption");
-        // A caption's words come from its source list, open at once; Fixed text opens the words' own field.
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: "Fixed text" }));
-        await userEvent.click(await screen.findByRole("textbox", { name: "Edge target text" }));
+        // A caption's source list opens at once; its words are fixed by default, their own field on the line (layout
+        // rule 9), so closing the list leaves the field to type in.
+        await findValuePicker();
+        await userEvent.keyboard("{Escape}");
+        await userEvent.click(page.getByRole("textbox", { name: "Edge target text", exact: true }));
         await userEvent.keyboard("hi{Enter}");
         await waitFor(() => {
             assert.equal(written(session, edges, "edge.arrowHeadText"), "hi", "the first is the target end");
@@ -244,8 +246,8 @@ describe("Style panel v2's collapsed kinds", () => {
         await waitFor(() => {
             const rows = rowsOf(section, "endCaption");
             assert.lengthOf(rows, 2, "the second '+' adds a Source row");
-            const source = within(rows[1]).getByRole("button", { name: /^Edge source source/ });
-            assert.equal(source.textContent.trim(), "No words", "waiting for its words, never empty");
+            const words = within(rows[1]).getByRole<HTMLInputElement>("textbox", { name: "Edge source text" });
+            assert.notEqual(words.value, "", "waiting for its words, never empty");
             assert.isUndefined(written(session, edges, "edge.arrowTailText"), "nothing written yet");
         });
     });

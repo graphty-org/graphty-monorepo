@@ -13,11 +13,12 @@ import React, { useState } from "react";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { PaletteSelect } from "../BindingPopover";
 import type { RowContext } from "../PropertyRow";
-import { colorPalettes } from "../words";
+import { colorName, colorPalettes } from "../words";
 import { failed, plainKeys, pruned, type Spec, word } from "./dataEntries";
-import { CommitText, OpacityLine, PopLine, Segments, WordNumber } from "./dataLines";
+import { CommitText, OpacityLine, PopLine, PopPair, Segments, WordNumber } from "./dataLines";
 import { GroupMenu, type MenuGroup } from "./GroupMenu";
 import { unsetIn } from "./lineWrites";
+import { lineKey, pairedLines } from "./pairs";
 import { lineChannels, lineFor, rubricOf, type SubGroup } from "./rubric";
 import { RubricLine } from "./RubricLine";
 import { setOn } from "./things";
@@ -116,6 +117,8 @@ function ColorChip({
             palettes={colorPalettes(ctx.session)}
             variant="chip"
             aria-label={label}
+            // Layout rule 11: the chip is read by its color's word, never its hex.
+            valueText={colorName((color ?? shown).slice(0, 7))}
             color={color ?? shown}
             defaultColor={shown}
             showOpacity={false}
@@ -149,8 +152,9 @@ function listedCategories(spec: Spec, facts: DataFacts | undefined): DataCategor
 export function PaletteLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element {
     const { ctx, channel, spec, facts, put } = args;
     return (
-        <PopLine line="data.palette" name={null}>
+        <PopLine line="data.palette" name="Palette">
             <PaletteSelect
+                captioned={false}
                 session={ctx.session}
                 channel={PALETTE_OF[channel]}
                 value={typeof spec.palette === "string" ? spec.palette : undefined}
@@ -271,16 +275,36 @@ function ColorsLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element
 }
 
 /**
- * The Keep line: All, or the Top N with N beside.
+ * The Keep line: All, or the Top N with How many beside (rule 8). With `partner`, the partner shares Keep's line and
+ * How many takes the line under it.
  * @param props - Component props
  * @param props.args - the spec
+ * @param props.partner - a line drawn in the first column of Keep's line (a pie's Order)
  * @returns The line
  */
-export function KeepLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element {
+export function KeepLine({
+    args,
+    partner,
+}: Readonly<{ args: GroupArgs; partner?: React.ReactNode }>): React.JSX.Element {
     const { spec, put } = args;
     const keep = typeof spec.keep === "number" ? spec.keep : undefined;
-    return (
-        <PopLine line="data.keep" name={keep === undefined ? "Keep" : "Keep / How many"} wide={keep !== undefined}>
+    const many =
+        keep === undefined ? null : (
+            <PopLine line="data.keepCount" name="How many">
+                <PanelField
+                    width="fill"
+                    label="How many"
+                    kind="number"
+                    value={keep}
+                    min={1}
+                    onChange={(next) => {
+                        put({ keep: Math.max(1, Math.round(Number(next))) });
+                    }}
+                />
+            </PopLine>
+        );
+    const pick = (
+        <PopLine line="data.keep" name="Keep">
             <Segments
                 label="Keep"
                 value={keep === undefined ? "all" : "top"}
@@ -292,19 +316,21 @@ export function KeepLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Ele
                     put({ keep: next === "all" ? undefined : 5 });
                 }}
             />
-            {keep === undefined ? null : (
-                <PanelField
-                    width="fill"
-                    label="How many"
-                    kind="number"
-                    value={keep}
-                    min={1}
-                    onChange={(next) => {
-                        put({ keep: Math.max(1, Math.round(Number(next))) });
-                    }}
-                />
-            )}
         </PopLine>
+    );
+    return partner === undefined ? (
+        <PopPair>
+            {pick}
+            {many}
+        </PopPair>
+    ) : (
+        <>
+            <PopPair>
+                {partner}
+                {pick}
+            </PopPair>
+            {many}
+        </>
     );
 }
 
@@ -493,26 +519,30 @@ function ScaleLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element 
     return (
         <>
             {fixed ? (
-                <PopLine line="data.range" name="Min / Max" wide>
-                    <PanelField
-                        width="fill"
-                        label="Min"
-                        kind="number"
-                        value={scale.min ?? 0}
-                        onChange={(next) => {
-                            putScale(args, { min: Number(next) });
-                        }}
-                    />
-                    <PanelField
-                        width="fill"
-                        label="Max"
-                        kind="number"
-                        value={scale.max ?? 1}
-                        onChange={(next) => {
-                            putScale(args, { max: Number(next) });
-                        }}
-                    />
-                </PopLine>
+                <PopPair>
+                    <PopLine line="data.range" name="Min">
+                        <PanelField
+                            width="fill"
+                            label="Min"
+                            kind="number"
+                            value={scale.min ?? 0}
+                            onChange={(next) => {
+                                putScale(args, { min: Number(next) });
+                            }}
+                        />
+                    </PopLine>
+                    <PopLine line="data.rangeMax" name="Max">
+                        <PanelField
+                            width="fill"
+                            label="Max"
+                            kind="number"
+                            value={scale.max ?? 1}
+                            onChange={(next) => {
+                                putScale(args, { max: Number(next) });
+                            }}
+                        />
+                    </PopLine>
+                </PopPair>
             ) : null}
             {!fixed && scale.share !== "node" ? (
                 <PopLine line="data.share" name="Shared over">
@@ -529,30 +559,32 @@ function ScaleLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element 
                     />
                 </PopLine>
             ) : null}
-            <PopLine line="data.center" name="Center">
-                <WordNumber
-                    label="Center"
-                    value={scale.center}
-                    unset="Auto"
-                    onWrite={(center) => {
-                        putScale(args, { center });
-                    }}
-                />
-            </PopLine>
-            <PopLine line="data.normalize" name="Normalize">
-                <Segments
-                    label="Normalize"
-                    value={scale.normalize ?? "raw"}
-                    options={[
-                        ["raw", "Raw"],
-                        ["share", "Share"],
-                        ["rank", "Rank"],
-                    ]}
-                    onPick={(next) => {
-                        putScale(args, { normalize: next === "raw" ? undefined : next });
-                    }}
-                />
-            </PopLine>
+            <PopPair>
+                <PopLine line="data.center" name="Center">
+                    <WordNumber
+                        label="Center"
+                        value={scale.center}
+                        unset="Auto"
+                        onWrite={(center) => {
+                            putScale(args, { center });
+                        }}
+                    />
+                </PopLine>
+                <PopLine line="data.normalize" name="Normalize">
+                    <Segments
+                        label="Normalize"
+                        value={scale.normalize ?? "raw"}
+                        options={[
+                            ["raw", "Raw"],
+                            ["share", "Share"],
+                            ["rank", "Rank"],
+                        ]}
+                        onPick={(next) => {
+                            putScale(args, { normalize: next === "raw" ? undefined : next });
+                        }}
+                    />
+                </PopLine>
+            </PopPair>
             <ClipLine args={args} clip={clip} />
             {horizontal === undefined ? null : <RubricLine ctx={args.ctx} line={horizontal.line} />}
         </>
@@ -603,7 +635,8 @@ const COLORS: DataGroup = {
 function lookGroups(ctx: RowContext, thing: string, main: Channel, drop: readonly Channel[]): DataGroup[] {
     const groups: readonly SubGroup[] = rubricOf("node", thing, main)?.groups ?? [];
     return groups.flatMap((group): DataGroup[] => {
-        const lines = group.lines.filter((line) => !drop.includes(line.channel));
+        const kept = (line: (typeof group.lines)[number]): boolean => !drop.includes(line.channel);
+        const lines = group.lines.filter((line) => kept(line));
         const channels = lines.flatMap((line) => lineChannels(line));
         return lines.length === 0
             ? []
@@ -611,7 +644,13 @@ function lookGroups(ctx: RowContext, thing: string, main: Channel, drop: readonl
                   {
                       name: group.name,
                       heading: "Look",
-                      lines: () => lines.map((line) => <RubricLine key={line.channel} ctx={ctx} line={line} />),
+                      // Rule 8: a `beside` line shares its line with the one before it, as the fixed pop-over draws it.
+                      lines: () =>
+                          pairedLines(
+                              group.lines,
+                              (line, half) => <RubricLine key={lineKey(line)} ctx={ctx} line={line} half={half} />,
+                              kept,
+                          ),
                       set: () => channels.some((channel) => setOn(ctx, channel)),
                       unset: () => {
                           unsetIn(ctx, channels).catch(() => undefined);

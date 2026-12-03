@@ -1,10 +1,9 @@
 /**
  * A label's settings pop-over in Style panel v2 (design/ui/style-panel-v2/design.md, sections 2.6 and 7.3, and "Input
- * rules"): its Kind or Look first, then Show, Font, Style and Location, and the "..." in its header listing its sixteen
- * groups under four headings, each opening its own pop-over beside it. The Background group starts with a Solid,
- * Linear or Radial tab strip. A line another field rules out appears once it applies. A field the layer sets that no
- * line names is drawn with the main lines, so no set value is hidden. A caption's Position group ends in its distance
- * from its end, a channel of its own.
+ * rules"): its Kind or Look first, then Font, Style, Location and Show, and the "..." in its header listing its sixteen groups under four headings, each opening its own pop-over beside it. The Background
+ * group starts with a Solid, Linear or Radial tab strip. A line another field rules out appears once it applies. A
+ * field the layer sets that no line names is drawn with the main lines, so no set value is hidden. A caption's
+ * Position group ends in its distance from its end, a channel of its own.
  */
 
 import type { ChannelDescriptor } from "@graphty/graphty-element/catalog";
@@ -25,6 +24,7 @@ import {
     labelLineFields,
     type LabelLineSpec,
 } from "./labelRubric";
+import { pairedLines } from "./pairs";
 import { RubricLine, SegmentsLine } from "./RubricLine";
 import { PopoverShell } from "./ThingPopover";
 import { setOn } from "./things";
@@ -38,6 +38,13 @@ const BACKGROUND_LINES: Readonly<Record<(typeof BACKGROUND_TABS)[number]["value"
     linear: ["gradientColors", "gradientDirection", "backgroundShape", "cornerRadius"],
     radial: ["gradientColors", "backgroundShape", "cornerRadius"],
 };
+
+/**
+ * A label line's React key among its siblings.
+ * @param line - the line.
+ * @returns the key.
+ */
+const labelKey = (line: LabelLineSpec): string => `${line.field}-${line.name ?? ""}`;
 
 /**
  * Whether the layer sets a field of a group, in the label style or through the field's own channel.
@@ -119,8 +126,8 @@ export function LabelPopover({
         const drop = group.name === POSITION && kind.distance !== undefined ? [kind.distance] : [];
         write(Object.fromEntries(labelGroupFields(group).map((field) => [field, undefined])), drop);
     };
-    const lineOf = (key: string, line: LabelLineSpec): React.JSX.Element => (
-        <LabelFieldLine key={`${key}-${line.field}-${line.name ?? ""}`} label={label} line={line} />
+    const lineOf = (key: string, line: LabelLineSpec, half = false): React.JSX.Element => (
+        <LabelFieldLine key={`${key}-${line.field}-${line.name ?? ""}`} label={label} line={line} half={half} />
     );
     const background = (group: LabelGroup): React.ReactNode => {
         const tab = backgroundTab(label);
@@ -139,16 +146,24 @@ export function LabelPopover({
                     }}
                 />
             </TabStrip>,
-            ...group.lines
-                .filter((line) => BACKGROUND_LINES[tab].includes(line.field) || set(line))
-                .map((line) => lineOf(group.name, line)),
+            ...pairedLines(
+                group.lines,
+                (line, half) => lineOf(group.name, line, half),
+                (line) => BACKGROUND_LINES[tab].includes(line.field) || set(line),
+                labelKey,
+            ),
         ];
     };
     const linesOf = (group: LabelGroup): React.ReactNode =>
         group.name === BACKGROUND
             ? background(group)
             : [
-                  ...group.lines.filter((line) => shown(line, group.lines)).map((line) => lineOf(group.name, line)),
+                  ...pairedLines(
+                      group.lines,
+                      (line, half) => lineOf(group.name, line, half),
+                      (line) => shown(line, group.lines),
+                      labelKey,
+                  ),
                   // A caption's distance from its end: a number, so it sits with Position.
                   ...(group.name === POSITION && kind.distance !== undefined
                       ? [<RubricLine key="distance" ctx={ctx} line={{ channel: kind.distance, name: "From end" }} />]
@@ -162,7 +177,7 @@ export function LabelPopover({
             isSet={(group) => groupSet(label, group)}
             onUnset={onUnset}
             main={[
-                // Size and color are the row's own lines (ia-design 2), so the main lines start at Show: one home each.
+                // Size and color are the row's own lines (ia-design 2), so the main lines start at Font: one home each.
                 ...LABEL_RUBRIC.main.map((line) => lineOf("main", line)),
                 ...loose.map((field) => <LabelFieldLine key={`loose-${field}`} label={label} line={{ field }} />),
             ]}

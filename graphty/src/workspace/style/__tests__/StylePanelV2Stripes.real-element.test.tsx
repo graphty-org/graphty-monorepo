@@ -15,6 +15,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
+import { colorName } from "../words";
 import { clickOption, linkTo, moreButton, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
@@ -382,13 +383,14 @@ describe("Style panel v2's Stripes", () => {
             (session.styles.explain({ node: "a" }).merged as Record<string, unknown>)["node.stripeColors"],
         ).split(" ")[0];
         const pop = await openSettings("x1 settings");
-        // The chip names the color graphty-element draws the stripe in, never the stand-in gray.
+        // The chip names the color graphty-element draws the stripe in, never the stand-in gray, by its word (layout
+        // rule 11: colors are shown as colors, never as hex codes).
         await waitFor(() => {
             assert.strictEqual(
                 within(pop)
                     .getByRole("button", { name: /^x1 color/ })
                     .getAttribute("aria-label"),
-                `x1 color, ${drawn}`,
+                `x1 color, ${colorName(drawn.slice(0, 7))}`,
             );
         });
     });
@@ -504,11 +506,12 @@ describe("Style panel v2's Stripes", () => {
         });
         await clickOption(pop, "Set max");
         await waitFor(() => {
-            assert.include(pop.querySelector('[data-line="data.whole"]')?.textContent, "Whole / Max");
+            // Each half of the pair names itself (layout rule 7): Whole, then Max beside it.
+            assert.include(pop.querySelector('[data-line="data.wholeMax"]')?.textContent, "Max");
         });
         await clickOption(pop, "Top N");
         await waitFor(() => {
-            assert.include(pop.querySelector('[data-line="data.keep"]')?.textContent, "Keep / How many");
+            assert.include(pop.querySelector('[data-line="data.keepCount"]')?.textContent, "How many");
         });
     });
 });

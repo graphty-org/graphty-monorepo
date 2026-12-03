@@ -1,5 +1,5 @@
 import { Popout, TileButton } from "@graphty/compact-mantine";
-import { Button, Stack, Text } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 import React, { useState } from "react";
 
 import { modelName, useModelPicture } from "../canvas/models";
@@ -7,6 +7,7 @@ import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { closedBy } from "./closedBy";
 import { roveTiles, tileStop } from "./tileRoving";
+import { IconAction } from "./v2/IconAction";
 import { CUSTOM_MODEL } from "./words";
 
 /** The pop-over's width: the Shape list's, which it replaces. */
@@ -258,16 +259,13 @@ export function ModelsPopover({
                             </>
                         )}
                         {onCustom === undefined ? null : (
-                            <Button
-                                size="compact-xs"
-                                variant="default"
-                                fullWidth
-                                leftSection={<GLYPHS.upload size={12} aria-hidden />}
+                            // Layout rule 10: an icon, named by its tooltip.
+                            <IconAction
+                                label={CUSTOM_MODEL.button}
+                                glyph="upload"
                                 aria-haspopup="dialog"
                                 onClick={onCustom}
-                            >
-                                {CUSTOM_MODEL.button}
-                            </Button>
+                            />
                         )}
                     </Stack>
                 </Popout.Content>

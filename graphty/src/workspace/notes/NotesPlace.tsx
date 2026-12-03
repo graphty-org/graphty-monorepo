@@ -2,19 +2,7 @@ import "./notes.css";
 
 import { ControlSection, SegmentedControl } from "@graphty/compact-mantine";
 import type { GraphSession, Note, NoteTarget, NoteTargetInput } from "@graphty/graphty-element/session";
-import {
-    ActionIcon,
-    Button,
-    Group,
-    Input,
-    Pill,
-    Select,
-    Stack,
-    TagsInput,
-    Text,
-    Textarea,
-    Tooltip,
-} from "@mantine/core";
+import { ActionIcon, Button, Group, Input, Select, Stack, TagsInput, Text, Textarea, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { CommandButton } from "../frame/CommandButton";
@@ -385,9 +373,9 @@ export function NoteList({
                         {note.tags !== undefined && (
                             <Group gap={4} aria-label="Tags">
                                 {note.tags.map((tag) => (
-                                    <Pill key={tag} size="xs">
-                                        {tag}
-                                    </Pill>
+                                    <Text key={tag} size="xs" c="dimmed" span>
+                                        #{tag}
+                                    </Text>
                                 ))}
                             </Group>
                         )}

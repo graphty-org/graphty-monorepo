@@ -326,43 +326,39 @@ async function materialize(ctx, target) {
     const tmp = `${dir}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
     mkdirSync(tmp, { recursive: true });
     try {
-        await new Promise((resolve, reject) => {
-            const env = { ...ctx.env, GIT_TERMINAL_PROMPT: "0" };
-            const archive = spawn("git", ["archive", `origin/${target.branch}:${ctx.pkgDir}`], {
-                cwd: ctx.root,
-                env,
-                stdio: ["ignore", "pipe", "pipe"],
-            });
-            let files = 0;
-            let bytes = 0;
-            let tooLarge = false;
-            const extract = untar({
-                cwd: tmp,
-                strict: true,
-                filter: (_path, entry) => {
-                    files++;
-                    bytes += entry.size ?? 0;
-                    tooLarge ||= files > ARCHIVE_LIMITS.files || bytes > ARCHIVE_LIMITS.bytes;
-                    return !tooLarge;
-                },
-            });
-            archive.stdout.pipe(extract);
-            let stderr = "";
-            archive.stderr.on("data", (d) => (stderr += d));
-            const exited = new Promise((done, fail) => {
-                archive.on("error", fail);
-                archive.on("close", done);
-            });
-            const extracted = new Promise((done, fail) => {
-                extract.on("error", fail);
-                extract.on("finish", done);
-            });
-            Promise.all([exited, extracted]).then(([code]) => {
-                if (code !== 0) reject(new Error(`git archive failed: ${stderr.trim()}`));
-                else if (tooLarge) reject(new Error(`the archive is past ${ARCHIVE_LIMITS.files} files or 200 MB`));
-                else resolve(undefined);
-            }, reject);
+        const env = { ...ctx.env, GIT_TERMINAL_PROMPT: "0" };
+        const archive = spawn("git", ["archive", `origin/${target.branch}:${ctx.pkgDir}`], {
+            cwd: ctx.root,
+            env,
+            stdio: ["ignore", "pipe", "pipe"],
         });
+        let files = 0;
+        let bytes = 0;
+        let tooLarge = false;
+        let stderr = "";
+        archive.stderr.on("data", (d) => (stderr += d));
+        const exited = new Promise((done, fail) => {
+            archive.on("error", fail);
+            archive.on("close", done);
+        });
+        const extracted = untar({
+            input: archive.stdout,
+            cwd: tmp,
+            strict: true,
+            filter: (_path, entry) => {
+                files++;
+                bytes += entry.size ?? 0;
+                tooLarge ||= files > ARCHIVE_LIMITS.files || bytes > ARCHIVE_LIMITS.bytes;
+                return !tooLarge;
+            },
+        }).catch((err) => {
+            // a failed extraction stops reading, so git would block on a full pipe
+            archive.kill();
+            throw err;
+        });
+        const [code] = await Promise.all([exited, extracted]);
+        if (code !== 0) throw new Error(`git archive failed: ${stderr.trim()}`);
+        if (tooLarge) throw new Error(`the archive is past ${ARCHIVE_LIMITS.files} files or 200 MB`);
         linkDependencies(ctx, tmp);
         writeFileSync(
             join(tmp, "version.json"),

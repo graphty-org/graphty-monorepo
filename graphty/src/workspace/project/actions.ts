@@ -13,6 +13,7 @@ import {
     type CodedFact,
     type GraphSession,
     isGraphtyError,
+    type LoadChoices,
     type LoadDraft,
     type ProjectAssetChoice,
     projectFileName,
@@ -27,6 +28,7 @@ import { openDataPage } from "../data-page/request";
 import { sourceName } from "../data-place/words";
 import { sourceReferencesOn } from "../features";
 import { focusOpenedGraphLater } from "../frame/focus";
+import { addDefaultStyle } from "../settings/defaultStyle";
 import { runHeld, withHeldShaders } from "../settings/heldShaders";
 import { addSource, incomingFiles } from "../start/open";
 import { askingDialog, newProjectId, type Notice, openRun, type SettleOpen, type WorkspaceStore } from "../state/store";
@@ -199,9 +201,21 @@ export interface FileSource {
      * project: the draft it was read into (read onto the graph when the graph holds data), or, for
      * a file the element could not read as data, the element's refusal (`refused`), for the caller
      * to say why without reading the file again; `fresh` when it opens a new project from the
-     * start screen.
+     * start screen; `loaded` when it was loaded at once (`loadAtOnce`).
      */
-    onData?: (ctx: CommandContext, fresh: boolean, draft?: LoadDraft, refused?: unknown) => Promise<void>;
+    onData?: (
+        ctx: CommandContext,
+        fresh: boolean,
+        draft?: LoadDraft,
+        refused?: unknown,
+        loaded?: boolean,
+    ) => Promise<void>;
+    /**
+     * When it opens a new project from the start screen, the choices a graph file is loaded with at
+     * once (`project.open`'s `load`), rather than read into a draft first; `onData` is then told it
+     * is `loaded`. A table is still read into a draft.
+     */
+    loadAtOnce?: (session: GraphSession) => LoadChoices;
 }
 
 /** A file waiting to open, and whether it opens a new project from the start screen. */
@@ -751,6 +765,8 @@ async function openedProject(
     const name = report.name ?? headerName(workspace);
     // The inspector shows the project that opened, and focus goes to its heading: whatever
     // row or control held focus belonged to the graph it replaced.
+    // The reader's default style, when they asked for it on saved projects too (Settings > General).
+    await addDefaultStyle(session, true);
     workspace.set((state) => ({ project: state.project && { ...state.project, name }, inspected: null }));
     // On the next frame, once the inspector shows the project; awaited below, so an open settles
     // only after this hand-off (the store's `opened`).
@@ -884,6 +900,31 @@ async function askBeforeOpen(workspace: WorkspaceStore, session: GraphSession, p
 }
 
 /**
+ * How `project.open` reads a file. From the start screen a document opens as a new graph, so it
+ * starts the history, and a graph file loads at once when the caller says how (`loadAtOnce`). A
+ * data file is otherwise read as the caller loads one: its roles guessed from the values too, and
+ * onto the graph when the graph holds data.
+ * @param session - the session.
+ * @param pending - the file and where it came from.
+ * @param discard - open over unsaved changes.
+ * @returns the options.
+ */
+function openOptions(session: GraphSession, pending: PendingFile, discard: boolean): ProjectOpenOptions {
+    const { file, loadAtOnce, fresh = false } = pending;
+    const onto = !fresh && session.data.sources().length > 0;
+    return {
+        discard,
+        fileName: file.name,
+        // A project this app kept in the browser is the reader's own work: its loads stay live.
+        ...(pending.storedId === undefined ? {} : { ownWork: true }),
+        ...(fresh ? { history: "start" as const } : {}),
+        draft: { guess: "values", ...(onto ? { onto: "graph" as const } : {}) },
+        ...(fresh && loadAtOnce !== undefined ? { load: loadAtOnce(session) } : {}),
+        ...pending.v2?.options,
+    };
+}
+
+/**
  * Opens a file in the session through graphty-element's one intake verb, `project.open`. A
  * project file replaces the project (refused over unsaved changes until the reader says Discard);
  * the header takes the project's name, and Save writes the browser-kept project it came from
@@ -907,22 +948,10 @@ async function openInSession(
     }
     const focusLater = focusOpenedGraphLater();
     try {
-        // From the start screen a document opens as a new graph, so it starts the history. A data
-        // file is read as the caller loads one: its roles guessed from the values too, and onto the
-        // graph when the graph holds data.
-        const onto = !fresh && session.data.sources().length > 0;
-        const report = await session.project.open(file, {
-            discard,
-            fileName: file.name,
-            // A project this app kept in the browser is the reader's own work: its loads stay live.
-            ...(pending.storedId === undefined ? {} : { ownWork: true }),
-            ...(fresh ? { history: "start" as const } : {}),
-            draft: { guess: "values", ...(onto ? { onto: "graph" as const } : {}) },
-            ...pending.v2?.options,
-        });
+        const report = await session.project.open(file, openOptions(session, pending, discard));
         if (report.opened === "graph" && onData !== undefined) {
             focusLater(false);
-            await onData(ctx, fresh, report.draft);
+            await onData(ctx, fresh, report.draft, undefined, report.loaded === true);
             return true;
         }
         if (report.opened !== "project") {

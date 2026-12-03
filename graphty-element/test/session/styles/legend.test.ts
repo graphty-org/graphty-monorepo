@@ -2,7 +2,7 @@ import { assert, describe, it } from "vitest";
 
 import type { Channel, LayerId, LayerSpec, Path } from "../../../src/catalog/types";
 import { isGraphtyError } from "../../../src/errors";
-import { asColorValue } from "../../../src/session/styles/channels";
+import { asColorValue, CHANNEL_DESCRIPTORS } from "../../../src/session/styles/channels";
 import { prepareBinding, type PreparedBinding } from "../../../src/session/styles/encoding";
 import {
     type ChannelExplanation,
@@ -436,6 +436,47 @@ describe("the swatches are read out of the encoding, whatever shape it has", () 
         }
 
         assert.strictEqual(new Set(block.swatches.map((swatch) => swatch.paints)).size, 3);
+    });
+});
+
+describe("a channel that holds a list of colors gives each row its colors one by one", () => {
+    // Every list-of-colors channel, so one added later is covered without a new test.
+    const listChannels = Object.values(CHANNEL_DESCRIPTORS).filter((descriptor) => descriptor.listOf === "color");
+
+    it("covers the stripe colors", () => {
+        assert.include(
+            listChannels.map((descriptor) => descriptor.channel),
+            "node.stripeColors",
+        );
+    });
+
+    for (const { channel, target } of listChannels) {
+        it(`${channel}: a chip per color, in order`, () => {
+            const block = onlyBlock([
+                {
+                    name: "Bands",
+                    kind: "custom",
+                    target,
+                    selector: { match: "everything" },
+                    set: { [channel]: "#ff0000 rgb(0, 128, 0) blue" },
+                },
+            ]);
+
+            assert.deepEqual(swatchAt(block, 0).colors, ["#ff0000", "#008000", "#0000ff"]);
+        });
+    }
+
+    it("leaves a channel that holds one color or a name without a list", () => {
+        const block = onlyBlock([
+            {
+                name: "Shape",
+                kind: "custom",
+                selector: { match: "everything" },
+                set: { "node.shape": "box" },
+            },
+        ]);
+
+        assert.isUndefined(swatchAt(block, 0).colors);
     });
 });
 

@@ -26,6 +26,7 @@ import {
     emptyLedger,
     foldsOnly,
     fetchAgentPrs,
+    prsNote,
     fetchFacts,
     freeze,
     groupClass,
@@ -48,6 +49,7 @@ import {
     release,
     route,
     runningJobs,
+    setupNetworkRed,
     size,
     start,
     summary,
@@ -412,6 +414,28 @@ describe("route", () => {
         const live = l.waits.filter((w) => !w.ended && !w.expired);
         assert.equal(live.length, 1);
         assert.equal(l.groups.find((g) => g.id === "g2").after, "g1");
+    });
+
+    it("keeps a wait on an open pull request live for an issue in its own proposed group (#11231)", () => {
+        const l = fresh();
+        const f = factsOf();
+        l.scannedAt = new Date(NOW).toISOString();
+        make(l, 1);
+        make(l, 2);
+        start(l, "g1", "fix/1", NOW, [1]);
+        addWait(l, { n: 2, on: "fix/1", why: "same file", now: NOW });
+        addWait(l, { n: 2, on: "#901", why: "same file", now: NOW });
+        freeze(l, "g1", 901, NOW, f);
+        assert.equal(l.waits.filter((w) => !w.ended && !w.expired).length, 2, "both waits stay live");
+        assert.equal(l.groups.find((g) => g.id === "g2").state, "proposed");
+        const jobs = ledgerJobs(l, q([2, "high"]), NOW);
+        assert.deepEqual(jobs.jobs, [], "no job while #901 is open");
+        close(l, "g1", true, NOW);
+        assert.deepEqual(
+            ledgerJobs(l, q([2, "high"]), NOW).jobs.map((j) => j.issues),
+            [[2]],
+            "offered once it merges",
+        );
     });
 
     it("refuses a full follow-up group and an owner-only issue", () => {
@@ -1923,6 +1947,37 @@ describe("pipeline jobs", () => {
         assert.equal(JSON.parse(v.out).startable, 37);
     });
 
+    it("offers no fix-red or open job from pull requests stored over 30 minutes ago, and says how stale (#11223)", () => {
+        const l = withPrs([pr(9001)]);
+        l.openPrs.at = new Date(NOW - 2 * HOUR).toISOString();
+        const r = ledgerJobs(l, q([1, "high"]), NOW);
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind),
+            [],
+        );
+        assert.equal(
+            prsNote(l, NOW),
+            "pull requests stale 2 h: check --fix could not read them (no fix-red or open jobs)",
+        );
+        assert.match(prsNote(l, NOW - 2 * HOUR + 31 * 60_000), /^pull requests stale 31 min/);
+        assert.equal(prsNote(l, NOW - 2 * HOUR + 29 * 60_000), null);
+        assert.match(prsNote(fresh(), NOW), /^pull requests unknown/);
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const v = main(["idle", "--json"], {
+            ledgerPath,
+            now: NOW,
+            sweep: () => ({ claims: [], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        });
+        const idle = JSON.parse(v.out);
+        assert.equal(idle.startable, 0);
+        assert.match(idle.line, /pull requests stale 2 h/);
+    });
+
     it("offers fix-red for an agent pull request red with a 7 h old head, ranked by the issues it blocks", () => {
         const l = withPrs([pr(9001)]);
         l.blocked = [{ issue: 1, prs: [9001], reason: "same file" }];
@@ -1969,6 +2024,56 @@ describe("pipeline jobs", () => {
             NOW,
         );
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
+    });
+
+    it("re-runs a pull request red only from a setup network error once, never as a fix attempt (#11219)", () => {
+        // 2026-12-02: #10904 and #10715 were closed after two "fix attempts" at EIDLETIMEOUT reds in pnpm setup
+        const outside = { checks: ["Test (graphty-38)"], runs: [46907735712] };
+        const attempts = [
+            { kind: "fix attempt", at: NOW - 8 * HOUR },
+            { kind: "fix attempt", at: NOW - 7.5 * HOUR },
+        ];
+        const r = ledgerJobs(withPrs([pr(9301, { outside, markers: attempts })]), [], NOW);
+        assert.deepEqual(
+            r.jobs.map((j) => j.kind),
+            ["rerun"],
+        );
+        const line = jobLines(r)[0];
+        assert.match(line, /^rerun #9301 medium fix\/9301-x -- setup network error in Test \(graphty-38\)/);
+        assert.match(line, /gh run rerun 46907735712 --failed/);
+        assert.doesNotMatch(line, /close it/);
+        // one re-run per head: a second outside red is held, still never a fix-red
+        const rerun = { kind: "rerun", at: NOW - 6.5 * HOUR };
+        const again = ledgerJobs(withPrs([pr(9301, { outside, markers: [rerun] })]), [], NOW);
+        assert.deepEqual([again.jobs.length, again.held[0].kind], [0, "rerun"]);
+        assert.match(again.held[0].held, /after its one re-run/);
+    });
+
+    it("classifies a red as a setup network error only from the setup step's log, never a test's (#11219)", () => {
+        const run = (name, steps, id) => ({
+            name,
+            conclusion: "FAILURE",
+            databaseId: id,
+            checkSuite: { workflowRun: { databaseId: 77 } },
+            steps: { nodes: steps.map(([n, c]) => ({ name: n, conclusion: c })) },
+        });
+        const node = (...contexts) => ({
+            commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: contexts } } } }] },
+        });
+        const setup = run("Test (graphty-38)", [["Run ./.github/actions/setup-pnpm", "FAILURE"]], 1);
+        const gate = { name: "All Checks Pass", conclusion: "FAILURE" };
+        const logs = { 1: "npm error code EIDLETIMEOUT", 2: "AssertionError: ETIMEDOUT expected" };
+        const log = (id) => logs[id];
+        assert.deepEqual(setupNetworkRed(node(setup, gate), log), { checks: ["Test (graphty-38)"], runs: [77] });
+        // a real setup error, a failed test step, another failing check: no outside cause
+        assert.equal(
+            setupNetworkRed(node(setup, gate), () => "npm error code E404"),
+            null,
+        );
+        const test = run("Test (graphty-1)", [["Run tests", "FAILURE"]], 2);
+        assert.equal(setupNetworkRed(node(setup, test, gate), log), null);
+        assert.equal(setupNetworkRed(node(setup, { name: "Lint", conclusion: "FAILURE" }), log), null);
+        assert.equal(setupNetworkRed(node(gate), log), null);
     });
 
     it("holds an open job whose every issue waits, and a fix-red only the owner can clear, out of startable (#9710)", () => {
@@ -2289,7 +2394,7 @@ describe("pipeline jobs", () => {
         assert.deepEqual(r.rescan, [2]);
     });
 
-    it("fetches the open pull requests in one paged query with their markers", () => {
+    it("fetches the open pull requests in one light paged query, then a red one's checks and markers", () => {
         const agent = { __typename: "User", login: "graphty-agent" };
         const c = (body, createdAt) => ({ body, createdAt, author: agent, editor: null, lastEditedAt: null });
         const node = {
@@ -2346,7 +2451,12 @@ describe("pipeline jobs", () => {
             },
         };
         const pages = [];
+        const details = [];
         const run = (query) => {
+            if (query.includes("pullRequest(number:")) {
+                details.push(query);
+                return { repository: { p9020: node } };
+            }
             pages.push(query);
             const after = /after: "(\w+)"/.exec(query)?.[1];
             return {
@@ -2364,11 +2474,121 @@ describe("pipeline jobs", () => {
             ["inherited", "fix attempt", "owner-review"],
         );
         assert.deepEqual(p.failing, ["PR Integrity", "legacy"], "a check's newest result counts");
-        assert.match(pages[0], /contexts\(first: 100\)/);
+        assert.doesNotMatch(pages[0], /contexts|comments/, "the page is light (#11223)");
+        assert.equal(details.length, 1);
+        assert.match(details[0], /p9020: pullRequest\(number: 9020\)[\s\S]*contexts\(first: 100\)/);
         assert.equal(
             fetchAgentPrs(() => ({ repository: {} })),
             null,
         );
+    });
+});
+
+describe("fetchAgentPrs setup network errors", () => {
+    it("asks for the failing check runs' steps of red, unconflicted pull requests only, and stores the outside cause", () => {
+        const head = (state, contexts) => ({
+            commits: {
+                nodes: [{ commit: { committedDate: "2026-11-16T01:00:00Z", statusCheckRollup: { state, contexts } } }],
+            },
+        });
+        const prNode = (number, state, mergeable = "MERGEABLE") => ({
+            number,
+            headRefName: `fix/${number}-x`,
+            mergeable,
+            author: { login: "graphty-agent" },
+            labels: { nodes: [] },
+            ...head(state, { nodes: [{ name: "Test (a)", conclusion: state === "FAILURE" ? "FAILURE" : "SUCCESS" }] }),
+        });
+        // the details carry only the check runs' ids; the steps are read by id for the failing ones alone (#11223)
+        const detailNode = head("FAILURE", {
+            nodes: [
+                { id: "R5", name: "Test (a)", conclusion: "FAILURE" },
+                { id: "R6", name: "Build", conclusion: "SUCCESS" },
+            ],
+        });
+        const stepNode = {
+            id: "R5",
+            databaseId: 5,
+            checkSuite: { workflowRun: { databaseId: 9 } },
+            steps: { nodes: [{ name: "Run ./.github/actions/setup-pnpm", conclusion: "FAILURE" }] },
+        };
+        const queries = [];
+        const run = (query) => {
+            queries.push(query);
+            if (query.includes("steps(first")) return { c0: stepNode };
+            if (query.includes("pullRequest(number:")) return { repository: { p1: detailNode, p3: detailNode } };
+            return {
+                repository: {
+                    pullRequests: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [prNode(1, "FAILURE"), prNode(2, "SUCCESS"), prNode(3, "FAILURE", "CONFLICTING")],
+                    },
+                },
+            };
+        };
+        const prs = fetchAgentPrs(run, (id) => (id === 5 ? "npm error network read ETIMEDOUT" : ""));
+        const steps = queries.filter((x) => x.includes("steps(first"));
+        assert.equal(steps.length, 1);
+        assert.match(steps[0], /c0: node\(id: "R5"\)/);
+        assert.doesNotMatch(steps[0], /R6/, "never a passing check run's steps");
+        const details = queries.filter((x) => x.includes("comments(last: 20)"));
+        assert.equal(details.length, 1);
+        assert.match(details[0], /number: 1\)[\s\S]*number: 3\)/, "details for the red and the conflicting one");
+        assert.doesNotMatch(details[0], /number: 2\)/, "never for a green one");
+        assert.deepEqual(prs[0].outside, { checks: ["Test (a)"], runs: [9] });
+        assert.equal(prs[1].outside, undefined);
+    });
+});
+
+describe("fetchAgentPrs within GitHub's query cost (#11223)", () => {
+    const prNode = (number) => ({
+        number,
+        headRefName: `fix/${number}-x`,
+        mergeable: "CONFLICTING",
+        author: { login: "graphty-agent" },
+        labels: { nodes: [] },
+        commits: {
+            nodes: [{ commit: { committedDate: "2026-11-16T01:00:00Z", statusCheckRollup: { state: "SUCCESS" } } }],
+        },
+    });
+    const page = (n) => ({
+        repository: {
+            pullRequests: {
+                pageInfo: { hasNextPage: false },
+                nodes: Array.from({ length: n }, (_, k) => prNode(k + 1)),
+            },
+        },
+    });
+    const bad = () => {
+        throw new Error("Command failed: gh api graphql (gh: HTTP 502)");
+    };
+    const agent = { __typename: "User", login: "graphty-agent" };
+    const attempt = { body: "pipeline-round: fix attempt x", createdAt: "2026-11-16T02:00:00Z", author: agent };
+
+    it("halves a detail batch GitHub answers with 502 and keeps every pull request's markers", () => {
+        const sizes = [];
+        const run = (query) => {
+            if (!query.includes("pullRequest(number:")) return page(12);
+            const numbers = [...query.matchAll(/p(\d+): pullRequest/g)].map((m) => Number(m[1]));
+            sizes.push(numbers.length);
+            if (numbers.length > 3) bad();
+            return {
+                repository: Object.fromEntries(numbers.map((n) => [`p${n}`, { comments: { nodes: [attempt] } }])),
+            };
+        };
+        const prs = fetchAgentPrs(run);
+        assert.equal(prs.length, 12);
+        assert.ok(
+            prs.every((p) => p.markers.length === 1),
+            "every one read",
+        );
+        assert.equal(sizes[0], 10, "details batched 10 at a time");
+        assert.ok(Math.max(...sizes.filter((n) => n <= 3)) <= 3);
+    });
+
+    it("throws when even one pull request's details answer 502, so check keeps the old list and marks it stale", () => {
+        const run = (query) => (query.includes("pullRequest(number:") ? bad() : page(3));
+        assert.throws(() => fetchAgentPrs(run), /HTTP 502/);
     });
 });
 

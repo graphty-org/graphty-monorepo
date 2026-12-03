@@ -17,7 +17,7 @@ import { watchDownloads } from "../../../test/downloads";
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
 import { chosenSections, closeSections, openSections, pickSection } from "../../../test/sections-field";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { clearRecent } from "../recent";
@@ -83,6 +83,18 @@ async function openFile(name: string, text: string): Promise<HTMLElement> {
     await commands.chooseNextFile(name, "application/json", text);
     await userEvent.keyboard("{Control>}o{/Control}");
     return screen.findByRole("dialog", { name: `Open ${name}` });
+}
+
+/**
+ * Every layer the project holds, as "name/target", sorted, so a style added twice shows.
+ * @param session - the project's session.
+ * @returns the layers.
+ */
+function styleTree(session: GraphSession): string[] {
+    return session.styles
+        .list()
+        .map((layer) => `${layer.name}/${layer.target}`)
+        .sort();
 }
 
 beforeEach(async () => {
@@ -159,8 +171,9 @@ describe("version 2 save files", () => {
             assert.isNull(screen.queryByRole("dialog"), "Save as is gone, so Open's key reaches the page");
         });
 
-        // The style file is added through its preview: what it is and what it adds.
-        const layers = session.styles.list().length;
+        // The style file is added through its preview: what it is and what it adds. It takes the
+        // place of the project's style, so opening a project's own style changes nothing.
+        const layers = styleTree(session);
         await commands.chooseNextFile(`${SAMPLE}.graphty-style.json`, "application/json", style);
         await userEvent.keyboard("{Control>}o{/Control}");
         const add = await screen.findByRole("dialog", { name: `Add ${SAMPLE}.graphty-style.json` });
@@ -168,7 +181,10 @@ describe("version 2 save files", () => {
         assert.isNull(within(add).queryByRole("checkbox"));
         await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add style", exact: true }));
         await waitFor(() => {
-            assert.isAbove(session.styles.list().length, layers);
+            assert.isNull(screen.queryByRole("dialog", { name: `Add ${SAMPLE}.graphty-style.json` }));
+        });
+        await waitFor(() => {
+            assert.deepEqual(styleTree(session), layers);
         });
     });
 
@@ -361,8 +377,86 @@ describe("version 2 save files, a style file on other data", () => {
     });
 });
 
+describe("version 2 save files, a saved style on new data", () => {
+    /**
+     * Saves Florentine families' style, with a red layer of its own, as a style file, then opens
+     * Marvel films in a fresh app.
+     * @returns the style file, its style tree, and Marvel films' session.
+     */
+    async function saveStyleThenOpenOther(): Promise<{ text: string; saved: string[]; session: GraphSession }> {
+        const first = (await openSample()).session;
+        await first.styles.add({
+            name: "Saved red",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#c62828" },
+        });
+        const { text } = await first.project.save({
+            format: 2,
+            sections: ["style"],
+            form: "section",
+            markSaved: false,
+        });
+        const saved = styleTree(first);
+        cleanup();
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        return { text, saved, session: await openBy(store, () => pickSample("Marvel films")) };
+    }
+
+    /**
+     * Opens the style file onto the open graph through Open's key and its Add dialog.
+     * @param text - the style file.
+     * @param replace - whether "Replace this graph's style" stays on.
+     */
+    async function addStyleFile(text: string, replace: boolean): Promise<void> {
+        await commands.chooseNextFile("mine.graphty-style.json", "application/json", text);
+        await userEvent.keyboard("{Control>}o{/Control}");
+        const add = await screen.findByRole("dialog", { name: "Add mine.graphty-style.json" });
+        const name = "Replace this graph's style";
+        const checked = (): boolean =>
+            within(screen.getByRole("dialog", { name: "Add mine.graphty-style.json" })).getByRole<HTMLInputElement>(
+                "switch",
+                { name },
+            ).checked;
+        assert.isTrue(checked(), "a style file replaces by default");
+        if (!replace) {
+            await userEvent.click(page.elementLocator(add).getByRole("switch", { name, exact: true }));
+            await waitFor(() => {
+                assert.isFalse(checked());
+            });
+        }
+        await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add style", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Add mine.graphty-style.json" }));
+        });
+    }
+
+    it("gives the new data exactly the saved style, each starting row once", async () => {
+        const { text, saved, session } = await saveStyleThenOpenOther();
+        await addStyleFile(text, true);
+        await waitFor(() => {
+            assert.include(styleTree(session), "Saved red/node");
+        });
+        assert.deepEqual(styleTree(session), saved);
+    });
+
+    it("adds the saved style beside the open one when the reader turns Replace off", async () => {
+        const { text, session } = await saveStyleThenOpenOther();
+        await addStyleFile(text, false);
+        await waitFor(() => {
+            assert.include(styleTree(session), "Saved red/node");
+        });
+        // The open graph's rows stay, so its Everything row and the file's are both there.
+        assert.lengthOf(
+            styleTree(session).filter((row) => row === "Everything/node"),
+            2,
+        );
+    });
+});
+
 describe("version 2 save files, a recipe file on new data", () => {
-    it("applies a saved recipe's runs to the open data unless the reader says not to", async () => {
+    it("applies a saved recipe's runs to the open data by default", async () => {
         const { session } = await openSample();
         await session.runs.start("degree", undefined, { as: "lab__deg", style: false });
         await waitFor(() => {
@@ -382,11 +476,57 @@ describe("version 2 save files, a recipe file on new data", () => {
         await commands.chooseNextFile("steps.graphty-recipe.json", "application/json", text);
         await userEvent.keyboard("{Control>}o{/Control}");
         const add = await screen.findByRole("dialog", { name: "Add steps.graphty-recipe.json" });
-        const name = "Apply recipe to this data";
-        assert.isTrue(within(add).getByRole<HTMLInputElement>("switch", { name }).checked);
+        // A recipe file holds no data: it is applied to the open data unless the reader says not to.
+        assert.isTrue(within(add).getByRole<HTMLInputElement>("switch", { name: "Apply recipe to this data" }).checked);
         await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Add recipe", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.runs.get("lab__deg"), "the recipe's run ran on the open data");
+        });
+    });
+});
+
+describe("version 2 save files, a recipe saved on one graph and opened on another", () => {
+    it("runs the recipe's PageRank and circle layout on the graph it is opened on", async () => {
+        const downloads = watchDownloads();
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        const first = await openBy(store, () => pickSample("Les Miserables"));
+        await first.runs.start("pagerank", undefined, { style: false });
+        await first.layout.set("circular");
+        await waitFor(() => {
+            assert.isTrue(first.runs.list().some((run) => run.algorithm === "pagerank" && run.status === "succeeded"));
+        });
+
+        // Save as... > Recipe only, downloaded as a copy.
+        await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
+        const dialog = await screen.findByRole("dialog", { name: /^Save .* as$/ });
+        await within(dialog).findByLabelText("Sections", { exact: true });
+        await choosePreset(dialog, "Recipe only");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save copy", exact: true }));
+        await waitFor(() => {
+            assert.lengthOf(downloads, 1);
+        });
+        const { name, blob } = downloads[0];
+        assert.deepEqual(await sectionsOf(blob), ["recipe"]);
+        store.set({ dialog: null });
+
+        // Back to start, leaving Les Miserables, then Florentine families.
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+        // The run left unsaved changes: discard them.
+        const discard = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
+        await userEvent.click(page.elementLocator(discard).getByRole("button", { name: "Discard", exact: true }));
+        const second = await openBy(store, () => pickSample(SAMPLE));
+        assert.isFalse(second.runs.list().some((run) => run.algorithm === "pagerank"));
+
+        // The saved recipe, opened with Open's key and the dialog's own choices.
+        const open = await openFile(name, await blob.text());
+        await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
+        await waitFor(() => {
+            const run = second.runs.list().find((each) => each.algorithm === "pagerank");
+            assert.isDefined(run, "the recipe's PageRank ran");
+            assert.isTrue(second.results.has(run?.id ?? ""), "PageRank results are on the new graph's nodes");
+            assert.strictEqual(second.layout.id, "circular");
         });
     });
 });

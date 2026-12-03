@@ -96,6 +96,8 @@ function DefaultStyleField(): React.JSX.Element {
     const projectName = useWorkspaceState((state) => state.project?.name ?? null);
     // on reload: fresh: read: the kept style's name is read again from the browser's storage
     const [kept, setKept] = useState(() => readDefaultStyle()?.name ?? null);
+    // on reload: fresh: read: the choice is read again from the browser's storage
+    const [onSaved, setOnSaved] = useState(() => readDefaultStyle()?.saved === true);
     // on reload: fresh: notice: the browser's refusal to keep it is said again on the next try
     const [refused, setRefused] = useState(false);
     const keepThis = async (): Promise<void> => {
@@ -132,12 +134,26 @@ function DefaultStyleField(): React.JSX.Element {
                     onClick={() => {
                         writeDefaultStyle(null);
                         setKept(null);
+                        setOnSaved(false);
                         setRefused(false);
                     }}
                 >
                     Clear
                 </Button>
             </Group>
+            <Switch
+                mt="xs"
+                label="Also on saved projects"
+                checked={onSaved}
+                disabled={kept === null}
+                onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    const style = readDefaultStyle();
+                    if (style !== null && writeDefaultStyle({ ...style, saved: next })) {
+                        setOnSaved(next);
+                    }
+                }}
+            />
         </Input.Wrapper>
     );
 }

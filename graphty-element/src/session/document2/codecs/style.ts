@@ -1064,6 +1064,9 @@ function setIdsOf(session: GraphSession): (id: string) => string | undefined {
     };
 }
 
+/** A saved layer comes back as it was left, on or off, even one that reads nothing (#10843). */
+const KEEP_ENABLED = { keepEnabled: true } as const;
+
 /**
  * The palettes a person saved in the project (`styles.savePalette`), as the section writes them.
  * @param session - The session.
@@ -1124,7 +1127,7 @@ async function apply(
 ): Promise<Map<number, string>> {
     const refused = new Map<number, string>();
     try {
-        await context.tx.styles.applyTemplate(document);
+        await context.tx.styles.applyTemplate(document, KEEP_ENABLED);
         return refused;
     } catch (error) {
         if (!isGraphtyError(error)) {
@@ -1136,13 +1139,16 @@ async function apply(
 
     for (const [at, spec] of document.layers.entries()) {
         try {
-            await context.tx.styles.applyTemplate({
-                version: 1,
-                layers: [spec],
-                ids: [document.ids?.[at]],
-                ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
-                ...(document.savedPalettes === undefined ? {} : { savedPalettes: document.savedPalettes }),
-            });
+            await context.tx.styles.applyTemplate(
+                {
+                    version: 1,
+                    layers: [spec],
+                    ids: [document.ids?.[at]],
+                    ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
+                    ...(document.savedPalettes === undefined ? {} : { savedPalettes: document.savedPalettes }),
+                },
+                KEEP_ENABLED,
+            );
         } catch (error) {
             if (!isGraphtyError(error)) {
                 throw error;

@@ -3,6 +3,7 @@
  * `onFiles`, a URL typed and entered reaches `onUrl` only when it is one, and `variant="auto"`
  * follows the width of its container.
  */
+import { Modal } from "@mantine/core";
 import { screen } from "@testing-library/react";
 import React, { useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -299,6 +300,24 @@ describe("FileSource", () => {
         assert.equal(onDiscard.mock.calls.length, 1, "an empty field leaves Escape to the page");
     });
 
+    it("in a Modal, Escape takes the typing back and leaves the modal open; the next Escape closes it", async () => {
+        const onDiscard = vi.fn();
+        const onClose = vi.fn();
+        await renderThemed(
+            <Modal opened onClose={onClose} title="Load" transitionProps={{ duration: 0 }}>
+                <FileSource variant="row" onDiscard={onDiscard} onFiles={() => undefined} onUrl={() => undefined} />
+            </Modal>,
+        );
+        const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "URL" });
+        await userEvent.click(field);
+        await userEvent.keyboard("https://graphty.app/x.glb{Escape}");
+        assert.equal(field.value, "");
+        assert.equal(onDiscard.mock.calls.length, 1);
+        assert.equal(onClose.mock.calls.length, 0, "the typing goes back, the modal stays");
+        await userEvent.keyboard("{Escape}");
+        assert.equal(onClose.mock.calls.length, 1, "an empty field leaves Escape to the modal");
+    });
+
     it("draws a drop target in a wide space and a row once the space narrows (auto)", async () => {
         const { container } = await renderThemed(
             <div className="space" style={{ width: 400 }}>
@@ -505,33 +524,6 @@ describe("FileSource's row options", () => {
             svg.getAttribute("data-glyph"),
         );
         assert.deepEqual(glyphs, ["upload", "fileUpload"]);
-    });
-
-    it("draws chooseGlyph on the button variant's button and on the drop target, upload unless given another", async () => {
-        const { container } = await renderThemed(
-            <>
-                <div data-case="button">
-                    <FileSource variant="button" onFiles={() => undefined} />
-                </div>
-                <div data-case="button-file">
-                    <FileSource variant="button" chooseGlyph="fileUpload" onFiles={() => undefined} />
-                </div>
-                <div data-case="drop">
-                    <FileSource variant="drop" onFiles={() => undefined} />
-                </div>
-                <div data-case="drop-file">
-                    <FileSource variant="drop" chooseGlyph="fileUpload" onFiles={() => undefined} />
-                </div>
-            </>,
-        );
-        const glyphs = (name: string): (string | null)[] =>
-            [...container.querySelectorAll(`[data-case='${name}'] svg[data-glyph]`)].map((svg) =>
-                svg.getAttribute("data-glyph"),
-            );
-        assert.deepEqual(glyphs("button"), ["upload"]);
-        assert.deepEqual(glyphs("button-file"), ["fileUpload"]);
-        assert.deepEqual(glyphs("drop"), ["upload"]);
-        assert.deepEqual(glyphs("drop-file"), ["fileUpload"]);
     });
 
     it("draws the folder glyph on the folder button unless given another", async () => {

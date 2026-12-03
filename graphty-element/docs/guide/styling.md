@@ -303,7 +303,7 @@ A channel is one visual property with one name. These are all of them:
 | `node.labelWrapSpaceCount`    | 0 or more: how many blanks a blank between two words counts as against the wrap width (vis-network counts 3)                                     |
 | `node.labelRunAlign`          | `baseline`, `hanging` or `middle`: where runs of different sizes in one line of label markup meet                                                |
 | `node.labelMinScreenSize`     | a number of screen pixels: the label is hidden while its letters are drawn smaller                                                               |
-| `node.labelOnTop`             | true or false: draw the label over every node and edge                                                                                           |
+| `node.labelOnTop`             | true or false: draw the label over every node and edge; off by default, so a nearer node or edge hides the part behind it                        |
 | `node.labelDeclutter`         | `degree` or `size`: hide the label where it overlaps one kept before it                                                                          |
 | `node.labelRotation`          | degrees, clockwise as the reader sees it: how far the label is turned                                                                            |
 | `node.tooltip`                | the words to show on hover                                                                                                                       |
@@ -314,7 +314,7 @@ A channel is one visual property with one name. These are all of them:
 | `node.glow`                   | a color                                                                                                                                          |
 | `node.glowStrength`           | 0 or more, scaling `node.glow`; 0 or on its own it draws no glow                                                                                 |
 | `node.halo`                   | true or false: the selection highlight around the node, in its own shape                                                                         |
-| `node.haloColor`              | a color; the selection highlight's when unset (blue, `#0077BB`)                                                                                  |
+| `node.haloColor`              | a color; the selection highlight's when unset (gold, `#A67C00`)                                                                                  |
 | `node.haloScale`              | above 0: how many times the node's size the halo is drawn at (1.45)                                                                              |
 | `node.haloOpacity`            | 0 to 1 (1)                                                                                                                                       |
 | `node.wireframe`              | true or false                                                                                                                                    |
@@ -925,7 +925,7 @@ for a selection-like "show me this one" view; an algorithm's own picture never g
 pins, a reader's lock and hidden rows. The tree is the paint order. See
 [Folders, Pins and Locks](./style-tree.md), and for the rest of what a layers panel needs:
 [One Row for Nodes and Edges](./style-rows-both-kinds.md),
-[Everything, Selected and Hovered](./starting-rows.md), [Rules and Text Matching](./style-rules.md),
+[Everything, Filtered Out, Selected and Hovered](./starting-rows.md), [Rules and Text Matching](./style-rules.md),
 [Previewing a Binding](./binding-preview.md), [One Color for One Value](./value-entries.md) and
 [Colors Across Rows](./colors-across-rows.md).
 

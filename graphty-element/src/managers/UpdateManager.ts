@@ -7128,7 +7128,8 @@ interface PreActivated {
  * @param meshes - The halos shown, hidden or built.
  * @param frozenSources - The sources whose instance matrices the freeze froze; a halo source leaves it.
  * @param patched - The halo sources in the frozen list that were drawn in this way, which each one drawn joins.
- * @returns False, changing nothing, when one of them is not a halo instance this can draw: the caller thaws.
+ * @returns False, changing nothing, when one of them is not a halo instance this can draw, or the last halo of a
+ *   source in the list was hidden: the caller thaws.
  */
 function drawHalosIntoFrozenList(
     scene: Scene,
@@ -7148,6 +7149,19 @@ function drawHalosIntoFrozenList(
         }
 
         sources.add(source);
+    }
+
+    // A SOURCE LEFT WITH NO HALO SHOWN CANNOT STAY IN THE LIST. Babylon's own evaluation never lists a source with no
+    // visible instance; listed with none, its instance color buffer still sends it down the instanced draw, which
+    // with no instance to count draws one, from the matrix its buffer last held: the halo of the node just
+    // deselected stayed on screen (#11208). Nothing takes a source out of a frozen list but a thaw, so the caller thaws.
+    for (const source of sources) {
+        if (
+            (frozenSources.has(source) || patched.has(source)) &&
+            !source.instances.some((instance) => shownMesh(instance))
+        ) {
+            return false;
+        }
     }
 
     const renderId = scene.getRenderId();

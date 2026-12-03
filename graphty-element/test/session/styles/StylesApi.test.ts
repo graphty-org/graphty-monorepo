@@ -1076,6 +1076,17 @@ describe("encode(), the one path an analysis layer takes", () => {
         assert.isFalse(taken.locked);
     });
 
+    it("replaces its own layer whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+        await styles.update(first.id, { kind: "custom" });
+
+        const second = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+
+        assert.strictEqual(second.id, first.id);
+        assert.deepStrictEqual(namesOf(styles), ["Default", "By betweenness"]);
+    });
+
     it("leaves a layer somebody wrote by hand alone, and stacks above it", async () => {
         const { styles } = makeStyles();
         await styles.add(
@@ -1274,6 +1285,27 @@ describe("highlight(), which is exclusive", () => {
         assert.deepStrictEqual(namesOf(styles), ["Default", "Mine", "Influencers"]);
         assert.isUndefined(styles.get(route[0]?.id ?? ""));
         assert.strictEqual(styles.get(chosen[0]?.id ?? "")?.kind, "highlight");
+    });
+
+    it("replaces a highlight whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.highlight({ run: "route" });
+        await styles.update(first[0]?.id ?? "", { kind: "custom" });
+
+        const again = await styles.highlight({ run: "route" });
+
+        assert.strictEqual(styles.list().length, 1 + again.length);
+        assert.isUndefined(styles.get(first[0]?.id ?? ""));
+        assert.isTrue(styles.list().every((layer) => layer.source.by !== "run" || layer.source.exclusive === true));
+    });
+
+    it("keeps a mark when a highlight lands, and a highlight when a mark lands", async () => {
+        const { styles } = makeStyles();
+        await styles.mark({ run: "route", set: { "node.color": "#00ff00" }, name: "Marked" });
+        await styles.highlight({ run: "influencers" });
+        await styles.mark({ run: "route", set: { "node.color": "#0000ff" }, name: "Marked" });
+
+        assert.deepStrictEqual(namesOf(styles), ["Default", "Influencers", "Marked"]);
     });
 
     it("refuses a run that measured every element, and names the verb that paints one", async () => {

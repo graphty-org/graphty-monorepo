@@ -318,7 +318,15 @@ function layerSourceJson(w: Writer, source: LayerSpec["source"]): JsonObject {
         return { source };
     }
     const { params } = mapParams(w.session, source.algorithm, source.params, w.mapper, "");
-    return { source: { by: "run", runId: source.runId, algorithm: source.algorithm, params } };
+    return {
+        source: {
+            by: "run",
+            runId: source.runId,
+            algorithm: source.algorithm,
+            params,
+            ...(source.exclusive === true ? { exclusive: true } : {}),
+        },
+    };
 }
 
 /**

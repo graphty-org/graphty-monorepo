@@ -577,6 +577,11 @@ function skipMovePicksInCameraDrags(scene: Scene, roster: NodePointerRoster): vo
 
 /**
  * Note when the pointer leaves the canvas, so a still-pointer check ({@link hoverUnderStillPointer}) stops there.
+ *
+ * The pointer is then over no node. The node it left over was kept as the one under it, and on WebGPU, where a move's
+ * pick answers a frame later, the first move back took the pointer as still over that node: the hover cursor and no
+ * edge hover, wherever it came back (issue #11293). A pick still being read for a move before the leave is dropped,
+ * as a later move's would be, so it hovers no node the pointer has left.
  * @param scene - The scene.
  * @param roster - The scene's nodes.
  */
@@ -588,6 +593,8 @@ function listenForLeaving(scene: Scene, roster: NodePointerRoster): void {
 
     const onLeave = (): void => {
         roster.pointerIn = false;
+        roster.overId = undefined;
+        roster.heard = roster.moves;
         leaveRow(roster);
     };
     canvas.addEventListener("pointerleave", onLeave);

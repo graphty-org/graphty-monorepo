@@ -25,12 +25,57 @@ export async function opened(page) {
     await page.getByRole("treeitem", { name: /^Everything, .*\b[1-9][\d,]* nodes?\b/ }).waitFor();
 }
 
+// pages being filmed (record.mjs film): each one's state, `drawn` while h.openFile's Open dialog is on screen
+const filmed = new WeakMap();
+
+/**
+ * Filming starts: until the returned stop is called, a file reaches the page only in a way the viewer
+ * sees. openFile and openSample (the setup shortcuts) throw, however deep in a helper they are called,
+ * and a browser file chooser that opens with no drawn Open dialog (h.openFile) is listed in `problems`,
+ * which assemble.mjs refuses.
+ * @param page - the Playwright page
+ * @param problems - the take's problems
+ * @returns stop: filming is over
+ */
+export function film(page, problems) {
+    const state = { drawn: false };
+    const chooser = () => {
+        if (!state.drawn)
+            problems.push(
+                "a file came from nowhere: a file chooser opened on camera with no drawn Open dialog (use h.openFile)",
+            );
+    };
+    filmed.set(page, state);
+    page.on("filechooser", chooser);
+    return () => {
+        filmed.delete(page);
+        page.off("filechooser", chooser);
+    };
+}
+
+/**
+ * h.openFile's Open dialog is drawn (true) or gone (false): a file chooser on camera answers it.
+ * @param page - the Playwright page
+ * @param on - whether the dialog is up
+ */
+export function drawnOpen(page, on) {
+    const state = filmed.get(page);
+    if (state) state.drawn = on;
+}
+
+// the setup shortcuts load a file with nothing on screen to say where it came from
+function offCamera(page, what) {
+    if (filmed.has(page))
+        throw new Error(`${what} on camera: a file came from nowhere; open it with the hand (h.openFile) or in setup`);
+}
+
 /**
  * Samples, then the sample's card ("Les Miserables"); waits until the graph is in.
  * @param page - the Playwright page
  * @param name - the sample, as its card names it
  */
 export async function openSample(page, name) {
+    offCamera(page, `h.app.openSample("${name}")`);
     await page.getByRole("button", { name: "Samples", exact: true }).click();
     const n = name.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
     await page
@@ -48,6 +93,7 @@ export async function openSample(page, name) {
  * @param file - the file's path
  */
 export async function openFile(page, file) {
+    offCamera(page, `h.app.openFile(${JSON.stringify(file)})`);
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: /^Open a file/ }).click();
     await (await chooser).setFiles(file);
@@ -116,14 +162,29 @@ export async function layerEdges(page, layer, { color, width } = {}) {
 }
 
 /**
+ * One choice of the Mode tool's pop-over (its 2D / 3D / VR / AR buttons), for setup or the hand:
+ * the button's face, the radio's label (the radio itself is hidden under it).
+ * @param page - the Playwright page
+ * @param which - "2D" or "3D"
+ * @returns its locator
+ */
+export const modeChoice = (page, which) =>
+    page
+        .getByRole("radiogroup", { name: "Mode" })
+        .locator("label")
+        .filter({ hasText: new RegExp(`^${which}$`) });
+
+/**
  * Toolbar Mode, then 2D or 3D.
  * @param page - the Playwright page
  * @param which - "2D" or "3D"
  */
 export async function mode(page, which) {
     await page.getByRole("button", { name: /^Mode, / }).click();
-    await page.getByRole("menuitemradio", { name: which, exact: true }).click();
-    await page.getByRole("menu").waitFor({ state: "hidden" });
+    const choice = modeChoice(page, which);
+    if (await page.getByRole("radio", { name: which, exact: true }).isChecked()) await page.keyboard.press("Escape");
+    else await choice.click();
+    await choice.waitFor({ state: "hidden" });
 }
 
 /**
@@ -170,11 +231,26 @@ function countFrames(k) {
  * @param [canvas] - the drawing to watch (default: the workspace's Graph drawing)
  */
 export async function settled(page, canvas = page.getByRole("region", { name: "Graph drawing" })) {
+    await watch(page, canvas, 3, Infinity);
+}
+
+/**
+ * Whether the graph drawing is still now: two looks at the canvas, 20 frames apart, give the same
+ * picture (record.mjs asks just before filming starts).
+ * @param page - the Playwright page
+ * @param [canvas] - the drawing to watch (default: the workspace's Graph drawing)
+ * @returns true when nothing moved
+ */
+export const still = (page, canvas = page.getByRole("region", { name: "Graph drawing" })) => watch(page, canvas, 2, 2);
+
+// `need` looks in a row, 20 frames apart, the same; at most `tries` looks: true when they matched
+async function watch(page, canvas, need, tries) {
     const { PNG } = await import("pngjs");
     const cdp = await page.context().newCDPSession(page);
     try {
         let last = [];
-        for (;;) {
+        for (let i = 0; i < tries; i++) {
+            if (i) await frames(page, 20);
             const b = await canvas.boundingBox();
             const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
             const img = PNG.sync.read(Buffer.from(data, "base64"));
@@ -184,10 +260,10 @@ export async function settled(page, canvas = page.getByRole("region", { name: "G
             for (let y = Math.max(0, Math.round(b.y)); y < Math.min(img.height, Math.round(b.y + b.height)); y += 2)
                 rows.push(img.data.subarray((y * img.width + x0) * 4, (y * img.width + x1) * 4));
             const look = Buffer.concat(rows);
-            last = [...last.slice(-2), look];
-            if (last.length === 3 && last.every((d) => d.equals(last[0]))) return;
-            await frames(page, 20);
+            last = [...last.slice(1 - need), look];
+            if (last.length === need && last.every((d) => d.equals(last[0]))) return true;
         }
+        return false;
     } finally {
         await cdp.detach();
     }

@@ -18,6 +18,8 @@
  *   { "name": "tour", "crossfadeMs": 400, "title"?: "<heading on the review page>",
  *     "note"?: "<a line under it on the review page, such as which music is a placeholder>",
  *     "top"?: true (listed first on the review page),
+ *     "realTime"?: true (refuse any shot played faster than filmed: cut footage instead),
+ *     "maxSeconds"?: n (refuse to build a video longer than n s),
  *     "music": null | "<audio file>" | { "file", "from"?, "gain"?, "fadeIn"?, "fadeOut"?,
  *                                         "duck"?: [ { "at" | "onBeat", "seconds", "gain"? } ] },
  *     "bpm"?, "offset"?, "sfx"?: [ { "file", "at" | "onBeat", "gain"? } ],
@@ -30,11 +32,14 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
-import { FPS, mkdirp, OUT } from "./lib/env.mjs";
-import { bigNameFade, nameHoldSeconds, numberNames, readingSeconds } from "./lib/chapters.mjs";
+import { DIST, FPS, mkdirp, OUT } from "./lib/env.mjs";
+import { bigNameFade, fasterThanFilmed, nameHoldSeconds, numberNames, readingSeconds } from "./lib/chapters.mjs";
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
-import { closeLook, png, STAGE } from "./lib/look.mjs";
+import { cutProblems, shownRuns } from "./lib/cut-rules.mjs";
+import { closeLook, missingFonts, png, STAGE } from "./lib/look.mjs";
+import { allClips } from "./lib/clips.mjs";
+import { cutTextProblems } from "./lib/text.mjs";
 
 // parts are near-lossless and quick to make; only the final pass spends time on compression
 const ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-r", String(FPS)];
@@ -55,9 +60,26 @@ function noPlaceholder(what) {
             `${what} is a placeholder: record it, give its cut item a "skip" reason, or build with --draft`,
         );
 }
-gated(); // cards and captions are drawn by a (gated) browser
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
+const clips = await allClips();
+const broken = cutProblems(cut, clips);
+if (broken.length) throw new Error(`the cut breaks the clip rules (lib/cut-rules.mjs):\n  ${broken.join("\n  ")}`);
+// every word on screen held to the text rules (lib/text.mjs): a draft may show a bad line, a finished video never
+const wordProblems = cutTextProblems(cut, clips);
+if (wordProblems.length && !DRAFT)
+    throw new Error(
+        `the cut's words break the text rules (lib/text.mjs); fix them, or build with --draft:\n${wordProblems.join("\n")}`,
+    );
+const noFonts = missingFonts();
+if (noFonts.length)
+    throw new Error(
+        `no ${noFonts.join(" or ")} font in ${DIST}/assets: the titles would be drawn in a fallback font; build the app (tools/low-priority.sh pnpm exec nx run graphty:build) or set DEMO_DIST to a built graphty/dist`,
+    );
+gated(); // cards and captions are drawn by a (gated) browser
 cut.sections = numberNames(cut.sections);
+const raced = cut.realTime ? fasterThanFilmed(cut.sections) : [];
+if (raced.length) throw new Error(`${cut.name} is realTime: cut footage, never speed it up:\n  ${raced.join("\n  ")}`);
+gated(); // cards and captions are drawn by a (gated) browser
 // every length and cut point is a whole number of frames, so chapter marks never drift
 const toFrames = (sec) => Math.round(sec * FPS);
 const snap = (sec) => toFrames(sec) / FPS;
@@ -357,7 +379,7 @@ function controlRuns(events) {
         } else if (moving) {
             cur = { from: e.t, end, box: e.box };
             runs.push(cur);
-        } else if (cur && e.type !== "mark" && e.type !== "window") cur.end = Math.max(cur.end, end);
+        } else if (cur && !["mark", "window", "layout"].includes(e.type)) cur.end = Math.max(cur.end, end);
     }
     return runs;
 }
@@ -458,6 +480,10 @@ function markSpan(meta, spec) {
  */
 const inOut = (p) => resolve(p.replace(/^~\//, OUT + "/"));
 
+// a clip's caption as its module says it now: a take recorded before its caption was reworded shows the new words
+const captionNow = new Map(clips.map((c) => [c.id, c.caption]));
+const captionOf = (item, meta) => ("caption" in item ? item.caption : (captionNow.get(item.clip) ?? meta.caption));
+
 const clipMeta = (id) => {
     const json = join(CLIPS, `${id}.json`);
     return existsSync(json) && existsSync(join(CLIPS, `${id}.mp4`)) ? JSON.parse(readFileSync(json, "utf8")) : null;
@@ -517,7 +543,10 @@ async function ramped(src, meta, item) {
     const out = next("mp4");
     await run(["-i", src, "-filter_complex", graph, "-map", "[v]", "-an", ...ENC, out]);
     meta.events = (meta.events ?? []).map((e) => ({ ...e, t: map(e.t / 1000) * 1000 }));
-    const from = item.from === undefined ? undefined : map(item.from);
+    // the ramped take starts at the ramp's first time, so a `to` with no `from` plays from there
+    // (left undefined, `seconds` alone would keep the end of the take instead)
+    let from = item.from === undefined ? undefined : map(item.from);
+    if (from === undefined && to !== undefined) from = 0;
     return {
         src: out,
         item: { ...item, from, ...(to === undefined ? {} : { seconds: to - (from ?? 0) }) },
@@ -564,11 +593,49 @@ async function dropSpans(src, meta, item) {
         ]);
         src = cut;
         const gap = (b - a) * 1000;
+        // a layout entry in the span is kept at the cut: a run that starts there is still on screen after it
         meta.events = (meta.events ?? [])
-            .filter((e) => e.t < a * 1000 || e.t >= b * 1000)
-            .map((e) => (e.t >= b * 1000 ? { ...e, t: e.t - gap } : e));
+            .filter((e) => e.type === "layout" || e.t < a * 1000 || e.t >= b * 1000)
+            .map((e) => {
+                if (e.t >= b * 1000) return { ...e, t: e.t - gap };
+                return e.t >= a * 1000 ? { ...e, t: a * 1000 } : e;
+            });
     }
     return src;
+}
+
+// "<data> <layout>" of each layout run the video has shown so far -> the cut item that showed it
+const shownSoFar = new Map();
+
+/**
+ * The same data never goes through the same layout on camera twice in one video (the owner: "watching
+ * the same data go through the same force layout over and over is annoying"). Measured, not declared:
+ * record.mjs logs graphty-element's layout motion and the data's fingerprint through the take, and
+ * this refuses a part that shows a run the video already showed, however the clip started it (opening
+ * a file, a 2D/3D switch, another layout picked). A take recorded before the log existed is refused
+ * too, except in a --draft.
+ * @param meta - the clip's json (events in the time of the part's take, after drops, speed and ramp)
+ * @param start - where the part starts, s
+ * @param seconds - how long it plays
+ * @param part - the cut's item: built again (an `onBeat` after it changes its length), it is no repeat
+ */
+function onCamera(meta, start, seconds, part) {
+    if (meta.placeholder) return;
+    if (!meta.events?.some((e) => e.type === "layout")) {
+        if (DRAFT) return;
+        throw new Error(
+            `clip ${meta.id}: its take has no layout log (recorded before record.mjs kept one); record it again`,
+        );
+    }
+    for (const run of shownRuns(meta.events, start, seconds)) {
+        const before = shownSoFar.get(run);
+        if (before && before.part !== part)
+            throw new Error(
+                `clip ${meta.id} shows the same data going through the ${run.split(" ")[1]} layout that clip ${before.part.clip} ` +
+                    "already showed: start this part after it settles, or end the earlier one before it runs",
+            );
+        shownSoFar.set(run, { part });
+    }
 }
 
 /**
@@ -580,8 +647,11 @@ async function dropSpans(src, meta, item) {
  * @returns the part: { file, seconds, clip, start }
  */
 async function clipSegment(item, extra = 0) {
+    const part = item; // as the cut gives it, before `at`, speed and ramp rewrite it
     const meta = clipMeta(item.clip);
     if (!meta || meta.placeholder) noPlaceholder(`clip ${item.clip}`);
+    const moving = meta?.problems?.find((p) => /still moving as filming starts|a file came from nowhere/.test(p));
+    if (moving) throw new Error(`clip ${item.clip}: ${moving}; record it again`);
     if (!meta) {
         // what the clip will show, said in its own caption
         const card = item.placeholder
@@ -599,13 +669,14 @@ async function clipSegment(item, extra = 0) {
     const asked = snap(Math.min(item.seconds ?? total - (item.from ?? 0), total));
     const start = snap(Math.max(0, Math.min(item.from ?? total - asked, total - asked)));
     const want = snap(Math.max(1 / FPS, Math.min(asked + extra, total - start)));
+    onCamera(meta, start, want, part);
     if (meta.placeholder) {
         const mp4 = next("mp4");
         await run([...seek(src, start), "-frames:v", String(toFrames(want)), "-an", ...ENC, mp4]);
         return { file: mp4, seconds: want, clip: item.clip, start };
     }
     if (item.bleed) {
-        const label = "caption" in item ? item.caption : meta.caption;
+        const label = captionOf(item, meta);
         const file = await bleedFramed(src, start, want, label, item.bleed, item.fadeIn, item.vf);
         return { file, seconds: want, clip: item.clip, start };
     }
@@ -623,14 +694,7 @@ async function clipSegment(item, extra = 0) {
         const k = 1920 / z.keys[1].rect.w;
         console.log(`push-in: ${item.clip} at ${(playhead + z.keys[0].t).toFixed(1)} s, ${k.toFixed(2)}x`);
     }
-    const file = await framed(
-        src,
-        start,
-        want,
-        "caption" in item ? item.caption : meta.caption,
-        item.tag ?? meta.tag,
-        z.keys,
-    );
+    const file = await framed(src, start, want, captionOf(item, meta), item.tag ?? meta.tag, z.keys);
     return { file, seconds: want, clip: item.clip, start };
 }
 
@@ -873,6 +937,10 @@ for (const [i, s] of segments.entries()) {
     t += s.seconds - (segments[i + 1]?.cut ? 0 : XF);
 }
 const total = t + XF;
+if (cut.maxSeconds && total > cut.maxSeconds)
+    throw new Error(
+        `${cut.name} runs ${total.toFixed(1)} s, over its maxSeconds ${cut.maxSeconds}: remove clips or sections`,
+    );
 
 // ---------------------------------------------------------------- crossfades, then one concatenation
 // Each crossfade is its own short clip (the end of one part under the start of the next, faded in),

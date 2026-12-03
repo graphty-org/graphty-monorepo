@@ -188,7 +188,7 @@ describe("render loop pacing", () => {
 
     /**
      * A frame's commands reach the GPU only when its update-and-draw task ends, so the very next
-     * tick always found the last fence unsignalled and skipped, one to two ticks per frame at
+     * tick always found the last fence unsignaled and skipped, one to two ticks per frame at
      * 10,000 nodes on an idle card (issue #7945). The loop draws the next frame while one is
      * unfinished and holds once two are, so the queue stays bounded.
      */

@@ -14,6 +14,7 @@ const WHIP = 1.3;
 
 export default {
     id: "shape-models",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "Shape-shifter: 3D models",
     tag: "Synthetic data",

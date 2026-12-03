@@ -135,6 +135,87 @@ describe("edges drawn through bends", () => {
     });
 });
 
+// The owner (2026-10-18): "could we potentially support edge ports and edge bends in 3D?". They are
+// supported in the 3D view with a stated rule (EdgeStyle `bends` and `sourcePort`): a route bends in
+// the x-y plane, each bend's depth runs from the source's depth to the target's, and a port sits at
+// its node center's depth.
+describe("edges through bends and ports in the 3D view", () => {
+    let container: HTMLElement;
+    let graph: Graph;
+
+    beforeEach(async () => {
+        container = document.createElement("div");
+        container.style.width = "640px";
+        container.style.height = "480px";
+        document.body.appendChild(container);
+        graph = new Graph(container);
+        await graph.init();
+        // b is eight along x and four deep in z from a
+        await graph.addNodes([
+            { id: "a", position: { x: 0, y: 0, z: 0 } },
+            { id: "b", position: { x: 8, y: 0, z: 4 } },
+        ]);
+        await graph.addEdges([{ src: "a", dst: "b" }]);
+        await graph.setLayout("fixed", { dim: 3 });
+    });
+
+    afterEach(() => {
+        graph.dispose();
+        container.remove();
+    });
+
+    /**
+     * Paint the edge and wait for it to be drawn.
+     * @param set - The channels to write.
+     * @returns The points its line is drawn through.
+     */
+    async function drawn3d(set: Record<string, unknown>): Promise<[number, number, number][]> {
+        await graph.getSession().styles.add({ name: "route", target: "edge", selector: { match: "everything" }, set });
+        await operationQueueOf(graph).waitForCompletion();
+        await graph.waitForStableFrame();
+        assert.isFalse(graph.is2D(), "the graph is drawn in 3D");
+        const [edge] = graph.getDataManager().edges.values();
+        return edge.drawnCurve?.map((v): [number, number, number] => [v.x, v.y, v.z]) ?? [];
+    }
+
+    it("bends in the x-y plane, each bend at its share of the way in depth", async () => {
+        const route = await drawn3d({ "edge.bends": "0.5,0.25 0.75,0" });
+        assert.lengthOf(route, 4, "start, both bends, end");
+        const [start, b1, b2, end] = route;
+        // halfway, a quarter of the 8 the centers are apart along x to the left (up in y)
+        assert.closeTo(b1[0], 4, 1e-6);
+        assert.closeTo(b1[1], 2, 1e-6);
+        assert.closeTo(b1[2], 2, 1e-6);
+        assert.closeTo(b2[0], 6, 1e-6);
+        assert.closeTo(b2[1], 0, 1e-6);
+        assert.closeTo(b2[2], 3, 1e-6);
+        // the line leaves a straight toward the first bend and meets b along the last leg, from
+        // (6, 0, 3) toward b's center (8, 0, 4), cut where it reaches b's outline
+        assert.closeTo(start[1] / start[0], 0.5, 1e-6);
+        assert.closeTo(start[2] / start[0], 0.5, 1e-6);
+        assert.closeTo(end[1], 0, 1e-6);
+        assert.closeTo((end[2] - 3) / (end[0] - 6), 0.5, 1e-6);
+        assert.isAbove(end[0], 6);
+    });
+
+    it("leaves and meets the nodes at their ports, at each node center's depth", async () => {
+        const route = await drawn3d({ "edge.sourcePort": "0,1", "edge.targetPort": "0,-1", "edge.bends": "0.5,0" });
+        assert.isAtLeast(route.length, 3);
+        const start = route[0];
+        // the line leaves the top of a, straight above its center, at its depth
+        assert.closeTo(start[0], 0, 1e-6);
+        assert.isAbove(start[1], 0);
+        assert.closeTo(start[2], 0, 1e-6);
+        // and its arrow head points into the bottom of b, straight below its center, at its depth
+        const [edge] = graph.getDataManager().edges.values();
+        const cap = edge.arrowCap;
+        assert.isNotNull(cap);
+        assert.closeTo(cap?.position.x ?? Number.NaN, 8, 1e-6);
+        assert.isBelow(cap?.position.y ?? Number.NaN, 0);
+        assert.closeTo(cap?.position.z ?? Number.NaN, 4, 1e-6);
+    });
+});
+
 describe("a self-loop drawn through a closed ring of bends", () => {
     let container: HTMLElement;
     let graph: Graph;

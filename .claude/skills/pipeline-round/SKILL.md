@@ -21,7 +21,13 @@ the start of every round), the markers, the subagent rules, escalation and the f
 (`master`, `release_lanes`, `pull_requests`, `flaky_hotspots`, `runners`) narrow a step. The dashboard is a guide, up
 to 5 minutes old: before acting on it (revert, rerun, comment, close, merge), confirm the fact on GitHub, in the pull
 request status broker or in the local file it came from, never from the dashboard alone. A result with `stale: true`
-in its `freshness`, or an error, means fall back to this round's own checks. Also read the public status endpoint
+in its `freshness`, or an error, means fall back to this round's own checks -- and is itself an alarm when it is the
+dashboard as a whole: the status endpoint below not answering, or its `generated` over 15 minutes old (three missed
+5-minute collector runs, the page's stale limit), means the collector has stopped and nothing on the dashboard is
+watched (#11242: the AWS project paused six days unnoticed). File one `priority:high` issue "Health dashboard
+stopped" (or comment on the open one), with what the endpoint answered and the last `generated`, and end the round
+that files it with `ACTION NEEDED: health dashboard stopped since <time PT> -- check AWS Settings > Billing for a
+paused project` (once per outage, never every round). Also read the public status endpoint
 `curl -s https://bsn9dvawxd.execute-api.us-east-2.amazonaws.com/v1/status` each round: a member's issue column
 comes from strict title matching (#4468), so an issue it does not name is not linked to that member.
 

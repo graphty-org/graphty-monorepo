@@ -83,6 +83,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", tool: "Rank: Bridges", zoom: "100%" },
   caption: {
     title: "Screen 75: choosing what part of the graph a run covers.",
-    text: `Look at: the secondary bar reading "Rank by [Bridges] on Group 2, 11 nodes, instant", its scope list open above it (Everything, What is showing, The selection, then every Set and Group with its size, Group 2 chosen); the earlier run "Connections (Group 2)" in the tree, painting only Group 2's eleven members from ${lo} to ${hi} links inside the group while every other node keeps its plain grey (no Focus, nothing hidden, "34 nodes 78 edges" still showing); its Record tab with "Scope: Within Group 2, 11 nodes" and a sentence saying what that means. The name says the scope until renamed.`,
+    text: `Look at: the secondary bar reading "Rank by [Bridges] on Group 2, 11 nodes, instant", its scope list open above it (Everything, What is showing, The selection, then every Set and Group with its size, Group 2 chosen); the earlier run "Connections (Group 2)" in the tree, painting only Group 2's eleven members from ${lo} to ${hi} links inside the group while every other node keeps its plain gray (no Focus, nothing hidden, "34 nodes 78 edges" still showing); its Record tab with "Scope: Within Group 2, 11 nodes" and a sentence saying what that means. The name says the scope until renamed.`,
   },
 };

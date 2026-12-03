@@ -729,10 +729,15 @@ export function freeze(ledger, id, pr, now, facts = new Map()) {
     return group;
 }
 
-// Waits on a group that just froze move to its follow-up group (a wait that cannot go there expires).
+// Waits on a group that just froze move to its follow-up group (a wait that cannot go there expires). An issue
+// already in another group (an `X6` wait recorded for a member of its own proposed group) is not moved: its wait
+// stays live, so jobs keeps it out until the pull request merges or closes (#11231: ending it as moved left the issue
+// free in its own proposed group while the pull request was still open).
 const toFollowUp = (ledger, group, waits, now, facts = new Map()) => {
     const at = new Date(now).toISOString();
     for (const w of waits) {
+        const home = groupOf(ledger, w.issue);
+        if (home && home.after !== group.id) continue;
         w.ended = `${at} moved to the follow-up group`;
         try {
             route(ledger, { n: w.issue, to: group.id, test: w.test, why: w.why, now, facts: withFallback(facts) });
@@ -1360,7 +1365,8 @@ export function laneNote(ledger) {
     if (!lane) return "red full run lane unknown: run check --fix (finished branches in it still count as startable)";
     if (lane.error)
         return `red full run lane unreadable (${lane.error}): finished branches in it still count as startable`;
-    if (lane.unknown?.length) return `red full run lane of ${hashes(lane.unknown)} unknown: no lane comment`;
+    if (lane.unknown?.length)
+        return `red full run lane of ${hashes(lane.unknown)} unknown: no lane comment since its newest failed run`;
     return null;
 }
 
@@ -2524,22 +2530,87 @@ export function laneOf(body) {
         .filter((e) => /^[\w.@-]+\/[\w./@-]*$/.test(e));
 }
 
+// A test, spec or benchmark file: a lane naming one is that file and what it imports, never a whole directory (#11253).
+const LANE_TEST = /\.(test|spec|bench)\.[cm]?[jt]sx?$/;
+const IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}\/[^"'?]*)/g;
+const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.tsx", "/index.js"];
+
+// The repository path a relative import names, or null when no candidate file reads.
+const resolveImport = (from, spec, read) => {
+    const parts = [...from.split("/").slice(0, -1), ...spec.split("/")];
+    const out = [];
+    for (const part of parts) {
+        if (part === "..") out.pop();
+        else if (part && part !== ".") out.push(part);
+    }
+    const base = out.join("/");
+    const swapped = base.replace(/\.js$/, "");
+    const candidates = [...EXTENSIONS.map((e) => base + e), ...[".ts", ".tsx"].map((e) => swapped + e)];
+    return candidates.find((c) => read(c) !== null) ?? null;
+};
+
+/**
+ * The files a lane covers. When its entries name a test file, the lane is those tests, the files they import
+ * (relative imports inside each test's package directory, followed through test helpers but not past the first source
+ * module, since graphty-element's Graph.ts alone reaches 895 of its 942 source files) and the other files it names
+ * (suspects); its directory entries are dropped, so a benchmark failing in one package no longer holds every branch
+ * of that package. With no test file (a dead link, lint, a load-time row) the entries are the lane as written.
+ * @param entries the lane comment's paths
+ * @param read `(path) => text | null`, null when no file is there
+ * @returns the lane's paths
+ */
+export function laneFiles(entries, read) {
+    const tests = entries.filter((e) => LANE_TEST.test(e));
+    if (!tests.length) return entries;
+    const cache = new Map();
+    const cached = (f) => {
+        if (!cache.has(f)) cache.set(f, read(f));
+        return cache.get(f);
+    };
+    const out = new Set(entries.filter((e) => !e.endsWith("/")));
+    const todo = tests.map((t) => [t, `${t.split("/")[0]}/`]);
+    while (todo.length) {
+        const [file, pkg] = todo.pop();
+        for (const [, spec] of (cached(file) ?? "").matchAll(IMPORT)) {
+            const hit = resolveImport(file, spec, cached);
+            if (!hit?.startsWith(pkg) || out.has(hit)) continue;
+            out.add(hit);
+            if (fileClass(hit) === "tests") todo.push([hit, pkg]);
+        }
+    }
+    return [...out];
+}
+
+const readRepoFile = (path) => {
+    try {
+        return readFileSync(join(mainRoot(), path), "utf8");
+    } catch {
+        return null;
+    }
+};
+
+const RED_RUN = "The full run failed on ";
+
 /**
  * The failing lane of every open `Full run red` issue, one GraphQL call: each issue's newest trusted
- * `pipeline-round: lane --` comment names it (it overrides the issue body; red issues are reused across runs).
+ * `pipeline-round: lane --` comment names it (it overrides the issue body; red issues are reused across runs), and
+ * only when it is newer than the issue's newest `The full run failed on` comment: a lane written for an earlier run
+ * is stale (#11253: a 4-day-old lane of graphty-element/src/ held every graphty-element branch behind one benchmark).
+ * Test files in it are expanded to what they import (laneFiles).
  * @param run `(query) => data`
- * @returns `{ issues, paths, unknown }`, unknown the red issues with no lane comment
+ * @param read `(path) => text | null`, the main checkout's files
+ * @returns `{ issues, paths, unknown }`, unknown the red issues with no lane comment since their newest failed run
  */
-export function fetchRedLane(run = graphql) {
+export function fetchRedLane(run = graphql, read = readRepoFile) {
     const nodes = run(RED_ISSUES)?.search?.nodes;
     if (!nodes) throw new Error("GitHub gave no issue list");
     const red = nodes.filter((i) => i.title?.startsWith("Full run red"));
     const out = { issues: red.map((i) => i.number), paths: [], unknown: [] };
     for (const i of red) {
-        const lane = (i.comments?.nodes ?? []).findLast(
-            (c) => trustedText(c) && (c.body ?? "").startsWith(LANE_MARKER),
-        );
-        if (lane) out.paths.push(...laneOf(lane.body));
+        const comments = (i.comments?.nodes ?? []).filter((c) => trustedText(c));
+        const lane = comments.findLastIndex((c) => (c.body ?? "").startsWith(LANE_MARKER));
+        const failed = comments.findLastIndex((c) => (c.body ?? "").startsWith(RED_RUN));
+        if (lane >= 0 && lane > failed) out.paths.push(...laneFiles(laneOf(comments[lane].body), read));
         else out.unknown.push(i.number);
     }
     out.paths = [...new Set(out.paths)];

@@ -932,10 +932,10 @@ test("new data load cancels previous data load", async () => {
     // Verify only second file was loaded
     assert.equal(loadedFiles.length, 1);
     assert.equal(loadedFiles[0], "second-file.json");
-    assert.equal(firstLoadCancelled, true, "First load should have been cancelled");
+    assert.equal(firstLoadCancelled, true, "First load should have been canceled");
 });
 
-test("layout operations are cancelled when new data or layout arrives", async () => {
+test("layout operations are canceled when new data or layout arrives", async () => {
     const manager = new RxGraphOperationManager(
         mockStyleManager,
         mockDataManager,
@@ -1010,7 +1010,7 @@ test("new data cancels in-progress layout", async () => {
     await delay(200);
 
     // Verify first layout was canceled
-    assert.equal(layoutCancelled, true, "First layout should have been cancelled");
+    assert.equal(layoutCancelled, true, "First layout should have been canceled");
 });
 ```
 
@@ -1065,7 +1065,7 @@ export class ObsolescenceManager {
 
         for (const [id, op] of this.runningOps) {
             if (toCancel.includes(op.type)) {
-                console.log(`Cancelling ${op.type} due to ${incomingType}`);
+                console.log(`Canceling ${op.type} due to ${incomingType}`);
                 op.subscription.unsubscribe();
                 this.runningOps.delete(id);
             }

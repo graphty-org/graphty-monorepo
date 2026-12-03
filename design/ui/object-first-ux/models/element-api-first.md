@@ -127,7 +127,7 @@ it nests; how it is re-run, edited and deleted. The element member behind each c
 | | |
 |---|---|
 | What it is | One value per node (or per edge). |
-| Created by | The Rank tool (a run with shape `node-metric` or `edge-metric`: `session.runs.start("pagerank", params, {scope})`); "Colour by" or "Size by" on an attribute in the Graph inspector (a measure over `data.<attribute>`); a computed attribute (proposed, design 4.3.4). |
+| Created by | The Rank tool (a run with shape `node-metric` or `edge-metric`: `session.runs.start("pagerank", params, {scope})`); "Color by" or "Size by" on an attribute in the Graph inspector (a measure over `data.<attribute>`); a computed attribute (proposed, design 4.3.4). |
 | Definition | The algorithm and its parameters, scope, and caveats (`run.caveats`: exact or sampled, converged, iterations, direction, weight meaning); or the attribute path. |
 | Values | `session.results.get(run).column(field)` (min, max, mean, median), `.ranking(field, n)`, `.histogram(field)`, `.summary()`, `.reading({audience})`. A measure may have several fields (HITS has `hub` and `authority`; degree has `value`, `inDegree`, `outDegree`); the inspector picks which one the fill reads. |
 | Appearance (Fill) | An encoding layer: `session.styles.encode({run, field, channel, scale, palette, domain, clamp, range, missing, reverse})`. Color ramp on `node.color`, size scale on `node.size`, or both (two channels, one layer). The legend blocks for it come from `session.styles.legend()`. |
@@ -527,7 +527,7 @@ the inspector is about. Picking a measure row (no members) clears the element se
 | Hover a row | tree | outline its members on the canvas (the two-way hover link) | gap (medium): a hover layer, `LayerSource.reason: "hover"` is reserved for it |
 | Hover a node | canvas | outline it; highlight its row's chips in the inspector | `node-hover` event; hover layer |
 | Filter tool, "Select matching" on any row | rule-based | select by rule | `apply({where})` (issue #149) or `apply({scope})` |
-| "Neighbours" / "Connected part" / "Path from here" | relational | from the node's Actions or the Select flyout | targets `{neighborsOf}`, `{scope: "largest-component"}`, the Path tool pre-seeded |
+| "Neighbors" / "Connected part" / "Path from here" | relational | from the node's Actions or the Select flyout | targets `{neighborsOf}`, `{scope: "largest-component"}`, the Path tool pre-seeded |
 | Find (Ctrl+F) | tree | filters the tree by object name; with `@` searches node labels | `apply({text, mode})` (issue #149) |
 | Escape ladder | keyboard | cancel a tool or marquee; close the topmost overlay; clear the selection | as today, plus tool cancel |
 

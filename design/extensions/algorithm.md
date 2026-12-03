@@ -432,13 +432,13 @@ is not assignable to one from another. Therefore:
 
 | Capability                                                                                                               | Route                                                                           | Pinned by                                                                                                                                                                      |
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Listed in the catalog                                                                                                    | `session.catalog.algorithms()`                                                  | "is listed in the catalogue..."                                                                                                                                                |
+| Listed in the catalog                                                                                                    | `session.catalog.algorithms()`                                                  | "is listed in the catalog..."                                                                                                                                                  |
 | Offered as a metric for this graph with a cost                                                                           | `session.catalog.metrics()`                                                     | "is offered as a metric for this graph..."                                                                                                                                     |
 | Estimated before running                                                                                                 | `session.estimate(...)` from `costUnits`, `cost` or `costClass`                 | "can be asked what it would cost..."                                                                                                                                           |
 | Run by name                                                                                                              | `graph.run(key, params)`, `session.runs.start(key, params, { as, onProgress })` | "runs when the element is asked for it by name..."                                                                                                                             |
 | Run by the legacy address                                                                                                | `namespace:type`                                                                | "runs through the element's older namespace and type address..."                                                                                                               |
 | Progress                                                                                                                 | `context.report`, `forEachChunked`                                              | "reports progress while it works", "walks its elements in the element's own chunks..."                                                                                         |
-| Cancellation                                                                                                             | `context.signal`                                                                | "stops when the run is cancelled"                                                                                                                                              |
+| Cancellation                                                                                                             | `context.signal`                                                                | "stops when the run is canceled"                                                                                                                                               |
 | One member of a batch with one progress stream and one cancel                                                            | batch runs                                                                      | "can be one member of a batch..."                                                                                                                                              |
 | Parameters declared once, validated before work, refused when undeclared                                                 | `descriptor.options`, `schemaOptions`                                           | the four parameter tests                                                                                                                                                       |
 | Coded failures, and uncoded throws given a code                                                                          | run rejection                                                                   | "has a failure of its own reported...", "has an uncoded mistake inside it given a code..."                                                                                     |
@@ -451,7 +451,7 @@ is not assignable to one from another. Therefore:
 | Edge results by `Edge.id`, with a derived picture                                                                        | `edges`                                                                         | the three edge tests -- whose plugin reads ids through `this.graph.getSession()`, which section 3.1 rule 1 forbids; NOT at parity for a conforming plugin (section 3.1 item 4) |
 | Computes over the scope when declared, or whole-graph with a caveat                                                      | `static scopeInput`                                                             | the two scope tests                                                                                                                                                            |
 | Runs on an attached accelerator, on the CPU port otherwise, and fails early when acceleration is required and impossible | protected `accelerated(...)`                                                    | NOT at parity: the "an algorithm written outside this package, on an accelerator" block pins only the element-internal route, which a plugin may not use (section 5.1 item 4)  |
-| Plain catalog, safe to post to a worker                                                                                  | descriptor                                                                      | "leaves the catalogue plain enough to post to a worker"                                                                                                                        |
+| Plain catalog, safe to post to a worker                                                                                  | descriptor                                                                      | "leaves the catalog plain enough to post to a worker"                                                                                                                          |
 
 ### 5.1 Parity statements
 
@@ -689,12 +689,12 @@ import {
 
 const DESCRIPTOR: AlgorithmDescriptor = {
     key: "acmehub-neighbourhood-density",
-    plainName: "Neighbourhood density",
-    technicalName: "Neighbourhood link density",
-    description: "How tightly a node's neighbours are linked to each other.",
+    plainName: "Neighborhood density",
+    technicalName: "Neighborhood link density",
+    description: "How tightly a node's neighbors are linked to each other.",
     category: "centrality",
     shape: "node-metric",
-    fields: nodeMetricFields({ plainName: "Density", technicalName: "Neighbourhood link density" }),
+    fields: nodeMetricFields({ plainName: "Density", technicalName: "Neighborhood link density" }),
     options: [{ name: "epsilon", plainName: "Exponent", type: "number", default: 1.7, min: 1, max: 2 }],
     costClass: "iterative",
     complexity: "O(sum of degree squared)",
@@ -718,7 +718,7 @@ class NeighbourhoodDensity extends DeclaredAlgorithm<{ epsilon: number }> {
         const neighboursOf = (r: number): Uint32Array => g.colIdx.subarray(g.rowPtr[r], g.rowPtr[r + 1]);
         const rows = Array.from({ length: g.nodeCount }, (_, row) => row);
         const measured: ResultElementValues[] = [];
-        await forEachChunked(context, "Measuring neighbourhoods", rows, (row) => {
+        await forEachChunked(context, "Measuring neighborhoods", rows, (row) => {
             const neighbours = new Set(neighboursOf(row));
             neighbours.delete(row); // a self-loop is not a neighbor
             if (neighbours.size < 2) return; // nothing to say: no row
@@ -735,8 +735,8 @@ class NeighbourhoodDensity extends DeclaredAlgorithm<{ epsilon: number }> {
             graph: { normalization: "none" },
             caveats: declaredCaveats({
                 direction: "undirected",
-                method: `neighbourhood link density, epsilon ${epsilon}`,
-                notes: ["Nodes with fewer than two neighbours are left unmeasured."],
+                method: `neighborhood link density, epsilon ${epsilon}`,
+                notes: ["Nodes with fewer than two neighbors are left unmeasured."],
             }),
         };
     }

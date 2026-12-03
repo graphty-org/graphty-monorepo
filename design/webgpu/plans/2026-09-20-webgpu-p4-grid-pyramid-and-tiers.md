@@ -2070,7 +2070,7 @@ Expected: PASS on both; the `[grid-inspect]` lines print every stage error; `gri
 
 **Repository:** `$WT` (`$PKG` = `$WT/webgpu-graph-algorithms`; both exported by the phase's Step 0).
 
-**Spec:** design 11.9 item 1 ("the outside pseudo-cell dropped", "the last workgroup's rows skipped"), 13 rule (f) and row P4 gate ("the settle test on the isolated-node fixture"; "bitwise determinism with `deterministic: true`"; "a software-adapter saturation case with `gridMax2D = 32`"; "3D at 27 / 216 loops with the pyramid asserted <= 40 MB"; "lavapipe runs the grid suite at `gpuScale` sizes in <= 4 min"), 7.17 (`:2245-2273`: the RMS-radius normalizer; "the settle test ... asserts the core is still moving when `settled` would have fired under a bbox-radius normaliser"), 7.7 R-24 (`:2001-2012`).
+**Spec:** design 11.9 item 1 ("the outside pseudo-cell dropped", "the last workgroup's rows skipped"), 13 rule (f) and row P4 gate ("the settle test on the isolated-node fixture"; "bitwise determinism with `deterministic: true`"; "a software-adapter saturation case with `gridMax2D = 32`"; "3D at 27 / 216 loops with the pyramid asserted <= 40 MB"; "lavapipe runs the grid suite at `gpuScale` sizes in <= 4 min"), 7.17 (`:2245-2273`: the RMS-radius normalizer; "the settle test ... asserts the core is still moving when `settled` would have fired under a bbox-radius normalizer"), 7.7 R-24 (`:2001-2012`).
 
 **Files:**
 

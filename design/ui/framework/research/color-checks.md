@@ -348,7 +348,7 @@ const CATS: Record<string, readonly string[]> = {
     "orange-highlight": [bin.ORANGE_WARNING.highlighted, bin.ORANGE_WARNING.muted],
 };
 const ALL = [...new Set([...Object.values(CATS).flat(), cat.OTHER_GROUP_COLOR].map((h) => h.toUpperCase()))];
-console.log(`palette colours: ${ALL.length}`);
+console.log(`palette colors: ${ALL.length}`);
 
 // ---- 1. two-tone ring with the accent ----
 console.log("\n== 1. accent two-tone ring ==");
@@ -386,7 +386,7 @@ for (const g0 of GREYS) {
 console.log(`3:1 on both needs Y in [${f2(3 * (Y(DARK) + 0.05) - 0.05)}, ${f2((Y(LIGHT) + 0.05) / 3 - 0.05)}]`);
 for (let v = 0x50; v <= 0xa0; v += 2) {
     const g = hex(v, v, v);
-    if (cr(g, LIGHT) >= 3 && cr(g, DARK) >= 3) console.log(`  grey ${g} passes both: ${f2(cr(g, LIGHT))} / ${f2(cr(g, DARK))}, dE other ${f2(dE(g, "#505050"))}`);
+    if (cr(g, LIGHT) >= 3 && cr(g, DARK) >= 3) console.log(`  gray ${g} passes both: ${f2(cr(g, LIGHT))} / ${f2(cr(g, DARK))}, dE other ${f2(dE(g, "#505050"))}`);
 }
 
 // ---- 3. highlight hues ----
@@ -543,7 +543,7 @@ const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 
 const Y = (h: string) => { const v = [0, 2, 4].map((i) => lin(parseInt(h.slice(1).slice(i, i + 2), 16) / 255)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
 const cr = (a: string, b: string) => { const [h, l] = [Y(a), Y(b)].sort((x, y) => y - x); return ((h + 0.05) / (l + 0.05)).toFixed(2); };
 for (const c of ["#1E1E1E", "#181818", "#141414", "#111111", "#232323", "#2C2C2C", "#383838"]) console.log(c, "vs menu #1E1E1E", cr(c, "#1E1E1E"), "| hairline #6D6D6D vs canvas", cr("#6D6D6D", c), "| white text", cr("#FFFFFF", c));
-for (const [a, b] of [["#000000", "#FFFFFF"], ["#1A1A1A", "#FFFFFF"], ["#0D99FF", "#000000"], ["#0C8CE9", "#000000"]]) { const r = Number(cr(a, b)); console.log(a, b, "bands", r.toFixed(2), "worst case vs any solid colour", Math.sqrt(r).toFixed(2)); }
+for (const [a, b] of [["#000000", "#FFFFFF"], ["#1A1A1A", "#FFFFFF"], ["#0D99FF", "#000000"], ["#0C8CE9", "#000000"]]) { const r = Number(cr(a, b)); console.log(a, b, "bands", r.toFixed(2), "worst case vs any solid color", Math.sqrt(r).toFixed(2)); }
 ```
 
 ## Sources
@@ -680,7 +680,7 @@ describe("the selection ring", () => {
     for (const [name, canvas] of Object.entries(CANVASES)) {
         // replace with the element's ring colors once they are exported
         const bands = name === "light" ? ["#ffffff", "#000000"] : ["#000000", "#ffffff"];
-        it(`stands apart from every shipped palette colour on the ${name} canvas`, () => {
+        it(`stands apart from every shipped palette color on the ${name} canvas`, () => {
             const failing = allColours.filter((c) => !outlined(c, bands, canvas));
             assert.deepEqual(failing, [], `ring ${bands.join("/")} on ${canvas}`);
         });
@@ -716,19 +716,19 @@ function twoMarks(fill: string, marks: readonly (readonly string[])[], canvas: s
 describe("a highlight and the selection ring on the same node", () => {
     for (const [name, canvas] of Object.entries(CANVASES)) {
         const pair = name === "light" ? ["#ffffff", "#000000"] : ["#000000", "#ffffff"];
-        it(`keeps both marks apart on every shipped colour, ${name} canvas`, () => {
+        it(`keeps both marks apart on every shipped color, ${name} canvas`, () => {
             const failing = allColours.filter((c) => twoMarks(c, [pair, pair], canvas) !== "ok");
             assert.deepEqual(failing, []);
         });
     }
 });
 
-describe("a highlighted edge in a coloured edge set", () => {
+describe("a highlighted edge in a colored edge set", () => {
     it("is not carried by edge.width alone", () => {
         // documents the known failure: a width-only highlight is unseen on every edge color under
         // 3:1 against the canvas (58 on light, 32 on dark), so the highlight must be a casing
     });
-    it("is not a recolour that lands within 15 (OKLab x100) of a shipped colour", () => {
+    it("is not a recolor that lands within 15 (OKLab x100) of a shipped color", () => {
         // fails today: the default highlight #0072B2 is within 15 of 11 shipped colors
     });
 });

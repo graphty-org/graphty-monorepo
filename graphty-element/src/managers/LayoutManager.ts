@@ -889,7 +889,8 @@ export class LayoutManager implements Manager {
     /**
      * Whether another command that writes the graph is dispatched and not started. While one is,
      * data arriving does not start a seeded layout over: the last write of the run does, once, so
-     * `addEdge` in a loop rebuilds the layout once rather than once per add.
+     * `addEdge` in a loop rebuilds the layout once rather than once per add. Nor are owed pre-steps
+     * paid, so a layout's first steps run over the whole run of writes (issue #10483).
      * @returns True while one is.
      */
     graphWritesWaiting: () => boolean = () => false;
@@ -3323,7 +3324,14 @@ export class LayoutManager implements Manager {
         // The DataManager adds every node to the engine as it creates it, so this is the same
         // question as "does the engine have anything to move" without walking an iterable on
         // every frame of an empty graph.
-        if (this.dataManager.nodes.size === 0 || this.sizesToCome(engine)) {
+        //
+        // NOR WHILE ANOTHER GRAPH WRITE IS QUEUED. `nodeData` and `edgeData` are two commands, and
+        // a frame that fell between them (a busy machine, issue #10483) paid the pre-steps and
+        // stepped over the nodes alone; the edges then reheated an unseeded layout from wherever
+        // those steps had got to, so the same data drew another picture. The frame loop does not
+        // step either while the payment is owed, so the first step runs over the whole run of
+        // writes, however the frames fall between them.
+        if (this.dataManager.nodes.size === 0 || this.graphWritesWaiting() || this.sizesToCome(engine)) {
             return;
         }
 
@@ -3869,7 +3877,8 @@ export class LayoutManager implements Manager {
 
         this.runPreStepsOnceThereIsSomethingToStep();
         if (this.preStepsInFlight || (this.preStepsOwed && this.dataManager.nodes.size > 0)) {
-            // The payment just started has its first chunk on the device, or it waits for sizes.
+            // The payment just started has its first chunk on the device, or it waits for sizes or
+            // for the graph writes queued behind this one.
             return;
         }
         this.syncFollowers();

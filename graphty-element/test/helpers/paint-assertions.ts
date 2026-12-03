@@ -15,7 +15,7 @@
  * - and, for text, how many near-black pixels are on the canvas where the label should be.
  *
  * THE LAST ONE IS THE INVERSE OF THE SAMPLER IN `style-paint-pixels.test.ts`. That file looks for
- * the most COLOURFUL pixel near a node and skips anything whose channel spread is under 24,
+ * the most COLORFUL pixel near a node and skips anything whose channel spread is under 24,
  * "because that is grey, which is the background, the edges and a specular highlight". A default
  * label is black text on whitesmoke, which is pure gray by that measure -- so the one instrument
  * in the repository that read pixels was calibrated to ignore exactly the thing the blank label

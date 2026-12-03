@@ -64,7 +64,7 @@ can DISCOVER these defects. A workaround throws that information away.
 These all count as working around the element, and all of them are forbidden:
 
 - reimplementing something the element does, or should do (computing over nodes and edges,
-  format sniffing, neighbour lookups, component counts, cost estimates)
+  format sniffing, neighbor lookups, component counts, cost estimates)
 - wrapping the element's API to paper over an awkward shape, instead of fixing the shape
 - copying the element's constants, enums, palettes, option schemas or types into the app because
   importing them is impossible or drags in too much

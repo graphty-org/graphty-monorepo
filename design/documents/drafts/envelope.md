@@ -73,7 +73,7 @@ interface GraphtyDocument {
 }
 
 interface DataMember {
-    format: string; // a format id from the element's catalogue, or "graph-format" in a zip
+    format: string; // a format id from the element's catalog, or "graph-format" in a zip
     formatVersion?: string; // graph-format's wire major.minor, for format "graph-format"
     inline?: string; // exactly one of inline, url, part
     url?: string;
@@ -210,8 +210,8 @@ spelling of it:
 ```ts
 interface RunRecord {
     id: string; // the run id as it exists in the session (namespaced)
-    algorithm: string; // the current catalogue key (README, "Identifiers" rule 4)
-    params: Record<string, unknown>; // EVERY option, defaults filled in, canonicalised
+    algorithm: string; // the current catalog key (README, "Identifiers" rule 4)
+    params: Record<string, unknown>; // EVERY option, defaults filled in, canonicalized
     seed: number | null; // the effective seed, also when the caller gave none
     scope: {
         requested: unknown; // the scope as asked for; element ids redacted in a share or export
@@ -230,7 +230,7 @@ interface RunRecord {
         layout: string;
         graphIo?: string;
         graphFormat?: string; // the packages that read the data (an element change)
-        plugins?: Record<string, string | null>; // catalogue key -> the plugin's declared version, null if none
+        plugins?: Record<string, string | null>; // catalog key -> the plugin's declared version, null if none
         accelerator?: { package: string; version: string; backend?: string; adapter?: string };
     };
     outcome: {
@@ -264,7 +264,7 @@ interface LayoutRecord {
     // a RunRecord whose `layout` replaces `algorithm`
     weight?: RunRecord["weight"]; // the weight it read, and as what (recipe.md, "Weights" rule 6)
     id: string;
-    layout: string; // the layout catalogue key as asked for ("force")
+    layout: string; // the layout catalog key as asked for ("force")
     engine: RunRecord["engine"] & { layoutEngine: string; layoutEngineVersion?: string };
     params: Record<string, unknown>; // every option, defaults filled in
     seed: number | null;

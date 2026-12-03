@@ -311,7 +311,7 @@ import type {
     SourceRefreshReport,
     SourceSettings,
 } from "./sources/types";
-import { computeFingerprint, computeStatistics } from "./statistics";
+import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths } from "./styles/predicate";
@@ -334,6 +334,7 @@ import type {
     FindKind,
     FindOptions,
     FindResult,
+    GraphDistances,
     GraphKinds,
     GraphStatistics,
     GroupSummary,
@@ -1305,6 +1306,8 @@ export class SessionData implements SessionDataApi {
     private derived: Derived | null = null;
     /** The statistics of each working graph view read, kept while the view is. */
     private readonly viewStatistics = new WeakMap<WorkingView, GraphStatistics>();
+    /** `distances()` answers, by the graph searched and then by how many sources it searched from. */
+    private readonly heldDistances = new WeakMap<GraphSnapshot, Map<number, GraphDistances>>();
     /** The columns' figures over what one view shows, and the whole graph's columns they were laid on. */
     private readonly viewColumns = new WeakMap<
         WorkingView,
@@ -9361,6 +9364,61 @@ export class SessionData implements SessionDataApi {
         // ponytail: computed on every call; cache by the masks if a panel reads it per frame.
         const sub = graph.filterEdges(edges).snapshot.inducedSubgraph({ mask: nodes }).snapshot;
         return computeStatistics(sub, this.readConfig().directed, this.graphStore.directionSettledBy);
+    }
+
+    /**
+     * How far apart the nodes are, searched from at most `sources` nodes: over the working graph
+     * naming no scope, as `statistics()` reads it.
+     * @param options - How much work to spend, and over what.
+     * @param options.sources - The most nodes to search from.
+     * @param options.scope - "all" for the whole graph, "visible" for what is visible now.
+     * @returns the distances
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a bad `sources`, `E_DISPOSED` once disposed.
+     */
+    distances(options: { readonly sources?: number; readonly scope?: "all" | "visible" } = {}): GraphDistances {
+        const snapshot = this.distanceGraph(options.scope);
+        const sources = options.sources ?? defaultDistanceSources(snapshot);
+        if (!Number.isInteger(sources) || sources < 1) {
+            throw new GraphtyError({
+                code: "E_OPTION_RANGE",
+                message: `distances() takes a sources that is a whole number of one or more, not ${String(sources)}`,
+                source: "data",
+                details: { option: "sources", value: sources, min: 1 },
+            });
+        }
+        let bySources = this.heldDistances.get(snapshot);
+        if (bySources === undefined) {
+            bySources = new Map();
+            this.heldDistances.set(snapshot, bySources);
+        }
+        let held = bySources.get(sources);
+        if (held === undefined) {
+            held = computeDistances(snapshot, sources);
+            bySources.set(sources, held);
+        }
+        return held;
+    }
+
+    /**
+     * The graph `distances()` searches: the working graph naming no scope, the whole graph for
+     * "all", what is visible now for "visible" -- the graphs `statistics()` reads.
+     * @param scope - The scope named, if any.
+     * @returns The snapshot.
+     */
+    private distanceGraph(scope: "all" | "visible" | undefined): GraphSnapshot {
+        const whole = this.current();
+        const working = this.pages.working?.();
+        const read = scope === undefined ? working?.enabled === true : scope === "visible";
+        if (working !== undefined && read) {
+            return working.view(scope === "visible" ? "visible" : undefined).snapshot;
+        }
+        const masks = scope === "visible" ? this.pages.visibleMasks?.() : undefined;
+        if (masks === undefined || (masks.nodes.count >= whole.nodeCount && masks.edges.count >= whole.edgeCount)) {
+            return whole;
+        }
+        return whole
+            .filterEdges(masks.edges.pack(whole.edgeCount))
+            .snapshot.inducedSubgraph({ mask: masks.nodes.pack(whole.nodeCount) }).snapshot;
     }
 
     /**

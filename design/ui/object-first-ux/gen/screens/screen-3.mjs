@@ -63,8 +63,8 @@ export const STATE = {
     framing: "100%",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "swatchHex", label: "Colour", color: OVERRIDE, hex: "D55E00", opacity: "100", override: true, actions: ["eye", "minus"] },
-      { type: "swatchHex", label: "Colour", color: OKABE_4[1], inherited: "Communities", lock: true },
+      { type: "swatchHex", label: "Color", color: OVERRIDE, hex: "D55E00", opacity: "100", override: true, actions: ["eye", "minus"] },
+      { type: "swatchHex", label: "Color", color: OKABE_4[1], inherited: "Communities", lock: true },
       { type: "section", title: "Edges", plus: true },
       { type: "keyValue", pairs: [{ label: "Inside edges", value: "20", secondary: true, wide: true }] },
       { type: "text", text: "Covered by nothing" },
@@ -80,6 +80,6 @@ export default {
   ...STATE,
   caption: {
     title: "Screen 3 of 15: the tree after two runs and a filter, Group 2 selected, its Style tab.",
-    text: "Look at: three objects under the root (a Set with a ring chip, a Measure with a size chip, a Grouping with a four-colour strip) and the Grouping's four Group rows; Group 2 selected with its override dot (the eye and the lock appear on hover and in the inspector header); its eleven members orange with the gold halo, sizes by degree, the five high-degree nodes outlined, six labels; the legend's two blocks; the Style tab's override row above the inherited row (\"From Communities\"), the EDGES section, and \"Covered by nothing\"; \"11 selected\" in the status bar.",
+    text: "Look at: three objects under the root (a Set with a ring chip, a Measure with a size chip, a Grouping with a four-color strip) and the Grouping's four Group rows; Group 2 selected with its override dot (the eye and the lock appear on hover and in the inspector header); its eleven members orange with the gold halo, sizes by degree, the five high-degree nodes outlined, six labels; the legend's two blocks; the Style tab's override row above the inherited row (\"From Communities\"), the EDGES section, and \"Covered by nothing\"; \"11 selected\" in the status bar.",
   },
 };

@@ -46,7 +46,7 @@
  * none of the nineteen engines that ship here; they are declared on the base class with working
  * defaults, and `RingLayout` overrides each one.
  *
- * WHAT THE CATALOGUE HALF IS FOR. Being registered is not the same as being offerable. A layout
+ * WHAT THE CATALOG HALF IS FOR. Being registered is not the same as being offerable. A layout
  * that reaches no catalog cannot appear in a picker, cannot describe itself in a reader's
  * language, and cannot publish the options a settings form would render -- so it is reachable only
  * by a consumer who already knows its name, which is not what the element's own layouts get. The

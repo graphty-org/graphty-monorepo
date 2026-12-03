@@ -243,7 +243,7 @@ async function runAlgorithm(
     const run = codedNow(() =>
         tx.runs.start(descriptor.key, params, {
             ...(scope === undefined ? {} : { scope }),
-            // A run answers a question as often as it changes the look: it colors only when asked.
+            // A run answers a question as often as it changes the look: it draws only when asked to show it.
             style: args.style === true,
             ...(exact ? { exact } : {}),
             ...(typeof args.sample === "number" ? { sample: args.sample } : {}),
@@ -265,7 +265,7 @@ export function runAlgorithmTool(catalog: CatalogView): ToolDefinition {
         plainName: "Run an algorithm",
         core: true,
         description:
-            "Runs an algorithm and summarizes it; style true colors all nodes by it. Options: catalog describe.",
+            "Runs an algorithm and summarizes it; style true draws its result with the algorithm's own styles (a path's nodes and edges, a score's colors). Options: catalog describe.",
         example: { name: "shortest-path", options: { source: "a", target: "b" } },
         actions: [
             {
@@ -287,7 +287,10 @@ export function runAlgorithmTool(catalog: CatalogView): ToolDefinition {
                         })
                         .optional()
                         .describe("Run on a set or a selector's nodes only."),
-                    style: z.boolean().optional().describe("Only when asked to see or color it."),
+                    style: z
+                        .boolean()
+                        .optional()
+                        .describe("True when asked to show, draw, highlight, see or color it."),
                     exact: z.boolean().optional().describe("Exact even when slow."),
                     sample: z.number().int().min(1).optional().describe("Approximate run's sample size."),
                 },

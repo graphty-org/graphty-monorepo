@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 const BUILD_JOBS = ["Build", "Storybooks"];
 const CHECK_JOBS = ["Lint", "Checks", "Docs"];
 // Jobs that say nothing about the tree's code: the screenshots (the gate judges them in every run),
-// the summaries, the draft probe (continue-on-error) and the three benchmark jobs (never on a pull request).
+// the summaries, the draft probe (continue-on-error) and the four benchmark jobs (never on a pull request).
 const IGNORED = (name) =>
     name.startsWith("visual (") ||
     [
@@ -52,6 +52,7 @@ const IGNORED = (name) =>
         "Draft state",
         "Algorithms Benchmarks",
         "Browser Benchmarks",
+        "Load Time Benchmarks",
         "Performance Benchmarks",
     ].includes(name);
 // What this run downloads from the earlier one instead of building: every package's dist and the

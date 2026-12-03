@@ -54,6 +54,7 @@ function over(p, height, dAlpha, dBeta) {
 
 export default {
     id: "shape-globe",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "Shape-shifter: the globe",
     dataset: FLIGHTS,

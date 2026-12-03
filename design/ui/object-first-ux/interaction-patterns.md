@@ -137,7 +137,7 @@ job.
 |---|---|---|---|---|
 | Dataset | the loaded data: nodes, edges, columns, positions; the root row | the tree's root; its data in the Data panel, its picture in the Styles panel | a load | Overview, Layout |
 | Set | a named collection of nodes or edges: a filter, a path, a neighborhood, a hand-picked selection, a combination, a Top N cut | a tree row | Filter, Path, Structure tools; Ctrl+G on a selection; Combine; a Measure's Top N | Define, Members, Style, Record |
-| Measure | one value per element: a centrality, a score, a numeric column in use | a tree row | Rank tool; a column's "Colour by" or "Size by" | Values, Define, Style, Record |
+| Measure | one value per element: a centrality, a score, a numeric column in use | a tree row | Rank tool; a column's "Color by" or "Size by" | Values, Define, Style, Record |
 | Grouping | one label per element, which is also a family of Groups: communities, components | a tree row with Group children | Groups tool; a column's "Group by" | Groups, Define, Style, Record |
 | Group | one label of a Grouping | a child row of its Grouping | its Grouping only | Members, Style, Define, Record |
 | View | a saved camera, view mode and what is showing | the Views panel (not the tree) | Views "+" | one page: Camera, Mode, Showing |
@@ -265,7 +265,7 @@ These are the rules the table implies, stated so they can be checked one at a ti
    dialog does one job: the same job is never done by two different dialogs (opening a second
    graph is the Import dialog's Into choice, not a dialog of its own).
 4. **A popover edits one thing.** Its title names the row or object that opened it ("Bridges",
-   "Label style", "Colour"). It has at most one commit button, and none when its fields commit on
+   "Label style", "Color"). It has at most one commit button, and none when its fields commit on
    their own (a color picker, a label style). **A tool's parameters popover has no commit
    button and repeats nothing the secondary bar shows** (variant, scope, count, cost): the bar
    owns the one commit, so Run or Create is drawn once **(decided here**: round 2 pass 3 had the
@@ -437,8 +437,8 @@ that never asks loses data the reader did not mean to lose.
 
 **Anatomy.**
 ```
-paint row:   Colour  [#][D55E00 ][100%]  (eye) (-)       <- "-" removes the row at once
-object:      right-click row -> ... | Delete...   Del    <- last row, danger colour
+paint row:   Color  [#][D55E00 ][100%]  (eye) (-)       <- "-" removes the row at once
+object:      right-click row -> ... | Delete...   Del    <- last row, danger color
 toast:       ( Deleted Top 10 by Bridges   [Undo] )      <- above the toolbar
 ```
 
@@ -615,7 +615,7 @@ the reader open it to learn anything.
 **Rule.**
 - A section collapses only where its content is optional to the common task. A collapsed
   section's header carries a one-line summary in secondary ink that answers the common question
-  ("Parameters  weighted, both directions"; "Caveats  2"; "Look  Colour from Conference").
+  ("Parameters  weighted, both directions"; "Caveats  2"; "Look  Color from Conference").
 - A long list shows a fixed number of rows, then one row that says how many remain: "and 3 more"
   (expands in place) or "See all 23 in table" (opens the dock). Member lists cap at 5, notes and
   findings at 2 or 3, attributes at 10 or 12 (round 2, section 2.4).
@@ -710,7 +710,7 @@ an Apply button feel like forms, not properties.
 ```
 Damping  [0.85   ]   Iterations [100   ]
           ^ drag the label to scrub; Enter commits; Esc reverts
-Colour   [#][Mixed   ][100%]  (eye) (-)
+Color   [#][Mixed   ][100%]  (eye) (-)
 ```
 
 **Do.** Let the value be the control. **Don't.** Show an Apply button; use steppers; commit on
@@ -740,7 +740,7 @@ is selected.
   a range (in a list); Ctrl toggles one; Alt subtracts (on the canvas). A drag on empty canvas
   with Select draws a box.
 - **Rule-based and relational selection are verbs, not modes**: Select in the Filter bar makes a
-  transient selection from a rule; "Select neighbours" and "Select connected part" select by
+  transient selection from a rule; "Select neighbors" and "Select connected part" select by
   relation; a Measure's ranked rows select a node. Any selection becomes a Set with Ctrl+G.
 - **Hover links both ways and is instant**: hovering a tree row, a paint-order row, a "Made:" row
   or a History row outlines its members on the canvas; hovering a node gives the rows of the
@@ -1002,7 +1002,7 @@ and nothing else:
 | 5 | stale: "3 stale [Re-run all]" | two or more stale | Re-run all |
 | 6 | a non-fatal error: "Error: ... [Details]" | an error is unacknowledged | Details |
 | 7 | the selection: "11 selected" (elements, Part 3.11) | elements are selected | -- |
-| 8 | the keyboard walk: "Node 34: 17 neighbours" | the canvas is walked from the keyboard | -- |
+| 8 | the keyboard walk: "Node 34: 17 neighbors" | the canvas is walked from the keyboard | -- |
 
 - **It mirrors live state; it does not repeat.** Items 1 to 6 may show the same fact the
   inspector shows for the selected object, because they must stay visible whatever is selected;
@@ -1394,8 +1394,8 @@ damage the model.
 | # | What goes wrong | Screens | Check | Fix |
 |---|---|---|---|---|
 | 1 | The Export sheet replaces the inspector, so the right panel stops meaning "the selection" while exporting | 95, 96, 97, 98 | 4, 46 | Export settings become a popover docked beside the inspector, opened from each Export menu row; the inspector keeps the selection; the canvas keeps the export frame |
-| 2 | One-off events are reported in the status bar ("Saved ...", "Restored your session ...", "Edited value ... [Undo]", "Added node Coach [Undo]", "Undone: ... [Redo]", "Deleted ... [Undo]", "Image copied to the clipboard", "Back from VR: 2 objects added", "Load cancelled") | 18, 19, 28, 39, 42, 43, 44, 95, 100 | 13 | A toast above the toolbar with at most one action; nothing in the status bar |
-| 3 | The app explains itself at rest: sentences under rows, notes in popovers and dialogs, design notes and screen or issue numbers leaked from the specs ("screen 30", "join, screen 37", "#192", "The tool snaps back to Select"), and filler rows ("Covered by nothing", "Caveats none", "none in this file", "Colour not set") | 3, 5, 8, 12, 15, 17, 26, 28, 29, 30, 39, 40, 45, 46, 47, 51, 52, 53, 55, 56, 57, 59, 60, 62, 65, 68, 74, 75, 79, 84, 85, 86, 91, 93, 94, 95, 96, 102 | 43 | Delete the sentence; if it is needed, move it behind the reading row's "?" or into a tooltip; omit empty rows |
+| 2 | One-off events are reported in the status bar ("Saved ...", "Restored your session ...", "Edited value ... [Undo]", "Added node Coach [Undo]", "Undone: ... [Redo]", "Deleted ... [Undo]", "Image copied to the clipboard", "Back from VR: 2 objects added", "Load canceled") | 18, 19, 28, 39, 42, 43, 44, 95, 100 | 13 | A toast above the toolbar with at most one action; nothing in the status bar |
+| 3 | The app explains itself at rest: sentences under rows, notes in popovers and dialogs, design notes and screen or issue numbers leaked from the specs ("screen 30", "join, screen 37", "#192", "The tool snaps back to Select"), and filler rows ("Covered by nothing", "Caveats none", "none in this file", "Color not set") | 3, 5, 8, 12, 15, 17, 26, 28, 29, 30, 39, 40, 45, 46, 47, 51, 52, 53, 55, 56, 57, 59, 60, 62, 65, 68, 74, 75, 79, 84, 85, 86, 91, 93, 94, 95, 96, 102 | 43 | Delete the sentence; if it is needed, move it behind the reading row's "?" or into a tooltip; omit empty rows |
 | 4 | Menus hold sentences, fields and buttons: prose rows ("Replaces Karate Club; asks to save first", "A look sets defaults, never an object's Style"), a checkbox and a segmented control inside tool flyouts, "..." buttons inside flyout rows, costs in the key column | 11, 16, 51, 69, 73, 74, 76, 83, 87, 92, 96, 97, 100 | 11 | One line per row, verbs or values only; a one-line noun heading at most; settings move to the secondary bar or its popover; costs sit at the row's right in secondary ink |
 | 5 | Two overlays open at once: a tool's flyout with its parameters popover, and an autocomplete list with a popover | 4, 61, 74 | 6 | The flyout closes when its row's parameters button is pressed; the popover opens above the secondary bar; draw the second overlay as an inset |
 | 6 | A tool's commit is drawn twice: the parameters popover has its own Run or Create while the secondary bar has one too; the popover repeats the bar's scope, count and cost; the bar holds up to three commit verbs | 4, 11, 59, 60, 61, 62, 64, 74 | 9, 32 | The bar alone holds the commit (Run, or Select plus a Create split button); the popover holds only parameters the bar does not show, with no footer button |
@@ -1408,7 +1408,7 @@ damage the model.
 | 13 | Edit modes with a Done button, and removals that wait for Done: editing a hand-made Set's members, editing a note | 68, 81 | 26, 19 | No mode: "-" removes a member at once with an undo toast; "Add to set >" adds; a note commits on leaving its text area or Ctrl+Enter |
 | 14 | The status bar repeats what is on screen: the armed tool's name ("Rank: Bridges", "Filter: By values"), a pick instruction ("Layout: pick the root"), the time window already in the transport bar, the find count, the drag target; and every screen shows the zoom twice | all; notably 4, 10, 48, 50, 57, 59, 61, 62, 63, 64, 67, 74, 75, 79, 80, 84, 102 | 12 | Drop those items; the zoom lives only in the framing pill |
 | 15 | The same job is drawn on two different surfaces: opening a second graph (its own dialog on 21, the Import dialog's Into on 23 and 26); changing direction (its own dialog on 15, the Import dialog on 14); choice lists as light titled popovers with prose (67, 71, 75) instead of dark menus; pattern search as a tree Set (63) and as a Finding (76); results over time in three places (10, 79, 80); saved styles as one row (93) and a section (94); Focus on two objects offered (65) and ruled out (57) | 10, 14, 15, 21, 23, 26, 57, 63, 65, 67, 71, 75, 76, 79, 80, 93, 94 | 7, 44 | One surface per job, as each row of 5.2 says |
-| 16 | Keys written inside labels ("Find groups (G)", "Make a set (Ctrl+G)", "Legend (L)", "Select (Enter)", "Neighbours (E)", "Exit (Esc)") | 2, 20, 33, 40, 41, 50, 52, 55, 64, 99 | 39 | The key in the tooltip and right-aligned in menu rows only |
+| 16 | Keys written inside labels ("Find groups (G)", "Make a set (Ctrl+G)", "Legend (L)", "Select (Enter)", "Neighbors (E)", "Exit (Esc)") | 2, 20, 33, 40, 41, 50, 52, 55, 64, 99 | 39 | The key in the tooltip and right-aligned in menu rows only |
 | 17 | One concept, several names: Open / Import; "Open beside to compare" / "Open as a second graph..." / "A second graph"; "Make a set" / "Make a Set" / "Make a set from these" / "Keep as set"; a Path called "Set" in the inspector; "Copy methods" / "Copy methods text"; "Export bundle..." / "Evidence bundle"; "Save project as..." / "Save as project..."; "Look" and "Default look"; "Canvas" as a Settings section and a Dataset tab; "See all N in table" / "Open all 6 in table" / "Open the group-by-group table" | 8, 13, 14, 16, 17, 19, 21, 26, 31, 55, 66, 70, 71, 72, 77, 78, 82, 85, 87, 95, 97, 102 | 41, 29 | One word each, listed in Part 3.22; the rows of 5.2 name the choice |
 | 18 | Removing an item uses "x", a bare "Delete" button or a confirmation without a count | 40, 61, 68, 81 | 19, 21 | "-" on the row, at once, with an undo toast; a confirmation button names verb and count ("Remove 3 nodes") |
 
@@ -1436,7 +1436,7 @@ Each row: the screen, what is wrong, the check it fails, and the fix.
 | 5 | "Run (4 min)" drops "about" | 42 | "Run (about 4 min)" |
 | 7 | The overflow group is "Other" in the tree, "Other (4 more)" in the legend and "and 3 more" in the Style tab | 29, 41 | "Other (4 more)" in the tree and legend; the Style tab's cap reads "and 4 more" |
 | 8 | The inspector's kind word is "Set" for an object the tree and legend call a Path | 41 | "Path" |
-| 8 | Prose at rest: "Shares 1 edge with Path: 1 -> 34; this path wins Colour, Width and Pattern on it" | 43 | Remove; a covered channel is marked on its paint row |
+| 8 | Prose at rest: "Shares 1 edge with Path: 1 -> 34; this path wins Color, Width and Pattern on it" | 43 | Remove; a covered channel is marked on its paint row |
 | 9 | "label BrighamYoung" repeats the header's name | 43 | Omit the attribute used as the name |
 | 9 | Every row of the sorted data table carries a drag grip | 25 | No grips in the table |
 | 9 | The dock header has two tab strips side by side (Table/History and Nodes/Edges) | 41 | Nodes/Edges as a segmented control in the table's own header |
@@ -1502,7 +1502,7 @@ Each row: the screen, what is wrong, the check it fails, and the fix.
 | 28 | The loading card carries spec prose ("Nothing is drawn until the load finishes. Cancel returns to the Welcome sheet ...") | 43 | Name, bar, Cancel, "256 of 610 MB" only |
 | 28 | Cancel is drawn in the card, the inspector and the status chip | 35 | Cancel in the card; the status chip without Cancel |
 | 28 | "The tabs open when the load finishes." | 43 | Remove |
-| 28 | The caption has "Load cancelled" reported in the status bar | 13 | A toast |
+| 28 | The caption has "Load canceled" reported in the status bar | 13 | A toast |
 | 28, 29, 31 | The empty Objects panel lists the ways to load as rows | 1 | As screen 1 |
 | 29 | A screen number in the dialog ("screen 30") | 43 | "about 350,000, drawn 200,000 at a time" |
 | 29 | "The largest connected part" is choosable while its note says it is still over the limit | 31 | Disable the row with the reason as its tooltip |
@@ -1622,9 +1622,9 @@ Each row: the screen, what is wrong, the check it fails, and the fix.
 | 63 | A node Set drawn with a line chip (a line means an edge Set, 62) | 41 | A ring chip |
 | 63, 76 | Pattern search is a tree Set here and a Finding on 76 | 44 | A Set (its matches are members); remove "Pattern..." from the Findings "+" |
 | 64 | The Options popover repeats the bar's Steps, Edges and scope sentence, and has Select and a filled Create | 9, 32 | The popover keeps Direction and Keep edges; the commit on the bar only |
-| 64 | "Neighbours (E)" in the label | 39 | Key in tooltip |
+| 64 | "Neighbors (E)" in the label | 39 | Key in tooltip |
 | 64 | Direction drawn disabled on undirected data | 16 | Omit it on undirected data |
-| 64 | Status "Neighbours of BrighamYoung" repeats the bar | 12 | Remove |
+| 64 | Status "Neighbors of BrighamYoung" repeats the bar | 12 | Remove |
 | 65 | Paragraph about the linked Set turning stale and frozen | 43 | Remove |
 | 65 | Combine verbs drawn as a table with a selected-looking row and inline keys | 39 | Four buttons each with its result count; keys in tooltips |
 | 65, 57 | "Focus on these" on two objects contradicts 57 ("Combine them first") | 44 | Keep 57's rule: Focus takes one Set; remove the button |
@@ -1678,7 +1678,7 @@ Each row: the screen, what is wrong, the check it fails, and the fix.
 |---|---|---|---|
 | 78 | "Combine takes Sets and Groups; these are Groupings" at rest | 43 | Omit Combine for Groupings, or disable it with that tooltip |
 | 78 | "Make a set" here, "Make a Measure", "Make a Grouping" elsewhere | 41 | Kind names capitalized as nouns in every "Make a ..." |
-| 78, 80 | "Cameras [on] linked", "Colours [on] kept stable" | 40 | "Link cameras", "Keep colours" |
+| 78, 80 | "Cameras [on] linked", "Colors [on] kept stable" | 40 | "Link cameras", "Keep colors" |
 | 79 | The Time popover's first row is "Time attribute, window, mode, step: above" | 43 | Remove |
 | 79 | The series over time is drawn in the popover, the Dataset's Findings and the dock | 44 | The dock's Findings tab is the home; the Findings row opens it |
 | 79 | The Time popover unfolds a "Changes per month" chart with a lin/log toggle | 10, 28 | The chart in the dock |
@@ -1723,13 +1723,13 @@ Each row: the screen, what is wrong, the check it fails, and the fix.
 | 90 | The Palette popover's rows with chevrons look like sub-panels; "Add palette..." opens more from a popover | 10 | Expand in place; "Add palette..." in the Styles panel's library |
 | 90 | "Diverging: two sides of a midpoint", "for groups, not numbers" | 43 | Group titles only; omit Categorical for numbers |
 | 90 | "Symmetric" and "Reverse" are checkboxes where single on/off rows are switches | 41 | Switches |
-| 91 | "Colour  not set" drawn as a paint row with eye and "-" | 16, 43 | Omit unset channels |
+| 91 | "Color  not set" drawn as a paint row with eye and "-" | 16, 43 | Omit unset channels |
 | 91 | A time window is on but the transport bar is absent | 41 | Draw the transport bar |
 | 92 | The Nodes "+" menu ends with a sentence listing the Edges channels | 11 | Remove |
-| 92 | The collapsed Color block's summary is "on" | 29 | "by conference, 12 colours" |
+| 92 | The collapsed Color block's summary is "on" | 29 | "by conference, 12 colors" |
 | 93 | "Add a channel with Nodes +; click an inherited chit to override it here. ..." | 43 | Remove |
 | 93 | Reading "One node, styled on its own; it paints above every other object." | 43 | A reading about the data, or none |
-| 93 | Two rows labeled "Colour" (override and inherited); the inherited ones carry a lock | 41, 24 | The inherited row reads "from Conference" with a link glyph |
+| 93 | Two rows labeled "Color" (override and inherited); the inherited ones carry a lock | 41, 24 | The inherited row reads "from Conference" with a link glyph |
 | 93, 100 | Rows that are not selected carry the selected tint | 41 | Tint only the selected row; "new" as a badge only |
 | 94 | "Covered by nothing" | 43 | Remove |
 | 94, 93 | Saved styles are a section here and one row on 93; Reset is a button here and in the "..." per the spec | 41, 44 | One form: a "Saved style" row with Apply and "Save this style..."; Reset in the "..." |

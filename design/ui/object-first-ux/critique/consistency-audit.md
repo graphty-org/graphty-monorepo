@@ -429,7 +429,7 @@ Not consistency between screens, but between a screen and its own spec:
 |---|---|---|
 | 4 | "Bridges 0.031 rank 12 of 115" | "rank 3 of 115" |
 | 4 | "Size 2.1 from Bridges" | "Size 2.3 from Bridges" |
-| 4 | Look rows are "clickable" | drawn with a chevron; fine, but "Colour this node..." is a 208 px secondary button, not "a secondary text button" |
+| 4 | Look rows are "clickable" | drawn with a chevron; fine, but "Color this node..." is a 208 px secondary button, not "a secondary text button" |
 | 5 | Arrangement "Layout [Spread out v] [gear]" | no "Layout" label (select spans 184) |
 | 6 | tree root "Karate Club  34 nodes 78 edges" | "34 nodes" |
 | 7 | "Matches 10 nodes", "Filter: 10 match", ten value-7 nodes | "Matches 8 nodes", "Filter: 8 match", eight rings |
@@ -449,7 +449,7 @@ values that come from the data or from an object the reader made.
 | 1 | 61 | 11 | 4 | 1 | 12 (tooltip) | | | "Open a graph", "Drop a file here", "Choose a file", "Nothing loaded", three verb rows, a 12-word sample blurb |
 | 2 | 109 | 18 | 79 | 8 | | | | "34 nodes joined by 78 edges in one connected part", "from file", three suggestion rows, "Default look" |
 | 3 | 122 | 28 | 63 | 10 | | 17 | | "11 nodes, 32% of the scope", "Inherited from Communities", "See all 11 in table" |
-| 4 | 116 | 23 | 63 | 10 | | 16 | | "rank 3 of 115", "4 more, scroll", "played" x3, "See all 12 in table", "Colour this node...", "from Conference" etc. |
+| 4 | 116 | 23 | 63 | 10 | | 16 | | "rank 3 of 115", "4 more, scroll", "played" x3, "See all 12 in table", "Color this node...", "from Conference" etc. |
 | 5 | 154 | 36 | 83 | 13 | 7 | 13 | | "Pick the end node" AND "Path: pick the end node" |
 | 6 | 116 | 15 | 83 | 8 | | 6 | | "See all in table", "Reverse", "Reset" |
 | 7 | 228 | 21 | 85 | 11 | 32 | | 79 | "Matches 8 nodes" AND "Filter: 8 match", "add a value", "Showing Everything" AND "Show Everything 115 of 115" |
@@ -479,7 +479,7 @@ Things on a screen the reader did not ask for, or that say the same thing twice:
    it, the secondary bar was not specified to carry a sentence at all in Figma's pattern.
 6. **Screen 7**: three duplicates. "Matches 8 nodes" in the popover and "Filter: 8 match" in
    the status bar; "Showing [Everything]" in the dock header and "Show [Everything] 115 of 115"
-   in the inspector; the verb menu ("Colour by, Size by, ...") is open beside the Attributes
+   in the inspector; the verb menu ("Color by, Size by, ...") is open beside the Attributes
    row with nothing pointing at it, which `screens.md` admits is there "to document the verbs".
    A still that shows a menu nobody opened is a mock artifact, not a screen state, and it puts
    32 overlay words on the busiest screen.

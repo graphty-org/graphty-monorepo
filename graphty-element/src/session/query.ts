@@ -32,7 +32,7 @@ import {
     type SelectorSource,
     type SelectorTarget,
 } from "./styles/predicate";
-import { matchText, normalizeText, textMatcher } from "./text";
+import { isPlainText, matchText, normalizeText, textMatcher } from "./text";
 import type {
     FindAtLeastRow,
     FindContainsRow,
@@ -479,8 +479,10 @@ interface FindIndex {
     readonly edge: IndexedKind;
     /** Each node's name, by dense index. */
     readonly names: readonly string[];
-    /** Each edge's ends, as node indices. */
-    readonly ends: readonly (readonly [number, number])[];
+    /** Each node's name, normalized when it is plain text (see `isPlainText`), else null. */
+    readonly plainNames: readonly (string | null)[];
+    /** Each edge's ends, as node indices: the source at twice its index, the target after it. */
+    readonly ends: Uint32Array;
     /** Each joiner's edge-name column, built on first use. */
     readonly edgeNames: Map<string, IndexedColumn>;
 }
@@ -527,11 +529,17 @@ const NO_RANK = 255;
 const VALUE_ROWS = 3;
 
 /**
+ * Counted work, read by tests: `indexBuilds` is how many find indexes were built.
+ */
+export const findCounters = { indexBuilds: 0 };
+
+/**
  * Build the find index: one walk of each kind's searched columns.
  * @param parts - What the engine reads.
  * @returns The index.
  */
 function buildIndex(parts: QueryEngineParts): FindIndex {
+    findCounters.indexBuilds++;
     const graph = parts.snapshot();
     const { elements } = parts;
     const labelPath = parts.labelPath?.() ?? null;
@@ -543,10 +551,12 @@ function buildIndex(parts: QueryEngineParts): FindIndex {
         count: number,
         read: (index: number) => unknown,
         kind: FindKind = "node",
+        each?: (index: number, value: unknown) => void,
     ): IndexedColumn => {
         const byValue = new Map<string | number | boolean, IndexedValue>();
         for (let index = 0; index < count; index++) {
             const value = read(index);
+            each?.(index, value);
             if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
                 continue;
             }
@@ -567,30 +577,53 @@ function buildIndex(parts: QueryEngineParts): FindIndex {
     };
 
     const nodeIds = Array.from({ length: graph.nodeCount }, (_, index) => elements.nodeIdOf(index));
+    // A node's name is its label, else its id; the label column, when searched, is read once for both.
+    const labels: unknown[] = [];
+    const keepLabel = (index: number, value: unknown): void => {
+        labels[index] = value;
+    };
+    const searched = parts.searchPaths().filter((path) => path !== idPath);
     const nodeColumns = [
         column("id", true, graph.nodeCount, (index) => nodeIds[index]),
-        ...parts
-            .searchPaths()
-            .filter((path) => path !== idPath)
-            .map((path) =>
-                column(path, path === labelPath, graph.nodeCount, (index) => elements.nodeValue(index, path)),
+        ...searched.map((path) =>
+            column(
+                path,
+                path === labelPath,
+                graph.nodeCount,
+                (index) => elements.nodeValue(index, path),
+                "node",
+                path === labelPath ? keepLabel : undefined,
             ),
+        ),
     ];
+    const labelRead = labelPath !== null && searched.includes(labelPath);
+    const labelOf = (index: number): unknown => {
+        if (labelPath === null) {
+            return undefined;
+        }
+        return labelRead ? labels[index] : elements.nodeValue(index, labelPath);
+    };
     const names = nodeIds.map((id, index) => {
-        const label = labelPath === null ? undefined : elements.nodeValue(index, labelPath);
+        const label = labelOf(index);
         return typeof label === "string" || typeof label === "number" ? String(label) : String(id);
     });
+    const plainNames = names.map((name) => (name !== "" && isPlainText(name) ? name.toLowerCase() : null));
     const edgeIds = Array.from({ length: graph.edgeCount }, (_, index) => elements.edgeIdOf(index));
     // An edge's id is a counter the element assigned, which no reader typed: it is not searched.
     const edgeColumns = (parts.edgeSearchPaths?.() ?? []).map((path) =>
         column(path, false, graph.edgeCount, (index) => elements.edgeValue(index, path), "edge"),
     );
-    const ends = edgeIds.map((_, index) => [graph.edgeSource(index), graph.edgeTarget(index)] as const);
+    const ends = new Uint32Array(graph.edgeCount * 2);
+    for (let index = 0; index < graph.edgeCount; index++) {
+        ends[index * 2] = graph.edgeSource(index);
+        ends[index * 2 + 1] = graph.edgeTarget(index);
+    }
 
     return {
         node: { columns: nodeColumns, ids: nodeIds },
         edge: { columns: edgeColumns, ids: edgeIds },
         names,
+        plainNames,
         ends,
         edgeNames: new Map(),
     };
@@ -606,10 +639,23 @@ function buildIndex(parts: QueryEngineParts): FindIndex {
 function edgeNameColumn(index: FindIndex, joiner: string): IndexedColumn {
     let column = index.edgeNames.get(joiner);
     if (column === undefined) {
-        const values = index.ends.map(([source, target], at): IndexedValue => {
+        // Two plain names joined by plain text are plain, and normalizing it only lowers its
+        // case: the names' own lower case is reused rather than normalizing 200,000 edge names
+        // at 100k nodes (#10801).
+        const plainJoiner = isPlainText(`x${joiner}x`) ? joiner.toLowerCase() : null;
+        const values: IndexedValue[] = [];
+        for (let at = 0; at < index.ends.length / 2; at++) {
+            const source = index.ends[at * 2];
+            const target = index.ends[at * 2 + 1];
             const value = `${index.names[source]}${joiner}${index.names[target]}`;
-            return { value, norm: normalizeText(value), wholeOnly: false, members: [at] };
-        });
+            const plainSource = index.plainNames[source];
+            const plainTarget = index.plainNames[target];
+            const norm =
+                plainJoiner !== null && plainSource !== null && plainTarget !== null
+                    ? `${plainSource}${plainJoiner}${plainTarget}`
+                    : normalizeText(value);
+            values.push({ value, norm, wholeOnly: false, members: [at] });
+        }
         column = { path: "ends", names: true, values };
         index.edgeNames.set(joiner, column);
     }
@@ -628,7 +674,12 @@ interface MatchedRow {
 /** One kind's best match so far: each element's rank (NO_RANK for none) and the value it came from. */
 interface BestMatch {
     readonly rank: Uint8Array;
-    readonly from: [IndexedColumn, IndexedValue][];
+    /**
+     * The column and value of each element's best rank, by dense index. Two flat arrays, not a
+     * pair per element: a one-letter find at 100k claimed 300,000 pairs per keystroke (#10801).
+     */
+    readonly column: IndexedColumn[];
+    readonly entry: IndexedValue[];
 }
 
 /** What the typed text asks for, once its prefix is read. */
@@ -701,7 +752,7 @@ function matchKind(
         kind === "edge" && request.edgeNameJoiner !== undefined
             ? [edgeNameColumn(index, request.edgeNameJoiner), ...index.edge.columns]
             : index[kind].columns;
-    const best: BestMatch = { rank: new Uint8Array(ids.length).fill(NO_RANK), from: [] };
+    const best: BestMatch = { rank: new Uint8Array(ids.length).fill(NO_RANK), column: [], entry: [] };
     if (!request.kinds.has(kind)) {
         return best;
     }
@@ -711,8 +762,11 @@ function matchKind(
     for (const column of searched) {
         for (const entry of column.values) {
             const rank = rankOf(find, column, entry);
-            const members = rank === null ? [] : inScopeOnly(entry.members, ids, inScope);
-            claim(best, members, rank ?? NO_RANK, column, entry);
+            if (rank === null) {
+                continue;
+            }
+            const members = inScopeOnly(entry.members, ids, inScope);
+            claim(best, members, rank, column, entry);
             if (!column.names && members.length > 0) {
                 rows.push({ kind, column, entry, members });
             }
@@ -797,7 +851,8 @@ function claim(best: BestMatch, members: number[], rank: number, column: Indexed
     for (const at of members) {
         if (rank < best.rank[at]) {
             best.rank[at] = rank;
-            best.from[at] = [column, entry];
+            best.column[at] = column;
+            best.entry[at] = entry;
         }
     }
 }
@@ -832,47 +887,131 @@ function search(parts: QueryEngineParts, index: FindIndex, text: string, request
         edge: matchKind(index, "edge", find, request, rows),
     };
 
-    // One sort key per hit: rank first, then graph order, nodes before edges.
-    const nodeCount = index.node.ids.length;
-    const span = nodeCount + index.edge.ids.length;
-    const keys: number[] = [];
-    const totals = { node: 0, edge: 0 };
-    for (const [kind, offset] of [
-        ["node", 0],
-        ["edge", nodeCount],
-    ] as const) {
-        best[kind].rank.forEach((rank, at) => {
-            if (rank !== NO_RANK) {
-                keys.push(rank * span + offset + at);
-                totals[kind]++;
-            }
-        });
-    }
-
-    const sorted = Float64Array.from(keys).sort();
-    rows.sort((a, b) => b.members.length - a.members.length);
+    const { records, totals } = rankedHits(parts, index, best, request);
     // Two rows holding the same elements are one offer: the first, the commonest, is kept.
     const offered: Offered = new Map();
-    const values = rows.filter((row) => firstOffer(offered, row.kind, row.members)).slice(0, VALUE_ROWS);
-
-    const records = Array.from(sorted.subarray(request.offset, request.offset + request.limit), (key): FindHit => {
-        const order = key % span;
-        const kind = order < nodeCount ? "node" : "edge";
-        return hitOf(parts, index, best[kind], kind, kind === "node" ? order : order - nodeCount);
-    });
+    const values = commonestOffers(rows, offered);
 
     const atLeast = atLeastRows(index, text.trim(), request);
     const contains = find.exact ? [] : containsRows(index, find, request, offered);
     const named = namedRows(index, find, request);
     return {
         records,
-        total: sorted.length,
+        total: totals.node + totals.edge,
         totals,
         values: values.map((row) => valueRowOf(index, row, request)),
         ...(atLeast.length > 0 ? { atLeast } : {}),
         ...(contains.length > 0 ? { contains } : {}),
         ...(named.length > 0 ? { named } : {}),
     };
+}
+
+/**
+ * The window of hits in rank order -- rank first, then nodes before edges, then graph order --
+ * and how many of each kind matched. Ranks are a handful of small numbers, so the hits are read
+ * rank by rank in one pass each rather than sorted: a one-letter find at 100k sorted 300,000
+ * keys per keystroke (#10801).
+ * @param parts - What the engine reads.
+ * @param index - The index for this revision.
+ * @param best - Each kind's best matches.
+ * @param request - The window.
+ * @returns The window's hits and the totals.
+ */
+function rankedHits(
+    parts: QueryEngineParts,
+    index: FindIndex,
+    best: Record<FindKind, BestMatch>,
+    request: SearchRequest,
+): { records: FindHit[]; totals: { node: number; edge: number } } {
+    const counts = { node: rankCounts(best.node.rank), edge: rankCounts(best.edge.rank) };
+    const records: FindHit[] = [];
+    const end = request.offset + request.limit;
+    let seen = 0;
+    for (let rank = 0; rank < NO_RANK && seen < end; rank++) {
+        for (const kind of ["node", "edge"] as const) {
+            const held = counts[kind][rank];
+            // A bucket wholly before the window is counted, not read.
+            if (held === 0 || seen + held <= request.offset) {
+                seen += held;
+                continue;
+            }
+            for (const at of holding(best[kind].rank, rank, end - seen)) {
+                if (seen >= request.offset) {
+                    records.push(hitOf(parts, index, best[kind], kind, at));
+                }
+                seen++;
+            }
+        }
+    }
+
+    const total = (ranks: number[]): number => ranks.reduce((sum, each) => sum + each, 0);
+    return { records, totals: { node: total(counts.node), edge: total(counts.edge) } };
+}
+
+/**
+ * How many elements hold each rank.
+ * @param ranks - Each element's rank, NO_RANK for none.
+ * @returns The count per rank, NO_RANK left out.
+ */
+function rankCounts(ranks: Uint8Array): number[] {
+    const counts = new Array<number>(NO_RANK).fill(0);
+    for (const rank of ranks) {
+        if (rank !== NO_RANK) {
+            counts[rank]++;
+        }
+    }
+
+    return counts;
+}
+
+/**
+ * The first elements holding one rank, in graph order.
+ * @param ranks - Each element's rank.
+ * @param rank - The rank.
+ * @param most - How many to return at most.
+ * @returns Their dense indices.
+ */
+function holding(ranks: Uint8Array, rank: number, most: number): number[] {
+    const found: number[] = [];
+    for (let at = 0; at < ranks.length && found.length < most; at++) {
+        if (ranks[at] === rank) {
+            found.push(at);
+        }
+    }
+
+    return found;
+}
+
+/**
+ * The value rows a find lists: the commonest first, ties in the order they were matched, no two
+ * holding the same elements, at most {@link VALUE_ROWS}. Picked one at a time rather than by
+ * sorting and offering every row: a one-letter find over a column of 100,000 distinct names
+ * matched 100,000 rows, and keying each as an offer took 200 ms of a keystroke (#10801).
+ * @param rows - Every matched row.
+ * @param offered - The sets offered so far; the listed rows' sets are added.
+ * @returns The rows to list.
+ */
+function commonestOffers(rows: readonly MatchedRow[], offered: Offered): MatchedRow[] {
+    const listed: MatchedRow[] = [];
+    const passed = new Uint8Array(rows.length);
+    while (listed.length < VALUE_ROWS) {
+        let next = -1;
+        for (let at = 0; at < rows.length; at++) {
+            if (passed[at] === 0 && (next < 0 || rows[at].members.length > rows[next].members.length)) {
+                next = at;
+            }
+        }
+        if (next < 0) {
+            break;
+        }
+        passed[next] = 1;
+        const row = rows[next];
+        if (firstOffer(offered, row.kind, row.members)) {
+            listed.push(row);
+        }
+    }
+
+    return listed;
 }
 
 /** The sets of elements offered so far, by a short key; the sets under one key are compared whole. */
@@ -999,14 +1138,11 @@ function containsRows(index: FindIndex, find: ParsedFind, request: SearchRequest
                 continue;
             }
 
-            const members = column.values.flatMap((entry) =>
-                matchText(find.wanted, entry.norm) === null ? [] : inScopeOnly(entry.members, ids, inScope),
-            );
+            const members = containedMembers(column, find.wanted, ids, inScope);
             if (members.length === 0) {
                 continue;
             }
 
-            members.sort((a, b) => a - b);
             const named = members.map((at) => ids[at]);
             rows.push({
                 members,
@@ -1026,6 +1162,44 @@ function containsRows(index: FindIndex, find: ParsedFind, request: SearchRequest
         .filter((row) => firstOffer(offered, row.kind, row.members))
         .slice(0, VALUE_ROWS)
         .map(({ members: _members, ...row }) => row);
+}
+
+/**
+ * The elements in scope whose value in one column contains the text, ascending. Marked in one
+ * array and read back in order rather than gathered and sorted: a one-letter find over a 100k
+ * name column sorted 100,000 members per keystroke (#10801).
+ * @param column - The column.
+ * @param wanted - The normalized text.
+ * @param ids - Each element's id.
+ * @param inScope - The scope, or undefined for all.
+ * @returns Their dense indices, ascending.
+ */
+function containedMembers(
+    column: IndexedColumn,
+    wanted: string,
+    ids: readonly (NodeId | EdgeId)[],
+    inScope: ReadonlySet<NodeId | EdgeId> | undefined,
+): number[] {
+    const matched = column.values.filter((entry) => matchText(wanted, entry.norm) !== null);
+    if (matched.length === 1) {
+        // One value's members are already ascending.
+        return inScopeOnly(matched[0].members, ids, inScope);
+    }
+
+    const marked = new Uint8Array(ids.length);
+    for (const entry of matched) {
+        for (const at of entry.members) {
+            marked[at] = 1;
+        }
+    }
+    const members: number[] = [];
+    for (let at = 0; at < marked.length; at++) {
+        if (marked[at] === 1 && (inScope === undefined || inScope.has(ids[at]))) {
+            members.push(at);
+        }
+    }
+
+    return members;
 }
 
 /**
@@ -1097,7 +1271,8 @@ function encloses(values: readonly { value: unknown }[], value: number): boolean
  * @returns The hit.
  */
 function hitOf(parts: QueryEngineParts, index: FindIndex, best: BestMatch, kind: FindKind, at: number): FindHit {
-    const [column, entry] = best.from[at];
+    const column = best.column[at];
+    const entry = best.entry[at];
     const id = index[kind].ids[at];
     const base = {
         match: { path: column.path, value: entry.value },
@@ -1107,7 +1282,8 @@ function hitOf(parts: QueryEngineParts, index: FindIndex, best: BestMatch, kind:
         return { kind: "node", id, name: index.names[at], ...base, target: { nodes: [id] } };
     }
 
-    const [source, target] = index.ends[at];
+    const source = index.ends[at * 2];
+    const target = index.ends[at * 2 + 1];
     const end = (node: number): FindEnd => ({ id: index.node.ids[node], name: index.names[node] });
     return {
         kind: "edge",

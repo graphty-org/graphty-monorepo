@@ -46,15 +46,21 @@ async function openGalaxy(): Promise<{ session: GraphSession; added: Layer[] }> 
 }
 
 /**
- * A layer's tree item, found by the layer's own name.
+ * A layer's tree item, found by the layer's own name. The tree draws a style change on React's next
+ * render, after the session already lists the layer, so this waits until the row is drawn (#11139):
+ * the tree is never empty (Everything is always there), so a single read could see the rows from
+ * before the load.
  * @param name - the layer's name.
  * @returns the tree item.
  */
 async function treeItemNamed(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    const items = await within(tree).findAllByRole("treeitem");
-    const found = items.find((item) => (item.getAttribute("aria-label") ?? "").startsWith(`${name}, `));
-    assert.isDefined(found, `${name} | ${items.map((item) => item.getAttribute("aria-label")).join(" | ")}`);
+    const found = await waitFor(() => {
+        const items = within(tree).getAllByRole("treeitem");
+        const item = items.find((each) => (each.getAttribute("aria-label") ?? "").startsWith(`${name}, `));
+        assert.isDefined(item, `${name} | ${items.map((each) => each.getAttribute("aria-label")).join(" | ")}`);
+        return item;
+    });
     if (found === undefined) {
         throw new Error(`no tree item named ${name}`);
     }

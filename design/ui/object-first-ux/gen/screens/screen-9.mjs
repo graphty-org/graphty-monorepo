@@ -77,7 +77,7 @@ export default {
   inspector: {
     kind: "Node", sub: `id ${SELECTED}`, name: SEL.label,
     actions: [{ icon: "locate", title: "Locate" }, { icon: "pin", on: false, title: "Pin" }, { icon: "more" }],
-    summary: `${NEIGHBOURS} neighbours`,
+    summary: `${NEIGHBOURS} neighbors`,
     reading: null,
     tabs: ["About", "Attributes", "Links"], tab: "About",
     framing: "100%",
@@ -93,13 +93,13 @@ export default {
       // screens.md's summary ("Color from Conference, Size from Bridges, Outline from Top 10
       // by Bridges") is about 400 px of 11 px text in a 216 px row, so the collapsed row names
       // the three painted channels; opening it shows one row per channel with its source.
-      { type: "disclosure", title: "Look", summary: "Colour, Size, Outline" },
+      { type: "disclosure", title: "Look", summary: "Color, Size, Outline" },
       { type: "emptyPlus", title: "Notes" },
     ],
   },
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", selection: "1 selected", zoom: "100%" },
   caption: {
     title: "Screen 9 of 15: a node selected, with the data table open.",
-    text: "BrighamYoung was clicked in the table. Look at: the dock open on Table with its row tinted and a scrollbar thumb, the label column sorted, the attribute columns (label, value, id) then the object columns (Bridges, Conference, Top 10 by Bridges), each object column headed by its Style chip; the Set and Grouping rows in the tree carry the paler child-of-selected fill because BrighamYoung is a member; the canvas coloured by conference, sized by betweenness, the top ten outlined, BrighamYoung haloed with its label, no legend, the drawing re-fitted to the shorter stage; the inspector reads the node first (label, value, id, its attributes, its 12 links) and its objects second (Values with a rank and a chevron, Member of, Look, Notes), with Attributes and Links as tabs rather than a scroll.",
+    text: "BrighamYoung was clicked in the table. Look at: the dock open on Table with its row tinted and a scrollbar thumb, the label column sorted, the attribute columns (label, value, id) then the object columns (Bridges, Conference, Top 10 by Bridges), each object column headed by its Style chip; the Set and Grouping rows in the tree carry the paler child-of-selected fill because BrighamYoung is a member; the canvas colored by conference, sized by betweenness, the top ten outlined, BrighamYoung haloed with its label, no legend, the drawing re-fitted to the shorter stage; the inspector reads the node first (label, value, id, its attributes, its 12 links) and its objects second (Values with a rank and a chevron, Member of, Look, Notes), with Attributes and Links as tabs rather than a scroll.",
   },
 };

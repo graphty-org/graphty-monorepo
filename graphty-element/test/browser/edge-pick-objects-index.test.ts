@@ -15,6 +15,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import type { Edge } from "../../src/Edge";
+import { drawnCurveInWorld } from "../../src/edgeWorldCurve";
 import { operationQueueOf } from "../../src/Graph";
 import { edgePickWork, hoverEdgeAt, pickEdgeAt } from "../../src/render/PickService";
 import { drag, hover, wheel } from "../helpers/real-input";
@@ -300,5 +301,89 @@ describe("edge picking on the objects path", () => {
         await hover(element, middleOf(element, edge));
         assert.strictEqual(edgePickWork.indexed - indexed, 0, "the move before put the moved node's edges on screen");
         assert.strictEqual(heard.at(-1), edge.id, "the edge under the pointer after its node moved");
+    });
+
+    it("finds a curve where it is drawn while its support point settles, its nodes still (issue #10728)", async () => {
+        const element = document.createElement("graphty-element");
+        element.style.display = "block";
+        element.style.width = `${String(WIDTH)}px`;
+        element.style.height = `${String(HEIGHT)}px`;
+        document.body.appendChild(element);
+        cleanups.push(() => {
+            element.remove();
+        });
+        await element.updateComplete;
+        await element.setViewMode("2d");
+        await operationQueueOf(element.graph).waitForCompletion();
+        element.graph.setRenderPath("objects");
+        await element.session.styles.add({
+            name: "curves",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.arrowHead": "none", "edge.curvature": true },
+        });
+        await element.session.data.addNodes([
+            { id: "a", position: { x: -10, y: 0, z: 0 } },
+            { id: "b", position: { x: 10, y: 0, z: 0 } },
+            { id: "c", position: { x: 0, y: -4, z: 0 } },
+        ]);
+        await element.session.data.addEdges([{ src: "a", dst: "b" }]);
+        await element.graph.setLayout("fixed", { dim: 3 });
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+        const { graph } = element;
+        const scaling = graph.scene.getEngine().getHardwareScalingLevel();
+        const { supportPoints } = graph.getDataManager();
+        const onScreen = (): { x: number; y: number }[] =>
+            (drawnCurveInWorld(edgesOf(element)[0]) ?? []).map((point) => {
+                const at = graph.worldToScreen(point);
+                return { x: at.x * scaling, y: at.y * scaling };
+            });
+        const heard: unknown[] = [];
+        element.addEventListener("graphty-edge-hover", (event) => {
+            heard.push((event as CustomEvent<{ edgeId: unknown }>).detail.edgeId);
+        });
+
+        // The support point starts at the edge's middle and settles over many frames, the nodes still. A pick each
+        // frame while it settles, until one keeps the edges on screen that an earlier pick put there.
+        await element.session.styles.add({
+            name: "support points",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.supportModel": "barnesHut", "edge.supportScale": "drawing" },
+        } as never);
+        await operationQueueOf(element.graph).waitForCompletion();
+        const early = onScreen();
+        const frame = (): Promise<void> =>
+            new Promise((resolve) => {
+                graph.scene.onAfterRenderObservable.addOnce(() => {
+                    resolve();
+                });
+            });
+        while (supportPoints.resting) {
+            await frame();
+        }
+
+        let corner = 1;
+        let held = false;
+        while (!held && !supportPoints.resting) {
+            await frame();
+            const { indexed } = edgePickWork;
+            corner = 3 - corner;
+            await hover(element, { x: corner, y: 1 });
+            held = edgePickWork.indexed === indexed && !supportPoints.resting;
+        }
+
+        await element.waitForStableFrame();
+        assert.isTrue(supportPoints.resting, "the support point has settled");
+
+        // The point of the settled curve farthest from where it was first drawn through its support point.
+        const settled = onScreen();
+        const away = (p: { x: number; y: number }): number =>
+            Math.min(...early.map((q) => Math.hypot(p.x - q.x, p.y - q.y)));
+        const apex = settled.reduce((best, p) => (away(p) > away(best) ? p : best));
+        assert.isAbove(away(apex), 12, "the curve moved well off where it was first drawn");
+        await hover(element, apex);
+        assert.strictEqual(heard.at(-1), edgesOf(element)[0].id, "the curve is hovered where it is drawn now");
     });
 });

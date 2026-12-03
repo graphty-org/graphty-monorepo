@@ -61,6 +61,14 @@ export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0,
 export const nodeMeshMoves = { count: 0 };
 
 /**
+ * How many times an edge was placed again along its nodes, its route or its support point (`Edge.followLayout`): a
+ * curve whose support point settles changes shape with its nodes still, so the {@link EdgeScreenIndex} that holds
+ * its box on screen is rebuilt when this moved (issue #10728).
+ * ponytail: one count for every graph, as {@link nodeMeshMoves} is; a count per scene if that shows up.
+ */
+export const edgePlacements = { count: 0 };
+
+/**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
  * line's edge row and its two node rows, and the edge id of a row, with no object built per edge.
  */
@@ -2008,8 +2016,9 @@ function wholeWalk(scene: Scene, edges: () => Iterable<Edge>, x: number, y: numb
  * ({@link nodeMeshMoves}) or any edge added, removed, shown, hidden or changed between straight and bent
  * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too). Each curve's box on screen is cached
  * here too, and the same key keeps it fresh when a curve changes shape without turning straight or bent: a node
- * size change bumps {@link nodeMeshMoves}, and a curvature change or restyle goes through paintMarked, which bumps
- * {@link edgeDrawChanges}.
+ * size change bumps {@link nodeMeshMoves}, a curvature change or restyle goes through paintMarked, which bumps
+ * {@link edgeDrawChanges}, and a curve placed again with its nodes still (its support point settling) bumps
+ * {@link edgePlacements}.
  * ponytail: a typed walk over every edge per move, with no object or projection per edge; a grid of cells if
  * millions of edges on the objects path need it.
  */
@@ -2039,8 +2048,8 @@ const edgeScreenIndexes = new WeakMap<Scene, EdgeScreenIndex>();
 /** {@link nodeMeshMoves} as each scene's last frame ended. */
 const movesAtFrameEnd = new WeakMap<Scene, number>();
 
-/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and two counts. */
-const SCREEN_KEY_FLOATS = 37;
+/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and three counts. */
+const SCREEN_KEY_FLOATS = 38;
 
 /**
  * What the edges on screen are drawn from now, as an {@link EdgeScreenIndex} key.
@@ -2059,6 +2068,7 @@ function screenKey(scene: Scene, viewProjection: Matrix): Float64Array {
     key[34] = engine.getHardwareScalingLevel();
     key[35] = nodeMeshMoves.count;
     key[36] = edgeDrawChanges.count;
+    key[37] = edgePlacements.count;
     return key;
 }
 

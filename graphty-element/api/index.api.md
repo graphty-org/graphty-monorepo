@@ -942,6 +942,8 @@ export class DataManager implements Manager {
     // @internal
     notePaintQueued(): void;
     get positions(): ReadonlyElementPositions;
+    // @internal
+    publishProgress(change: ProgressChange): void;
     get rankSets(): readonly RankSet[];
     reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): {
         added: number;
@@ -8334,7 +8336,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }

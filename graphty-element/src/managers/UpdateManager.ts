@@ -1909,6 +1909,7 @@ export class UpdateManager implements Manager {
         // the frame has time; what is left stays pending for the next frame. See
         // STYLE_FRAME_BUDGET_MS.
         const deadline = performance.now() + budgetMs;
+        const waiting = painter.pendingNodeCount + painter.pendingEdgeCount;
 
         if (painter.hasPendingNodes) {
             this.syncNodeStyles(painter, deadline);
@@ -1928,11 +1929,37 @@ export class UpdateManager implements Manager {
 
         // Batches left for later frames are a token in the record of pending work, held until a
         // frame applies the last of them (issue #4218): not left to the painter's flags staying up.
+        const left = painter.pendingNodeCount + painter.pendingEdgeCount;
         if (painter.hasPending) {
             this.paintBatches ??= this.pending.begin("style", "a style repaint is still being applied in batches");
+            this.reportPaint(waiting - left, left);
         } else {
             this.paintBatchesDone();
         }
+    }
+
+    /** How far a repaint that spans frames has got, while one does; see {@link UpdateManager.reportPaint}. */
+    private paintProgress: { completed: number; total: number } | null = null;
+
+    /**
+     * Publish how far a repaint drawn over several frames has got, as `progress:changed` with
+     * `task: "paint"` (issue #11309): turning labels on at 10,000 nodes drew for seconds with
+     * nothing to say so. A repaint drawn in one frame publishes nothing.
+     * @param painted - The rows this frame drew.
+     * @param left - The rows still waiting.
+     */
+    private reportPaint(painted: number, left: number): void {
+        const completed = (this.paintProgress?.completed ?? 0) + Math.max(0, painted);
+        // Rows a later change queued while this one was drawing join it: the total grows.
+        const total = completed + left;
+        this.paintProgress = { completed, total };
+        this.dataManager.publishProgress({
+            task: "paint",
+            phase: "progress",
+            completed,
+            total,
+            fraction: total === 0 ? null : completed / total,
+        });
     }
 
     /**
@@ -2037,6 +2064,17 @@ export class UpdateManager implements Manager {
     private paintBatchesDone(): void {
         this.paintBatches?.();
         this.paintBatches = null;
+        const progress = this.paintProgress;
+        if (progress !== null) {
+            this.paintProgress = null;
+            this.dataManager.publishProgress({
+                task: "paint",
+                phase: "end",
+                completed: progress.total,
+                total: progress.total,
+                fraction: 1,
+            });
+        }
     }
 
     /**

@@ -4993,7 +4993,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }

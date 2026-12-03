@@ -69,6 +69,7 @@ import {
 import { fromColumns } from "../session/project/recordMap";
 import type { GraphSlice } from "../session/project/state";
 import { readonlyMapView } from "../session/sealed";
+import type { ProgressChange } from "../session/shared";
 import type { ImportOutcome } from "../session/styles/fileStyles/apply";
 import type { DirectionProvenance, HistoryCause, ReadonlyElementPositions } from "../session/types";
 import type { Styles } from "../Styles";
@@ -1537,6 +1538,16 @@ export class DataManager implements Manager {
     }
 
     /**
+     * Publish a change of progress as the session's `progress:changed`, once a session is bound;
+     * nothing before.
+     * @param change - The change.
+     * @internal
+     */
+    publishProgress(change: ProgressChange): void {
+        this.dispatcher?.services.progress?.(change);
+    }
+
+    /**
      * Write through the session from here on: the data doors dispatch `data.apply` and
      * `data.import`, and the session carries both out through this manager's ingest, over this
      * manager's store.
@@ -2416,7 +2427,9 @@ export class DataManager implements Manager {
                     this.heldLoadEvents = emit;
                 }
             },
-            progress: (change) => this.dispatcher?.services.progress?.(change),
+            progress: (change) => {
+                this.publishProgress(change);
+            },
             betweenChunks: (chunks) => {
                 const engine = this.graphContext?.getScene().getEngine();
                 const lane = this.dispatcher?.lane;
@@ -2744,7 +2757,7 @@ export class DataManager implements Manager {
      */
     async init(): Promise<void> {
         // DataManager doesn't need async initialization
-        return Promise.resolve();
+        return;
     }
 
     /**

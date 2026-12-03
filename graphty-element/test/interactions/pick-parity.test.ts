@@ -1139,6 +1139,37 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                 assert.deepEqual(wrong, [], answers.join("\n"));
             },
         );
+
+        // An undo stops the layout and puts every node back where it was at the removal, under a pointer held still
+        // since the nodes came to rest: hover follows what the restore left under it, as it follows a layout.
+        it("hover names the node an undo puts back under a still pointer", async () => {
+            const { nodes, edges } = motionFixture();
+            const element = await mount(path, view, nodes, edges);
+            const scene = element.graph.getScene();
+            await element.setLayout("ngraph", { seed: 5 });
+            await drawnFrames(scene, 3);
+            await element.session.data.removeNodes(["m0"]);
+            await untilSettled(element);
+            // Where the undo puts m1 back, read from a first undo: the history restores the same places each time.
+            await element.session.undo();
+            await settle(element);
+            const pointed = reachable(element, spot(element, "m1"));
+            await element.session.redo();
+            await untilSettled(element);
+            await hover(element, pointed);
+            await settle(element);
+            const before = String(element.session.selection.hovered ?? "none");
+            assert.notStrictEqual(before, "m1", "m1 is somewhere else before the undo");
+            await element.session.undo();
+            await settle(element);
+            const hit = element.elementAt(pointed);
+            assert.strictEqual(
+                hit?.kind === "node" ? String(hit.id) : "none",
+                "m1",
+                "the undo put m1 back under the pointer",
+            );
+            assert.strictEqual(String(element.session.selection.hovered ?? "none"), "m1", "hover names it");
+        });
     },
 );
 

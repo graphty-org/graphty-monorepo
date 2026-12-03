@@ -29,6 +29,7 @@ node --test tools/demo-video/lib/chapters.test.mjs         # chapter names held 
 node --test tools/demo-video/lib/text.test.mjs             # every caption and card line by the text rules; every clip a cut names exists
 node --test tools/demo-video/lib/cut-shows.test.mjs        # the main cut shows the layout settle and the location roles assigned, uncut
 node tools/demo-video/settle-check.mjs gpu-resolve         # a layout take takes shape and comes to rest on screen
+node tools/demo-video/clips/r5-intro-growth/globe-edges.check.js  # the growth intro's globe: no glow at its edge, on a drawn frame
 node tools/demo-video/data/make-data.mjs                   # re-make the prepared files from the sample
 node tools/demo-video/data/round2/make-fraud.mjs           # the bank, transfers.csv, watchlist.csv
 node tools/demo-video/data/round2/export-from-app.mjs      # alzheimer-network.gexf, by the app's own Export
@@ -182,7 +183,8 @@ to look down the line between two nodes wherever the layout puts them. `lockRing
 dark) that two intros end on.
 
 Under load the screencast films fewer frames: shoot a fast move k times slower (layout seconds and
-`ms` times k, shader speeds divided by k) and give the cut item `speed: k` or a `ramp`. The page
+`ms` times k, shader speeds divided by k), declare it on the clip (`undercrank: k`) and give the cut
+item `speed: k` or a `ramp` no faster than k (chapters.test.mjs fails an intro cut past it). The page
 itself also stops drawing while a script updates style layers every frame (each update costs tens
 of milliseconds): step such tweens (`tweenShader`'s `stepMs`). After every take, run
 `node tools/demo-video/frame-gate.mjs <clip>`: it fails when any 2 s of the raw take holds fewer

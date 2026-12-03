@@ -7161,6 +7161,9 @@ export interface SessionEventMap {
         readonly shown: boolean;
     };
     "style:changed": StyleChange;
+    "style:list-changed": {
+        readonly cause: HistoryCause;
+    };
     "style:problem": StyleProblem;
     "style:refused": StyleRefusal;
     "style:repaint-failed": StyleRepaintFailure;

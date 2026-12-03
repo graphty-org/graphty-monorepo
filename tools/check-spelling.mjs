@@ -390,6 +390,7 @@ const ABOUT_SPELLING = /british|spelling/i;
  * @returns the prose in American spelling
  */
 export function fixProse(text, md = false) {
+    if (!/[a-z]/i.test(text)) return text; // whitespace between HTML tags: most of a page's pieces
     const kept = [];
     const keep = (m) => {
         kept.push(m);
@@ -582,7 +583,7 @@ export function proseRanges(file, text) {
     ) {
         return spans(text, /(?<=^|\s)#[^\n]*/gm);
     }
-    if (/\.html?$/.test(file)) return spans(text, /<!--[\s\S]*?-->/g);
+    if (/\.html?$/.test(file)) return htmlRanges(text);
     return null;
 }
 

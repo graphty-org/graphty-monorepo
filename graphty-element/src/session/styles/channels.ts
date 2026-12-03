@@ -43,7 +43,7 @@
  * A list retyped here would drift from the renderer the first time a shape is added, which is
  * the exact failure the node shape enum's own comment records.
  *
- * A COLOUR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
+ * A COLOR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
  * string alongside it, because a repaint that parses a hex string once per element is paying for
  * a conversion the encoding already did. Authoring still accepts any color the element
  * understands: {@link toColorValue} is where a string becomes numbers, once.
@@ -575,7 +575,7 @@ export interface ChannelValues {
     "node.model": string;
     "node.modelSourceUp": NodeModelUpValue;
     "node.modelTurn": number;
-    "node.modelTint": boolean | "replace" | "untextured";
+    "node.modelTint": boolean | "replace" | "untextured" | "auto";
     "node.modelDoubleSided": boolean | "file";
     "node.modelAnimation": string;
     "node.modelAnimationSpeed": number;
@@ -4330,7 +4330,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "texture.color.colors",
         renderable: true,
         caveat:
-            "Fills the node with a linear gradient from its `node.color` into this colour, running " +
+            "Fills the node with a linear gradient from its `node.color` into this color, running " +
             "the way `node.gradientDirection` says. A gradient is part of the node's mesh rather " +
             "than of its instance, so each distinct gradient is its own source mesh and its own ramp " +
             "texture; past 32 distinct ramps in a scene a node is filled flat with its `node.color`.",
@@ -4471,18 +4471,20 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         plainName: "Node Model Tint",
         shortName: "Model tint",
         group: "color",
-        default: "false",
+        default: "auto",
         accepts: "enum",
-        values: ["false", "true", "untextured", "replace"],
+        values: ["false", "true", "untextured", "replace", "auto"],
         stylePath: "shape.modelTint",
         renderable: true,
         caveat:
-            "A model keeps its own colors unless this is set: true multiplies the model's base " +
+            '"auto" (the default) keeps the model\'s own colors, except that a model with no look of its ' +
+            "own -- only plain opaque matte grays, or every picture that colored it gone -- draws in " +
+            "`node.color`; false keeps the model's own colors always. true multiplies the model's base " +
             'color by `node.color`, "untextured" paints the parts with no picture and no vertex ' +
             'colors in `node.color` and leaves the rest, and "replace" paints every material in ' +
             "`node.color`. A part the file gives no material (or one left at its defaults: white, with " +
             "no picture, map or glow), no picture and no vertex colors takes " +
-            '`node.color` whatever this says. Takes true, false, "untextured" or "replace".',
+            '`node.color` whatever this says. Takes "auto", true, false, "untextured" or "replace".',
     },
     "node.modelAnimation": {
         channel: "node.modelAnimation",

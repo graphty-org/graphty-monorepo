@@ -68,12 +68,12 @@ builder.addEdge("c", "a", 1);
 const graph = builder.freeze();
 const a = graph.ids.requireIndex("a");
 
-// The out-neighbours of a node are a slice of colIdx
+// The out-neighbors of a node are a slice of colIdx
 const [start, end] = graph.outArcs(a);
 console.log(Array.from(graph.colIdx.subarray(start, end), (i) => graph.ids.idOf(i))); // ["b", "c"]
 console.log(Array.from(graph.weights?.subarray(start, end) ?? [])); // [2, 3]
 
-// In-neighbours come from the reverse view
+// In-neighbors come from the reverse view
 const reverse = graph.reverse();
 console.log(reverse.rowPtr[a + 1] - reverse.rowPtr[a]); // 1: only "c" points at "a"
 

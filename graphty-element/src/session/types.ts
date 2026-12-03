@@ -983,6 +983,29 @@ export interface GraphStatistics {
 }
 
 /**
+ * How far apart the graph's nodes are: what `session.data.distances()` returns. Every figure is
+ * of the LARGEST connected component (weakly connected on a directed graph), so it stays finite on
+ * a graph that comes in pieces; distances count edges (hops) and follow arc direction on a
+ * directed graph. NaN on an empty graph.
+ * @since 3.40.0
+ */
+export interface GraphDistances {
+    /** The longest shortest path: the most hops between two nodes that can reach each other. */
+    readonly diameter: number;
+    /** The smallest eccentricity: the fewest hops from the most central node to its furthest node. */
+    readonly radius: number;
+    /** The mean of the shortest-path lengths over every ordered pair that can reach each other. */
+    readonly averagePathLength: number;
+    /**
+     * True when every node was searched from, so every figure is exact. False on a sampled run:
+     * `diameter` is then a lower bound, `radius` an upper bound and `averagePathLength` an estimate.
+     */
+    readonly exact: boolean;
+    /** How many nodes the searches started from: the node count when exact, else the sample. */
+    readonly sourcesSearched: number;
+}
+
+/**
  * How many elements carry each value of one readable path: what `session.data.valueCounts(path)`
  * returns. Unlike {@link ColumnHistogram} it reads any path `data.readableValues()` lists -- a data
  * column, a run's field, a node value read at an edge's end -- and it never bins or truncates.
@@ -2676,6 +2699,28 @@ export interface SessionDataApi {
      */
     statistics(options?: { readonly scope?: "all" | "visible" } & SourceElementsFilter): GraphStatistics;
     /**
+     * How far apart the graph's nodes are: diameter, radius and average path length, by one
+     * breadth-first search per source node. Like `statistics()` it reads the working graph (what
+     * the filters leave shown) naming no scope. Cached per graph, so read it when it is wanted (on
+     * opening a panel), not on every change.
+     *
+     * The work is bounded: a graph small enough is searched from every node and the answer is
+     * exact; a larger one is searched from a fixed, deterministic sample and `exact` is false.
+     * ```ts
+     * const { diameter, averagePathLength, exact } = session.data.distances();
+     * ```
+     * @param options - How much work to spend.
+     * @param options.sources - The most nodes to search from. Default: every node while
+     *     `nodeCount * (nodeCount + edgeCount)` stays under 20,000,000, else enough to stay under
+     *     it, and never fewer than 100.
+     * @param options.scope - `"all"` for the whole graph, `"visible"` for what is visible now.
+     * @returns the distances
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a `sources` that is not a whole number of
+     *     one or more.
+     * @since 3.40.0
+     */
+    distances(options?: { readonly sources?: number; readonly scope?: "all" | "visible" }): GraphDistances;
+    /**
      * A stable identity for the graph's topology: equal fingerprints mean the same node ids in
      * the same order with the same arcs between them. Attributes and coordinates are not in it.
      * @returns the fingerprint
@@ -3522,8 +3567,9 @@ export interface LoadChoices extends ImportOptions {
      */
     readonly existing?: "keep" | "update";
     /**
-     * Join the rows onto the graph instead of loading them as they are: needs a draft prepared
-     * with `{ onto: "graph" }`. Every other choice is then ignored. One undoable step; the table
+     * Join the rows onto the graph instead of loading them as they are: `import` reads them as a
+     * table onto the graph itself; a draft's `load` needs it prepared with `{ onto: "graph" }`.
+     * Every other choice is then ignored. One undoable step; the table
      * stays a source and the join is listed by `data.joins()`.
      * @since 3.30.0
      */

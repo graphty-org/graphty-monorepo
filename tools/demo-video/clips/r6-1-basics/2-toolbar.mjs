@@ -9,7 +9,7 @@ const TOOLS = ["Analyze", "Layout", "Camera", /^Mode, /, "Legend", "Table", "Qui
 export default {
     id: "basics-toolbar",
     ...BASICS_DATA,
-    caption: "The toolbar names every tool",
+    caption: "Hover any tool to see what it does",
     async setup(h) {
         await h.app.settled();
         await h.park({ x: 800, y: 960 });

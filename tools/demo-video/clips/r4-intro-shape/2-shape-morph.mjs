@@ -29,6 +29,7 @@ const LAST_MS = 3200;
 
 export default {
     id: "shape-morph",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "Shape-shifter: layouts",
     tag: "Synthetic data",

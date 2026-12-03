@@ -82,7 +82,7 @@ const spec = {
   inspector: {
     kind: "Node", sub: "id 41", name: "Coach",
     actions: [{ icon: "locate", title: "Locate" }, { icon: "pin", on: true, title: "Unpin" }, { icon: "more", title: "Connect to..., Expand from server, Remove from data..." }],
-    summary: "0 neighbours, pinned",
+    summary: "0 neighbors, pinned",
     reading: "Added by hand; the file on the server does not have it.",
     tabs: ["About", "Attributes", "Links"], tab: "About",
     rows: [

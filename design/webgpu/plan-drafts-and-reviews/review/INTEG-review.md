@@ -251,7 +251,7 @@ Section 1.3 row 14.5 and 9.2; plan lines 164, 2313-2319.
 Claim: 1.3 says the plan honors "injected as `runAlgorithm(snapshot, { accelerator: gpu })`"
 (design 14.5 lines 4239-4240), but 9.2 defines `accelerated(acc).pageRank(s, options)`: an option on the
 call in the design, a dispatcher object in the plan. Both are explicit injection, but the plan's 1.5
-promises that "everything else ... is honoured as written".
+promises that "everything else ... is honored as written".
 
 Fix: add a one-line note in 1.3 (or a DEPARTURE-5) that the injection shape follows note 02 section
 4.5 (`accelerated(acc)`), and why (one dispatcher, no per-function option plumbing).

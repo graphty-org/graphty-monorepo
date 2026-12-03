@@ -25,7 +25,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         inflight.set(msg.id, { timer, tick, t0 });
     } else if (msg.method === "notifications/cancelled") {
         const c = inflight.get(msg.params.requestId);
-        log(`call ${msg.params.requestId} CANCELLED after ${c ? (Date.now() - c.t0) / 1000 : "?"}s reason=${msg.params.reason}`);
+        log(`call ${msg.params.requestId} CANCELED after ${c ? (Date.now() - c.t0) / 1000 : "?"}s reason=${msg.params.reason}`);
         if (c) { clearTimeout(c.timer); clearInterval(c.tick); }
     } else if (msg.id !== undefined) {
         send({ jsonrpc: "2.0", id: msg.id, result: {} });

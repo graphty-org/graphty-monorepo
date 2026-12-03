@@ -51,6 +51,10 @@
     },
     { "file": "test/browser/edges-follow-running-layout.test.ts", "reason": "Sets each case's render path by hand" },
     {
+        "file": "test/browser/show-layer-keeps-meshes.test.ts",
+        "reason": "Counts Node and Edge mesh builds on the objects path, so it names renderPath objects by hand"
+    },
+    {
         "file": "test/browser/node-outline-follows-view.test.ts",
         "reason": "Its node has a border and an outer border, which no batch draws (neither is a batchable key), so it is an object on either path"
     },
@@ -160,5 +164,18 @@
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
+    },
+    {
+        "file": "test/browser/halo-grown-from-outline.test.ts",
+        "reason": "Measures the selection halo instance beside each Node object's mesh, so it names renderPath objects by hand (issue #10949)"
+    },
+    {
+        "file": "test/browser/show-layer-running-layout-counted.test.ts",
+        "reason": "Counts Edge.update and Edge placements while a running layout waits for a repaint, so it names renderPath objects by hand"
+    },
+    { "file": "test/browser/any-mesh-ends-cast-no-ray.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/models/model-edge-ends.test.ts",
+        "reason": "Measures each part of a node object's drawn model in the world, which a batched row does not have"
     }
 ]

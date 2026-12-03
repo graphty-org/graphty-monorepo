@@ -393,7 +393,7 @@
                 "format": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "A format id from the element's format catalogue, or graph-format for the binary wire form inside a zip container."
+                    "description": "A format id from the element's format catalog, or graph-format for the binary wire form inside a zip container."
                 },
                 "inline": {
                     "type": "string",

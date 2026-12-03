@@ -107,7 +107,7 @@ If you are drawing a control over these, take the list from the element rather t
 element.acceleration = "required";
 ```
 
-`auto` turns down a software rasteriser (SwiftShader, llvmpipe), because it is slower than the
+`auto` turns down a software rasterizer (SwiftShader, llvmpipe), because it is slower than the
 element's own CPU path and using it would make your graph worse while reporting success. Under
 `required` a software device is accepted: you have said there is to be no CPU path, and a software
 device is a device. Switch back from `required` to `auto` and the element lets go of a software

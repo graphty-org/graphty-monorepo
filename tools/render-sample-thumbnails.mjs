@@ -310,7 +310,7 @@ async function largeSnapshot(meta) {
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     if (meta.sha256 !== undefined && sha256 !== meta.sha256) {
-        throw new Error(`${file}: SHA-256 ${sha256}, the catalogue says ${meta.sha256}`);
+        throw new Error(`${file}: SHA-256 ${sha256}, the catalog says ${meta.sha256}`);
     }
     return fromBytes(new Uint8Array(gunzipSync(bytes)));
 }

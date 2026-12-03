@@ -43,10 +43,10 @@ import {
     convexHull,
     drawnAgainstBox,
     flatShapeOutline,
+    growOutline,
     insetOutline,
     inUnitBox,
     isFlatShape,
-    mitredEdges,
     offsetOutline,
     outlineOfTriangles,
     type Point2,
@@ -535,19 +535,6 @@ function shiftAlongZ(mesh: Mesh, at: number): void {
     }
     mesh.setVerticesData(VertexBuffer.PositionKind, positions);
     mesh.refreshBoundingInfo();
-}
-
-/**
- * An outline grown by a distance for a plate filled from its middle (an underlay, overlay or shadow layer). A corner too
- * sharp to mitre in full is cut square, as a ring's is ({@link mitredEdges}): pulling its mitre in along the bisector
- * drew both sides meeting there in toward the node, so a vee's plate came within 0.51 of it where 0.6 was promised. An
- * outline drawn in (a soft shadow's inner layer) is moved as {@link offsetOutline} moves it.
- * @param outline - The outline, counter-clockwise.
- * @param distance - How far out; below 0, how far in.
- * @returns The grown outline.
- */
-function plateOutline(outline: readonly Point2[], distance: number): Point2[] {
-    return distance > 0 ? mitredEdges(outline, [distance])[0] : offsetOutline(outline, distance);
 }
 
 /** How finely a round shape is tessellated: the shape's own mesh, the low-detail one, or a count. */
@@ -1064,8 +1051,9 @@ export class NodeMesh {
         const sized = this.extentsOf(createOptions.shape, size);
         const { inset } = this.borderFit(createOptions.shape, createOptions.border, sized);
         const mesh = creator(size, scene, createOptions.shape.detail);
-        const fitted = this.isFitted(createOptions.shape);
-        if (fitted) {
+        // a fitted solid is fitted to its plain extents first and drawn in from there: fitting it to the extents less
+        // the inset drew a wide cone's or tetrahedron's slanted sides in by less, under the ring (#10500)
+        if (this.isFitted(createOptions.shape)) {
             fitNodeMesh(mesh, sized);
             if (createOptions.shape.sizeMode === "diameter" && !this.hasExplicitExtent(createOptions.shape)) {
                 NodeMesh.scaleToExtent(mesh, sized.across);
@@ -1515,7 +1503,7 @@ export class NodeMesh {
                     // offset as the main ring's edges are, its sharp corners cut square, so it starts on the ring's outer edge
                     let base = at < 0 ? insetOutline(round, -at).points : round;
                     if (at > 0) {
-                        base = mitredEdges(round, [at])[0];
+                        base = growOutline(round, at);
                     }
                     return borderRing(base, width, outerBorder?.style ?? "solid", undefined, options.dashUnit);
                 }).flat();
@@ -1586,7 +1574,7 @@ export class NodeMesh {
                 );
             } else {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
-                outline = plateOutline(nodeOutline, reach);
+                outline = growOutline(nodeOutline, reach);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1601,7 +1589,7 @@ export class NodeMesh {
                     mesh,
                     fill,
                     depth,
-                    (round) => piecesOf(plateOutline(round, reach)),
+                    (round) => piecesOf(growOutline(round, reach)),
                     undefined,
                     kind,
                     true,
@@ -1669,7 +1657,7 @@ export class NodeMesh {
             const instance = cache.get(key, () => {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
                 const piecesOf = (round: Point2[]): RingPiece[] => {
-                    const outline = plateOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
+                    const outline = growOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
                 };
                 fill.computeWorldMatrix(true);
@@ -2464,7 +2452,7 @@ export class NodeMesh {
                 // flat: whatever the scene's lighting asks of a node material.
                 lightNodeMaterial(mat, sceneLighting(scene));
 
-                // THE COLOUR ABOVE IS USUALLY NEUTRAL WHITE, because nodes that differ only in
+                // THE COLOR ABOVE IS USUALLY NEUTRAL WHITE, because nodes that differ only in
                 // color share this material and carry their own color in a per-instance buffer
                 // instead. Babylon multiplies that buffer in after it clamps the light term, which
                 // flattens every surface lit past four fifths into one patch of unshaded color --

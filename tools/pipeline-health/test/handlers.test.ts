@@ -259,7 +259,7 @@ describe("ingest: who may write", () => {
 });
 
 describe("ingest: benchmarks", () => {
-    // ci.yml's Performance Benchmarks job in a full run: release.yml calls it on master.
+    // ci.yml's Load Time Benchmarks job in a full run: release.yml calls it on master.
     const full = (run: string) => ({
         ...CI_CLAIMS,
         event_name: "workflow_dispatch",

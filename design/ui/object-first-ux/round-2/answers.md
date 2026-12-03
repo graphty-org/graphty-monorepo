@@ -222,7 +222,7 @@ has NODES and EDGES sections, each with a "+" listing the channels it can add, a
 begins with its channel name.
 
 A **continuous value** (a Measure) paints through an **encoding block** per channel, drawn as
-an accordion (one open at a time): the header "Colour v [ramp]" with an eye and a minus; Scale
+an accordion (one open at a time): the header "Color v [ramp]" with an eye and a minus; Scale
 [Even steps v] (the catalog's nine scales by plain name: Even steps, By order of magnitude,
 By significance, By area, Curved, Equal ranges, Equal counts, One color per value, Use the
 value as it is; only the scales that suit the value's kind are offered); Palette (the ramp
@@ -230,7 +230,7 @@ itself as the select's face); Values from | to (the bounds the scale maps, scrub
 Reset, Reverse, Clamp outliers (cuts at the 2nd and 98th percentiles and says so in the
 legend); Midpoint when the palette is diverging; Missing (the color for an element with no
 value); Sizes from | to instead of a palette on a size, width or opacity channel; a legend
-preview. "Colour and size" in the "+" adds both blocks in one click.
+preview. "Color and size" in the "+" adds both blocks in one click.
 
 A **group value** (a Grouping) paints through a Color block whose rows are the palette
 (categorical: Okabe-Ito, Tol, Pastel, Carbon, custom, each with its capacity and a

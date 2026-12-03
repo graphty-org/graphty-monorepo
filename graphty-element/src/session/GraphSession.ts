@@ -4279,7 +4279,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
     // The runs a union step's `measure` leaf reads, built once the runs and the planner exist.
     const stepRunsRef: { current?: StepRuns } = {};
-    const scope: ScopeResolver = createScopeApi({
+    const scopeSources: Parameters<typeof createScopeApi>[0] = {
         snapshot,
         store: store.store,
         sourceSteps: sourceStepsOn,
@@ -4298,7 +4298,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         executionOf,
         result: resultSource,
         captured: (item: ResultItem) => captureOf(runs.heldOf(item.result), item),
-        cache: setsCache,
         tick: inputs.tick,
         sets,
         edgeMember,
@@ -4315,6 +4314,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         edit: () => openEdit(),
         subscribe: (watch) => notifier.subscribe(watch),
         runScopeOf: (run: RunId) => runs.get(run)?.record.scope.spec,
+    };
+    const scope: ScopeResolver = createScopeApi({ ...scopeSources, cache: setsCache });
+    // What a run reads as "visible": what the filter keeps inside the time window, so a run is per
+    // window, as its window-moved staleness and the "rerun" results setting promise (#11098). A
+    // window narrows nothing else: counts, exports and layouts read `scope`. Its own cache, since
+    // the two read masks whose versions are not comparable.
+    // ponytail: a second resolution cache (up to its 64 MB bound); share one keyed per mask if it shows.
+    const runScope: ScopeResolver = createScopeApi({
+        ...scopeSources,
+        visibility: {
+            nodes: () => visibility.insideMasks.nodes(),
+            edges: () => visibility.insideMasks.edges(),
+        },
     });
 
     /** The timeline's hooks, built after the runs it re-runs; read through calls until then. */
@@ -4469,7 +4481,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Finished runs are the `runs` slice, recorded in this session's history.
         dispatcher,
         catalog: SESSION_CATALOG_TABLES,
-        resolveScope: (spec: Scope) => scope.resolveNow(attached(spec)),
+        resolveScope: (spec: Scope) => runScope.resolveNow(attached(spec)),
         admitScope: (spec: ScopeInput) => scope.admit(spec) as Scope,
         // A derived run id hashes what a live keyword stands for now, so the same unscoped call
         // under another filter or selection is another result (design/sets 15.3, item 34).
@@ -4484,7 +4496,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const data = dataNow();
             // A run over the visible graph records the time window it was computed in.
             const bounds = spec === "visible" ? windowBoundsOf(visibility.window, boundZone) : undefined;
-            // How much the window held: the timeline's count, never a narrowing of the scope.
+            // How much the window held: what a run over the visible graph resolves to.
             const inside = bounds === undefined || bounds === null ? null : visibility.windowCounts();
             const window =
                 bounds === undefined
@@ -4678,7 +4690,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         dispatcher,
         visibility,
         runs: () => runs.list(),
-        digestOf: (spec: Scope) => scope.resolveNow(spec).digest,
+        digestOf: (spec: Scope) => runScope.resolveNow(spec).digest,
         emit: (event, detail) => {
             publish(watchers, event, detail);
         },
@@ -6249,7 +6261,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         ...planningContext(
             runsOptions,
             data,
-            (spec: Scope) => scope.resolveNow(spec),
+            (spec: Scope) => runScope.resolveNow(spec),
             defaultScope,
             acceleration.controller,
             () => keptSets.list(),

@@ -4,6 +4,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import type { ViewInsets } from "../camera/types";
+import type { CanvasKeyAction } from "../catalog/canvasKeys";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { CameraGestureKind, GestureEndHooks } from "./gestureEnd";
@@ -84,6 +85,8 @@ interface InputHandler extends GestureEndHooks {
     readonly moving?: boolean;
     /** Told at each press of the reader's, the moment it happens, however soon it is let go. */
     onPress?: (() => void) | null;
+    /** One step of a camera action, as one tap of its canvas key gives; absent, the input has no keys. */
+    tap?(action: CanvasKeyAction): void;
 }
 
 export type CameraKey = "orbit" | "2d" | "xr";
@@ -339,6 +342,15 @@ export class CameraManager {
     /** Forget the reader's last move, so `autoTurn` turns again at once (`camera.autoRotate` was changed). */
     public resumeAutoTurn(): void {
         this.#idleMs = null;
+    }
+
+    /**
+     * One step of a camera action on the active camera, as one tap of its canvas key gives. An
+     * action the active camera has no key for (a turn in 2D, a pan in 3D) does nothing.
+     * @param action - The action.
+     */
+    public tap(action: CanvasKeyAction): void {
+        this.activeInputHandler?.tap?.(action);
     }
 
     /**

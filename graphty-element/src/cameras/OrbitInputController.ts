@@ -242,9 +242,17 @@ export class OrbitInputController implements GestureEndHooks {
         // must not jump on the press: the first frame zooms as far as every frame after it.
         this.held.add(action);
         if (!evt.repeat) {
-            owePress(this.owed, action);
+            this.tap(action);
         }
     };
+
+    /**
+     * One step of a camera action, as one press of its key gives: TAP_FRAMES frames of motion.
+     * @param action - The action; one the orbit camera has no key for does nothing.
+     */
+    public tap(action: CanvasKeyAction): void {
+        owePress(this.owed, action);
+    }
 
     private readonly keyUpHandler = (evt: KeyboardEvent): void => {
         // Released whatever modifiers are down by then.

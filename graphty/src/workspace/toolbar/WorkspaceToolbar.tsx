@@ -272,51 +272,47 @@ function CameraRows(): React.JSX.Element | null {
 }
 
 /**
- * The Camera menu's Auto-rotate and Focus selected switches.
- * @returns The rows
+ * The Camera menu's Auto-rotate switch.
+ * @returns The row after a divider, or nothing in 2D
  */
-function CameraSwitchRows(): React.JSX.Element {
+function AutoRotateRow(): React.JSX.Element | null {
     const autoRotate = useWorkspaceState((state) => state.autoRotate);
-    const followSelection = useWorkspaceState((state) => state.followSelection);
     const { element, session } = useWorkspace();
     // Auto-rotate turns only the 3D view, so 2D does not list it. graphty-element tells no caller
     // whether it turns the drawing now; this 2D check stays until it does (graphty-element defect,
     // issue #8850).
-    const flat = session?.layout.dimension === "2d";
+    if (session?.layout.dimension === "2d") {
+        return null;
+    }
     return (
         <>
-            {flat ? null : (
-                <CheckItem
-                    command="view.auto-rotate"
-                    label="Auto-rotate"
-                    checked={autoRotate && element?.isMotionReduced() !== true}
-                    shortcut="9"
-                    radio={false}
-                />
-            )}
-            <CheckItem command="view.follow-selection" label="Focus selected" checked={followSelection} radio={false} />
+            <Menu.Divider />
+            <CheckItem
+                command="view.auto-rotate"
+                label="Auto-rotate"
+                checked={autoRotate && element?.isMotionReduced() !== true}
+                shortcut="9"
+                radio={false}
+            />
         </>
     );
 }
 
 /**
  * The Camera menu (design/ui/camera-views-tours-and-capture.md,
- * section 3.2): every camera, Fit and Fit selection, Zoom in and Zoom out in 2D, then the
- * Auto-rotate and Focus selected switches.
+ * section 3.2): every camera, Fit and Fit selection, then the Auto-rotate switch. Nothing else
+ * (owner, 2026-11-18): cameras, and Focus selected, are managed in the Views place, and zooming,
+ * turning and panning are the canvas's navigation buttons.
  * @param props - Component props
  * @param props.session - The element's session, or null
  * @returns The menu's rows
  */
 function CameraViewsMenuRows({ session }: Readonly<{ session: GraphSession | null }>): React.JSX.Element {
-    const flat = session?.layout.dimension === "2d";
     return (
         <>
             {session === null ? null : <CameraRows />}
-            <Sections
-                sections={[["view.fit", "view.frame-selection", ...(flat ? ["view.zoom-in", "view.zoom-out"] : [])]]}
-            />
-            <Menu.Divider />
-            <CameraSwitchRows />
+            <Sections sections={[["view.fit", "view.frame-selection"]]} />
+            <AutoRotateRow />
         </>
     );
 }

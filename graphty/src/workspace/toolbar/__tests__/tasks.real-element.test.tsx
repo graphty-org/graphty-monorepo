@@ -394,7 +394,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         // Each standard view shows its key on its row.
         assert.include(within(menu).getByRole("menuitem", { name: /^Front/ }).textContent, "1");
         assert.include(within(menu).getByRole("menuitem", { name: /^Top/ }).textContent, "7");
-        // Zoom is a 2D move.
+        // Zoom is the canvas's navigation buttons, never a Camera row.
         assert.isNull(within(menu).queryByRole("menuitem", { name: /^Zoom in/ }));
         const rotate = within(menu).getByRole("menuitemcheckbox", { name: /^Auto-rotate/ });
         assert.equal(rotate.getAttribute("aria-checked"), "false");
@@ -427,17 +427,16 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         await session.layout.setDimension("2d");
         menu = await open();
         // In 2D the starting cameras that follow 3D-only views, and Auto-rotate, are not listed;
-        // Top works in 2D; zoom is offered.
+        // Top works in 2D. Zoom is the canvas's navigation buttons, never a Camera row.
         assert.notEqual(within(menu).getByRole("menuitem", { name: /^Top/ }).getAttribute("aria-disabled"), "true");
         for (const name of [/^Front/, /^Side/, /^Isometric/]) {
             assert.isNull(within(menu).queryByRole("menuitem", { name }));
         }
         assert.isNull(within(menu).queryByRole("menuitemcheckbox", { name: /^Auto-rotate/ }));
-        assert.isNotNull(within(menu).getByRole("menuitem", { name: /^Zoom in/ }));
-        assert.isNotNull(within(menu).getByRole("menuitem", { name: /^Zoom out/ }));
+        assert.isNull(within(menu).queryByRole("menuitem", { name: /^Zoom/ }));
     });
 
-    it("turns Focus selected off, leaving the camera where it is on a pick", async () => {
+    it("turns Focus selected off in the Views place, leaving the camera where it is on a pick", async () => {
         const session = await openKarate();
         const element = document.querySelector("graphty-element");
         assert.isNotNull(element);
@@ -445,20 +444,26 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
             return;
         }
         await element.waitForStableFrame();
-        const camera = page
-            .getByRole("toolbar", { name: "Canvas tools", exact: true })
-            .getByRole("button", { name: "Camera", exact: true });
-        const open = async (): Promise<HTMLElement> => {
-            await userEvent.click(camera);
-            return screen.findByRole("menu", { name: /^Camera/ });
-        };
+        // Focus selected lives with the cameras in the Views place, never on the Camera menu.
+        await userEvent.click(
+            page
+                .getByRole("toolbar", { name: "Canvas tools", exact: true })
+                .getByRole("button", { name: "Camera", exact: true }),
+        );
+        const menu = await screen.findByRole("menu", { name: /^Camera/ });
+        assert.isNull(within(menu).queryByRole("menuitemcheckbox", { name: /^Focus selected/ }));
+        await userEvent.keyboard("{Escape}");
+        await userEvent.click(
+            page
+                .getByRole("toolbar", { name: "Places", exact: true })
+                .getByRole("button", { name: "Views", exact: true }),
+        );
+        const place = await screen.findByRole("region", { name: "Views place" });
 
         // Focus selected is on, and turning it off leaves the camera where it is on a pick.
-        const follow = within(await open()).getByRole("menuitemcheckbox", { name: /^Focus selected/ });
-        assert.equal(follow.getAttribute("aria-checked"), "true");
-        await userEvent.click(
-            page.getByRole("menu", { name: /^Camera/ }).getByRole("menuitemcheckbox", { name: /^Focus selected/ }),
-        );
+        const follow = within(place).getByRole<HTMLInputElement>("checkbox", { name: "Focus selected" });
+        assert.isTrue(follow.checked);
+        await userEvent.click(page.elementLocator(place).getByRole("checkbox", { name: "Focus selected" }));
         await waitFor(() => {
             assert.isFalse(element.layoutBehavior?.camera?.pivotOnSelection);
         });
@@ -467,8 +472,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
         await session.selection.apply({ nodes: [session.data.nodes()[0].id] }, "replace", { cause: "user" });
         await element.waitForStableFrame();
         assert.deepEqual(element.getCameraState().target, before.target);
-        const off = within(await open()).getByRole("menuitemcheckbox", { name: /^Focus selected/ });
-        assert.equal(off.getAttribute("aria-checked"), "false");
+        assert.isFalse(within(place).getByRole<HTMLInputElement>("checkbox", { name: "Focus selected" }).checked);
     });
 
     it("frames a selected edge's two ends with Fit selection, and disables it with nothing selected", async () => {

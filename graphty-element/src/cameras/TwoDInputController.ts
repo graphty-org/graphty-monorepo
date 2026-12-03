@@ -68,7 +68,7 @@ export class InputController implements GestureEndHooks {
         this.held.add(action);
         // As in OrbitInputController: a press owes a whole step (TAP_FRAMES), and the auto-repeats add nothing.
         if (!e.repeat) {
-            owePress(this.owed, action);
+            this.tap(action);
         }
     };
 
@@ -77,6 +77,14 @@ export class InputController implements GestureEndHooks {
         this.held.clear();
         this.owed.clear();
     };
+
+    /**
+     * One step of a camera action, as one press of its key gives: TAP_FRAMES nominal frames of push.
+     * @param action - The action; one the 2D camera has no key for does nothing.
+     */
+    public tap(action: CanvasKeyAction): void {
+        owePress(this.owed, action);
+    }
 
     /**
      * A drag or a touch gesture ended: report it once, if it moved the camera. A mouse drag ends

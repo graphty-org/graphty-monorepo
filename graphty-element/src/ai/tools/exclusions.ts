@@ -99,6 +99,7 @@ const CAMERA_VERBS: Readonly<Record<string, readonly string[]>> = {
         "setCameraZoom",
         "setCameraPan",
         "zoomStep",
+        "cameraStep",
         "setCameraMode",
         // The camera action applies a saved view's camera by name; view.restore brings back the
         // rest it keeps too, a write.

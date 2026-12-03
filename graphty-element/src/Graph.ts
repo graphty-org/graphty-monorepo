@@ -272,6 +272,7 @@ import { type OverviewInputs, OverviewSource, watchOverview } from "./cameras/ov
 import { TwoDCameraController } from "./cameras/TwoDCameraController";
 import { algorithmByKey, algorithmByLegacyKey } from "./catalog/algorithms";
 import { onCameraViewRegistered } from "./catalog/cameraRegistry";
+import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { undetectedFormat } from "./catalog/detect";
 import { layoutIdForEngine } from "./catalog/layouts";
 import { registeredAlgorithmByKey } from "./catalog/registry";
@@ -11170,6 +11171,24 @@ export class Graph implements GraphContext {
         }
 
         return undefined;
+    }
+
+    /**
+     * Move the camera one step of a canvas key's action, as one tap of that key on the focused
+     * canvas does: an on-screen navigation button calls this.
+     *
+     * The actions and their keys are `CANVAS_KEY_DESCRIPTORS` (`@graphty/graphty-element/catalog`).
+     * An action the drawing's camera has no key for (a turn in 2D, a pan in 3D) does nothing. The
+     * camera is view state, so this is not an undoable step.
+     * @param action - The action, such as `"turn-left"` or `"roll-right"`.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * graph.cameraStep("turn-left");
+     * ```
+     */
+    cameraStep(action: CanvasKeyAction): void {
+        this.camera.tap(action);
     }
 
     /**

@@ -49,7 +49,6 @@ import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, cardFields, type Side } from "../style/cards";
-import { panelsInView } from "../time/timeActions";
 import {
     conditionWords,
     keepChange,
@@ -1045,7 +1044,7 @@ export function FilterChip(): React.JSX.Element | null {
                     aria-label={name}
                     leftSection={<GLYPHS.filter size={12} aria-hidden />}
                     onClick={() => {
-                        store.set({ page: "panels", place: "data", ...panelsInView() });
+                        store.set({ page: "panels", place: "data" });
                     }}
                 >
                     {words}

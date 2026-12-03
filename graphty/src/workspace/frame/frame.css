@@ -42,6 +42,12 @@
    layer, an open main menu's blurred shadow reaches over the logo's lower half, and Chromium then
    repaints only the shadow's rectangle, cutting through the logo: the cut part's anti-aliasing came out
    slightly different from render to render, depending on which repaint came last (#5701). */
+/* The header's far end: the button that hides and shows both side panels. */
+.ws-header-end {
+    display: flex;
+    margin-inline-start: auto;
+}
+
 .ws-header-mark {
     flex: none;
     padding: 0 4px;
@@ -113,20 +119,18 @@
     border-inline-end: 1px solid var(--cm-border);
 }
 
+/* The canvas and the inspector are placed in their own columns, so the canvas keeps its column
+   while Hide panels takes the side panels out of the grid (else it would flow into the left
+   panel's empty column). */
 .ws-right {
+    grid-column: 4;
     border-inline-start: 1px solid var(--cm-border);
-}
-
-/* A window too narrow for the panel beside the canvas: the Assistant takes the area right of the
-   rail, as the Data page does. */
-.ws-left[data-fills] {
-    grid-column: 2 / -1;
-    border-inline-end: 0;
 }
 
 .ws-main {
     position: relative;
     display: grid;
+    grid-column: 3;
     /* One column no wider than the main area: a wide table scrolls inside the dock instead of
        widening the frame past the window. */
     grid-template-columns: minmax(0, 1fr);
@@ -220,10 +224,12 @@
     overflow: hidden auto;
 }
 
-/* A phone has no room for both panels: the body scrolls sideways, so the inspector's values can
-   be read. */
+/* A phone has no room for both panels beside the canvas, and they stay open until the reader hides
+   them: the body scrolls sideways, and the canvas (with the timeline's dock under it) keeps a
+   phone's width, so the inspector's values and the drawing can both be reached. */
 @media (max-width: 720px) {
     .ws-body {
+        grid-template-columns: auto var(--ws-left) minmax(320px, 1fr) var(--ws-right);
         overflow-x: auto;
     }
 }

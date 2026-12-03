@@ -112,6 +112,9 @@ function standIn(facts: StandInFacts = {}): {
         },
         status: { directed: true },
         selection: { nodes: [], edges: [] },
+        // The navigation pad reads the view and whether a headset presents it.
+        layout: { dimension: "3d" },
+        capabilities: { xr: { active: null } },
     } as unknown as GraphSession;
     const emit = (event: string, payload: unknown): void => {
         listeners.get(event)?.forEach((listener) => {

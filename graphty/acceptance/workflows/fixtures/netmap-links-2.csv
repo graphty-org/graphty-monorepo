@@ -1,0 +1,7 @@
+from,to,link_type
+Ministry,District office,command
+Donor,NGO,money
+NGO,Farmers union,advice
+Trader,Farmers union,money
+Bank,Trader,money
+Bank,Farmers union,money

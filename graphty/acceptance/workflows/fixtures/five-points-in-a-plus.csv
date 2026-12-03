@@ -1,0 +1,6 @@
+id,name,x,y
+Center,Center,0,0
+North,North,0,40
+East,East,40,0
+South,South,0,-40
+West,West,-40,0

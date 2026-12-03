@@ -1,0 +1,18 @@
+{
+    "kind": "graphty-style",
+    "version": 1,
+    "layers": [
+        {
+            "name": "People as circles",
+            "target": "node",
+            "selector": { "match": "expression", "where": "data.type == 'person'" },
+            "set": { "node.shape": "sphere" }
+        },
+        {
+            "name": "Organizations as boxes",
+            "target": "node",
+            "selector": { "match": "expression", "where": "data.type == 'organization'" },
+            "set": { "node.shape": "box" }
+        }
+    ]
+}

@@ -1,0 +1,165 @@
+/**
+ * W107 Gang and Trafficking Networks from Social Media, Ads and Provider Returns: an analyst links
+ * ads that share a phone number or a handle, merges two ads known to be one person, finds the rings
+ * and the accounts that tie them together. The ad-identifier table is a project fixture
+ * (fixtures/build-table-projects.mjs); every step is a shared step, prepared through graphty-element.
+ * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W107.
+ * Corrections to the plan, from the source: the alias pair names two nodes of the one loaded source,
+ * so it is merged with session.data.mergeNodes; the plan selects by source after the find, which
+ * replaces the find's selection, so the find is checked through session.find and the selection
+ * through the source.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const ADS = ["ad1", "ad2", "ad3", "ad4", "ad5", "ad6"];
+
+export default {
+    id: "W107",
+    name: "Gang and Trafficking Networks from Social Media, Ads and Provider Returns",
+    data: "fixtures/w107-links.graphty.json (w107-links.csv, built by fixtures/build-table-projects.mjs), w107-aliases.csv",
+
+    async prepare(p) {
+        await p.openProject("w107-links.graphty.json");
+        assert.deepEqual(
+            await p.session((s) => [s.data.nodes().length, s.data.edges().length]),
+            [11, 10],
+            "the fixture is 7 ads and 4 identifiers with 10 rows, one repeated",
+        );
+        const repeats = await p.session((s) =>
+            s.data
+                .issues()
+                .filter((issue) => issue.code === "repeated-edge")
+                .map((issue) => issue.count),
+        );
+        assert.deepEqual(repeats, [1], "before the fix, one repeated-edge issue counts the one repeated row");
+        const links = readFileSync(p.u.file("w107-links.csv"), "utf8");
+        await p.session(async (s, links) => {
+            const style = (name) => ({
+                name,
+                groups: "layers",
+                groupName: ({ rank, taken }) => {
+                    let n = rank;
+                    while (taken.includes(`Group ${n}`)) n += 1;
+                    return `Group ${n}`;
+                },
+                groupPalettes: s.catalog
+                    .palettes()
+                    .filter((palette) => palette.kind === "categorical" && palette.colors.length > 2)
+                    .map((palette) => palette.id),
+            });
+            // fix-a-data-issue: the repeated ad1,555-2001 row, Merge rows (fix code "merge")
+            for (const issue of s.data.issues()) if (issue.code === "repeated-edge") await s.data.fix(issue, "merge");
+            const file = new File([links], "w107-links.csv", { type: "text/csv" });
+            const draft = await s.data.prepare({ config: { file }, name: "w107-links.csv" }, { onto: "graph" });
+            await draft.load({
+                join: {
+                    keys: [{ file: "account", graph: "id" }],
+                    shape: "link",
+                    link: { columns: ["identifier"], kind: "shares" },
+                },
+            });
+            // merge-matching-nodes: ad7 is ad1 (w107-aliases.csv)
+            await s.data.mergeNodes(["ad1", "ad7"], { into: "ad1" });
+            for (const [key, name] of [
+                ["components", "Connected components"],
+                ["louvain", "Louvain"],
+                ["eigenvector", "Eigenvector"],
+                ["betweenness", "Betweenness"],
+                ["degree", "Degree"],
+            ])
+                await s.runs.start(key, {}, { style: style(name) });
+            await s.visibility.addCondition({
+                effect: "keep",
+                rule: { kind: "threshold", path: s.results.path("betweenness"), top: 3 },
+                name: "Key accounts",
+            });
+            const hit = s.find("ad3").records.find((r) => r.kind === "node");
+            await s.selection.apply({ nodes: [hit.id] }, "replace", { cause: "user" });
+            const source = s.data.sources().find((x) => x.name === "w107-links.csv" && x.kind !== "join");
+            await s.selection.apply(
+                {
+                    scope: {
+                        define: {
+                            kind: "rule",
+                            where: { kind: "source", sources: [source.key], side: "nodes" },
+                            reading: "clipped",
+                        },
+                    },
+                },
+                "replace",
+                { cause: "user" },
+            );
+        }, links);
+    },
+
+    // every step of this workflow is a shared step: nothing is walked here
+    async walk() {},
+
+    checks: {
+        "Merge rows leaves the repeated ad1,555-2001 row as one edge": async (g) => {
+            const facts = await g.session((s) => ({
+                pair: s.data.edges().filter((e) => [e.source, e.target].map(String).sort().join() === "555-2001,ad1")
+                    .length,
+                repeats: s.data.issues().filter((issue) => issue.code === "repeated-edge").length,
+            }));
+            assert.deepEqual(facts, { pair: 1, repeats: 0 });
+        },
+        "ad7 is merged into ad1, which now holds @girlA": async (g) => {
+            const facts = await g.session((s) => ({
+                ad7: s.data.node("ad7") !== undefined,
+                girl: s.data.edges().some((e) => [e.source, e.target].map(String).sort().join() === "@girlA,ad1"),
+            }));
+            assert.deepEqual(facts, { ad7: false, girl: true });
+        },
+        "Connected components puts ad1 to ad4 together and ad5 with ad6 apart": async (g) => {
+            const c = await g.session(
+                (s, ads) => Object.fromEntries(ads.map((id) => [id, s.results.get("components").node(id)?.group])),
+                ADS,
+            );
+            assert.ok(c.ad1 === c.ad2 && c.ad2 === c.ad3 && c.ad3 === c.ad4, JSON.stringify(c));
+            assert.equal(c.ad5, c.ad6);
+            assert.notEqual(c.ad5, c.ad1);
+        },
+        "among the ads Betweenness ranks ad3 highest": async (g) => {
+            const top = await g.session((s, ads) => {
+                const r = s.results.get("betweenness");
+                return ads.map((id) => [id, r.node(id)?.value ?? -1]).sort((a, b) => b[1] - a[1])[0][0];
+            }, ADS);
+            assert.equal(top, "ad3");
+        },
+        "'Key accounts' shows exactly the three highest-Betweenness nodes": async (g) => {
+            const { shown, top } = await g.session((s) => {
+                const r = s.results.get("betweenness");
+                return {
+                    shown: s.data
+                        .nodes({ scope: "visible" })
+                        .map((n) => String(n.id))
+                        .sort(),
+                    top: s.data
+                        .nodes()
+                        .map((n) => [String(n.id), r.node(n.id)?.value ?? -1])
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 3)
+                        .map(([id]) => id)
+                        .sort(),
+                };
+            });
+            assert.deepEqual(shown, top);
+        },
+        "the find for ad3 names ad3, and the selection is what w107-links.csv supplied": async (g) => {
+            const facts = await g.session((s) => ({
+                found: s
+                    .find("ad3")
+                    .records.filter((r) => r.kind === "node")
+                    .map((r) => String(r.id)),
+                selected: s.selection.nodes.length,
+            }));
+            assert.deepEqual(facts.found, ["ad3"]);
+            assert.ok(facts.selected > 0, "the source's nodes are selected");
+        },
+    },
+
+    pending: [],
+    knownBugs: [],
+};

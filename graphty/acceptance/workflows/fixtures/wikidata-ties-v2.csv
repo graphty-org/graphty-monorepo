@@ -1,0 +1,8 @@
+subject,object,property
+Q101,Q102,student of
+Q103,Q102,student of
+Q104,Q103,student of
+Q105,Q102,influenced by
+Q106,Q101,influenced by
+Q101,Q107,spouse
+Q106,Q103,student of

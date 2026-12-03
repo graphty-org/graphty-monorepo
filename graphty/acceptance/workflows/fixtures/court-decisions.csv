@@ -1,0 +1,41 @@
+id,year,court,level,citations
+C01,2000,Supreme Court,1,61
+C02,2000,Court of Appeal North,2,140
+C03,2001,Court of Appeal South,2,127
+C04,2001,High Court,3,192
+C05,2002,Supreme Court,1,151
+C06,2003,Court of Appeal North,2,177
+C07,2003,Court of Appeal South,2,181
+C08,2004,High Court,3,194
+C09,2004,Supreme Court,1,79
+C10,2005,Court of Appeal North,2,127
+C11,2006,Court of Appeal South,2,75
+C12,2006,High Court,3,85
+C13,2007,Supreme Court,1,160
+C14,2007,Court of Appeal North,2,44
+C15,2008,Court of Appeal South,2,111
+C16,2009,High Court,3,109
+C17,2009,Supreme Court,1,19
+C18,2010,Court of Appeal North,2,40
+C19,2010,Court of Appeal South,2,30
+C20,2011,High Court,3,63
+C21,2012,Supreme Court,1,0
+C22,2012,Court of Appeal North,2,198
+C23,2013,Court of Appeal South,2,29
+C24,2013,High Court,3,26
+C25,2014,Supreme Court,1,81
+C26,2015,Court of Appeal North,2,69
+C27,2015,Court of Appeal South,2,19
+C28,2016,High Court,3,125
+C29,2016,Supreme Court,1,183
+C30,2017,Court of Appeal North,2,79
+C31,2018,Court of Appeal South,2,167
+C32,2018,High Court,3,86
+C33,2019,Supreme Court,1,194
+C34,2019,Court of Appeal North,2,92
+C35,2020,Court of Appeal South,2,146
+C36,2021,High Court,3,185
+C37,2021,Supreme Court,1,133
+C38,2022,Court of Appeal North,2,16
+C39,2022,Court of Appeal South,2,192
+C40,2023,High Court,3,186

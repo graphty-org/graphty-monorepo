@@ -1,0 +1,563 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": "Funding", "grant_amount": 0, "_source.loads": ["s1", "s2"] },
+                    { "id": "Staff", "grant_amount": 120000, "_source.loads": ["s1", "s2"] },
+                    { "id": "Service quality", "grant_amount": 45000, "_source.loads": ["s1", "s2"] },
+                    { "id": "Demand", "grant_amount": 0, "_source.loads": ["s1", "s2"] },
+                    { "id": "Waiting time", "grant_amount": 30000, "_source.loads": ["s1", "s2"] },
+                    { "id": "Reputation", "grant_amount": 15000, "_source.loads": ["s1", "s2"] },
+                    { "id": "Staff burnout", "grant_amount": 60000, "_source.loads": ["s1", "s2"] }
+                ],
+                "links": [
+                    { "sign": "+", "source": "Funding", "target": "Staff", "_source.loads": ["s1"] },
+                    { "sign": "+", "source": "Staff", "target": "Service quality", "_source.loads": ["s1"] },
+                    { "sign": "+", "source": "Service quality", "target": "Demand", "_source.loads": ["s1"] },
+                    { "sign": "+", "source": "Demand", "target": "Waiting time", "_source.loads": ["s1"] },
+                    { "sign": "-", "source": "Waiting time", "target": "Service quality", "_source.loads": ["s1"] },
+                    { "sign": "+", "source": "Service quality", "target": "Reputation", "_source.loads": ["s1"] },
+                    { "sign": "+", "source": "Reputation", "target": "Funding", "_source.loads": ["s1"] },
+                    { "sign": "+", "source": "Demand", "target": "Staff burnout", "_source.loads": ["s1"] },
+                    { "sign": "-", "source": "Staff burnout", "target": "Staff", "_source.loads": ["s1"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "cld-links.csv", "size": 226, "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "cld-links.csv",
+                    "size": 226,
+                    "fileName": "cld-links.csv",
+                    "config": {},
+                    "key": "s1",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "rows": {
+                                    "rowsAre": "edges",
+                                    "source": { "column": "from" },
+                                    "target": { "column": "to" },
+                                    "weight": null,
+                                    "time": null,
+                                    "edgeId": null
+                                }
+                            }
+                        }
+                    },
+                    "mapping": {
+                        "tables": {
+                            "rows": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["cld-links.csv"],
+                    "tableRows": ["edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 7, "edges": 9 },
+                    "loadedAt": "2026-12-02T04:36:40.187Z",
+                    "counts": { "nodes": 7, "edges": 9 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "cld-grants.csv",
+                    "size": 130,
+                    "fileName": "cld-grants.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "join",
+                    "joinedOnto": "s1",
+                    "join": {
+                        "source": "s2",
+                        "onto": "s1",
+                        "shape": "node-values",
+                        "choices": {
+                            "keys": [{ "file": "factor", "graph": "id" }],
+                            "columns": ["grant_amount"],
+                            "shape": "node-values"
+                        },
+                        "rows": 7,
+                        "matched": 7,
+                        "columns": ["grant_amount"],
+                        "table": {
+                            "name": "cld-grants.csv",
+                            "columns": ["factor", "grant_amount"],
+                            "rows": [
+                                { "factor": "Funding", "grant_amount": 0 },
+                                { "factor": "Staff", "grant_amount": 120000 },
+                                { "factor": "Service quality", "grant_amount": 45000 },
+                                { "factor": "Demand", "grant_amount": 0 },
+                                { "factor": "Waiting time", "grant_amount": 30000 },
+                                { "factor": "Reputation", "grant_amount": 15000 },
+                                { "factor": "Staff burnout", "grant_amount": 60000 }
+                            ]
+                        },
+                        "before": {
+                            "Funding": { "grant_amount": null },
+                            "Staff": { "grant_amount": null },
+                            "Service quality": { "grant_amount": null },
+                            "Demand": { "grant_amount": null },
+                            "Waiting time": { "grant_amount": null },
+                            "Reputation": { "grant_amount": null },
+                            "Staff burnout": { "grant_amount": null }
+                        }
+                    },
+                    "tables": ["cld-grants.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 0, "edges": 0 },
+                    "loadedAt": "2026-12-02T04:36:40.682Z",
+                    "counts": { "nodes": 7, "edges": 0 }
+                }
+            ],
+            "provenance": {
+                "s1": {
+                    "nodes": [
+                        "Funding",
+                        "Staff",
+                        "Service quality",
+                        "Demand",
+                        "Waiting time",
+                        "Reputation",
+                        "Staff burnout"
+                    ],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                },
+                "s2": {
+                    "nodes": [
+                        "Funding",
+                        "Staff",
+                        "Service quality",
+                        "Demand",
+                        "Waiting time",
+                        "Reputation",
+                        "Staff burnout"
+                    ],
+                    "edges": []
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "9d320dcfbd971c04bd4faca442b2e25e",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": null,
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.29331886768341064, "y": 65.67083144187927, "z": -1.8885794281959534 },
+                        "target": { "x": -0.29331886768341064, "y": 0.6844106912612915, "z": -1.8885794281959534 },
+                        "cameraDistance": 64.98642075061798,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.29331886768341064, "y": -64.30201005935669, "z": -1.8885794281959534 },
+                        "target": { "x": -0.29331886768341064, "y": 0.6844106912612915, "z": -1.8885794281959534 },
+                        "cameraDistance": 64.98642075061798,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.29331886768341064, "y": 0.6844106912612915, "z": 63.09784132242203 },
+                        "target": { "x": -0.29331886768341064, "y": 0.6844106912612915, "z": -1.8885794281959534 },
+                        "cameraDistance": 64.98642075061798,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 64.69310188293457, "y": 0.6844106912612915, "z": -1.8885794281959534 },
+                        "target": { "x": -0.29331886768341064, "y": 0.6844106912612915, "z": -1.8885794281959534 },
+                        "cameraDistance": 64.98642075061798,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 64.98642075061798,
+                        "target": { "x": -0.29331886768341064, "y": 0.6844106912612915, "z": -1.8885794281959534 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                },
+                {
+                    "name": "Reputation loop",
+                    "camera": {
+                        "position": { "x": 0.007089322432875633, "y": 1.4692399501800537, "z": -57.215335845947266 },
+                        "target": { "x": 0.007089322204424595, "y": 1.4692399718318063, "z": -2.3013298154421378 },
+                        "pivotRotation": { "x": 0, "y": 0, "z": 0 },
+                        "cameraDistance": 54.914007105167784,
+                        "fov": 0.8,
+                        "mode": "3d"
+                    }
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["Funding", "Staff", "Service quality", "Demand", "Waiting time", "Reputation", "Staff burnout"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAAAAANEAAAADArw/WPAAAAAAAADTAAAAA4Gaksj8AAADgHcIiwAAAAMDDi/C8AAAA4KfRFcA="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAAAAAAAAAAAAAAAA0QAAAAMCvD+Y8AAAAQNqhE8AAAACAlfEAwAAAAAAAADTAAAAAoM/DFcA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4NcDE8AAAADgGQTIPwAAAAAAAAAAAAAAoOC/EsA="
+            },
+            "pins": ["Funding", "Staff", "Service quality", "Reputation"]
+        },
+        {
+            "kind": "graphty-results",
+            "version": 1,
+            "fingerprint": "f382cad1f8a04f29",
+            "runs": [
+                {
+                    "id": "all_paths",
+                    "derived": true,
+                    "algorithm": "all-paths",
+                    "params": { "source": "Staff", "target": "Demand", "direction": "out" },
+                    "live": { "visible": { "filter": null, "conditions": [], "window": null } }
+                },
+                {
+                    "id": "degree",
+                    "derived": true,
+                    "algorithm": "degree",
+                    "live": { "visible": { "filter": null, "conditions": [], "window": null } }
+                }
+            ]
+        },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "edge.color": "darkgrey", "edge.width": 8, "edge.animationSpeed": 0 },
+                    "encode": { "edge.style": { "overflow": "other", "by": "data.sign", "scale": "ordinal" } },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.shape": "icosphere" },
+                    "encode": { "node.size": { "range": [1, 3], "by": "data.grant_amount", "scale": "linear" } },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Every route",
+                    "target": "node",
+                    "kind": "encoding",
+                    "selector": { "match": "expression", "where": "results.all_paths.in == `true`" },
+                    "source": {
+                        "by": "run",
+                        "runId": "all_paths",
+                        "algorithm": "all-paths",
+                        "params": {
+                            "direction": "out",
+                            "maxLength": null,
+                            "maxPaths": 1000,
+                            "source": "Staff",
+                            "target": "Demand"
+                        }
+                    },
+                    "enabled": true,
+                    "set": { "node.color": "#D55E00" },
+                    "row": "every-route_1"
+                },
+                {
+                    "name": "Every route",
+                    "target": "edge",
+                    "kind": "encoding",
+                    "selector": { "match": "expression", "where": "results.all_paths.in == `true`" },
+                    "source": {
+                        "by": "run",
+                        "runId": "all_paths",
+                        "algorithm": "all-paths",
+                        "params": {
+                            "direction": "out",
+                            "maxLength": null,
+                            "maxPaths": 1000,
+                            "source": "Staff",
+                            "target": "Demand"
+                        }
+                    },
+                    "enabled": true,
+                    "set": { "edge.color": "#D55E00", "edge.width": 24 },
+                    "row": "every-route_1"
+                },
+                {
+                    "name": "Degree",
+                    "target": "node",
+                    "kind": "encoding",
+                    "selector": { "match": "has", "path": "results.degree.value" },
+                    "source": {
+                        "by": "run",
+                        "runId": "degree",
+                        "algorithm": "degree",
+                        "params": { "direction": "total" }
+                    },
+                    "enabled": true,
+                    "encode": { "node.color": { "by": "results.degree.value", "scale": "linear", "palette": "ylorbr" } }
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": [
+                "everything_1",
+                "everything_2",
+                "every-route_1",
+                "every-route_2",
+                "degree_1",
+                "pinned_1",
+                "selected_1",
+                "selected_2",
+                "hovered_1"
+            ],
+            "palettes": [
+                {
+                    "id": "ylorbr",
+                    "plainName": "Orange to Brown",
+                    "kind": "sequential",
+                    "colors": ["#ef7818", "#d85a09", "#b84203", "#8e3104", "#662506"],
+                    "capacity": null,
+                    "colorblindSafe": ["deuteranopia", "protanopia", "tritanopia"]
+                }
+            ],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2 },
+                { "layer": 4 },
+                { "layer": 5, "pin": "top" },
+                { "layer": 7, "pin": "top" },
+                { "layer": 8, "pin": "top" }
+            ]
+        },
+        {
+            "kind": "graphty-notes",
+            "version": 1,
+            "notes": [
+                {
+                    "id": "note_01M8TGMPDCAZZ5KQ61HJV9GRYB",
+                    "time": "2026-12-02T04:36:40.492Z",
+                    "targets": [{ "node": "Funding" }],
+                    "text": "Money available to hire",
+                    "tags": ["definition", "leverage:resources"]
+                }
+            ]
+        },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": ["Staff", "Demand"], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s1",
+                    "kind": "file",
+                    "name": "cld-links.csv",
+                    "loadedAt": "2026-12-02T04:36:40.187Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "cld-links.csv",
+                        "size": 226,
+                        "sha256": "20bd103ced9912b28e3c11725646d303ff75f3fdc71295c209c4755b5756c670",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": {
+                        "tables": {
+                            "rows": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["cld-links.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 7, "edges": 9 }
+                },
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "cld-grants.csv",
+                    "loadedAt": "2026-12-02T04:36:40.682Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": { "name": "cld-grants.csv", "size": 130 },
+                    "tables": ["cld-grants.csv"],
+                    "tableRows": ["nodes"],
+                    "joinedOnto": "s1",
+                    "join": {
+                        "shape": "node-values",
+                        "choices": {
+                            "keys": [{ "file": "factor", "graph": "id" }],
+                            "columns": ["grant_amount"],
+                            "shape": "node-values"
+                        },
+                        "rows": 7,
+                        "matched": 7,
+                        "columns": ["grant_amount"],
+                        "table": {
+                            "name": "cld-grants.csv",
+                            "columns": ["factor", "grant_amount"],
+                            "rows": [
+                                { "factor": "Funding", "grant_amount": 0 },
+                                { "factor": "Staff", "grant_amount": 120000 },
+                                { "factor": "Service quality", "grant_amount": 45000 },
+                                { "factor": "Demand", "grant_amount": 0 },
+                                { "factor": "Waiting time", "grant_amount": 30000 },
+                                { "factor": "Reputation", "grant_amount": 15000 },
+                                { "factor": "Staff burnout", "grant_amount": 60000 }
+                            ]
+                        },
+                        "before": {
+                            "Funding": { "grant_amount": null },
+                            "Staff": { "grant_amount": null },
+                            "Service quality": { "grant_amount": null },
+                            "Demand": { "grant_amount": null },
+                            "Waiting time": { "grant_amount": null },
+                            "Reputation": { "grant_amount": null },
+                            "Staff burnout": { "grant_amount": null }
+                        }
+                    },
+                    "added": { "nodes": 0, "edges": 0 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

@@ -1,0 +1,9 @@
+source,target,relation,status,source_doc,captured
+m1,v1,contract,verified,doc-101,2026-03-02
+m1,a1,employs,verified,doc-102,2026-03-02
+a1,v1,payment,verified,doc-103,2026-03-05
+m2,v2,contract,verified,doc-104,2026-03-06
+m2,a2,employs,verified,doc-105,2026-03-06
+a2,v2,payment,unconfirmed,tip-7,2026-03-09
+v1,v2,shared-address,unconfirmed,tip-8,2026-03-10
+m1,m2,meeting,unconfirmed,tip-9,2026-03-11

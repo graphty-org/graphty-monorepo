@@ -1,0 +1,157 @@
+/**
+ * W329 Structured Neighborhood Navigation (TheBrain Plex): a note vault standing in for a TheBrain
+ * export, navigated one neighborhood at a time. Prepared: the Reading list found and selected, the
+ * canvas filtered to its one-hop and Rings around it. The walk moves on to Paper A:
+ * clicks it, opens its neighborhood (G), filters to its neighbors, sets the layout transition to
+ * Glide and applies Rings around Paper A. The checks watch the nodes glide (seen between the old and
+ * new arrangement), then read the new rings. Importing a TheBrain export, authoring links and
+ * navigation history are missing in the app.
+ *
+ * Moving on keeps the Reading list's neighborhood card on (the app looks up a card only for the same
+ * center, graphty/src/workspace/inspector/NodeValues.tsx), so the shown set is the two cards'
+ * intersection: n06, n07 and n08.
+ *
+ * Data: fixtures/notes-nodes.csv (21 rows) and fixtures/notes-links.csv (24 typed links), directed.
+ * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-11.json, W329.
+ */
+import assert from "node:assert/strict";
+
+import { loadTables } from "../prepare-data.mjs";
+import { canvasTool, centerNode, clickCanvasCenter, filterToNeighbors } from "../steps.mjs";
+
+// every node's position, read at the end of the prepare
+const before = { at: null };
+
+/**
+ * Every node's position now, by id, without waiting for a move to end.
+ * @param g the readers
+ * @returns id to [x, y, z]
+ */
+const positions = (g) =>
+    g.session((s) => Object.fromEntries(s.data.nodes().map((n) => [n.id, Object.values(s.positions.get(n.id))])));
+
+/**
+ * Whether the shown nodes sit as Rings around n07 draws them: n07 in the middle, n06 and n08 on one ring.
+ * @param at id to [x, y, z]
+ * @returns true when they do
+ */
+function ringsAroundN07(at) {
+    const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const r = ["n06", "n08"].map((id) => d(at[id], at.n07));
+    return r[0] > 0 && Math.abs(r[0] - r[1]) <= 0.01 * r[0];
+}
+
+/**
+ * Whether every node is where the prepare left it.
+ * @param at id to [x, y, z]
+ * @returns true when nothing has moved
+ */
+function unmoved(at) {
+    return Object.keys(before.at).every((id) =>
+        before.at[id].every((v, i) => Math.abs(v - at[id][i]) <= 1e-6 * Math.max(1, Math.abs(v))),
+    );
+}
+
+/**
+ * The canvas toolbar's Layout, Layout settings, Transition: Glide over three seconds, then a layout
+ * chosen from the list (which stays open) and its Apply.
+ * @param u the user's hands
+ * @param layout the layout, as the list names it
+ */
+async function glideTo(u, layout) {
+    await u.click(canvasTool(u, "Layout"));
+    const popover = u.page.getByRole("dialog", { name: "Layout" });
+    await u.click(popover.getByRole("button", { name: "Layout settings", exact: true }));
+    const settings = u.page.getByRole("dialog", { name: "Layout settings" });
+    await u.click(settings.getByRole("combobox", { name: "Transition", exact: true }));
+    await u.page.getByRole("option", { name: "Glide", exact: true }).click();
+    await u.click(settings.getByRole("textbox", { name: /^Seconds/ }));
+    await u.key("ControlOrMeta+a");
+    await u.type("3");
+    await u.key("Tab");
+    await u.click(popover.getByRole("option", { name: new RegExp(String.raw`^${layout}\b`) }).first());
+    await u.click(popover.getByRole("button", { name: "Apply", exact: true }));
+}
+
+export default {
+    id: "W329",
+    name: "Structured Neighborhood Navigation (TheBrain Plex)",
+    data: "fixtures/notes-nodes.csv (21 rows) and fixtures/notes-links.csv (24 typed links), directed",
+
+    async prepare(p) {
+        await loadTables(p, {
+            nodes: "notes-nodes.csv",
+            edges: "notes-links.csv",
+            roles: {
+                nodes: { key: "id", label: "title" },
+                edges: { source: "source", target: "target", kind: "kind" },
+            },
+            directed: true,
+        });
+        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [21, 24]);
+        await p.session(async (s) => {
+            const hit = s.find("Reading list").records.find((r) => r.kind === "node");
+            await s.selection.apply({ nodes: [hit.id] }, "replace", { cause: "user" });
+            await s.visibility.addCondition({
+                effect: "keep",
+                name: "Neighbors of Reading list",
+                rule: { kind: "neighborhood", seeds: ["n06"], depth: 1 },
+            });
+            await s.layout.set("radial", { options: { seed: 1, root: "n06" } });
+            await s.layout.settle();
+        });
+        before.at = await p.session((s) =>
+            Object.fromEntries(s.data.nodes().map((n) => [n.id, Object.values(s.positions.get(n.id))])),
+        );
+    },
+
+    async walk(u) {
+        await u.step("7. Move to the next neighborhood with an animated layout change", async () => {
+            // Find puts Paper A notes in the middle of the drawing, then the click
+            await centerNode(u, "Paper A notes");
+            await clickCanvasCenter(u);
+            await u.page.getByRole("heading", { name: "Paper A notes", level: 2 }).waitFor();
+            // Neighborhood (G) on the selected node; no Escape first, which would clear the selection
+            await u.key("g");
+            await u.page.getByRole("group", { name: /^Paper A notes and \d+ connections?/ }).waitFor();
+            await filterToNeighbors(u);
+            await glideTo(u, "Rings around a node");
+        });
+    },
+
+    checks: {
+        "the nodes are seen between the old and the new arrangement": async (g) => {
+            const at = await positions(g);
+            assert.ok(!unmoved(at) && !ringsAroundN07(at), "the nodes are mid-move");
+        },
+        "the layout is Rings around n07, with n06 and n08 on its first ring": async (g) => {
+            const now = await g.session(async (s) => {
+                await s.layout.settle();
+                return { id: s.layout.id, root: s.layout.options?.root };
+            });
+            assert.deepEqual(now, { id: "radial", root: "n07" });
+            assert.ok(ringsAroundN07(await positions(g)));
+        },
+        "both neighborhood cards are on and the shown set is n06, n07 and n08": async (g) => {
+            const facts = await g.session((s) => ({
+                cards: s.visibility.conditions.filter((c) => c.on !== false).length,
+                shown: [...s.visibility.nodes].map(String).sort(),
+            }));
+            assert.deepEqual(facts, { cards: 2, shown: ["n06", "n07", "n08"] });
+        },
+    },
+
+    pending: [
+        {
+            step: 1,
+            action: "Import a TheBrain export",
+            reason: "note-format-import (missing): no TheBrain importer",
+        },
+        {
+            step: 9,
+            action: "Add thoughts and typed links by hand; navigation history back",
+            reason: "analysis-history (partial): no node or edge authoring in the app; no navigation history",
+        },
+    ],
+    knownBugs: [],
+};

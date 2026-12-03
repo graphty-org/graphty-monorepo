@@ -1,0 +1,13 @@
+from,to,relation
+ana,ben,reply
+ana,ben,reply
+ana,cara,mention
+ben,cara,retweet
+cara,ana,reply
+dan,eve,mention
+eve,fay,reply
+fay,dan,retweet
+dan,dan,mention
+gus,ana,retweet
+gus,dan,retweet
+hal,hal,mention

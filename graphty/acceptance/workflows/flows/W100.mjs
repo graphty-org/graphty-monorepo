@@ -1,0 +1,118 @@
+/**
+ * W100 Cell-Site, Timing-Advance and Radio-Survey Analysis: an analyst puts phones' cell events on
+ * a map and keeps the phones seen at every scene's tower. The events and the towers' coordinates
+ * are a project fixture (fixtures/build-table-projects.mjs); the rest is prepared through
+ * graphty-element. Unit and time zone normalization and sector wedges are pending.
+ * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W100.
+ * Corrections to the plan, from the source: 'One phone' stays off (the plan's note) and its check
+ * reads what its rule holds through session.scope.resolve rather than switching it on.
+ * The map layout takes no seed (graphty-element/src/layout/LocationMapLayoutEngine.ts), so it gets
+ * the app's other starting values, mapScale 6 and flatNodeScale 2 (graphty/src/workspace/layout/methods.ts).
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const PHONE_RULE = { kind: "edges", where: "data.source == '+1555A'" };
+
+export default {
+    id: "W100",
+    name: "Cell-Site, Timing-Advance and Radio-Survey Analysis",
+    data: "fixtures/w100-locations.graphty.json (w100-events.csv and w100-cells.csv, built by fixtures/build-table-projects.mjs)",
+
+    async prepare(p) {
+        await p.openProject("w100-locations.graphty.json");
+        assert.deepEqual(
+            await p.session((s) => [s.data.nodes().length, s.data.edges().length]),
+            [7, 6],
+            "the fixture is 4 phones and 3 towers with 6 events",
+        );
+        await p.session(
+            async (s, { events, phoneRule }) => {
+                await s.layout.set("location-map", { options: { mapScale: 6, flatNodeScale: 2 } });
+                await s.layout.settle();
+                // project-shared-value-edges: phones seen at both scene towers (Minimum shared 2)
+                const file = new File([events], "w100-events.csv", { type: "text/csv" });
+                const draft = await s.data.prepare({ config: { file }, name: "w100-events.csv" }, { onto: "graph" });
+                await draft.load({
+                    join: {
+                        keys: [{ file: "phone", graph: "id" }],
+                        shape: "link",
+                        link: { columns: ["cell"], minShared: 2, kind: "same-towers" },
+                    },
+                });
+                await s.visibility.addCondition({
+                    effect: "keep",
+                    rule: {
+                        kind: "all",
+                        of: [
+                            { kind: "hops", of: { nodes: ["T1"] }, max: 1 },
+                            { kind: "hops", of: { nodes: ["T2"] }, max: 1 },
+                        ],
+                    },
+                    name: "At every scene",
+                });
+                await s.time.setField({ edges: { start: "data.time" } }, { asDates: true });
+                await s.time.window({ from: "2026-07-01", to: "2026-07-03" });
+                await s.selection.apply({ nodes: ["T1"] }, "replace", { cause: "user" });
+                const { id } = await s.visibility.addCondition({ effect: "keep", rule: phoneRule, name: "One phone" });
+                await s.visibility.updateCondition(id, { on: false });
+                s.notes.add({ text: "Draft plot: not verified", targets: [{ node: "T3" }] });
+            },
+            { events: readFileSync(p.u.file("w100-events.csv"), "utf8"), phoneRule: PHONE_RULE },
+        );
+    },
+
+    // every runnable step is a shared step: nothing is walked here
+    async walk() {},
+
+    checks: {
+        "'At every scene' shows +1555A and +1555B, not +1555C or +1555D": async (g) => {
+            const phones = await g.session((s) =>
+                s.data
+                    .nodes({ scope: "visible" })
+                    .map((n) => String(n.id))
+                    .filter((id) => id.startsWith("+"))
+                    .sort(),
+            );
+            assert.deepEqual(phones, ["+1555A", "+1555B"]);
+        },
+        "the towers sit apart on the map, the farther north the higher on the screen": async (g) => {
+            const lat = await g.session((s) => ["T1", "T2", "T3"].map((id) => [id, Number(s.data.node(id)?.lat)]));
+            const screen = await g.element(
+                (e, ids) => Object.fromEntries(ids.map((id) => [id, e.nodeScreenPosition(id)])),
+                ["T1", "T2", "T3"],
+            );
+            const north = lat.toSorted((a, b) => b[1] - a[1]).map(([id]) => id);
+            const y = north.map((id) => screen[id]?.y);
+            assert.ok(y[0] < y[1] && y[1] < y[2], `north first: ${JSON.stringify({ lat, screen })}`);
+        },
+        "'One phone' holds only +1555A's two events": async (g) => {
+            const held = await g.session(async (s, where) => {
+                const r = await s.scope.resolve({ define: { kind: "rule", where, reading: "clipped" } });
+                return [...r.edges]
+                    .map((id) => s.data.edge(id))
+                    .map((e) => `${e.source}->${e.target}`)
+                    .sort();
+            }, PHONE_RULE);
+            assert.deepEqual(held, ["+1555A->T1", "+1555A->T2"]);
+        },
+        "the not-verified note is on T3": async (g) => {
+            const note = await g.session((s) => s.notes.list().find((n) => n.text === "Draft plot: not verified"));
+            assert.deepEqual(note?.targets, [{ node: "T3" }]);
+        },
+    },
+
+    pending: [
+        {
+            step: 3,
+            action: "Normalize units and time zones",
+            reason: "missing capability identifier-normalization: no app or package feature: distance unit and time zone normalization",
+        },
+        {
+            step: 5,
+            action: "Draw sector wedges and timing-advance arcs",
+            reason: "missing capability geospatial-location-events: no app or package feature: sector wedges and timing-advance arcs",
+        },
+    ],
+    knownBugs: [],
+};

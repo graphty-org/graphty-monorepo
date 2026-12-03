@@ -1,0 +1,16 @@
+user,identifier,kind
+u1,dev-1,device
+u2,dev-1,device
+u3,dev-1,device
+u3,card-9,card
+u4,card-9,card
+u5,ip-shared,ip
+u6,ip-shared,ip
+u7,ip-shared,ip
+u8,ip-shared,ip
+u9,ip-shared,ip
+u10,ip-shared,ip
+u11,addr-2,address
+u12,addr-2,address
+u1,dup-row,device
+u1,dup-row,device

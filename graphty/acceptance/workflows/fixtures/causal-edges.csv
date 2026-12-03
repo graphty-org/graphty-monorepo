@@ -1,0 +1,15 @@
+source,target,relation,sign,p
+EGFR,SRC,phosphorylates,1,0.0
+EGFR,RAF1,upregulates-expression,1,0.25
+SRC,AKT1,phosphorylates,1,0.01
+RAF1,MAPK1,upregulates-expression,1,0.01
+RAF1,MAPK3,phosphorylates,1,0.02
+AKT1,MTOR,upregulates-expression,1,0.02
+MTOR,RPS6KB1,phosphorylates,1,0.03
+AKT1,GSK3B,dephosphorylates,-1,0.03
+PTEN,AKT1,downregulates-expression,-1,0.03
+MAPK1,RPS6KB1,upregulates-expression,1,0.04
+MAPK3,GSK3B,downregulates-expression,-1,0.7
+EGFR,AKT1,upregulates-expression,1,0.04
+SRC,MAPK1,phosphorylates,1,0.8
+PTEN,MTOR,dephosphorylates,-1,0.85

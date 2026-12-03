@@ -1,0 +1,111 @@
+/**
+ * W415 Team Cyber Analysis on HoloLens 2 (Virtual Data Explorer): a small network session log laid
+ * out by logical position. Prepared: edges as wide as their session count and as opaque as their
+ * bytes, node shape by host type, the five hosts sending the most bytes selected, a card keeping two
+ * hops around X1, the shortest route from X1 to the compromised S3 and a note on S3. Every runnable
+ * step is a shared step, so the walk is empty. The immersive session is pending (no WebXR device in
+ * headless Chromium) and a shared multi-user space is missing in the app.
+ *
+ * Data: fixtures/hosts.gexf (made by fixtures/make-research-network-files.mjs).
+ * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-14.json, W415.
+ */
+import assert from "node:assert/strict";
+
+import { bindStyle, latestPath, look, rises } from "../prepare-data.mjs";
+
+export default {
+    id: "W415",
+    name: "Team Cyber Analysis on HoloLens 2 (Virtual Data Explorer)",
+    data: "fixtures/hosts.gexf (9 hosts at logical positions, 9 directed session edges)",
+
+    async prepare(p) {
+        await p.openFile("hosts.gexf");
+        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [9, 9]);
+        await bindStyle(p, "edge.width", "sessions");
+        await bindStyle(p, "edge.opacity", "bytes");
+        await bindStyle(p, "node.shape", "type");
+        await p.session(async (s) => {
+            // find-a-node: a top-5 cut on a data column is a threshold rule scope
+            await s.selection.apply(
+                { scope: { match: "rule", where: { kind: "threshold", path: "data.out_bytes", top: 5 } } },
+                "replace",
+                { cause: "user" },
+            );
+            await s.visibility.addCondition({
+                effect: "keep",
+                rule: { kind: "neighborhood", seeds: ["X1"], depth: 2 },
+            });
+            // A run reads the shown graph unless told otherwise, and the two-hop card above hides S3,
+            // so the route is found on the whole graph (the plan's call, plus the scope)
+            await s.runs.start(
+                "shortest-path",
+                { source: "X1", target: "S3" },
+                { scope: "graph", style: { name: "Shortest path" } },
+            );
+            await s.notes.add({ text: "Lateral movement X1 to S3 through W2 and S2", targets: [{ node: "S3" }] });
+        });
+    },
+
+    async walk() {
+        // every runnable step of this workflow is a shared step, prepared above
+    },
+
+    checks: {
+        "the five hosts sending the most bytes are selected": async (g) =>
+            assert.deepEqual(await g.session((s) => [...s.selection.nodes].map(String).sort()), [
+                "S2",
+                "W1",
+                "W2",
+                "X1",
+                "X2",
+            ]),
+        "the route X1, W2, S2, S3 has its layer": async (g) => {
+            assert.deepEqual((await latestPath(g)).nodes, ["X1", "W2", "S2", "S3"]);
+            assert.ok(await g.session((s) => s.styles.list().some((l) => l.name === "Shortest path")));
+        },
+        "the two-hop card from X1 keeps X1, W1, W2, S1 and S2": async (g) =>
+            assert.deepEqual(await g.session((s) => [...s.visibility.nodes].map(String).sort()), [
+                "S1",
+                "S2",
+                "W1",
+                "W2",
+                "X1",
+            ]),
+        "edges are never thinner for more sessions": async (g) => {
+            const edges = await g.session((s) => s.data.edges());
+            rises(edges, await look(g, "edge", "edge.width"), (e) => e.sessions, "edge width by sessions");
+        },
+        "node shape is one per host type, three in all": async (g) => {
+            const nodes = await g.session((s) => s.data.nodes());
+            const shapes = await look(g, "node", "node.shape");
+            const by = {};
+            for (const n of nodes) {
+                by[n.type] ??= new Set();
+                by[n.type].add(shapes[n.id]);
+            }
+            assert.deepEqual(Object.keys(by).sort(), ["external", "server", "workstation"]);
+            for (const set of Object.values(by)) assert.equal(set.size, 1, JSON.stringify(shapes));
+            assert.equal(new Set(Object.values(by).map((set) => [...set][0])).size, 3);
+        },
+        "the note on S3 is there": async (g) => {
+            const notes = await g.session((s) =>
+                s.notes.list().map((n) => ({ text: n.text, on: n.targets.some((t) => t.node === "S3") })),
+            );
+            assert.deepEqual(notes, [{ text: "Lateral movement X1 to S3 through W2 and S2", on: true }]);
+        },
+    },
+
+    pending: [
+        {
+            step: 1,
+            action: "Enter the immersive session",
+            reason: "enter-vr-or-ar (pending: no WebXR in the test browser): WebXR has no device in headless Chromium; the command is disabled there ('Not available').",
+        },
+        {
+            step: 2,
+            action: "Share the space with a partner",
+            reason: "missing (multi-user-session): No shared session",
+        },
+    ],
+    knownBugs: [],
+};

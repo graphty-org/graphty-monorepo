@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="name" for="node" attr.name="name" attr.type="string"/>
+  <key id="sent" for="edge" attr.name="sent" attr.type="string"/>
+  <key id="channel" for="edge" attr.name="channel" attr.type="string"/>
+  <graph id="messages" edgedefault="directed">
+    <node id="Ana"><data key="name">Ana</data></node>
+    <node id="Ben"><data key="name">Ben</data></node>
+    <node id="Cal"><data key="name">Cal</data></node>
+    <node id="Dee"><data key="name">Dee</data></node>
+    <node id="Eve"><data key="name">Eve</data></node>
+    <node id="Fay"><data key="name">Fay</data></node>
+    <node id="Gus"><data key="name">Gus</data></node>
+    <node id="Hal"><data key="name">Hal</data></node>
+    <node id="Ivy"><data key="name">Ivy</data></node>
+    <node id="Joe"><data key="name">Joe</data></node>
+    <edge id="m1" source="Ana" target="Ben"><data key="sent">2024-01-15</data><data key="channel">email</data></edge>
+    <edge id="m2" source="Ana" target="Cal"><data key="sent">2024-02-15</data><data key="channel">letter</data></edge>
+    <edge id="m3" source="Dee" target="Ana"><data key="sent">2024-03-15</data><data key="channel">email</data></edge>
+    <edge id="m4" source="Eve" target="Ana"><data key="sent">2024-04-15</data><data key="channel">letter</data></edge>
+    <edge id="m5" source="Ben" target="Fay"><data key="sent">2024-05-15</data><data key="channel">email</data></edge>
+    <edge id="m6" source="Gus" target="Dee"><data key="sent">2024-06-15</data><data key="channel">email</data></edge>
+    <edge id="m7" source="Hal" target="Ivy"><data key="sent">2024-07-15</data><data key="channel">letter</data></edge>
+    <edge id="m8" source="Cal" target="Ben"><data key="sent">2024-08-15</data><data key="channel">email</data></edge>
+    <edge id="m9" source="Ivy" target="Ivy"><data key="sent">2024-09-15</data><data key="channel">note</data></edge>
+  </graph>
+</graphml>

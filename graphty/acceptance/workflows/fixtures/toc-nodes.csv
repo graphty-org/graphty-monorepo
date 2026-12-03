@@ -1,0 +1,11 @@
+id,kind,level
+Training,intervention,0
+Mentoring,intervention,0
+Housing aid,intervention,0
+Skills,outcome,1
+Confidence,outcome,2
+Job offers,outcome,3
+Employment,outcome,4
+Income,outcome,5
+Wellbeing,goal,6
+Networking,outcome,2

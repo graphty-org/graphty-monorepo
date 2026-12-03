@@ -1,0 +1,161 @@
+/**
+ * W58 Code-first Classification and Community Maps at Scale: a citation network of 10,000 papers
+ * and 30,000 citations opened from a plain edge list, partitioned by Leiden at two resolutions,
+ * measured by Degree, cut to the 300 most cited by a Top N card, measured by Betweenness on those
+ * 300, laid out and colored by the first Leiden partition. The loading card is observed while the
+ * base open reads the file (a walk cannot make the base open, so the prepare watches for the card as
+ * the file is read and the checks read what it showed); the walk shows the legend. The embeddable
+ * map is pending.
+ *
+ * Fixture: fixtures/citations-10k.csv (source, target, year): 10,000 papers p00000-p09999 and 30,000
+ * citations, each to an older paper, years 1990-2024, generated with seed 1. Betweenness runs after
+ * the Top 300 card, on the 300 shown papers, to keep the run cheap; the workflow runs it on the whole
+ * graph.
+ * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-02.json, W58.
+ */
+import assert from "node:assert/strict";
+
+import { legend } from "../steps.mjs";
+
+// the loading card's text as the base open showed it, and the two Leiden runs
+let made = null;
+
+export default {
+    id: "W58",
+    name: "Code-first Classification and Community Maps at Scale",
+    data: "fixtures/citations-10k.csv: 10,000 papers and 30,000 directed citations",
+
+    async prepare(p) {
+        // step 2, observed during the base open: the canvas's loading card
+        const card = p.page.getByRole("region", { name: /^Reading / });
+        const seen = card.waitFor().then(async () => ({
+            text: await card.innerText(),
+            progress: await card.getByLabel("Progress").count(),
+        }));
+        await p.openFile("citations-10k.csv");
+        const loading = await seen;
+        const runs = await p.session(async (s) => {
+            await s.config.set({ data: { directed: true } });
+            const style = (name) => ({
+                name,
+                groups: "layers",
+                groupName: ({ rank, taken }) => {
+                    let n = rank;
+                    while (taken.includes(`Group ${n}`)) n += 1;
+                    return `Group ${n}`;
+                },
+                groupPalettes: s.catalog
+                    .palettes()
+                    .filter((palette) => palette.kind === "categorical" && palette.colors.length > 2)
+                    .map((palette) => palette.id),
+            });
+            // run-an-algorithm: Leiden at resolutions 1 and 0.5, seeded, then Degree
+            const fine = s.runs.start("leiden", { resolution: 1, randomSeed: 1 }, { style: style("Leiden") });
+            await fine;
+            const coarse = s.runs.start("leiden", { resolution: 0.5, randomSeed: 1 }, { style: style("Leiden") });
+            await coarse;
+            const degree = s.runs.start("degree", {}, { style: style("Degree") });
+            await degree;
+            // add-a-filter-card: the 300 highest Degree
+            await s.visibility.addCondition({
+                effect: "keep",
+                rule: { kind: "threshold", path: s.results.path(degree.id), top: 300 },
+                name: "Top 300",
+            });
+            // run-an-algorithm: Betweenness on the 300 shown
+            await s.runs.start("betweenness", {}, { style: style("Betweenness") });
+            // apply-a-layout: force, ForceAtlas2, the app's starting seed
+            await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });
+            await s.layout.settle();
+            // bind-a-node-style-to-a-column: node color by the first Leiden partition
+            const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
+            const proposal = s.styles.proposeEncoding({ run: fine.id, field: "group", channel: "node.color" });
+            if (!proposal.ok) throw new Error(`no color binding for the Leiden groups: ${JSON.stringify(proposal)}`);
+            const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
+            await s.styles.update(own.id, { set, encode: { ...own.encode, "node.color": proposal.binding } });
+            return { fine: fine.id, coarse: coarse.id };
+        });
+        made = { loading, ...runs };
+    },
+
+    async walk(u) {
+        await u.step("show the legend (L)", () => legend(u));
+    },
+
+    checks: {
+        "2. while the file was read, a Reading card showed a progress bar and the nodes and edges so far": async () => {
+            assert.match(made.loading.text, /Reading [\s\S]*\d[\d,]* nodes, \d[\d,]* edges\.\.\./, made.loading.text);
+            assert.equal(made.loading.progress, 1, "the card has a progress bar");
+        },
+        "3. the graph is 10,000 papers and 30,000 citations, with no too-large card": async (g) => {
+            assert.deepEqual(await g.counts(), { nodes: 10000, edges: 30000 });
+            assert.equal(await g.page.getByText(/too large/i).count(), 0);
+        },
+        "the two Leiden runs give every node a group, with different group counts": async (g) => {
+            const facts = await g.session(
+                (s, ids) =>
+                    [ids.fine, ids.coarse].map((id) => {
+                        const result = s.results.get(id);
+                        return {
+                            groups: result.summary().groupCount,
+                            missing: s.data.nodes().filter((n) => typeof result.node(n.id)?.group !== "number").length,
+                            params: s.runs.get(id).record.params,
+                        };
+                    }),
+                made,
+            );
+            assert.deepEqual(
+                facts.map((f) => f.missing),
+                [0, 0],
+            );
+            assert.notEqual(facts[0].groups, facts[1].groups);
+            assert.deepEqual(
+                facts.map((f) => [f.params.resolution, f.params.randomSeed]),
+                [
+                    [1, 1],
+                    [0.5, 1],
+                ],
+            );
+        },
+        "with Top 300 on, 300 papers are shown, each with a Betweenness value": async (g) => {
+            const rows = await g.session((s) => {
+                const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "betweenness");
+                return s.data.nodes({ scope: "visible" }).map((n) => s.results.get(run.id).node(n.id)?.value);
+            });
+            assert.equal(rows.length, 300);
+            assert.deepEqual(
+                rows.filter((v) => typeof v !== "number"),
+                [],
+            );
+        },
+        "the shown papers are drawn in one color per Leiden group": async (g) => {
+            const rows = await g.session(
+                (s, id) =>
+                    s.data.nodes({ scope: "visible" }).map((n) => {
+                        const c = s.styles.explain({ node: n.id }).merged["node.color"];
+                        return { group: s.results.get(id).node(n.id).group, color: c?.hex ?? c ?? null };
+                    }),
+                made.fine,
+            );
+            assert.deepEqual(
+                rows.filter((r) => r.color === null),
+                [],
+            );
+            const byGroup = {};
+            for (const r of rows) {
+                byGroup[r.group] ??= new Set();
+                byGroup[r.group].add(r.color);
+            }
+            for (const [group, set] of Object.entries(byGroup)) assert.equal(set.size, 1, `group ${group}`);
+        },
+    },
+
+    pending: [
+        {
+            step: 17,
+            action: "Publish an embeddable interactive map",
+            reason: "missing: no embeddable interactive map export",
+        },
+    ],
+    knownBugs: [],
+};

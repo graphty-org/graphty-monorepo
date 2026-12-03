@@ -1,0 +1,202 @@
+/**
+ * W196 Theory of Change by Backwards Mapping: a theory of change (interventions, outcomes and a
+ * goal joined by causal and assumption arrows) checked for a pathway to the goal and for an outcome
+ * with no path to it. The node table, the tree layout, the rationale note, the colors and patterns,
+ * the "No path to goal" layer, the pathway and the One pathway card are prepared through
+ * graphty-element; the walk shows the legend. Drawing on the canvas, the accountability ceiling and
+ * structured indicators are missing in the app.
+ *
+ * Differences from the plan, found in the source:
+ *  - Pasting is a way in, not state: the arrows are opened with "Open a file" and the node table is
+ *    joined onto them by id, adding Networking (which has no arrow) as a node.
+ *  - "No directed path to Wellbeing" is graphty-element's "Upstream of" rule (hops, direction in, from
+ *    Wellbeing) negated; "nodes on the Shortest path route" is a text rule on the run's onPath value.
+ * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W196.
+ */
+import assert from "node:assert/strict";
+
+import { toggleLegend } from "../steps.mjs";
+import { fileText, legendMatches } from "../prepare-data.mjs";
+
+/**
+ * Whether the drawing puts each group of nodes on its own row: some axis on which every node of a
+ * group shares one coordinate, the groups in order along it.
+ * @param positions node id to { x, y, z }
+ * @param rows the groups, nearest the start first
+ * @returns the axis, or null
+ */
+function rowAxis(positions, rows) {
+    return (
+        ["x", "y", "z"].find((axis) => {
+            const at = rows.map((row) => row.map((id) => positions[id][axis]));
+            const flat = at.every((values) => values.every((v) => Math.abs(v - values[0]) < 1e-3));
+            const levels = at.map((values) => values[0]);
+            const sign = Math.sign(levels[1] - levels[0]);
+            return flat && sign !== 0 && levels.every((v, i) => i === 0 || Math.sign(v - levels[i - 1]) === sign);
+        }) ?? null
+    );
+}
+
+export default {
+    id: "W196",
+    name: "Theory of Change by Backwards Mapping",
+    data: "fixtures/toc-links.csv (9 arrows) with fixtures/toc-nodes.csv (10 outcomes and interventions) joined onto its nodes",
+
+    async prepare(p) {
+        await p.openFile("toc-links.csv");
+        await p.session(async (s, nodes) => {
+            const bind = async (target, channel, spec) => {
+                const own = s.styles.list().find((l) => l.name === "Everything" && l.target === target);
+                const proposal = s.styles.proposeEncoding({ ...spec, channel });
+                if (!proposal.ok) throw new Error(`no ${channel} binding: ${JSON.stringify(proposal)}`);
+                const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== channel));
+                await s.styles.update(own.id, { set, encode: { ...own.encode, [channel]: proposal.binding } });
+            };
+            await s.config.set({ data: { directed: true } });
+            const file = new File([nodes], "toc-nodes.csv", { type: "text/csv" });
+            await (
+                await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
+            ).load({ join: { keys: [{ file: "id", graph: "id" }], unmatchedRows: "add" } });
+            await s.layout.set("hierarchical", { options: { start: "Training" } });
+            await s.layout.settle();
+            const edge = s.data.edges().find((e) => e.source === "Skills" && e.target === "Job offers");
+            s.notes.add({
+                text: "Assumes employers recruit from the program",
+                tags: ["rationale"],
+                targets: [{ edge: edge.id }],
+            });
+            await bind("node", "node.color", { column: { kind: "node", name: "kind" } });
+            await bind("edge", "edge.style", { column: { kind: "edge", name: "link" } });
+            await s.styles.add({
+                name: "No path to goal",
+                target: "node",
+                selector: {
+                    match: "rule",
+                    where: { kind: "not", of: { kind: "hops", direction: "in", of: { nodes: ["Wellbeing"] } } },
+                },
+                set: { "node.color": "#FF0000" },
+            });
+            const path = await s.runs.start(
+                "shortest-path",
+                { source: "Training", target: "Wellbeing", direction: "out" },
+                { style: { name: "Shortest path" } },
+            );
+            await s.visibility.addCondition({
+                name: "One pathway",
+                effect: "keep",
+                rule: { kind: "text", reads: s.results.path(path.runId, "onPath"), mode: "exact", text: "true" },
+            });
+        }, fileText("toc-nodes.csv"));
+    },
+
+    async walk(u) {
+        await u.step("14. Show the legend for the color and size encodings", async () => {
+            await toggleLegend(u);
+        });
+    },
+
+    checks: {
+        "the Legend region is shown, listing the kinds": async (g) => {
+            await legendMatches(g);
+            const region = g.page.getByRole("region", { name: "Legend" });
+            assert.ok(await region.isVisible(), "the Legend region is visible");
+            const blocks = await g.session((s) =>
+                s.styles.legend().map((b) => ({ channel: b.channel, path: JSON.stringify(b.field?.path ?? null) })),
+            );
+            assert.ok(
+                blocks.some((b) => b.channel === "node.color" && b.path.includes("kind")),
+                JSON.stringify(blocks),
+            );
+            const text = await region.innerText();
+            for (const value of ["intervention", "outcome", "goal"])
+                assert.ok(text.includes(value), `the legend lists ${value}`);
+        },
+        "the pathway is Training - Skills - Job offers - Employment - Income - Wellbeing, and only it is shown": async (
+            g,
+        ) => {
+            const shown = await g.session((s) => [...s.visibility.nodes].sort());
+            assert.deepEqual(shown, ["Employment", "Income", "Job offers", "Skills", "Training", "Wellbeing"]);
+        },
+        "the No path to goal layer holds Networking alone, hidden by the One pathway card": async (g) => {
+            const counts = await g.session((s) => {
+                const layer = s.styles.list().find((l) => l.name === "No path to goal");
+                return [s.styles.counts(layer.id, { scope: "graph" }).matched, s.styles.counts(layer.id).matched];
+            });
+            assert.deepEqual(counts, [1, 0]);
+        },
+        "three kinds, three colors": async (g) => {
+            const byKind = await g.session((s) => {
+                const out = {};
+                for (const n of s.data.nodes()) {
+                    out[n.kind] ??= new Set();
+                    out[n.kind].add(JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"]));
+                }
+                return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v]]));
+            });
+            assert.deepEqual(Object.keys(byKind).sort(), ["goal", "intervention", "outcome"]);
+            assert.equal(new Set(Object.values(byKind).flat()).size, 3, JSON.stringify(byKind));
+        },
+        "the two assumption arrows have a different pattern from the causal ones": async (g) => {
+            const byLink = await g.session((s) => {
+                const out = {};
+                for (const e of s.data.edges()) {
+                    out[e.link] ??= new Set();
+                    out[e.link].add(JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.style"]));
+                }
+                return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v]]));
+            });
+            assert.equal(byLink.causal.length, 1);
+            assert.equal(byLink.assumption.length, 1);
+            assert.notEqual(byLink.causal[0], byLink.assumption[0]);
+        },
+        "the rationale note is on the Skills -> Job offers arrow": async (g) => {
+            const notes = await g.session((s) =>
+                s.notes.list().map((n) => {
+                    const e = s.data.edge(n.targets[0]?.edge);
+                    return { text: n.text, tags: n.tags, edge: e && [e.source, e.target] };
+                }),
+            );
+            assert.deepEqual(notes, [
+                {
+                    text: "Assumes employers recruit from the program",
+                    tags: ["rationale"],
+                    edge: ["Skills", "Job offers"],
+                },
+            ]);
+        },
+        "the Tree layout from Training puts each node it reaches on the row of its hop distance": async (g) => {
+            const positions = await g.session((s) =>
+                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
+            );
+            const rows = [
+                ["Training"],
+                ["Skills"],
+                ["Mentoring", "Confidence", "Job offers"],
+                ["Employment"],
+                ["Income"],
+                ["Wellbeing"],
+                ["Housing aid"],
+            ];
+            assert.ok(rowAxis(positions, rows), `rows by hop distance: ${JSON.stringify(positions)}`);
+        },
+    },
+
+    pending: [
+        {
+            step: 1,
+            action: "Add outcomes on an empty canvas by clicking and connect them by dragging",
+            reason: "missing capability: no drawing of nodes and edges by hand on the canvas",
+        },
+        {
+            step: 5,
+            action: "Draw the accountability ceiling as a dashed line across the diagram",
+            reason: "missing capability: no annotation line across the drawing",
+        },
+        {
+            step: 7,
+            action: "Give each outcome below the ceiling a structured indicator (who, how many, how much, by when)",
+            reason: "missing capability: no structured indicator records",
+        },
+    ],
+    knownBugs: [],
+};

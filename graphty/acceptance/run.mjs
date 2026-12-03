@@ -307,6 +307,8 @@ async function launch(chromium) {
         env: { ...process.env, LD_LIBRARY_PATH: [EGL, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
         viewport: { width: 1440, height: 900 },
         acceptDownloads: true,
+        // a user's Copy works in a real browser; headless Chromium refuses it without the permission
+        permissions: ["clipboard-read", "clipboard-write"],
     });
     const page = context.pages()[0] ?? (await context.newPage());
     const renderer = await page.evaluate(() => {
@@ -555,3 +557,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         await runAll(o);
     }
 }
+
+/**
+ * The runner's parts other suites reuse (the workflow tests in workflows/run.mjs): the GPU browser,
+ * the build's server, the user's hands, the readers, the frame-by-frame retry and the stops passed
+ * on to children. Exported as they are; nothing here changes how the dry run runs.
+ */
+export const harness = { launch, serve, hands, readersOf, eventually, stopTree, passStopsOn, GATE, repo, STOPS };

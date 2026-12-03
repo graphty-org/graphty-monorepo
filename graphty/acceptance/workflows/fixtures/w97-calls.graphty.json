@@ -1,0 +1,688 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": 4, "_source.loads": ["s1"] },
+                    { "id": "+15550101", "_source.loads": ["s1"] },
+                    { "id": 2, "_source.loads": ["s1"] },
+                    { "id": 1, "_source.loads": ["s1"] },
+                    { "id": 3, "_source.loads": ["s1"] },
+                    { "id": "+15550102", "_source.loads": ["s1"] },
+                    { "id": "+15550103", "_source.loads": ["s1"] },
+                    { "id": "+15550104", "_source.loads": ["s1"] },
+                    { "id": "+15550105", "_source.loads": ["s1"] },
+                    { "id": "+15550106", "_source.loads": ["s1"] }
+                ],
+                "links": [
+                    {
+                        "date": "2026-02-01",
+                        "time": "09:00",
+                        "duration": 155,
+                        "cell": "C1",
+                        "source": 4,
+                        "target": "+15550101",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-05",
+                        "time": "13:00",
+                        "duration": 60,
+                        "cell": "C1",
+                        "source": 2,
+                        "target": "+15550101",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-07",
+                        "time": "15:00",
+                        "duration": 40,
+                        "cell": "C3",
+                        "source": 1,
+                        "target": "+15550101",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-08",
+                        "time": "09:00",
+                        "duration": 75,
+                        "cell": "C4",
+                        "source": 3,
+                        "target": "+15550102",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-11",
+                        "time": "11:00",
+                        "duration": 5,
+                        "cell": "C3",
+                        "source": 1,
+                        "target": "+15550102",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-12",
+                        "time": "12:00",
+                        "duration": 90,
+                        "cell": "C4",
+                        "source": 1,
+                        "target": "+15550103",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-13",
+                        "time": "13:00",
+                        "duration": 12,
+                        "cell": "C1",
+                        "source": 1,
+                        "target": "+15550104",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-01",
+                        "time": "14:00",
+                        "duration": 77,
+                        "cell": "C2",
+                        "source": 2,
+                        "target": "+15550105",
+                        "_source.loads": ["s1"]
+                    },
+                    {
+                        "date": "2026-02-02",
+                        "time": "16:00",
+                        "duration": 7,
+                        "cell": "C4",
+                        "source": 1,
+                        "target": "+15550106",
+                        "_source.loads": ["s1"]
+                    }
+                ]
+            },
+            "source": { "type": "csv", "name": "cdr-carrier-a.csv", "size": 725, "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "cdr-carrier-a.csv",
+                    "size": 725,
+                    "config": {},
+                    "key": "s1",
+                    "kind": "join",
+                    "join": {
+                        "source": "s1",
+                        "onto": null,
+                        "shape": "edges",
+                        "choices": {
+                            "shape": "edges",
+                            "keys": [
+                                { "file": "calling", "graph": "id" },
+                                { "file": "called", "graph": "id" }
+                            ],
+                            "aggregate": { "duration": "sum", "calling": "count", "date": "min", "time": "min" },
+                            "names": { "calling (count)": "count" }
+                        },
+                        "rows": 16,
+                        "matched": 0,
+                        "columns": ["date", "time", "duration", "cell"],
+                        "table": {
+                            "name": "cdr-carrier-a.csv",
+                            "columns": ["calling", "called", "date", "time", "duration", "cell"],
+                            "rows": [
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-01",
+                                    "time": "09:00",
+                                    "duration": 60,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-02",
+                                    "time": "10:00",
+                                    "duration": 30,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-03",
+                                    "time": "11:00",
+                                    "duration": 45,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-04",
+                                    "time": "12:00",
+                                    "duration": 20,
+                                    "cell": "C4"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550101",
+                                    "date": "2026-02-05",
+                                    "time": "13:00",
+                                    "duration": 50,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550101",
+                                    "date": "2026-02-06",
+                                    "time": "14:00",
+                                    "duration": 10,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550101",
+                                    "date": "2026-02-07",
+                                    "time": "15:00",
+                                    "duration": 40,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550102",
+                                    "date": "2026-02-08",
+                                    "time": "16:00",
+                                    "duration": 15,
+                                    "cell": "C4"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550102",
+                                    "date": "2026-02-09",
+                                    "time": "09:00",
+                                    "duration": 25,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550102",
+                                    "date": "2026-02-10",
+                                    "time": "10:00",
+                                    "duration": 35,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550102",
+                                    "date": "2026-02-11",
+                                    "time": "11:00",
+                                    "duration": 5,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550103",
+                                    "date": "2026-02-12",
+                                    "time": "12:00",
+                                    "duration": 90,
+                                    "cell": "C4"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550104",
+                                    "date": "2026-02-13",
+                                    "time": "13:00",
+                                    "duration": 12,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550105",
+                                    "date": "2026-02-14",
+                                    "time": "14:00",
+                                    "duration": 33,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550105",
+                                    "date": "2026-02-01",
+                                    "time": "15:00",
+                                    "duration": 44,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550106",
+                                    "date": "2026-02-02",
+                                    "time": "16:00",
+                                    "duration": 7,
+                                    "cell": "C4"
+                                }
+                            ]
+                        },
+                        "made": [
+                            "4",
+                            "+15550101",
+                            "2",
+                            "1",
+                            "3",
+                            "+15550102",
+                            "+15550103",
+                            "+15550104",
+                            "+15550105",
+                            "+15550106"
+                        ]
+                    },
+                    "tables": ["cdr-carrier-a.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 10, "edges": 9 },
+                    "loadedAt": "2026-12-01T20:42:03.470Z",
+                    "counts": { "nodes": 10, "edges": 9 }
+                }
+            ],
+            "provenance": {
+                "s1": {
+                    "nodes": [4, "+15550101", 2, 1, 3, "+15550102", "+15550103", "+15550104", "+15550105", "+15550106"],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "11085e975e697cd4910ea5d8dcd8e5d7",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "duration",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.1975717544555664, "y": 28.658735275268555, "z": 0.34679222106933594 },
+                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "cameraDistance": 27.879810333251953,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.1975717544555664, "y": -27.10088539123535, "z": 0.34679222106933594 },
+                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "cameraDistance": 27.879810333251953,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 28.22660255432129 },
+                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "cameraDistance": 27.879810333251953,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 28.07738208770752, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "cameraDistance": 27.879810333251953,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 27.879810333251953,
+                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [4, "+15550101", 2, 1, 3, "+15550102", "+15550103", "+15550104", "+15550105", "+15550106"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAICL7B8AAAABAeir5PwAAAADUqcw/AAAAIFzWEEAAAABg/7AgwAAAACBDtQdAAAAAYHiX/L8AAADgLhcawAAAAKBPeyFAAAAA4Du6E0A="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAgL7wBUAAAACge9z8vwAAAMB2jxXAAAAAgBGEFsAAAAAABcQCwAAAAIAO1vI/AAAAAMpSHcAAAAAA5AnRPwAAAKAqNhvAAAAAgAPHIUA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAwL9K5L8AAACAjB0awAAAAEAT9dC/AAAAwG/1GMAAAACgBZsVQAAAAGCzQhxAAAAAYG8AEcAAAACAx+McQAAAAECUxeS/AAAA4IBR+78="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "7d7c83b27949ce7e", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s1",
+                    "kind": "file",
+                    "name": "cdr-carrier-a.csv",
+                    "loadedAt": "2026-12-01T20:42:03.470Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "cdr-carrier-a.csv",
+                        "size": 725,
+                        "sha256": "08b4ba456fcdc7c75b7fb1f0a236c914d7a1b63d3b351f8c31a1f06b806435c4",
+                        "mediaType": "text/csv"
+                    },
+                    "tables": ["cdr-carrier-a.csv"],
+                    "tableRows": ["edges"],
+                    "join": {
+                        "shape": "edges",
+                        "choices": {
+                            "shape": "edges",
+                            "keys": [
+                                { "file": "calling", "graph": "id" },
+                                { "file": "called", "graph": "id" }
+                            ],
+                            "aggregate": { "duration": "sum", "calling": "count", "date": "min", "time": "min" },
+                            "names": { "calling (count)": "count" }
+                        },
+                        "rows": 16,
+                        "matched": 0,
+                        "columns": ["date", "time", "duration", "cell"],
+                        "table": {
+                            "name": "cdr-carrier-a.csv",
+                            "columns": ["calling", "called", "date", "time", "duration", "cell"],
+                            "rows": [
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-01",
+                                    "time": "09:00",
+                                    "duration": 60,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-02",
+                                    "time": "10:00",
+                                    "duration": 30,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-03",
+                                    "time": "11:00",
+                                    "duration": 45,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550101",
+                                    "date": "2026-02-04",
+                                    "time": "12:00",
+                                    "duration": 20,
+                                    "cell": "C4"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550101",
+                                    "date": "2026-02-05",
+                                    "time": "13:00",
+                                    "duration": 50,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550101",
+                                    "date": "2026-02-06",
+                                    "time": "14:00",
+                                    "duration": 10,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550101",
+                                    "date": "2026-02-07",
+                                    "time": "15:00",
+                                    "duration": 40,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550102",
+                                    "date": "2026-02-08",
+                                    "time": "16:00",
+                                    "duration": 15,
+                                    "cell": "C4"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550102",
+                                    "date": "2026-02-09",
+                                    "time": "09:00",
+                                    "duration": 25,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550102",
+                                    "date": "2026-02-10",
+                                    "time": "10:00",
+                                    "duration": 35,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550102",
+                                    "date": "2026-02-11",
+                                    "time": "11:00",
+                                    "duration": 5,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550001",
+                                    "called": "+15550103",
+                                    "date": "2026-02-12",
+                                    "time": "12:00",
+                                    "duration": 90,
+                                    "cell": "C4"
+                                },
+                                {
+                                    "calling": "+15550002",
+                                    "called": "+15550104",
+                                    "date": "2026-02-13",
+                                    "time": "13:00",
+                                    "duration": 12,
+                                    "cell": "C1"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550105",
+                                    "date": "2026-02-14",
+                                    "time": "14:00",
+                                    "duration": 33,
+                                    "cell": "C2"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550105",
+                                    "date": "2026-02-01",
+                                    "time": "15:00",
+                                    "duration": 44,
+                                    "cell": "C3"
+                                },
+                                {
+                                    "calling": "+15550003",
+                                    "called": "+15550106",
+                                    "date": "2026-02-02",
+                                    "time": "16:00",
+                                    "duration": 7,
+                                    "cell": "C4"
+                                }
+                            ]
+                        },
+                        "made": [
+                            "4",
+                            "+15550101",
+                            "2",
+                            "1",
+                            "3",
+                            "+15550102",
+                            "+15550103",
+                            "+15550104",
+                            "+15550105",
+                            "+15550106"
+                        ]
+                    },
+                    "added": { "nodes": 10, "edges": 9 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

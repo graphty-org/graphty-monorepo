@@ -279,3 +279,18 @@ Dry-run-check-change: College football keeps team names in label, not name
 ```
 
 `node tools/dry-run-check-guard.mjs --self-test` checks the guard itself.
+
+## Workflow acceptance tests: `workflows/`
+
+`workflows/` holds the tests of the app's user workflows: each shared step (open a file, run an algorithm,
+apply a layout, ...) proven once through the UI in `workflows/shared/`, and each workflow in
+`workflows/flows/`, which opens its data with one UI action, sets up the rest through graphty-element's
+public API and walks only its own steps. Its runner (`workflows/run.mjs`) reuses this folder's browser, slots,
+hands and readers (`run.mjs` exports them as `harness`, `routes.mjs` its steps as `steps`) and adds pending
+steps and known bugs:
+
+```bash
+node graphty/acceptance/workflows/run.mjs --only W30    # tmp/workflow-acceptance/report.json
+```
+
+See `workflows/README.md`, and `workflows/AUTHORING.md` to write one.

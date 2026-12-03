@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <!-- A small graph with everything the graph overview reports only when present: two components
+       (a, b and c; d and e), one self-loop (c to c) and one repeated edge (a to b twice). -->
+  <graph id="G" edgedefault="undirected">
+    <node id="a"/>
+    <node id="b"/>
+    <node id="c"/>
+    <node id="d"/>
+    <node id="e"/>
+    <edge id="e0" source="a" target="b"/>
+    <edge id="e1" source="b" target="c"/>
+    <edge id="e2" source="c" target="a"/>
+    <edge id="e3" source="a" target="b"/>
+    <edge id="e4" source="c" target="c"/>
+    <edge id="e5" source="d" target="e"/>
+  </graph>
+</graphml>

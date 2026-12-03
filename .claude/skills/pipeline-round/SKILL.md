@@ -103,8 +103,9 @@ incident with a named cause (#5052).
 
 ### Every dashboard member owned
 
-Run `node tools/health-owner-sweep.mjs`: every health dashboard member that is not ok, and every row of the
-chronic, flaky-quarantine and owner tables, with its issue or pull request, whether that owner is live, and how long
+Run `node tools/health-owner-sweep.mjs`: every health dashboard member that is not ok, every row of the
+chronic, flaky-quarantine and owner tables, and every open red alarm issue (`alarm` lines: `Full run red`,
+`Failing on master`, `Red master`, `lane red on master`), with its issue or pull request, whether that owner is live, and how long
 the member has been not ok. Live means real work: a commit in 24 hours on a branch naming the issue, an open pull
 request that is green or has a commit in 24 hours, or a `taken` marker whose session is alive. A comment is not work:
 an owner with only status comments prints `IDLE ... (owned, idle <N> h)`. Exit 1 names each one with no live owner,
@@ -165,6 +166,17 @@ shared file:
 per run, concurrency `bisect-<sha>`), which confirms the failing tests 5 times on the red commit and bisects master's
 first-parent merges since the last green full run.
 
+- **Every round, a live fix (#11251):** an `alarm` line of the sweep that is not `owned` (IDLE or NO OWNER) is a
+  red with no fix job; a released claim is not an owner. The same round, never a later one:
+    - name the newest red run's failing tests (the results store, or `gh run view <id> --log-failed`);
+    - find the issue or open pull request for each (the red issue, a `Failing on master` issue, a pull request
+      naming the test);
+    - start one fix subagent (step 1's fix prompt) per failing test nobody works, or issue-round's fix-red job for
+      a red pull request that fixes it, and mark its issue `in-progress` with a `taken` marker;
+    - a test already fixed by a pull request that only the owner can merge: comment that on the red issue and end
+      the round with `ACTION NEEDED` naming the pull request;
+    - a red whose failures no longer reproduce on master (fixed by a merged pull request): comment the merge and
+      run that show it on the red issue, and close it once a full run passes them.
 - **Dispatch a bisect** only when the results store shows a red verdict with no bisect record, or cannot be reached:
   `gh workflow run bisect.yml --ref master` with `good`, `bad` and the run id.
 - **GPU on the local card:** when `bisect.yml` records `gpu: local` (the T4 failure reproduces on no hosted runner),

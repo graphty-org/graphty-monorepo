@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
+    alarmIssues,
     branchQuery,
     issueNumbers,
     liveness,
@@ -188,12 +189,41 @@ describe("the sweep", () => {
         assert.match(text, /^owned {3}pull-requests\/owner "feat!: one major/m);
         // 7 members (2 owned) and 6 rows (3 owned)
         assert.equal(r.unowned, 8);
-        assert.match(r.lines.at(-1), /^8 of 13 not-ok members and rows have no live owner$/);
+        assert.match(r.lines.at(-1), /^8 of 13 not-ok members, rows and red alarms have no live owner$/);
     });
     it("says all owned when every one has a live owner", () => {
         const empty = { categories: [], episodes: [] };
         const r = sweep({ status: empty, pages: {}, gql: {}, now: NOW });
         assert.equal(r.unowned, 0);
-        assert.equal(r.lines.at(-1), "0 members not ok, 0 rows, all owned");
+        assert.equal(r.lines.at(-1), "0 members not ok, 0 rows, 0 red alarms, all owned");
+    });
+    it("names every open red alarm with no live fix (#11251: a red full run sat 4.5 days unowned)", () => {
+        const empty = { categories: [], episodes: [] };
+        const alarm = (n, title, h, prs, comments) => ({ ...issue(n, h, prs, comments), title });
+        const gql = {
+            alarms: {
+                nodes: [
+                    alarm(10645, "Full run red: CI on 12f1e27", 100), // claim released, no work
+                    alarm(11145, "Failing on master: a.test.ts > b", 30, [pr(11146, 2, "FAILURE")]),
+                    alarm(11200, "Red master: CI failed on abc1234", 5, [], [STATUS]),
+                    alarm(3454, "Full run every 6 hours in release.yml", 900), // the fuzzy search's extra hit
+                ],
+            },
+        };
+        assert.deepEqual(
+            alarmIssues(gql).map((a) => a.number),
+            [10645, 11145, 11200],
+        );
+        const r = sweep({ status: empty, pages: {}, gql, alive: (s) => s === "s-1", now: NOW });
+        const text = r.lines.join("\n");
+        assert.match(text, /^IDLE {4}alarm #10645 "Full run red: CI on 12f1e27": owned, idle 100 h$/m);
+        assert.match(text, /^owned {3}alarm #11145 .*pull request #11146 commit 2 h ago$/m);
+        assert.match(text, /^owned {3}alarm #11200 .*taken by live session s-1$/m);
+        assert.doesNotMatch(text, /#3454/);
+        assert.equal(r.unowned, 1);
+    });
+    it("searches the open alarm titles in the same query", () => {
+        const q = ownerQuery("o/r", [], []);
+        assert.match(q, /alarms: search\(query: "repo:o\/r is:issue is:open \\"Full run red\\" OR/);
     });
 });

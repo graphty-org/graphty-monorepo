@@ -29,7 +29,7 @@
  * A mutating method nobody has covered yet has a file of its own in `not-yet-covered/`, named
  * `<Owner.method>.txt` and holding the reason. The pull request that covers it deletes that one file.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,11 +66,15 @@ export const NOT_YET_COVERED_ISSUE = 1643;
 export const NOT_YET_COVERED_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "not-yet-covered");
 
 /**
- * Mutating methods with no counted-work test yet (issue #1643), one file each in `not-yet-covered/`.
+ * Mutating methods with no counted-work test yet (issue #1643), one file each in `not-yet-covered/`;
+ * git keeps no empty directory, so none left means none.
  * The list only shrinks: write the test, register it, and delete the method's file.
  * `cost-coverage.test.ts` fails on a method that is both here and registered, and on one that is no
  * longer a mutating method in the reports.
  */
-export const NOT_YET_COVERED: readonly string[] = readdirSync(NOT_YET_COVERED_DIR)
+export const NOT_YET_COVERED: readonly string[] = (
+    existsSync(NOT_YET_COVERED_DIR) ? readdirSync(NOT_YET_COVERED_DIR) : []
+)
+    .filter((name) => name.endsWith(".txt"))
     .map((name) => name.replace(/\.txt$/, ""))
     .sort();

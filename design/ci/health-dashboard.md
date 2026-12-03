@@ -53,7 +53,7 @@ mockup down to the page where it is acted on:
   timeout), and master-guard raised nothing because it acted only on `failure` (#3558, #3560).
   Master: red now, green time; CI: hangs. Earlier, ten builds created 18:02 to 18:47 were canceled
   by hand at 18:54 to free runners; GitHub names who canceled them, so they are drawn gray as
-  "cancelled by hand", listed and not red.
+  "canceled by hand", listed and not red.
 - **A master bug turned every pull request red on one check.** `Test (graphty-*)` failed in five
   open pull requests from 18:03 (#3572); earlier the Figma lock in `Checks` refused every branch
   that merged master (#3556). Master: red on the same check, with the suspect merges.

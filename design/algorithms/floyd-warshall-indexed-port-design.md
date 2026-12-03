@@ -13,7 +13,7 @@ step does four `Map.get` calls and up to two `Map.set` calls.
 
 It is about 30 times slower than it needs to be. When the GPU all-pairs kernel was measured (pull
 request #549, `design/decisions/2026-09-26-which-algorithms-earn-the-gpu.md` on branch
-`feat/webgpu-all-pairs-shortest-paths`, section "All-pairs measured, not modelled (2026-09-27)"),
+`feat/webgpu-all-pairs-shortest-paths`, section "All-pairs measured, not modeled (2026-09-27)"),
 a throwaway port -- one row-major `Float64Array`, swept in k-i-j order -- was written as the CPU
 arm. On seeded graphs with 10 n undirected edges and integer weights 1-100, medians in Node on the
 i9-14900:

@@ -513,7 +513,7 @@ semantics on a multigraph:
   parallels are adjacent): `if (v === prevV) continue; prevV = v;` costs
   one compare per arc and no allocation. This is the default idiom for
   betweenness, k-core, isomorphism, Katz, common neighbors and every
-  other "neighbour SET" algorithm in `@graphty/algorithms` (section 14.2).
+  other "neighbor SET" algorithm in `@graphty/algorithms` (section 14.2).
 - `simplified()` is for callers that need a simple SNAPSHOT (a kernel
   upload, a consumer that keeps it around); graphty-element caches it per
   source snapshot next to `toUndirected()` (section 14.4).
@@ -1825,7 +1825,7 @@ keeps `WeakMap<GraphSnapshot, DerivedGraph>` entries for `toUndirected()`
 and `simplified()` and hands the same object to every adapter and to the
 layout engine (section 14.4; the layout package's own `WeakMap` is only
 for legacy duck-typed inputs, section 14.3). A derived graph that depends
-on a mask (`inducedSubgraph` for "analyse visible only") is keyed on
+on a mask (`inducedSubgraph` for "analyze visible only") is keyed on
 `(source serial, mask version)` by its owner, never on the snapshot alone.
 Every derived graph goes through the freeze pipeline and inherits every
 invariant.
@@ -1837,7 +1837,7 @@ consumer package is required to honor a node or edge mask (a mask-aware
 kernel is a second kernel). The two needs behind masks are served
 differently: hiding/filtering for rendering is graphty-element's own
 packed bitmap per snapshot (or a `bool` column with role `hidden`), and
-"analyse visible only" runs on `inducedSubgraph` / `filterEdges` results;
+"analyze visible only" runs on `inducedSubgraph` / `filterEdges` results;
 algorithm-internal edge removal (Girvan-Newman, k-truss peeling) uses an
 algorithm-owned bitmap tested in the inner loop: over LOGICAL edges
 (`makeMask(edgeCount)` tested through `arcToEdge[a]`, one bit per removed
@@ -4689,7 +4689,7 @@ id)`); the id lookup loop runs only when `report.nodeRemap !== null`
   available to edge-result adapters) and `simplified(s)` for kernels that
   need a simple snapshot; and one `visible(s)` cache keyed on `(s.serial,
 hiddenMaskVersion)` holding the induced `DerivedGraph` and its
-  undirected copy for "analyse visible only" (two freezes per hidden-set
+  undirected copy for "analyze visible only" (two freezes per hidden-set
   change, zero per algorithm afterwards; results for hidden nodes stay
   stale unless the adapter clears them). Layout engines receive the same
   `undirected(s).snapshot` object as the adapters.
@@ -4818,7 +4818,7 @@ research note 04:
 | drag (M11) / per-frame (M12)                     | `SimpleLayoutEngine` reads and writes `positions` (index-aligned, stride 3, scene units); `getNodePositionInto(index, out)` reads `positions[3 * index + k]`; drag writes the same three floats (or `simulation.setPosition` while a simulation is stepping, the GPU buffer being authoritative then); `FixedLayout` reads the same array; `column.markDirty()` once per frame before any GPU upload of the position column.                                                                                                                                                                                                                                                                                                                    |
 | `getStats` / counts                              | `builder.nodeCount`, `builder.edgeCount` minus mirror halves.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | selection / style (M8/M9)                        | unchanged (no topology).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| hide / filter + "analyse visible"                | `visible(s)` cache (above); `scatterArray` writes results computed on the induced snapshot back into the parent's index space through `nodeOrigin`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| hide / filter + "analyze visible"                | `visible(s)` cache (above); `scatterArray` writes results computed on the induced snapshot back into the parent's index space through `nodeOrigin`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 `toAlgorithmGraph` is replaced by a two-line selector per adapter: `const
 s = dm.getSnapshot();` then `indexed.x(s)` for directed adapters

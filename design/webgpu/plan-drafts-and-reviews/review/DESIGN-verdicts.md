@@ -169,7 +169,7 @@ law monotone.
 ### DESIGN-14 -- CONFIRMED, minor
 
 `probes/wgsl-spec.html` 17.8.5 note: "The equality comparison may spuriously fail on some
-implementations"; 6.5.7: conflicting unsynchronised accesses are "a data race, and hence a dynamic
+implementations"; 6.5.7: conflicting unsynchronized accesses are "a data race, and hence a dynamic
 error". Plan 2062 (CAS claim, no retry) and 1252 (plain-store ownership trick read back in the same
 dispatch). In practice Tint lowers the weak CAS to a strong one on Vulkan / D3D12 and the race works on
 hardware, which is why this stays minor. Fix as the reviewer wrote (`atomicMin` claim; `atomicStore` /

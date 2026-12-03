@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/arrow-caption-same-place.test.ts",
+        "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
+    },
+    {
         "file": "test/browser/edge-grid-stories-name-alike.test.ts",
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },

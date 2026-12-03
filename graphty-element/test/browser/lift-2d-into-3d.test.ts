@@ -84,9 +84,9 @@ type Method = (this: object, ...args: unknown[]) => unknown;
 /**
  * Trace what every lift does, for issue #10483: each layout build (type, dimension, lift, flatten, restoring), the pre-
  * steps, every rise step and whether the rise still runs, every arrangement handed to the layout (which ends a rise),
- * and every d3 engine load and wake with the engine's step count and alpha -- each with the frame it ran in. A rise
- * step's own load and wake are folded into it, and steps and rise steps are logged every tenth and after any other
- * event; a line repeated at once is counted, not repeated. A passing run builds only these few lines.
+ * and every d3 engine load, wake and reheating refresh with the engine's step count and alpha -- each with the frame it
+ * ran in. A rise step's own load and wake are folded into it, and steps and rise steps are logged every tenth and after
+ * any other event; a line repeated at once is counted, not repeated. A passing run builds only these few lines.
  * @returns `mark` a test event, `state` an element's engine and row 0, `text` the trace, `stop` to unhook.
  */
 function traceLifts(): {
@@ -180,6 +180,14 @@ function traceLifts(): {
         const routine = last.includes(" stepped ") || last.includes(" riseStep ");
         return n === 1 || n % 10 === 0 || !routine
             ? `${tag(self, "d3#")} stepped ${String(n)} alpha ${alpha(self)}`
+            : null;
+    });
+    // A refresh that reheats: rows, edge rows, `Node`s or `Edge`s arrived since the last one, or a reheat was asked for.
+    hook(d3, "refresh", (self) => {
+        const engine = self as D3GraphEngine;
+        return quiet === 0 && (engine.graphNeedsRefresh || engine.reheat)
+            ? `${tag(self, "d3#")} refresh reheats after step ${String(steps.get(self) ?? 0)} ` +
+                  `graphNeedsRefresh=${String(engine.graphNeedsRefresh)} reheat=${String(engine.reheat)}`
             : null;
     });
     for (const name of ["loadArrangement", "wakeForLift", "wakeForResize"]) {

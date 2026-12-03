@@ -49,7 +49,7 @@ import {
 import { convexRayHit } from "./meshes/convexHit";
 import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
 import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, isGrownHalo, sourceHaloLift } from "./meshes/flatHalo";
-import { disposeLater } from "./meshes/handOverTogether";
+import { disposeAtNextFrame, disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
 import { unfreezeFor } from "./meshes/LabelBatch";
@@ -2376,19 +2376,21 @@ export class Node implements ModelUser {
         return this.#source;
     }
 
-    /** Dispose the node's mesh and its anchor, when they are apart, with what hangs from them. */
+    /** Dispose the node's mesh and its anchor, when they are apart, with what hangs from them (see {@link disposeAtNextFrame}). */
     private disposeMesh(): void {
         if (this.#kept !== null && this.#kept === this.#mesh) {
             this.dropGroupFill();
             return;
         }
 
-        if (this.#mesh !== null && !this.#mesh.isDisposed()) {
-            this.#mesh.dispose();
+        // Hidden now and freed with the others at the next frame: one at a time, each searched every scene mesh (#2938).
+        const mesh = this.#mesh;
+        if (mesh !== null && !mesh.isDisposed()) {
+            disposeAtNextFrame(mesh);
         }
 
-        if (!this.#anchor.isDisposed()) {
-            this.#anchor.dispose();
+        if (this.#anchor !== mesh && !this.#anchor.isDisposed()) {
+            disposeAtNextFrame(this.#anchor);
         }
 
         this.dropGroupFill();

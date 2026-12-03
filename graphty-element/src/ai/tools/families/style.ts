@@ -461,6 +461,8 @@ async function addLayer(
     if (attempt !== undefined) {
         validate(tx, spec);
         const updated = await coded(() => tx.styles.update(attempt.id, { selector: spec.selector, name: spec.name }));
+        // The moved layer is now this batch's: a second add in this batch is another target.
+        added?.set(attempt.id, tx);
         return {
             ...ok(
                 { layer: updated.id, name: updated.name },

@@ -142,4 +142,25 @@ describe("the layers the assistant adds", () => {
             ],
         );
     });
+
+    it("a retry and another add in one later turn keep both targets", async () => {
+        const session = await assistantSession();
+        const assistant = new ScriptedAssistant(session);
+        await assistant.say(
+            "servers and clients red",
+            [{ tool: "style", args: { action: "add", ids: ["a"], values: RED } }],
+            [
+                { tool: "style", args: { action: "add", where: "data.type == 'server'", values: RED } },
+                { tool: "style", args: { action: "add", where: "data.type == 'client'", values: RED } },
+            ],
+        );
+
+        assert.sameDeepMembers(
+            ownLayers(session).map((layer) => layer.selector),
+            [
+                { match: "expression", where: "data.type == 'server'" },
+                { match: "expression", where: "data.type == 'client'" },
+            ],
+        );
+    });
 });

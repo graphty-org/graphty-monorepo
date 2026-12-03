@@ -504,3 +504,61 @@ describe("a write made while autosave starts", () => {
         autosave.depart();
     });
 });
+
+describe("a write made while the start's restore runs", () => {
+    it("is told by a status event, since the entry is the page's own, not a restored one (issue #11245)", async () => {
+        const key = "test.write-while-restoring";
+        const store = memoryAutosaveStore();
+        // The restore asks which entries other tabs hold once it has listed them; that answer is held
+        // back, as a loaded machine holds it, while the page writes.
+        let listed = false;
+        let answer = (): void => undefined;
+        const answered = new Promise<void>((resolve) => {
+            answer = resolve;
+        });
+        const listing: AutosaveStore = {
+            ...store,
+            list: (of) => {
+                listed = true;
+                return store.list(of);
+            },
+        };
+        const base = page().env;
+        const held = base.locks.held.bind(base.locks);
+        const env: AutosaveEnvironment = {
+            ...base,
+            locks: Object.assign(base.locks, {
+                held: async () => {
+                    if (listed) {
+                        await answered;
+                    }
+                    return held();
+                },
+            }),
+        };
+        const told: (string | null)[] = [];
+        const session = owned(sessionWithRuns());
+        const autosave = new ElementAutosave((type, detail) => {
+            if (type === "graphty-autosave-status") {
+                told.push((detail as { entry: string | null }).entry);
+            }
+        }, env);
+        const starting = autosave.start({
+            session,
+            key,
+            options: { store: listing },
+            restore: "auto",
+            pageConfig: {},
+            reloadPage: () => Promise.resolve(),
+        });
+        await session.data.addNodes([{ id: "a" }, { id: "b" }]);
+        await autosave.api.flush();
+        const { entry } = autosave.api.status;
+        assert.isTrue(listed, "the restore had listed the entries when the page wrote");
+        assert.isNotNull(entry, "the flush wrote while the restore waited");
+        assert.include(told, entry, "the write that gave the status its entry was told");
+        answer();
+        await starting;
+        autosave.depart();
+    });
+});

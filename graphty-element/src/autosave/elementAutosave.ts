@@ -936,6 +936,8 @@ export class ElementAutosave {
         this.#store = store;
         this.#reloadPage = start.reloadPage;
         this.#camera = start.camera;
+        /** The entries this page's own changes started, as against one a restore brings back. */
+        const written = new Set<string>();
         const saver = new Autosaver({
             session: start.session,
             store,
@@ -948,6 +950,7 @@ export class ElementAutosave {
             locks: this.#env.locks,
             hidden: () => this.#env.document.visibilityState === "hidden",
             onEntryStart: (id) => {
+                written.add(id);
                 this.#noteOwn(key, id);
             },
         });
@@ -955,10 +958,13 @@ export class ElementAutosave {
         // `status` reads the writer from here, and a flush the page asks for while the start waits
         // writes: that write is told as it lands, or a page that keeps something with the work once
         // it has an entry never hears that it has one (issue #11230). The start's own changes (the
-        // storage facts, a restore) are not: nothing fires at connect.
+        // storage facts, a restore) are not: nothing fires at connect. A write to an entry this page
+        // started is the page's own, and is told even while the restore runs: on a loaded machine the
+        // restore's listing can outlast the page's whole open and flush, and the page then left with
+        // its work kept and nothing it keeps with that work written (issue #11245).
         let restoring = false;
         const tellEarly = saver.onStatus((status) => {
-            if (status.entry !== null && !restoring) {
+            if (status.entry !== null && (!restoring || written.has(status.entry))) {
                 this.#tell(status);
             }
         });

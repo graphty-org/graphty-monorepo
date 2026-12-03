@@ -4609,6 +4609,11 @@ export class UpdateManager implements Manager {
         if (moved) {
             this.updateEdges();
         }
+
+        // The nodes jumped to the restored places under a pointer that may be held still: hover what they left under
+        // it at the next frame, as when a layout comes to rest. An undo stops the layout and restores its arrangement
+        // after the frame that checked the still pointer, so hover kept naming nothing over a node (issue #11235).
+        this.stillPointerOwed = true;
     }
 
     /**

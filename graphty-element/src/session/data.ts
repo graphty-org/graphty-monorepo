@@ -11004,7 +11004,9 @@ function resolveImportSource(source: DataSourceInput, signal?: AbortSignal): Imp
  * @returns the key
  */
 function nextSourceKey(stored: readonly LoadedSource[], provenance: Provenance | undefined): SourceKey {
-    const serials = [...stored.map((each) => each.key), ...Object.keys(provenance ?? {})].map((key) => {
+    // An entry saved before loads had keys has its place in the list as its key, as `sources()` reads it.
+    const keys = stored.map((each, at) => (each as Partial<LoadedSource>).key ?? `s${String(at + 1)}`);
+    const serials = [...keys, ...Object.keys(provenance ?? {})].map((key) => {
         const match = /^s(\d+)$/.exec(key);
         return match === null ? 0 : Number(match[1]);
     });

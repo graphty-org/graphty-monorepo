@@ -82,6 +82,23 @@ describe("raw writes", () => {
         expect((await store.query("DIRTY")).map((m) => m.sk)).toEqual([skTime(T0 - 10 * MIN)]);
     });
 
+    it("a post that fails before its marks leaves the old home row, so the same post again still marks", async () => {
+        const store = new MemoryStore();
+        const batch = store.batch.bind(store);
+        let fail = true;
+        store.batch = (ops) => {
+            if (fail) {
+                fail = false;
+                return Promise.reject(new Error("throttled"));
+            }
+            return batch(ops);
+        };
+        await expect(putRaw(store, [run(1)], T0)).rejects.toThrow("throttled");
+        expect(await store.get(homeKey(run(1)))).toBeUndefined();
+        await putRaw(store, [run(1)], T0 + MIN);
+        expect((await store.query("DIRTY")).map((m) => m.sk)).toEqual([skTime(T0 - 10 * MIN)]);
+    });
+
     it("marks no old bucket when an open issue's labels change, since no metric reads an issue's createdAt", async () => {
         const store = new MemoryStore();
         const issue: IssueItem = {

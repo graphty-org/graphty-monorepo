@@ -12,8 +12,13 @@ import type { FramingSpot } from "../../src/cameras/OrbitCameraController";
  */
 function cube(size: number, half: number): FramingSpot[] {
     const spots: FramingSpot[] = [{ pos: Vector3.Zero(), half }];
-    for (const x of [-size, size])
-        for (const y of [-size, size]) for (const z of [-size, size]) spots.push({ pos: new Vector3(x, y, z), half });
+    for (const x of [-size, size]) {
+        for (const y of [-size, size]) {
+            for (const z of [-size, size]) {
+                spots.push({ pos: new Vector3(x, y, z), half });
+            }
+        }
+    }
     return spots;
 }
 

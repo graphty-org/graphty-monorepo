@@ -287,6 +287,7 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * rather than to where its node has just moved (`withoutEyeLine` forces it).
  * @param box - The box to grow.
  * @param labelMesh - The plane, or nothing.
+ * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
 function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
     if (!labelMesh) {
@@ -304,6 +305,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, insid
  * Grow a box to take in a mesh's world bounding box, its corners as spots.
  * @param box - The box to grow.
  * @param mesh - The mesh.
+ * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
 function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
@@ -327,6 +329,7 @@ function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = nul
  * well outside the box of its two nodes (issue #3097).
  * @param box - The box to grow.
  * @param curve - The world points, from {@link drawnCurveInWorld}.
+ * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
 function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
     if (framingWalk.skipInside && inside !== null && curve.length > 0) {

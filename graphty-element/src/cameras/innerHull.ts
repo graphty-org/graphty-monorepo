@@ -16,6 +16,100 @@ export interface InnerHull {
     readonly margin: number;
 }
 
+type Point = readonly [number, number, number];
+
+/**
+ * The outermost point of the spots' blocks in each of the 26 directions, repeats dropped.
+ * @param spots - The spots.
+ * @returns The points.
+ */
+function outermostPoints(spots: readonly FramingSpot[]): Point[] {
+    const reach = new Float64Array(DIRECTIONS.length).fill(-Infinity);
+    const best: Point[] = DIRECTIONS.map(() => [0, 0, 0]);
+    for (const { pos, half } of spots) {
+        for (let k = 0; k < DIRECTIONS.length; k++) {
+            const [dx, dy, dz] = DIRECTIONS[k];
+            const r = dx * pos.x + dy * pos.y + dz * pos.z + half * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz));
+            if (r > reach[k]) {
+                reach[k] = r;
+                best[k] = [pos.x + dx * half, pos.y + dy * half, pos.z + dz * half];
+            }
+        }
+    }
+
+    return [...new Map(best.map((p) => [p.join(","), p])).values()];
+}
+
+/**
+ * The face of the points' hull through three of them, if their plane has every point on one side.
+ * @param points - The points.
+ * @param a - One of the three.
+ * @param b - Another.
+ * @param c - The third.
+ * @param span - How far the points span: a point a billionth of it off a plane counts as on it.
+ * @returns The face (outward unit normal, then distance), null when it is no face, or "flat" when every point is
+ *   on the plane.
+ */
+function faceThrough(points: readonly Point[], a: Point, b: Point, c: Point, span: number): number[] | null | "flat" {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const length = Math.hypot(n[0], n[1], n[2]);
+    const flat = span * 1e-9;
+    // three points in a line span no plane
+    if (length <= flat * span) {
+        return null;
+    }
+
+    const [nx, ny, nz] = [n[0] / length, n[1] / length, n[2] / length];
+    const d = nx * a[0] + ny * a[1] + nz * a[2];
+    let above = -Infinity;
+    let below = Infinity;
+    for (const p of points) {
+        const s = nx * p[0] + ny * p[1] + nz * p[2] - d;
+        above = Math.max(above, s);
+        below = Math.min(below, s);
+    }
+
+    if (above <= flat && below >= -flat) {
+        return "flat";
+    }
+
+    if (above <= flat) {
+        return [nx, ny, nz, d];
+    }
+
+    return below >= -flat ? [-nx, -ny, -nz, -d] : null;
+}
+
+/**
+ * The faces of the points' hull: every plane through three of them with all the others on one side; their inner
+ * sides meet in the hull. ponytail: every triple of at most 26 points, about 68,000 products; gift wrapping if the
+ * directions grow.
+ * @param points - The points.
+ * @param span - How far they span.
+ * @returns Four numbers a face, or null when every point is on one plane.
+ */
+function hullFaces(points: readonly Point[], span: number): number[] | null {
+    const faces: number[] = [];
+    for (let i = 0; i < points.length; i++) {
+        for (let j = i + 1; j < points.length; j++) {
+            for (let k = j + 1; k < points.length; k++) {
+                const face = faceThrough(points, points[i], points[j], points[k], span);
+                if (face === "flat") {
+                    return null;
+                }
+
+                if (face !== null) {
+                    faces.push(...face);
+                }
+            }
+        }
+    }
+
+    return faces;
+}
+
 /**
  * The hull of the outermost point of the spots in each of 26 directions (each a point of a spot's block, so inside
  * what a fit frames). Whatever lies strictly inside it lies inside the hull of the spots, so no fit -- the box's
@@ -29,69 +123,16 @@ export function innerHull(spots: readonly FramingSpot[]): InnerHull | null {
         return null;
     }
 
-    const reach = new Float64Array(DIRECTIONS.length).fill(-Infinity);
-    const best: [number, number, number][] = DIRECTIONS.map(() => [0, 0, 0]);
-    for (const { pos, half } of spots) {
-        for (let k = 0; k < DIRECTIONS.length; k++) {
-            const [dx, dy, dz] = DIRECTIONS[k];
-            const r = dx * pos.x + dy * pos.y + dz * pos.z + half * (Math.abs(dx) + Math.abs(dy) + Math.abs(dz));
-            if (r > reach[k]) {
-                reach[k] = r;
-                best[k] = [pos.x + dx * half, pos.y + dy * half, pos.z + dz * half];
-            }
-        }
-    }
-
-    const points = [...new Map(best.map((p) => [p.join(","), p])).values()];
+    const points = outermostPoints(spots);
     const span = Math.max(
         ...[0, 1, 2].map((a) => Math.max(...points.map((p) => p[a])) - Math.min(...points.map((p) => p[a]))),
     );
-    if (!(span > 0) || !Number.isFinite(span)) {
+    if (span <= 0 || !Number.isFinite(span)) {
         return null;
     }
 
-    // Every plane through three of the points with all the others on one side of it is a face; their inner sides
-    // meet in the hull. ponytail: every triple of at most 26 points, about 68,000 products; gift wrapping if the
-    // directions grow.
-    const flat = span * 1e-9;
-    const faces: number[] = [];
-    for (let i = 0; i < points.length; i++) {
-        for (let j = i + 1; j < points.length; j++) {
-            for (let k = j + 1; k < points.length; k++) {
-                const [a, b, c] = [points[i], points[j], points[k]];
-                const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-                const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-                const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-                const length = Math.hypot(n[0], n[1], n[2]);
-                if (!(length > flat * span)) {
-                    continue;
-                }
-
-                const [nx, ny, nz] = [n[0] / length, n[1] / length, n[2] / length];
-                const d = nx * a[0] + ny * a[1] + nz * a[2];
-                let above = -Infinity;
-                let below = Infinity;
-                for (const p of points) {
-                    const s = nx * p[0] + ny * p[1] + nz * p[2] - d;
-                    above = Math.max(above, s);
-                    below = Math.min(below, s);
-                }
-
-                if (above <= flat && below >= -flat) {
-                    // every point on one plane: the hull holds nothing strictly inside
-                    return null;
-                }
-
-                if (above <= flat) {
-                    faces.push(nx, ny, nz, d);
-                } else if (below >= -flat) {
-                    faces.push(-nx, -ny, -nz, -d);
-                }
-            }
-        }
-    }
-
-    return faces.length === 0 ? null : { faces: Float64Array.from(faces), margin: span * 1e-6 };
+    const faces = hullFaces(points, span);
+    return faces === null || faces.length === 0 ? null : { faces: Float64Array.from(faces), margin: span * 1e-6 };
 }
 
 /**

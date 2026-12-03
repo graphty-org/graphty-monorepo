@@ -1797,7 +1797,7 @@ export class RichTextLabel {
     private _createTexture(): void {
         const { width: textureWidth, height: textureHeight } = this.textureSize();
 
-        // RASTERISED ON THE CPU. Chromium draws an ordinary 2D canvas on the GPU, and on a
+        // RASTERIZED ON THE CPU. Chromium draws an ordinary 2D canvas on the GPU, and on a
         // software GPU (SwiftShader: headless browsers, visual-review services) the antialiased
         // edge of large text differs by one alpha level at scattered pixels from one page load
         // to the next, so the same label drew a slightly different picture on every load.

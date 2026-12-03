@@ -48,7 +48,7 @@ import {
 } from "./managers/StylePainter";
 import { convexRayHit } from "./meshes/convexHit";
 import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
-import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, sourceHaloLift } from "./meshes/flatHalo";
+import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, isGrownHalo, sourceHaloLift } from "./meshes/flatHalo";
 import { disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
@@ -305,12 +305,14 @@ const GROUP_REGION_OPACITY = 0.25;
 
 /**
  * A node style with its fill's color and opacity left out: what two paints must agree on for a
- * node to keep its mesh when only its source changes (`Node.movesFor`).
+ * node to keep its mesh when only its source changes (`Node.movesFor`). `visible` is left out
+ * too: hiding only disables the mesh (`applyInstancePaint`), so a node a style hides and shows
+ * again keeps its mesh; comparing it rebuilt every node of a layer shown again (issue #10748).
  * @param style - The style.
- * @returns The style without `texture.color`.
+ * @returns The style without `texture.color` and `visible`.
  */
 function withoutFill(style: NodeStyleConfig): NodeStyleConfig {
-    return { ...style, texture: { ...style.texture, color: undefined } };
+    return { ...style, visible: undefined, texture: { ...style.texture, color: undefined } };
 }
 
 /** The flat shape a group following its members is drawn as when its style names a solid. */
@@ -1806,10 +1808,18 @@ export class Node implements ModelUser {
             this.drawAsGroup(box);
         }
         const moved = this.borderReach !== before;
-        // the halo's band starts past the border, so it is grown again round the rebuilt one
+        // the halo's band starts past the border, so it is grown again round the rebuilt one: a 2D halo's band is
+        // built into its source (applyFlatHalo), so it is drawn again from the source for the new reach
         if (moved && this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
-            this.scaleHalo(this.halo);
-            this.syncOverlayPositions();
+            if (
+                this.haloKey !== null &&
+                this.haloKey !== this.haloSourceKey(this.haloLook() ?? this.selectionStyle())
+            ) {
+                this.syncHalo();
+            } else {
+                this.scaleHalo(this.halo);
+                this.syncOverlayPositions();
+            }
         }
         return moved;
     }
@@ -3108,7 +3118,7 @@ export class Node implements ModelUser {
     /**
      * Write the color the session resolved into this node's own instance.
      *
-     * WHY THE COLOUR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that
+     * WHY THE COLOR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that
      * mesh's material, so a color in the material is a color in the mesh key -- and a key that
      * carries the color mints one source mesh per distinct color, which for a continuous ramp
      * is one per node. The instanced buffer is the per-instance state Babylon offers instead: one
@@ -4695,14 +4705,18 @@ export class Node implements ModelUser {
      */
     private scaleHalo(halo: AbstractMesh): void {
         const own = this.#anchor.scaling;
-        const grow = haloAxisScale(
-            halo.getBoundingInfo().boundingBox.extendSize,
-            this.haloScale,
-            // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it (#10435);
-            // in the mesh's own units, as the border is built under the anchor: divided by the anchor's scale it was
-            // counted twice, and a node drawn at its screen size got a halo far past its border (#10496)
-            this.borderReach - this.fillInset(),
-        );
+        // a 2D halo is grown from the outline in its source already (applyFlatHalo): drawn at the node's own scale
+        const grow = isGrownHalo(halo)
+            ? { x: 1, y: 1, z: 1 }
+            : haloAxisScale(
+                  halo.getBoundingInfo().boundingBox.extendSize,
+                  this.haloScale,
+                  // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it
+                  // (#10435); in the mesh's own units, as the border is built under the anchor: divided by the anchor's
+                  // scale it was counted twice, and a node drawn at its screen size got a halo far past its border
+                  // (#10496)
+                  this.borderReach - this.fillInset(),
+              );
         halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
         this.haloLift = flatHaloLift(halo, own.z);
     }
@@ -5127,12 +5141,14 @@ export class Node implements ModelUser {
         const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
         const shape = kind === "halo" ? this.nodeSourceMesh() : null;
         const flat = kind === "halo" && this.context.is2D();
+        const inset = this.fillInset();
+        const band = Node.haloBand(shape, selection.scale, this.borderReach - inset, flat, inset);
         const overlay = this.context.getMeshCache().get(name, () => {
             // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
             // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
             // to the halo's size was thrown far off the node (#10435).
             const plain = shape === null ? null : this.plainShapeMesh();
-            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat);
+            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat, band);
             plain?.dispose();
             return source;
         });
@@ -5191,6 +5207,7 @@ export class Node implements ModelUser {
      * @param scene - The scene to build it in.
      * @param shape - The node source mesh whose geometry a halo shares, or null for a unit sphere.
      * @param flat - Whether it is a 2D halo: a sheet in front of the edges (`applyFlatHalo`).
+     * @param band - How far a 2D halo reaches past the node's outline ({@link Node.haloBand}).
      * @returns The source mesh.
      */
     private static createOverlaySource(
@@ -5200,13 +5217,14 @@ export class Node implements ModelUser {
         scene: Scene,
         shape: Mesh | null,
         flat = false,
+        band = 0,
     ): Mesh {
         let source: Mesh;
         // In front of the edges' plane, where a lifted 2D halo needs no depth offset.
         let lifted = false;
         if (flat && shape?.geometry) {
             source = new Mesh(name, scene);
-            const front = applyFlatHalo(source, shape);
+            const front = applyFlatHalo(source, shape, band);
             source.metadata = { flatHaloFront: front };
             lifted = front < 0;
         } else if (shape?.geometry) {
@@ -5283,7 +5301,35 @@ export class Node implements ModelUser {
      * @returns The key.
      */
     private haloSourceKey(look: GraphSelectionStyleConfig): string {
-        return Node.haloSourceName(this.#anchor.name, look, this.selectionStyle(), this.context.is2D());
+        const is2D = this.context.is2D();
+        const inset = this.fillInset();
+        const band = Node.haloBand(this.nodeSourceMesh(), look.scale, this.borderReach - inset, is2D, inset);
+        return Node.haloSourceName(this.#anchor.name, look, this.selectionStyle(), is2D, band);
+    }
+
+    /**
+     * How far a 2D halo reaches past its node's outline, in the node mesh's own units: the look's `scale - 1` times the
+     * smaller half-extent across the face, past a border drawn beyond the outline -- the band {@link haloAxisScale}
+     * grows each axis by. Built into the halo's source (applyFlatHalo), so it is rounded to three figures to keep the
+     * sources few. 0 for a 3D halo, which is still grown per axis.
+     *
+     * ponytail: a 3D halo is the shape scaled per axis (haloAxisScale), not grown from its outline; issue #10949
+     * tracks moving it, and a 3D flat shape's, onto growOutline too.
+     * @param shape - The node source mesh.
+     * @param scale - The look's scale.
+     * @param border - How far the node's border reaches past its plain outline, in the mesh's units.
+     * @param is2D - Whether the view is 2D.
+     * @param inset - How far in from its plain outline a border draws the node's fill, which `shape` is drawn at.
+     * @returns The band.
+     */
+    private static haloBand(shape: Mesh | null, scale: number, border: number, is2D: boolean, inset = 0): number {
+        if (!is2D || shape === null) {
+            return 0;
+        }
+        const { extendSize } = shape.getBoundingInfo().boundingBox;
+        const face = Math.min(extendSize.x, extendSize.y) + inset;
+        const band = (face > 0 ? (scale - 1) * face : 0) + border;
+        return Number(band.toPrecision(3));
     }
 
     /**
@@ -5292,6 +5338,7 @@ export class Node implements ModelUser {
      * @param look - The halo's look.
      * @param selection - The selection style.
      * @param is2D - Whether the view is 2D.
+     * @param band - A 2D halo's band, built into its source ({@link Node.haloBand}).
      * @returns The key.
      */
     private static haloSourceName(
@@ -5299,8 +5346,10 @@ export class Node implements ModelUser {
         look: GraphSelectionStyleConfig,
         selection: GraphSelectionStyleConfig,
         is2D: boolean,
+        band: number,
     ): string {
-        const key = `${SELECTION_HALO_MESH}:${shapeName}${is2D ? ":2d" : ""}`;
+        const view = is2D ? [":2d", String(band)].join(":") : "";
+        const key = `${SELECTION_HALO_MESH}:${shapeName}${view}`;
         // ponytail: one cached source per halo color and opacity ever drawn; evict unused
         // ones if a continuous halo color encoding ever shows up in a profile.
         return look.color === selection.color && look.opacity === selection.opacity
@@ -5326,9 +5375,10 @@ export class Node implements ModelUser {
         selection: GraphSelectionStyleConfig,
         is2D: boolean,
     ): Mesh {
-        const name = Node.haloSourceName(shape.name, look, selection, is2D);
+        const band = Node.haloBand(shape, look.scale, 0, is2D);
+        const name = Node.haloSourceName(shape.name, look, selection, is2D, band);
         const source = cache.sourceFor(name, () =>
-            Node.createOverlaySource(name, look.color, look.opacity, shape.getScene(), shape, is2D),
+            Node.createOverlaySource(name, look.color, look.opacity, shape.getScene(), shape, is2D, band),
         );
         Node.paintHalo(source, look);
         return source;
@@ -5360,7 +5410,10 @@ export class Node implements ModelUser {
         }
 
         const source = Node.haloSource(cache, shape, look, selection, is2D);
-        const grow = haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale);
+        // a 2D halo is grown from the outline in its source already (applyFlatHalo)
+        const grow = isGrownHalo(source)
+            ? { x: 1, y: 1, z: 1 }
+            : haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale);
         const matrix = Matrix.Scaling(grow.x, grow.y, grow.z);
         // the 2D camera looks along +z, so toward it is down z (`syncOverlayPositions`)
         matrix.setTranslationFromFloats(0, 0, -sourceHaloLift(source, 1));

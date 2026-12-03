@@ -121,7 +121,7 @@ A regression from any member reverts the whole group, which is why the size is c
 | tests  | 8      | 12            |
 | source | 2      | 3             |
 
-Points: `effort:low` 1, `medium` 2, `high` 3, unlabelled 2. A triage lead counts as one issue with its full points. A
+Points: `effort:low` 1, `medium` 2, `high` 3, unlabeled 2. A triage lead counts as one issue with its full points. A
 T1 fold counts 0 points but still counts as an issue. The caps come from a measurement of 1,140 agent pull requests
 (2026-11-02 to 11-16): the share whose first CI run failed on its own change was 3.6% for docs, 4.9% for tests and 15.9%
 for source. With p that rate, issues merged per CI run peak near n = -1/ln(1-p): about 6 for source (5 to 7 across
@@ -313,7 +313,7 @@ ones it can: a `taken` marker starts a proposed group, `ready` readies it, `open
 request closes or dissolves it, a `released` member leaves, every member's newest marker being another branch's
 `ready` or `opened` folds a started or ready group into that branch's group (combining, above), a closed issue leaves a proposed group, an X9 commit that
 landed ends its wait, and an idle red or long-held pull request expires its follow-up waits. A proposed member's markers
-count only while it is labelled `in-progress`, so an old job's markers are history. In a proposed group only the members
+count only while it is labeled `in-progress`, so an old job's markers are history. In a proposed group only the members
 whose own marker names the job's branch move (a `taken` marker is written on every issue of its job); the others stay
 proposed, so a join by one member never drags the rest of its group along. A group over the cap (a ready branch's class
 is also read from its diff, so a group declared docs that changed source is held to the source cap), an issue in two

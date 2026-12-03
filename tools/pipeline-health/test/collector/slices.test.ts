@@ -10,6 +10,7 @@ import {
     isQuiet,
     jobMinutes,
     newestGreen,
+    newestVerdict,
     nextState,
     type RunnerSample,
     SLICE_STORE_PARAMS,
@@ -484,5 +485,22 @@ describe("master's newest green build", () => {
             ]),
         ).toEqual({ sha: "d" });
         expect(newestGreen([run("b", "completed", "failure")])).toBeUndefined();
+    });
+
+    describe("newestVerdict: master's newest build that reached a verdict", () => {
+        const cancelled = Array.from({ length: 30 }, (_, i) => run(`x${i}`, "completed", "cancelled"));
+        it("reads green past many cancelled and skipped builds after a success", () => {
+            const runs = [run("a", "in_progress", null), ...cancelled, run("s", "completed", "skipped")];
+            expect(
+                newestVerdict([...runs, run("ok", "completed", "success"), run("old", "completed", "failure")])
+                    ?.head_sha,
+            ).toBe("ok");
+        });
+        it("reads red past many cancelled builds after a failure", () => {
+            expect(newestVerdict([...cancelled, run("bad", "completed", "failure")])?.conclusion).toBe("failure");
+        });
+        it("is undefined when no build reached a verdict", () => {
+            expect(newestVerdict(cancelled)).toBeUndefined();
+        });
     });
 });

@@ -106,6 +106,7 @@ import { budgetShares, contention, reviewLags, type ReviewState, setAge, type St
 import {
     decideSlice,
     newestGreen,
+    newestVerdict,
     nextState,
     type RunnerSample,
     type SliceConfig,
@@ -1805,7 +1806,16 @@ async function collectGitHub(c: Cycle, gh: GitHub, elapsed: number, hourly: bool
         collected = xs;
         c.openRuns = xs.filter((x) => x.run.status !== "completed").map((x) => x.run);
         await master(c, masterList, cancels, elapsed);
-        c.newestMasterRun = masterList.find((x) => x.run.status === "completed")?.run;
+        // the newest verdict, however many cancelled builds came after it: the 20 above rarely miss it, else 100
+        c.newestMasterRun =
+            newestVerdict(masterList.map((x) => x.run)) ??
+            newestVerdict(
+                (
+                    await gh.rest<RunsPage>(
+                        `repos/${d.repo}/actions/workflows/ci.yml/runs?branch=master&event=push&status=completed&per_page=100`,
+                    )
+                )?.workflow_runs ?? [],
+            );
         const green = newestGreen(masterList.map((x) => x.run));
         if (green) {
             c.newestGreen = green;

@@ -35,6 +35,7 @@ import {
     importScan,
     jobLines,
     laneNote,
+    laneFiles,
     laneOf,
     ledgerJobs,
     main,
@@ -2238,6 +2239,60 @@ describe("pipeline jobs", () => {
         assert.equal(calls.length, 1);
         assert.deepEqual(laneOf("pipeline-round: lane -- a/b/, c"), ["a/b/"]);
         assert.match(laneNote({ redLane: { paths: [], unknown: [10700] } }), /lane of #10700 unknown/);
+    });
+
+    it("narrows a lane naming a test file to that test, its helpers and the modules it imports (#11253)", () => {
+        const files = {
+            "pkg/test/browser/slow.bench.test.ts":
+                'import { a } from "./helper";\nimport { Graph } from "../../src/Graph";\nimport x from "vitest";\nimport { y } from "../../../other/src/y";',
+            "pkg/test/browser/helper.ts": 'export * from "../../src/meshes/Mesh.js";',
+            "pkg/src/Graph.ts": 'import { Node } from "./Node";',
+            "pkg/src/Node.ts": "",
+            "pkg/src/meshes/Mesh.ts": "",
+            "other/src/y.ts": "",
+        };
+        const read = (f) => files[f] ?? null;
+        // the directory entry is dropped; Graph.ts is in the lane, Node.ts (only Graph.ts imports it) is not
+        assert.deepEqual(
+            laneFiles(["pkg/test/browser/slow.bench.test.ts", "pkg/src/", "pkg/src/cause.ts"], read).sort(),
+            [
+                "pkg/src/Graph.ts",
+                "pkg/src/cause.ts",
+                "pkg/src/meshes/Mesh.ts",
+                "pkg/test/browser/helper.ts",
+                "pkg/test/browser/slow.bench.test.ts",
+            ],
+        );
+        // no test file named: the entries are the lane as written
+        assert.deepEqual(laneFiles(["docs/", "graphty/src/main.tsx"], read), ["docs/", "graphty/src/main.tsx"]);
+    });
+
+    it("reads a lane comment only when it is newer than the issue's newest failed run (#11253)", () => {
+        const agent = { __typename: "User", login: "graphty-agent" };
+        const bot = { __typename: "Bot", login: "github-actions" };
+        const note = (body, author = agent) => ({ body, author, editor: null, lastEditedAt: null, createdAt: "x" });
+        const issue = (number, ...comments) => ({ number, title: "Full run red: CI", comments: { nodes: comments } });
+        const run = () => ({
+            search: {
+                nodes: [
+                    issue(
+                        1,
+                        note("The full run failed on aaa (CI)", bot),
+                        note("pipeline-round: lane -- pkg/a/; failing"),
+                    ),
+                    issue(
+                        2,
+                        note("pipeline-round: lane -- pkg/src/; failing"),
+                        note("The full run failed on bbb", bot),
+                    ),
+                ],
+            },
+        });
+        assert.deepEqual(
+            fetchRedLane(run, () => null),
+            { issues: [1, 2], paths: ["pkg/a/"], unknown: [2] },
+        );
+        assert.match(laneNote({ redLane: { paths: [], unknown: [2] } }), /no lane comment since its newest failed run/);
     });
 
     it("offers open for a ready branch with no pull request for over 2 h, never a landed or claimed one", () => {

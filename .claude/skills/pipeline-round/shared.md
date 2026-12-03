@@ -139,11 +139,19 @@ behind a red full run.
   `gh issue list -R graphty-org/graphty-monorepo --state open --search '"Full run red" OR "Failing on master" in:title' --json number,title`,
   and read each with `node tools/issue-queue.mjs show <n>`: they name the failing check, its failing tests and any
   suspects the bisect found. A branch touches the lane when `git diff --name-only origin/master...HEAD` lists one of
-  those test files, a source file in the same package directory that one of those tests imports, or a file an issue
-  names as a suspect. A red that names no test file (a benchmark row, a dead link, lint, build, knip) has the
-  package or files its check measures as its lane: the app's startup for a load-time row, the docs for Links, the
-  package a lint or build step covers; a branch that changes none of them opens. Only while the red has no open
-  issue yet does every branch wait (one 6-hour slot at most: the full run files it when it ends).
+  those test files, a file one of those tests imports in the same package directory (its helpers, followed through
+  test helpers, and the first source module each reaches, never everything that module imports), or a file an issue
+  names as a suspect. A whole source directory is never the lane of a named test: on 2026-12-03 one failing
+  graphty-element benchmark held all 15 ready graphty-element branches for over a day. A red that names no test file
+  (a benchmark row, a dead link, lint, build, knip) has the package or files its check measures as its lane: the
+  app's startup for a load-time row, the docs for Links, the package a lint or build step covers; a branch that
+  changes none of them opens. Only while the red has no open issue yet does every branch wait (one 6-hour slot at
+  most: the full run files it when it ends).
+- **The lane comment.** After each new `The full run failed on` comment on a red issue, write one fresh trusted
+  comment `pipeline-round: lane -- <paths>; failing ...`: the failing test files by repository path first, then
+  suspect files, comma-separated, notes in parentheses. `tools/issue-groups.mjs check --fix` reads only a lane
+  comment newer than the issue's newest failed run, expands each test file as above and drops directory entries when
+  a test file is named; `jobs` holds the `open` jobs whose branch touches it.
 - **Jobs still start**, by issue-round's step 1.
 - **A job stops before its pull request when it must wait.** Just before opening it, the job reads master's state
   itself (see "Subagent rules"); while master's build is red, or the full run is red and the branch touches its

@@ -267,6 +267,12 @@ describe("Filter cards on the real element", () => {
         await waitFor(() => {
             assert.isFalse(session.visibility.conditions[0]?.on);
         });
+        // The card redraws after the frame that shows it off (`afterFrame`): click its box again
+        // once the box shows it.
+        const offBox = (await card(/^except Degree 3\+/)).getByRole<HTMLInputElement>("checkbox", { name: "Use" });
+        await waitFor(() => {
+            assert.isFalse(offBox.checked);
+        });
         assert.equal(session.visibility.conditions[0]?.effect, "keep", "written as the card says it: what stays");
         assert.equal(session.visibility.summary.visibleNodes, 8);
         await userEvent.click((await card(/^except Degree 3\+/)).getByRole("checkbox", { name: "Use" }));

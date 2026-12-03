@@ -41,7 +41,9 @@ describe.each(["objects", "batched"] as const)("through a layout transition on t
                     const element = await mounted(path, view, kind);
                     assertLazy(element);
                     frameClock(element);
-                    await element.session.config.set({ layoutTransition: { transition, seconds: 1 } });
+                    // Half a second is 30 frames on the frame clock: the checked frames cover most of the move, each
+                    // a long step, and the rest of it plays out before the check at rest.
+                    await element.session.config.set({ layoutTransition: { transition, seconds: 0.5 } });
                     assertFollowed(
                         await checkWhileMoving(element, kind, () => element.setLayout(layout, options), {
                             afterStart: "until still",

@@ -92,6 +92,15 @@ running drag must grab the node (`graphty-node-drag-start`), then each move ends
 offset from the pointer (the camera may follow the layout, so it is never just under the pointer's page point).
 Click cases also record `fromUpMs`, the time from the release to the drawn result.
 
+A press on empty canvas while a layout runs (clicking to clear the selection, the start of an orbit or pan drag, the
+click that focuses the canvas before a camera key) goes to a point found again just before the press, where the
+element names no node and the pointer hovers none. Zoomed in on 10k or 100k nodes, no point may be clear of nodes
+and edges: the runner then wheels the camera out, untimed, until a point is clear, and puts the zoomed-in camera
+back before the next case. Clicking
+empty canvas counts only when the selection becomes empty: a press a node slid under is a `missed` sample, and a
+press that cleared nothing is a timeout, never the halo's absence alone as a time. A node drawn too small for its
+halo to show is timed on state alone.
+
 Drags (orbit, pan, the bursts and the one-finger touch drag) start from empty canvas and go the way that keeps
 every move at least 30 px inside the element: a pointer dragged onto the app's header moves nothing. A drag that
 cannot stay inside either way is a set-up error. On Linux, Chrome fires `contextmenu` with the right button's press, so in the app a 3D
@@ -259,7 +268,10 @@ Timed runs need the NVIDIA card in headless Chromium, a lock other GPU benchmark
     one page at a time. The raw cells land in `benchmarks/out/interaction-latency/` (not committed); the run is
     appended to `benchmarks/results/interaction-latency-history.jsonl`, which is committed with the commit it
     measured. With `--page`, the pages are a series of their own (`full:E3,A1`), compared only with earlier runs of
-    the same pages.
+    the same pages. A whole quick or full run is also sent to the health dashboard (each input's slowest cell; the
+    member "Slowest input latency", design/ci/health-dashboard.md section 4.3) with HEALTH_API_URL and
+    HEALTH_LOCAL_TOKEN from the environment or `.env`; `node tools/interaction-latency.mjs post` sends the newest
+    run again.
 
     A run that is stopped before it completes (its time limit, a crash) keeps every case it recorded in its results
     file, whose path `run` prints first. `run full --resume <that file>` carries on past the pages and cases it holds

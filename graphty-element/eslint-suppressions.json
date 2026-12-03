@@ -537,7 +537,7 @@
   },
   "src/session/GraphSession.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 14
+      "count": 12
     },
     "unicorn/no-array-method-this-argument": {
       "count": 2
@@ -730,9 +730,6 @@
   "src/session/runs/groupNumbers.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1
-    },
-    "unicorn/no-array-callback-reference": {
-      "count": 1
     }
   },
   "src/session/runs/runId.ts": {
@@ -868,11 +865,6 @@
     }
   },
   "src/session/styles/fileStyles/apply.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/styles/fileStyles/labelGrid.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
     }

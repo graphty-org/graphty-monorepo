@@ -257,7 +257,7 @@ export interface GpuLayoutTuning {
     readonly repulsion?: "exact" | "grid" | "auto" | undefined;
     /** The largest graph `"auto"` runs on the exact tier. Default `EXACT_MAX_NODES` (32768); `calibrateLayout` measures one for the device. */
     readonly exactMaxNodes?: number | undefined;
-    /** The grid tier's near-field neighbour cap. Default 64. */
+    /** The grid tier's near-field neighbor cap. Default 64. */
     readonly nearMax?: number | undefined;
     /** Sum in a fixed order, so the same input gives the same layout. Default true. */
     readonly deterministic?: boolean | undefined;

@@ -3,16 +3,18 @@
  * before its project's first write opens the project again as it was opened (a dataset, a
  * generated graph), and lands on the start screen when the catalog no longer has it; the same
  * file opened again in its project replaces it at once, and another file with the same columns
- * offers to replace it; Paste with nothing on the clipboard says so.
+ * offers to replace it; Paste with nothing on the clipboard, or a clipboard the browser will not
+ * read, says so, and pasting text that is not a graph leaves the app working.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { afterEach, assert, beforeEach, describe, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
+import { assertAnsweredAndResponsive, copyText, FRIENDS_CSV, HOSTILE, MOD } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { forgetAutosave } from "../../../test/reload";
 import { render, screen, waitFor } from "../../../test/test-utils";
@@ -24,9 +26,6 @@ withoutFeatures(["source-steps"]);
 
 /** Where a tab keeps its place across a reload (store.ts). */
 const PLACE_ITEM = "app.graphty.workspace.place";
-
-/** A small edge list. */
-const FRIENDS_CSV = "source,target,weight\nann,bob,1\nbob,cy,2\n";
 
 /** The same columns, other rows: next month's copy. */
 const MARCH_CSV = "source,target,weight\nann,dee,3\n";
@@ -110,11 +109,11 @@ describe("a file taken in again", () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
         assert.equal(session.data.statistics().nodeCount, 3);
 
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        await userEvent.keyboard("{Control>}o{/Control}");
+        await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
         await waitFor(() => {
             assert.match(store.get().notice?.message ?? "", /^Replaced friends\.csv with friends\.csv/);
         });
@@ -122,7 +121,7 @@ describe("a file taken in again", () => {
         assert.equal(session.data.sources().length, 1);
 
         await commands.chooseNextFile("march.csv", "text/csv", MARCH_CSV);
-        await userEvent.keyboard("{Control>}o{/Control}");
+        await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
         const joining = await waitFor(() => {
             const held = store.get().joining;
             assert.isNotNull(held, "another file opens the join screen");
@@ -138,12 +137,95 @@ describe("Paste", () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
-        await navigator.clipboard.writeText("  ");
-        await userEvent.keyboard("{Control>}v{/Control}");
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+        await copyText("  ");
+        await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Clipboard empty");
         });
         assert.equal(session.data.sources().length, 1, "nothing was added");
     });
+
+    it("says so when the browser refuses to read the clipboard (a dismissed Paste prompt)", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+        const read = vi
+            .spyOn(navigator.clipboard, "readText")
+            .mockRejectedValue(new DOMException("Read permission denied.", "NotAllowedError"));
+        try {
+            await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
+            await waitFor(() => {
+                assert.equal(store.get().notice?.message, "Clipboard not readable");
+            });
+        } finally {
+            read.mockRestore();
+        }
+        assert.equal(session.data.sources().length, 1, "nothing was added");
+    });
+
+    // The owner's case (2026-11-23): people opened by its address, then the buildings copied, as
+    // its address or as its rows, and pasted by mistake where a network was meant to be loaded.
+    for (const kind of ["address", "rows"] as const) {
+        it(`keeps the app working after pasting the buildings' ${kind} over people opened by address`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await copyText(new URL("/prototype-data/door-entry/people.csv", location.href).href);
+            const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}v{/${MOD}}`));
+            assert.equal(session.data.statistics().nodeCount, 24, "people opened");
+            const buildings = new URL("/prototype-data/door-entry/buildings.csv", location.href).href;
+            await copyText(kind === "address" ? buildings : await (await fetch(buildings)).text());
+            await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
+            await assertAnsweredAndResponsive(store);
+            assert.equal(session.data.statistics().nodeCount, 24, "people are still there");
+        });
+    }
+
+    for (const [kind, text] of HOSTILE) {
+        it(`keeps the app working after pasting ${kind}`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+            const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+            await copyText(text);
+            await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
+            await assertAnsweredAndResponsive(store);
+            assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+        });
+    }
+
+    it("keeps the app working after pasting an address that serves no data", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+        await copyText(new URL("/no-such-table.csv", location.href).href);
+        await userEvent.keyboard(`{${MOD}>}v{/${MOD}}`);
+        await assertAnsweredAndResponsive(store);
+        assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+    });
+});
+
+describe("Open... with a file that is not a graph", () => {
+    for (const [kind, text] of HOSTILE) {
+        it(`answers ${kind} opened from the empty app, and the app keeps working`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("broken.csv", "text/csv", text);
+            await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
+            await assertAnsweredAndResponsive(store, true);
+        });
+
+        it(`answers ${kind} opened over a graph, and the graph stays`, async () => {
+            const store = createWorkspaceStore();
+            render(<Workspace store={store} />);
+            await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
+            const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
+            await commands.chooseNextFile("broken.csv", "text/csv", text);
+            await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
+            await assertAnsweredAndResponsive(store);
+            assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
+        });
+    }
 });

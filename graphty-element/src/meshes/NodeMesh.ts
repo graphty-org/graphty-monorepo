@@ -41,10 +41,10 @@ import {
     borderRing,
     drawnAgainstBox,
     flatShapeOutline,
+    growOutline,
     insetOutline,
     inUnitBox,
     isFlatShape,
-    mitredEdges,
     offsetOutline,
     outlineOfTriangles,
     type Point2,
@@ -401,16 +401,37 @@ function placeByDrawOrder(mesh: Mesh, drawOrder: number | undefined): void {
 }
 
 /**
- * An outline grown by a distance for a plate filled from its middle (an underlay, overlay or shadow layer). A corner too
- * sharp to mitre in full is cut square, as a ring's is ({@link mitredEdges}): pulling its mitre in along the bisector
- * drew both sides meeting there in toward the node, so a vee's plate came within 0.51 of it where 0.6 was promised. An
- * outline drawn in (a soft shadow's inner layer) is moved as {@link offsetOutline} moves it.
- * @param outline - The outline, counter-clockwise.
- * @param distance - How far out; below 0, how far in.
- * @returns The grown outline.
+ * Makes a plate (an underlay, overlay or shadow layer) unpickable, and turns it to face the camera when it is drawn flat
+ * in a 3D scene.
+ * @param instance - The plate's instance
+ * @param faceCamera - Whether the plate turns to face the camera
+ * @returns The same instance
  */
-function plateOutline(outline: readonly Point2[], distance: number): Point2[] {
-    return distance > 0 ? mitredEdges(outline, [distance])[0] : offsetOutline(outline, distance);
+function settlePlate(instance: InstancedMesh, faceCamera: boolean): InstancedMesh {
+    instance.sourceMesh.isPickable = false;
+    instance.isPickable = false;
+    if (faceCamera) {
+        instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
+    }
+
+    return instance;
+}
+
+/**
+ * Moves every vertex of a plate mesh along z, so it sits just before or behind its node.
+ * @param mesh - The plate mesh, built centered on z = 0
+ * @param at - How far to move it along z
+ */
+function shiftAlongZ(mesh: Mesh, at: number): void {
+    const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+    if (positions === null) {
+        return;
+    }
+    for (let z = 2; z < positions.length; z += 3) {
+        positions[z] += at;
+    }
+    mesh.setVerticesData(VertexBuffer.PositionKind, positions);
+    mesh.refreshBoundingInfo();
 }
 
 /** How finely a round shape is tessellated: the shape's own mesh, the low-detail one, or a count. */
@@ -503,6 +524,27 @@ interface GradientColor {
 }
 
 /**
+ * Whether a mesh is one of a model template's groups.
+ * @param mesh - The mesh.
+ * @returns True for a group.
+ */
+function isModelGroup(mesh: AbstractMesh): boolean {
+    return (
+        mesh instanceof Mesh &&
+        (mesh.metadata as { graphtyModelGroup?: string } | null)?.graphtyModelGroup !== undefined
+    );
+}
+
+/**
+ * The mesh an instance draws, or the mesh itself.
+ * @param mesh - The mesh.
+ * @returns Its source.
+ */
+function sourceOf(mesh: AbstractMesh): AbstractMesh {
+    return (mesh as { sourceMesh?: Mesh }).sourceMesh ?? mesh;
+}
+
+/**
  * Factory class for creating node meshes with various shapes
  *
  * Supports multiple 3D shapes including primitives (box, sphere, cylinder),
@@ -513,6 +555,9 @@ interface GradientColor {
 export class NodeMesh {
     // Shared with every other copy of graphty-element on the page, so a shape registered through
     // one reaches them all; each copy still builds its own built-ins with its own Babylon.js.
+    /** A solid's drawn width, height and depth at size 1 when it keeps its own proportions, by shape type and detail. */
+    private static readonly ownExtents = new Map<string, { x: number; y: number; z: number }>();
+
     private static readonly shapeCreators = new SharedImplementationMap<ShapeCreator>("shape");
 
     static {
@@ -795,11 +840,13 @@ export class NodeMesh {
      * A ring's cache key: its kind, the node's style and view, and for a model node its first group, so a node of
      * one style drawn as its shape while its model loads, then as the model, gets a ring round each rather than the
      * shape's round the model.
-     * A solid in a 3D view also gets a ring of its own per node ({@link ownRingSuffix}).
-     * @param kind - The ring's kind ("node-border", "node-outer-border").
+     * A solid in a 3D view also gets a ring of its own per node ({@link ownRingSuffix}), unless `perNode` is false
+     * (a plate of its own flat shape, the same round every node).
+     * @param kind - The ring's kind ("node-border", "node-outer-border", "node-underlay", "node-shadow-0").
      * @param options - The node's mesh options.
      * @param shape - The node's shape block.
      * @param fill - The node's own mesh.
+     * @param perNode - Whether a solid in a 3D view gets a ring of its own per node.
      * @returns The key.
      */
     private static ringKey(
@@ -807,10 +854,21 @@ export class NodeMesh {
         options: NodeMeshOptions,
         shape: NodeStyleConfig["shape"],
         fill: AbstractMesh,
+        perNode = true,
     ): string {
+        const own = perNode ? ownRingSuffix(shape, options.is2D, fill) : "";
+        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${this.modelKey(fill)}${own}`;
+    }
+
+    /**
+     * What a cache key of a mesh built round a node's own mesh adds for a model node: its first group, so what is
+     * built round the shape drawn while the model loads is not reused round the model ("" for any other node).
+     * @param fill - The node's own mesh.
+     * @returns The suffix.
+     */
+    static modelKey(fill: AbstractMesh): string {
         const groups = this.modelGroups(fill);
-        const model = groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
-        return `${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${model}${ownRingSuffix(shape, options.is2D, fill)}`;
+        return groups === null ? "" : `-model-${String(groups[0].uniqueId)}`;
     }
 
     /**
@@ -821,22 +879,36 @@ export class NodeMesh {
      * @returns The groups, or null.
      */
     private static modelGroups(fill: AbstractMesh): Mesh[] | null {
-        const isGroup = (mesh: AbstractMesh): mesh is Mesh =>
-            mesh instanceof Mesh &&
-            (mesh.metadata as { graphtyModelGroup?: string } | null)?.graphtyModelGroup !== undefined;
-        const sourceOf = (mesh: AbstractMesh): AbstractMesh => (mesh as { sourceMesh?: Mesh }).sourceMesh ?? mesh;
-        const own = sourceOf(fill);
-        if (!isGroup(own)) {
+        return this.modelParts(fill)?.map((part) => sourceOf(part) as Mesh) ?? null;
+    }
+
+    /**
+     * A model node's drawn parts: its own instance and the instance of every other group under it, which together
+     * draw the model (a car's body, wheels and glass). Null for any other node.
+     * @param fill - The node's own mesh.
+     * @returns The parts, the node's own mesh first, or null.
+     * @internal
+     */
+    static modelParts(fill: AbstractMesh): AbstractMesh[] | null {
+        if (!isModelGroup(sourceOf(fill))) {
             return null;
         }
 
-        return [
-            own,
-            ...fill
-                .getChildMeshes(true)
-                .map((child) => sourceOf(child))
-                .filter((mesh): mesh is Mesh => isGroup(mesh)),
-        ];
+        return [fill, ...fill.getChildMeshes(true).filter((child) => isModelGroup(sourceOf(child)))];
+    }
+
+    /**
+     * A node's mesh at its plain outline, as {@link NodeMesh.create} builds its geometry with no border: what its
+     * halo is grown from, so a border drawn inside the outline does not draw the halo in with the fill.
+     * @param options - As for {@link NodeMesh.create}.
+     * @param shape - The node's shape block.
+     * @param scene - Babylon.js scene.
+     * @returns The mesh, with no material, for the caller to dispose.
+     */
+    static createPlain(options: NodeMeshOptions, shape: NonNullable<NodeStyleConfig["shape"]>, scene?: Scene): Mesh {
+        const mesh = this.createMeshWithoutCache(options, { shape }, scene);
+        placeByZIndex(mesh, shape, options.is2D);
+        return mesh;
     }
 
     /**
@@ -1033,6 +1105,43 @@ export class NodeMesh {
     }
 
     /**
+     * A node's shape block with the width, height and depth it draws at when it keeps its own proportions
+     * (`isFitted` false), in the units of its size: a sphere of size 6 is 6 across, so 4 units at
+     * NODE_EXTENT_PER_SIZE. A node that grows to hold its label (`shape.labelFit`) grows from these, as naming
+     * its size as its width and height drew it 1.5 times larger (#10703).
+     * @param shape - The node's shape block, or none.
+     * @param scene - A scene to build the solid in once, to read its own size.
+     * @returns The shape with its extents named, or the shape itself when it is fitted or its creator is unknown.
+     * @internal
+     */
+    static ownExtentShape(shape: NodeStyleConfig["shape"], scene: Scene): NodeStyleConfig["shape"] {
+        const type = shape?.type;
+        if (shape === undefined || type === undefined || this.isFitted(shape)) {
+            return shape;
+        }
+
+        // keyed by detail too: a low-detail sphere is an icosahedron, 0.85 of its diameter tall (#10732)
+        const cacheKey = `${type}|${String(shape.detail ?? "")}`;
+        let own = this.ownExtents.get(cacheKey);
+        if (own === undefined) {
+            const creator = this.shapeCreators.get(type);
+            if (!creator) {
+                return shape;
+            }
+
+            const mesh = creator(1, scene, shape.detail);
+            mesh.refreshBoundingInfo();
+            const { extendSize } = mesh.getBoundingInfo().boundingBox;
+            own = { x: 2 * extendSize.x, y: 2 * extendSize.y, z: 2 * extendSize.z };
+            mesh.dispose();
+            this.ownExtents.set(cacheKey, own);
+        }
+
+        const k = Math.max(shape.size ?? 0, MIN_NODE_SIZE) / NODE_EXTENT_PER_SIZE;
+        return { ...shape, width: own.x * k, height: own.y * k, depth: own.z * k };
+    }
+
+    /**
      * Whether the node names its own width, height or depth, which then decide its extents.
      * @param shape - The node's shape block.
      * @returns True when any of the three is set.
@@ -1221,7 +1330,7 @@ export class NodeMesh {
                     // offset as the main ring's edges are, its sharp corners cut square, so it starts on the ring's outer edge
                     let base = at < 0 ? insetOutline(round, -at).points : round;
                     if (at > 0) {
-                        base = mitredEdges(round, [at])[0];
+                        base = growOutline(round, at);
                     }
                     return borderRing(base, width, outerBorder?.style ?? "solid", undefined, options.dashUnit);
                 }).flat();
@@ -1232,13 +1341,7 @@ export class NodeMesh {
         });
 
         placeDecoration(instance.sourceMesh, "outer-border", [options.is2D, shape, border, outerBorder]);
-        instance.sourceMesh.isPickable = false;
-        instance.isPickable = false;
-        if (!flat && !options.is2D) {
-            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-        }
-
-        return instance;
+        return settlePlate(instance, !flat && !options.is2D);
     }
 
     /**
@@ -1279,9 +1382,10 @@ export class NodeMesh {
         const plain = flat
             ? undefined
             : this.plainScaling(shape, sized, this.borderFit(shape, border, sized).inset, fill);
-        const ownRing =
-            halo?.shape !== undefined && isFlatShape(halo.shape) ? "" : ownRingSuffix(shape, options.is2D, fill);
-        const instance = cache.get(`node-${kind}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRing}`, () => {
+        // keyed by the model as a ring is (ringKey): a plate built round a node's shape while its model loads is not
+        // the model's plate, whose outline and depth are the model's (issue #10784)
+        const perNode = halo?.shape === undefined || !isFlatShape(halo.shape);
+        const instance = cache.get(this.ringKey(`node-${kind}`, options, shape, fill, perNode), () => {
             const own = halo?.shape;
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
             let outline: Point2[];
@@ -1299,7 +1403,7 @@ export class NodeMesh {
                 );
             } else {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill, plain);
-                outline = plateOutline(nodeOutline, pad);
+                outline = growOutline(nodeOutline, pad);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
@@ -1308,38 +1412,27 @@ export class NodeMesh {
             // just behind the node's back, or just before its front (2D looks along +z)
             const gap = depth * 0.01;
             const at = kind === "underlay" ? box.maximum.z + gap + depth / 2 : box.minimum.z - gap - depth / 2;
-            const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-            if (positions !== null) {
-                for (let z = 2; z < positions.length; z += 3) {
-                    positions[z] += at;
-                }
-                mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-                mesh.refreshBoundingInfo();
-            }
+            shiftAlongZ(mesh, at);
             if (!ownOutline && !flat && !options.is2D) {
                 this.followView(
                     mesh,
                     fill,
                     depth,
-                    (round) => piecesOf(plateOutline(round, pad)),
+                    (round) => piecesOf(growOutline(round, pad)),
                     undefined,
                     true,
                     plain,
                 );
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
+            // drawn in the fill's pass: an onTop fill's later pass, with depth cleared, painted over its own overlay
+            mesh.renderingGroupId = fill.renderingGroupId;
 
             return mesh;
         });
 
         placeDecoration(instance.sourceMesh, kind, [options.is2D, shape, border, halo]);
-        instance.sourceMesh.isPickable = false;
-        instance.isPickable = false;
-        if (!flat && !options.is2D) {
-            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-        }
-
-        return instance;
+        return settlePlate(instance, !flat && !options.is2D);
     }
 
     /**
@@ -1388,11 +1481,11 @@ export class NodeMesh {
         for (let layer = 0; layer < count; layer++) {
             // outermost first; layers at the middles of `count` equal steps across the edge
             const pad = count === 1 ? 0 : Math.max(blur * (1 - (2 * layer + 1) / count), -deepest);
-            const key = `node-shadow-${String(layer)}-${options.styleId}-${options.is2D ? "2d" : "3d"}${ownRingSuffix(shape, options.is2D, fill)}`;
+            const key = this.ringKey(`node-shadow-${String(layer)}`, options, shape, fill);
             const instance = cache.get(key, () => {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
                 const piecesOf = (round: Point2[]): RingPiece[] => {
-                    const outline = plateOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
+                    const outline = growOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
                 };
                 fill.computeWorldMatrix(true);
@@ -1402,28 +1495,17 @@ export class NodeMesh {
                 // behind the node's back and its underlay (2D looks along +z), the outermost layer furthest
                 const gap = depth * 0.01;
                 const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
-                const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-                if (positions !== null) {
-                    for (let z = 2; z < positions.length; z += 3) {
-                        positions[z] += at;
-                    }
-                    mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-                    mesh.refreshBoundingInfo();
-                }
+                shiftAlongZ(mesh, at);
                 if (!flat && !options.is2D) {
                     this.followView(mesh, fill, depth, piecesOf, undefined, true);
                 }
                 mesh.material = this.createBorderMaterial(shadow?.color ?? "#000000", share, scene);
+                mesh.renderingGroupId = fill.renderingGroupId;
 
                 return mesh;
             });
             placeDecoration(instance.sourceMesh, "shadow", [options.is2D, shape, border, shadow, layer]);
-            instance.sourceMesh.isPickable = false;
-            instance.isPickable = false;
-            if (!flat && !options.is2D) {
-                instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-            }
-            instances.push(instance);
+            instances.push(settlePlate(instance, !flat && !options.is2D));
         }
 
         return instances;
@@ -2118,7 +2200,7 @@ export class NodeMesh {
                 // flat: whatever the scene's lighting asks of a node material.
                 lightNodeMaterial(mat, sceneLighting(scene));
 
-                // THE COLOUR ABOVE IS USUALLY NEUTRAL WHITE, because nodes that differ only in
+                // THE COLOR ABOVE IS USUALLY NEUTRAL WHITE, because nodes that differ only in
                 // color share this material and carry their own color in a per-instance buffer
                 // instead. Babylon multiplies that buffer in after it clamps the light term, which
                 // flattens every surface lit past four fifths into one patch of unshaded color --
@@ -2370,6 +2452,7 @@ export class NodeMesh {
      */
     static registerShapeCreator(type: string, creator: ShapeCreator): void {
         this.shapeCreators.set(type, creator);
+        this.ownExtents.clear();
     }
 
     private static createBox(size: number, scene?: Scene): Mesh {

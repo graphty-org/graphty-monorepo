@@ -506,7 +506,7 @@ export class OperationQueueManager implements Manager {
                         { category: incomingCategory } as Operation,
                     )
                 ) {
-                    console.log(`Cancelling running operation ${id} (${op.category}) due to ${incomingCategory}`);
+                    console.log(`Canceling running operation ${id} (${op.category}) due to ${incomingCategory}`);
                     op.controller.abort();
                 }
             }
@@ -516,7 +516,7 @@ export class OperationQueueManager implements Manager {
         if (rule.obsoleteQueued) {
             for (const [id, op] of this.queuedOperations) {
                 if (rule.obsoletes.includes(op.category)) {
-                    console.log(`Cancelling queued operation ${id} (${op.category}) due to ${incomingCategory}`);
+                    console.log(`Canceling queued operation ${id} (${op.category}) due to ${incomingCategory}`);
                     op.controller.abort();
                 }
             }
@@ -709,7 +709,7 @@ class LayoutManager {
         // Add nodes with progress updates
         const nodes = [...this.dataManager.nodes.values()];
         for (let i = 0; i < nodes.length; i++) {
-            if (context?.signal.aborted) throw new Error("Layout cancelled");
+            if (context?.signal.aborted) throw new Error("Layout canceled");
 
             engine.addNode(nodes[i]);
 
@@ -726,7 +726,7 @@ class LayoutManager {
         // Run layout with cancellation checks
         let step = 0;
         while (!engine.isSettled && step < 1000) {
-            if (context?.signal.aborted) throw new Error("Layout cancelled");
+            if (context?.signal.aborted) throw new Error("Layout canceled");
 
             engine.step();
             step++;
@@ -821,7 +821,7 @@ export class Graph {
                     context.progress.setMessage(`${(received / 1024 / 1024).toFixed(1)}MB downloaded`);
 
                     if (context.signal.aborted) {
-                        throw new Error("Download cancelled");
+                        throw new Error("Download canceled");
                     }
                 }
 
@@ -834,7 +834,7 @@ export class Graph {
                 // Add nodes with progress
                 context.progress.setPhase("Adding nodes");
                 for (let i = 0; i < data.nodes.length; i += 100) {
-                    if (context.signal.aborted) throw new Error("Cancelled");
+                    if (context.signal.aborted) throw new Error("Canceled");
 
                     const batch = data.nodes.slice(i, i + 100);
                     this.dataManager.addNodes(batch);

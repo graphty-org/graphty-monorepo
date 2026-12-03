@@ -9,7 +9,7 @@
  * had no label object and no label mesh anywhere in the scene.
  *
  * WHAT MAKES THIS DIFFERENT FROM THE OTHER PIXEL TEST. `style-paint-pixels.test.ts` samples the
- * MOST COLOURFUL pixel near a node and skips anything whose channel spread is under 24, because
+ * MOST COLORFUL pixel near a node and skips anything whose channel spread is under 24, because
  * gray is the background, the edges and a specular highlight. The default label is black text on
  * whitesmoke -- pure gray by that measure -- so the one instrument in the repository that reads
  * pixels is calibrated to ignore precisely what a label is. Reading a label needs the inverse

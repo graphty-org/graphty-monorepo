@@ -224,18 +224,18 @@ glyph.
 - VALUES: "Bridges  0.031  rank 12 of 115" (name as a clickable row); "Conference  0";
   "Communities  Group 3".
 - MEMBER OF: one chip row: "[ring chip] Top 10 by Bridges" as a clickable 24 px chip.
-- NEIGHBOURS: header "Neighbours  12" with actions "Select" and a Neighbors-tool glyph; eight
+- NEIGHBORS: header "Neighbors  12" with actions "Select" and a Neighbors-tool glyph; eight
   rows "Clemson", "Duke", "GeorgiaTech", "Maryland", "NorthCarolina", "NCState", "Virginia",
   "WakeForest", each with "played" in secondary text at the right; "See all 12 in table".
-- LOOK: "Colour [chit] from Conference" (clickable); "Size 2.1 from Bridges" (clickable);
-  "Outline 2 px from Top 10 by Bridges" (clickable); then the action row "Colour this node..."
+- LOOK: "Color [chit] from Conference" (clickable); "Size 2.1 from Bridges" (clickable);
+  "Outline 2 px from Top 10 by Bridges" (clickable); then the action row "Color this node..."
   drawn as a secondary text button spanning the width.
 - NOTES: header with "+", no rows.
 
 **Status bar.** "115 nodes  613 edges" | "Spread out: settled" | "1 selected" | "100%".
 
 **Interaction illustrated.** Click a node: the inspector reads it, the tree highlights every row
-that contains it, Look says which object won each channel, and "Colour this node..." is the
+that contains it, Look says which object won each channel, and "Color this node..." is the
 door to painting it through a one-node Set. Also the linked-object placement: Top 10 sits
 directly above the measure it was cut from.
 
@@ -319,7 +319,7 @@ Communities block, because it paints nothing visible. Toolbar: Select active.
   then five visible ranked rows "1  34  0.101", "2  1  0.097", "3  33  0.072", "4  3  0.057",
   "5  2  0.053" and a "See all in table" link row; the section header carries a "+" whose
   tooltip reads "Top N set... / Above threshold set...".
-- FILL: "Channel [Colour v]"; "Scale [Even steps v]"; "Palette" with a 156 x 14 viridis ramp
+- FILL: "Channel [Color v]"; "Scale [Even steps v]"; "Palette" with a 156 x 14 viridis ramp
   swatch and a chevron; "Domain [0.010] | [0.101]" with a small "Reset" text button and a
   "Reverse" checkbox row below; "Missing [chit #b3b3b3]"; a 1 px divider; a second block
   "Channel [Size v]", "Range [0.8] | [2.2]", with its own eye and minus at the right; header "+"

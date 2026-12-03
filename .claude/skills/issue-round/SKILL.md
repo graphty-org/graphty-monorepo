@@ -40,7 +40,8 @@ none) takes it from there.
 
 **Red pull requests and finished branches are jobs.** `node tools/issue-groups.mjs jobs` prints them among the
 issue jobs, before the issue jobs of their priority, from the open pull requests `check --fix` stored (a line
-`pull requests unknown` means run `check --fix` first). Both kinds count against the limits below like any fix job,
+`pull requests unknown` means run `check --fix` first; `pull requests stale <age>` means the last `check --fix`
+could not read them, and no fix-red or open job is offered from a list over 30 minutes old). Both kinds count against the limits below like any fix job,
 at most half the free test slots, and both are claimed like any job (`issue-queue.mjs taken <branch> <worktree> <the
 branch's issues> --files <its changed files> --why "fix-red #<pr>"` or `"open <branch>"`), so no other round takes
 them while the job runs.

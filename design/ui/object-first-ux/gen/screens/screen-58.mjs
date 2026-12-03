@@ -36,7 +36,7 @@ export default {
   toolbar: {
     active: "select", mode: "2D",
     // The live caption: the secondary bar's slot, since a tool is not armed.
-    secondary: { caption: true, parts: [{ text: `Node ${FOCUS}` }, `${DEGREE[FOCUS]} neighbours, Group ${groupOf(FOCUS)}, Connections rank ${rank} of 34.`, { text: `] goes to node ${NEXT}. Enter selects. Esc leaves.`, secondary: true }] },
+    secondary: { caption: true, parts: [{ text: `Node ${FOCUS}` }, `${DEGREE[FOCUS]} neighbors, Group ${groupOf(FOCUS)}, Connections rank ${rank} of 34.`, { text: `] goes to node ${NEXT}. Enter selects. Esc leaves.`, secondary: true }] },
   },
   insets: [{
     tag: "Help > Keyboard shortcuts, the canvas part", left: 256, top: 16, width: 248,
@@ -44,8 +44,8 @@ export default {
     rows: [
       { type: "table", columns: ["1fr", "auto"], rows: [
         ["Next panel", { text: "F6", secondary: true }],
-        ["Neighbour that way", { text: "Arrows", secondary: true }],
-        ["Next neighbour round", { text: "] and [", secondary: true }],
+        ["Neighbor that way", { text: "Arrows", secondary: true }],
+        ["Next neighbor round", { text: "] and [", secondary: true }],
         ["Next member", { text: "Tab", secondary: true }],
         ["Select (Shift adds)", { text: "Enter", secondary: true }],
         ["Armed tool on it", { text: "Space", secondary: true }],
@@ -71,6 +71,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", tool: `Keyboard: node ${FOCUS}`, zoom: "100%" },
   caption: {
     title: "Screen 58: walking the graph with the keyboard.",
-    text: `Look at: the blue focus ring on node ${FOCUS}, outside its outline and distinct from the gold selection halo (nothing is selected, so the inspector still shows the Dataset); the dashed blue edge to node ${NEXT}, where ] (the next neighbour clockwise) goes; the live caption above the toolbar, which a screen reader hears through an ARIA live region; the canvas part of Help > Keyboard shortcuts in the inset. The camera pans only when the focused node would leave the screen.`,
+    text: `Look at: the blue focus ring on node ${FOCUS}, outside its outline and distinct from the gold selection halo (nothing is selected, so the inspector still shows the Dataset); the dashed blue edge to node ${NEXT}, where ] (the next neighbor clockwise) goes; the live caption above the toolbar, which a screen reader hears through an ARIA live region; the canvas part of Help > Keyboard shortcuts in the inset. The camera pans only when the focused node would leave the screen.`,
   },
 };

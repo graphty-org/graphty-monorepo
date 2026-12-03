@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { BENCH_KEEP, BENCH_KEEP_ALL, type BenchPoint, trend, withPoint } from "../../src/model/benchmarks.js";
+import {
+    BENCH_KEEP,
+    BENCH_KEEP_ALL,
+    type BenchItem,
+    type BenchPoint,
+    slowestInput,
+    trend,
+    withPoint,
+} from "../../src/model/benchmarks.js";
 
 const pts = (vs: number[]): BenchPoint[] => vs.map((v, i) => ({ at: i, v, run: 100 + i }));
 
@@ -118,5 +126,32 @@ describe("benchmark regressions", () => {
         expect(item.points.at(-1)).toEqual({ at: BENCH_KEEP + 5, v: BENCH_KEEP + 5, run: BENCH_KEEP + 6 });
         item = withPoint(item, "b", "ms", { at: 99, v: 7, run: BENCH_KEEP + 6 }, 99);
         expect(item.points.filter((p) => p.run === BENCH_KEEP + 6)).toEqual([{ at: 99, v: 7, run: BENCH_KEEP + 6 }]);
+    });
+});
+
+describe("slowest input latency", () => {
+    const item = (benchmark: string, points: [at: number, v: number, run: number][]): BenchItem =>
+        points.reduce<BenchItem | undefined>(
+            (old, [at, v, run]) => withPoint(old, benchmark, "ms", { at, v, run }, 0),
+            undefined,
+        ) as BenchItem;
+
+    it("is the slowest input of the newest recorded run, never another benchmark's or an older run's", () => {
+        const benches = [
+            item("interaction-latency: full | hover-node-cold", [
+                [1, 400, 10],
+                [2, 90, 20],
+            ]),
+            item("interaction-latency: full | click-select-node-cold", [[2, 210, 20]]),
+            // measured only in the older run: not part of the newest
+            item("interaction-latency: full | drag-node", [[1, 900, 10]]),
+            item("algorithms: PageRank n=1000", [[3, 5000, 30]]),
+        ];
+        expect(slowestInput(benches)).toBe(210);
+    });
+
+    it("is undefined, so the member reads no data, when no run is recorded", () => {
+        expect(slowestInput([])).toBeUndefined();
+        expect(slowestInput([item("algorithms: PageRank n=1000", [[1, 5, 1]])])).toBeUndefined();
     });
 });

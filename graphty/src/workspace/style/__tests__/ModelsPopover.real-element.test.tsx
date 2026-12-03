@@ -273,4 +273,65 @@ describe("models in the Shape field, on the real element", () => {
             assert.isNull(screen.queryByRole("dialog", { name: "Models" }), "the pop-over closed");
         });
     });
+
+    it("edits a project model's Name in the dialog its pencil opens, and removes it from the project with its x", async () => {
+        const { session, tab, store } = await openShapes();
+        const dialog = await openCustom(tab);
+        await choose(dialog, "Choose file", [new File([quadGlb()], "quad.glb", { type: "model/gltf-binary" })]);
+        await previewOf(dialog, "quad");
+        await addModel(dialog);
+        await waitFor(() => {
+            assert.match(String(written(session, "node.model")), /^asset:/);
+        });
+        const id = String(written(session, "node.model"));
+        const projectModels = (): string[] =>
+            session.assets
+                .list()
+                .filter((r) => r.kind === "model" && r.state === "accepted")
+                .map((r) => r.id);
+        assert.deepEqual(projectModels(), [id]);
+
+        // While a layer draws it, its x removes nothing: the layer would name a model the project lost.
+        let models = await openModels(tab);
+        let own = within(models).getByRole("group", { name: "In this project" });
+        assert.equal(
+            within(own).getByRole("button", { name: "Remove quad from project" }).getAttribute("aria-disabled"),
+            "true",
+        );
+        assert.deepEqual(projectModels(), [id]);
+        assert.equal(written(session, "node.model"), id);
+
+        // The pencil opens the dialog on the model; a new Name is saved on it, and the layer keeps it.
+        await userEvent.click(page.elementLocator(own).getByRole("button", { name: "Edit quad" }));
+        const editor = await screen.findByRole("dialog", { name: "Edit quad" });
+        const nameField = await within(editor).findByRole<HTMLInputElement>("textbox", { name: "Name" });
+        assert.equal(nameField.value, "quad");
+        const nameBox = page.elementLocator(editor).getByRole("textbox", { name: "Name" });
+        await userEvent.clear(nameBox);
+        await userEvent.type(nameBox, "plane");
+        await userEvent.click(page.elementLocator(editor).getByRole("button", { name: "Save model", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: /^Edit / }));
+            assert.equal(session.assets.find(id)?.plainName, "plane");
+        });
+        assert.equal(store.get().notice?.message, "plane saved");
+        assert.deepEqual(projectModels(), [id], "editing adds no second model");
+        assert.equal(written(session, "node.model"), id);
+
+        // Off the layer (a built-in shape in its place), its x removes it from the project.
+        await userEvent.click(shapeField(tab));
+        await userEvent.click(page.getByRole("option", { name: "Sphere", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(written(session, "node.model"));
+        });
+        models = await openModels(tab);
+        own = within(models).getByRole("group", { name: "In this project" });
+        assert.isNotNull(within(own).getByRole("button", { name: "plane" }));
+        await userEvent.click(page.elementLocator(own).getByRole("button", { name: "Remove plane from project" }));
+        await waitFor(() => {
+            assert.deepEqual(projectModels(), []);
+            assert.isNull(within(models).queryByRole("group", { name: "In this project" }));
+            assert.equal(store.get().announcement, "plane removed from project");
+        });
+    });
 });

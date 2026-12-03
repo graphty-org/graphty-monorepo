@@ -36,7 +36,7 @@ function measure(
         inner = Math.max(inner, width(BOLD, section.title));
         height += LINE;
         for (const row of section.rows ?? []) {
-            const chip = row.color === undefined ? 0 : CHIP + GAP;
+            const chip = rowChips(row).length * (CHIP + GAP);
             const value = row.value === undefined ? 0 : GAP * 2 + width(FONT, row.value);
             inner = Math.max(inner, chip + width(FONT, row.label) + value);
             height += LINE;
@@ -235,6 +235,17 @@ type LegendRow = NonNullable<ScreenshotLegendSection["rows"]>[number];
 type LegendRamp = NonNullable<ScreenshotLegendSection["ramp"]>;
 
 /**
+ * The chips a key row draws, left to right: its list of colors, else its one color, else none.
+ * @param row - The row.
+ * @param row.color - Its one color.
+ * @param row.colors - Its list of colors.
+ * @returns The chips' colors.
+ */
+export function rowChips(row: { readonly color?: string; readonly colors?: readonly string[] }): readonly string[] {
+    return row.colors ?? (row.color === undefined ? [] : [row.color]);
+}
+
+/**
  * Draws one row of a key: its color chip, its label, and its value at the right.
  * @param ctx - The 2D context.
  * @param row - The row.
@@ -244,8 +255,8 @@ type LegendRamp = NonNullable<ScreenshotLegendSection["ramp"]>;
  */
 function drawRow(ctx: CanvasRenderingContext2D, row: LegendRow, left: number, right: number, mid: number): void {
     let x = left;
-    if (row.color !== undefined) {
-        ctx.fillStyle = row.color;
+    for (const color of rowChips(row)) {
+        ctx.fillStyle = color;
         ctx.fillRect(x, mid - CHIP / 2, CHIP, CHIP);
         x += CHIP + GAP;
     }

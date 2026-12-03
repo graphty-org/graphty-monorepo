@@ -78,6 +78,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 69: a Measure's Values tab.",
-    text: "Influence (PageRank) just ran, so it opened on Values. Look at: Field (greyed: PageRank publishes one field; Connections on directed data would offer total, in and out); Min and Max, Mean and Median; the 12-bin histogram with its lin/log switch and a band dragged across its top end, which selects those nodes and says how many; the TOP header with its count select and its \"+\" open as a dark menu: Top N, Above threshold, Bottom N and Set from the band, each making a linked Set; five ranked rows (a click selects the node) and \"See all 34 in table\".",
+    text: "Influence (PageRank) just ran, so it opened on Values. Look at: Field (grayed: PageRank publishes one field; Connections on directed data would offer total, in and out); Min and Max, Mean and Median; the 12-bin histogram with its lin/log switch and a band dragged across its top end, which selects those nodes and says how many; the TOP header with its count select and its \"+\" open as a dark menu: Top N, Above threshold, Bottom N and Set from the band, each making a linked Set; five ranked rows (a click selects the node) and \"See all 34 in table\".",
   },
 };

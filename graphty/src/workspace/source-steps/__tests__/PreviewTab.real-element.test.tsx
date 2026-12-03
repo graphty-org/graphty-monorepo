@@ -107,10 +107,11 @@ describe("the join workspace's table (source-steps)", () => {
         const include = (): Locator =>
             page.elementLocator(modal).getByRole("button", { name: "Include E7", exact: true });
         await userEvent.click(include());
+        // The card redraws after the frame that shows the row back (`afterFrame`).
         await waitFor(() => {
             assert.strictEqual(newEdges(), 5);
+            assert.isNull(within(modal).queryByRole("button", { name: "Include E7" }));
         });
-        assert.isNull(within(modal).queryByRole("button", { name: "Include E7" }));
     });
 
     it("entries in the graph, people staged: excluding and restoring a row redraws After as the card counts it", async () => {

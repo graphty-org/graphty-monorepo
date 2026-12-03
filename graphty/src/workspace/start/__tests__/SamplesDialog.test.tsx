@@ -6,6 +6,7 @@
 import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { render, screen, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -38,6 +39,25 @@ function tile(dialog: HTMLElement, name: string): HTMLElement {
 }
 
 describe("the Samples dialog", () => {
+    it("filters by group with grouped buttons on one line, words for each group", async () => {
+        const dialog = await openSamples();
+        const group = within(dialog).getByRole("radiogroup", { name: "Group" });
+        assert.isTrue(group.classList.contains("mantine-SegmentedControl-root"), "grouped buttons, not chips");
+        assert.deepEqual(
+            within(group)
+                .getAllByRole("radio", { hidden: true })
+                .map((radio) => radio.parentElement?.textContent ?? ""),
+            ["All", "Samples", "Other programs", "Network", "Generated"],
+        );
+        const tops = new Set(
+            within(group)
+                .getAllByRole("radio", { hidden: true })
+                .map((radio) => Math.round(radio.parentElement?.getBoundingClientRect().top ?? -1)),
+        );
+        assert.strictEqual(tops.size, 1, "one line");
+        assert.deepEqual(measureSurface(dialog).rawMantine, [], "no unthemed Mantine input");
+    });
+
     it("lists the timed samples", async () => {
         assert.isDefined(tile(await openSamples(), "Paper citations"));
     });

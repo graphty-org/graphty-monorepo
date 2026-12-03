@@ -1,0 +1,22 @@
+// The one TypeScript program graphty's type-aware lint builds (eslint.config.js names it). The
+// project service would build one program per tsconfig a linted file belongs to -- tsconfig.json,
+// tsconfig.node.json and eslint-rules/tsconfig.json -- and each held its own copy of every type the
+// files reach (Babylon.js alone is 2,800 declaration files): a test under test/ that imports the
+// app's source put the whole app into the second program as well, and lint ran out of its 4 GB
+// heap in CI (#10963). Type-checking stays with tsc over the three real tsconfigs.
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "types": ["node", "vite/client"]
+    },
+    "include": [
+        "src",
+        ".storybook",
+        "test",
+        "bench",
+        "vite.*.ts",
+        "eslint-rules/__tests__/*.ts",
+        "../graphty-element/src/types/modules.d.ts",
+        "../compact-mantine/src/assets.d.ts"
+    ]
+}

@@ -4,14 +4,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { near } from "../benchmarks/compare/look-color.mjs";
+
 import {
     band,
+    BUILD_STAMP,
     cellStatus,
     compareRuns,
     CREEP_RUNS,
     FLOOR_MS,
     guardCells,
+    lastOtherMethod,
     lastTwo,
+    latencyRows,
     METHOD,
     overBudget,
     THRESHOLD,
@@ -120,6 +125,32 @@ describe("interaction-latency", () => {
         assert.equal(now[0].run, "r3");
         assert.equal(before[0].run, "r2");
         assert.deepEqual(lastTwo(lines.slice(0, 2), "quick").before, []);
+    });
+
+    it("shows the last run measured another way beside a run that starts a new series", () => {
+        const lines = [
+            line("r1", "a", 10, 10),
+            line("r1", "b", 20, 20),
+            line("r2", "a", 12, 12, { method: METHOD }),
+            line("r2", "c", 5, 5, { method: METHOD }),
+        ];
+        assert.deepEqual(lastTwo(lines, "quick").before, []);
+        const other = lastOtherMethod(lines, "quick");
+        assert.equal(other.method, 1);
+        assert.deepEqual(
+            other.lines.map((l) => l.cell),
+            ["a", "b"],
+        );
+        assert.deepEqual(lastOtherMethod(lines.slice(2), "quick").lines, []);
+    });
+
+    it("reads the bench page's build stamp in double quotes (older Vite) and backticks (Vite 8)", () => {
+        const sha = "19615834cc14ecbb86bb32f015add09e60198204";
+        for (const q of ['"', "`"]) {
+            const m = BUILD_STAMP.exec(`x={sha:${q}${sha}${q},dirty:!1,distBuilt:${q}2026-11-29T19:29:13.596Z${q}},`);
+            assert.deepEqual(m?.slice(1), [sha, "!1", "2026-11-29T19:29:13.596Z"]);
+        }
+        assert.equal(BUILD_STAMP.exec(`"sha":"${sha}","dirty":true,"distBuilt":"t"`)?.[2], "true");
     });
 
     it("takes the creep reference from the oldest of the last runs", () => {
@@ -266,5 +297,69 @@ describe("interaction-latency", () => {
             [["hover-node", "2 hit the time limit"]],
         );
         assert.deepEqual(known, []);
+    });
+});
+
+describe("health dashboard rows", () => {
+    it("gives each input its slowest measured cell's 95th percentile, named by tier and input", () => {
+        const line = (cell, p95Ms, medianMs = p95Ms) => ({ tier: "full", method: 2, cell, p95Ms, medianMs });
+        const rows = latencyRows([
+            line("element objects 3d default dpr1 100 | hover-node-cold", 20),
+            line("element objects 3d default dpr1 100k | hover-node-cold", 340),
+            line("app karate all 3d dpr1 | click-select-node-cold", 27.8),
+            // not measured: never a row, and never a zero
+            line("app karate all 3d dpr1 | drag-node", null, null),
+        ]);
+        assert.deepEqual(rows, [
+            { name: "full | hover-node-cold", value: 340, input: "method 2" },
+            { name: "full | click-select-node-cold", value: 27.8, input: "method 2" },
+        ]);
+        assert.deepEqual(latencyRows([]), []);
+    });
+
+    it("finds a node recolored red where 50,000 nodes are each smaller than a pixel", () => {
+        // The 16 x 16 box at a node of the 50,000-node staff file, read back from the batched path on the RTX card
+        // after the Everything layer turned red: the node's radius is 0.04 px, so red shows only as tints over the
+        // light background (issue #10930). The look needs 6 matching pixels; the old finder counted 3.
+        const tinted = [
+            [231, 184, 184],
+            [231, 186, 186],
+            [247, 185, 185],
+            [241, 185, 185],
+            [244, 127, 127],
+            [243, 186, 186],
+            [241, 185, 185],
+            [244, 189, 189],
+            [244, 185, 185],
+            [244, 186, 186],
+            [231, 185, 185],
+            [241, 185, 185],
+            [235, 184, 184],
+            [241, 185, 185],
+            [232, 186, 186],
+            [226, 184, 184],
+            [217, 127, 127],
+            [243, 185, 185],
+            [228, 128, 128],
+        ];
+        const box = (pixels) => {
+            const a = new Uint8ClampedArray(16 * 16 * 4).fill(245);
+            pixels.forEach(([r, g, b], i) => a.set([r, g, b, 255], i * 4));
+            return a;
+        };
+        assert.ok(near(box(tinted), [255, 0, 0]) >= 6);
+        // The background, a gray edge and the same tints in blue are not red.
+        assert.equal(near(box([]), [255, 0, 0]), 0);
+        assert.equal(
+            near(
+                box([
+                    [160, 160, 160],
+                    [200, 200, 200],
+                ]),
+                [255, 0, 0],
+            ),
+            0,
+        );
+        assert.equal(near(box(tinted.map(([r, g, b]) => [b, g, r])), [255, 0, 0]), 0);
     });
 });

@@ -1998,7 +1998,7 @@ describe("the light check's plan (design/ci/channels-pipeline/merging.md section
         const lanes = SHARDS.filter((s) => s["pull-request"] === "stories").map((s) => s.shard);
         assert.deepEqual(
             lanes,
-            ["webgl", "webgpu", "webkit"].map((e) => `graphty-element-render-parity-${e}`),
+            ["webgl-1", "webgpu-1", "webkit"].map((e) => `graphty-element-render-parity-${e}`),
         );
         assert.deepEqual(
             bins.map((b) => [b.name, b.job, b.files]),

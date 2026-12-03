@@ -43,7 +43,7 @@
  * A list retyped here would drift from the renderer the first time a shape is added, which is
  * the exact failure the node shape enum's own comment records.
  *
- * A COLOUR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
+ * A COLOR VALUE CARRIES ITS NUMBERS. {@link ColorValue} is an `Rgba` with the authored hex
  * string alongside it, because a repaint that parses a hex string once per element is paying for
  * a conversion the encoding already did. Authoring still accepts any color the element
  * understands: {@link toColorValue} is where a string becomes numbers, once.
@@ -318,6 +318,9 @@ type NodeImageAutoSizeValue = NonNullable<NonNullable<NodeStyleConfig["image"]>[
 type NodeImageClipValue = NonNullable<NonNullable<NodeStyleConfig["image"]>["clip"]>;
 /** Which way a node's stripes follow one another. */
 type NodeStripeDirectionValue = NonNullable<NonNullable<NodeStyleConfig["stripes"]>["direction"]>;
+/** Whether a node's chart is drawn over its shape or in place of it (`node.chartPlace`). */
+type NodeChartPlaceValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["place"]>;
+
 /** What a node's chart draws (`node.chartKind`). */
 type NodeChartKindValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["kind"]>;
 /** How a curved edge is drawn through its bends (`edge.bendCurve`): corners rounded, or through the midpoints. */
@@ -551,6 +554,7 @@ export interface ChannelValues {
     "node.stripeSize": number;
     "node.stripeFrame": string;
     "node.chartKind": NodeChartKindValue;
+    "node.chartPlace": NodeChartPlaceValue;
     "node.chartValues": string;
     "node.chartColors": string;
     "node.chartMin": number;
@@ -571,7 +575,7 @@ export interface ChannelValues {
     "node.model": string;
     "node.modelSourceUp": NodeModelUpValue;
     "node.modelTurn": number;
-    "node.modelTint": boolean | "replace" | "untextured";
+    "node.modelTint": boolean | "replace" | "untextured" | "auto";
     "node.modelDoubleSided": boolean | "file";
     "node.modelAnimation": string;
     "node.modelAnimationSpeed": number;
@@ -1200,6 +1204,9 @@ const NODE_STRIPE_DIRECTION_VALUES: readonly NodeStripeDirectionValue[] = ["down
 /** What a node's chart draws. */
 const NODE_CHART_KIND_VALUES: readonly NodeChartKindValue[] = ["bar", "stacked-bar", "line", "box", "cells"];
 
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_VALUES: readonly NodeChartPlaceValue[] = ["over", "replace"];
+
 const NODE_GROUP_CAVEAT =
     "How a group drawn round its members (a node other nodes name as their parent, with no box of its own) is " +
     "sized, as a Cytoscape.js compound parent is: its members' box, their labels counted with " +
@@ -1223,6 +1230,13 @@ const NODE_CHART_CAVEAT =
     "`node.chartGap` between them, both shares of that side. `node.chartLineWidth` is a line's and a " +
     "whisker's width, `node.chartBorderWidth` and `node.chartBorderColor` a bar's and a box's outline, and " +
     "`node.chartBackgroundColor` at `node.chartBackgroundOpacity` fills the plot box under the chart (unset, none).";
+
+/** Where a node's chart is drawn. */
+const NODE_CHART_PLACE_CAVEAT =
+    '`node.chartPlace` "over" (the default) draws the chart over the node\'s shape; "replace" draws it in place ' +
+    "of the shape: the node becomes a rectangle the size of the chart's box (`node.chartSize`, `node.chartWidth`, " +
+    "`node.chartHeight` times the node's size), filled in the node's color under the chart, and its border, halo " +
+    "and edge ends follow that rectangle. `node.chartOffsetX` / `-Y` are not used, since the chart is the node.";
 
 const NODE_PIE_CAVEAT =
     "A pie chart over the node's face: `node.pieColors` are CSS colors separated by spaces, one slice " +
@@ -3668,6 +3682,19 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         renderable: true,
         caveat: NODE_CHART_CAVEAT,
     },
+    "node.chartPlace": {
+        channel: "node.chartPlace",
+        target: "node",
+        plainName: "Node Chart Place",
+        shortName: "Chart place",
+        group: "shape",
+        default: "over",
+        accepts: "enum",
+        values: NODE_CHART_PLACE_VALUES,
+        stylePath: "chart.place",
+        renderable: true,
+        caveat: NODE_CHART_PLACE_CAVEAT,
+    },
     "node.chartValues": {
         channel: "node.chartValues",
         target: "node",
@@ -4303,7 +4330,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "texture.color.colors",
         renderable: true,
         caveat:
-            "Fills the node with a linear gradient from its `node.color` into this colour, running " +
+            "Fills the node with a linear gradient from its `node.color` into this color, running " +
             "the way `node.gradientDirection` says. A gradient is part of the node's mesh rather " +
             "than of its instance, so each distinct gradient is its own source mesh and its own ramp " +
             "texture; past 32 distinct ramps in a scene a node is filled flat with its `node.color`.",
@@ -4444,18 +4471,20 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         plainName: "Node Model Tint",
         shortName: "Model tint",
         group: "color",
-        default: "false",
+        default: "auto",
         accepts: "enum",
-        values: ["false", "true", "untextured", "replace"],
+        values: ["false", "true", "untextured", "replace", "auto"],
         stylePath: "shape.modelTint",
         renderable: true,
         caveat:
-            "A model keeps its own colors unless this is set: true multiplies the model's base " +
+            '"auto" (the default) keeps the model\'s own colors, except that a model with no look of its ' +
+            "own -- only plain opaque matte grays, or every picture that colored it gone -- draws in " +
+            "`node.color`; false keeps the model's own colors always. true multiplies the model's base " +
             'color by `node.color`, "untextured" paints the parts with no picture and no vertex ' +
             'colors in `node.color` and leaves the rest, and "replace" paints every material in ' +
             "`node.color`. A part the file gives no material (or one left at its defaults: white, with " +
             "no picture, map or glow), no picture and no vertex colors takes " +
-            '`node.color` whatever this says. Takes true, false, "untextured" or "replace".',
+            '`node.color` whatever this says. Takes "auto", true, false, "untextured" or "replace".',
     },
     "node.modelAnimation": {
         channel: "node.modelAnimation",
@@ -4980,7 +5009,9 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "The points the edge's route passes through, as `along,across` pairs separated by spaces: " +
             "`along` is the fraction of the way from the source node's center to the target's, " +
             "`across` the distance to the left of that line as a fraction of its length. The edge is " +
-            "drawn as straight segments through them, with rounded corners when it is also curved.",
+            "drawn as straight segments through them, with rounded corners when it is also curved. " +
+            "In 3D the route bends in the x-y plane: `across` is measured in x and y, and each bend's " +
+            "depth is `along` of the way from the source node's depth to the target's.",
     },
     "edge.fanSpacing": {
         channel: "edge.fanSpacing",
@@ -5231,7 +5262,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its source node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     "edge.targetPort": {
         channel: "edge.targetPort",
@@ -5245,7 +5277,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "Where the line attaches to its target node, when not where the line from the node's center " +
             "crosses its outline: `x,y` from the node's center as fractions of its half width and half " +
-            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top).",
+            "height, y up (`1,0` is the middle of its right side, `0,1` the middle of its top). In 3D " +
+            "the point is at the node center's depth, so a port is a place on the node's x-y outline.",
     },
     ...arrowEndChannels("Head"),
     ...arrowEndChannels("Tail"),

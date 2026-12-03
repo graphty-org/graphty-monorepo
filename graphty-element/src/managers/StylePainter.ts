@@ -17,6 +17,7 @@ import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
+import { drawnAgainstBox } from "../meshes/shapeOutlines";
 import type { ModelDefaults } from "../session/assets/AssetsApi";
 import {
     asColorValue,
@@ -35,7 +36,7 @@ import type { ElementPaint, ResolvedStyle } from "../session/styles/repaint";
 /**
  * What the renderer draws one node as, once the session's style stack has resolved it.
  *
- * THE COLOUR IS NOT IN THE STYLE. It is beside it, because the two halves go to two different
+ * THE COLOR IS NOT IN THE STYLE. It is beside it, because the two halves go to two different
  * places: {@link NodePaint.style} builds the SOURCE mesh, which every node of the same shape and
  * size shares, and {@link NodePaint.color} is written into that node's own instance. Putting the
  * color in the style would put it in the source mesh's material, and one material per color is
@@ -63,7 +64,7 @@ export interface NodePaint {
 /**
  * What the renderer draws one edge as, once the session's style stack has resolved it.
  *
- * THE COLOUR IS IN THE STYLE HERE, and that is a fact about the edge renderer rather than a
+ * THE COLOR IS IN THE STYLE HERE, and that is a fact about the edge renderer rather than a
  * disagreement with {@link NodePaint}. A bezier, a patterned line and a 2D solid line are built
  * per edge and are not instances of anything, and the one line that IS cached -- a 3D solid --
  * carries its color in a `StandardMaterial` the cache keys. So an edge's color keys its mesh
@@ -89,12 +90,22 @@ export type { NodeSizeSpace } from "../config/NodeStyle";
 
 /**
  * The shape options a batch draws: everything else about a shape waits for a wider batch. A z order
- * (`zIndex`, `drawOrder`) is baked into the source's vertices in 2D, which the batch's geometry copy keeps.
+ * (`zIndex`, `drawOrder`) is baked into the source's vertices in 2D, which the batch's geometry copy keeps, and so
+ * are a node's extents, its rotation and a polygon's corners (`NodeMesh` builds them into the source's geometry).
  */
 const BATCHABLE_SHAPE_KEYS: ReadonlySet<string> = new Set([
     "type",
     "size",
     "detail",
+    "width",
+    "height",
+    "depth",
+    "relativeExtents",
+    "planar",
+    "sizeMode",
+    "rotation",
+    "points",
+    "stretchPoints",
     "zIndex",
     "drawOrder",
     "sizeSpace",
@@ -136,6 +147,8 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
     return (
         set(style).every((key) => BATCHABLE_STYLE_KEYS.has(key)) &&
         set(style.shape).every((key) => BATCHABLE_SHAPE_KEYS.has(key)) &&
+        // a polygon drawn against its box (`-1+24` corners) ends its edges at that box, which only a `Node` measures
+        !(style.shape?.type === "polygon" && drawnAgainstBox(style.shape.points)) &&
         set(style.effect).every((key) => BATCHABLE_EFFECT_KEYS.has(key)) &&
         set(style.texture).every((key) => key === "color" || key === "image")
     );
@@ -231,7 +244,7 @@ const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
 const EDGE_PAINT_CACHE_LIMIT = 4096;
 
 /**
- * The same, with the head a directed graph draws when no layer chose one. NO COLOUR in the head:
+ * The same, with the head a directed graph draws when no layer chose one. NO COLOR in the head:
  * unset, a cap follows the line it caps.
  */
 const EDGE_BASE_DIRECTED: EdgeStyleConfig = EdgeStyle.parse({ ...defaultEdgeStyle, arrowHead: { type: "normal" } });
@@ -439,7 +452,7 @@ function badgeAppearance(badge: LabelBadge): Record<string, unknown> {
  * a label really does, in every field the vocabulary publishes.
  *
  * THREE FIELDS ARE NOT A PLAIN RENAME. A weight is stringified, because the renderer takes the
- * CSS spelling and a reader may write the number. An outline COLOUR switches the outline on,
+ * CSS spelling and a reader may write the number. An outline COLOR switches the outline on,
  * because a color is the thing a reader points at and `textOutline: false` with a color beside
  * it draws nothing. And the gradient colors are copied, because the list a layer holds is
  * frozen and the renderer's schema parses a mutable one.
@@ -779,7 +792,9 @@ function nodePaintOf(
     const placed = resolved["node.labelLocation"] !== undefined || labelStyle?.location !== undefined;
     return {
         meshKey: key.join(""),
-        style: resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        style: chartInPlace(
+            resolveRelativeExtents(fillDefaults(bag, darkLabel(bag, dark) ? NODE_BASE_DARK : NODE_BASE)),
+        ),
         color: filled ? null : color,
         ...(placed ? { labelPlaced: true as const } : {}),
     };
@@ -807,6 +822,36 @@ function resolveRelativeExtents(style: NodeStyleConfig): NodeStyleConfig {
     }
 
     return { ...style, shape };
+}
+
+/**
+ * A style whose chart is drawn in place of its shape (`chart.place` "replace"), with the shape made the chart's box:
+ * a rectangle `chart.width` / `chart.height` (or `chart.size`) times the node's width and height, and the chart
+ * drawn across all of it at the center. Everything that draws or measures the node (its fill, border, halo, plates,
+ * shadow, edge ends, picking) then follows the chart, from one place.
+ * @param style - The node's style, with absolute extents.
+ * @returns The same style, or a copy whose shape is the chart's box.
+ */
+function chartInPlace(style: NodeStyleConfig): NodeStyleConfig {
+    const { chart } = style;
+    // a chart that draws nothing (no values or no colors, as chartPieces reads them) leaves the shape alone
+    if (chart?.place !== "replace" || (chart.values ?? "").trim() === "" || (chart.colors ?? "").trim() === "") {
+        return style;
+    }
+
+    const shape = style.shape ?? {};
+    const size = shape.size ?? 1;
+    const k = chart.size ?? 1;
+    return {
+        ...style,
+        shape: {
+            ...shape,
+            type: "rectangle",
+            width: (chart.width ?? k) * (shape.width ?? size),
+            height: (chart.height ?? k) * (shape.height ?? size),
+        },
+        chart: { ...chart, size: undefined, width: 1, height: 1, offsetX: undefined, offsetY: undefined },
+    };
 }
 
 /** The smallest node size and edge width drawn: the project setting `minMarkSize`. */
@@ -1088,14 +1133,21 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
 
 /**
  * Whether an edge's paint follows from its key alone: every channel it carries keys its mesh, or
- * is the color or the opacity the key folds back in. Content (a label, a bend) and the visible
- * flag are per edge and are not in the key.
+ * is the color or the opacity the key folds back in, or the visible flag, which the shared paint's
+ * identity adds ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge and not in
+ * the key. A hidden edge shares its paint too: one style per hidden edge made showing a layer
+ * again compare every edge's whole style with the shown one (issue #10748).
  * @param resolved - Everything the stack painted this edge.
  * @returns True when two edges with the same key are painted the same.
  */
 function paintedByKeyAlone(resolved: ResolvedStyle): boolean {
     for (const channel in resolved) {
-        if (channel !== "edge.color" && channel !== "edge.opacity" && channelRole(channel as Channel) !== "mesh") {
+        if (
+            channel !== "edge.color" &&
+            channel !== "edge.opacity" &&
+            channel !== "edge.visible" &&
+            channelRole(channel as Channel) !== "mesh"
+        ) {
             return false;
         }
     }
@@ -1147,7 +1199,7 @@ const EDGE_COLOUR_PATHS = ["line.color", "arrowHead.color", "arrowTail.color"] a
 /**
  * Spell every color of an edge style the way the engine spells a resolved one: lowercase hex.
  *
- * ONE SPELLING, WHOEVER WROTE THE COLOUR. A color a layer resolved arrives as the engine's
+ * ONE SPELLING, WHOEVER WROTE THE COLOR. A color a layer resolved arrives as the engine's
  * lowercase hex; one nothing resolved is filled in from `defaultEdgeStyle`, whose gray the schema
  * parses to `#A9A9A9`. `Edge.paintFrom` decides whether a pass has to rebuild an edge by comparing
  * the pass's style with the one the edge was built from, and two spellings of one color read as
@@ -1343,7 +1395,7 @@ export class PendingRows {
  * context built without a painter still has to be able to build a node, so the bootstrap cannot
  * be reached through one.
  *
- * NEUTRAL MATERIAL, COLOUR BESIDE IT -- the same split {@link nodePaintOf} produces, and for the
+ * NEUTRAL MATERIAL, COLOR BESIDE IT -- the same split {@link nodePaintOf} produces, and for the
  * same reason. A bootstrap built straight from `NodeStyle.parse(defaultNodeStyle)` would put the
  * color in the source mesh's material, which is a material the session's own neutral one can
  * never match, so the first repaint would rebuild every node's mesh rather than write one buffer
@@ -1367,6 +1419,9 @@ const BOOTSTRAP_MESH_KEY = "graphty-bootstrap";
 /** The one node paint every unpainted node is drawn from, built on first use. */
 let bootstrapNode: NodePaint | null = null;
 
+/** The same at low detail, for a node arriving in a graph whose nodes pass the triangle budget; built on first use. */
+let bootstrapLowNode: NodePaint | null = null;
+
 /** The one edge paint every unpainted edge is drawn from, built on first use. */
 let bootstrapEdge: { readonly directed: EdgePaint; readonly undirected: EdgePaint } | null = null;
 
@@ -1386,9 +1441,22 @@ export function shaderPartOf(meshKey: string): string {
  * Built on first use rather than at module load, because `defaultNodeStyle` is a mutable exported
  * object: a constant built when this module was first imported would freeze whatever it happened
  * to say then, which is the same reason the session builds its base layers per session.
- * @returns The element's own default node paint. The same object every call.
+ * @param low - Whether the node arrives in a graph drawn at low detail (`Limits.fullDetailTriangleBudget`): its
+ *     first pass paints it `"low"` ({@link coarsened}), and a node built at full detail would be rebuilt by it.
+ * @returns The element's own default node paint. The same object every call with the same `low`.
  */
-export function bootstrapNodePaint(): NodePaint {
+export function bootstrapNodePaint(low = false): NodePaint {
+    if (low) {
+        if (bootstrapLowNode === null) {
+            const full = bootstrapNodePaint();
+            const style = cloneDeep(full.style);
+            setAtPath(style, "shape.detail", "low");
+            bootstrapLowNode = { meshKey: `${BOOTSTRAP_MESH_KEY}|low`, style, color: full.color };
+        }
+
+        return bootstrapLowNode;
+    }
+
     if (bootstrapNode === null) {
         const style = cloneDeep(NODE_BASE);
         const painted = toColorValue(typeof style.texture?.color === "string" ? style.texture.color : undefined);
@@ -2019,7 +2087,9 @@ export class StylePainter {
         // not thousands, and an edge handed the paint it is already drawn from skips by reference.
         // The interned mesh style is held beside it because a released mesh key is minted again
         // for another style.
-        const identity = edgeIdentity(resolved, meshKey, directed);
+        // The visible flag is not in the paint's mesh key (hiding an edge keeps its mesh), so it joins the shared
+        // identity here: hiding a layer over 20,000 edges built one paint per edge (issue #10323).
+        const identity = `${edgeIdentity(resolved, meshKey, directed)}|${String(resolved["edge.visible"])}`;
         const mesh = paint.meshStyleOf("edge", meshKey);
         const known = this.edgePaints.get(identity);
 

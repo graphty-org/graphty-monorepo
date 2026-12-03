@@ -1257,6 +1257,13 @@
             "experimental": "file-styles"
         },
         {
+            "channel": "node.chartPlace",
+            "target": "node",
+            "accepts": "enum",
+            "values": ["over", "replace"],
+            "experimental": "file-styles"
+        },
+        {
             "channel": "node.chartValues",
             "target": "node",
             "accepts": "text",
@@ -1666,7 +1673,7 @@
             "channel": "node.modelTint",
             "target": "node",
             "accepts": "enum",
-            "values": ["false", "true", "untextured", "replace"]
+            "values": ["false", "true", "untextured", "replace", "auto"]
         },
         {
             "channel": "node.modelAnimation",

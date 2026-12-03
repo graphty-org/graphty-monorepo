@@ -55,6 +55,7 @@ import { ClusterStage } from "./clusters.js";
 import { CollisionStage, type CollisionUpdate } from "./collision.js";
 import { type DrawnRecord, DrawnStage, ENVELOPE_BYTES } from "./drawn.js";
 import { type ResolvedWeights } from "./inputs.js";
+import { attractionTierSpecs } from "./model-common.js";
 import { seedPositions } from "./seed.js";
 
 // ============================================================ the model hook interface
@@ -2609,7 +2610,12 @@ export class ForceSimulation<
     ): Promise<void> {
         await assertDeviceComputes(this.ctx);
         const subgroups = this.ctx.caps.features.has("subgroups");
-        await this.ctx.pipelines.warm(this.model.specs(overrides, subgroups));
+        // One compile round for every pipeline the first batch needs: the K2 tiers of this graph and the drawn ring
+        // compile with the model's specs instead of one round each after them (issue #10909).
+        const specs = this.model.specs(overrides, subgroups);
+        const output = this.drawnRows;
+        const drawn = output !== null && output.rows.length === 4 * resources.n ? DrawnStage.specs() : [];
+        await this.ctx.pipelines.warm([...specs, ...attractionTierSpecs(resources, specs), ...drawn]);
         if (this.stateValue !== "loaded" || generation !== this.generationValue) {
             return;
         }

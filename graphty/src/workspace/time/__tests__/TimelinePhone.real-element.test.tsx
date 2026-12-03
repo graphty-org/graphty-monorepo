@@ -100,7 +100,10 @@ function windowStart(session: GraphSession): number {
  */
 function smallTargets(surface: HTMLElement): string[] {
     const targets = surface.querySelectorAll<HTMLElement>("button, input:not([type=hidden]), [role=slider]");
-    return [...targets].flatMap((target) => {
+    return [...targets].flatMap((input) => {
+        // A grouped button's radio is hidden under its label, which is what a finger presses.
+        const target =
+            input instanceof HTMLInputElement && input.type === "radio" ? (input.labels?.[0] ?? input) : input;
         const box = target.getBoundingClientRect();
         const after = getComputedStyle(target, "::after");
         const thumb = after.content !== "none" && target.getAttribute("role") === "slider";
@@ -234,7 +237,8 @@ describe("the timeline dock on a phone", () => {
         await waitFor(() => {
             assert.isTrue(session.time.playing);
         });
-        await tap(within(dock).getByRole("button", { name: "Pause" }));
+        // The row redraws after the frame that shows the play (`afterFrame`): tap Pause once it shows.
+        await tap(await within(dock).findByRole("button", { name: "Pause" }));
         await waitFor(() => {
             assert.isFalse(session.time.playing);
         });

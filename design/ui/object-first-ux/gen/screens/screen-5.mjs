@@ -48,6 +48,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, computing: { text: "Computing 1 of 1", cancel: "Cancel" }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 5 of 15: the same run computing, beside a waiting object.",
-    text: "Look at: two live states side by side in the tree, one row waiting over the cost gate with its Run (4 min) button in the count slot (its long name gives way to the button) and one computing with a 42% ring, selected; the tool already back on Select; nothing painted yet, so the canvas is still the Conference colouring with its twelve-row legend; the Measure inspector opens on Define with \"Betweenness\" on its kind line, Cancel and \"sampling\" in its summary row and an empty reading row; the computing chip in the status bar with its own Cancel.",
+    text: "Look at: two live states side by side in the tree, one row waiting over the cost gate with its Run (4 min) button in the count slot (its long name gives way to the button) and one computing with a 42% ring, selected; the tool already back on Select; nothing painted yet, so the canvas is still the Conference coloring with its twelve-row legend; the Measure inspector opens on Define with \"Betweenness\" on its kind line, Cancel and \"sampling\" in its summary row and an empty reading row; the computing chip in the status bar with its own Cancel.",
   },
 };

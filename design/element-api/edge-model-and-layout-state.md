@@ -452,7 +452,7 @@ Two answers, both needed:
     ```
 
     replacing the positional `(edges, srcIdPath?, dstIdPath?)`. The expand path passes
-    `{ repeated: "first" }` because "fetch the neighbourhood of this node" is a request that
+    `{ repeated: "first" }` because "fetch the neighborhood of this node" is a request that
     legitimately re-supplies known edges, and the element knows that about its own call site. The
     element's public `addEdge` / `addEdges` take the same bag; the positional path arguments are
     removed, which the register's section 4.4 already anticipates.

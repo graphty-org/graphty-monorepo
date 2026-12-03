@@ -381,7 +381,7 @@ describe("every channel the table says is renderable", () => {
                         "edge.arrowHead": "normal",
                         "edge.arrowTail": "normal",
                         // Big caps on purpose: at the default size an arrow is a few dozen
-                        // pixels, which is too near the threshold for a cap COLOUR to be
+                        // pixels, which is too near the threshold for a cap COLOR to be
                         // measurable at all. Three times that is a few hundred.
                         "edge.arrowHeadSize": 3,
                         "edge.arrowTailSize": 3,

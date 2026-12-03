@@ -2050,7 +2050,9 @@ function followsReader(layer: Layer): boolean {
     switch (selector.match) {
         case "state":
             // The filter and the time window move these, and they move both state revisions.
-            return selector.state !== "ghosted" && selector.state !== "outsideWindow";
+            return (
+                selector.state !== "ghosted" && selector.state !== "filteredOut" && selector.state !== "outsideWindow"
+            );
         case "hover":
             return true;
         case "member":
@@ -5637,7 +5639,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             const batch = (): StyleCommand[] => {
                 const before = toColorValue(from);
                 if (before === null || toColorValue(to) === null) {
-                    throw badCommand(`"${before === null ? from : to}" is not a colour.`, { from, to });
+                    throw badCommand(`"${before === null ? from : to}" is not a color.`, { from, to });
                 }
 
                 const rows = rowsOf(current());
@@ -5808,16 +5810,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
             const verdict = check(
                 {
-                    name: "Highlight colour",
+                    name: "Highlight color",
                     target: "node",
                     selector: { match: "everything" },
                     set: { "node.color": color },
                 },
-                mint("Highlight colour"),
+                mint("Highlight color"),
             ).result;
 
             if (!verdict.ok) {
-                throw badCommand(`"${color}" is not a colour a layer accepts, so it cannot be the highlight colour.`, {
+                throw badCommand(`"${color}" is not a color a layer accepts, so it cannot be the highlight color.`, {
                     color,
                 });
             }

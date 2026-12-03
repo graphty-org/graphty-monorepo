@@ -8,7 +8,7 @@
  * progress bar, a selection readout or a "showing 1,204 of 50,000" line had to read the
  * element's source to find out the events existed.
  *
- * Each detail here is checked for being SERIALISABLE as well as for arriving, because that is
+ * Each detail here is checked for being SERIALIZABLE as well as for arriving, because that is
  * the rule these three mirrors exist to keep: a `CustomEvent` detail crosses to listeners that
  * may structure-clone it, so it carries ids and counts rather than render objects.
  */

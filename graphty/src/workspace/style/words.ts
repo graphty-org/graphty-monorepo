@@ -2501,6 +2501,7 @@ export const MODEL_SETTING_ROWS: readonly {
         channel: "node.modelTint",
         word: "Color",
         choices: [
+            ["auto", "Model's own, gray in node color"],
             ["false", "Model's own"],
             ["true", "Node color on top"],
             ["untextured", "Node color on plain parts"],

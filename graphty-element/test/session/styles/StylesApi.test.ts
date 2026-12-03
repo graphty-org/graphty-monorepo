@@ -1238,7 +1238,7 @@ describe("highlight(), which is exclusive", () => {
 
         assert.throws(() => {
             styles.setHighlightColor("not a colour");
-        }, /not a colour a layer accepts/);
+        }, /not a color a layer accepts/);
     });
 
     it("draws a highlighted edge wider than a default edge, so a route reads as a route", async () => {

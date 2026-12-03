@@ -24,13 +24,14 @@
  * proves a value was stored. `instancedBuffers.color == [1,0,0,1]` proves a red node was drawn.
  */
 
-import { type AbstractMesh, DynamicTexture, Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, DynamicTexture, Matrix, Vector3 } from "@babylonjs/core";
 import { configure, expect, waitFor } from "storybook/test";
 
 import { WAIT_GUARD_MS } from "../../tools/test-wait-guard.mjs";
 import type { Edge } from "../src/Edge";
 import type { Graph } from "../src/Graph";
 import type { Graphty } from "../src/graphty-element";
+import { labelInternals } from "../src/meshes/RichTextLabel";
 import type { GraphSession } from "../src/session";
 import { isVisualCapture, type RealInput, skyboxReady, untilFrames } from "./helpers";
 
@@ -325,7 +326,8 @@ function labelInk(mesh: AbstractMesh | null | undefined): { ink: number; colours
         return { ink: -1, colours: [] };
     }
 
-    const texture = (mesh.material as StandardMaterial | null)?.diffuseTexture;
+    // A plane the label atlas draws has no material: its texture is the label's own.
+    const texture = labelInternals.textureOf(mesh);
 
     if (!(texture instanceof DynamicTexture)) {
         return { ink: -1, colours: [] };
@@ -832,7 +834,7 @@ export async function assertDrawnColour(
 
     await holds(
         wrong.length === 0,
-        `${scene.story}: ${String(wrong.length)} nodes are drawn in a colour the story did not ask for ` +
+        `${scene.story}: ${String(wrong.length)} nodes are drawn in a color the story did not ask for ` +
             `-- ${listed(wrong)}`,
     );
 }
@@ -1263,7 +1265,7 @@ export async function assertDistinctPicture(scene: Drawn, family: string, extra 
 
     await holds(
         twin === undefined,
-        `${scene.story}: draws exactly the same picture as "${String(twin)}" -- same shapes, sizes, colours, ` +
+        `${scene.story}: draws exactly the same picture as "${String(twin)}" -- same shapes, sizes, colors, ` +
             "opacities and labels on every node. Two stories in one family that promise different pictures and " +
             "draw one have collapsed onto each other, which is the one thing a per-story visual baseline cannot see.",
     );
@@ -1828,7 +1830,7 @@ function luminance(rgb: readonly number[]): number {
 /**
  * Every label on screen draws something that stands out against the canvas behind it.
  *
- * READ OFF THE LABEL'S OWN CANVAS AND THE SCENE'S CLEAR COLOUR. A label whose only color is the
+ * READ OFF THE LABEL'S OWN CANVAS AND THE SCENE'S CLEAR COLOR. A label whose only color is the
  * canvas's own -- white letters with no outline or panel on a light canvas -- has ink, so
  * `assertLabelsDrawn` passes it, and nobody can read it. Some drawn color (the letters, their
  * outline or the panel behind them) must reach `minimumContrast` against the background.
@@ -1886,7 +1888,7 @@ export async function assertLabelInkAtLeast(scene: Drawn, atLeast: number): Prom
 /**
  * The graph is drawn against the background the story asks for.
  *
- * READ FROM THE SCENE'S CLEAR COLOUR, which is what is actually painted behind everything. A
+ * READ FROM THE SCENE'S CLEAR COLOR, which is what is actually painted behind everything. A
  * story that sets a background the element never applied looks exactly like one that set none.
  * @param scene - What the story drew.
  * @param hex - The color, as `#rrggbb`.
@@ -1930,7 +1932,7 @@ export async function assertNodesOnACircle(scene: Drawn, tolerance = 0.05): Prom
 
     await holds(
         mean > 0 && spread / mean <= tolerance,
-        `${scene.story}: a circular layout draws every node the same distance from the centre, and these run ` +
+        `${scene.story}: a circular layout draws every node the same distance from the center, and these run ` +
             `from ${Math.min(...radii).toFixed(3)} to ${Math.max(...radii).toFixed(3)} around a mean of ${mean.toFixed(
                 3,
             )}`,
@@ -2136,7 +2138,7 @@ export async function assertCommunitiesLumped(scene: Drawn, run: string, atMost:
     await holds(
         groups.size > 2 && ratio <= atMost,
         `${scene.story}: the ${String(groups.size)} communities of "${run}" should sit in lumps, and a node averages ` +
-            `${ratio.toFixed(3)} of the arrangement's radius from its community's centre (at most ` +
+            `${ratio.toFixed(3)} of the arrangement's radius from its community's center (at most ` +
             `${String(atMost)} expected)`,
     );
 }

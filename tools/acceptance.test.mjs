@@ -4,7 +4,7 @@
 //   node --test tools/acceptance.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -140,9 +140,9 @@ describe("couldNotRun", () => {
     });
 });
 
-// The dry run takes its first browser slot before the machine's one GPU slot, so a wait for a browser slot never
-// holds the GPU slot, which kept every GPU job on the machine waiting for hours (#8930). Planted slot pools: every
-// browser slot held, then the GPU slot held, so the run reaches no browser and launches nothing.
+// The dry run takes the machine's one GPU slot before its first browser slot, so a wait for the GPU never holds a
+// browser slot: four such waits held every browser slot on the machine for hours (#10979). Planted slot pools: the
+// GPU slot held, then every browser slot held, so the run reaches no browser and launches nothing.
 describe("the dry run's slot order", () => {
     const repo = fileURLToPath(new URL("..", import.meta.url));
     // Resolves once the child's stderr has printed a line matching `re`.
@@ -160,7 +160,7 @@ describe("the dry run's slot order", () => {
             ? Promise.resolve()
             : new Promise((r) => child.once("exit", r));
 
-    it("holds no GPU ticket while it waits for a browser slot, and holds a browser slot while it waits for the GPU", async () => {
+    it("holds no browser slot while it waits for the GPU slot, and holds the GPU slot while it waits for a browser", async () => {
         const root = mkdtempSync(join(tmpdir(), "dry-run-slots-"));
         const pool = join(root, "browser");
         const gpu = join(root, "gpu");
@@ -211,31 +211,26 @@ describe("the dry run's slot order", () => {
             });
             const waitingForGpu = said(run, /test-slots: waiting for one of 1 /);
             const waitingForBrowser = said(run, /with-browser: waiting for one of 4 browser slots/);
-            waitingForBrowser.catch(() => {}); // a run that waits for the GPU first never prints it
+            waitingForBrowser.catch(() => {}); // a run that waits for a browser first never prints it
             const first = await Promise.race([
                 waitingForBrowser.then(() => "a browser slot"),
                 waitingForGpu.then(() => "the GPU slot"),
             ]);
-            assert.equal(first, "a browser slot", "the run waits for a browser slot before it asks for the GPU slot");
-            assert.equal(
-                readdirSync(gpu).length,
-                1,
-                "only the planted GPU holder's ticket: the run took none while it waited",
-            );
+            assert.equal(first, "the GPU slot", "the run waits for the GPU slot before it asks for a browser slot");
+            const queue = join(pool, "queue");
+            assert.deepEqual(existsSync(queue) ? readdirSync(queue) : [], [], "no browser ticket while it waits");
 
-            browsers.stdin.end(); // free the browser slots: the run takes one, then waits for the GPU slot
-            await waitingForGpu;
-            assert.equal(readdirSync(gpu).length, 2, "the run's GPU ticket, waiting behind the planted holder");
-            const holders = readdirSync(pool)
-                .filter((f) => f.endsWith(".holder"))
-                .map((f) => readFileSync(join(pool, f), "utf8"));
-            assert.ok(
-                holders.some((h) => h.includes("test-slots.mjs")),
-                `the run holds a browser slot while it waits for the GPU: ${holders.join("; ")}`,
-            );
+            process.kill(-card.pid, "SIGTERM"); // free the GPU slot: the run takes it, then waits for a browser
+            await waitingForBrowser;
+            const tickets = readdirSync(gpu)
+                .filter((f) => !f.startsWith("."))
+                .map((f) => JSON.parse(readFileSync(join(gpu, f), "utf8")))
+                .filter((t) => t.pid !== card.pid);
+            assert.equal(tickets.length, 1, "the run's GPU ticket");
+            assert.equal(tickets[0].granted, true, "the run holds the GPU slot while it waits for a browser");
         } finally {
             if (run && run.exitCode === null) process.kill(-run.pid, "SIGTERM");
-            process.kill(-card.pid, "SIGTERM"); // the holder and the command it runs
+            if (card.exitCode === null && card.signalCode === null) process.kill(-card.pid, "SIGTERM");
             browsers.stdin.end();
             await Promise.all([run, card, browsers].filter(Boolean).map(ended));
             rmSync(root, { recursive: true, force: true });

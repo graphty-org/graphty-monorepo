@@ -9,7 +9,8 @@
  *   caller's query, unless it sets its own; a load stops between pages at a cap and hands back
  *   `{ offset }` as its cursor. A page is `pageSize` solutions, so its triple count varies; the
  *   first empty page ends the load.
- * - Expand: the triples of the seeds, `VALUES ?s { ... }` out and `VALUES ?o { ... }` in.
+ * - Expand: the triples of the seeds, `VALUES ?s { ... }` out and `VALUES ?o { ... }` in;
+ *   relationship types filter in the query, so its `LIMIT` counts only those edges.
  * - Validate: SHA-256 of the first page's triples.
  *
  * Experimental.
@@ -315,7 +316,7 @@ async function expand(
     const depth = integer(request.depth ?? 1, "depth", MAX_DEPTH, ctx);
     const limit = integer(request.limit ?? DEFAULT_EXPAND_LIMIT, "limit", Number.MAX_SAFE_INTEGER, ctx);
     const language = languageOf(request.params, ctx);
-    const filter = { language, predicates: predicatesOf(request.params, ctx) };
+    const filter = { language, predicates: predicatesOf(request.params, ctx), types: request.relationshipTypes };
     const types = request.relationshipTypes === undefined ? null : new Set(request.relationshipTypes);
     // a capped one-hop expansion resumes at its offset; deeper ones are read whole per hop
     const offset = depth === 1 ? Number(ctx.cursor?.offset ?? 0) : 0;

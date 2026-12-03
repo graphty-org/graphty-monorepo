@@ -52,7 +52,7 @@ async function inspect(path: string): Promise<Row> {
         failure: null,
     };
     if (row.format === null) {
-        row.failure = "format not recognised";
+        row.failure = "format not recognized";
         return row;
     }
     const source = DataSource.get(row.format, { data: text });

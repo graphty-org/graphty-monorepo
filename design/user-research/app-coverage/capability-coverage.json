@@ -1037,7 +1037,7 @@
                 },
                 {
                     "priority": "Library parity",
-                    "text": "Report progress on statistics that take noticeable time, and support cancelling them",
+                    "text": "Report progress on statistics that take noticeable time, and support canceling them",
                     "status": "partial",
                     "evidence": "Analyze runs show Running and Cancel (graphty/src/workspace/analyze/run.ts); the Overview statistics have no progress or cancel."
                 },
@@ -2084,7 +2084,7 @@
                 },
                 {
                     "priority": "Library parity",
-                    "text": "Support cancelling long-running calculations",
+                    "text": "Support canceling long-running calculations",
                     "status": "have",
                     "evidence": "Inspector state bar Cancel (graphty/src/workspace/inspector/RunValues.tsx:86); Run all > Cancel all"
                 },
@@ -33149,7 +33149,7 @@
                 },
                 {
                     "priority": "Library parity",
-                    "text": "Allow queueing several runs, show each queued run's position, and allow cancelling a queued run before it starts",
+                    "text": "Allow queueing several runs, show each queued run's position, and allow canceling a queued run before it starts",
                     "status": "have",
                     "evidence": "Run all queues a heading's methods; a queued run's state bar reads 'Queued, 2nd' (inspector/words.ts:919-925) with Cancel before it starts"
                 },
@@ -40310,7 +40310,7 @@
             "requirements": [
                 {
                     "priority": "Should",
-                    "text": "Temporal validity on edges and nodes: start and end, precise and imprecise ranges, partial dates, first and last cited; active vs ceased greyed by style; filter",
+                    "text": "Temporal validity on edges and nodes: start and end, precise and imprecise ranges, partial dates, first and last cited; active vs ceased grayed by style; filter",
                     "status": "partial",
                     "evidence": "Start/End columns: data-place/Fields.tsx:402-431, 690-752; typed window: time/TimeDock.tsx:129-266; ghost/hide outside: settings/SettingsDialog.tsx:136-156; category filter: data-place/Filters.tsx:503-912; no imprecise or partial date ranges"
                 },

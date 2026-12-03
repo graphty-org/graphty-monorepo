@@ -253,7 +253,7 @@ directly below Selected, the first time the project's timeline turns on (a time 
 data that declares one is loaded). The project setting `timelineHiddenLook` picks how it starts:
 
 - `"hidden"` (the default): `visible: false`, so what lies outside the window is not drawn at all;
-- `"ghost"`: `visible: true`, grey at low opacity, so it stays on screen as context.
+- `"ghost"`: `visible: true`, gray at low opacity, so it stays on screen as context.
 
 ```js
 await g.session.config.set({ startingRows: true, timelineHiddenLook: "ghost" });

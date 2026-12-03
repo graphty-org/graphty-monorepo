@@ -60,9 +60,9 @@ const NOT_LOAD_WORDS =
  * are stat rows and its weight a pick list (the owner, 2026-10-19: "why are we doing sentences to
  * describe data loading?"). It sweeps every visible text on the page, so a new line of prose fails
  * it too. Text drawn at 1px or less (an accessible name only) is not seen.
+ * @param region - where to sweep: the Data page, or another surface that shows a load (the inspector).
  */
-export function assertNoLoadSentences(): void {
-    const region = screen.getByRole("region", { name: "Data page" });
+export function assertNoLoadSentences(region: HTMLElement = screen.getByRole("region", { name: "Data page" })): void {
     const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
     const seen: string[] = [];
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -81,7 +81,9 @@ export function assertNoLoadSentences(): void {
         }
     }
     if (seen.length > 0) {
-        throw new Error(`the Data page describes the load in sentences: ${JSON.stringify(seen)}`);
+        throw new Error(
+            `${region.getAttribute("aria-label") ?? "the page"} describes the load in sentences: ${JSON.stringify(seen)}`,
+        );
     }
 }
 

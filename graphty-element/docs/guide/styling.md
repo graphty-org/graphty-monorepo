@@ -314,7 +314,7 @@ A channel is one visual property with one name. These are all of them:
 | `node.glow`                   | a color                                                                                                                                          |
 | `node.glowStrength`           | 0 or more, scaling `node.glow`; 0 or on its own it draws no glow                                                                                 |
 | `node.halo`                   | true or false: the selection highlight around the node, in its own shape                                                                         |
-| `node.haloColor`              | a color; the selection highlight's when unset (blue, `#0077BB`)                                                                                  |
+| `node.haloColor`              | a color; the selection highlight's when unset (gold, `#A67C00`)                                                                                  |
 | `node.haloScale`              | above 0: how many times the node's size the halo is drawn at (1.45)                                                                              |
 | `node.haloOpacity`            | 0 to 1 (1)                                                                                                                                       |
 | `node.wireframe`              | true or false                                                                                                                                    |
@@ -925,7 +925,7 @@ for a selection-like "show me this one" view; an algorithm's own picture never g
 pins, a reader's lock and hidden rows. The tree is the paint order. See
 [Folders, Pins and Locks](./style-tree.md), and for the rest of what a layers panel needs:
 [One Row for Nodes and Edges](./style-rows-both-kinds.md),
-[Everything, Selected and Hovered](./starting-rows.md), [Rules and Text Matching](./style-rules.md),
+[Everything, Filtered Out, Selected and Hovered](./starting-rows.md), [Rules and Text Matching](./style-rules.md),
 [Previewing a Binding](./binding-preview.md), [One Color for One Value](./value-entries.md) and
 [Colors Across Rows](./colors-across-rows.md).
 

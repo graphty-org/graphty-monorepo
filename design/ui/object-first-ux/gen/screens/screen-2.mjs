@@ -41,6 +41,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 2 of 15: loaded, nothing selected.",
-    text: "Karate Club just opened. Look at: one tree row with three suggestion rows carrying their keys; the Dataset inspector's fixed header block (kind, name, the locked chip, the reading with its \"?\") and the tab strip promising Layout, Canvas and Data without drawing them; seven Overview rows then white space; every node the default grey because nothing was computed unasked; Select active; Export the only filled button.",
+    text: "Karate Club just opened. Look at: one tree row with three suggestion rows carrying their keys; the Dataset inspector's fixed header block (kind, name, the locked chip, the reading with its \"?\") and the tab strip promising Layout, Canvas and Data without drawing them; seven Overview rows then white space; every node the default gray because nothing was computed unasked; Select active; Export the only filled button.",
   },
 };

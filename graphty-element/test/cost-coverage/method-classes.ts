@@ -1262,6 +1262,7 @@ export const READ_ONLY: readonly string[] = [
     "SessionDataApi.edges",
     "SessionDataApi.editJoinReport",
     "SessionDataApi.edits",
+    "SessionDataApi.distances",
     "SessionDataApi.fingerprint",
     "SessionDataApi.derivedColumns",
     "SessionDataApi.hiddenColumns",

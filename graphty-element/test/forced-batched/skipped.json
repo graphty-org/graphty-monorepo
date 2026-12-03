@@ -166,6 +166,10 @@
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
     },
     {
+        "file": "test/browser/halo-grown-from-outline.test.ts",
+        "reason": "Measures the selection halo instance beside each Node object's mesh, so it names renderPath objects by hand (issue #10949)"
+    },
+    {
         "file": "test/browser/show-layer-running-layout-counted.test.ts",
         "reason": "Counts Edge.update and Edge placements while a running layout waits for a repaint, so it names renderPath objects by hand"
     },

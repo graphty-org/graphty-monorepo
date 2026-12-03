@@ -1259,6 +1259,16 @@ export class Edge {
     /** The cap part-way along this edge's line pointing toward its target (`arrowMiddleHead`), the same way. */
     arrowMiddleHeadCap: ArrowCap | null = null;
 
+    /**
+     * Where the head cap meets its node (its tip, past any gap), the one point of the cap every arrow type shares, so
+     * its caption hangs at the same place whatever the cap's shape; the cap's own position is its mesh origin, which
+     * sits half or a whole cap back for some types (#10945).
+     */
+    private readonly headTip = new Vector3();
+
+    /** The same point for the tail cap. */
+    private readonly tailTip = new Vector3();
+
     /** The caps drawn in a row behind the head (`arrowHead.stack`), each with the part it draws, nearest first. */
     private headStack: { cap: ArrowCap; part: ArrowStackPart }[] = [];
 
@@ -2493,7 +2503,7 @@ export class Edge {
                 this.captionOnLine(style.arrowHead, this.endMeasure("target"), dst, src) ??
                 this.captionLaid(style.arrowHead, src, dst, laid.headLabelAt);
             this.arrowHeadText.attachTo(
-                along?.at ?? this.arrowCap?.position ?? this.leaveNode(this.endMeasure("target"), dst, src),
+                along?.at ?? (this.arrowCap ? this.headTip : this.leaveNode(this.endMeasure("target"), dst, src)),
                 along?.attachPosition ?? this._arrowHeadTextAttachPosition,
                 along?.offset ?? this._arrowHeadTextOffset,
             );
@@ -2504,7 +2514,7 @@ export class Edge {
                 this.captionOnLine(style.arrowTail, this.endMeasure("source"), src, dst) ??
                 this.captionLaid(style.arrowTail, src, dst, laid.tailLabelAt);
             this.arrowTailText.attachTo(
-                along?.at ?? this.arrowTailCap?.position ?? this.leaveNode(this.endMeasure("source"), src, dst),
+                along?.at ?? (this.arrowTailCap ? this.tailTip : this.leaveNode(this.endMeasure("source"), src, dst)),
                 along?.attachPosition ?? this._arrowTailTextAttachPosition,
                 along?.offset ?? this._arrowTailTextOffset,
             );
@@ -6614,6 +6624,7 @@ export class Edge {
         const arrowPosition = EdgeMesh.arrowPositionToRef(dstPoint, direction, arrowLength, geometry, scratchArrowAt);
 
         arrowCap.place(arrowPosition, direction);
+        this.headTip.copyFrom(dstPoint);
         Edge.placeStack(this.headStack, arrowStyle.arrowHead, dstPoint, direction);
     }
 
@@ -6693,6 +6704,7 @@ export class Edge {
             });
 
         arrowCap.place(arrowPosition, direction);
+        this.headTip.copyFrom(dstSurfacePoint);
         Edge.placeStack(this.headStack, style.arrowHead, dstSurfacePoint, direction);
 
         return {
@@ -6750,6 +6762,7 @@ export class Edge {
             const toward = new Vector3(along.toward.x, along.toward.y, along.toward.z);
             const tip = new Vector3(along.tip.x, along.tip.y, along.tip.z);
             arrowTailCap.place(EdgeMesh.calculateArrowPosition(tip, toward, tailLength, tailGeometry), toward);
+            this.tailTip.copyFrom(tip);
             Edge.placeStack(this.tailStack, tailStyle.arrowTail, tip, toward);
             return srcPoint;
         }
@@ -6770,6 +6783,7 @@ export class Edge {
         const reversedDirection = direction.scale(-1);
 
         arrowTailCap.place(tailPosition, reversedDirection);
+        this.tailTip.copyFrom(srcPoint);
         Edge.placeStack(this.tailStack, tailStyle.arrowTail, srcPoint, tailDirection.scale(-1));
 
         // Adjust line start point to create gap for tail arrow

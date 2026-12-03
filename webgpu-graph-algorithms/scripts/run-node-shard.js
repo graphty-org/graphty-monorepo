@@ -329,7 +329,7 @@ async function snapshot(dir, pid, index, reason) {
         }
     }
     console.log(
-        `[hang-report] signalled ${String(signalled.length)} of ${String(pids.length)} process(es) (the Node ones): ` +
+        `[hang-report] signaled ${String(signalled.length)} of ${String(pids.length)} process(es) (the Node ones): ` +
             `${signalled.join(", ")}; left alone: ${pids.filter((p) => !targets.includes(p)).join(", ")}`,
     );
     if (signalled.length === 0) {
@@ -527,7 +527,7 @@ function printVerdict(decision, { status, output, signalled, silenceMs }) {
     } else if (signalled > 0) {
         console.log(
             `${VERDICT_MARKER} PASS (note: the run went ${String(silenceMs / 1000)}s silent and ${String(signalled)} ` +
-                `process(es) were signalled for a snapshot; it then finished with its summary and report)`,
+                `process(es) were signaled for a snapshot; it then finished with its summary and report)`,
         );
     }
 }

@@ -59,6 +59,6 @@ export default {
   status: { counts: { nodes: 1204, edges: 5830 }, layout: "Spread out: settled", zoom: "400%" },
   caption: {
     title: "Screen 52: the minimap, switched on from Dataset > Canvas or with M.",
-    text: "Look at: the canvas zoomed to 400% on one region of the Email network; the 160 x 120 minimap at the bottom left, above the toolbar's left end, drawing every node as a dot in its painted colour and the part the canvas shows as a blue box (drag the box to pan, click to jump, the wheel over it zooms), with the zoom in its header and a close x that turns the switch off; the Legend | Minimap switch row on the Canvas tab with its key; the pill and status bar at 400%.",
+    text: "Look at: the canvas zoomed to 400% on one region of the Email network; the 160 x 120 minimap at the bottom left, above the toolbar's left end, drawing every node as a dot in its painted color and the part the canvas shows as a blue box (drag the box to pan, click to jump, the wheel over it zooms), with the zoom in its header and a close x that turns the switch off; the Legend | Minimap switch row on the Canvas tab with its key; the pill and status bar at 400%.",
   },
 };

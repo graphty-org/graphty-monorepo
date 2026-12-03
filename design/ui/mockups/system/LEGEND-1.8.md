@@ -22,7 +22,7 @@ gives the rule and then what 1.8 changed. VOCAB 14.5 (the reading legend) and
 - **256 px wide on every board.** The set used to run ten widths. 256 is the
   smallest 8 px step whose content box (256 less 16 of padding and 2 of border,
   so 238) holds every header in the set on one line but two, and it still
-  clears the centred 246 px canvas toolbar by 25 px against the 16 px minimum
+  clears the centered 246 px canvas toolbar by 25 px against the 16 px minimum
   that 5.6 sets.
 - A header longer than 238 px wraps to two lines. That is the honest outcome:
   no width both holds it and clears the toolbar. One is
@@ -95,7 +95,7 @@ legend keeps twelve rows with counts, then Other.
 - State rows are app chrome, not encoded channels: Selected, Open notes, Not
   on path (dimmed), and the other states an action draws on the canvas. They
   form one final block, after every channel block.
-- **A state row's swatch is colour-agnostic**: a transparent disc with a
+- **A state row's swatch is color-agnostic**: a transparent disc with a
   1.5 px white ring for Selected, the neutral `#a3a8b1` for Open notes. It
   never borrows a data color.
 - No counts on state rows.

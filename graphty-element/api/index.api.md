@@ -332,6 +332,15 @@ export const AlgorithmOnLoad: z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
     params: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
     style: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodObject<{
         size: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodReadonly<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>]>>;
+        palette: z.ZodOptional<z.ZodString>;
+        overflow: z.ZodOptional<z.ZodEnum<{
+            pattern: "pattern";
+            shape: "shape";
+            other: "other";
+            extend: "extend";
+            wrap: "wrap";
+        }>>;
+        color: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strict>]>>;
     seed: z.ZodOptional<z.ZodNumber>;
     as: z.ZodOptional<z.ZodString>;
@@ -948,6 +957,7 @@ export class DataManager implements Manager {
         objectEdges?(): number;
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
         fullDetailTriangleBudget?(): number;
+        nodesComing?(total: number): void;
     } | null;
     get seededNodeCount(): number;
     setEdges(edges: Record<string | number, unknown>[], options?: AddEdgesOptions): void;
@@ -1204,6 +1214,8 @@ export class Edge {
     // @internal
     get followsRows(): boolean;
     getInterceptPoints(): InterceptPoint;
+    // @internal
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
     readonly id: string;
     get index(): number;
     invalidatePositionCache(): void;
@@ -1229,6 +1241,8 @@ export class Edge {
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshShaderPaint(): void;
+    // @internal
+    rowEnd(end: "source" | "target"): ColumnRow | undefined;
     setRenderVisible(visible: boolean): boolean;
     setSelected(selected: boolean): boolean;
     // @internal
@@ -3332,7 +3346,9 @@ export class Graph implements GraphContext {
     // @internal
     applyCaptureCamera(state: CameraState): Promise<void>;
     applySuggestedStyles(algorithmKey: string | string[]): boolean;
+    get atRestAboveEdges(): number | undefined;
     get basemapStatus(): BasemapStatus;
+    get batchedAboveNodes(): number | undefined;
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     // (undocumented)
     camera: CameraManager;
@@ -3589,8 +3605,10 @@ export class Graph implements GraphContext {
     select(target: SelectionTarget, op?: SelectionOp): Promise<SelectionDelta>;
     selectNode(nodeId: string | number): boolean;
     setAntialias(value: Antialias): boolean;
+    setAtRestAboveEdges(value: number | undefined): void;
     setAutoFrame(on: boolean): void;
     setBackground(background: GraphBackgroundConfig): void;
+    setBatchedAboveNodes(value: number | undefined): void;
     setCameraMode(mode: CameraKey, options?: QueueableOptions): Promise<void>;
     setCameraPan(pan: {
         x: number;
@@ -3904,6 +3922,8 @@ export class Graphty extends LitElement {
     } & CameraAnimationOptions): Promise<void>;
     applySuggestedStyles(algorithmKey: string | string[]): boolean;
     asyncFirstUpdated(): Promise<void>;
+    get atRestAboveEdges(): number | undefined;
+    set atRestAboveEdges(value: number | undefined);
     attributeChangedCallback(name: string, old: string | null, value: string | null): void;
     get autoFrame(): boolean;
     set autoFrame(value: boolean);
@@ -3919,6 +3939,8 @@ export class Graphty extends LitElement {
     get background(): GraphBackgroundConfig | undefined;
     set background(value: GraphBackgroundConfig | undefined);
     get basemapStatus(): BasemapStatus;
+    get batchedAboveNodes(): number | undefined;
+    set batchedAboveNodes(value: number | undefined);
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     get cameraPlaced(): boolean;
     get cameraTransitionDuration(): number | undefined;
@@ -6821,7 +6843,7 @@ export const NodeStyle: z.ZodObject<{
             "-x": "-x";
         }>>;
         modelTurn: z.ZodOptional<z.ZodNumber>;
-        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">]>>;
+        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">, z.ZodLiteral<"auto">]>>;
         modelAnimation: z.ZodOptional<z.ZodString>;
         modelAnimationSpeed: z.ZodOptional<z.ZodNumber>;
         modelAnimationOffset: z.ZodOptional<z.ZodNumber>;
@@ -9040,6 +9062,7 @@ export interface ScreenshotLegendSection {
     rows?: readonly {
         label: string;
         color?: string;
+        colors?: readonly string[];
         value?: string;
     }[];
     title: string;
@@ -9754,10 +9777,14 @@ export class UpdateManager implements Manager {
     // @internal
     nodeRowsMoved(remap: ArrayLike<number>): void;
     // @internal
+    nodesWithHeldMeshes(): Iterable<Node_2>;
+    // @internal
     noteEndsChanged(row: number): void;
     nothingIsOwed(): boolean;
     onceNothingIsOwed(callback: () => void): () => void;
     operationsPending: (() => boolean) | null;
+    // @internal
+    paintShownAgain(row: number): Node_2 | undefined | false;
     readonly pending: PendingWork;
     picturesLoading: (() => boolean) | null;
     // @internal

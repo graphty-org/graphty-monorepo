@@ -272,7 +272,7 @@ In `$EL/src/acceleration/types.ts`, `AcceleratorFactoryOptions` (`:131-141`) gai
     /**
      * Whether a software adapter (SwiftShader, llvmpipe) is acceptable.
      *
-     * Under `"auto"` it is not: a software rasteriser is slower than the element's own CPU
+     * Under `"auto"` it is not: a software rasterizer is slower than the element's own CPU
      * path, and attaching it would make the graph slower while reporting "active". Under
      * `"required"` it is: the consumer said "no CPU path", and a software device is a device.
      */

@@ -203,7 +203,7 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
  * Every edge line drawn with one appearance, as instances of a single mesh: one draw call however
  * many edges are in it.
  *
- * A SLOT IS ONE STRAIGHT PIECE AND ITS NEIGHBOURS. A straight edge takes one slot, a curve or a
+ * A SLOT IS ONE STRAIGHT PIECE AND ITS NEIGHBORS. A straight edge takes one slot, a curve or a
  * bent edge one per piece ({@link EdgeLineBatch.placeRun}). Each slot holds the piece's two ends,
  * the corner before it and the corner after it, how far along the edge it starts and the dash
  * spacing -- fourteen floats, read by `edgeJoinShader`, which joins the pieces at their corners

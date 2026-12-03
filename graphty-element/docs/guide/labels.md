@@ -126,6 +126,9 @@ a label, that part is hidden behind it and the rest shows, so the label looks cu
 default on purpose: it is how the scene itself sorts what is in front, and it keeps a label behind
 the graph from covering nodes nearer the reader.
 
+In 2D nothing is in front of anything else, so there every label is drawn over the graph by
+default: a node, a thick edge or an arrowhead under a label never cuts it.
+
 Set `onTop` in the label's style (`node.labelOnTop`, `edge.labelOnTop`) and the label is drawn
 after the rest of the graph with depth cleared, whole and over every node, edge and arrowhead,
 wherever it hangs:

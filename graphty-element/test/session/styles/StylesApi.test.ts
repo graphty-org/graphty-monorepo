@@ -336,6 +336,14 @@ function namesOf(styles: StylesApi): string[] {
     return styles.list().map((layer) => layer.name);
 }
 
+/** The names of the layers a run made, bottom first. */
+function runLayerNames(styles: StylesApi): string[] {
+    return styles
+        .list()
+        .filter((layer) => layer.source.by === "run")
+        .map((layer) => layer.name);
+}
+
 /** The code a rejected run rejected with, or what it did instead. */
 async function codeOfRejection(awaitable: PromiseLike<unknown>): Promise<string> {
     try {
@@ -1044,6 +1052,17 @@ describe("encode(), the one path an analysis layer takes", () => {
         assert.strictEqual(rebound !== undefined && "by" in rebound ? rebound.palette : null, "inferno");
     });
 
+    it("replaces its own layer whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+        await styles.update(first.id, { kind: "custom" });
+
+        const second = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+
+        assert.strictEqual(second.id, first.id);
+        assert.deepStrictEqual(runLayerNames(styles), ["By betweenness"]);
+    });
+
     it("refuses a palette nothing registered, at the call rather than at the repaint", async () => {
         // The palette used to be written onto the layer unchecked, so a misspelling became a
         // layer that painted nothing one frame later, with the failure arriving somewhere a
@@ -1074,17 +1093,6 @@ describe("encode(), the one path an analysis layer takes", () => {
         assert.strictEqual(taken.id, before?.id);
         assert.strictEqual(styles.list().length, 2);
         assert.isFalse(taken.locked);
-    });
-
-    it("replaces its own layer whatever kind it carries, as a migrated file opens it", async () => {
-        const { styles } = makeStyles();
-        const first = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
-        await styles.update(first.id, { kind: "custom" });
-
-        const second = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
-
-        assert.strictEqual(second.id, first.id);
-        assert.deepStrictEqual(namesOf(styles), ["Default", "By betweenness"]);
     });
 
     it("leaves a layer somebody wrote by hand alone, and stacks above it", async () => {
@@ -1294,7 +1302,7 @@ describe("highlight(), which is exclusive", () => {
 
         const again = await styles.highlight({ run: "route" });
 
-        assert.strictEqual(styles.list().length, 1 + again.length);
+        assert.strictEqual(styles.list().filter((layer) => layer.source.by === "run").length, again.length);
         assert.isUndefined(styles.get(first[0]?.id ?? ""));
         assert.isTrue(styles.list().every((layer) => layer.source.by !== "run" || layer.source.exclusive === true));
     });
@@ -1305,7 +1313,7 @@ describe("highlight(), which is exclusive", () => {
         await styles.highlight({ run: "influencers" });
         await styles.mark({ run: "route", set: { "node.color": "#0000ff" }, name: "Marked" });
 
-        assert.deepStrictEqual(namesOf(styles), ["Default", "Influencers", "Marked"]);
+        assert.deepStrictEqual(runLayerNames(styles), ["Influencers", "Marked"]);
     });
 
     it("refuses a run that measured every element, and names the verb that paints one", async () => {

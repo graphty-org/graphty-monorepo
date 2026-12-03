@@ -295,11 +295,12 @@ export interface MessageState {
      */
     readonly undo: { calls: number };
     /**
-     * The style layers the assistant added in this message: one holder, shared by every copy of
-     * the state, so a later add with the same values changes the message's earlier attempt
-     * instead of stacking a look-alike layer. Absent, every add is a layer of its own.
+     * The style layers the assistant added in this message, each with the batch (its transaction)
+     * that added it: one holder, shared by every copy of the state, so an add in a later batch with
+     * the same values changes the message's earlier attempt instead of stacking a look-alike
+     * layer, while two adds in one batch stay two targets. Absent, every add is a layer of its own.
      */
-    readonly layers?: Set<string>;
+    readonly layers?: Map<string, object>;
     /**
      * How often each tool the provider runs (a web search) was used in this message: shared by
      * every copy of the state, so a `maxUses` is the message's. Absent, each run counts its own.

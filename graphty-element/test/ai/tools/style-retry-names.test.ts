@@ -125,4 +125,21 @@ describe("the layers the assistant adds", () => {
 
         assert.lengthOf(ownLayers(session), 2);
     });
+
+    it("two adds with the same values in one turn are two targets, both kept", async () => {
+        const session = await assistantSession();
+        const assistant = new ScriptedAssistant(session);
+        await assistant.say("servers and clients red", [
+            { tool: "style", args: { action: "add", where: "data.type == 'server'", values: RED } },
+            { tool: "style", args: { action: "add", where: "data.type == 'client'", values: RED } },
+        ]);
+
+        assert.sameDeepMembers(
+            ownLayers(session).map((layer) => layer.selector),
+            [
+                { match: "expression", where: "data.type == 'server'" },
+                { match: "expression", where: "data.type == 'client'" },
+            ],
+        );
+    });
 });

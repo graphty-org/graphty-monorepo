@@ -448,12 +448,16 @@ async function addLayer(
         };
     }
 
-    // A layer this message already added with the same values is an earlier attempt at the same
-    // request ("east coast schools red" tried three selectors and left three look-alike layers):
-    // the add moves that layer to the new elements, and the model reads what it matched before.
+    // A layer an earlier batch of this message added with the same values is an earlier attempt at
+    // the same request ("east coast schools red" tried three selectors and left three look-alike
+    // layers): the add moves that layer to the new elements, and the model reads what it matched
+    // before. Two adds in one batch are two targets ("servers and clients red"), never a retry.
     const added = context.message.layers;
     const values = JSON.stringify(set);
-    const attempt = mine.find((layer) => added?.has(layer.id) === true && JSON.stringify(layer.set) === values);
+    const attempt = mine.find((layer) => {
+        const batch = added?.get(layer.id);
+        return batch !== undefined && batch !== tx && JSON.stringify(layer.set) === values;
+    });
     if (attempt !== undefined) {
         validate(tx, spec);
         const updated = await coded(() => tx.styles.update(attempt.id, { selector: spec.selector, name: spec.name }));
@@ -473,7 +477,7 @@ async function addLayer(
 
     const facts = validate(tx, spec);
     const layer = await coded(() => tx.styles.add(spec, positionOf(tx, args)));
-    added?.add(layer.id);
+    added?.set(layer.id, tx);
     return {
         ...ok(
             { layer: layer.id, name: layer.name },

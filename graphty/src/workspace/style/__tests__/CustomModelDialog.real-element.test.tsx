@@ -1758,6 +1758,22 @@ describe("the Load custom model dialog, on the real element", () => {
         });
     });
 
+    it("takes a typed address back on Escape and stays open; the next Escape closes it", async () => {
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Model address" });
+        await userEvent.click(page.elementLocator(dialog).getByRole("textbox", { name: "Model address", exact: true }));
+        await userEvent.keyboard("https://models.example.com/x.glb{Escape}");
+        await waitFor(() => {
+            assert.equal(field.value, "", "the typing went back");
+        });
+        assert.isTrue(dialog.isConnected, "the dialog is still open");
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isFalse(dialog.isConnected, "the empty field leaves Escape to the dialog");
+        });
+    });
+
     it("takes one part handed over back out with the x on its line, set up before Add", async () => {
         const { tab } = await openShapes();
         const dialog = await openCustom(tab);
@@ -2111,6 +2127,20 @@ describe("the Load custom model dialog, on the real element", () => {
             assert.isUndefined(written(session, "node.model"), "one step takes the model back");
         });
         assert.isUndefined(session.assets.find(ref)?.defaults?.style["node.modelTint"], "and its settings");
+    });
+
+    it("names an unset Color by what it draws, and offers Model's own to keep a gray model gray", async () => {
+        const { tab } = await openShapes();
+        const dialog = await openCustom(tab);
+        await choose(dialog, "Choose folder", [KIT_FOLDER]);
+        await previewOf(dialog, "police");
+        const rows = await openSettings(dialog);
+        assert.isNotNull(
+            within(rows).queryByRole("combobox", { name: "Color, default Model's own, gray in node color" }),
+            "the unset Color names what it draws",
+        );
+        await userEvent.click(page.elementLocator(rows).getByRole("combobox", { name: /^Color, / }));
+        assert.isNotNull(await screen.findByRole("option", { name: "Model's own" }), "and offers Model's own");
     });
 
     it("says a lone picture is not a model from the Main menu, offering no layer's picture", async () => {

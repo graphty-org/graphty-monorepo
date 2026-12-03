@@ -32,12 +32,12 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
-import { FPS, mkdirp, OUT } from "./lib/env.mjs";
+import { DIST, FPS, mkdirp, OUT } from "./lib/env.mjs";
 import { bigNameFade, fasterThanFilmed, nameHoldSeconds, numberNames, readingSeconds } from "./lib/chapters.mjs";
 import { duration, run } from "./lib/ffmpeg.mjs";
 import { gated } from "./lib/gate.mjs";
 import { cutProblems, shownRuns } from "./lib/cut-rules.mjs";
-import { closeLook, png, STAGE } from "./lib/look.mjs";
+import { closeLook, missingFonts, png, STAGE } from "./lib/look.mjs";
 import { allClips } from "./lib/clips.mjs";
 import { cutTextProblems } from "./lib/text.mjs";
 
@@ -61,13 +61,19 @@ function noPlaceholder(what) {
         );
 }
 const cut = JSON.parse(readFileSync(resolve(cutPath), "utf8"));
-const broken = cutProblems(cut, await allClips());
+const clips = await allClips();
+const broken = cutProblems(cut, clips);
 if (broken.length) throw new Error(`the cut breaks the clip rules (lib/cut-rules.mjs):\n  ${broken.join("\n  ")}`);
 // every word on screen held to the text rules (lib/text.mjs): a draft may show a bad line, a finished video never
-const wordProblems = cutTextProblems(cut);
+const wordProblems = cutTextProblems(cut, clips);
 if (wordProblems.length && !DRAFT)
     throw new Error(
         `the cut's words break the text rules (lib/text.mjs); fix them, or build with --draft:\n${wordProblems.join("\n")}`,
+    );
+const noFonts = missingFonts();
+if (noFonts.length)
+    throw new Error(
+        `no ${noFonts.join(" or ")} font in ${DIST}/assets: the titles would be drawn in a fallback font; build the app (tools/low-priority.sh pnpm exec nx run graphty:build) or set DEMO_DIST to a built graphty/dist`,
     );
 gated(); // cards and captions are drawn by a (gated) browser
 cut.sections = numberNames(cut.sections);
@@ -474,6 +480,10 @@ function markSpan(meta, spec) {
  */
 const inOut = (p) => resolve(p.replace(/^~\//, OUT + "/"));
 
+// a clip's caption as its module says it now: a take recorded before its caption was reworded shows the new words
+const captionNow = new Map(clips.map((c) => [c.id, c.caption]));
+const captionOf = (item, meta) => ("caption" in item ? item.caption : (captionNow.get(item.clip) ?? meta.caption));
+
 const clipMeta = (id) => {
     const json = join(CLIPS, `${id}.json`);
     return existsSync(json) && existsSync(join(CLIPS, `${id}.mp4`)) ? JSON.parse(readFileSync(json, "utf8")) : null;
@@ -666,7 +676,7 @@ async function clipSegment(item, extra = 0) {
         return { file: mp4, seconds: want, clip: item.clip, start };
     }
     if (item.bleed) {
-        const label = "caption" in item ? item.caption : meta.caption;
+        const label = captionOf(item, meta);
         const file = await bleedFramed(src, start, want, label, item.bleed, item.fadeIn, item.vf);
         return { file, seconds: want, clip: item.clip, start };
     }
@@ -684,14 +694,7 @@ async function clipSegment(item, extra = 0) {
         const k = 1920 / z.keys[1].rect.w;
         console.log(`push-in: ${item.clip} at ${(playhead + z.keys[0].t).toFixed(1)} s, ${k.toFixed(2)}x`);
     }
-    const file = await framed(
-        src,
-        start,
-        want,
-        "caption" in item ? item.caption : meta.caption,
-        item.tag ?? meta.tag,
-        z.keys,
-    );
+    const file = await framed(src, start, want, captionOf(item, meta), item.tag ?? meta.tag, z.keys);
     return { file, seconds: want, clip: item.clip, start };
 }
 

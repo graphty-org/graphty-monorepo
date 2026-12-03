@@ -43,6 +43,8 @@ const config: KnipConfig = {
                 "tools/nx-cache-worker/test/*.test.mjs",
                 // The demo video recorder loads every .mjs under clips/ as a clip by path (record.mjs)
                 "tools/demo-video/clips/**/*.mjs",
+                // A clip's frame checks, run by hand with node (listed in tools/demo-video/README.md)
+                "tools/demo-video/clips/**/*.check.js",
             ],
             project: ["*.ts", "*.js", "tools/**/*.{ts,js,cjs}"],
             ignoreDependencies: [

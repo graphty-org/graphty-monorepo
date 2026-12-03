@@ -26,7 +26,9 @@
  *
  * The paired run (--pair-app and --pair-element each pair one benchmark; give one or both):
  *   - R rounds (--rounds, default 4); each round runs every paired benchmark once per build, the reference first in
- *     even rounds and the candidate first in odd ones (ABBA), so a drift that is linear in time cancels;
+ *     even rounds and the candidate first in odd ones (ABBA), so a drift that is linear in time cancels; under a job
+ *     deadline (DEADLINE, epoch seconds, as tools/before-deadline.sh reads it) it runs the whole pairs that fit and
+ *     judges those, and fails at once with the reason when the pair under way cannot end in time (planRound);
  *   - both builds run under the candidate's benchmark files (the reference build only supplies the page through
  *     LOAD_TIME_APP_DIST or LOAD_TIME_ELEMENT_BUNDLE), so both are timed by the same instrument;
  *   - each side's samples of every round are pooled into one row (median and minimum of all of them);
@@ -300,6 +302,29 @@ export function pool(sessions) {
  */
 export const roundOrder = (round) => (round % 2 === 0 ? ["base", "candidate"] : ["candidate", "base"]);
 
+/** Left after the last round for the verdict and the history table: they take seconds. */
+export const VERDICT_MS = 60_000;
+
+/**
+ * Whether the next round fits before the job's deadline (issue #11247). The step is the job's last, so it gets what
+ * the steps before it left: the graphty-element benchmarks took 17 to 24 minutes on the runners of 2026-12-02 and 03,
+ * and a cache miss of the Playwright system packages 5 more, while the four rounds take about 23. Run to the deadline,
+ * the step was killed with no verdict at all. Rounds go in whole ABBA pairs, so a drift linear in time still cancels.
+ * A round is estimated as the slowest so far: the rounds are the same work, about 5.5 to 6 minutes on those runners.
+ * @param round - the next round, from 0
+ * @param rounds - the rounds asked for
+ * @param roundMs - how long each round so far took
+ * @param leftMs - the time left before the job's deadline (Infinity when there is none)
+ * @returns "run"; "stop" when a new pair would not end in time (judge the pairs done); or "late" when the pair under
+ *   way cannot end in time, a failure to report at once rather than be killed at the deadline
+ */
+export function planRound(round, rounds, roundMs, leftMs) {
+    if (round === 0 || !roundMs.length) return "run";
+    const need = (round % 2 === 0 ? Math.min(2, rounds - round) : 1) * Math.max(...roundMs) + VERDICT_MS;
+    if (need <= leftMs) return "run";
+    return round % 2 === 0 ? "stop" : "late";
+}
+
 /** The paired benchmarks: where each runs, its command, and the variable that points it at the reference build. */
 const PARTS = {
     element: {
@@ -315,29 +340,61 @@ const PARTS = {
 };
 
 /**
+ * One ABBA round: every paired benchmark once per build, in roundOrder's order, each session added to `out`.
+ * @param pair - the reference build per part
+ * @param round - the round, from 0
+ * @param rounds - how many rounds were asked for (for the progress line)
+ * @param out - per side, the sessions so far, by part
+ */
+function runRound(pair, round, rounds, out) {
+    for (const [part, reference] of Object.entries(pair))
+        for (const side of roundOrder(round)) {
+            const { cwd, args, variable } = PARTS[part];
+            const env = { ...process.env };
+            delete env[variable];
+            if (side === "base") env[variable] = resolve(reference);
+            const file = join(OUT_DIR, `load-time-${part}.json`);
+            rmSync(file, { force: true });
+            console.log(`round ${round + 1}/${rounds}: ${part}, ${side}`);
+            const run = spawnSync("pnpm", args, { cwd, env, stdio: ["ignore", "ignore", "inherit"] });
+            if (run.status !== 0 || !existsSync(file))
+                throw new Error(`${part} benchmark of the ${side} build failed (exit ${run.status ?? run.signal})`);
+            out[side][part] = [...(out[side][part] ?? []), JSON.parse(readFileSync(file, "utf8"))];
+        }
+}
+
+/**
  * Run the paired benchmarks in ABBA rounds.
  * @param pair - the reference build per part (`app`: a built app directory, `element`: a script-tag bundle)
  * @param rounds - how many rounds
- * @returns per side, the sessions of every round, by part
+ * @param deadline - when the job must end, in epoch milliseconds (planRound)
+ * @returns per side, the sessions of every round, by part, and how many rounds ran
  */
-function measurePairs(pair, rounds) {
+function measurePairs(pair, rounds, deadline) {
     const out = { base: {}, candidate: {} };
-    for (let round = 0; round < rounds; round++)
-        for (const [part, reference] of Object.entries(pair))
-            for (const side of roundOrder(round)) {
-                const { cwd, args, variable } = PARTS[part];
-                const env = { ...process.env };
-                delete env[variable];
-                if (side === "base") env[variable] = resolve(reference);
-                const file = join(OUT_DIR, `load-time-${part}.json`);
-                rmSync(file, { force: true });
-                console.log(`round ${round + 1}/${rounds}: ${part}, ${side}`);
-                const run = spawnSync("pnpm", args, { cwd, env, stdio: ["ignore", "ignore", "inherit"] });
-                if (run.status !== 0 || !existsSync(file))
-                    throw new Error(`${part} benchmark of the ${side} build failed (exit ${run.status ?? run.signal})`);
-                out[side][part] = [...(out[side][part] ?? []), JSON.parse(readFileSync(file, "utf8"))];
-            }
-    return out;
+    const roundMs = [];
+    let round = 0;
+    for (; round < rounds; round++) {
+        const leftMs = deadline - Date.now();
+        const plan = planRound(round, rounds, roundMs, leftMs);
+        if (plan === "late")
+            throw new Error(
+                `the job's deadline leaves ${Math.round(leftMs / 1000)} s and round ${round + 1} needs about ` +
+                    `${Math.round(Math.max(...roundMs) / 1000)} s to finish its ABBA pair: the steps before this one ` +
+                    "took the job's time",
+            );
+        if (plan === "stop") {
+            console.log(
+                `stopping after ${round} of ${rounds} rounds: the job's deadline leaves ${Math.round(leftMs / 1000)} s, ` +
+                    `too little for another ABBA pair of about ${Math.round(Math.max(...roundMs) / 1000)} s a round`,
+            );
+            break;
+        }
+        const start = Date.now();
+        runRound(pair, round, rounds, out);
+        roundMs.push(Date.now() - start);
+    }
+    return { ...out, ran: round };
 }
 
 const HEADER = `status      row${" ".repeat(38)}median  baseline  median    min`;
@@ -381,7 +438,9 @@ async function main(argv) {
         // read before measuring, so a malformed entry or a missing history fails in seconds, not after the rounds
         const reference = option("--reference-commit");
         const accepted = await loadAccepted(reference);
-        const sides = measurePairs(pair, rounds);
+        // the job's deadline (before-deadline.sh kills the step at DEADLINE, epoch seconds); none when run by hand
+        const deadline = process.env.DEADLINE ? Number(process.env.DEADLINE) * 1000 : Infinity;
+        const sides = measurePairs(pair, rounds, deadline);
         const session = (side, part) => ({ machine: machine(), results: pool(sides[side][part]) });
         const parts = Object.keys(pair);
         for (const part of parts) writeLoadTimes(part, session("candidate", part).results);
@@ -391,7 +450,7 @@ async function main(argv) {
             accepted,
         );
         console.log(
-            `\npaired: the candidate against the reference build, ${rounds} ABBA rounds (baseline = reference)`,
+            `\npaired: the candidate against the reference build, ${sides.ran} ABBA rounds (baseline = reference)`,
         );
         console.log(HEADER);
         for (const l of verdict.lines) console.log(l);

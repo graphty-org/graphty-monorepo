@@ -1,29 +1,17 @@
 /**
  * @file An edge meets a closed convex node (box, cylinder, cone, polyhedra) from the shape's face planes rather than
- * a search of its triangles, and a flat shape from its outline, convex or not (issue #412): on every node shape, turned
- * and scaled, `convexRayHit` either declines (a shape that is neither) or lands where Babylon's ray search does.
+ * a search of its triangles, a flat shape from its outline, convex or not (issue #412), and any other mesh -- a torus,
+ * a user's own car or statue -- through a triangle tree built once per shape (issue #11054): on every node shape and on
+ * a large non-convex mesh, turned and scaled, `convexRayHit` answers, lands where Babylon's ray search does, and tests
+ * only a few of the mesh's triangles per ray.
  */
 
-import { type AbstractMesh, NullEngine, Ray, Scene, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, MeshBuilder, NullEngine, Ray, Scene, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { NodeShapes } from "../src/config/NodeStyle";
-import { convexRayHit } from "../src/meshes/convexHit";
+import { convexRayHit, treeWork } from "../src/meshes/convexHit";
 import { NodeMesh } from "../src/meshes/NodeMesh";
-
-/** Shapes the face planes must answer for: the ones that are closed convex solids. */
-const CONVEX = [
-    "box",
-    "cylinder",
-    "cone",
-    "tetrahedron",
-    "octahedron",
-    "dodecahedron",
-    "icosahedron",
-    "triangular-prism",
-    "hexagonal-prism",
-    "square-pyramid",
-];
 
 /** Flat shapes that are not convex, met from their outline: every flat shape is answered, one way or the other. */
 const FLAT_OUTLINES = ["star", "vee", "cross", "man", "woman", "ellipse", "diamond", "round-rectangle"];
@@ -67,8 +55,13 @@ describe("convexRayHit", () => {
         return mesh;
     }
 
-    it.each(NodeShapes.options)("%s: declines or lands where the ray search does", (shape) => {
-        const mesh = shaped(shape);
+    /**
+     * Every ray from {@link FROM}, through the mesh's center and past it, answered as Babylon's search answers it.
+     * @param mesh - The mesh.
+     * @param name - What to call it in a failure.
+     * @returns How many rays `convexRayHit` answered.
+     */
+    function matchesSearch(mesh: AbstractMesh, name: string): number {
         let answered = 0;
         for (const from of FROM) {
             for (const to of [mesh.position, new Vector3(-3, 1, 2)]) {
@@ -80,15 +73,42 @@ describe("convexRayHit", () => {
                 answered++;
                 const searched = ray.intersectsMeshes([mesh])[0]?.pickedPoint ?? null;
                 if (planes === null || searched === null) {
-                    assert.strictEqual(planes, searched, `${shape} from ${from.toString()}`);
+                    assert.strictEqual(planes, searched, `${name} from ${from.toString()}`);
                 } else {
-                    assert.isBelow(Vector3.Distance(planes, searched), 1e-4, `${shape} from ${from.toString()}`);
+                    assert.isBelow(Vector3.Distance(planes, searched), 1e-4, `${name} from ${from.toString()}`);
                 }
             }
         }
-        if (CONVEX.includes(shape) || FLAT_OUTLINES.includes(shape)) {
-            assert.strictEqual(answered, FROM.length * 2, `${shape} is answered from its planes`);
-        }
+        return answered;
+    }
+
+    it.each(NodeShapes.options)("%s: answered, where the ray search lands", (shape) => {
+        assert.strictEqual(
+            matchesSearch(shaped(shape), shape),
+            FROM.length * 2,
+            `${shape} is answered without a search`,
+        );
+    });
+
+    it("a large non-convex user mesh is answered where the ray search lands, testing few of its triangles", () => {
+        const mesh = MeshBuilder.CreateTorusKnot(
+            "statue",
+            { radius: 1, tube: 0.3, radialSegments: 256, tubularSegments: 64 },
+            scene,
+        );
+        mesh.rotation.set(0.4, 1.1, -0.3);
+        mesh.scaling.set(1, 1.3, 0.8);
+        mesh.computeWorldMatrix(true);
+        const triangles = (mesh.getIndices()?.length ?? 0) / 3;
+        assert.isAbove(triangles, 30_000);
+
+        const ray = new Ray(new Vector3(7, 0.5, 0), new Vector3(-7, -0.5, 0));
+        convexRayHit(mesh, ray); // the tree is built once per shape
+        const before = treeWork.triangles;
+        const rays = matchesSearch(mesh, "torus knot");
+        assert.strictEqual(rays, FROM.length * 2);
+        // a search of every triangle tests them all; the tree tests a few hundred at most per ray
+        assert.isBelow((treeWork.triangles - before) / rays, triangles / 50);
     });
 
     it.each(FLAT_OUTLINES)("%s: across the view, meets its outline where the ray search does", (shape) => {

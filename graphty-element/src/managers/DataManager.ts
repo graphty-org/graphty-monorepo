@@ -1296,6 +1296,8 @@ export class DataManager implements Manager {
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
         /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
         fullDetailTriangleBudget?(): number;
+        /** A write is about to bring the graph to `total` nodes, before its ceiling is checked: the graph may switch path. */
+        nodesComing?(total: number): void;
     } | null = null;
 
     /**
@@ -2360,6 +2362,9 @@ export class DataManager implements Manager {
             },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
+            nodesComing: (total) => {
+                this.renderLimits?.nodesComing?.(total);
+            },
             nodesArrived: (count) => {
                 this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();

@@ -684,6 +684,7 @@ export abstract class DataSource {
 // @public
 export interface DataSourceChunk {
     edges: AdHocData[];
+    moreToRead?: boolean;
     nodes: AdHocData[];
 }
 
@@ -844,6 +845,8 @@ export class Edge {
     // @internal
     get followsRows(): boolean;
     getInterceptPoints(): InterceptPoint;
+    // @internal
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
     readonly id: string;
     get index(): number;
     invalidatePositionCache(): void;
@@ -869,6 +872,8 @@ export class Edge {
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshShaderPaint(): void;
+    // @internal
+    rowEnd(end: "source" | "target"): ColumnRow | undefined;
     setRenderVisible(visible: boolean): boolean;
     setSelected(selected: boolean): boolean;
     // @internal
@@ -990,6 +995,7 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> & CommonExpor
     readonly columns?: readonly string[];
     readonly groupTable?: ExportGroupTable;
     readonly onProgress?: (fact: PendingWorkProgress) => void;
+    readonly reuse?: boolean;
 };
 
 // @public
@@ -2550,6 +2556,8 @@ class Node_2 implements ModelUser {
         z: number;
     }>;
     // @internal
+    paintChangesOnlyHalo(paint: NodePaint): boolean;
+    // @internal
     get paintedColor(): Rgba | null;
     // @internal
     get paintedOpacity(): number;
@@ -2616,6 +2624,8 @@ class Node_2 implements ModelUser {
     updateStyle(): void;
     // @internal
     get walksEachFrame(): boolean;
+    // @internal
+    get wholeDepthScale(): number;
     // @internal
     get wholeScale(): number;
     // @internal

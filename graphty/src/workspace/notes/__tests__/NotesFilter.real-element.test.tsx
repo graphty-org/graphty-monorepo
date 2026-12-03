@@ -11,6 +11,7 @@ import "@graphty/graphty-element";
 import { assert, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { openSampleFromStart } from "../../../test/open";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { clearRecent } from "../../project/recent";
@@ -36,7 +37,16 @@ function listed(): (string | null)[] {
 }
 
 /**
- * Picks an option of one of the filter row's dropdowns.
+ * Picks one of a grouped-buttons filter's buttons (Status, Sort).
+ * @param label - the group's label.
+ * @param option - the button's words.
+ */
+async function choose(label: string, option: string): Promise<void> {
+    await userEvent.click(page.getByRole("radiogroup", { name: label }).getByText(option, { exact: true }));
+}
+
+/**
+ * Picks an option of one of the filters' dropdowns (Tag, Author).
  * @param label - the dropdown's label.
  * @param option - the option's words.
  */
@@ -61,15 +71,23 @@ describe("Notes filter, tags and author, on the real element", () => {
         await waitFor(() => {
             assert.deepEqual(listed(), ["third", "second", "first"]);
         });
-        await pick("Status", "Open");
+        // The input rules: Status and Sort are grouped buttons on lines of their own, Tag and Author
+        // share one line, and every label sits above its control.
+        const filters = document.querySelector<HTMLElement>(".nt-filters");
+        assert.isNotNull(filters);
+        const measured = measureSurface(filters);
+        assert.strictEqual(measured.rows, 3);
+        assert.lengthOf(measured.labelsLeftOfInput, 0);
+        assert.lengthOf(within(filters).getAllByRole("radiogroup"), 2);
+        await choose("Status", "Open");
         await waitFor(() => {
             assert.deepEqual(listed(), ["third", "second"]);
         });
-        await pick("Status", "Done");
+        await choose("Status", "Done");
         await waitFor(() => {
             assert.deepEqual(listed(), ["first"]);
         });
-        await pick("Status", "All");
+        await choose("Status", "All");
         await pick("Tag", "lead");
         await waitFor(() => {
             assert.deepEqual(listed(), ["second", "first"]);
@@ -80,11 +98,11 @@ describe("Notes filter, tags and author, on the real element", () => {
         });
         await pick("Author", "All");
         await pick("Tag", "All");
-        await pick("Sort", "Oldest");
+        await choose("Sort", "Oldest");
         await waitFor(() => {
             assert.deepEqual(listed(), ["first", "second", "third"]);
         });
-        await pick("Sort", "Element");
+        await choose("Sort", "Element");
         const byName = ["first", "second", "third"].sort((x, y) => {
             const name = (text: string): string =>
                 text === "third" ? "Graph" : String(text === "first" ? b.id : a.id);
@@ -115,6 +133,15 @@ describe("Notes filter, tags and author, on the real element", () => {
         await userEvent.keyboard("n");
         const field = page.getByRole("textbox", { name: "Note", exact: true });
         await userEvent.type(field, "later");
+        // The input rules: the note field and its target chips are named by small labels above them.
+        const editor = document.querySelector<HTMLElement>(".nt-editor");
+        assert.isNotNull(editor);
+        assert.lengthOf(measureSurface(editor).labelsLeftOfInput, 0);
+        const about = within(editor).getByText("About", { exact: true }).getBoundingClientRect();
+        const graph = within(editor).getByText("Graph", { exact: true }).getBoundingClientRect();
+        assert.isAtMost(about.bottom, graph.top + 1, "About sits above the chips, not left of them");
+        const noteLabel = within(editor).getByText("Note", { exact: true }).getBoundingClientRect();
+        assert.isAtMost(noteLabel.bottom, field.element().getBoundingClientRect().top + 1);
         await userEvent.click(page.getByRole("textbox", { name: "Tags", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "lead", exact: true }));
         // The tag list stays open over Save until Esc closes it.
@@ -129,7 +156,7 @@ describe("Notes filter, tags and author, on the real element", () => {
             assert.deepEqual(saved?.tags, ["lead"]);
         });
         const note = within(screen.getByRole("list", { name: "Notes" })).getByRole("listitem", { name: "later" });
-        assert.isNotNull(within(note).getByText("lead"));
+        assert.isNotNull(within(note).getByText("#lead"));
     });
 
     it("warns while no name is set until dismissed, and Your name signs the next note", async () => {

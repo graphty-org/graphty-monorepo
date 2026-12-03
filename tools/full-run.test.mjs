@@ -378,8 +378,8 @@ describe("the red issue and its bisect", () => {
             bisect: "Bisect dispatched.",
         });
         assert.equal(title, "Full run red: LLM regression on abcdef1");
-        assert.match(body, /LLM regression timed out \(cancelled\), T4 GPU success/);
-        assert.match(body, /a lane GitHub reports as cancelled hit its job time limit/);
+        assert.match(body, /LLM regression timed out \(canceled\), T4 GPU success/);
+        assert.match(body, /a lane GitHub reports as canceled hit its job time limit/);
         assert.doesNotMatch(
             redIssue({ sha: "a", red: ["t4"], lanes: { ...ALL_GREEN, t4: "failure" }, run: "r", bisect: "" }).body,
             /time limit/,

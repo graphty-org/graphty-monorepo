@@ -10,6 +10,9 @@
 //   GRAPHTY_RESULTS=0       turns it off
 //   GRAPHTY_RESULTS_TOKEN   a local token (kind `local`); in GitHub Actions the job's OIDC token is used instead
 //                           (audience `graphty-results`, ACTIONS_ID_TOKEN_REQUEST_URL / _TOKEN)
+//   HEALTH_LOCAL_TOKEN      the local token when RESULTS_URL is the health API (HEALTH_API_URL, #3607): outside
+//                           Actions it writes to /v1/local/results/<route>, since the API's JWT authorizer guards
+//                           CI's own paths; reads are public there
 //   HEALTH_API_URL          the pipeline health API (issue #3602); with the store configured, in GitHub Actions every
 //                           write (POST, PUT, DELETE) is also sent there with its own OIDC token (audience
 //                           `graphty-health`), fire and forget:
@@ -46,15 +49,20 @@ export const HEALTH_MS = 2000;
 export function config(env = process.env, root = ROOT) {
     if (env.GRAPHTY_RESULTS === "0" || !env.RESULTS_URL) return null;
     const oidc = env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ? env : null;
-    let token = env.GRAPHTY_RESULTS_TOKEN;
-    if (!token && !oidc && existsSync(join(root, ".env"))) {
-        token = parseEnvFile(readFileSync(join(root, ".env"), "utf8"), "GRAPHTY_RESULTS_TOKEN");
-    }
+    const url = env.RESULTS_URL.replace(/\/$/, "");
+    const local = (key) => env[key] ?? (oidc ? undefined : dotEnv(root, key));
+    // the health API takes this machine's health token, and its writes on the local paths (#3607)
+    const onHealth = !oidc && url === local("HEALTH_API_URL")?.replace(/\/$/, "");
+    const token = local(onHealth ? "HEALTH_LOCAL_TOKEN" : "GRAPHTY_RESULTS_TOKEN");
     if (!token && !oidc) return null;
-    const cfg = { url: env.RESULTS_URL.replace(/\/$/, ""), token, oidc };
+    const cfg = { url, token, oidc };
+    if (onHealth) cfg.localPaths = true;
     if (env.HEALTH_API_URL && oidc) cfg.health = env.HEALTH_API_URL.replace(/\/$/, "");
     return cfg;
 }
+
+const dotEnv = (root, key) =>
+    existsSync(join(root, ".env")) ? parseEnvFile(readFileSync(join(root, ".env"), "utf8"), key) : undefined;
 
 // One entry per request URL and audience: the token's promise and, once it has arrived, its expiry. The health
 // copies also share a request still in flight (under its own 2 s, each copy waiting until its own deadline), so a burst of failure events asks
@@ -107,14 +115,14 @@ const healthPending = new Set();
  * Sends one write to the health API as well, fire and forget: its own OIDC token (audience graphty-health), 2 s in
  * all, never awaited by call(), never throws. A CLI that ends with process.exit() awaits
  * flushHealth() first; one that ends on its own waits at most the 2 s.
- * @param cfg config() with `health`
+ * @param cfg config() with `health`, or `{ health, localToken }` for this machine's local token
  * @param path the route
  * @param body the JSON body
  * @param [method] POST, PUT or DELETE
  */
 export function sendHealth(cfg, path, body, method = "POST") {
     const signal = AbortSignal.timeout(HEALTH_MS);
-    const p = bearer({ oidc: cfg.oidc }, signal, HEALTH_AUDIENCE, true)
+    const p = bearer({ oidc: cfg.oidc, token: cfg.localToken }, signal, HEALTH_AUDIENCE, true)
         .then((auth) =>
             fetch(cfg.health + path, {
                 method,
@@ -172,30 +180,39 @@ export function postFlaky(env, shard, family, flaky) {
 
 /**
  * Sends one benchmark job's results to the health API (`POST /v1/benchmarks`), through sendHealth(), so the dashboard
- * keeps each benchmark's trend. Like postFlaky(): only HEALTH_API_URL and an OIDC token in GitHub Actions; anything
- * else sends nothing. Never throws. Names the machine that measured them (this runner's CPU model): hosted runners
- * land on CPUs about 2x apart, and the dashboard compares a result only with results of the same machine.
+ * keeps each benchmark's trend. In GitHub Actions like postFlaky(): HEALTH_API_URL and the job's OIDC token. On this
+ * machine, HEALTH_API_URL and HEALTH_LOCAL_TOKEN (each from the environment or the repository's .env) send it to
+ * `/v1/local/benchmarks`, which takes only the input latency suite's source. Anything else sends nothing. Never throws.
+ * Names the machine that measured them (this runner's CPU model, unless `extra` names it): hosted runners land on
+ * CPUs about 2x apart, and the dashboard compares a result only with results of the same machine.
  * @param env the environment
- * @param source what measured them ("algorithms", "webgpu-graph-algorithms")
+ * @param source what measured them ("algorithms", "webgpu-graph-algorithms", "interaction-latency")
  * @param rows the results `{ name, value, input? }`, milliseconds
+ * @param [extra] body fields to set: `machine`, `sha`, and `run` (a local post's run id, epoch ms; CI's is its token's)
+ * @param [root] the repository holding `.env`
  * @returns whether it was sent
  */
-export function postBenchmarks(env, source, rows) {
-    if (
-        !rows.length ||
-        env.GRAPHTY_RESULTS === "0" ||
-        !env.HEALTH_API_URL ||
-        !env.ACTIONS_ID_TOKEN_REQUEST_URL ||
-        !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
-    )
-        return false;
-    sendHealth({ oidc: env, health: env.HEALTH_API_URL.replace(/\/$/, "") }, "/v1/benchmarks", {
+export function postBenchmarks(env, source, rows, extra = {}, root = ROOT) {
+    if (!rows.length || env.GRAPHTY_RESULTS === "0") return false;
+    const body = {
         source,
         unit: "ms",
         ...(env.GITHUB_SHA ? { sha: env.GITHUB_SHA } : {}),
         ...(cpus()[0]?.model ? { machine: cpus()[0].model.trim() } : {}),
+        ...extra,
         rows,
-    });
+    };
+    const oidc = env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+    const url = env.HEALTH_API_URL ?? (oidc ? undefined : dotEnv(root, "HEALTH_API_URL"));
+    if (!url) return false;
+    const health = url.replace(/\/$/, "");
+    if (oidc) {
+        sendHealth({ oidc: env, health }, "/v1/benchmarks", body);
+        return true;
+    }
+    const localToken = env.HEALTH_LOCAL_TOKEN ?? dotEnv(root, "HEALTH_LOCAL_TOKEN");
+    if (!localToken) return false;
+    sendHealth({ health, localToken }, "/v1/local/benchmarks", body);
     return true;
 }
 
@@ -255,7 +272,8 @@ async function attempt(cfg, method, path, body, ms) {
     let res;
     try {
         const auth = await bearer(cfg, deadline);
-        res = await fetch(cfg.url + path, {
+        const to = cfg.localPaths && method !== "GET" ? path.replace(/^\/v1\//, "/v1/local/results/") : path;
+        res = await fetch(cfg.url + to, {
             method,
             headers: {
                 authorization: `Bearer ${auth}`,

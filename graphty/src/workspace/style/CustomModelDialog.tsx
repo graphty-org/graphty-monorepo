@@ -117,6 +117,11 @@ export interface KeptCustomModel {
     readonly draft: ModelDraft;
     readonly models: Readonly<Record<string, KeptMember>>;
     readonly added: readonly string[];
+    /**
+     * The asset id of a model the project already holds, opened by its pencil in the Models
+     * pop-over: the dialog opens on it, to change its Name and its own settings. Default: none.
+     */
+    readonly editing?: string;
 }
 
 /** A model of a set refused outright: never held, said by its file. */
@@ -234,6 +239,35 @@ function defaultsPatch(session: GraphSession, member: Member, record: AssetRecor
         return undefined;
     }
     return sameHidden ? { style } : { style, hiddenTextures: hidden };
+}
+
+/**
+ * The model the dialog opens on to edit it (`KeptCustomModel.editing`): the project's accepted model,
+ * with the Name and settings kept for it across a reload; none when it is not editing one, or the
+ * project no longer holds it.
+ * @param session - the element's session.
+ * @param kept - what the dialog kept.
+ * @returns the dialog's models.
+ */
+function editedMembers(session: GraphSession | null, kept: KeptCustomModel | null | undefined): readonly Member[] {
+    if (session === null || kept?.editing === undefined) {
+        return [];
+    }
+    const record = session.assets.list().find((r) => r.id === kept.editing);
+    if (record?.kind !== "model" || record.state !== "accepted") {
+        return [];
+    }
+    const ref = record.url ?? record.id;
+    const own = Object.entries(kept.models).find(([each]) => each === ref)?.[1];
+    return [
+        {
+            held: record.url === undefined ? { record } : { record, url: record.url },
+            name: own?.name ?? modelName(session, record.id),
+            load: true,
+            ...(own?.settings === undefined ? {} : { settings: own.settings }),
+            ...(own?.hidden === undefined ? {} : { hidden: own.hidden }),
+        },
+    ];
 }
 
 /**
@@ -974,7 +1008,9 @@ export function CustomModelDialog({
     // A browser gives no file back after a reload: the reader loads the kept address again, and each
     // model takes back its kept Name and settings.
     // on reload: fresh: in flight: the files loaded, which a browser gives back to no page after a reload
-    const [members, setMembers] = useState<readonly Member[]>([]);
+    const [members, setMembers] = useState<readonly Member[]>(() => editedMembers(session, kept));
+    // on reload: fresh: derived: read from the kept customModelDraft as the dialog opens
+    const [editing, setEditing] = useState(kept?.editing);
     // on reload: fresh: pointer: the model of a set stepped to, which goes with the files loaded
     const [index, setIndex] = useState(0);
     const current = members.at(index);
@@ -1118,8 +1154,16 @@ export function CustomModelDialog({
             };
         }
         keptModels.current = models;
-        store.set({ customModelDraft: { address, draft, models, added: [...added.current] } });
-    }, [store, address, draft, members]);
+        store.set({
+            customModelDraft: {
+                address,
+                draft,
+                models,
+                added: [...added.current],
+                ...(editing === undefined ? {} : { editing }),
+            },
+        });
+    }, [store, address, draft, members, editing]);
     const target = useMemo(() => ({ current: body }), [body]);
     const loadRef = useRef<(source: AssetSource, files: readonly File[], shown: string) => void>(() => undefined);
     // Files or a folder dropped anywhere on the dialog: the same as choosing them.
@@ -1443,6 +1487,9 @@ export function CustomModelDialog({
         draw.failure,
     );
     let addWord: string = forLayer ? CUSTOM_MODEL.add : CUSTOM_MODEL.addToProject;
+    if (editing !== undefined) {
+        addWord = CUSTOM_MODEL.save;
+    }
     if (taking.length > 1) {
         addWord = CUSTOM_MODEL.addMany(taking.length);
     }
@@ -1622,6 +1669,7 @@ export function CustomModelDialog({
         setRefused([]);
         setStopped(null);
         setAddress("");
+        setEditing(undefined);
         setSettingsOpen(false);
         say(CUSTOM_MODEL.removed(heldFile));
     };
@@ -2050,7 +2098,7 @@ export function CustomModelDialog({
             // Mantine's modal sees Escape before anything inside it: the Picture pop-over and Model
             // settings close alone.
             closeOnEscape={!pictureOpen && !settingsOpen}
-            title={CUSTOM_MODEL.title}
+            title={editing === undefined ? CUSTOM_MODEL.title : CUSTOM_MODEL.edit(modelName(session, editing))}
             size="lg"
             // A loaded model is not lost to a stray click beside the dialog.
             closeOnClickOutside={empty}

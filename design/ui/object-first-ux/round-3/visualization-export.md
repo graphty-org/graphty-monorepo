@@ -301,7 +301,7 @@ hex values.
 gets the neutral center color) and Symmetric [checkbox]. Symmetric on: one scale for both sides,
 so a side with smaller values is paler (honest magnitude). Off: each side stretches to its own
 end (full color on both sides). Missing [chit] "12 nodes" counts elements with no value. The
-legend's ramp block notes "0 at the centre; grey: no value (12)".
+legend's ramp block notes "0 at the center; gray: no value (12)".
 
 Screen 90 uses a formula Measure "Bridges per link" (the log2 of a node's share of betweenness
 over its share of connections), -4.85 to +1.51, with 12 nodes that have no finite value.
@@ -356,7 +356,7 @@ row), and the node's right-click menu. It creates a one-node Set named after the
 
 **The Style tab of the one-node Set** lists the node's whole look channel by channel: the
 overrides the reader has made (Color, magenta, with eye and minus) above the channels it
-inherits, as locked rows naming their source ("Colour From Conference", "Size From Bridges",
+inherits, as locked rows naming their source ("Color From Conference", "Size From Bridges",
 "Outline From Top 10"). Clicking an inherited chit creates the override. The Set's legend block
 is one row. Deleting the Set, or removing its last override, returns the node to its objects'
 look. Running it again on the same node reopens the existing Set.
@@ -568,7 +568,7 @@ here.
 - A Set's or Group's row menu (screen 44) and the canvas right-click menu (screen 49): "Arrange
   only these..."; on a node, "Pin" or "Unpin" and "Style this node...".
 - The several-elements inspector (screen 55): "Arrange only these...".
-- Settings > Canvas (screen 13): "Highlight neighbours on hover [Off | Neighbours | 2 steps]"
+- Settings > Canvas (screen 13): "Highlight neighbors on hover [Off | Neighbors | 2 steps]"
   with "dim the rest", the tooltip delay, and "Pin nodes I drag [switch]".
 - A file dropped on a loaded graph (screen 26): a style file opens the Import styles dialog.
 - The Views header "..." (screen 53): "Present from here".

@@ -232,7 +232,13 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             folderRows(session).every((each) => session.styles.get(each.id)?.set?.["node.shape"] === undefined),
             "adding Shape to several layers writes no shape yet",
         );
-        await varyByGroup(shape, "Node shape");
+        // Vary binds it to the group just picked for Fill, with no list to pick it from again.
+        await userEvent.hover(shape);
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Node shape by attribute", exact: true }),
+        );
+        await screen.findByRole("dialog", { name: / by / });
+        assert.isNull(screen.queryByRole("option", { name: /group|community|louvain/i }), "no list to pick from");
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             for (const each of folderRows(session)) {
@@ -272,7 +278,7 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
         await session.styles.settled();
         // The key lists the run's groups once per property, not once per layer, once it has drawn
         // the write.
-        const legend = screen.getByRole("region", { name: "Legend" });
+        const legend = await screen.findByRole("region", { name: "Legend" });
         await waitFor(() => {
             assert.lengthOf(within(legend).getAllByRole("group", { name: "Color: Louvain" }), 1);
             assert.lengthOf(within(legend).getAllByRole("group", { name: "Shape: Louvain" }), 1);

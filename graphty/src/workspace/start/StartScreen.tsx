@@ -1,9 +1,21 @@
 import "./start.css";
 
-import { useFileDrop } from "@graphty/compact-mantine";
+import { SegmentedControl, useFileDrop } from "@graphty/compact-mantine";
 import type { DatasetMeta, GeneratorDescriptor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Anchor, Button, Paper, Stack, Text, TextInput, UnstyledButton, useComputedColorScheme } from "@mantine/core";
+import {
+    Anchor,
+    Button,
+    Paper,
+    Select,
+    Stack,
+    Text,
+    TextInput,
+    Tooltip,
+    UnstyledButton,
+    useComputedColorScheme,
+    VisuallyHidden,
+} from "@mantine/core";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { ColorSchemeToggle } from "../../components/ColorSchemeToggle";
@@ -48,6 +60,30 @@ const DOCS = "https://graphty.app/docs/";
 const LICENSE = `${GITHUB}/blob/master/graphty-element/LICENSE`;
 /** What usage data is sent and where; served by this site (public/privacy.html). */
 const PRIVACY = "/privacy.html";
+
+/** The Field drop-down's value for every field. */
+const ANY_FIELD = "any";
+
+/**
+ * One choice of the library's Grid / List view: its icon, named by a tooltip and for a screen reader.
+ * @param props - Component props
+ * @param props.name - The view's name
+ * @param props.glyph - Its icon
+ * @returns The choice's face
+ */
+function ViewChoice({
+    name,
+    glyph: Glyph,
+}: Readonly<{ name: string; glyph: typeof GLYPHS.gridView }>): React.JSX.Element {
+    return (
+        <Tooltip label={name}>
+            <span className="ws-land-view-choice">
+                <Glyph size={16} aria-hidden />
+                <VisuallyHidden>{name}</VisuallyHidden>
+            </span>
+        </Tooltip>
+    );
+}
 
 /** The canvas color behind the graph, per color scheme; the same as `--ws-land-canvas`. */
 const CANVAS = { light: "#fbfbfd", dark: "#15171e" } as const;
@@ -302,41 +338,29 @@ function SampleLibrary(): React.JSX.Element {
                         setText(event.currentTarget.value);
                     }}
                 />
-                <fieldset className="ws-land-seg" aria-label="View">
-                    <UnstyledButton
-                        aria-label="Grid"
-                        aria-pressed={view === "grid"}
-                        onClick={() => {
-                            setView("grid");
-                        }}
-                    >
-                        <GLYPHS.gridView size={16} aria-hidden />
-                    </UnstyledButton>
-                    <UnstyledButton
-                        aria-label="List"
-                        aria-pressed={view === "list"}
-                        onClick={() => {
-                            setView("list");
-                        }}
-                    >
-                        <GLYPHS.listView size={16} aria-hidden />
-                    </UnstyledButton>
-                </fieldset>
+                <Select
+                    className="ws-land-field"
+                    label="Field"
+                    data={[{ value: ANY_FIELD, label: "Any" }, ...fields.map((each) => ({ value: each, label: each }))]}
+                    value={field === "" ? ANY_FIELD : field}
+                    allowDeselect={false}
+                    onChange={(value) => {
+                        setField(value === null || value === ANY_FIELD ? "" : value);
+                    }}
+                />
+                <SegmentedControl
+                    className="ws-land-view"
+                    label="View"
+                    value={view}
+                    data={[
+                        { value: "grid", label: <ViewChoice name="Grid" glyph={GLYPHS.gridView} /> },
+                        { value: "list", label: <ViewChoice name="List" glyph={GLYPHS.listView} /> },
+                    ]}
+                    onChange={(value) => {
+                        setView(value === "list" ? "list" : "grid");
+                    }}
+                />
             </div>
-            <fieldset className="ws-land-facets" aria-label="Field">
-                {["", ...fields].map((each) => (
-                    <UnstyledButton
-                        key={each}
-                        className="ws-land-facet"
-                        aria-pressed={field === each}
-                        onClick={() => {
-                            setField(each);
-                        }}
-                    >
-                        {each === "" ? "Any" : each}
-                    </UnstyledButton>
-                ))}
-            </fieldset>
             {samples.length === 0 ? null : (
                 <div className="ws-land-samples" data-view={view}>
                     {samples.map((tile) => (

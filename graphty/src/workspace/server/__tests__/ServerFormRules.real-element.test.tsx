@@ -14,7 +14,7 @@ import { defineSource, type GraphSession, registerSource } from "@graphty/grapht
 import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { measureSurface, openPopoverDepth } from "../../../test/input-rules";
+import { measureSurface, openPopoverDepth, untippedButtons } from "../../../test/input-rules";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore } from "../../state/store";
@@ -139,7 +139,7 @@ function panelOf(inside: HTMLElement): HTMLElement {
  * @param surface - the pop-over.
  * @param what - what it is, for the message.
  */
-function assertMeetsRules(surface: HTMLElement, what: string): void {
+async function assertMeetsRules(surface: HTMLElement, what: string): Promise<void> {
     const measure = measureSurface(surface, { mayBeEmpty: MAY_BE_EMPTY });
     assert.isAtMost(measure.rows, 6, `${what}: lines`);
     assert.deepEqual(
@@ -157,6 +157,11 @@ function assertMeetsRules(surface: HTMLElement, what: string): void {
     for (const group of surface.querySelectorAll<HTMLElement>(".mantine-SegmentedControl-root")) {
         assert.isAtMost(group.scrollWidth, group.clientWidth + 1, `${what}: grouped buttons fit their line`);
     }
+    assert.deepEqual(
+        await untippedButtons(surface),
+        [],
+        `${what}: every icon button and button-group option shows a tooltip`,
+    );
 }
 
 /**
@@ -221,7 +226,7 @@ async function measureGroups(form: HTMLElement, what: string): Promise<void> {
         const group = await screen.findByRole("dialog", { name });
         assert.strictEqual(openPopoverDepth(), 2, `${what} > ${name}: pop-over levels`);
         assert.isNotNull(form.closest('[role="dialog"]'), `${what} > ${name}: the form stays open`);
-        assertMeetsRules(group, `${what} > ${name}`);
+        await assertMeetsRules(group, `${what} > ${name}`);
         await userEvent.click(page.elementLocator(group).getByRole("button", { name: `Close ${name}`, exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name }));
@@ -268,7 +273,7 @@ describe("Network data form, input rules (real element)", () => {
                     await pickStart(form, start);
                 }
                 assert.strictEqual(openPopoverDepth(), 1, `${what}: pop-over levels`);
-                assertMeetsRules(panelOf(form), what);
+                await assertMeetsRules(panelOf(form), what);
                 await measureGroups(form, what);
             }
         }

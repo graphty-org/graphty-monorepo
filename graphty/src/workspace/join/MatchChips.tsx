@@ -1,6 +1,6 @@
 import { EntityChip } from "@graphty/compact-mantine";
 import type { JoinChoices, JoinReport } from "@graphty/graphty-element/session";
-import { Badge } from "@mantine/core";
+import { Text } from "@mantine/core";
 import React from "react";
 
 import { formatNumber } from "../inspector/words";
@@ -95,9 +95,9 @@ function CountFacts({
             ) : null}
             {report.unreadRows > 0 ? (
                 <li>
-                    <Badge size="sm" variant="light" color="yellow" tt="none">
+                    <Text span size="xs" c="var(--cm-text-warning)">
                         {counted(report.unreadRows, "line not read", "lines not read")}
-                    </Badge>
+                    </Text>
                 </li>
             ) : null}
         </>

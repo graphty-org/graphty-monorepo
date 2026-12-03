@@ -2,7 +2,7 @@ import { EntityChip, MenuCheckItem, ModalFooter } from "@graphty/compact-mantine
 import type { ExportLoss, PendingWorkProgress } from "@graphty/graphty-element";
 import type { OptionDescriptor } from "@graphty/graphty-element/catalog";
 import { type GraphSession, isGraphtyError, projectFileName } from "@graphty/graphty-element/session";
-import { Alert, Badge, Box, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
+import { Alert, Box, Button, Group, Input, Menu, Select, Stack, Text } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { allowlisted, count } from "../../lib/analytics";
@@ -70,8 +70,8 @@ function LossCount({ row }: Readonly<{ row: LossRow }>): React.JSX.Element | nul
 }
 
 /**
- * What a file cannot hold, one compact row per loss: what is lost, the columns it is about as
- * chips, and how many nodes or edges (as a node or edge chip).
+ * What a file cannot hold, one compact row per loss: what is lost, the columns it is about in
+ * words, and how many nodes or edges (as a node or edge chip).
  * @param props - Component props
  * @param props.rows - the rows.
  * @returns the list.
@@ -84,11 +84,12 @@ function LossList({ rows }: Readonly<{ rows: readonly LossRow[] }>): React.JSX.E
                     <Text size="xs" span>
                         {row.what}
                     </Text>
-                    {row.columns.map((column) => (
-                        <Badge key={column} size="xs" variant="default" tt="none">
-                            {column}
-                        </Badge>
-                    ))}
+                    {row.columns.length === 0 ? null : (
+                        // The columns as plain words, never text pills (owner, 2026-11-07).
+                        <Text size="xs" c="dimmed" span>
+                            {row.columns.join(", ")}
+                        </Text>
+                    )}
                     <LossCount row={row} />
                 </li>
             ))}
@@ -548,7 +549,7 @@ export function DataOutput({
             }
         };
         element
-            .exportGraph(choices.format, { ...asked, onProgress })
+            .exportGraph(choices.format, { ...asked, onProgress, reuse: true })
             .then(async (result) => {
                 ({ losses } = result);
                 const lines = binary ? `${formatName}: no preview` : await previewOf(result);
@@ -583,7 +584,12 @@ export function DataOutput({
         setBusy(true);
         let losses: readonly ExportLoss[] = [];
         try {
-            const result = await element.exportGraph(choices.format, { ...options, onProgress: setWaiting });
+            // The preview's export, when nothing has changed since it was made: the file is built once.
+            const result = await element.exportGraph(choices.format, {
+                ...options,
+                onProgress: setWaiting,
+                reuse: true,
+            });
             ({ losses } = result);
             // A refusal (an E_ code) means the file cannot be written: say why, never offer "Save anyway".
             if (losses.some((loss) => loss.code.startsWith("E_"))) {

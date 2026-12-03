@@ -246,7 +246,6 @@ export function SurveyCard(): React.JSX.Element | null {
                                 data={[...new Set(question.choices)]}
                                 value={choice}
                                 allowDeselect={false}
-                                comboboxProps={{ withinPortal: false }}
                                 onChange={setChoice}
                             />
                         ) : (

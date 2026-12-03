@@ -132,6 +132,7 @@ function Options({ choice, scope, running, model }: Readonly<OptionsProps>): Rea
                                             {
                                                 value: "selection",
                                                 disabled: !any,
+                                                tooltip: WORDS["assistant.scope.selection"],
                                                 label: (
                                                     <Group gap={4} wrap="nowrap" justify="center" component="span">
                                                         {WORDS["assistant.scope.selection"]}

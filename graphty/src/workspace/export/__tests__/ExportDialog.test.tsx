@@ -29,7 +29,7 @@ describe("the Export dialog", () => {
 
         const dialog = await screen.findByRole("dialog", { name: "Export" });
         const list = within(dialog).getByRole("grid", { name: "What to export" });
-        for (const name of ["Data", "Image", "Report", "Styles", "Recipe", "Project"]) {
+        for (const name of ["Data", "Report", "Styles", "Recipe", "Project"]) {
             await userEvent.click(page.elementLocator(list).getByText(name, { exact: true }));
             assert.isNotNull(await within(dialog).findByRole("heading", { name }));
         }
@@ -44,7 +44,7 @@ describe("the Export dialog", () => {
         // The one Export dialog's outputs (the data prototype), in tier 3's page list.
         assert.deepEqual(
             rows.map((row) => row.textContent),
-            ["Data", "Image", "Report", "Styles", "Recipe", "Project"],
+            ["Data", "Report", "Styles", "Recipe", "Project"],
         );
         assert.strictEqual(rows[0].getAttribute("aria-current"), "page");
         assert.isNotNull(within(dialog).getByRole("heading", { name: "Data" }));

@@ -12,7 +12,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { measureSurface } from "../../../test/input-rules";
+import { measureSurface, untippedButtons } from "../../../test/input-rules";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { Workspace } from "../../Workspace";
 
@@ -147,10 +147,20 @@ describe("Export and the input rules", () => {
 
     it("Image: Preset and Legend are grouped buttons, five rows in all", async () => {
         await openRing();
-        const dialog = await openOutput("Image");
+        // Image is a camera's own Export, not in the generic list.
+        await userEvent.click(
+            page
+                .getByRole("toolbar", { name: "Places", exact: true })
+                .getByRole("button", { name: "Views", exact: true }),
+        );
+        const place = await screen.findByRole("region", { name: "Views place" });
+        await userEvent.click(page.elementLocator(place).getByRole("button", { name: "More for Top", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Export image/ }));
+        const dialog = await screen.findByRole("dialog", { name: "Export image" });
         const image = await within(dialog).findByRole("region", { name: "Image" });
         await within(image).findByRole("img");
         assert.isAtMost(measureSurface(image).rows, 6);
+        assert.deepEqual(await untippedButtons(image), [], "every icon button and option shows a tooltip");
         assert.deepEqual(measureSurface(image).labelsLeftOfInput, []);
         assert.isNull(within(image).queryByRole("combobox", { name: "Preset" }));
         assert.isNull(within(image).queryByRole("combobox", { name: "Corner" }));
@@ -174,6 +184,7 @@ describe("Export and the input rules", () => {
         const dialog = await openOutput("Report");
         const report = await within(dialog).findByRole("region", { name: "Report" });
         assert.isAtMost(measureSurface(report).rows, 6);
+        assert.deepEqual(await untippedButtons(report), [], "every icon button and option shows a tooltip");
         assert.deepEqual(measureSurface(report).labelsLeftOfInput, []);
         assert.isNull(within(report).queryByRole("checkbox"), "no column of checkboxes");
         const more = within(report)
@@ -197,6 +208,7 @@ describe("Export and the input rules", () => {
         const tables = await screen.findByRole("dialog", { name: "Tables" });
         assertBeside(tables, dialog);
         assert.isAtMost(measureSurface(tables).rows, 6);
+        assert.deepEqual(await untippedButtons(tables), [], "every icon button and option shows a tooltip");
         assert.equal(within(tables).getByRole<HTMLInputElement>("textbox", { name: "Row cap" }).value, "20");
     });
 
@@ -224,6 +236,7 @@ describe("Export and the input rules", () => {
         );
         assert.isBelow(strip.getBoundingClientRect().top, top, "the strip is above the fields");
         assert.isAtMost(measureSurface(video).rows, 6);
+        assert.deepEqual(await untippedButtons(video), [], "every icon button and option shows a tooltip");
         assert.equal(within(video).getByRole<HTMLInputElement>("combobox", { name: "Tour" }).value, "Walk");
         await userEvent.click(page.elementLocator(video).getByRole("tab", { name: "Still", exact: true }));
         await within(video).findByRole("combobox", { name: "Camera" });

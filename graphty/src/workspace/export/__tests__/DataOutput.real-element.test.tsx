@@ -12,6 +12,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
+import { assertNoPills } from "../../../test/pills";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { Workspace } from "../../Workspace";
 
@@ -77,7 +78,8 @@ async function warningsFor(
         if (details.getAttribute("aria-expanded") !== "true") {
             await userEvent.click(page.elementLocator(box).getByRole("button", { name: "Details", exact: true }));
         }
-        // Each row's words; its column and count chips name the file's own columns.
+        // Each row's words; its columns are named in words, never as pills.
+        assertNoPills(box, "a format's warnings");
         lines.push(
             ...within(box)
                 .getAllByRole("listitem")

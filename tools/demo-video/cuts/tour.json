@@ -1,0 +1,418 @@
+{
+    "name": "tour",
+    "crossfadeMs": 400,
+    "music": null,
+    "sections": [
+        {
+            "marker": "Intro",
+            "items": [
+                {
+                    "clip": "intro-bank",
+                    "caption": "Live layouts",
+                    "bleed": true,
+                    "cut": true,
+                    "zoom": false,
+                    "at": ["force", 2.6],
+                    "seconds": 3.2
+                },
+                {
+                    "clip": "intro-bank",
+                    "caption": "Find communities",
+                    "bleed": true,
+                    "cut": true,
+                    "zoom": false,
+                    "at": ["colored", -0.6],
+                    "seconds": 2.0
+                },
+                {
+                    "clip": "intro-bank",
+                    "caption": "2D to 3D",
+                    "bleed": true,
+                    "cut": true,
+                    "zoom": false,
+                    "at": ["3D", -0.7],
+                    "dropMarks": ["3D", 0.05, "lifted", 0],
+                    "seconds": 3.3
+                },
+                {
+                    "clip": "intro-morph",
+                    "caption": "Animated layouts",
+                    "bleed": {
+                        "x": 297,
+                        "y": 160,
+                        "w": 1383
+                    },
+                    "cut": true,
+                    "zoom": false,
+                    "at": ["circle", 0.1],
+                    "seconds": 2.4
+                },
+                {
+                    "clip": "intro-models",
+                    "caption": "3D models",
+                    "bleed": true,
+                    "cut": true,
+                    "zoom": false,
+                    "seconds": 2.6,
+                    "from": 1.0
+                },
+                {
+                    "clip": "intro-globe",
+                    "caption": "On a globe",
+                    "bleed": true,
+                    "cut": true,
+                    "zoom": false,
+                    "seconds": 3.4,
+                    "from": 0.6
+                },
+                {
+                    "card": "title",
+                    "over": {
+                        "clip": "intro-bank",
+                        "at": ["turning", 1.5]
+                    },
+                    "zoom": false,
+                    "cut": true,
+                    "lines": ["See what your connected data is hiding"],
+                    "laterLines": ["Free, in your browser"],
+                    "laterSec": 1.0
+                }
+            ]
+        },
+        {
+            "marker": "Open your data",
+            "chapter": {
+                "number": 1,
+                "title": "Open your data",
+                "sub": "The basics"
+            },
+            "items": [
+                {
+                    "clip": "open-fraud",
+                    "from": 0.4,
+                    "seconds": 8.6,
+                    "tag": "Synthetic data",
+                    "caption": "Open a network file"
+                },
+                {
+                    "clip": "spreadsheet",
+                    "from": 0.4,
+                    "seconds": 7.4
+                },
+                {
+                    "clip": "sample-library",
+                    "from": 1.0,
+                    "seconds": 6.3,
+                    "caption": "Or start from a sample"
+                },
+                {
+                    "clip": "paste-link",
+                    "seconds": 3.3
+                }
+            ]
+        },
+        {
+            "marker": "Select what matters",
+            "chapter": {
+                "number": 2,
+                "title": "Select what matters",
+                "sub": "The basics"
+            },
+            "items": [
+                {
+                    "clip": "rule-under-10k",
+                    "from": 1.4,
+                    "caption": "Select by rule: $9,000 or more"
+                },
+                {
+                    "clip": "walk-neighbors",
+                    "from": 2.0,
+                    "caption": "Click a node, see its neighbors"
+                },
+                {
+                    "clip": "bulk-select",
+                    "from": 1.4,
+                    "caption": "Select all 16 drug targets"
+                }
+            ]
+        },
+        {
+            "marker": "Style it",
+            "chapter": {
+                "number": 3,
+                "title": "Style it",
+                "sub": "The basics"
+            },
+            "items": [
+                {
+                    "clip": "bulk-style",
+                    "seconds": 9.0,
+                    "caption": "Restyle all 16 drug targets at once"
+                },
+                {
+                    "clip": "point-out-group",
+                    "seconds": 8.0,
+                    "caption": "Make the selection a layer"
+                },
+                {
+                    "clip": "fade-rest",
+                    "seconds": 8.0,
+                    "zoom": false,
+                    "caption": "Fade everything else"
+                },
+                {
+                    "clip": "labels",
+                    "from": 1.0
+                }
+            ]
+        },
+        {
+            "marker": "Run algorithms",
+            "chapter": {
+                "number": 4,
+                "title": "Run algorithms",
+                "sub": "The basics"
+            },
+            "items": [
+                {
+                    "clip": "find-groups",
+                    "from": 1.0,
+                    "caption": "Find communities"
+                },
+                {
+                    "clip": "shape-around-groups",
+                    "from": 0.4
+                },
+                {
+                    "clip": "size-by-importance",
+                    "from": 0.3,
+                    "caption": "Color nodes by PageRank"
+                },
+                {
+                    "clip": "shortest-path",
+                    "from": 0.3,
+                    "caption": "Shortest path: two steps"
+                }
+            ]
+        },
+        {
+            "marker": "Arrange it",
+            "chapter": {
+                "number": 5,
+                "title": "Arrange it",
+                "sub": "The basics"
+            },
+            "items": [
+                {
+                    "clip": "list-of-layouts",
+                    "from": 2.0
+                },
+                {
+                    "clip": "steps-from-one",
+                    "skip": "cut for length"
+                },
+                {
+                    "clip": "drag-to-pin",
+                    "from": 0.5
+                }
+            ]
+        },
+        {
+            "marker": "Explore in 3D",
+            "chapter": {
+                "number": 6,
+                "title": "Explore in 3D",
+                "sub": "Going further"
+            },
+            "items": [
+                {
+                    "clip": "intro-lift",
+                    "at": ["3D", 0.7],
+                    "dropMarks": ["3D", 2.2, "settled", -0.3],
+                    "zoom": false
+                },
+                {
+                    "clip": "fly-to-group",
+                    "from": 1.5,
+                    "caption": "Fly to one community"
+                },
+                {
+                    "clip": "models-and-pictures",
+                    "from": 8.0,
+                    "seconds": 5.6
+                },
+                {
+                    "clip": "path-moves",
+                    "skip": "cut for length"
+                }
+            ]
+        },
+        {
+            "marker": "Combine and edit in bulk",
+            "chapter": {
+                "number": 7,
+                "title": "Combine and edit in bulk",
+                "sub": "Going further"
+            },
+            "items": [
+                {
+                    "clip": "combine-data",
+                    "from": 7.0
+                },
+                {
+                    "clip": "bulk-layers",
+                    "from": 7.3,
+                    "seconds": 4.5
+                },
+                {
+                    "clip": "what-holds-it",
+                    "skip": "cut for length"
+                }
+            ]
+        },
+        {
+            "marker": "Go big",
+            "chapter": {
+                "number": 8,
+                "title": "Go big",
+                "sub": "Going further"
+            },
+            "items": [
+                {
+                    "clip": "bioplex-open",
+                    "from": 1.8,
+                    "caption": "10,251 proteins, drawn at once"
+                },
+                {
+                    "clip": "blend-glow",
+                    "from": 6.5
+                },
+                {
+                    "clip": "gpu-resolve",
+                    "skip": "dropped: a 20,000-node GPU layout took 44 min to settle; no size settles in seconds with clear clumps"
+                }
+            ]
+        },
+        {
+            "marker": "Put it on a map",
+            "chapter": {
+                "number": 9,
+                "title": "Put it on a map",
+                "sub": "Special views"
+            },
+            "items": [
+                {
+                    "clip": "assign-location",
+                    "seconds": 6.0,
+                    "caption": "Set each node's location"
+                },
+                {
+                    "clip": "money-map",
+                    "from": 1.3,
+                    "seconds": 9.5
+                },
+                {
+                    "clip": "map-layout",
+                    "from": 10.3,
+                    "seconds": 4.5,
+                    "caption": "Airline routes on a globe"
+                },
+                {
+                    "clip": "fewest-flights",
+                    "from": 1.2,
+                    "dropMarks": ["route drawn", 0.6, "bold", -1.6]
+                }
+            ]
+        },
+        {
+            "marker": "Play it over time",
+            "chapter": {
+                "number": 10,
+                "title": "Play it over time",
+                "sub": "Special views"
+            },
+            "items": [
+                {
+                    "clip": "timeline",
+                    "from": 1.2,
+                    "caption": "Dates become a timeline"
+                },
+                {
+                    "clip": "press-play",
+                    "seconds": 7.0,
+                    "caption": "Press play: money flows to Riga"
+                },
+                {
+                    "clip": "biggest-team-up",
+                    "skip": "clip removed in round 2"
+                }
+            ]
+        },
+        {
+            "marker": "Work with other tools",
+            "chapter": {
+                "number": 11,
+                "title": "Work with other tools",
+                "sub": "Special views"
+            },
+            "items": [
+                {
+                    "clip": "drop-gephi",
+                    "from": 2.0,
+                    "dropMarks": ["opened", -0.3, "saved positions", -0.8]
+                },
+                {
+                    "clip": "back-to-gephi",
+                    "from": 3.3,
+                    "zoomAfter": "dialog"
+                },
+                {
+                    "clip": "picture",
+                    "skip": "cut for length"
+                },
+                {
+                    "clip": "send-project",
+                    "from": 4.2,
+                    "seconds": 9,
+                    "drop": [7.15, 7.85],
+                    "zoom": false,
+                    "caption": "Send the project to a colleague"
+                }
+            ]
+        },
+        {
+            "marker": "Outro",
+            "items": [
+                {
+                    "montage": [
+                        {
+                            "clip": "intro-bank"
+                        },
+                        {
+                            "clip": "intro-globe"
+                        },
+                        {
+                            "clip": "fewest-flights"
+                        },
+                        {
+                            "clip": "blend-glow"
+                        }
+                    ],
+                    "caption": "Your data. Your questions. Your browser.",
+                    "zoom": false
+                },
+                {
+                    "card": "end",
+                    "zoom": false,
+                    "big": "graphty.app",
+                    "lines": ["Free and open source \u2014 nothing to install"],
+                    "smallLines": [
+                        "Developers: @graphty/graphty-element on npm",
+                        "Alzheimer's data: Open Targets Platform; STRING v12.5",
+                        "Protein data: BioPlex 3.0"
+                    ]
+                }
+            ]
+        }
+    ]
+}

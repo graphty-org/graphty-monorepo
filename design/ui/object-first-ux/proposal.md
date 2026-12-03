@@ -115,7 +115,7 @@ Recommendation: (b). (c) throws away the two-click picture that is graphty at it
 makes rows with no picture, which breaks the eye.
 
 **7. Do the tools have labels?**
-Figma's toolbar is icon-only because its icons are thirty years old. "Neighbours", "Groups" and
+Figma's toolbar is icon-only because its icons are thirty years old. "Neighbors", "Groups" and
 "Rank" have no icon. Options: (a) icons with a one-second tooltip, as drawn; (b) icons with no
 tooltip delay on the toolbar only; (c) a 9 px label under each tool icon (the toolbar grows to
 about 56 px).
@@ -144,7 +144,7 @@ does not come back, while (a)'s items are each a row or a label and can ride alo
 **11. Are nodes material with no Fill of their own?**
 Options: (a) yes: a node's inspector is a report plus doors, and painting one node makes a
 one-node Set (as drawn), with the paint door moved to the top of Look and named "Fill...", a
-second door "Colour its group...", and "Add to [set v]" so recolors can share a Set; (b) a
+second door "Color its group...", and "Add to [set v]" so recolors can share a Set; (b) a
 real Fill section on the node that writes to the smallest Set containing it.
 Recommendation: (a). (b) paints one of three Sets by accident and hides where the paint went.
 

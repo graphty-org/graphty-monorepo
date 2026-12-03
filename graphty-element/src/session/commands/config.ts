@@ -202,7 +202,7 @@ const configSet: UndoableDefinition<ConfigSetCommand> = {
         dropUnusedShaderCopies(named, ctx.state, ctx.draft, ctx.services);
 
         // The default rows arrive with the setting, in its step: undo takes both back. Written once
-        // every key is, so they take the `editableBase`, `pinnedStyle` and selection look written
+        // every key is, so they take the `editableBase`, `pinnedStyle`, `hoveredStyle` and selection look written
         // with it. They are plain data from then on: no later setting adds, removes or rewrites one.
         if (addDefaultRows) {
             ctx.services.styles?.execute({ op: "style.patch", action: "addDefaultRows" }, ctx.draft);
@@ -216,7 +216,7 @@ const configSet: UndoableDefinition<ConfigSetCommand> = {
  * The timeline's row arrives the first time a project with the starting rows has a time field,
  * once: `timelineHiddenAdded` records that it came, in the same step, so turning the timeline off
  * and on again, or deleting the row, never brings it back. Written after the other default rows,
- * it lands at the bottom of the top-pinned rows, beneath Selected.
+ * it lands at the bottom of the top-pinned rows, beneath Filtered Out.
  * @param ctx - The `config.set` being executed, its keys already written.
  */
 function addTimelineRowOnce(ctx: UndoableContext): void {
@@ -270,12 +270,14 @@ export function readProjectConfig(slice: ReadonlyMap<string, unknown>, base: Ses
     const framing = read("framing") as GraphFraming | undefined;
     const minMarkSize = read("minMarkSize") as ProjectConfig["minMarkSize"];
     const pinned = slice.has("pinnedStyle") ? (read("pinnedStyle") as GraphSelectionStyleConfig) : undefined;
+    const hovered = slice.has("hoveredStyle") ? (read("hoveredStyle") as GraphSelectionStyleConfig) : undefined;
     return Object.freeze({
         data: Object.freeze(data) as SessionDataConfig,
         runAlgorithmsOnLoad: read("runAlgorithmsOnLoad") as boolean,
         background: read("background") as GraphBackgroundConfig,
         selectionStyle: read("selectionStyle") as GraphSelectionStyleConfig,
         ...(pinned === undefined ? {} : { pinnedStyle: pinned }),
+        ...(hovered === undefined ? {} : { hoveredStyle: hovered }),
         startingRows: read("startingRows") as boolean,
         editableBase: read("editableBase") as boolean,
         timelineHiddenLook: read("timelineHiddenLook") as TimelineHiddenLook,

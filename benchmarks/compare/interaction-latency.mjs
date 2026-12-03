@@ -45,6 +45,8 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { hsv, near } from "./look-color.mjs";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
 // eslint-disable-next-line sonarjs/no-os-command-from-path -- a local measuring tool, run from the owner's PATH
@@ -125,32 +127,7 @@ const PROBE = () => {
             if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++;
         return n >= Math.max(2, a.length / 4 / 2000);
     };
-    // How many pixels of a box are drawn in `rgb`: a look's own color, where it is drawn now. A saturated color is
-    // matched by hue (within 25 degrees, saturation over 0.35), so 3D shading that darkens a lit node still
-    // matches; a gray one by distance (within 70 levels).
-    const hsv = (r, g, b) => {
-        const mx = Math.max(r, g, b),
-            mn = Math.min(r, g, b),
-            d = mx - mn;
-        let h = 0;
-        if (d && mx === r) h = ((g - b) / d) % 6;
-        else if (d && mx === g) h = (b - r) / d + 2;
-        else if (d) h = (r - g) / d + 4;
-        return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx / 255];
-    };
-    const near = (a, [r0, g0, b0]) => {
-        const [h0, s0] = hsv(r0, g0, b0);
-        let n = 0;
-        for (let i = 0; i < a.length; i += 4) {
-            if (a[i + 3] === 0) continue;
-            if (s0 > 0.35) {
-                const [h, sat, v] = hsv(a[i], a[i + 1], a[i + 2]);
-                const dh = Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0));
-                if (dh < 25 && sat > 0.35 && v > 0.15) n++;
-            } else if (Math.hypot(a[i] - r0, a[i + 1] - g0, a[i + 2] - b0) < 70) n++;
-        }
-        return n;
-    };
+    // How many pixels of a box are drawn in `rgb`: `near` (look-color.mjs), put in the page beside this probe.
     // `look`: { id | x, y, w, h, rgb, absent } -- the box at node id's position this frame (or at x, y) shows the
     // color rgb (or, with absent, no longer shows it). For a graph a layout moves every frame, where "the box
     // changed" proves nothing (INPUT-CATALOG.md, section 4.4).
@@ -714,7 +691,7 @@ async function launch(viewport, dpr = 1) {
         deviceScaleFactor: dpr,
         acceptDownloads: true,
     });
-    await ctx.addInitScript(PROBE);
+    await ctx.addInitScript({ content: `${hsv}\n${near}\n(${PROBE})();` });
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     page.setDefaultTimeout(600000);
     const errors = [];
@@ -5538,8 +5515,12 @@ async function appPage(spec, out) {
         ctx.hasYear = facts.hasYear;
         ctx.refit = async () => {
             await page.keyboard.press("Escape");
-            await page.mouse.click(ctx.empty.x, ctx.empty.y);
-            await page.keyboard.press("0");
+            // A camera left with no clear canvas point (the case refitting is for) has nowhere to click: fit
+            // through the element instead of the app's 0 key, which needs the canvas focused by that click.
+            if (ctx.empty) {
+                await page.mouse.click(ctx.empty.x, ctx.empty.y);
+                await page.keyboard.press("0");
+            } else await page.evaluate(() => document.querySelector("graphty-element").zoomToFit());
             await stable(page);
             await camStill(page);
         };

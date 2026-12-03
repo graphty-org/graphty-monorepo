@@ -2877,6 +2877,12 @@ export type RuleTree =
           readonly seeds: readonly NodeId[];
           /** The most hops from a seed. */
           readonly depth: number;
+          /**
+           * Which edges a hop follows on a directed graph: `out` from source to target, `in` from
+           * target to source, `all` either way. Default `all`; an undirected graph always walks
+           * every edge.
+           */
+          readonly direction?: SelectionDirection;
       }
     /**
      * The nodes with no edge to another node: each is a component of its own, so these are exactly

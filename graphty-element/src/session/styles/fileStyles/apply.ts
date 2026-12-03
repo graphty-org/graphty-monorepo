@@ -250,34 +250,16 @@ export async function applyFileStyles(
         await ctx.inline({ op: "config.set", values: { framing: fileFraming(read, sceneScale ?? 1) } });
     }
 
-    writeReport(outcome, layers, notes, lengthScale, ctx);
-    return { sceneScale, layout: spacedLayout(read, sceneScale) };
-}
-
-/**
- * Write the load's report with the layers its styles made, so `session.data.lastImport()` names them.
- * @param outcome - What the load left.
- * @param layers - The layers the file's styles made.
- * @param notes - What the styles could not draw as the file has it.
- * @param lengthScale - The scene units one unit of the file's lengths was drawn as, when known.
- * @param ctx - The import's context.
- */
-function writeReport(
-    outcome: ImportOutcome,
-    layers: readonly LayerId[],
-    notes: readonly FileStyleNote[],
-    lengthScale: number | undefined,
-    ctx: UndoableContext,
-): void {
     const report: LoadReport = Object.freeze({
         ...outcome.report,
         styles: Object.freeze({
-            layers: Object.freeze([...layers]),
-            notes: Object.freeze([...notes]),
+            layers: Object.freeze(layers),
+            notes: Object.freeze(notes),
             ...(lengthScale === undefined ? {} : { lengthScale }),
         }),
     });
     ctx.services.data?.values?.({ importReport: report }, ctx.draft);
+    return { sceneScale, layout: spacedLayout(read, sceneScale) };
 }
 
 /**
@@ -415,6 +397,48 @@ function acceptedLayers(
 }
 
 /**
+ * Add a file's accepted layers above the element's base layers, and name them in the load's report in the same turn as
+ * the write that puts them in the stack.
+ * @param accepted - The layers.
+ * @param report - The report the load sealed.
+ * @param notes - The load's notes so far.
+ * @param ctx - The import's context.
+ * @returns The layers made, applied then unbound.
+ */
+async function addLayers(
+    accepted: readonly LayerSpec[],
+    report: LoadReport,
+    notes: readonly FileStyleNote[],
+    ctx: UndoableContext,
+): Promise<LayerId[]> {
+    const before = new Set(ctx.state.styles.map(({ layer }) => layer.id));
+    const applying = ctx.inline({
+        op: "style.template",
+        document: { version: 1, layers: accepted },
+        at: "aboveBase",
+    });
+    // The report names the file's layers in the same turn as the write that puts them in the stack (#11051): an
+    // inline command writes the stack before it returns, but its promise settles only after the pass that
+    // publishes the new layers (`style:changed`, `project:derived`), so a report written after the await is
+    // read late by every listener of those events. applyFileStyles writes the full report at the end.
+    const added = ctx.state.styles.filter(({ layer }) => !before.has(layer.id)).map(({ layer }) => layer.id);
+    if (added.length > 0) {
+        ctx.services.data?.values?.(
+            {
+                importReport: Object.freeze({
+                    ...report,
+                    styles: Object.freeze({ layers: Object.freeze(added), notes: Object.freeze([...notes]) }),
+                }),
+            },
+            ctx.draft,
+        );
+    }
+    const value = (await applying) as
+        { result?: { applied?: readonly LayerId[]; unbound?: readonly { layerId: LayerId }[] } } | undefined;
+    return [...(value?.result?.applied ?? []), ...(value?.result?.unbound ?? []).map((entry) => entry.layerId)];
+}
+
+/**
  * Translate and apply one file's styles.
  * @param command - The import.
  * @param outcome - What the load left.
@@ -480,19 +504,7 @@ async function applyRead(
         await hideColumns(ctx, valueColumns);
     }
 
-    const layers: LayerId[] = [];
-    if (accepted.length > 0) {
-        const value = (await ctx.inline({
-            op: "style.template",
-            document: { version: 1, layers: accepted },
-            at: "aboveBase",
-        })) as { result?: { applied?: readonly LayerId[]; unbound?: readonly { layerId: LayerId }[] } } | undefined;
-        layers.push(...(value?.result?.applied ?? []), ...(value?.result?.unbound ?? []).map((entry) => entry.layerId));
-        // The report names the layers as soon as they are drawn, not at the end of the step: the steps below await, a
-        // frame can show the layers meanwhile, and a reader of `style:batch-changed` would find layers the report does
-        // not yet call the file's (issue #10939). The step's end writes it again with every note and the length scale.
-        writeReport(outcome, layers, notes, undefined, ctx);
-    }
+    const layers = accepted.length === 0 ? [] : await addLayers(accepted, outcome.report, notes, ctx);
 
     // graph-io gives the background as a color it read; a refusal is a defect, reported with its own code.
     if (translation.background !== null) {

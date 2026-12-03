@@ -2436,7 +2436,7 @@ than copied into a remapped array (the concern draft A 7.18 solved by
 blocking), re-uploads the new core (the old one is released by the element's
 `snapshot-replaced` listener), resizes its scratch, seeds NaN rows with the
 LCG inside the CURRENT bounding box so new nodes appear near the graph (a
-"place at the neighbours' centroid" option is left to the element, Q-23),
+"place at the neighbors' centroid" option is left to the element, Q-23),
 clears the fixed words and the override list when `n` or the index space
 changed (the bridge re-applies the pins, 7.12), and reheats. `dispose()` destroys every simulation buffer (`buffer.destroy()`
 rejects a pending `mapAsync`, whose promise then resolves as discarded) and
@@ -4368,7 +4368,7 @@ coordination at A2 / L1 / E1.
 | Q-20 | Package manager for the staging repo: pnpm (`packages/` already uses it) or the root scaffold's npm? (cited from 12.3, P0) | pnpm; the root scaffold is deleted at P0; `pnpm/action-setup` reads `packages/package.json` |
 | Q-21 | 3D grid cap 128^3 (38 MB pyramid) versus 160^3 (75 MB); lower to 64^3 on integrated GPUs? (cited from 7.7, 7.14, 3.3) | 128^3; `gridMax3D` is an option; `calibrateLayout()` may suggest 64 |
 | Q-22 | Should the browser smoke include a Firefox or WebKit instance later? (cited from 11.6, R-22) | Not until those ship the needed features on Linux CI; Chromium only; no claims about mobile / Safari until someone runs the story on a Mac |
-| Q-23 | Interactive topology change with a live simulation: where do new nodes appear? | `load(next, positions)` seeds NaN rows randomly inside the current bounding box; "place at the neighbours' centroid" is a later element option |
+| Q-23 | Interactive topology change with a live simulation: where do new nodes appear? | `load(next, positions)` seeds NaN rows randomly inside the current bounding box; "place at the neighbors' centroid" is a later element option |
 | Q-24 | f32 versus f64: GPU scores are f32 (PageRank parity 1e-5; BC and the one-iteration force parity 1e-4, DEPARTURE-6); sigma path counts are u32 with an overflow flag. | Document the tolerances in the accelerator interface docs and amend design 16.2 at W1; EVERY score result carries `precision: "f32"` (3.3) so the element can put it on the run's caveats, where `precision` is `"f32"` or `"f64"`; no f64 on the device (WGSL has none) |
 | Q-25 | `nodeSize` / `adjustSizes` in v1? | No: `E_UNSUPPORTED` at runtime when set (the type stays the CPU's); add after the CPU rewrite fixes the sign |
 | Q-26 | DECIDED 2026-09-14: optional peer dependencies on `@graphty/algorithms` / `@graphty/layout` with `import type` of the real interfaces (D27). Accepted consequence: the published d.ts references the two packages, so a type-checking consumer installs them (optional peers; documented in the README's Node recipe); mirrors only until W1. | -- |

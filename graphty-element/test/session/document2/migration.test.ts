@@ -286,7 +286,7 @@ describe("a version 1 project file, migrated", () => {
         // The style keeps the layers that name no element; the one picking node a moves to view.
         assert.deepStrictEqual(
             (style.layers as JsonObject[]).map((layer) => layer.name),
-            ["Connections", "Dept 1"],
+            ["Everything", "Everything", "Connections", "Dept 1"],
         );
         assert.deepStrictEqual(
             (style.valueLabels as JsonObject[]).map((label) => label.path),
@@ -531,10 +531,10 @@ describe("a version 1 document of one kind, migrated", () => {
         assert.isDefined(v2);
         assert.deepStrictEqual(invalid(v2), []);
         const section = (v2.sections as Record<string, JsonObject>).style;
-        assert.lengthOf(section.layers as unknown[], 2);
+        assert.lengthOf(section.layers as unknown[], 4, "the default look's two parts, and two more");
         assert.deepInclude(problems, {
             code: "W_ELEMENT_NAMING_LEFT_OUT",
-            params: { section: "style", pointer: "/layers/2" },
+            params: { section: "style", pointer: "/layers/4" },
         });
 
         // The same style met as a version 1 section inside a version 2 file is upgraded to the same bytes.

@@ -87,6 +87,7 @@ import { fillReferences, type LeaveOut, planLeaveOut, REF_KEY, unreadLoads } fro
 import { EMPTY_STEPS } from "./sources/steps/project";
 import { computeFingerprint } from "./statistics";
 import { upgradeStorePaths } from "./storePaths";
+import { restoreDefaultLook } from "./styles/defaultLook";
 import { oldLookColumns, rewriteOldPaths } from "./styles/fileStyles/oldLooks";
 import type {
     DataSourceInput,
@@ -2074,7 +2075,7 @@ function openChoicesOf(options: ProjectOpenOptions): OpenChoices {
 }
 
 /**
- * Delete every row of the style tree, folders with their layers; the element's own layers stay.
+ * Delete every row of the style tree, folders with their layers.
  * @param tx - The transaction.
  */
 export async function clearStyleRows(tx: TransactionScope): Promise<void> {
@@ -2984,6 +2985,9 @@ async function readProject(
     await attempt(opening, "styles", () =>
         outsideWindowLayers(tx, state.visibility as Readonly<Record<string, unknown>> | undefined),
     );
+    // A file written before the default look was a saved row is drawn from the default look it
+    // was drawn with, beneath its own layers.
+    await restoreDefaultLook(tx, first("graphty-style").defaultLookInLayers === true);
 
     const attributes = tx.data.attributes();
     for (const named of (state.valueLabels ?? []) as { path: string; value: LabelledValue; label: string }[]) {

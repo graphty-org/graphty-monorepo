@@ -34,6 +34,7 @@ import type { UndoableContext } from "../../project/Dispatcher";
 import type { TimeField } from "../../time/TimeApi";
 import type { GraphFraming } from "../../types";
 import { channelDescriptor } from "../channels";
+import { floorLayerIds } from "../defaultLook";
 import type { CompiledLayer, LayerProblem } from "../Layer";
 import { quotePath } from "../predicate";
 import { FILE_STYLE_TRANSLATION_ISSUE } from "./codes";
@@ -173,7 +174,8 @@ export function asksFileStyles(command: {
 }
 
 /**
- * What the element paints every node and edge with before any loaded layer: its own default layers, per kind.
+ * What every node and edge is painted with before any loaded layer: the floor (the bottom row that
+ * selects everything), per kind.
  * @param stack - The layer stack.
  * @returns The default values.
  */
@@ -181,8 +183,9 @@ function elementDefaultsOf(
     stack: readonly CompiledLayer[],
 ): Record<"node" | "edge", Partial<Record<Channel, unknown>>> {
     const out: Record<"node" | "edge", Partial<Record<Channel, unknown>>> = { node: {}, edge: {} };
+    const floor = floorLayerIds(stack.map((entry) => entry.layer));
     for (const { layer } of stack) {
-        if (layer.source.by === "element" && layer.source.reason === "default" && layer.target !== undefined) {
+        if (floor.has(layer.id) && layer.enabled && layer.target !== undefined) {
             Object.assign(out[layer.target], layer.set ?? {});
         }
     }

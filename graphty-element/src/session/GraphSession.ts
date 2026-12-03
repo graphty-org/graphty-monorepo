@@ -45,12 +45,9 @@ import type {
     ScopeInput,
     SetId,
     SourceKey,
-    StaticStyle,
 } from "../catalog/types";
 import { DataConfig } from "../config/DataConfig";
-import { defaultEdgeStyle } from "../config/EdgeStyle";
 import { backgroundColorOf } from "../config/GraphStyle";
-import { defaultNodeStyle } from "../config/NodeStyle";
 import { createEdgeCounter, EDGE_ID_COLUMN, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
 import { GraphStore, type Renumbering } from "../data/GraphStore";
 import { containersOf, GROUPS_VALUE, groupsOf } from "../data/groups";
@@ -214,9 +211,8 @@ import {
     type StyleRepaintCause,
     type StyleRepaintFailure,
 } from "./styles";
-import { floorLayerIds, placementLayers } from "./styles/autoApply";
 import { savedPaletteDescriptor } from "./styles/carried";
-import { atStylePath, channelsFor } from "./styles/channels";
+import { defaultLookRow, restoreDefaultLook } from "./styles/defaultLook";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
 import type { CompiledLayer } from "./styles/Layer";
@@ -1171,6 +1167,8 @@ class Session implements ElementSession {
                 if (layers !== undefined) {
                     await clearStyleRows(tx);
                     await tx.styles.applyTemplate(layers);
+                    // A view saved before the default look was a row of the layers it keeps.
+                    await restoreDefaultLook(tx, layers.defaultLookInLayers === true);
                 }
                 if (hidden !== undefined) {
                     const now = tx.hidden.ids;
@@ -3032,43 +3030,6 @@ function componentLabelsOf(data: SessionData): () => ComponentLabels {
 // The style stack
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Turn one of the element's default styles into the channels a layer writes.
- *
- * DERIVED RATHER THAN RESTATED, and that is the whole point of it. Every channel declares where
- * its value lands in a parsed style, so the element's base layer can be read straight out of
- * `defaultNodeStyle` and `defaultEdgeStyle` through that table. A hand-written list of channel
- * values would be a second copy of the defaults that nothing keeps in step: change the default
- * node color and the base layer would go on painting the old one, with no test between the two
- * to notice.
- *
- * A path that holds an object -- a label's whole rich-text block, a gradient -- is skipped rather
- * than written. Those channels carry a composite value that a default does not settle, and a
- * layer that wrote half of one would paint something nobody asked for.
- * @param style - The element's default node or edge style.
- * @param target - Which half of the channel table to read.
- * @returns The literal values the element's own layer writes.
- */
-function baseStyleOf(style: unknown, target: "node" | "edge"): StaticStyle {
-    const written: StaticStyle = {};
-
-    for (const descriptor of channelsFor(target)) {
-        // A channel the element draws nothing for has no default to state, whatever happens to
-        // sit at its style path.
-        if (descriptor.accepts === "nothing") {
-            continue;
-        }
-
-        const value = atStylePath(style, descriptor.stylePath);
-
-        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-            written[descriptor.channel] = value;
-        }
-    }
-
-    return written;
-}
-
 /** The states each live repaint follows: one wakes only for a layer reading its own. */
 const HOVER_STATES: readonly ElementState[] = ["hovered"];
 const PIN_STATES: readonly ElementState[] = ["pinned"];
@@ -3077,47 +3038,6 @@ const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsi
 
 /** Which bytes each of {@link WINDOW_STATES} is read from. */
 const STATE_BYTES = { ghosted: "ghosts", filteredOut: "filtered", outsideWindow: "outside" } as const;
-
-/**
- * The layers the element owns, which sit at the bottom of every stack.
- *
- * TWO, not one, because a layer paints nodes or edges and never both. They are what gives an
- * element its appearance before any consumer has asked for anything, and they are marked as the
- * element's: `source.by === "element"` makes them `locked`, so removing, editing or moving one
- * is refused with `E_PROTECTED` and a consumer testing for them tests the SOURCE rather than the
- * name. Matching on the name is what the one consumer does today, and it cannot tell the
- * element's layer from a reader who called their own layer "default".
- *
- * There is no selection layer here, and there should not be. Selection used to be a layer whose
- * node half painted gold behind a result selector, which put the highlight into precedence
- * competition with the layers a reader had asked for. The session holds selection as a mask and
- * the renderer draws the highlight by construction, outside the stack entirely.
- *
- * Built per session rather than held as a module constant: `defaultNodeStyle` and
- * `defaultEdgeStyle` are mutable exported objects, and one shared derivation would freeze
- * whatever they happened to say when this module was first loaded.
- * @returns The element's own layers, in the order they are seeded.
- */
-function elementBaseLayers(): readonly ElementLayerSpec[] {
-    return [
-        {
-            name: "Node defaults",
-            kind: "base",
-            source: { by: "element", reason: "default" },
-            target: "node",
-            selector: { match: "everything" },
-            set: baseStyleOf(defaultNodeStyle, "node"),
-        },
-        {
-            name: "Edge defaults",
-            kind: "base",
-            source: { by: "element", reason: "default" },
-            target: "edge",
-            selector: { match: "everything" },
-            set: baseStyleOf(defaultEdgeStyle, "edge"),
-        },
-    ];
-}
 
 /** No element layers. */
 const NO_LAYERS: readonly ElementLayerSpec[] = Object.freeze([]);
@@ -4560,16 +4480,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // the console, the panel, an agent's tool call and a bare `runs.start()` all end at this
         // one API, and a decision made at the doors is a decision made more than once.
         styling: createAutoApplyPolicy({
-            // With the base look in the stack, the floor row never holds a run back.
-            styles: () =>
-                stack === null
-                    ? undefined
-                    : {
-                          list: () => {
-                              const layers = stack?.list() ?? [];
-                              return placementLayers(layers, floorLayerIds(layers, readProject().editableBase));
-                          },
-                      },
+            styles: () => (stack === null ? undefined : { list: () => stack?.list() ?? [] }),
             placement: () => readProject().runPlacement,
             // WHERE A REFUSAL GOES WHEN NOBODY ASKED FOR THE LAYER. The element paints a run's
             // suggestion in the step that records the run, which nobody called for layer by
@@ -5791,7 +5702,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         admitScope: (spec: unknown) => scope.admit(spec),
         admitRule: (rule: unknown) => scope.canonicalUnions(rule),
-        base: elementBaseLayers(),
+        base: defaultLookRow(),
         transient: () => peekLayers,
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.

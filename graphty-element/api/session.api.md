@@ -9334,6 +9334,7 @@ export interface StyleCounts {
 
 // @public
 export interface StyleDocument {
+    defaultLookInLayers?: true;
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];

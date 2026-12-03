@@ -8,6 +8,7 @@ import { assert, describe, it } from "vitest";
 import { createGraphSession, type GraphSession } from "../../session";
 import type { LayerSpec } from "../../src/catalog/types";
 import { isGraphtyError } from "../../src/errors";
+import { withoutDefaultLook } from "../helpers/withoutDefaultLook";
 
 /**
  * A layer painting every node one color.
@@ -24,7 +25,7 @@ function paint(name: string, color: string): LayerSpec {
  * @returns The session.
  */
 async function threeNodes(): Promise<GraphSession> {
-    const session = createGraphSession();
+    const session = await withoutDefaultLook(createGraphSession());
     await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }]);
     return session;
 }

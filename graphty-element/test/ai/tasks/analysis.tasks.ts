@@ -4,6 +4,7 @@
 
 import { assert } from "vitest";
 
+import { floorLayerIds } from "../../../src/session/styles/defaultLook";
 import {
     assertAnswered,
     assertSameMembers,
@@ -360,13 +361,13 @@ export const PATH_TASKS = [
 
             // Off the path, nothing the message added touches a node.
             const off = [...onPath.keys()].filter((id) => !["Medici", "Ridolfi", "Strozzi"].includes(id));
+            // The floor is the project's default look, there before the message.
+            const floor = floorLayerIds(s.styles.list());
             for (const id of off) {
                 const painters = s.styles.explain({ node: id }).contributions.filter((contribution) => {
                     const layer = s.styles.get(contribution.layerId);
                     return (
-                        layer !== undefined &&
-                        layer.source.by !== "element" &&
-                        contribution.properties.includes("node.color")
+                        layer !== undefined && !floor.has(layer.id) && contribution.properties.includes("node.color")
                     );
                 });
                 assert.lengthOf(

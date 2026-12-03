@@ -18,6 +18,7 @@ import { isGraphtyError } from "../../../errors/GraphtyError";
 import { dispatcherOf } from "../../dispatchers";
 import { expandedGraph, type GroupValue, type SavedCollapse } from "../../groups";
 import type { Run } from "../../runs/types";
+import { floorLayerIds } from "../../styles/defaultLook";
 import type { Layer } from "../../styles/Layer";
 import type { GraphSession, SavedView, SavedViewInput, TransactionScope } from "../../types";
 import type { TimeWindow } from "../../visibility/filter";
@@ -1741,9 +1742,14 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
  */
 async function readOrder(r: Reader, order: readonly unknown[], own: readonly string[]): Promise<void> {
     const { tx, session } = r.context;
-    const movable = tx.styles
-        .list()
+    // The project's floor (its base look, the bottom row that selects everything) stays at the
+    // bottom unless the order names it.
+    const listed = tx.styles.list();
+    const floor = floorLayerIds(listed);
+    const ordered = new Set(order.filter((id) => typeof id === "string"));
+    const movable = listed
         .filter((layer) => !layer.locked && (r.context.other("style") !== undefined || own.includes(layer.id)))
+        .filter((layer) => !floor.has(layer.id) || ordered.has(fileLayerId(session, layer.id)))
         .map((layer) => layer.id);
     const byFileId = new Map(movable.map((id) => [fileLayerId(session, id), id]));
     const named = order.flatMap((id) => {

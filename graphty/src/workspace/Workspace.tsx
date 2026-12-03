@@ -58,7 +58,14 @@ const logger = GraphtyLogger.getLogger(["graphty", "workspace"]);
 /** The look a new project gives a pinned node: a thin gray ring. */
 const PINNED_LOOK = { color: "#868e96", scale: 1.3, opacity: 1 } as const;
 
-/** The look a new project gives the hovered node: a faint ring in the selection's blue. */
+/**
+ * The look a new project gives a selected node: a solid yellow ring (owner, 2026-10-13: "the
+ * highlight for the selected node is gray instead of yellow"). Only the node halo's color is the
+ * app's; the edge band and the sizes stay graphty-element's defaults.
+ */
+const SELECTED_HALO_COLOR = "#FFD700";
+
+/** The look a new project gives the hovered node: a faint blue ring. */
 const HOVERED_LOOK = { color: "#0077BB", scale: 1.3, opacity: 0.5 } as const;
 
 /** Props for Workspace. */
@@ -174,6 +181,7 @@ export function Workspace({
                       startingRows: true,
                       editableBase: true,
                       runPlacement: "top" as const,
+                      selectionStyle: { ...session.config.selectionStyle, color: SELECTED_HALO_COLOR },
                       pinnedStyle: PINNED_LOOK,
                       hoveredStyle: HOVERED_LOOK,
                       timelineHiddenLook: readPreference(TIMELINE_STYLE),

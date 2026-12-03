@@ -364,7 +364,7 @@ export const ArrowOpacity: Story = {
         // THE LINE IS NOT FADED AND THE CAP IS. Both halves of that are read off the canvas,
         // because either half on its own passes for the wrong reason.
         //
-        // TWO READINGS, NORMALISED BY TWO DIFFERENT THINGS, because they are two different kinds
+        // TWO READINGS, NORMALIZED BY TWO DIFFERENT THINGS, because they are two different kinds
         // of ink. What is left at full strength is LINE, whose ink is its length times its
         // thickness, so it is divided by that length: 10.69, 10.69, 10.69, 10.70 and 10.68 at
         // canvas widths 668, 968, 1168, 1200 and 1668. The faded ink is the CAP, whose pixels land
@@ -398,7 +398,7 @@ export const ArrowOpacity: Story = {
         await holds(
             faded / area > 0.0015,
             `Styles/Edge ArrowOpacity: the cap is asked for at half opacity and the canvas holds ` +
-                `${String(faded)} pixels at the half-way blend of the line colour over the background -- ` +
+                `${String(faded)} pixels at the half-way blend of the line color over the background -- ` +
                 `${((faded / area) * 100).toFixed(3)}% of the canvas, where the same cap drawn opaque ` +
                 `covers under 0.015%`,
         );
@@ -440,7 +440,7 @@ export const ArrowColor: Story = {
         // PIXELS, because a cap's color is a shader uniform in 3D: it is not on the mesh, not on
         // the mesh's name, and not anywhere else a scene reading can reach.
         //
-        // NORMALISED, AND BY TWO DIFFERENT THINGS. The red is the CAP -- a triangle that grows in
+        // NORMALIZED, AND BY TWO DIFFERENT THINGS. The red is the CAP -- a triangle that grows in
         // both directions with the picture -- so it is read as a share of the canvas: 0.280%,
         // 0.282%, 0.287%, 0.286% and 0.285% at canvas widths 668, 968, 1168, 1200 and 1668, a
         // spread of 2.7% over a 2.5x range of canvas. The gray is the LINE, whose ink grows with
@@ -467,9 +467,9 @@ export const ArrowColor: Story = {
         // gray pixels per pixel of span, over 240x under the floor.
         await holds(
             grey / span > 8,
-            `Styles/Edge ArrowColor: the line is asked for in grey and the canvas holds ${String(grey)} grey ` +
+            `Styles/Edge ArrowColor: the line is asked for in gray and the canvas holds ${String(grey)} gray ` +
                 `pixels over a span of ${span.toFixed(0)}px -- ${(grey / span).toFixed(2)} for every pixel of ` +
-                `line, where a line painted the cap's colour instead leaves under 0.1`,
+                `line, where a line painted the cap's color instead leaves under 0.1`,
         );
 
         await assertDistinctPicture(scene, "Styles/Edge", `red=${String(Math.round(red / 100))}h`);
@@ -522,14 +522,14 @@ export const LineOpacity: Story = {
         await holds(
             ink / area < 0.005,
             `Styles/Edge LineOpacity: this story draws the line at half opacity and the canvas still holds ` +
-                `${String(ink)} pixels at the line's full colour -- ${((ink / area) * 100).toFixed(3)}% of the ` +
+                `${String(ink)} pixels at the line's full color -- ${((ink / area) * 100).toFixed(3)}% of the ` +
                 `canvas, where an opaque line of this width covers over 1.2%`,
         );
 
         await holds(
             faded / span > 6,
             `Styles/Edge LineOpacity: the line is asked for at half opacity and the canvas holds ` +
-                `${String(faded)} pixels at the half-way blend of its colour over the background -- ` +
+                `${String(faded)} pixels at the half-way blend of its color over the background -- ` +
                 `${(faded / span).toFixed(2)} for every pixel of line, where an opaque line leaves under 1.7 ` +
                 `and no line at all leaves under 0.3`,
         );
@@ -600,14 +600,14 @@ export const CombinedOpacity: Story = {
         await holds(
             ink / area < 0.0005,
             `Styles/Edge CombinedOpacity: the line is drawn at three-tenths opacity and the canvas holds ` +
-                `${String(ink)} pixels at its full colour -- ${((ink / area) * 100).toFixed(4)}% of the canvas, ` +
+                `${String(ink)} pixels at its full color -- ${((ink / area) * 100).toFixed(4)}% of the canvas, ` +
                 `where both halves drawn opaque cover over 1.2%`,
         );
 
         await holds(
             blend / span > 8,
             `Styles/Edge CombinedOpacity: the line is asked for at three-tenths opacity and the canvas holds ` +
-                `${String(blend)} pixels at that blend of its colour over the background -- ` +
+                `${String(blend)} pixels at that blend of its color over the background -- ` +
                 `${(blend / span).toFixed(1)} for every pixel of line, where no line at all leaves none`,
         );
 
@@ -1767,7 +1767,7 @@ export const PatternedLineOpacity: Story = {
         await holds(
             ink / span < 3,
             `Styles/Edge PatternedLineOpacity: both lines are asked for at half opacity and the canvas holds ` +
-                `${(ink / span).toFixed(2)} pixels at the line colour's full strength per pixel of line, where ` +
+                `${(ink / span).toFixed(2)} pixels at the line color's full strength per pixel of line, where ` +
                 "two blended lines leave under 1 and an opaque dashed line over 10",
         );
 
@@ -2059,7 +2059,7 @@ export const AnimationSpeed: Story = {
         await holds(
             ratio > 3.5 && ratio < 4.5,
             "Styles/Edge AnimationSpeed: the upper edge asks for four times the lower edge's speed, and over " +
-                `thirty frames their textures travelled ${travelled.fast.toFixed(3)} and ` +
+                `thirty frames their textures traveled ${travelled.fast.toFixed(3)} and ` +
                 `${travelled.slow.toFixed(3)} -- a ratio of ${ratio.toFixed(2)} where four is asked for. A ` +
                 "ratio of 1 means the speed is being ignored and every animated edge runs at one pace.",
         );

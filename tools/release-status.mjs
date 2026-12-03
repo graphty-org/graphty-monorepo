@@ -394,7 +394,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
                 conclusion: values.what,
             })
         ) {
-            console.log(`${values.run} was cancelled before any job started (replaced in the concurrency queue)`);
+            console.log(`${values.run} was canceled before any job started (replaced in the concurrency queue)`);
             process.exit(0);
         }
         unlessReported = {

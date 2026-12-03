@@ -620,7 +620,7 @@ override WG: u32 = 256u;
 override USE_PERM: bool = false;      // design 10.1: select(a, arcToEdge[a], USE_PERM)
 override HAS_WEIGHTS: bool = false;   // weights === null -> 1.0; the weights slot is bound to colIdx and never read
 override SUBGROUP_SIZE: u32 = 0u;     // 0 = no subgroups
-fn linear_id(wid: vec3<u32>, lid: u32) -> u32 { return (wid.x + wid.y * 65535u) * WG + lid; }   // 2D grid linearisation (section 5.2)
+fn linear_id(wid: vec3<u32>, lid: u32) -> u32 { return (wid.x + wid.y * 65535u) * WG + lid; }   // 2D grid linearization (section 5.2)
 ```
 
 Pipeline identity is `(id, overrides, needs present on device)`; the cache

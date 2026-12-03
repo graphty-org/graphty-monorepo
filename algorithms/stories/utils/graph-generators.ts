@@ -95,7 +95,7 @@ function sample(type: Exclude<GraphType, "clusters">, n: number, seed: number): 
 
 /**
  * Where node `i` of `n` goes in a `width` x `height` canvas: a heap-ordered binary tree in levels, a row-major grid, a
- * horizontal line, or a circle (the star's hub at the centre).
+ * horizontal line, or a circle (the star's hub at the center).
  */
 function place(
     type: Exclude<GraphType, "clusters">,

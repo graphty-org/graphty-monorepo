@@ -165,7 +165,7 @@ export function colorsProblem(stops: unknown): string | null {
 
     return bad === undefined
         ? null
-        : `"${typeof bad === "string" ? bad : JSON.stringify(bad)}" is not a colour, so it cannot be one of a binding's own colors.`;
+        : `"${typeof bad === "string" ? bad : JSON.stringify(bad)}" is not a color, so it cannot be one of a binding's own colors.`;
 }
 
 /** The most colors a gradient shaped by moved stops is sampled into. */
@@ -283,7 +283,7 @@ function requirePalette(id: PaletteId, registry: ScaleRegistry): PaletteDescript
     if (found.colors.length === 0) {
         throw new GraphtyError({
             code: "E_BAD_LAYER",
-            message: `The palette "${id}" has no colours in it.`,
+            message: `The palette "${id}" has no colors in it.`,
             source: "style",
             details: { palette: id },
         });
@@ -303,7 +303,7 @@ const OFFERED_NOT_CHOSEN: ReadonlySet<PaletteId> = new Set<PaletteId>(["kelly"])
 /**
  * The palette a binding that names none is painted through.
  *
- * DERIVED FROM THE CATALOGUE'S DECLARED CAPACITIES, not from a list of names written here. A
+ * DERIVED FROM THE CATALOG'S DECLARED CAPACITIES, not from a list of names written here. A
  * palette added to the catalog with room for twelve groups becomes the answer for twelve groups
  * with nothing edited in this file, and a rule spelled "okabe-ito, then tol-muted, then ylorbr"
  * would have been wrong the day that happened while still looking right.
@@ -396,7 +396,7 @@ function missingColor(missing: RampSpec["missing"]): ColorValue | undefined {
     if (parsed === null) {
         throw new GraphtyError({
             code: "E_BAD_LAYER",
-            message: `"${missing.value}" is not a colour, so it cannot be what a missing value is painted.`,
+            message: `"${missing.value}" is not a color, so it cannot be what a missing value is painted.`,
             source: "style",
             details: { missing: missing.value },
         });
@@ -491,7 +491,7 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
         if (!fit.fits) {
             throw new GraphtyError({
                 code: "E_CAP_EXCEEDED",
-                message: `The palette "${palette.id}" has ${String(fit.capacity)} colours and this encoding has ${String(declared)} groups.`,
+                message: `The palette "${palette.id}" has ${String(fit.capacity)} colors and this encoding has ${String(declared)} groups.`,
                 source: "style",
                 details: { palette: palette.id, capacity: fit.capacity, groups: declared, scale },
             });

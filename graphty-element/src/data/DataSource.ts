@@ -190,7 +190,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.id",
             `the reader registered as "${type}" describes itself as "${String(fields.id)}"; ` +
-                "one format has one name, and the two halves disagreeing is how a catalogue entry " +
+                "one format has one name, and the two halves disagreeing is how a catalog entry " +
                 "comes to name a reader nothing registered",
         );
     }
@@ -198,7 +198,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
     if (!Array.isArray(fields.extensions) || fields.extensions.length === 0) {
         refuseRegistration(
             "descriptor.extensions",
-            `the format "${type}" claims no file extension, so no file could ever be recognised as it`,
+            `the format "${type}" claims no file extension, so no file could ever be recognized as it`,
         );
     }
 
@@ -223,7 +223,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.canExport",
             `the reader "${type}" says its format can be written; a writer is registered with ` +
-                "registerFormatWriter, which marks the catalogue entry, so a reader's descriptor keeps canExport: false",
+                "registerFormatWriter, which marks the catalog entry, so a reader's descriptor keeps canExport: false",
         );
     }
 

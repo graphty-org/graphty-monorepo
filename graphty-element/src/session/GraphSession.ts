@@ -550,7 +550,7 @@ interface SessionInternals {
     readonly renderedFrame?: () => Promise<void>;
     /** Settles once a frame has drawn all the style paint queued, or none is coming; absent with no renderer. */
     readonly paintDrawn?: () => Promise<void>;
-    /** Whether the element draws on the `"batched"` render path, which allows the repaint's uniform mesh-key fill. */
+    /** Whether the element draws on the `"batched"` render path. */
     readonly batched?: () => boolean;
     /** The renderer's graph-wide node size space (`layoutBehavior.node.sizeSpace`); absent with no renderer. */
     readonly nodeSizeSpace?: () => string | undefined;
@@ -4947,8 +4947,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // A binding's automatic scale reads what the filters show while the working graph is on.
             shown: (target) => scaleRows(target),
             ...(internals.now === undefined ? {} : { now: internals.now }),
-            // On both render paths: the keys come out the same either way, and on "objects" hiding a layer over
-            // 10,000 nodes interned every row one by one, most of the pass before its first frame (issue #10323).
+            // On every render path: the keys come out the same, and showing a hidden layer re-keys every element
+            // to one look, which per element was a fifth of a second at 50,000 nodes (issue #10748). On "objects"
+            // hiding a layer over 10,000 nodes interned every row one by one (issue #10323).
             uniformFill: () => true,
             onProblem: (problem) => {
                 reportRepaintFailure({

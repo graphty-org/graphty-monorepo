@@ -89,7 +89,7 @@ reader sees, not in the rule:
   member sets: it is set intersection, not `explain()` per node.
 - B. Forbid the same channel twice: a new object's default Fill takes the first free channel
   (the model already says this), and the Fill "+" grays out a channel a visible object above
-  already writes, with the tooltip "Colour is written by Path above this". The reader can still
+  already writes, with the tooltip "Color is written by Path above this". The reader can still
   do it after moving the row.
 - C. Top row wins every channel (Figma's literal rule). Rejected by the model (decision 11)
   because it erases stacking, which is the point of the tree.
@@ -261,7 +261,7 @@ it and it reads well, but three things strain:
    Group), each Group's Fill is one entry of it, and an override is a child layer. The tree
    shows a Grouping with a strip chip and Groups with swatch chips, which is clear. But the
    Fill "+" on a Grouping means "add a second channel bound to the group label" (Shape by
-   group), while the Fill "+" on a Group means "override this group's colour". Same button,
+   group), while the Fill "+" on a Group means "override this group's color". Same button,
    different verb.
 4. **An edge Measure from the Path tool.** Max flow hands back a Measure on edges from a tool
    whose every other result is a Set. Accepted as awkward in feature-fit 3.
@@ -321,7 +321,7 @@ node...", which creates a one-node Set. It is a good report. The edges:
    Figma's behavior for ten rectangles, but ten rectangles are content; ten "Node 7" Sets are
    scaffolding the reader did not want to name. The tree fills with rows whose only meaning is
    "I painted this one".
-4. **The Look section depends on `explain()` being editable-aware.** "Colour from Communities"
+4. **The Look section depends on `explain()` being editable-aware.** "Color from Communities"
    is a link to the Grouping; clicking it should land the reader on the row that painted this
    node, which for a Group override is the Group, not the Grouping. `explain()` returns
    layers; the objects API must map a layer to the right row.
@@ -330,7 +330,7 @@ node...", which creates a one-node Set. It is a good report. The edges:
 
 **Options.**
 
-- A. Keep the report and the "Colour this node..." door. Add one refinement: the door is the
+- A. Keep the report and the "Color this node..." door. Add one refinement: the door is the
   first row of Look, not the last, and its label is "Fill..." so the Figma reflex has a target
   in the place the reflex looks.
 - B. Give the node inspector a real Fill section that writes to "the smallest Set containing
@@ -339,7 +339,7 @@ node...", which creates a one-node Set. It is a good report. The edges:
   by accident.
 - C. An automatic "Overrides" Set that collects one-node paints (the element-api-first
   proposal). Rejected by decision 19 because the app would be deciding structure.
-- D. For the pile-up: a multi-selection "Colour these..." (already in 4.9) plus a "Add to
+- D. For the pile-up: a multi-selection "Color these..." (already in 4.9) plus a "Add to
   [set v]" on the node inspector too, so the second recolor can join the first one's Set.
   This is the clutter policy already chosen; extending it to one node is one row.
 

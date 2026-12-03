@@ -7,7 +7,7 @@ export default {
     id: "path-moves",
     ...ALZ_CLIP,
     chapter: MORE,
-    caption: "Animate a path for a talk",
+    caption: "Animate a path to show the flow",
     async setup(h) {
         const { page } = h;
         await alzLouvain(h);

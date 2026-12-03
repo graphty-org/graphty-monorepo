@@ -21,6 +21,7 @@
         "vite.boot-files.ts",
         "vite.sample-data.ts",
         "vite.workspace-source.ts",
+        "vite.keep-page.ts",
         "test/**/*.ts",
         "bench/**/*.ts"
     ]

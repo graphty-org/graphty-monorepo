@@ -203,7 +203,6 @@ export function FeedbackModal({
                     <Input.Wrapper label="Attachments (optional)">
                         <Stack gap={4}>
                             <FileSource
-                                chooseGlyph="fileUpload"
                                 variant="button"
                                 multiple
                                 onFiles={(picked) => {

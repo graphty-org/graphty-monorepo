@@ -202,9 +202,9 @@ describe("yEd's fractional widths", () => {
         expect(yedDrawnWidth(width)).toBe(drawnWidth);
     });
 
-    it("leaves no width and a width of 0 as written", () => {
+    it("leaves no width as written and draws a width of 0 one wide, as Java draws its thinnest line", () => {
         expect(yedDrawnWidth(null)).toBeNull();
-        expect(yedDrawnWidth(0)).toBe(0);
+        expect(yedDrawnWidth(0)).toBe(1);
     });
 
     it("draws a node's border of 0.5 one wide", async () => {

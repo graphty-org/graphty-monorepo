@@ -12,7 +12,7 @@
  * tools/results/post-benchmarks.mjs reads, so the health dashboard keeps the series (source `graphty-load`).
  *
  *   node tools/load-time.mjs --pair-app <dist> --pair-element <bundle> [--rounds 4] [--reference-commit <sha>]
- *       the paired judge (CI's Performance Benchmarks job): time a reference build (the job passes what nightly
+ *       the paired judge (CI's Load Time Benchmarks job): time a reference build (the job passes what nightly
  *       serves, and its commit) and the candidate (HEAD) on the same machine, alternating, and fail on a row the
  *       candidate is slower in
  *   node tools/load-time.mjs            print the out files against benchmarks/results/load-time.json, for trends

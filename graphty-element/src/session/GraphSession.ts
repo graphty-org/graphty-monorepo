@@ -118,7 +118,7 @@ export { dispatcherOf, sessionDataOf, sessionRunsOf } from "./dispatchers";
 import { ANNOTATIONS_VALUE, type DrawnAnnotation, type DrawnAnnotations, drawnAnnotationsOf } from "./annotations";
 import { graphsOf, type SessionGraphs } from "./graphs/GraphsApi";
 import { boundaryOf, projectBoundary } from "./project/boundary";
-import { dataDigest } from "./project/digest";
+import { dataDigest, dataDigestInSlices } from "./project/digest";
 import {
     Dispatcher,
     type DispatchFunction,
@@ -4968,21 +4968,44 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     );
 
     const teardown = new AbortController();
-    // The data digest a run records is one pass over the whole graph per data change (about 0.7 s
-    // at 100k nodes). It is made while idle after the data moves, so the run that reads it -- a
-    // click on Analyze's Run -- finds it made (#10801).
-    let digesting = false;
+    // The data digest a run records is one pass over the whole graph per data change (about half a
+    // second at 100k nodes). It is made while idle after the data moves, a slice at a time with the
+    // thread handed back between slices, so neither the run that reads it -- a click on Analyze's
+    // Run -- nor an input that lands while it is made waits on the whole pass (#10801).
+    let digestAsked = false;
+    let digesting: object | null = null;
+    const live = (): boolean =>
+        !teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed;
+    const digestInSlices = async (graph: ProjectState["graph"]): Promise<void> => {
+        const work = dataDigestInSlices(graph, snapshot);
+        // Stopped when the data moves again (a newer pass is asked for) or the session ends.
+        for (let step = work.next(); step.done !== true; step = work.next()) {
+            await nextTask();
+            if (!live() || dispatcher.state.graph !== graph) {
+                return;
+            }
+        }
+    };
     const stopDigesting = inputs.tick.listen(() => {
-        if (digesting) {
+        if (digestAsked) {
             return;
         }
-        digesting = true;
+        digestAsked = true;
         whenIdle(() => {
-            digesting = false;
-            // A store disposed since (the session's own, or a graph's cleared one) has nothing to read.
-            if (!teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed) {
-                dataNow();
+            digestAsked = false;
+            const { graph } = dispatcher.state;
+            if (!live() || digesting === graph) {
+                return;
             }
+            digesting = graph;
+            // Made ahead only: a pass that fails leaves the digest to be made when a run reads it.
+            digestInSlices(graph)
+                .catch(() => undefined)
+                .finally(() => {
+                    if (digesting === graph) {
+                        digesting = null;
+                    }
+                });
         });
     });
     teardown.signal.addEventListener("abort", stopDigesting);

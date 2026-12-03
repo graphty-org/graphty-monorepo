@@ -69,11 +69,22 @@ function idle(): Promise<void> {
     });
 }
 
+/**
+ * Settle once the session has made as many data digests as asked, a slice at a time while idle.
+ * @param made - How many digests, counted from the start of the test file.
+ */
+async function digestsMade(made: number): Promise<void> {
+    while (digestCounters.dataMade < made) {
+        await idle();
+    }
+}
+
 describe("a run's data digest is made while idle (#10801)", () => {
     for (const count of [1000, 4000]) {
         it(`starting a run after a load hashes no graph, at ${String(count)} nodes`, async () => {
+            const before = digestCounters.dataMade;
             const session = await ring(count);
-            await idle();
+            await digestsMade(before + 1);
 
             const made = digestCounters.dataBuilds;
             const run = session.runs.start("degree", undefined, { style: false });
@@ -85,12 +96,14 @@ describe("a run's data digest is made while idle (#10801)", () => {
     }
 
     it("is made again once the data moves, once", async () => {
+        const loaded = digestCounters.dataMade;
         const session = await ring(1000);
-        await idle();
+        await digestsMade(loaded + 1);
         const made = digestCounters.dataBuilds;
 
+        const moved = digestCounters.dataMade;
         await session.data.addNodes([{ id: "late" }]);
-        await idle();
+        await digestsMade(moved + 1);
         assert.strictEqual(digestCounters.dataBuilds - made, 1, "made once for the new data");
 
         const run = session.runs.start("degree", undefined, { style: false });

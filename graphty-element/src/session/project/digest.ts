@@ -18,7 +18,7 @@
 import type { GraphSnapshot } from "@graphty/graph-format";
 
 import { DEFERRED_HASH_COLUMN, EDGE_ID_COLUMN, IDENTITY_COLUMNS, identityColumnsOf } from "../../data/edgeIdentity";
-import { stableDigest } from "../runs/runId";
+import { DigestHasher, stableDigest } from "../runs/runId";
 import { SOURCE_COPIES_VALUE, SOURCE_STEPS_VALUE, type SourceSteps } from "../sources/steps/project";
 import { ownRows, palettesOf } from "../styles/tree";
 import type { ProjectState } from "./state";
@@ -196,8 +196,106 @@ function buildsOf(graph: ProjectState["graph"]): string {
 /** The data digest of each graph slice. */
 const dataDigests = new WeakMap<object, string>();
 
-/** How many data digests were made, not read from the memo: what a counted-work test reads. */
-export const digestCounters = { dataBuilds: 0 };
+/**
+ * How many data digests were started (`dataBuilds`) and finished (`dataMade`), not read from the
+ * memo: what a counted-work test reads.
+ */
+export const digestCounters = { dataBuilds: 0, dataMade: 0 };
+
+/** Entries a sliced digest writes between two turns it hands back. */
+const SLICE = 4096;
+
+/** A digest's work, pausing (`yield`) between slices; {@link finish} runs it in one go. */
+type Slices<T> = Generator<undefined, T, undefined>;
+
+/**
+ * Run a digest's work to its end in one go.
+ * @param work - The work.
+ * @returns What it returns.
+ */
+function finish<T>(work: Slices<T>): T {
+    let step = work.next();
+    while (step.done !== true) {
+        step = work.next();
+    }
+
+    return step.value;
+}
+
+/**
+ * Write each item, pausing after every slice of them.
+ * @param items - The items.
+ * @param write - Writes one.
+ * @returns What each was written as, in order.
+ */
+function* writeEach<T>(items: Iterable<T>, write: (item: T) => string): Slices<string[]> {
+    const out: string[] = [];
+    for (const item of items) {
+        out.push(write(item));
+        if (out.length % SLICE === 0) {
+            yield;
+        }
+    }
+
+    return out;
+}
+
+/**
+ * Add a list's text to a digest's pieces, as `canonical` writes a list of already written entries:
+ * between `open` and `close`, joined by commas.
+ * @param pieces - The digest's pieces.
+ * @param open - What starts the list.
+ * @param entries - The entries, written.
+ * @param close - What ends it.
+ */
+function listInto(pieces: string[], open: string, entries: readonly string[], close: string): void {
+    pieces.push(open);
+    for (let at = 0; at < entries.length; at += SLICE) {
+        pieces.push((at === 0 ? "" : ",") + entries.slice(at, at + SLICE).join(","));
+    }
+    pieces.push(close);
+}
+
+/**
+ * The text of a snapshot's rows, as pieces, the way {@link rowsDigest} writes it.
+ * @param pieces - The digest's pieces, added to.
+ * @param snapshot - The snapshot.
+ * @param path - The cycle guard of the digest being written.
+ * @param skip - The columns left out.
+ * @yields Between slices of entries.
+ * @returns Done once the pieces are added.
+ */
+function* rowsInto(
+    pieces: string[],
+    snapshot: GraphSnapshot,
+    path: WeakSet<object>,
+    skip: ReadonlySet<string>,
+): Slices<void> {
+    const { ids, weights, edgeToArc } = snapshot;
+    pieces.push(`directed=${String(snapshot.directed)}|nodes=`);
+    listInto(pieces, "[", yield* writeEach(ids.toArray(), (id) => canonical(id, path)), "]");
+    pieces.push("|edges=");
+    const edgeRows = Array.from({ length: snapshot.edgeCount }, (_, edge) => edge);
+    const edges = yield* writeEach(
+        edgeRows,
+        (edge) =>
+            `[${canonical(ids.idOf(snapshot.edgeSource(edge)), path)},${canonical(ids.idOf(snapshot.edgeTarget(edge)), path)},${canonical(weights === null ? 1 : weights[edgeToArc[edge]], path)}]`,
+    );
+    listInto(pieces, "[", edges, "]");
+    const tables = { nodes: snapshot.nodes, edges: snapshot.edges, graph: snapshot.graph };
+    for (const [table, columns] of Object.entries(tables)) {
+        pieces.push("|");
+        const names = [...columns.names()].filter((name) => !skip.has(name)).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
+        for (const [at, name] of names.entries()) {
+            const values = Array.from({ length: columns.rowCount }, (_, row) => columns.value(name, row));
+            if (name === IDENTITY_COLUMNS.edgeHash) {
+                mintedHashesInto(snapshot, values);
+            }
+            pieces.push(`${at === 0 ? "" : ";"}${table}.${name}=`);
+            listInto(pieces, "[", yield* writeEach(values, (value) => canonical(value, path)), "]");
+        }
+    }
+}
 
 /**
  * The digest of the graph's data alone: its node and edge records, and its rows (ids, endpoints,
@@ -207,27 +305,55 @@ export const digestCounters = { dataBuilds: 0 };
  * Memoized per `graph` slice, which is replaced, never edited, when data moves. The snapshot is
  * read only on a miss: a layout replaces it every frame (positions are lane columns, which the
  * digest leaves out), so keying on it re-hashed the whole graph on every frame of a layout.
- * ponytail: hashes the whole graph once per data change; hash per column if a large graph's edits
- * make it show up in a profile.
  * @param graph - The `graph` slice.
  * @param readSnapshot - Reads the snapshot of its rows.
  * @returns The digest.
  */
 export function dataDigest(graph: ProjectState["graph"], readSnapshot: () => GraphSnapshot): string {
+    return finish(dataDigestInSlices(graph, readSnapshot));
+}
+
+/**
+ * {@link dataDigest}, made a slice at a time: it pauses (`yield`) between slices of a few thousand
+ * entries, so a caller can hand the thread back between them. A pass over a graph of 100k nodes is
+ * about half a second, too long to hold the page in one piece. Memoized as `dataDigest` is.
+ * @param graph - The `graph` slice.
+ * @param readSnapshot - Reads the snapshot of its rows, once, at the start.
+ * @yields Between slices of entries.
+ * @returns The digest.
+ */
+export function* dataDigestInSlices(graph: ProjectState["graph"], readSnapshot: () => GraphSnapshot): Slices<string> {
     const held = dataDigests.get(graph);
     if (held !== undefined) {
         return held;
     }
 
     digestCounters.dataBuilds++;
+    const snapshot = readSnapshot();
     const path = new WeakSet();
-    // Edge records by value: the element assigns an edge id per load, so a reload of the same
-    // file names the same edges afresh.
-    const edges = [...graph.edges.values()].map((edge) => canonical(edge, path)).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
-    const digest = stableDigest(
-        `graph=${canonical({ nodes: graph.nodes, edges }, path)}\nrows=${rowsDigest(readSnapshot(), path, NOT_DATA)}${buildsOf(graph)}`,
-    );
+    // The text `canonical({ nodes, edges })` writes for the slice, in pieces. Edge records by value:
+    // the element assigns an edge id per load, so a reload of the same file names the same edges afresh.
+    const edges = (yield* writeEach(graph.edges.values(), (edge) => canonical(edge, path))).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
+    const pieces: string[] = ['graph={"edges":'];
+    listInto(pieces, "[", yield* writeEach(edges, (edge) => JSON.stringify(edge)), "]");
+    pieces.push(',"nodes":');
+    const nodes = yield* writeEach(graph.nodes, ([id, node]) => `${canonical(id, path)}:${canonical(node, path)}`);
+    nodes.sort((a, b) => (a < b ? -1 : Number(a > b)));
+    listInto(pieces, "Map{", nodes, "}");
+    pieces.push("}\nrows=");
+    yield* rowsInto(pieces, snapshot, path, NOT_DATA);
+    pieces.push(buildsOf(graph));
+
+    const hasher = new DigestHasher();
+    for (const piece of pieces) {
+        hasher.update(piece);
+        if (piece.length > SLICE) {
+            yield;
+        }
+    }
+    const digest = hasher.digest();
     dataDigests.set(graph, digest);
+    digestCounters.dataMade++;
 
     return digest;
 }
@@ -263,32 +389,8 @@ function mintedHashesInto(snapshot: GraphSnapshot, values: unknown[]): void {
  * @returns Its text.
  */
 function rowsDigest(snapshot: GraphSnapshot, path: WeakSet<object>, skip: ReadonlySet<string>): string {
-    const { ids, weights, edgeToArc } = snapshot;
-    const edges = Array.from({ length: snapshot.edgeCount }, (_, edge) => [
-        ids.idOf(snapshot.edgeSource(edge)),
-        ids.idOf(snapshot.edgeTarget(edge)),
-        weights === null ? 1 : weights[edgeToArc[edge]],
-    ]);
-    const tables = { nodes: snapshot.nodes, edges: snapshot.edges, graph: snapshot.graph };
-    const columns = Object.entries(tables).map(([table, columns]) =>
-        [...columns.names()]
-            .filter((name) => !skip.has(name))
-            .sort()
-            .map((name) => {
-                const values = Array.from({ length: columns.rowCount }, (_, row) => columns.value(name, row));
-                if (name === IDENTITY_COLUMNS.edgeHash) {
-                    mintedHashesInto(snapshot, values);
-                }
+    const pieces: string[] = [];
+    finish(rowsInto(pieces, snapshot, path, skip));
 
-                return `${table}.${name}=${canonical(values, path)}`;
-            })
-            .join(";"),
-    );
-
-    return [
-        `directed=${String(snapshot.directed)}`,
-        `nodes=${canonical(ids.toArray(), path)}`,
-        `edges=${canonical(edges, path)}`,
-        ...columns,
-    ].join("|");
+    return pieces.join("");
 }

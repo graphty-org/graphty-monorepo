@@ -58,21 +58,39 @@ const DIGEST_HALF_WIDTH = 7;
 const DIGEST_RADIX = 36;
 
 /**
- * The FNV-1a hashes of a string from two offset bases, in one pass over its characters.
- * @param text - The text to hash.
- * @returns The two hashes, as unsigned 32-bit numbers.
+ * The two FNV-1a hashes behind a digest, fed a text in pieces: the digest of the pieces is the
+ * digest of their concatenation, so a long text can be hashed a slice at a time.
  */
-function hash32Pair(text: string): [number, number] {
-    let first = FNV_OFFSET >>> 0;
-    let second = FNV_OFFSET_ALTERNATE >>> 0;
+export class DigestHasher {
+    #first = FNV_OFFSET >>> 0;
+    #second = FNV_OFFSET_ALTERNATE >>> 0;
 
-    for (let index = 0; index < text.length; index++) {
-        const code = text.charCodeAt(index);
-        first = Math.imul(first ^ code, FNV_PRIME);
-        second = Math.imul(second ^ code, FNV_PRIME);
+    /**
+     * Hash the next piece of the text.
+     * @param text - The piece.
+     */
+    update(text: string): void {
+        let first = this.#first;
+        let second = this.#second;
+        for (let index = 0; index < text.length; index++) {
+            const code = text.charCodeAt(index);
+            first = Math.imul(first ^ code, FNV_PRIME);
+            second = Math.imul(second ^ code, FNV_PRIME);
+        }
+        this.#first = first;
+        this.#second = second;
     }
 
-    return [first >>> 0, second >>> 0];
+    /**
+     * The digest of the text fed so far.
+     * @returns Fourteen lower-case alphanumeric characters.
+     */
+    digest(): string {
+        const first = (this.#first >>> 0).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+        const second = (this.#second >>> 0).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+
+        return `${first}${second}`;
+    }
 }
 
 /**
@@ -85,11 +103,10 @@ function hash32Pair(text: string): [number, number] {
  * @returns The digest: fourteen lower-case alphanumeric characters.
  */
 export function stableDigest(text: string): string {
-    const [firstHash, secondHash] = hash32Pair(text);
-    const first = firstHash.toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
-    const second = secondHash.toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+    const hasher = new DigestHasher();
+    hasher.update(text);
 
-    return `${first}${second}`;
+    return hasher.digest();
 }
 
 // ---------------------------------------------------------------------------------------------

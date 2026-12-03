@@ -476,7 +476,7 @@ void main() {
     vec2 screenDirPx = (endScreen - startScreen) * resolution * 0.5;
     float screenDirLength = length(screenDirPx);
 
-    // Safety check: a segment that is (near) a point on screen has no direction to normalise.
+    // Safety check: a segment that is (near) a point on screen has no direction to normalize.
     // The threshold is tiny so bezier curves with many short segments still get their width.
     vec2 perpendicular;
     if (screenDirLength < 0.0005) {
@@ -491,7 +491,7 @@ void main() {
     // A LINE THINNER THAN ONE PIXEL IS DRAWN ONE PIXEL WIDE AND FAINTER, the way a canvas or SVG
     // renderer draws a hairline: its stroke covers a fraction of each pixel it crosses, and
     // antialiasing paints that fraction. Rasterized at its own width, a sub-pixel triangle covers
-    // a pixel centre only here and there, and the line breaks into dots. The line's width on
+    // a pixel center only here and there, and the line breaks into dots. The line's width on
     // screen is 'width / 2' pixels over the clip w (see the offset below); under one pixel, the
     // offset grows to one pixel and the fragment's alpha takes the fraction it stands for. A
     // line of one pixel or more is untouched, and a width of 0 still draws nothing.

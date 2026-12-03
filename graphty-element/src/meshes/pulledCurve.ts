@@ -1088,7 +1088,7 @@ vec2 pulledSinCosHalfTurn(float x) {
 // the same point as globeSampleAt's slerp, (sin((1-t)a) u + sin(ta) v) / sin(a), written as the turn by t a from u
 // toward w, the unit vector of v less its share along u: cos(ta) u + sin(ta) w. Both are exact in real numbers, but in
 // float32 the slerp divides by sin(a), a few tenths for ends nearly opposite, and so multiplies the float32 error of
-// its sines (from cos(a/2)'s cancelling series) by r / sin(a): 1.08e-4 at a radius of 66 on an NVIDIA GPU. The turn
+// its sines (from cos(a/2)'s canceling series) by r / sin(a): 1.08e-4 at a radius of 66 on an NVIDIA GPU. The turn
 // multiplies nothing by more than r, and sin(a) appears only as the length that makes w a unit vector.
 vec3 pulledGlobeSample(vec3 src, vec3 dst, float i, float samples, float height, float angle) {
     float t = i / samples;

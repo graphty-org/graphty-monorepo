@@ -352,8 +352,6 @@ export const SKIP = new RegExp(
         String.raw`^tools/(check-test-integrity|test-quarantine)\.mjs$`,
         String.raw`^compact-mantine/(design/figma-spec\.md|tests/figma/|tests/harness/(figma|measure)\.ts|src/theme/(tokens|colors|styles/size-scale)\.ts)`,
         "^tools/check-spelling",
-        // temporary: owned by another session; three British words in their shader comments (issue #10980)
-        String.raw`^graphty-element/src/meshes/(CustomLineRenderer|pulledCurve)\.ts$`,
         String.raw`^graphty-element/jsx\.ts$`, // generated from graphty-element.ts by scripts/generate-jsx-types.ts
     ].join("|"),
 );

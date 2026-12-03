@@ -729,10 +729,15 @@ export function freeze(ledger, id, pr, now, facts = new Map()) {
     return group;
 }
 
-// Waits on a group that just froze move to its follow-up group (a wait that cannot go there expires).
+// Waits on a group that just froze move to its follow-up group (a wait that cannot go there expires). An issue
+// already in another group (an `X6` wait recorded for a member of its own proposed group) is not moved: its wait
+// stays live, so jobs keeps it out until the pull request merges or closes (#11231: ending it as moved left the issue
+// free in its own proposed group while the pull request was still open).
 const toFollowUp = (ledger, group, waits, now, facts = new Map()) => {
     const at = new Date(now).toISOString();
     for (const w of waits) {
+        const home = groupOf(ledger, w.issue);
+        if (home && home.after !== group.id) continue;
         w.ended = `${at} moved to the follow-up group`;
         try {
             route(ledger, { n: w.issue, to: group.id, test: w.test, why: w.why, now, facts: withFallback(facts) });
